@@ -162,7 +162,7 @@ public sealed class CharacterFileScriptTests : IDisposable
             "enchants: $((@($back['notCarried']) | Where-Object { $_['field'] -eq 'item enchantments' })['why'])"
             "credentials: [$(@(@($back.Keys) + @($back['source'].Keys) + @($back['sheet'].Keys) | Where-Object { $_ -match 'account|password|secret|token|credential' }) -join ',')]"
             Format-CharacterFileSummary -File $back | ForEach-Object { "show: $_" }
-            "default=$(Get-CharacterFileDefaultPath -RepoRoot 'C:\repo' -Name "Tou-Tou O'Brien" -Now ([datetime]'2026-12-18T01:38:19Z'))"
+            "default=$(Get-CharacterFileDefaultPath -RepoRoot '{{_folder}}' -Name "Tou-Tou O'Brien" -Now ([datetime]'2026-12-18T01:38:19Z'))"
             Set-Content -LiteralPath '{{path}}.bad' -Value '{"format":"other","version":1}'
             try { Read-CharacterFile -Path '{{path}}.bad' } catch { "bad: $($_.Exception.Message)" }
             Set-Content -LiteralPath '{{path}}.v2' -Value '{"format":"lifestone-character","version":2}'
@@ -180,7 +180,7 @@ public sealed class CharacterFileScriptTests : IDisposable
         Assert.Matches(@"show: character file: X \(0x00000064\) saved 2026-12-18T01:38:19Z at commit abc123: level 86, 5\W?000 experience \(70 unspent\), 5 skill credits", output);
         Assert.Contains("show:   items: 4 (2 main, 1 pack, 1 worn; 1 side pack(s)), 19 property rows and item spells", output, StringComparison.Ordinal);
         Assert.Contains("show:   worn: Wand (46128) at 0x1000000", output, StringComparison.Ordinal);
-        Assert.Contains(@"default=C:\repo\cache\characters\Tou-Tou-O-Brien-20261218T013819Z.json", output, StringComparison.Ordinal);
+        Assert.Contains("default=" + Path.Combine(_folder, "cache", "characters", "Tou-Tou-O-Brien-20261218T013819Z.json"), output, StringComparison.Ordinal);
         Assert.Contains("bad: character file: ", output, StringComparison.Ordinal);
         Assert.Contains(".bad is not a lifestone-character file", output, StringComparison.Ordinal);
         Assert.Contains(".v2 is version 2; this tool reads version 1", output, StringComparison.Ordinal);

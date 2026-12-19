@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Vitals;
 
@@ -78,6 +79,12 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     /// so no rung is taken ahead of its band (<see cref="RungOwner.Ahead"/>).
     /// </summary>
     public Func<int, uint?>? PlanWar { get; init; }
+
+    /// <summary>Session time for reading active enchantments. Without a clock only base skill is trusted.</summary>
+    public double? Now { get; init; }
+
+    /// <summary>The bot was unavailable this visit or is switched off.</summary>
+    public bool Solo { get; init; }
 
     /// <summary>
     /// M6 14 (live 2026-11-14, a move-on loop: the caster spend raised her base War Magic to the plan's 290, the move-on took the Holding ahead of its band at a cycle check, the way out held it by its approach, and the restart took it
@@ -630,6 +637,12 @@ public static class RungOwner
     /// </summary>
     private static bool Held(RungAsk ask, LadderRung rung) => ask.AheadHeld is { } isHeld && (isHeld(rung.Key) || (rung.GroundKey is { } ground && isHeld(ground)));
 
+    // An optional detour must be enabled at her real level. A trophy's
+    // quest window can be wider than the ground's automatic hunting window.
+    private static bool OptionalGround(RungAsk ask, string ground) =>
+        ask.Grounds is not { } rules || (rules.Settings.GroundUseAt(ground, LiveOf(ask)) == AutopilotGroundUse.Auto
+            && rules.Refusal(ground, GroundTaker.Ladder) is null);
+
     /// <summary>True when her settings file says <c>gates = ignore</c> (<see cref="AutopilotGroundRules.GatesIgnored"/>): no rung gate, gate read at a way out or entry portal's level limit holds the choice.</summary>
     private static bool GatesIgnored(RungAsk ask) => ask.Grounds?.GatesIgnored == true;
 
@@ -1012,7 +1025,7 @@ public static class RungOwner
                 break;
             }
 
-            var read = judge(key);
+            var read = SoloRefusal(ask, key) ?? judge(key);
             if (read is not { Holds: true } verdict)
             {
                 if (read is not null)
@@ -1103,7 +1116,9 @@ public static class RungOwner
     {
         foreach (var a in rung.Alternates)
         {
-            if (AlternateRefusal(a, ask.Level, GatesIgnored(ask)) is { } refused)
+            if ((ask.Grounds?.Refusal(a.GroundKey, GroundTaker.Ladder)
+                ?? SoloRefusal(ask, a.GroundKey)?.Why
+                ?? AlternateRefusal(a, ask.Level, GatesIgnored(ask))) is { } refused)
             {
                 tried.Add($"{a.GroundKey} {refused}");
                 continue;
@@ -1180,6 +1195,14 @@ public static class RungOwner
             : null;
     }
 
+    // The supply forecast can include the same early ground that a pass
+    // could open. Deciding to travel still requires the live gate read.
+    internal static LadderRung? AvailableAhead(Ladder ladder, RungAsk ask)
+    {
+        var ahead = Ahead(ladder, ask.Level, ask.Qualities, ask.PlanWar, out _, ask.Solo ? null : ask.Now);
+        return ahead?.GroundKey is { } key && !Held(ask, ahead) && OptionalGround(ask, key) ? ahead : null;
+    }
+
     /// <summary>The ladder's own choice: the band, the gates, the quest rungs, the trophy jobs and the rung ahead of the band (everything but a trial).</summary>
     private static RungChoice DecideOwn(Ladder ladder, RungAsk ask)
     {
@@ -1187,11 +1210,7 @@ public static class RungOwner
         string? standing = null;
 
         // M6 14 (D135): the rung after the band's that the move-on may take before its band, by the facts and her strength (its gate is read below)
-        var ahead = Ahead(ladder, ask.Level, ask.Qualities, ask.PlanWar, out _);
-        if (ahead is not null && Held(ask, ahead))
-        {
-            ahead = null; // M6 14: its approach held it at a way out this session (approach-held, approach-costly or approach-abandoned): not taken ahead of its band
-        }
+        var ahead = AvailableAhead(ladder, ask);
 
         // A rung above her level is no rung she can be sent to, whoever named it, but the rung ahead of her band
         var named = ask.NamedRung is { } key && ladder.Rungs.FirstOrDefault(r => r.Key == key) is { } rung && (rung.Band.From <= ask.Level || rung.Key == ahead?.Key) ? rung : null;
@@ -1338,7 +1357,8 @@ public static class RungOwner
     /// <param name="q">The player's qualities.</param>
     /// <param name="planWar">The plan's base War Magic at a level (<see cref="RungAsk.PlanWar"/>), or null.</param>
     /// <param name="why">Why there is a rung or none, by its rule's name.</param>
-    public static LadderRung? Ahead(Ladder ladder, int level, PlayerQualities q, Func<int, uint?>? planWar, out string why)
+    /// <param name="now">The session clock for the same timed buffs combat uses.</param>
+    public static LadderRung? Ahead(Ladder ladder, int level, PlayerQualities q, Func<int, uint?>? planWar, out string why, double? now = null)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(q);
@@ -1370,7 +1390,8 @@ public static class RungOwner
             return null;
         }
 
-        if (!GearCasts.TryBaseSkill(q, MageTemplate.WarMagic, out var war) || war < want)
+        var assisted = string.Empty;
+        if (!GearCasts.TryBaseSkill(q, MageTemplate.WarMagic, out var war) || (war < want && !BuffedReach(q, now, ground, want, out assisted)))
         {
             why = string.Create(c, $"strength: her base War Magic {(war > 0 ? war.ToString(c) : "unread")} is under the plan's {want} at {next.Key}'s first level {next.Band.From}");
             return null;
@@ -1388,8 +1409,63 @@ public static class RungOwner
             return null;
         }
 
-        why = string.Create(c, $"{next.Key} (levels {next.Band.From}-{next.Band.To}) at level {level}: route {route.Route!.Key} and entry {entry.Wcid} admit her, her base War Magic {war} is the plan's {want} at level {next.Band.From} or more");
+        why = string.Create(c, $"{next.Key} (levels {next.Band.From}-{next.Band.To}) at level {level}: route {route.Route!.Key} and entry {entry.Wcid} admit her, base War Magic {war}{assisted}, planned {want} at level {next.Band.From}");
         return next;
+    }
+
+    private static int TargetDefence(HuntingGround ground)
+    {
+        var defence = 0;
+        foreach (var target in ground.Targets)
+        {
+            if (target.Role == GroundRole.Target)
+            {
+                defence = Math.Max(defence, target.MagicDefence);
+            }
+        }
+
+        return defence;
+    }
+
+    // Read after her own pass, alongside the existing approach check. A
+    // ground where most bolts are resisted should not take priority over an
+    // enabled, reachable alternate. The normal gate still checks protection.
+    private static ApproachVerdict? SoloRefusal(RungAsk ask, string key)
+    {
+        if (!ask.Solo || ask.HoldsReportOnly || GatesIgnored(ask) || GroundCatalog.TryGet(key) is not { } ground
+            || !GearCasts.TryCurrentSkill(ask.Qualities, MageTemplate.WarMagic, out var skill, out _))
+        {
+            return null;
+        }
+
+        var defence = TargetDefence(ground);
+        var land = ResistRoll.LandChance(skill, (uint)defence);
+        return land >= 0.50 ? null : new ApproachVerdict(false, key,
+            string.Create(CultureInfo.InvariantCulture, $"solo War Magic {skill} vs {key} Magic Defense {defence} ({land:P0} to land)"), null, []);
+    }
+
+    // Only borrow skill while the bot's actual spells last beyond the normal
+    // trip margin. A configured bot or a remembered visit is insufficient.
+    private static bool BuffedReach(PlayerQualities q, double? now, HuntingGround ground, uint want, out string detail)
+    {
+        detail = string.Empty;
+        if (now is null || !Lasts("War Magic Mastery Self") || !Lasts("Armor Self") || !Lasts("Bludgeon Protection Self")
+            || !GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var current, out _) || current < want)
+        {
+            return false;
+        }
+
+        var defence = TargetDefence(ground);
+        var land = ResistRoll.LandChance(current, (uint)defence);
+        if (defence == 0 || land < 0.80)
+        {
+            return false;
+        }
+
+        detail = string.Create(CultureInfo.InvariantCulture, $", buffed {current} vs Magic Defense {defence} ({land:P0} to land)");
+        return true;
+
+        bool Lasts(string name) => BuffBotWire.LineNamed(name) is { } line && BuffBotRule.Remaining(line, q, now.GetValueOrDefault()) >= BuffBotRule.TripUnderSeconds;
     }
 
     /// <summary>M6 14 (D135): <see cref="Ahead"/>'s reason alone, for the log: the rung after the band's that may be taken before its band, or the rule that stops it.</summary>
@@ -1397,9 +1473,10 @@ public static class RungOwner
     /// <param name="level">The character's level.</param>
     /// <param name="q">The player's qualities.</param>
     /// <param name="planWar">The plan's base War Magic at a level, or null.</param>
-    public static string AheadLine(Ladder ladder, int level, PlayerQualities q, Func<int, uint?>? planWar)
+    /// <param name="now">The session clock for reading active enchantments.</param>
+    public static string AheadLine(Ladder ladder, int level, PlayerQualities q, Func<int, uint?>? planWar, double? now = null)
     {
-        Ahead(ladder, level, q, planWar, out var why);
+        Ahead(ladder, level, q, planWar, out var why, now);
         return why;
     }
 
@@ -1579,7 +1656,7 @@ public static class RungOwner
             // M6 retreat: the rung's own ground, then its live alternates (the 10-14 rung hunts the Retreat; the Female Tusk's carriers stand in its alternate, the Burrow): the job's rung is played on the ground that holds the pull
             foreach (var key in rung.Alternates.Where(a => !a.Pending).Select(a => a.GroundKey).Prepend(rung.GroundKey))
             {
-                if (GroundCatalog.TryGet(key) is not { Hunt: { } hunt } ground)
+                if (!OptionalGround(ask, key) || GroundCatalog.TryGet(key) is not { Hunt: { } hunt } ground)
                 {
                     continue;
                 }

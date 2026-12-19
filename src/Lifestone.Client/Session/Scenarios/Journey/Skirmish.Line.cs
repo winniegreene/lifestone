@@ -94,6 +94,7 @@ internal sealed partial class Skirmish
     private uint _lineGaveUp;
     private double _lineSeconds;
     private string _lineWhy = string.Empty;
+    private uint _touchingTarget;
 
     /// <summary>The bolts the shot check kept her from paying for, and the checks that called a line clear that a bolt then did not cross (the ledger's fields).</summary>
     internal string LineFields => _lineShots.Fields;
@@ -118,13 +119,14 @@ internal sealed partial class Skirmish
 
         var verdict = _lineShots.Before(S.Actions.Shots, S, spell.Id, guid, name);
         _lineWhy = verdict.Why;
+        _touchingTarget = verdict.Touching ? guid : 0;
         return AnswerShot(verdict, ShotFight.FightBack, Context.Facts.SharedFightAnswers) != ShotMove.Cast;
     }
 
     /// <summary>
     /// A bolt at <paramref name="target"/> the server ended with no projectile (<see cref="ShotLedger.EndedWithNoBolt"/>) while it lives and no line of hers named it since <paramref name="chatMark"/>: ACE's launch test met the world.
-    /// Booked once on the leg's ledger (<see cref="ShotLedger.NoteNoBolt"/>), checked or not. At the ledger's count its bolts are given up and Life Magic takes it (<see cref="GiveUpBolts"/>). True when the check had called the line
-    /// clear: the server's word stands over it, and there is no line from where she stands. The quest steps' own fight books the same end on the same ledger (<c>QuestStepLeg.cs</c>).
+    /// Booked once on the leg's ledger (<see cref="ShotLedger.NoteNoBolt"/>), checked or not. At the ledger's count its bolts are given up and Life Magic takes it (<see cref="GiveUpBolts"/>). A confirmed launch failure also blocks
+    /// the line when the client skipped its check at touching distance. Only a previously clear check counts as a disagreement.
     /// </summary>
     private bool ServerStoppedBolt(ActionHandle? cast, uint target, long chatMark)
     {
@@ -140,7 +142,9 @@ internal sealed partial class Skirmish
             GiveUpBolts(target, name, "no projectile: the server's launch test met the world");
         }
 
-        return booked.CheckWasClear;
+        // A measured contact differs from a missing physics world. In the
+        // latter case the normal flight grace and retry budget still apply.
+        return booked.CheckWasClear || _touchingTarget == target;
     }
 
     /// <summary>A bolt at <paramref name="guid"/> has no line: the step for one (once a target; under <c>shared_fight_answers = on</c> up to <see cref="ClearSpotTries"/> times) in a fight-back, else its bolts given up for Life Magic.</summary>

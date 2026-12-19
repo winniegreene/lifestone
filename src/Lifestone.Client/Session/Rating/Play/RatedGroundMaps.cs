@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -57,7 +58,7 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
     public const string NoSlotsTodo = "TODO(rating-map-no-slots): the profile lists no generator slot, so the map would hold no creature";
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, GroundMapRead> _known = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, GroundMapRead> _known = new(StringComparer.Ordinal);
     private PhysicsGeometryLibrary? _geometry;
     private CellStructureLibrary? _structures;
     private DatAnimationSource? _animations;
@@ -90,15 +91,21 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
     public GroundMapRead For(HuntingGround ground)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        lock (_gate)
+        // An outfit evaluation on the navigation worker must not queue
+        // behind the background build of a different dungeon. Only builders
+        // share the mutable geometry libraries.
+        if (!_known.TryGetValue(ground.Key, out var known))
         {
-            if (_known.TryGetValue(ground.Key, out var known))
+            lock (_gate)
             {
-                return known with { Built = false, Milliseconds = 0, Line = known.Map is null ? known.Line : $"{ground.Key}: the map of this run" };
+                if (!_known.TryGetValue(ground.Key, out known))
+                {
+                    return _known[ground.Key] = Make(ground);
+                }
             }
-
-            return _known[ground.Key] = Make(ground);
         }
+
+        return known with { Built = false, Milliseconds = 0, Line = known.Map is null ? known.Line : $"{ground.Key}: the map of this run" };
     }
 
     private GroundMapRead Make(HuntingGround ground)

@@ -27,6 +27,20 @@ public sealed class TrophyJobTests
     private static RungAsk Ask(int level, string run, bool due, bool up = true, uint? cell = 0xA9B40019) =>
         new(level, cell, Trained(), (_, _) => true, new RungBuffRead(_ => up ? 8 : 0, _ => 4)) { RunGround = run, TrophyDue = key => due && key == "tusk-female" };
 
+    [Fact]
+    public void A_due_trophy_does_not_override_the_hunting_window_in_the_file()
+    {
+        var settings = AutopilotSettingsFile.Sprint();
+        var ask = Ask(21, Lodge, due: true) with { Grounds = AutopilotGroundRules.Of("test.ini", settings) };
+        Assert.Equal("tusker-cave", RungOwner.Decide(L, ask).Decision.Rung?.GroundKey);
+        // A word-only file keeps the committed ladder, including its Burrow alternate.
+        settings = new AutopilotSettings();
+        settings.SetWord(Burrow, AutopilotGroundUse.Auto);
+        Assert.Equal(Burrow, RungOwner.Decide(L, ask with { Grounds = AutopilotGroundRules.Of("test.ini", settings) }).Decision.Rung?.GroundKey);
+        settings.SetWord(Burrow, AutopilotGroundUse.Never);
+        Assert.Equal("tusker-cave", RungOwner.Decide(L, ask with { Grounds = AutopilotGroundRules.Of("test.ini", settings) }).Decision.Rung?.GroundKey);
+    }
+
     [Theory]
     [InlineData(17)]
     [InlineData(18)]

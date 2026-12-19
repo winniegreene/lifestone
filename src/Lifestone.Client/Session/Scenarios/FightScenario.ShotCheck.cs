@@ -158,10 +158,14 @@ public sealed partial class FightScenario
         return true;
     }
 
+    // A delayed impact belongs to its original target. Recording it must not interrupt a newer cast.
+    private bool RecordWastedShot(IGameSessionView session, uint guid, double clock, string why) =>
+        guid != 0 && Shots.NoteWasted(guid, NameOfTarget(session, guid), clock, why, PlaceOf(session, guid));
+
     /// <summary>A cast of the current target came to nothing: counted; true when it dropped the target and the pick goes on.</summary>
     private bool WastedDrops(IGameSessionView session, double clock, string why)
     {
-        if (_target == 0 || !Shots.NoteWasted(_target, NameOfTarget(session, _target), clock, why, PlaceOf(session, _target)))
+        if (!RecordWastedShot(session, _target, clock, why))
         {
             return false;
         }

@@ -323,7 +323,8 @@ internal abstract partial class TravelLeg
                 stopped = onHer;
             }
 
-            if (TakeWakeReroute(stopped))
+            var interruption = _wake?.TakeStop(stopped);
+            if (interruption == WakeStop.Reroute)
             {
                 // the walk stopped for another way round a group she does not take at once: planned again from where she stands with its discs avoided harder; not a fight (D137), so no walk stop is counted
                 afterReroute = true;
@@ -332,14 +333,14 @@ internal abstract partial class TravelLeg
                 continue;
             }
 
-            if (TakeWakeLeave(stopped))
+            if (interruption == WakeStop.Leave)
             {
                 // --walk-losing-group=wall: the route still meets a group she does not take at once and no way goes round it: she leaves by the leg's retreat
                 RetreatDue(WakeReachWalk.NoWayRoundWhy, stopped);
                 yield break;
             }
 
-            if (TakeWakeDeadly(stopped))
+            if (interruption == WakeStop.Deadly)
             {
                 // a creature she cannot beat whose disc the route still enters after its reroute: the walk fails by name before the disc, no fight and no retreat (docs/session.md section 200.6)
                 Fail("aggro:" + WakeReachWalk.DeadlyOnRoute, stopped);
@@ -414,21 +415,15 @@ internal abstract partial class TravelLeg
 
         var metres = HerPlanar() is { } herNow && _runGoal is { } goalNow ? (double?)System.Numerics.Vector2.Distance(herNow, goalNow) : null;
         var routeLeft = metres is null ? null : RouteLeftNow();
-        if (!retreating && metres is { } m)
+        if (!retreating)
         {
-            // M6 14 the crowded passage (live ladder44 22:30:07 UTC: the 8th stop recalled her 95 m short of the portal, gaining every stop, 24 kills in 24 casts): the stops are judged by progress and by the fight, not by their count
-            var verdict = Vitals.WalkStops.Judge(_walkStops, m, S.State.OwnerFigures.TriesBeforeMovingOn, routeLeft);
+            var verdict = Skirmish.OnWalk(S.State.OwnerFigures, _walkStops, metres, routeLeft, FoughtBack);
             Log($"walk stops: the walk to {label}, stop {_walkStops.Count + 1}: {verdict.Why} (M6 14: progress and the fight, not a count; the safety lines stand)");
             if (verdict.Retreat)
             {
                 RetreatDue("cap", $"the walk to {label}: {verdict.Why}: {stopped}");
                 yield break;
             }
-        }
-        else if (!retreating && FoughtBack >= Skirmish.FightBackCap(S.State.OwnerFigures, station: false))
-        {
-            RetreatDue("cap", string.Create(CultureInfo.InvariantCulture, $"the walk to {label} was stopped by attackers {FoughtBack} times (at most {Skirmish.FightBackCap(S.State.OwnerFigures, station: false)}; her distance to the goal is not read, so the count stands): {stopped}"));
-            yield break;
         }
 
         var (castsBefore, killsBefore) = (Skirmish.Casts, FightBackKills);

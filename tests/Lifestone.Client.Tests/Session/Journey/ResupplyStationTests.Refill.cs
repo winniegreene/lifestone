@@ -310,6 +310,21 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
+    public void A_home_visit_fills_every_kept_stone_and_leaves_no_charge_purchase()
+    {
+        var f = new RefillHome(robeMana: 900);
+        var stones = Enumerable.Range(0, 4).Select(_ => f.Stone("Mana Stone", 2435, 0.6, 0.1)).ToArray();
+        var loot = Enumerable.Range(0, 4).Select(i => f.Loot("Ring " + i, JewelryType, 1100 + (100 * i), 400)).ToArray();
+        var run = f.Start();
+
+        Assert.Equal(ScenarioStatus.Succeeded, f.Run(run));
+        Assert.Equal(4, run.StoneCaptures);
+        Assert.Equal(0, run.ManaChargesPlanned);
+        Assert.All(stones, guid => Assert.True(f.ManaOf(guid) > 0));
+        Assert.All(loot, guid => Assert.False(f.Inventory.Contains(guid)));
+    }
+
+    [Fact]
     public void M6_14_the_due_Robe_is_refilled_at_home_from_a_capture_of_the_loot_whose_mana_costs_least()
     {
         // 2026-11-11 13:20 UTC: the Robe at 97/1000 with 48 minutes left, four empty stones held, a pack of magic loot, and the visit said "no charged stone is held". It ran out eleven minutes later.

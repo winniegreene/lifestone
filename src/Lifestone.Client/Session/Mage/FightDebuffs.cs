@@ -227,6 +227,9 @@ public readonly struct DebuffCaster
     /// <summary>The spread of one landed cast's damage as a share of its mean (a uniform 84 to 168 is 0.19); 0.2 unless set.</summary>
     public double WarDamageCv { get; init; }
 
+    /// <summary>When a projectile row is available, price the actual roll, including the chance a single hit finishes.</summary>
+    public BoltRoll? Roll { get; init; }
+
     /// <summary>The war attack's cast seconds (windup, recovery and flight as the cast policy has them).</summary>
     public double WarCastSeconds { get; init; }
 
@@ -511,7 +514,9 @@ public static class FightDebuffs
         }
 
         var mean = caster.WarMeanDamage * damageFactor;
-        var landed = Math.Max(1.0, (health / mean) + (0.5 * (1.0 + (caster.WarDamageCv * caster.WarDamageCv))));
+        var landed = caster.Roll is { } roll
+            ? roll.HitsToKill(health, damageFactor)
+            : Math.Max(1.0, (health / mean) + (0.5 * (1.0 + (caster.WarDamageCv * caster.WarDamageCv))));
         var casts = landed / Math.Max(landing, 1e-6);
         var castSeconds = casts * caster.WarCastSeconds;
         var mana = casts * ManaConversionModel.ExpectedCost(caster.WarBaseMana, caster.WarPower, ToSkill(caster.ManaConversion));

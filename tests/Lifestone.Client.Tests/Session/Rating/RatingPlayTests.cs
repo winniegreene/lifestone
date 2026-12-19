@@ -133,6 +133,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Contains(HerSheetLive.ServerXpTodo, live.Todos);
         q.Ints[234] = 2; // PropertyInt.AugmentationBonusXp: 0.05 each (Player.GetXPAndLuminanceModifier)
         Assert.Equal(1.0f + trinket + 0.1f, HerSheetLive.XpModifier(q));
+        Assert.Equal(1.0f + trinket, HerSheetLive.QuestXpModifier(q));
         q.Ints.Remove(234);
 
         var skills = new QualitiesSkills(q);
@@ -186,6 +187,39 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             var other = fileHer.Kills[wcid];
             Assert.Equal((other.Xp, other.SecondsPerKill, other.ManaPerKill, other.LossPerKill, other.ManaPerSecond, other.ManaPerHealth, other.RestSeconds()), (kill.Xp, kill.SecondsPerKill, kill.ManaPerKill, kill.LossPerKill, kill.ManaPerSecond, kill.ManaPerHealth, kill.RestSeconds()));
             Assert.Equal(other.Death, kill.Death);
+        }
+    }
+
+    private sealed class PausedMapStore(TaskCompletionSource started, ManualResetEventSlim release) : IRatingStore
+    {
+        public string? Read(string name)
+        {
+            started.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(20));
+            throw new OperationCanceledException();
+        }
+
+        public void Write(string name, string text) => throw new InvalidOperationException();
+    }
+
+    [RequiresDatsFact]
+    public async Task A_cached_ground_can_be_read_while_another_ground_is_still_loading()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var maps = new RatedGroundMaps(fixture.Dats, new PausedMapStore(started, release));
+        var outdoor = GroundCatalog.Get("holtburg-outskirts");
+        var cached = maps.For(outdoor);
+        var loading = Task.Run(() => Assert.Throws<OperationCanceledException>(() => maps.For(GroundCatalog.Get(Burrow))));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(cached, await Task.Run(() => maps.For(outdoor)).WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            release.Set();
+            await loading;
         }
     }
 

@@ -64,6 +64,8 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
     private uint _pendingGuid;
     private ActionHandle? _fieldUse;
     private ManaUse _fieldPick;
+    private ManaDrain? _capture;
+    private bool _looting;
     private double _fieldNextAt;
     private int _chargedHeld;
 
@@ -230,10 +232,12 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="now">The session clock.</param>
-    public void Step(IGameSessionView session, double now)
+    public void Step(IGameSessionView session, double now) => Step(session, now, null);
+
+    internal void Step(IGameSessionView session, double now, Scenarios.FightScenario? fight)
     {
         ArgumentNullException.ThrowIfNull(session);
-        FieldRefill(session, now);
+        FieldRefill(session, now, fight);
         if (_pending is not null)
         {
             if (_pending.Outcome is null)
@@ -265,7 +269,7 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
     /// <summary>
     /// M6 item 14: the field refill (see the class remarks): the outcome of a use in flight, else, every <see cref="FieldCheckSeconds"/>, the worn items that would be empty before she is next home and the charged stone used for them.
     /// </summary>
-    private void FieldRefill(IGameSessionView session, double now)
+    private void FieldRefill(IGameSessionView session, double now, Scenarios.FightScenario? fight)
     {
         if (_fieldUse is { } sent)
         {
@@ -275,6 +279,22 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
             }
 
             _fieldUse = null;
+            if (_capture is { } capture)
+            {
+                _capture = null;
+                var confirmed = outcome.Kind == ActionOutcomeKind.Confirmed && !session.State.Self.Inventory.Contains(capture.Item.Guid);
+                if (confirmed)
+                {
+                    PackTally.AddCapture();
+                }
+
+                // Require a different reading before this stone can be used again.
+                _fieldSpent[capture.Stone.Guid] = capture.Stone.Mana;
+                session.Actions.Identify(capture.Stone.Guid, ActionSource.Host);
+                log.Info(category, $"gear mana: field capture: {outcome.Kind}, donor gone={confirmed}, refreshing '{capture.Stone.Name}'");
+                return;
+            }
+
             var stone = _fieldPick.Stone;
             if (outcome.Kind == ActionOutcomeKind.Confirmed)
             {
@@ -302,7 +322,11 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
             return;
         }
 
-        if (now < _fieldNextAt)
+        // The first turn after a corpse closes can already have an economical
+        // donor. Preserve the retry delay of a failed use.
+        var wasLooting = _looting;
+        _looting = fight is { LootBusy: true };
+        if (_looting || (now < _fieldNextAt && (!wasLooting || _fieldNextAt - now > FieldCheckSeconds)))
         {
             return;
         }
@@ -314,9 +338,10 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
             return;
         }
 
-        var stones = WornManaRefill.StonesOf(state).Where(s => s.Charged && _fieldTries.GetValueOrDefault(s.Guid) < FieldTriesAStone && !(_fieldSpent.TryGetValue(s.Guid, out var spent) && spent == s.Mana)).ToList();
+        var held = WornManaRefill.StonesOf(state);
+        var stones = held.Where(s => s.Charged && _fieldTries.GetValueOrDefault(s.Guid) < FieldTriesAStone && !(_fieldSpent.TryGetValue(s.Guid, out var spent) && spent == s.Mana)).ToList();
         _chargedHeld = stones.Count;
-        if (Memory.HomeStepActive(now))
+        if (Memory.HomeStepActive(now) || state.Containers.Viewed is not null)
         {
             return; // the home step owns the stones while it works
         }
@@ -335,6 +360,15 @@ public sealed partial class WornManaWatch(ILogSink log, string category)
         var ready = due.Count == 0 && Memory.ChargesAtOnce ? WornManaRefill.ReadyCharge(worn, stones) : null;
         if (due.Count == 0 && ready is null)
         {
+            if (fight is not null && worn.Count > 0 && held.Exists(s => !s.Charged && s.Efficiency > 0)
+                && fight.FieldReserve(session, now, held) is { } drain
+                && !(_fieldSpent.TryGetValue(drain.Stone.Guid, out var last) && last == drain.Stone.Mana))
+            {
+                _capture = drain;
+                log.Info(category, "gear mana: field capture: " + drain.Why);
+                _fieldUse = session.Actions.UseManaStone(drain.Stone.Guid, drain.Item.Guid, ActionSource.Automation);
+            }
+
             return;
         }
 

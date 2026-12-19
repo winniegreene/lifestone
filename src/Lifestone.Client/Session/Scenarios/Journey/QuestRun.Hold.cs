@@ -1,11 +1,13 @@
 using System.Globalization;
-using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.World;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -21,8 +23,8 @@ public sealed record QuestHoldNow(string Place, string Quest, int Level, long Sh
 /// <summary>
 /// The quest's hold (<see cref="QuestHunt.HoldBeforeStep"/>; docs/session.md section 80, "A hunt in the quest's dungeon"): before the way out, she hunts the dungeon until handing the quest in would bring her to its ladder's
 /// <c>before_level</c> (<see cref="QuestHoldRead"/>). Check, act, check: the read before (her experience, the hand-in's, the level's total from the xp table, what is short); each turn she fights what attacks her or what she sees
-/// (<see cref="QuestStepLeg.DefendIfAttacked"/>), else walks to the next of the quest's own places in the dungeon with the walk's fight-back; each gain of experience is one line; the read after. It ends by name: <c>reached</c>,
-/// <c>pack-full</c> (the cash part only: her load reached <see cref="QuestHoldCashRule.CashLoadPercent"/> of her capacity), <c>idle</c> (a WARN: <see cref="QuestHunt.IdleSeconds"/> with no creature in sight and no experience gained), <c>left-dungeon</c> or <c>walk-refused</c> (WARNs); the quest goes on to its way out in every case. Her vitals and
+/// (<see cref="QuestStepLeg.DefendIfAttacked"/>), else approaches a living target with the walk's fight-back; each gain of experience is one line; the read after. It ends by name: <c>reached</c>,
+/// <c>pack-full</c> (the cash part only: her load reached <see cref="QuestHoldCashRule.CashLoadPercent"/> of her capacity), <c>idle</c> (a WARN: <see cref="QuestHunt.IdleSeconds"/> with no creature in sight and no experience gained), or <c>left-dungeon</c> (WARN); the quest goes on to its way out in every case. Her vitals and
 /// retreat rules are the walk's and the fight's, unchanged. With a <c>[QuestCash]</c> line for the quest in her settings file the hold also lasts while her coin and the loot's payout fall short of the next rung's way in (<see cref="QuestHoldCashRule"/>,
 /// <see cref="GateCashRead"/>), read again each second and told in a <c>hold: cash</c> line at each change.
 /// </summary>
@@ -50,124 +52,127 @@ public sealed partial class QuestRun : IStationSays
             yield break;
         }
 
-        if (Read(out var why) is not { } read)
+        if (ReadNeed(out var why) is not { } need)
         {
             HoldWarn($"hold: {why}: no hold; the quest goes on");
             yield break;
         }
 
-        var dungeon = Context.Grounds.FirstOrDefault(g => g.InLandblocks(hunt.Landblock << 16));
+        var read = need.Experience;
+        var dungeon = HuntGround;
         var place = dungeon?.Name ?? "the dungeon"; // a plain word for the HUD: a landblock no ground profile holds
         var questName = AutopilotPlain.Place(_quest.Name);
         Log(string.Create(c, $"hold: check before: level {q.Level}; {read} ({hunt.Source}; the hand-in: {_quest.Experience!.Source}); {(read.Holds ? $"she hunts {place} before the way out until the hand-in reaches level {read.Level}" : $"no hold: handing in reaches level {read.Level}")}"));
-        var want = S.State.OwnerFigures.CashOf(_quest.Key); // the settings file's [QuestCash] line of this quest: no line, no cash hold
-        var cashOn = want is not null;
-        var counters = cashOn ? TripDesk.For(S.State).Reading(dungeon ?? Context.Dungeon) : null;
-        var cash = CashRead(counters, read.Level, want, out var packFull);
-        if (cashOn && cash is { } before)
+        if (need.Cash is { } before)
         {
-            Log($"hold: cash before: {before} (the settings file's [QuestCash] {_quest.Key} = {want}){(packFull ? "; her load is at the cash hold's line" : string.Empty)}");
+            Log($"hold: cash before: {before} (the settings file's [QuestCash] {_quest.Key} = {S.State.OwnerFigures.CashOf(_quest.Key)}){(need.PackFull ? "; no free slot or load capacity remains for the cash hold" : string.Empty)}");
         }
 
-        if (cashOn && cash is { Holds: true } && packFull)
-        {
-            HoldWarn("hold: cash ends: her load is at the cash hold's line (hold:pack-full); the hold goes on for the experience alone");
-            (cashOn, cash) = (false, null);
-        }
-
-        if (QuestHoldCashRule.Reason(cashOn, read, cash, packFull) == QuestHoldReason.None)
+        EndCashIfFull(need);
+        if (need.Enough)
         {
             yield break;
         }
 
-        var tour = TourOf(hunt);
+        var refusedTargets = new HashSet<uint>();
         var idle = hunt.IdleSeconds!.Value;
         var clock = new QuestHoldClock(S.Clock.Now, q.TotalExperience);
         var (started, killsBefore, xpBefore) = (S.Clock.Now, Kills, q.TotalExperience);
-        var next = NearestOf(tour);
-        HoldNow = HoldStateOf(place, questName, read, cashOn ? cash : null);
-        var cashLogged = cash?.Short ?? 0;
-        var cashAt = S.Clock.Now;
+
+        // Once money alone keeps her here, kills without sale proceeds must
+        // not extend the hold forever. Give the cash goal its own full window.
+        var bestShortfall = need.Cash?.Short ?? long.MaxValue;
+        var lastCashGain = started;
+
+        // Read during pursuit as well as between legs. A partial award resets the same idle clock.
+        string? EndReason()
+        {
+            var now = S.Clock.Now;
+            clock.Saw(LastSightAt);
+            var previous = need;
+            need = ReadNeed(out _) ?? previous;
+            read = need.Experience;
+            if (clock.Read(now, q.TotalExperience) is var rise and > 0)
+            {
+                Log(string.Create(c, $"hold: +{rise:N0} experience ({Kills - killsBefore} kill(s) in the hold, {now - started:0} s); {read}"));
+            }
+
+            if (need.Reason == QuestHoldReason.Cash && need.Cash is { } quote &&
+                (previous.Reason != QuestHoldReason.Cash || quote.Short < bestShortfall))
+            {
+                (bestShortfall, lastCashGain) = (quote.Short, now);
+            }
+
+            if (need != previous)
+            {
+                if (need.Cash is { } moved && moved.Short != (previous.Cash?.Short ?? 0))
+                {
+                    Log($"hold: cash: short {previous.Cash?.Short ?? 0:N0} -> {moved.Short:N0} ({Kills - killsBefore} kill(s) in the hold, {now - started:0} s); {moved}");
+                }
+
+                EndCashIfFull(need);
+                HoldNow = HoldStateOf(place, questName, need);
+            }
+
+            return need.Enough ? (_cashEnded ? "pack-full" : "reached")
+                : !Hunting ? "left-dungeon"
+                : need.Reason == QuestHoldReason.Cash ? (now - lastCashGain >= idle ? "cash-idle" : null)
+                : clock.Over(now, idle) ? "idle" : null;
+        }
+
+        HoldNow = HoldStateOf(place, questName, need);
         _said = (S.Clock.Now, AutopilotPlain.QuestHoldStory(HoldNow));
-        Log(string.Create(c, $"hold: the tour is the quest's own {tour.Count} place(s) in {place}; the bound: {idle:0} s with no creature in sight and no experience gained"));
+        Log(string.Create(c, $"hold: seeking living targets in {place}; the bound: {idle:0} s with no creature in sight and no experience gained"));
         string end;
-        var packEnd = false;
         try
         {
             while (true)
             {
                 yield return null; // every turn gives the frame back
-                var now = S.Clock.Now;
-                clock.Saw(LastSightAt);
-                if (clock.Read(now, q.TotalExperience) is var rise and > 0)
+                if (EndReason() is { } reason)
                 {
-                    read = Read(out _) ?? read with { Experience = q.TotalExperience };
-                    HoldNow = HoldStateOf(place, questName, read, cashOn ? cash : null);
-                    Log(string.Create(c, $"hold: +{rise:N0} experience ({Kills - killsBefore} kill(s) in the hold, {now - started:0} s); {read}"));
-                }
-
-                if (cashOn && now - cashAt >= 1)
-                {
-                    cashAt = now;
-                    cash = CashRead(counters, read.Level, want, out packFull) ?? cash;
-                    if (cash is { } moved && moved.Short != cashLogged)
-                    {
-                        Log($"hold: cash: short {cashLogged:N0} -> {moved.Short:N0} ({Kills - killsBefore} kill(s) in the hold, {now - started:0} s); {moved}");
-                        cashLogged = moved.Short;
-                        HoldNow = HoldStateOf(place, questName, read, moved);
-                    }
-
-                    if (packFull && cash is { Holds: true })
-                    {
-                        HoldWarn("hold: cash ends: her load is at the cash hold's line (hold:pack-full); the hold goes on for the experience alone");
-                        (cashOn, packEnd) = (false, true);
-                        HoldNow = HoldStateOf(place, questName, read, null);
-                    }
-                }
-
-                if (QuestHoldCashRule.Reason(cashOn, read, cash, packFull) == QuestHoldReason.None)
-                {
-                    end = packEnd ? "pack-full" : "reached";
+                    end = reason;
                     break;
                 }
 
-                if (!Hunting)
-                {
-                    end = "left-dungeon";
-                    HoldWarn(string.Create(c, $"hold: she left {place} (cell 0x{S.State.Self.Position?.CellId ?? 0:X8}) with {read.Short:N0} experience short: the hold ends (hold:left-dungeon); the quest goes on"));
-                    break;
-                }
-
-                if (clock.Over(now, idle))
-                {
-                    end = "idle";
-                    HoldWarn(string.Create(c, $"hold: {clock.Idle(now):0} s with no creature in sight and no experience gained (the bound {idle:0} s: {hunt.Source}): the hold ends with {read.Short:N0} experience short (hold:idle); the quest goes on"));
-                    break;
-                }
-
-                if (LiveAttacker() != 0 || SeenTarget() != 0)
+                if (DefenceTarget().Target != 0)
                 {
                     foreach (var h in DefendIfAttacked()) { yield return h; }
 
                     continue;
                 }
 
-                if (tour.Count == 0)
+                if (S.State.Self.Position is not { } here)
                 {
-                    foreach (var h in Pause(1)) { yield return h; }
+                    continue;
+                }
+
+                var (guid, target, _) = HuntTarget(in here, S.Clock.Now, refusedTargets);
+                if (guid == 0)
+                {
+                    foreach (var h in Pause(0.5)) { yield return h; }
 
                     continue;
                 }
 
-                var (cell, at, name) = tour[next];
-                next = (next + 1) % tour.Count;
-                foreach (var h in TravelFightingBack(new TravelRequest(Destination(name, cell, at), TravelPurpose.Cell), "the hold's walk to " + name, optional: true)) { yield return h; }
+                var name = NameOf(guid);
+                var kills = Kills;
+                bool Reconsider() => EndReason() is not null || Kills != kills ||
+                    !S.State.Objects.TryGet(guid, out var creature) || !HostileReach.LivingCreature(S.State, creature) ||
+                    S.Live.At(creature) is not { } at || !hunt.In(at.CellId) ||
+                    at.ToGlobal().DistanceTo(target.ToGlobal()) > CastRange / 2;
+
+                var goal = Destination(name, target.CellId, target.Frame.Origin);
+                // Keep the creature as the navigation goal so its own collision
+                // cylinder cannot make the endpoint unreachable. The existing
+                // fight-back interrupts the walk as soon as casting is possible.
+                var approach = new TravelRequest(goal, TravelPurpose.Cell, guid, PortalKeepOff.StoreyMetres);
+                foreach (var h in TravelFightingBack(approach, $"the hunt for {name} 0x{guid:X8}", optional: true, finished: Reconsider)) { yield return h; }
 
                 if (LastTravelFailure is { } refused)
                 {
-                    end = "walk-refused";
-                    HoldWarn($"hold: the walk to {name} was refused ({refused}): the hold ends with {read.Short:N0} experience short (hold:walk-refused); the quest goes on");
-                    break;
+                    refusedTargets.Add(guid);
+                    HoldWarn($"hold: cannot reach {name} 0x{guid:X8} ({refused}), looking for another target");
                 }
             }
         }
@@ -176,117 +181,91 @@ public sealed partial class QuestRun : IStationSays
             HoldNow = null;
         }
 
-        var cashShort = cashOn || packEnd ? cash?.Short ?? 0 : 0;
+        if (end == "left-dungeon")
+        {
+            HoldWarn(string.Create(c, $"hold: she left {place} (cell 0x{S.State.Self.Position?.CellId ?? 0:X8}) with {read.Short:N0} experience short: the hold ends (hold:left-dungeon); the quest goes on"));
+        }
+        else if (end == "cash-idle")
+        {
+            _cashEnded = true;
+            HoldWarn(string.Create(c, $"hold: cash target still short by {bestShortfall:N0} after {idle:0} s without improvement (hold:cash-idle). Returning to town to sell."));
+        }
+        else if (end == "idle")
+        {
+            HoldWarn(string.Create(c, $"hold: {clock.Idle(S.Clock.Now):0} s with no creature in sight and no experience gained (the bound {idle:0} s: {hunt.Source}): the hold ends with {read.Short:N0} experience short (hold:idle); the quest goes on"));
+        }
+
+        var cash = need.Cash;
+        var cashShort = cash?.Short ?? 0;
         _said = (S.Clock.Now, AutopilotPlain.QuestHoldOver(place, questName, read.Level, read.Short, cashShort, cash?.For));
         _read = string.Create(c, $"hold={end} short={read.Short}{(cash is null ? string.Empty : $" cash_short={cash.Value.Short}")}");
         Log(string.Create(c, $"hold: check after: {end}: {read}; +{q.TotalExperience - xpBefore:N0} experience, {Kills - killsBefore} kill(s) in {S.Clock.Now - started:0} s{(cash is { } after ? $"; {after}" : string.Empty)}"));
     }
 
-    private static QuestHoldNow HoldStateOf(string place, string quest, QuestHoldRead read, GateCashRead? cash) =>
-        new(place, quest, read.Level, read.Short, cash is { Holds: true } ? cash.Value.Short : 0, cash is { Holds: true } ? cash.Value.For : null);
+    private static QuestHoldNow HoldStateOf(string place, string quest, QuestHoldCashRule.Status need) =>
+        new(place, quest, need.Experience.Level, need.Experience.Short, need.NeedsCash ? need.Cash!.Value.Short : 0, need.NeedsCash ? need.Cash!.Value.For : null);
 
-    /// <summary>The cash read of the hold (<see cref="QuestHoldCashRule"/>), or null with no counters or no read (told once as a WARN with its TODO name); <paramref name="packFull"/> is her load at <see cref="QuestHoldCashRule.CashLoadPercent"/> of her capacity.</summary>
-    private GateCashRead? CashRead(LogisticsCounters? counters, int level, QuestCashWant? want, out bool packFull)
+    private void EndCashIfFull(QuestHoldCashRule.Status need)
     {
-        packFull = false;
-        if (counters is null || want is not { } asked)
+        if (!_cashEnded && need.PackFull && need.Cash is { Holds: true })
+        {
+            _cashEnded = true;
+            HoldWarn("hold: cash ends: no free slot or load capacity remains for the cash hold (hold:pack-full); the hold goes on for the experience alone");
+        }
+    }
+
+    private bool _cashEnded;
+    private GateCashRead? _cash;
+    private string? _cashWhy;
+    private double _cashAt = double.NegativeInfinity;
+    private (int Items, int Burden, int Coins) _quotedPack;
+    private HuntingGround? HuntGround => Context.Grounds.FirstOrDefault(g => g.InLandblocks(_quest.Hunt!.Landblock << 16));
+
+    private protected override bool Collecting => Hunting && CurrentStep < _quest.Hunt?.HoldBeforeStep;
+
+    private protected override QuestHoldCashRule.Status? HuntNeed => Hunting ? ReadNeed(out _) : null;
+
+    // XP can arrive between a walk stop and its cast. Only the expensive sale quote is
+    // throttled. Reprice immediately when loot enters the pack, even within that second.
+    private QuestHoldCashRule.Status? ReadNeed(out string why)
+    {
+        var q = S.State.Self.Qualities;
+        if (QuestHoldRead.Of(_quest, S.XpTable?.CharacterLevelXpList, q.TotalExperience, q.Level, out why, Rating.HerSheetLive.QuestXpModifier(q)) is not { } read)
         {
             return null;
         }
 
-        var cash = counters.NextGateCash(S.State, level, asked, out var why);
-        if (cash is null)
+        if (S.State.OwnerFigures.CashOf(_quest.Key) is not { } want)
         {
-            if (_cashWhy != why)
-            {
-                _cashWhy = why;
-                HoldWarn($"hold: no cash read: {why}: the hold lasts for the experience alone");
-            }
+            return new(read, null, false);
+        }
 
-            return null;
+        if (_cashEnded)
+        {
+            return new(read, _cash, true);
         }
 
         var load = Fighter.LootContext.Of(S.State);
-        packFull = load.Capacity > 0 && (long)load.Burden * 100 >= (long)load.Capacity * QuestHoldCashRule.CashLoadPercent;
-        return cash;
-    }
-
-    private double _enoughAt = double.NegativeInfinity;
-    private (bool Enough, bool CashShort) _enough;
-
-    /// <inheritdoc />
-    protected override bool HuntHasEnough => EnoughNow().Enough;
-
-    /// <inheritdoc />
-    protected override int LootLoadPercent => EnoughNow().CashShort ? QuestHoldCashRule.CashLoadPercent : 100;
-
-    /// <summary>
-    /// The hold's own read, made while she walks the quest's steps in its dungeon (once a second): enough when <see cref="QuestHoldCashRule.Reason"/> is none, the read the hold makes before the way out; the cash short while the
-    /// quest's <c>[QuestCash]</c> line still holds her. Outside the dungeon, or with nothing read, neither.
-    /// </summary>
-    private (bool Enough, bool CashShort) EnoughNow()
-    {
-        var now = S.Clock.Now;
-        if (now - _enoughAt < 1)
+        var pack = (S.State.Self.Inventory.Count, load.Burden, PurseView.CoinUnreadAsZero(S.State));
+        if (S.Clock.Now - _cashAt >= 1 || pack != _quotedPack)
         {
-            return _enough;
+            (_cashAt, _quotedPack) = (S.Clock.Now, pack);
+            var counters = TripDesk.For(S.State).Reading(HuntGround ?? Context.Dungeon);
+            if (counters.NextGateCash(S.State, read.Level, want, out var reason, Context.Spells, want.Pyreals is null ? Context.Facts.EarlySupplyGround?.Invoke(S, read.Level) : null) is { } quote)
+            {
+                _cash = quote;
+            }
+            else if (_cashWhy != reason)
+            {
+                _cashWhy = reason;
+                HoldWarn($"hold: no cash read: {reason}: {(_cash is null ? "the hold lasts for the experience alone" : "using the last quote")}");
+            }
         }
 
-        _enoughAt = now;
-        _enough = (false, false);
-        if (_quest.Hunt is not { } hunt || !Hunting || _quest.Experience is null || Read(out _) is not { } read)
-        {
-            return _enough;
-        }
-
-        var want = S.State.OwnerFigures.CashOf(_quest.Key);
-        var counters = want is not null ? TripDesk.For(S.State).Reading(Context.Grounds.FirstOrDefault(g => g.InLandblocks(hunt.Landblock << 16)) ?? Context.Dungeon) : null;
-        var cash = CashRead(counters, read.Level, want, out var packFull);
-        _enough = (QuestHoldCashRule.Reason(want is not null, read, cash, packFull) == QuestHoldReason.None, want is not null && !packFull && cash is { Holds: true });
-        return _enough;
+        var full = PackView.MainPackFree(S.State) <= 0 ||
+            (load.Capacity > 0 && (long)load.Burden * 100 >= (long)load.Capacity * QuestHoldCashRule.CashLoadPercent);
+        return new(read, _cash, full);
     }
-
-    private string? _cashWhy;
-
-    private QuestHoldRead? Read(out string why) =>
-        QuestHoldRead.Of(_quest, S.XpTable?.CharacterLevelXpList, S.State.Self.Qualities.TotalExperience, S.State.Self.Qualities.Level, out why);
 
     private void HoldWarn(string text) => Context.Log.Warn("station", string.Create(CultureInfo.InvariantCulture, $"[live {Name} t={S.Clock.Now:0.0}] {text}"));
-
-    /// <summary>The quest's own places in the dungeon (its steps' places with a point, in file order, each once): the hold's tour, walked by the quest's steps already.</summary>
-    private List<(uint Cell, Vector3 At, string Name)> TourOf(QuestHunt hunt)
-    {
-        var tour = new List<(uint, Vector3, string)>();
-        foreach (var step in _quest.Steps)
-        {
-            if (step.Place is { Point: { } point } place && hunt.In(place.Cell) && !tour.Exists(t => t.Item1 == Cell(place.Cell) && t.Item2 == point))
-            {
-                tour.Add((Cell(place.Cell), point, place.Name));
-            }
-        }
-
-        return tour;
-    }
-
-    /// <summary>The index of the tour's place nearest her (0 for an empty tour or no position); the places and she are in one landblock, so its local points are compared.</summary>
-    private int NearestOf(List<(uint Cell, Vector3 At, string Name)> tour)
-    {
-        if (S.State.Self.Position is not { } here)
-        {
-            return 0;
-        }
-
-        var best = 0;
-        var bestMetres = float.MaxValue;
-        for (var i = 0; i < tour.Count; i++)
-        {
-            var d = Vector3.Distance(tour[i].At, here.Origin);
-            if (d < bestMetres)
-            {
-                (best, bestMetres) = (i, d);
-            }
-        }
-
-        return best;
-    }
 }

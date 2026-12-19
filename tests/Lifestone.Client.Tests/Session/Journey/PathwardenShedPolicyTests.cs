@@ -72,6 +72,28 @@ public sealed class PathwardenShedPolicyTests
         public IEnumerable<uint> Drops => Rig.R.H.Net.Sends.Where(s => s.Kind == FakeSendKind.DropItem).Select(s => s.Guid);
     }
 
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void Pathwarden_takes_the_optional_charge_only_with_room_in_the_kit(int held, bool take)
+    {
+        var w = new Chestside();
+        const uint charge = 0x80000E12;
+        w.Rig.OnOpen[Chest] = () =>
+        {
+            w.Rig.ChestOpens(Chest, charge);
+            w.Rig.ChestItem(charge, 4616, "Great Mana Stone", Chest);
+        };
+        for (uint i = 0; i < held; i++)
+        {
+            w.Rig.ValuedItem(0x80000E20 + i, 2435, "Mana Stone", PackRules.ManaStoneType, 500, 50);
+        }
+
+        var log = w.Run(plate: false);
+        Assert.Contains($"close:{Chest:X8}", w.Rig.Events);
+        Assert.True(w.Rig.Events.Contains($"pick-up:{charge:X8}") == take, log);
+    }
+
     public static TheoryData<bool, bool> Forms => new() { { true, true }, { true, false }, { false, true }, { false, false } };
 
     [Theory]

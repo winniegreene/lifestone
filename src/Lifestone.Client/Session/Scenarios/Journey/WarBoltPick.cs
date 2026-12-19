@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Vitals;
@@ -23,6 +24,54 @@ public static class WarBoltPick
     /// </summary>
     /// <param name="state">The session's read model.</param>
     public static double FightChance(GameState state) => Wardrobe.For(state).KeepCastChance;
+
+    internal static double BoltFactor(GameState state, uint wcid, string element) =>
+        Bestiary.ResistOf(wcid, element) * CasterWar.Held(state).Whole(element);
+
+    /// <summary>Cheapest known lower bolt on the same line whose lowest ordinary hit covers the remaining health.</summary>
+    internal static SpellInfo? Finisher(GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, SpellInfo top, uint wcid,
+        double remaining, double distance, double chance, string? account, IReadOnlySet<uint> refused,
+        IReadOnlySet<uint>? shortStock = null, Func<double, double>? vulnerability = null, double clock = 0)
+    {
+        var self = state.Self;
+        if (!state.OwnerFigures.OptimizeCombat || remaining <= 0 || BoltElement.ElementOfSpell(top.Id) is not { } element
+            || !WarSpellData.TryGet(top.Id, out var current) || current.Level <= 1
+            || !GearCasts.TryCurrentSkill(self.Qualities, MageTemplate.WarMagic, out var war, out _)
+            || !self.Qualities.TryGetSkill(MageTemplate.WarMagic, out var skill))
+        {
+            return null;
+        }
+
+        var factor = BoltFactor(state, wcid, element);
+        var ids = WarSpellData.BoltLineIds[element];
+        var held = LevelFloor.HeldForAccount(state, MagicSchool.WarMagic, account);
+        ManaOrder.TryManaConversion(self.Qualities, out var conversion);
+        double Cost(SpellInfo info) => ManaConversionModel.ExpectedCost(info.BaseMana, info.Power, conversion, (info.Flags & SpellFlags.IgnoresManaConversion) != 0);
+        var cost = Cost(top);
+        SpellInfo? best = null;
+        for (var i = 0; i < current.Level - 1; i++)
+        {
+            var id = ids[i];
+            if (!self.Spellbook.Knows(id) || refused.Contains(id) || shortStock?.Contains(id) == true
+                || !spells.TryGetValue(id, out var info) || !WarSpellData.TryGet(id, out var row)
+                || !Reaches(war, info.Power, chance) || distance > FightScenario.CastRange(info, skill.Init + skill.Ranks)
+                || Cost(info) >= cost || (held is not null && LevelFloor.ShortOf(held, info, out _, account)))
+            {
+                continue;
+            }
+
+            var seconds = CastCycleMeter.For(state).TryMean(id, out var cycle, out _) ? cycle : FightScenario.DebuffCastSeed(ProjectilesInFlight.DefaultModel.Settings);
+            var multiplier = vulnerability?.Invoke(clock + seconds + distance / row.SpeedMetresPerSecond) ?? 1;
+            var roll = new BoltRoll(BoltElement.LineOf(row, info.Power), war, 0, factor * multiplier);
+            if (roll.Finishes(remaining))
+            {
+                best = info;
+                cost = Cost(info);
+            }
+        }
+
+        return best;
+    }
 
     /// <summary>The cap that lets every level of a line count, level VIII included.</summary>
     public const int NoCap = int.MaxValue;

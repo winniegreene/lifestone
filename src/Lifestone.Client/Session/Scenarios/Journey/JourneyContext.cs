@@ -480,6 +480,10 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<IGameSessionView, HuntingGround?>? NextRungGround { get; set; }
 
+    /// <summary>The optional early destination to provision for the projected hand-in level.</summary>
+    public Func<IGameSessionView, int, HuntingGround?>? EarlySupplyGround { get; set; }
+
+
     /// <summary>
     /// The read of <see cref="NextRungGround"/> again, after the buff bot's stop and her pass at home, when the first read moved her nowhere: the ground it moves her to, else null (docs/session.md section 149,
     /// <c>m6-gate-scrolls-first</c>). The autopilot reads again only when a gate held the first read and the option is on. Null: none read.

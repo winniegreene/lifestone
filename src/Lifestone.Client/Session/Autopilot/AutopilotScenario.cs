@@ -531,6 +531,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.PassAtHomeDue = options.Job == AutopilotJob.LevelUp ? PassAtHomeDue : null; // M6 audit (finding 9): a trip that leaves a big pass due casts it at home, never in the ground
         _context.Facts.PassBesideBot = options.Job == AutopilotJob.LevelUp ? new BesideBot(this) : null; // the owner, 2026-11-22: she casts her own pass while the bot casts
         _context.Facts.BotStopOwner = options.Job == AutopilotJob.LevelUp ? new BotStop(this) : null; // her own pass after a failed stop, and the stop for the fee's scarabs
+        _context.Facts.EarlySupplyGround = options.Job == AutopilotJob.LevelUp ? EarlySupplyGround : null;
         _context.Facts.NextRungGround = options.Job == AutopilotJob.LevelUp ? NextRungGroundAtTripEnd : null; // M6 sprint (m6-trip-next-rung): a trip that ends in a move-on buys the next rung's lines too
         _context.Facts.NextRungGroundAfterPass = options.Job == AutopilotJob.LevelUp ? NextRungGroundAfterPass : null; // a gate the visit's pass opened moves her from town (m6-gate-scrolls-first)
         _context.Facts.ReachGrounds = options.Job == AutopilotJob.LevelUp ? () => _nextRungReach : null; // the errand and gate grounds of the last read, in the visit's union
@@ -886,7 +887,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         BindWatch(); // M6 item 14: a respawn is judged against the proven lifestone; the tie follows what the server said
-        _manaWatch.Step(session, _clock); // M5 7 S2b: each worn item's mana re-read every few minutes (ACE pushes none as it burns)
+        _manaWatch.Step(session, _clock, _state == AutopilotState.Fight ? LootFight() : null); // M5 7 S2b: each worn item's mana re-read every few minutes (ACE pushes none as it burns)
         AnswerUnasked(session); // M6 5 Q5: the server's unasked Yes/No (m5-6-headless-confirm-reply)
         LadderSpendTick(session); // M6 7 R: a mid-run spend's raises, in any state
         KillTaskWatch(session); // M6 14 guard task: the server's lines of the kill tasks (the counter, the giver's talk), in any state
@@ -1348,9 +1349,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return instead; // M6 8: no way home works before the walk begins: the last resort, not the walk
         }
 
-        if ((ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && LifestoneForTapers(spec.Name) is { } lifestone)
+        if ((ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && LifestoneForMissingRecall(spec.Name) is { } lifestone)
         {
-            return lifestone; // too few tapers to cast the way home: /lifestone (the owner, 2026-12-17)
+            return lifestone; // use the sanctuary when the spell link or components are missing
         }
 
         _firstPickLeaving = null; // a run that begins is no longer the departure that waited
@@ -1611,7 +1612,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus RunStep(IGameSessionView session, double now)
     {
         var run = _run!;
-        if (_deathSeen && _state != AutopilotState.Death)
+        var nested = _state == AutopilotState.Trip && run is IStationSubFight { SubFight: FightScenario { KeepsHerBars: true, StopReason: null } fight } ? fight : null;
+        var activity = ActivityDirector.Select(_state, _deathSeen, nested is not null,
+            _survivalKeeper || _survivalModeBack || (_survivalHeld && !_subFloorWaits));
+        if (activity == StationActivity.Death)
         {
             return DenRunDied() ?? UnscriptedDeath(); // a death in any state: the station in progress is ended here (the real fight ends itself on it too); M6 item 14: a death on the den run ends the run, with no death station
         }
@@ -1630,25 +1634,37 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             }
         }
 
-        if (_state == AutopilotState.Fight)
+        if (nested is null && _subFightWatched is not null)
         {
-            WatchFight(session);
-            LadderMidRunSpend(session); // M6 7 R: the spend soon after a level-up, the fight running
+            _subFightWatched = null;
+            _subFloorWaits = false;
+            _log.Info(LogCategory, $"survival: {StateName(_state)}: back: the station's fight ended or is stopping: the layer and the vitals guard decide again (M6 16 E3.1)");
         }
-        else if (SubFightKeepingHerBars() is { } kept)
+
+        // Only the selected owner can hold or end the station. A null verdict yields to its
+        // existing executor below. Never tick a second owner when the first yields.
+        switch (activity)
         {
-            if (SubFightWatch(session, kept) is { } left)
-            {
-                return left; // M6 16 E3.1: a quest's sub-fight keeps her bars as a ground fight does (no heal pick of the guard, no wait of the layer); what the outer loop asks of it instead is AutopilotScenario.SubFightWatch.cs's
-            }
-        }
-        else if (SurvivalFrame(session, now) is { } survival)
-        {
-            return survival; // M6 8 K: the survival layer: a wait: the station is not stepped this frame and resumes where it stopped; a leave: it has ended by name and she goes home
-        }
-        else if (StationWaitStands(session) is { } stands)
-        {
-            return stands; // M6 7 BD: the one rule, in a station's wait: it ends, she fights back, it runs again
+            case StationActivity.GroundCombat:
+                WatchFight(session);
+                LadderMidRunSpend(session);
+                break;
+            case StationActivity.QuestCombat:
+                if (SubFightWatch(session, nested!) is { } left)
+                {
+                    return left;
+                }
+
+                break;
+            case StationActivity.GuardedStation:
+                if ((SurvivalFrame(session, now) ?? StationWaitStands(session)) is { } held)
+                {
+                    return held;
+                }
+
+                break;
+            default:
+                throw new InvalidOperationException($"Unhandled station activity {activity}");
         }
 
         if ((_state == AutopilotState.Travel && IsRung(_spec)) || _state == AutopilotState.Trip || _state == AutopilotState.Death)
@@ -1764,7 +1780,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 {
                     _afterTripPass = false;
                     _log.Info(LogCategory, "ladder: pass: check after: the pass the trip's end owed ended: what waited for it starts now (m6-pass-before-errand)");
-                    return ErrandPendingStarts() ?? ErrandAfterTrip() ?? VillaErrand("after the trip's pass", boundary: true) ?? EnterKnown("after the trip's pass");
+                    return ResumeAfterShopping("after the trip's pass");
                 }
 
                 var walkedHome = _passHomeWalked;
@@ -1792,9 +1808,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     if (!ok && RecallRefusal.InText(why, RecallRefusalKind.NoLifestoneTie))
                     {
                         // M5 7 F30 (soak round 6: a mage re-created and never bound logged off in the den after two refused recalls): a second try cannot succeed and the stop does not walk out to bind; the mage build binds after a re-create.
-                        DisposeRun();
-                        _log.Error(LogCategory, $"autopilot: not bound: the build binds after a re-create (the recall home before the stop was refused with {NoLifestoneRefusal}; no walk out to bind): {why}");
-                        return FinishFinal(arrived: false, "not bound: the build binds after a re-create");
+                        // A refused link says nothing about her sanctuary. The
+                        // native command can still bring her home after a restart.
+                        return _session is { } here && LifestoneHome(here, RecallHomeSpec.Name, $"spell link refused ({NoLifestoneRefusal})") is { } command
+                            ? command
+                            : LastResortStop("no-link", "the spell link was refused and the sanctuary command cannot start");
                     }
 
                     return ok ? BeginFinalSettle() : FinalAttemptFailed($"the recall home station failed: {why ?? "failed"}");
@@ -1802,6 +1820,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
                 if (!ok && ReferenceEquals(_spec, RecallHomeSpec) && RecallRefusal.InText(why, RecallRefusalKind.NoLifestoneTie))
                 {
+                    if (_context.Facts.Bound && _session is { } bound && LifestoneHome(bound, RecallHomeSpec.Name, $"spell link refused ({NoLifestoneRefusal})") is { } command)
+                    {
+                        return command;
+                    }
+
                     return NoBind(why);
                 }
 
@@ -2761,14 +2784,14 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _forcedTripDone = true;
             reason = FightStopReason.ForcedTrip;
         }
-        else if (RetreatDue(session, "fight"))
+        else if (FightRetreat(session, fight) is var retreat && retreat != RetreatAction.Continue)
         {
-            // M6 6 F2: under the ground's line and losing (the incoming beats the payable heal, nothing payable, or the emergency set aside), held RetreatHoldSeconds.
-            // M6 8 (the sixth death): a retreat whose recall is not paid for waits while the fight drinks for it (FightScenario.DrinkForRecall); the way home's need would fail and she would stand.
-            if (!(WayOutOn() && fight is FightScenario drinks && drinks.DrinkForRecall(session)) && RetreatLeavesNow(session, fight))
+            if (retreat == RetreatAction.Wait)
             {
-                reason = RetreatRule.StopReason;
+                return; // Keep stepping combat, but never schedule upkeep, a trip or a handoff over a pending retreat.
             }
+
+            reason = RetreatRule.StopReason;
         }
         else if (TaskFightBackOver())
         {
@@ -2884,6 +2907,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 {
                     held = verdict;
                 }
+            }
+
+            if (reason is null && !verdict.IsStop && !verdict.IsTrip && !_tripLoop.Holding(TripLoopKills(kills))
+                && _departureWait.Quiet(_hostiles, _clock) && MoveOnTrophy(session) is { } award)
+            {
+                _errandDueWhy = award.Why;
+                reason = ErrandDue;
             }
 
             if (reason is null && !verdict.IsStop && !verdict.IsTrip && HourLoadTripDue(session, kills))
@@ -3461,6 +3491,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (reason == ErrandDue)
         {
             EndCycle("errand"); // M6 sprint (m6-errand-at-level): the cycle's check spends, then starts the ladder errand due at the new level, or the hold's work
+            // Recheck the pack, timers and route after the fight settles. Use
+            // the normal turn-in and home path without forcing a vendor visit.
+            if (_session is { } live && MoveOnTrophy(live) is { } award && QuestErrand(QuestThen.Home, forced: false, award.Why, preferredTrophy: award.Key) is { } trophy)
+            {
+                return trophy;
+            }
+
             return EnterKnown(_errandDueWhy ?? "a ladder errand is due at the new level (m6-errand-at-level)");
         }
 
@@ -3656,8 +3693,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return Stop("failed:trip:" + JourneyVerdict.Token(why ?? "failed"), ok: false, "the logistics station failed with the third death, the owner's stop"); // only Unrecoverable reaches here: every other failure is retried or given up above
         }
 
-        return PassBeforeErrand() ?? ErrandPendingStarts() ?? ErrandAfterTrip() ?? VillaErrand("after the trip", boundary: true) ?? EnterKnown("after the trip"); // an errand that waited for the trip runs now, lighter; then the villa schedule's step of this town trip
+        return PassBeforeErrand() ?? ResumeAfterShopping("after the trip"); // an errand that waited for the trip runs now, lighter; then the villa schedule's step of this town trip
     }
+
+    private ScenarioStatus ResumeAfterShopping(string why) =>
+        ErrandPendingStarts() ?? ErrandAfterTrip() ?? VillaErrand(why, boundary: true) ?? EnterKnown(why);
 
     private bool _passAtHomeOwed; // the trip's end read the pass as owed at home (PassAtHomeDue)
     private bool _afterTripPass; // the pass runs before the errands the trip's end would start; they follow its end
@@ -5084,7 +5124,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _tally = new AutopilotTally();
         _cyclePriorSeconds = 0;
         var seconds = double.IsNaN(_startClock) ? 0 : _clock - _startClock;
-        Emit(string.Create(CultureInfo.InvariantCulture, $"autopilot done ok={(ok ? "yes" : "no")} cycles={_cycles} stop={stop} {_total.Fields()} s={seconds:0} {_vitae.Fields}"));
+        Emit(string.Create(CultureInfo.InvariantCulture, $"autopilot done ok={(ok ? "yes" : "no")} cycles={_cycles} stop={stop} {_total.Fields()} s={seconds:0} {_vitae.Fields}{FinishEvidence()}"));
         EmitLadder("done", _total);
         SetState(AutopilotState.Stopped, stop);
         Dispose();

@@ -26,6 +26,7 @@ public sealed partial class AutopilotScenario
     private readonly List<BuffBotLineRead> _botReads = [];
     private bool _botWordSaid;
     private bool _botFailedThisVisit;
+    private bool _botUnavailable;
     private int _botStopTry; // M6 audit (fix 1): the failed tries of this time home's stop
     private string? _botNotedWhy;
     private bool? _botStationKnown;
@@ -193,8 +194,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// M6 item 14 S3 (the build that leans on the bot): keeps the session's <see cref="BuffBotCover"/> in step with the run, each frame in the world, and logs each change once. The cover is on while the stop applies to the run
-    /// (<see cref="BuffBotApplies"/>'s option, job and home town), the host's catalog is not known to lack the station, and the bot has not failed without ever answering this run: a bot that never buffed her covers nothing, so her own scrolls are bought (check, act, check:
-    /// the plan never rests on a bot nobody saw). On the den's job nothing is set: the plan of before.
+    /// (<see cref="BuffBotApplies"/>'s option, job and home town), the host's catalog is not known to lack the station, and the latest completed stop has not failed.
+    /// While the bot is unavailable, the plan budgets for her own scrolls until a later stop succeeds.
     /// </summary>
     private void BuffBotCoverSync(IGameSessionView session)
     {
@@ -212,8 +213,7 @@ public sealed partial class AutopilotScenario
 
         TaperRuleSync(session.State);
         here &= !_selfBuffs;
-        var unanswered = BuffBotFailures > 0 && BuffBotStops == 0;
-        var on = here && _botStationKnown != false && !unanswered;
+        var on = here && _botStationKnown != false && !_botUnavailable;
         var cover = BuffBotCover.For(session.State);
         if (!_botWordSaid && _options.BuffBot)
         {
@@ -231,6 +231,7 @@ public sealed partial class AutopilotScenario
             : !_options.BuffBot ? "--autopilot-buff-bot=off"
             : !here ? $"the home of {_ground.Key} is {_ground.Home.Town}, and the bot stands in Holtburg (TODO(m6-buffbot-towns))"
             : _botStationKnown == false ? $"the host's station catalog makes no {BuffBotStation.StationName} station"
+            : BuffBotStops > 0 ? "the latest stop at the bot failed"
             : string.Create(CultureInfo.InvariantCulture, $"the bot has not answered this run ({BuffBotFailures} stop(s) failed, none landed)");
         cover.Set(on, why, BotProfile);
         _log.Info(LogCategory, on
@@ -427,24 +428,50 @@ public sealed partial class AutopilotScenario
         return _botStationKnown == true;
     }
 
+    // A logistics stop and a standalone home stop must leave the same facts
+    // for shopping and the ladder. A later success restores coverage.
+    private void RecordBotAttempt(IGameSessionView? session, bool landed, bool retrying)
+    {
+        if (landed)
+        {
+            BuffBotStops++;
+            foreach (var task in _options.KillTasks)
+            {
+                task.BotVisited(_log);
+            }
+        }
+        else
+        {
+            BuffBotFailures++;
+            if (retrying)
+            {
+                return;
+            }
+
+            _botTripArmed = false;
+        }
+
+        _botUnavailable = !landed;
+        if (session is not null)
+        {
+            BuffBotCoverSync(session);
+        }
+    }
+
     /// <summary>The stop ended: check after, by name, then her own pass either way.</summary>
     private ScenarioStatus BuffBotEnded(bool ok, string? why, string fields)
     {
         if (ok)
         {
-            BuffBotStops++;
+            RecordBotAttempt(_session, landed: true, retrying: false);
             _botStopTry = 0;
             _log.Info(LogCategory, $"buff bot: check after: every line landed ({fields}): her own pass for what the bot does not cover");
-            foreach (var task in _options.KillTasks)
-            {
-                task.BotVisited(_log); // M6 14 guard task: a kill task held by a shut gate asks the gate again
-            }
-
             return BeginRun(AutopilotState.Buff, BuffSpec, "home: after the buff bot, her own pass for what it does not cover");
         }
 
-        BuffBotFailures++;
-        if (++_botStopTry < TriesBeforeMovingOn && !BuffBotRule.NoScarab(why))
+        var retry = BuffBotRule.RetryStop(why, ++_botStopTry, TriesBeforeMovingOn);
+        RecordBotAttempt(_session, landed: false, retrying: retry);
+        if (retry)
         {
             // M6 audit (fix 1, the owner's decision of 2026-11-19): a stop that failed is asked again at once, up to her settings file's tries before she moves on, before her own pass takes its place
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}): try {_botStopTry + 1} of {TriesBeforeMovingOn} now (m6-audit-bot-retry)"));
@@ -453,7 +480,10 @@ public sealed partial class AutopilotScenario
 
         _botStopTry = 0;
         _botFailedThisVisit = true;
-        _botTripArmed = false; // no trip home for a bot that did not answer at home
+        if (BuffBotRule.FailureToken(why) == "absent")
+        {
+            _log.Info(LogCategory, "buff bot: absent after the station search. Using her own spells and checking reachable grounds now.");
+        }
         _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}){(BuffBotRule.NoScarab(why) ? " with no scarab after the stop for them: no try again now, it cannot change the pack;" : ":")} the run goes on, her own whole pass runs now and its end reads the bot's lines she knows, and the stop is tried again at her next time home (m6-buffbot-fallback, m6-bot-fail-own-pass)");
         if (_session is { } session)
         {

@@ -457,7 +457,7 @@ public static class CantripRoom
         var byGuid = verdicts.ToDictionary(v => v.Guid, v => v.KeptFor);
         var stones = WornManaRefill.StonesOf(state);
         var kept = ItemManaKeeper.Kept(stones, _ => false);
-        var read = stones.Select(s => s.Guid).ToHashSet();
+        var read = stones.Where(s => !s.Charged).Select(s => s.Guid).ToHashSet(); // a charged surplus must be spent before it can be sold
         return (g => byGuid.TryGetValue(g, out var why) ? why : "not read when the keeps were worked out: kept", g => !read.Contains(g) || kept.Contains(g), verdicts);
     }
 

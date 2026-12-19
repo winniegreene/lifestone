@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
@@ -7,7 +6,7 @@ namespace Lifestone.Client.Scheduling;
 
 /// <summary>
 /// The autopilot's thinking thread (the owner, 2026-11-22: the decision work moves off the thread that draws the game, at a lower priority so it never takes the machine; docs/thinking-thread.md):
-/// one dedicated background thread at <see cref="Priority"/> that runs the work the game thread hands it, one job at a time, in the order given. The game thread never waits for it longer than
+/// one dedicated background thread at <see cref="Priority"/> that runs the work the game thread hands it, one job at a time, in order within each queue. The game thread never waits for it longer than
 /// the budget it names (<see cref="Start"/>).
 /// </summary>
 /// <remarks>
@@ -34,10 +33,14 @@ public sealed class ThinkingThread : IDisposable
     /// <summary>The log category.</summary>
     public const string LogCategory = "thinking";
 
-    private readonly BlockingCollection<ThinkingJob> _work = new(new ConcurrentQueue<ThinkingJob>());
+    // A walk may be standing still until its plan returns. It can pass pending warm-ups
+    // but never interrupts a job in progress or runs concurrently with one.
+    internal const int MaxForegroundBurst = 8;
+    private readonly Queue<ThinkingJob> _foreground = new();
+    private readonly Queue<ThinkingJob> _background = new();
     private readonly List<ThinkingJob> _queued = []; // holding jobs of this frame, not yet handed over (the game thread's)
     private readonly List<ThinkingJob> _open = []; // holding jobs handed over and not yet settled (the game thread's)
-    private readonly Lock _start = new();
+    private readonly object _start = new();
     private readonly ILogSink _log;
     private Thread? _thread;
     private bool _disposed;
@@ -215,21 +218,19 @@ public sealed class ThinkingThread : IDisposable
     /// <summary>Takes no more work; the job running finishes or ends with the process (the thread is a background one).</summary>
     public void Dispose()
     {
-        if (_disposed)
+        lock (_start)
         {
-            return;
+            _disposed = true;
+            _queued.Clear();
+            Monitor.Pulse(_start);
         }
-
-        _disposed = true;
-        _queued.Clear();
-        _work.CompleteAdding();
     }
 
     private void Hand(ThinkingJob job)
     {
         lock (_start)
         {
-            ObjectDisposedException.ThrowIf(_work.IsAddingCompleted, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_thread is null)
             {
                 _thread = new Thread(Loop, StackBytes) { IsBackground = true, Name = ThreadName, Priority = Priority };
@@ -237,14 +238,41 @@ public sealed class ThinkingThread : IDisposable
             }
 
             job.HandedTimestamp = Stopwatch.GetTimestamp();
-            _work.Add(job);
+            (job.Holds ? _foreground : _background).Enqueue(job);
+            Monitor.Pulse(_start);
         }
     }
 
     private void Loop()
     {
-        foreach (var job in _work.GetConsumingEnumerable())
+        var burst = 0;
+        while (true)
         {
+            ThinkingJob job;
+            lock (_start)
+            {
+                while (_foreground.Count == 0 && _background.Count == 0)
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    Monitor.Wait(_start);
+                }
+
+                if (_foreground.Count > 0 && (_background.Count == 0 || burst < MaxForegroundBurst))
+                {
+                    job = _foreground.Dequeue();
+                    burst = _background.Count == 0 ? 0 : burst + 1;
+                }
+                else
+                {
+                    job = _background.Dequeue();
+                    burst = 0;
+                }
+            }
+
             job.Execute();
         }
     }

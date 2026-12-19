@@ -571,6 +571,20 @@ to the server's last echo scales her steps down, so a ghost that is not leashed 
 With a thinking thread (`NavRunnerOptions.Thinking`, docs/thinking-thread.md) the route's whole plan is then a holding job there. Without
 one the plan is made in the runner's step (the rigs, the headless host).
 
+**Live movement.** Game and headless journeys, wayfinding and combat create their runner through
+`WalkRunnerOptions.Create`. It binds the current character's keys, movement controller, collision checks,
+hostile creatures, NPC bodies and doors. Hosts provide the world, timing, audit and planning services.
+The simulator reads the current run rate on each plan. Predictive steering discards its measured top speed
+when the character's run rate changes, including after buffs, skill changes and encumbrance changes.
+
+**Confined turns.** Keep a clean running plan. If both normal running simulations fail at an indoor bend
+of at least 45 degrees with a short approach or exit, try running closer to the line. Only if that also
+fails, try walking through that bend. Brake one physics update plus the coast before the turn, bounded
+between half a metre and two metres. Run again half a metre beyond that radius to avoid toggling the key.
+All attempts share one deadline and step budget. The same physics and collision checks apply. If the trial
+fails, use the usual fallback. An indoor heading that meets a wall head-on can no longer qualify as passing
+a doorway merely because its straight projection comes within half a metre.
+
 **The lead.** A plan made on the thinking thread takes physics steps to make, and she is not frozen meanwhile. So such a plan begins with
 a lead (`PilotRequest.LeadSteps`, `GhostPilot.LeadFrames`): the keys she holds at the snapshot, held for that many steps, which the ghost
 runs first, in the runner's step. Her keys are not touched while the plan is made. When it is back the runner joins it at the step she
@@ -578,7 +592,10 @@ has reached (`Live.PhysicsSteps` since the snapshot), after checking that her bo
 
 - **Standing** (no forward key; a turn in place lets its turn key go first): the lead is 4 steps, 0.14 s (`PilotStandLeadSteps`). A plan
   back after its lead is made again with a longer one, doubling to 96 (`PilotLeadMost`), and the runner keeps the longer lead for the rest
-  of its run. In the fresh character's run of 2026-11-24 a plan took 36 ms at the median, 77 ms at the third quartile and 220 ms at the
+  of its run. A delay beyond 96 steps sends the route to the existing fallback steering immediately. A standing
+  plan also has a wall-clock deadline of 96 physics steps in the game. The wait with keys up does not count
+  towards the stuck timer. Otherwise planning alone could cause a backstep, sidestep or jump.
+  In the fresh character's run of 2026-11-24 a plan took 36 ms at the median, 77 ms at the third quartile and 220 ms at the
   95th percentile (pilot_ms over pilot_plans of its 378 piloted `run ended` lines), so four steps cover three plans in four. The lead was
   12 steps before: 0.27 s more standing at each plan's start.
 - **On the run** (a route first met with forward held, or a plan made again in mid-run), in a dungeon's rooms: the lead is
@@ -633,6 +650,12 @@ at doors (that rig's doors open 0.6 s after a Use, and its plans are made in the
 **A spot against a wall** (`PilotShortArriveMetres`, 0.35 m; `PilotShortArrivals`). A plan ends `StoppedShort` when she rests near the
 spot and no clean step from there reaches it: the spot stands nearer a wall than her body is wide (the Town Network's portal fronts,
 0.45 m from their walls). The run then ends where the plan rests, when that is within the goal's stop tolerance and 0.35 m of the spot.
+For a full point goal, when the direct walk from rest would hit a wall, the simulator also probes angled steps
+during the same turn. A step inside the ordinary arrival radius wins. If no heading can reach it cleanly, the
+runner may use a simulated clear stop within the existing 0.35 m allowance on that floor. Door and object
+approaches keep their own required distance. The Town Network tests include a diagonal approach reproduced
+from the position and facing after a 600 ms frame stall.
+
 Before, the other steerings took the last decimetres and pressed her into the wall. On the walk bench (2026-11-25, against master
 370f8b1b): hops 266.0 to 264.9 s, stops 14 to 9; hops with the seek 296.0 to 289.8 s, wall touches 9 to 4; hops that end by a use
 269.9 to 266.9 s, wall touches 6 to 2; 14 legs changed and none is worse; the hubs and the dungeon tours are the same leg for leg.

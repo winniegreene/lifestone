@@ -14,6 +14,19 @@ namespace Lifestone.Client.Session.Fighter;
 /// </remarks>
 public static class PickUpGate
 {
+    // Both ground and quest loot can be interrupted. Withdraw only an unsent request.
+    // A sent pickup still needs its container open until the server answers.
+    internal static bool HoldClose(IGameSessionView session, uint corpse, CorpseLooter? looter, bool putOff, out uint item)
+    {
+        if (putOff && looter is { PickUpUnanswered: true })
+        {
+            looter.WithdrawQueued(session.Actions, "the corpse is put off and closed");
+        }
+
+        item = From(session.Actions, session.State, corpse);
+        return item != 0 || looter is { PickUpUnanswered: true };
+    }
+
     /// <summary>The item of a pick-up still unanswered whose item <paramref name="container"/>'s open view shows, or 0 (none, or the container is not the one she views). Allocates nothing.</summary>
     /// <param name="actions">The Action API (its lanes).</param>
     /// <param name="state">The read model (the view).</param>

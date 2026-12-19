@@ -121,7 +121,10 @@ public static class HerSheetLive
         return XpModifierOver(q, q.Enchantments);
     }
 
-    private static double XpModifierOver(PlayerQualities q, ImmutableArray<EnchantmentDesc> enchantments)
+    // Player_Xp applies enchantments to quest awards, but augmentation ranks only to kills.
+    internal static double QuestXpModifier(PlayerQualities q) => XpModifierOver(q, q.Enchantments, kill: false);
+
+    private static double XpModifierOver(PlayerQualities q, ImmutableArray<EnchantmentDesc> enchantments, bool kill = true)
     {
         EnchantmentDesc? top = null;
         foreach (var e in enchantments.IsDefault ? [] : enchantments)
@@ -133,7 +136,7 @@ public static class HerSheetLive
         }
 
         var bonus = top is { } t ? ((t.StatModType & EnchantmentRules.Multiplicative) != 0 ? t.StatModValue - 1.0f : t.StatModValue) : 0f;
-        var augmentations = q.TryGetInt(AugmentationBonusXpInt, out var count) && count > 0 ? count * 0.05f : 0f;
+        var augmentations = kill && q.TryGetInt(AugmentationBonusXpInt, out var count) && count > 0 ? count * 0.05f : 0f;
         return 1.0f + bonus + augmentations; // in ACE's float, as the saved sheet's figure is
     }
 

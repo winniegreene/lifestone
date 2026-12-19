@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Quests;
@@ -254,7 +255,7 @@ public sealed partial class AutopilotScenario
 
             if (KillTasksOn)
             {
-                foreach (var task in _options.KillTasks.Where(t => t.Phase == KillTaskPhase.Complete))
+                foreach (var task in _options.KillTasks.Where(t => t.TurnInDue))
                 {
                     owed.Add(new(task.Key, true, _aside.Standing(task.Key, _clock)?.Text(_clock), KillTaskErrandRefusal(task, level) is { Token: "band" } refusal ? refusal.Why : null));
                 }
@@ -528,5 +529,22 @@ public sealed partial class AutopilotScenario
             : moveOn
                 ? $"{FinishLinePrefix}stop={stop} asked={FinishRule.Text(_options.Finish)} held={held} {verdict.Fields}: the climb goes on (the move-on starts the next rung's run, which reads the goals again): {verdict.Clauses}"
                 : $"{FinishLinePrefix}stop={stop} asked={FinishRule.Text(_options.Finish)} held={held} {verdict.StopFields}: {verdict.StopClauses(stop)}");
+    }
+
+    // The scheduler can release an unreachable goal. Only observed possessions count as evidence.
+    private string FinishEvidence()
+    {
+        if (!_options.Finish.HasFlag(FinishGoals.Wand | FinishGoals.Villa) || _session is not { } session)
+        {
+            return string.Empty;
+        }
+
+        var state = session.State;
+        var level = state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var n) ? n.ToString(CultureInfo.InvariantCulture) : "?";
+        var wand = state.Self.Inventory.IsKnown && QuestCatalog.Get(FinishRule.WandKey).Done.Item?.Wcid is { } wcid && HeldCountOf(wcid) > 0;
+        var villa = state.HouseStatus == HouseOwnership.Owned && state.House?.Type == Lifestone.Net.Messages.HouseType.Villa;
+        var rules = session.Actions is ActionApi { PlayerRules.On: true };
+        static string Flag(bool on) => on ? "yes" : "no";
+        return $" proof_character={_context.Character} proof_level={level} wand={Flag(wand)} villa={Flag(villa)} cheat_free={Flag(state.Policy.CheatFree)} player_rules={Flag(rules)}";
     }
 }

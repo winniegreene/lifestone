@@ -265,6 +265,13 @@ internal sealed class QuestRig
     /// <summary>M6 8 G: the creature is gone (dead: the server deletes it from the client's view).</summary>
     public void Kill(uint guid) => R.H.R.Reducer.OnDeleteObject(R.H.R.Context, new DeleteObjectMsg(guid, 1));
 
+    public void Corpse(uint guid, string name, float metres)
+    {
+        var here = R.H.State.Self.Position!.Value;
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), new AcPosition(here.CellId, here.Origin + new Vector3(metres, 0, 0), Quaternion.Identity), name: "Corpse of " + name);
+        R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ObjectDescriptionFlags = WorldObjectTable.CorpseFlag, ItemType = 0x800000 } }, isUpdate: false);
+    }
+
     /// <summary>M6 8 G: a Magic-typed line the server writes to the player (a creature's spell).</summary>
     public void MagicLine(string text) => R.Raw(AceWireWriters.ServerMessage(text, (int)FightTally.MagicChatType));
 
@@ -493,6 +500,8 @@ internal sealed class QuestRig
     {
         public List<TravelRequest> Requests { get; } = [];
 
+        public bool HandOverToUse { get; set; }
+
         /// <summary>M6 8 G: the steps a request keeps running before it arrives (<see cref="int.MaxValue"/>: until the station stops it); called once at the request, so a test may set an attacker on the body there; null: it arrives at once.</summary>
         public Func<TravelRequest, int>? RunningSteps { get; set; }
 
@@ -527,6 +536,11 @@ internal sealed class QuestRig
                 if (_steps++ < running)
                 {
                     return TravelStatus.Running;
+                }
+
+                if (rig.Travel.HandOverToUse && request.ObjectGuid != 0 && request.UseReach > 0)
+                {
+                    return TravelStatus.Arrived;
                 }
 
                 if (request.ObjectGuid != 0 && session.State.Objects.TryGet(request.ObjectGuid, out var o) && o.Position is { } op)

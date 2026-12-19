@@ -54,6 +54,22 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// <param name="station">True for a station's cap, false for a walk's.</param>
     internal static int FightBackCap(OwnerFigures figures, bool station) => figures.FightBackCap ?? (station ? MaxStationFightBacks : MaxWalkFightBacks);
 
+    // A walk may be interrupted many times while still making progress. Count fights
+    // only when the route host cannot report a distance. Both hosts ask before engaging.
+    internal static Vitals.WalkStopVerdict OnWalk(OwnerFigures figures, IReadOnlyList<Vitals.WalkStop> stops,
+        double? metres, double? routeLeft, int fights)
+    {
+        if (metres is { } distance)
+        {
+            return Vitals.WalkStops.Judge(stops, distance, figures.TriesBeforeMovingOn, routeLeft);
+        }
+
+        var cap = FightBackCap(figures, station: false);
+        return new(fights >= cap, string.Create(CultureInfo.InvariantCulture,
+            $"stopped by attackers {fights + 1} times (at most {cap}; her distance to the goal is not read, so the count stands)"));
+    }
+
+
     /// <summary>The bound of the wait after a bolt for its kill when no line says it resolved (a wall hit, a projectile lost), counted from the bolt's arrival (<see cref="BoltWaitFor"/>): Lifestone's own.</summary>
     private const double BoltWaitSeconds = 2.0;
 
@@ -240,6 +256,14 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             else
             {
                 spell = Bolt(wcid, out bolt, out lack);
+                if (spell is not null && S.State.OwnerFigures.OptimizeCombat
+                    && ThreatBoard.For(S).Health.Read(guid, S.Clock.Now) is { Known: true } health && health.Health < health.Max
+                    && WarBoltPick.Finisher(S.State, Context.Spells, spell, wcid, health.Health, planar, WarBoltPick.FightChance(S.State), host.AccountName, _boltsRefused) is { } cheaper)
+                {
+                    bolt = string.Create(CultureInfo.InvariantCulture, $"finisher: {cheaper.Name} covers {health.Health:0.#} health even on its lowest hit, saving mana over {spell.Name}");
+                    spell = cheaper;
+                }
+
                 if (spell is not null && SpellReach(spell) is var reach && planar > reach)
                 {
                     // M6 14 the hovering Zefir (rule 1): ACE refuses a targeted spell beyond its range (Player.VerifySpellRange, Player_Magic.cs:481-506 @95ef426d): the bolt is not cast. Life Magic when a Harm Other reaches it (rule 2),
@@ -281,6 +305,8 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 host.Fail($"fight-back:{leg}:no-war-spell", "the spellbook holds no War Magic projectile to fight back with: the leg stops by name (the rule: no bolt, no fight-back, no walk on under attack)");
             }
 
+            var checkedFrom = S.State.Self.Position;
+            var checkedAt = S.Clock.Now;
             if (!lifeStrike && LineBlocked(guid, name, spell!))
             {
                 foreach (var h in AnswerNoLine(guid, name, wcid, spell!, retreating))
@@ -357,6 +383,36 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             if (S.State.Self.Qualities.CombatMode != CombatModes.Magic)
             {
                 host.Fail($"fight-back:{leg}:no-magic-mode", string.Create(CultureInfo.InvariantCulture, $"the magic mode was not reached within {TravelLeg.ModeSeconds:0} s before a bolt at '{name}' 0x{guid:X8} (the mode is {S.State.Self.Qualities.CombatMode})"));
+            }
+
+            // The walk can release Run while the body is still coasting. Never spend
+            // the first ranged bolt on the line from before the stop.
+            if (!lifeStrike && tally.Casts == 0 && planar > Vitals.RunPast.MeleeReachMetres && checkedFrom is { } from)
+            {
+                var sample = from;
+                while (S.Clock.Now - checkedAt < 0.35)
+                {
+                    yield return null;
+                    if (S.State.Self.Position is not { } current ||
+                        (S.Actions.Move.IsStandingStill && current.ToGlobal().DistanceTo(sample.ToGlobal()) < 0.01))
+                    {
+                        break;
+                    }
+
+                    sample = current;
+                }
+
+                if (!Alive(guid))
+                {
+                    continue;
+                }
+
+                if (S.State.Self.Position is { } stopped && stopped.ToGlobal().DistanceTo(from.ToGlobal()) > 0.01 &&
+                    LineBlocked(guid, name, spell!))
+                {
+                    foreach (var h in AnswerNoLine(guid, name, wcid, spell!, retreating)) { yield return h; }
+                    continue;
+                }
             }
 
             var cast = new TravelLeg.CastResult();

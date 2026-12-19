@@ -522,15 +522,23 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// The town visit buys every scroll a gate due at her level wants and her book lacks (<see cref="ScrivenerLearnPlan.GateWant"/>), readable now or not (docs/autopilot-rules.md, "Scrolls she carries"): a line the plan has no need
+    /// The town visit buys every scroll a gate due at her level wants outside active bot coverage and her book lacks (<see cref="ScrivenerLearnPlan.GateWant"/>), readable now or not (docs/autopilot-rules.md, "Scrolls she carries"): a line the plan has no need
     /// for at the gate's level, or whose scroll ACE will not let her read yet (<see cref="CanRead(PlayerQualities, MagicSchool, uint, out string)"/>), is added here from the whole purse. A readable one is read after the walk; an unreadable
     /// one is carried unread (<see cref="_carryGate"/>), read once a raise reaches the threshold. One sold only off home is named and left to the Town Network.
     /// </summary>
     private void PlanGateScrolls(HuntingGround ground, Ladder ladder, PlayerQualities q, List<LearnLine> lines)
     {
         var catalog = ScrivenerCatalog.Default;
+        var cover = BuffBotCover.For(S.State).Covering;
         foreach (var line in catalog.Lines)
         {
+            // Keep the gate supplement consistent with both the cash quote and the
+            // main spell plan. Solo visits still buy these protections.
+            if (cover is not null && BuffBotCover.Covers(cover, line.Name))
+            {
+                continue;
+            }
+
             if (ScrivenerLearnPlan.GateWant(ladder, q.Level, catalog, line, S.State.Self.Spellbook) is not { } want || catalog.LineSpells(line.Name).FirstOrDefault(sp => sp.Level == want.Level) is not { } spell)
             {
                 continue;

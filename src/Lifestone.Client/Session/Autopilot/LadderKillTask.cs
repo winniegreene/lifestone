@@ -124,17 +124,25 @@ public sealed class LadderKillTask
     /// </summary>
     public bool Steers => Phase == KillTaskPhase.Armed && _gateHeldAt is null;
 
+    internal bool TurnInDue => Phase == KillTaskPhase.Complete;
+
+    internal bool InRound => Phase == KillTaskPhase.Armed || TurnInDue;
+
     /// <summary>The errand the task owes now, as the quest station's range: the arm (<see cref="ArmSteps"/>) while unread and the quest's timer allows, the turn-in (<see cref="TurnInSteps"/>) when the counter is complete, else null.</summary>
     /// <param name="timers">The character's quest timers.</param>
     /// <param name="now">The time (UTC).</param>
     public string? ErrandSteps(QuestTimers timers, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(timers);
+        if (TurnInDue)
+        {
+            return TurnInSteps;
+        }
+
         return Phase switch
         {
             KillTaskPhase.Unread when timers.IsDue(Quest, now) => ArmSteps,
             KillTaskPhase.TurnedIn or KillTaskPhase.OnTimer when timers.IsDue(Quest, now) && OwnTimerDue(now) => ArmSteps, // every round its timer allows, not one a process; her file's levels for the quest say which
-            KillTaskPhase.Complete => TurnInSteps,
             _ => null,
         };
     }

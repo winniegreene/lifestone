@@ -24,13 +24,14 @@ public abstract partial class QuestStepLeg
     /// </summary>
     public const double KillLootWalkMetres = FightOptions.DefaultLootRadiusMetres;
 
-    private static readonly MageLootRules QuestLootJudge = new();
+    private readonly HashSet<uint> _openedLoot = [];
     private string? _noRoomSaidIn;
 
     /// <summary>The most seconds one corpse's loot may hold the quest (the walk, the open, the pick-ups at about 2.8 s each, the close). Lifestone's own, the fight's value (<c>FightScenario.LootStep.CorpseSeconds</c>).</summary>
     public const double KillLootSeconds = 120;
 
-    private readonly List<SlainCreature> _slain = [];
+    private readonly Queue<SlainCreature> _slain = new();
+    private bool _looting;
     private bool _heldLootSaid;
 
     /// <summary>A creature the skirmish killed and whose corpse is not looted yet.</summary>
@@ -46,7 +47,7 @@ public abstract partial class QuestStepLeg
         var at = S.State.Objects.TryGet(guid, out var o) && o.Position is { } where ? where : S.State.Self.Position;
         if (at is { } place)
         {
-            _slain.Add(new SlainCreature(guid, name, place, S.Clock.Now));
+            _slain.Enqueue(new SlainCreature(guid, name, place, S.Clock.Now));
         }
     }
 
@@ -57,41 +58,50 @@ public abstract partial class QuestStepLeg
     /// </summary>
     protected IEnumerable<ActionHandle?> LootSlain()
     {
-        if (Context.Facts.KillLoot is not { } rules || _slain.Count == 0)
+        // A fight on the way to a corpse can add kills. The same queue owns those
+        // corpses too, so the fight cannot start another loot walk inside this one.
+        if (_looting || _slain.Count == 0 || Context.Facts.KillLoot is not { } rules)
         {
             yield break;
         }
 
-        var kills = _slain.ToArray();
-        _slain.Clear();
-        if (HuntHasEnough)
+        _looting = true;
+        try
         {
-            Log($"loot: {kills.Length} corpse(s) left: she has enough for the hand-in's level and the next rung's way in, and the dungeon's time is the cost (docs/autopilot-rules.md, \"A quest's dungeon is hunted\")");
-            yield break;
-        }
-
-        foreach (var kill in kills)
-        {
-            if (S.Clock.Now - kill.Time > FightOptions.LootRetryWindowSeconds)
+            while (_slain.TryPeek(out var kill))
             {
-                Log($"loot: the corpse of '{kill.Name}' is left: {S.Clock.Now - kill.Time:0} s since the kill, past the retry window of {FightOptions.LootRetryWindowSeconds:0} s");
-                continue;
-            }
-
-            if (LiveAttacker() != 0)
-            {
-                _slain.Add(kill);
-                if (!_heldLootSaid)
+                if (HuntComplete || HuntNeed is { Cash: not null, NeedsCash: false })
                 {
-                    _heldLootSaid = true;
-                    Log($"loot: held: a creature attacks her; the corpse of '{kill.Name}' waits until the fight is over (no looting under fire)");
+                    Log($"loot: {_slain.Count} corpse(s) left: the quest needs no more loot");
+                    _slain.Clear();
+                    yield break;
                 }
 
-                continue;
-            }
+                if (LiveAttacker() != 0)
+                {
+                    if (!_heldLootSaid)
+                    {
+                        _heldLootSaid = true;
+                        Log($"loot: held: a creature attacks her; the corpse of '{kill.Name}' waits until the fight is over (no looting under fire)");
+                    }
 
-            _heldLootSaid = false;
-            foreach (var h in LootCorpseOf(kill, rules)) { yield return h; }
+                    yield break;
+                }
+
+                _heldLootSaid = false;
+                _slain.Dequeue();
+                if (S.Clock.Now - kill.Time > FightOptions.LootRetryWindowSeconds)
+                {
+                    Log($"loot: the corpse of '{kill.Name}' is left: {S.Clock.Now - kill.Time:0} s since the kill, past the retry window of {FightOptions.LootRetryWindowSeconds:0} s");
+                    continue;
+                }
+
+                foreach (var h in LootCorpseOf(kill, rules)) { yield return h; }
+            }
+        }
+        finally
+        {
+            _looting = false;
         }
     }
 
@@ -99,9 +109,19 @@ public abstract partial class QuestStepLeg
     {
         var c = CultureInfo.InvariantCulture;
         var started = S.Clock.Now;
-        foreach (var h in Until(() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres) != 0, CorpseSeconds)) { yield return h; }
+        bool StopLoot() => LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
 
-        var corpse = CorpseNear(kill.Name, kill.At, KillLootSearchMetres);
+        // A previous kill with the same name can still be visible while the server
+        // is creating this corpse. Allow for the kill report arriving second.
+        uint FindCorpse() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres, kill.Time - CorpseSeconds, _openedLoot);
+        foreach (var h in Until(() => StopLoot() || FindCorpse() != 0, CorpseSeconds)) { yield return h; }
+        if (StopLoot())
+        {
+            yield break;
+        }
+
+
+        var corpse = FindCorpse();
         if (corpse == 0)
         {
             Log(string.Create(c, $"loot: no '{MageLootRules.CorpseNameOf(kill.Name)}' within {KillLootSearchMetres:0} m of where '{kill.Name}' 0x{kill.Guid:X8} died appeared within {CorpseSeconds:0} s: left"));
@@ -121,7 +141,21 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        if (Distance(corpse) > KillLootWalkMetres)
+        // A corpse in the hunt's opening range needs no detour from the quest.
+        var away = Distance(corpse);
+        // During collection, pay for at most a short step in the same room
+        // when the existing shopping quote still needs sale proceeds.
+        var step = Collecting && away > HuntScenario.CorpseReachMetres;
+        var stepLimit = HuntScenario.CorpseReachMetres + 1;
+        if (step && (away > stepLimit || HuntNeed is not { NeedsCash: true } ||
+            S.State.Self.Position is not { } self || !S.State.Objects.TryGet(corpse, out var remains) ||
+            remains.Position?.CellId != self.CellId))
+        {
+            Log($"loot: leaving '{corpseName}' at {away:0.0} m outside corpse reach while collecting quest items");
+            yield break;
+        }
+
+        if (away > KillLootWalkMetres)
         {
             Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away, past the hunt's loot radius of {KillLootWalkMetres:0} m (FightOptions.DefaultLootRadiusMetres): left, the quest runs for speed"));
             yield break;
@@ -135,9 +169,17 @@ public abstract partial class QuestStepLeg
 
         Say(AutopilotPlain.LootsTheKill(kill.Name));
         Log(string.Create(c, $"loot: '{corpseName}' 0x{corpse:X8} is {Distance(corpse):0.0} m away; taking from it by the rule: {rules.Describe()}"));
-        if (Distance(corpse) > UseRange && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)
+        if (away > HuntScenario.CorpseReachMetres && S.State.Objects.TryGet(corpse, out var o) && S.Live.PlaceOf(o) is { } p)
         {
-            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, UseRange, UseReach: UseReachMetres), corpseName, optional: true)) { yield return h; }
+            var walkStarted = S.Clock.Now;
+            bool EndApproach() => StopLoot() || (step && (S.Clock.Now - walkStarted >= 3 || HuntNeed is not { NeedsCash: true }));
+            foreach (var h in TravelFightingBack(new TravelRequest(Destination(corpseName, p.CellId, p.Origin), TravelPurpose.Cell, corpse, HuntScenario.CorpseReachMetres, UseReach: UseReachMetres), corpseName, optional: true, finished: EndApproach)) { yield return h; }
+            // A clear approach can hand the last metre to the server's Use
+            // chain without moving our body. Only a completed approach may do so.
+            if (step && (EndApproach() || Distance(corpse) > stepLimit))
+            {
+                yield break;
+            }
 
             if (LastTravelFailure is { } refused)
             {
@@ -149,16 +191,24 @@ public abstract partial class QuestStepLeg
         var opened = false;
         for (var attempt = 0; attempt < 2 && !opened; attempt++)
         {
+            if (StopLoot())
+            {
+                yield break;
+            }
+
             if (attempt == 1)
             {
                 Recoveries++;
-                Log($"recovery=kill-loot-open-again: '{corpseName}' is not open {AfterSeconds:0} s after the Open; one more Open");
+                Log($"recovery=kill-loot-open-again: '{corpseName}' is still closed. Retrying once.");
             }
 
             var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
             yield return open;
             Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
-            foreach (var h in Until(() => S.State.Containers.Viewed is { } v && v.Guid == corpse, attempt == 0 ? AfterSeconds : 1)) { yield return h; }
+            // Busy is a definitive refusal. Don't wait for a container event
+            // from that request. Retain the existing single retry.
+            var wait = open.Outcome is { Code: WeenieErrorText.YoureTooBusy } || attempt > 0 ? 1 : AfterSeconds;
+            foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse), wait)) { yield return h; }
 
             opened = S.State.Containers.Viewed is { } viewed && viewed.Guid == corpse;
         }
@@ -169,30 +219,32 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        foreach (var h in Until(() => S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
+        _openedLoot.Add(corpse);
+        foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved)), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
 
         var judged = JudgeCorpse(corpse, corpseName);
         var looter = new CorpseLooter(Context.Log, "station", corpse, judged);
 
-        while (looter.Step(S, S.Clock.Now) == LootStatus.Running)
+        // Check before Step: it may settle a pickup and send the next one in the same turn.
+        while (!StopLoot() && looter.Step(S, S.Clock.Now) == LootStatus.Running)
         {
-            if (S.Clock.Now - started > KillLootSeconds)
-            {
-                looter.Abandon("time");
-                Log($"loot: '{corpseName}' held the quest {KillLootSeconds:0} s: abandoned");
-            }
-            else if (LiveAttacker() != 0)
-            {
-                looter.Abandon("attacked");
-                Log($"loot: '{corpseName}' abandoned: a creature attacks her (no looting under fire)");
-            }
-
             yield return null;
         }
 
-        var drainFrom = S.Clock.Now;
-        while (looter.IsDraining && S.Clock.Now - drainFrom < CorpseLooter.DrainSeconds)
+        if (!looter.IsDone)
         {
+            looter.Abandon(LiveAttacker() != 0 ? "attacked" : HuntComplete ? "hunt-complete" : "time");
+        }
+
+        var drainFrom = S.Clock.Now;
+        while (S.Clock.Now - drainFrom < CorpseLooter.DrainSeconds)
+        {
+            var pending = PickUpGate.HoldClose(S, corpse, looter, putOff: true, out _);
+            if (!pending && !looter.IsDraining)
+            {
+                break;
+            }
+
             looter.Step(S, S.Clock.Now);
             yield return null;
         }
@@ -237,18 +289,35 @@ public abstract partial class QuestStepLeg
             return Context.Facts.KillLoot ?? LootRules.Default;
         }
 
+        // Quest kills use the same vendor prices and [Loot] line as a hunt here.
+        // The quest still owns its cash hold and carrying limit.
+        var ground = state.Self.Position is { } here
+            ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
+            : Context.Dungeon;
+        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers }, Context.Spells);
+        if (state.Policy.LootFloors is { } floors)
+        {
+            judge = judge.WithFloors(floors, ground.Key, BuffBotCover.For(state).SelfBuffs);
+        }
+
         var items = new List<MageLootItem>(view.Entries.Count);
         foreach (var entry in view.Entries)
         {
             if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
             {
-                items.Add(QuestLootJudge.ItemFor(item, state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null, state.Self.Inventory.Find(entry.Guid).Held));
+                items.Add(judge.ItemFor(item, state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null, state.Self.Inventory.Find(entry.Guid).Held));
             }
         }
 
         items = MageLootRules.WithPackMarks(items, state);
         var load = LootContext.Of(state);
-        var plan = QuestLootJudge.Plan(corpseName, state.Self.Name, items, load.Burden, LoadLine(load.Capacity), Quartermaster.PackView.MainPackFree(state));
+        var limit = LoadLine(load.Capacity);
+        if (HuntNeed is { NeedsCash: true, Cash: { } budget })
+        {
+            judge = judge.WithCashTarget(budget.Short, limit - load.Burden);
+        }
+
+        var plan = judge.Plan(corpseName, state.Self.Name, items, load.Burden, limit, Quartermaster.PackView.MainPackFree(state), stonesWanted: ItemManaKeeper.StonesWanted(state), stoneBar: ItemManaKeeper.StoneBar(state));
         Log($"loot: plan for 0x{corpse:X8} by the hunt's rule (burden {load.Burden} of {load.Capacity}{(LootLoadPercent == 100 ? string.Empty : $", the line {LootLoadPercent}%")}): {plan.Summary()}");
         return plan;
     }

@@ -166,9 +166,7 @@
   },
   "QuestWalkHold": {},
   "QuestWalkHold.asks": {
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestRun.Hold.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Hunt.cs": 1,
-    "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.Skirmish.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/QuestStepLeg.cs": 1
   },
   "WastedBoltCount": {},
@@ -452,12 +450,11 @@
     "src/Lifestone.Client/Session/Scenarios/FightScenario.Refresh.cs": 1
   },
   "BotStopTries": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/DeathScenario.Order.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/LogisticsStation.cs": 1
   },
   "BotStopTries.asks": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 7,
+    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.BuffBot.cs": 6,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
   "BuffChanceCopy": {},
@@ -553,8 +550,7 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.cs": 1
   },
   "KillTaskTurnIn": {
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KillTask.cs": 1
+    "src/Lifestone.Client/Session/Autopilot/LadderKillTask.cs": 1
   },
   "KillTaskTurnIn.asks": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Finish.cs": 1,
@@ -581,11 +577,9 @@
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.ItemDrops.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.KeeperFight.cs": 2,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Lease.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Orders.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.PackColumn.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Restart.cs": 2,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.StartInPlace.cs": 1,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Steer.cs": 2,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Storage.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.SubFightWatch.cs": 2,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Survival.cs": 2,

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -229,6 +230,20 @@ public static class AutopilotQuestRule
         }
 
         return calls;
+    }
+
+    // Use the trophy's own hunting band even if she went ahead early or
+    // carried the trophy to another ground. The next hunt is chosen after payment.
+    internal static QuestHoldRead? MoveOnAward(TrophyQuestCall call, Ladder ladder, IReadOnlyList<ulong>? levelXp, long xp, int level, double modifier)
+    {
+        if (!call.Runs || call.Quest.Experience is not { } award
+            || call.Quest.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid == call.Item)?.Ground is not { } ground
+            || ScrivenerLearnPlan.RungOf(ladder, ground, level) is not { } rung || level >= rung.MoveOn.Level)
+        {
+            return null;
+        }
+
+        return QuestHoldRead.Toward(award, rung.MoveOn.Level, levelXp, xp, level, out _, modifier) is { Holds: false } read && xp < read.LevelTotal ? read : null;
     }
 
     /// <summary>The first trophy quest that runs, or null.</summary>

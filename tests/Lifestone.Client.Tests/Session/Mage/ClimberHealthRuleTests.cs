@@ -26,7 +26,8 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
     [InlineData(10, "burrow", 36, 288, "Male Tusker", false)] // M6 retreat: the rung hunts the Tusker Retreat: its Male Tuskers' pack of 7 (8 x 36 = 288) outweighs the road's Goldenback met alone (142)
     [InlineData(14, "burrow", 36, 288, "Male Tusker", false)]
     [InlineData(15, "lodge", 36, 144, "Male Tusker", false)] // the hub's gate: no road; M6 7 AY: the entry trio
-    [InlineData(20, "lodge", 36, 144, "Male Tusker", false)]
+    [InlineData(19, "lodge", 36, 144, "Male Tusker", false)]
+    [InlineData(20, "cave", 65, 390, "Tusker Crimsonback", false)]
     [InlineData(21, "cave", 65, 390, "Tusker Crimsonback", false)] // M6 7 AY: a pack of 5
     [InlineData(24, "cave", 65, 390, "Tusker Crimsonback", false)]
     [InlineData(25, "abode", 82, 164, "Tusker Redeemer", false)] // the Abode from 25
@@ -219,8 +220,8 @@ public sealed class ClimberHealthRuleTests(DatSetFixture fixture, ITestOutputHel
         {
             ("outskirts", 1, 142, 5, 10, 9, 20, 43), // M6 14 (D135): the Burrow's road's Goldenback, met alone
             ("burrow", 7, 288, 10, 23, 14, 39, 0), // M6 retreat: the Retreat's Male Tuskers' pack of 7 outweighs the road's 142; 5,040,336,906 experience: no level pays it
-            ("lodge", 3, 144, 15, 43, 20, 68, 44),
-            ("cave", 5, 390, 21, 72, 24, 86, 0), // 7,996,103,161 experience: no level pays it
+            ("lodge", 3, 144, 15, 43, 19, 62, 44),
+            ("cave", 5, 390, 20, 68, 24, 86, 0), // 7,996,103,161 experience: no level pays it
         };
         foreach (var row in rows)
         {

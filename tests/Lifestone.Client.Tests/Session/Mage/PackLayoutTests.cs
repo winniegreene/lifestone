@@ -264,9 +264,9 @@ public sealed class PackLayoutTests
         Assert.Equal(22, shed.Count);
         Assert.DoesNotContain(shed, s => s.Charged);
         Assert.DoesNotContain(shed, s => s.Guid == 0xA5); // the kept empty one: a Greater (efficiency 2) already in the kit pack
-        Assert.Equal("keep 3 charged and 1 empty of 23 (the keep is 4 stones, the charged first); 22 empty to sell", why);
+        Assert.Equal("keep 3 charged and 1 empty of 23 (the keep is 4 stones, by efficiency); 22 empty to sell", why);
         Assert.Empty(ItemManaKeeper.Shed(stones.Take(4).ToList(), _ => false, out why));
-        Assert.Equal("keep 3 charged and 1 empty of 1 (the keep is 4 stones, the charged first); none to sell", why);
+        Assert.Equal("keep 3 charged and 1 empty of 1 (the keep is 4 stones, by efficiency); none to sell", why);
 
         var marked = new HashSet<uint> { 0xA0 };
         var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian"), new PackMemory()) { Shed = marked.Contains };

@@ -31,7 +31,7 @@ public sealed class SprintScriptTests
         {
             "setup-server.ps1 -AddAccount qwinnie", "setup-server.ps1 -AddAccount buffbot", "dotnet build Lifestone.slnx --disable-build-servers",
             "--scenario=bot-create --account=buffbot", "--scenario=bot-run --account=buffbot", "caffeinate -dimsu pwsh", "-Climber Qwinnie -OneWindow -NoBuild",
-            "-TargetLevel 126 -Finish wand,villa -SteerRun fresh", "-NoDisplayHold", "-PlanOnly: nothing was started",
+            "-TargetLevel 80 -Finish wand,villa -SteerRun fresh", "-NoDisplayHold", "-PlanOnly: nothing was started",
         })
         {
             Assert.Contains(wanted, plan.Output, StringComparison.Ordinal);
@@ -68,6 +68,9 @@ public sealed class SprintScriptTests
                 .Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             Assert.Equal(new[] { "-NoProfile", "-File", "tools/climb.ps1" }, arguments.Take(3));
 
+            Assert.Contains("-RequireM6", arguments);
+            Assert.Contains("-NoOrders", arguments);
+            Assert.Contains("126", arguments);
             var climb = Pwsh(new[] { "-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly" }.Concat(arguments.Skip(3)).ToArray());
             Assert.Equal(0, climb.ExitCode);
             Assert.DoesNotContain("REFUSED", climb.Output, StringComparison.Ordinal);

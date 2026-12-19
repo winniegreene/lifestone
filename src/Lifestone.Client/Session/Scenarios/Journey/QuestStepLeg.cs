@@ -559,21 +559,31 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         }
     }
 
-    /// <summary>Kills the living attackers (M5 D88) and, in the quest's hunt, the creatures in reach (QuestStepLeg.Hunt.cs), then goes back to peace; nothing when there are none.</summary>
+    // The hold, stance change and each new skirmish turn use the same priority.
+    // A named step supplies its own target if there is no attacker.
+    private protected (uint Target, bool InSight) DefenceTarget(bool allowHunt = true)
+    {
+        var attacker = LiveAttacker();
+        return attacker != 0 || !allowHunt ? (attacker, false) : (SeenTarget(), true);
+    }
+
+    /// <summary>Fights the current threat or hunt target, then returns to peace.</summary>
     protected IEnumerable<ActionHandle?> DefendIfAttacked()
     {
-        if (LiveAttacker() != 0)
+        var (target, inSight) = DefenceTarget();
+        if (target == 0)
         {
-            LastSightAt = S.Clock.Now;
-            Log($"defend: attacked by {string.Join(", ", _attackers.Keys)} (M5 D88: the character fights back)");
+            yield break;
         }
-        else if (SeenTarget() is var seen and not 0)
+
+        if (inSight)
         {
-            Log($"defend: {NameOf(seen)} (0x{seen:X8}) is in reach {SeenLine()}: she hunts what she passes in this dungeon (the quest's hunt)");
+            Log($"defend: {NameOf(target)} (0x{target:X8}) is in reach {SeenLine()}: she hunts what she passes in this dungeon (the quest's hunt)");
         }
         else
         {
-            yield break;
+            LastSightAt = S.Clock.Now;
+            Log($"defend: attacked by {string.Join(", ", _attackers.Keys)} (M5 D88: the character fights back)");
         }
 
         var nobody = new Victim();
@@ -978,15 +988,18 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="request">The walk.</param>
     /// <param name="what">The walk in words (logged).</param>
     /// <param name="optional">As <see cref="StationLeg.TravelTo"/>.</param>
-    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false)
+    /// <param name="finished">Only for detours. A live attacker still gets the walk's defence first.</param>
+    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false, Func<bool>? finished = null)
     {
         if (!WalksFightBack)
         {
-            foreach (var h in TravelTo(request, what, optional)) { yield return h; }
+            foreach (var h in TravelTo(request, what, optional, finished: finished)) { yield return h; }
 
             yield break;
         }
 
+        var ended = false;
+        Func<bool>? done = finished is null ? null : () => ended = finished() && LiveAttacker() == 0;
         Wake.Begin($"the quest walk to {what}"); // the walk is one leg of the wake rule (QuestStepLeg.WakeReach.cs)
         BeginPortalRun(request); // a walk up to a use that moves her ends at a portal (QuestStepLeg.PortalRun.cs)
         try
@@ -999,7 +1012,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             while (true)
             {
                 var blocker = 0u;
-                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+
+                if (ended)
+                {
+                    yield break;
+                }
 
                 if (TravelInterrupted is null && blocker != 0)
                 {
@@ -1047,20 +1065,21 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     continue;
                 }
 
-                if (Wake.TakeReroute(stopped))
+                var interruption = Wake.TakeStop(stopped);
+                if (interruption == WakeStop.Reroute)
                 {
                     // another way round a group she does not take at once: the same walk again, no fight, not counted toward the cap
                     Log(string.Create(CultureInfo.InvariantCulture, $"aggro: reroute: the walk to {what} is walked again from cell 0x{S.State.Self.Position?.CellId ?? 0:X8} with the group's discs avoided harder (M6 aggro reach)"));
                     continue;
                 }
 
-                if (Wake.TakeLeave(stopped))
+                if (interruption == WakeStop.Leave)
                 {
                     // --walk-losing-group=wall: the route still meets a group she does not take at once and no way goes round it: the walk ends by name, never runs past it
                     Require(Verify(false, $"walk: no-way-round: {stopped}"), "walk: no way round");
                 }
 
-                if (Wake.TakeDeadly(stopped))
+                if (interruption == WakeStop.Deadly)
                 {
                     // a creature she cannot beat whose disc the route still enters: the walk ends by name before the disc, no fight (docs/session.md section 200.6)
                     Require(Verify(false, $"walk: {WakeReachWalk.DeadlyOnRoute}: {stopped}"), "walk: " + WakeReachWalk.DeadlyOnRoute);
@@ -1070,16 +1089,9 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
                 var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
                 var routeLeft = S.State.Self.Position is { } herAt && metres is not null ? RouteLeft(herAt, request.Destination.Location) : null;
-                if (metres is { } m)
-                {
-                    var verdict = Vitals.WalkStops.Judge(stops, m, S.State.OwnerFigures.TriesBeforeMovingOn, routeLeft);
-                    Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
-                    Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
-                }
-                else
-                {
-                    Require(Verify(fights < Skirmish.FightBackCap(S.State.OwnerFigures, station: false), $"walk: fight-back-cap: the walk to {what} was stopped by attackers {fights + 1} times (at most {Skirmish.FightBackCap(S.State.OwnerFigures, station: false)}; her distance to the goal is not read, so the count stands): {stopped}"), "walk: fight-back cap");
-                }
+                var verdict = Skirmish.OnWalk(S.State.OwnerFigures, stops, metres, routeLeft, fights);
+                Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
+                Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
 
                 var (castsBefore, killsBefore) = (Casts, Kills);
                 WalkFightBacks++;
@@ -1094,7 +1106,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 }
 
                 Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
-                Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; the same walk to {what} goes on from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; {(finished is null ? $"the same walk to {what} goes on" : $"rechecking the walk to {what}")} from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
                 fights++;
             }
         }
@@ -1416,7 +1428,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         return best;
     }
 
-    protected uint CorpseNear(string creatureName, CellFrame? at, double withinMetres = 10)
+    protected uint CorpseNear(string creatureName, CellFrame? at, double withinMetres = 10, double createdSince = double.NegativeInfinity, IReadOnlySet<uint>? opened = null)
     {
         if (at is not { } where)
         {
@@ -1427,7 +1439,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         var bestDistance = withinMetres;
         foreach (var o in S.State.Objects.All)
         {
-            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || !MageLootRules.IsCorpseOf(o.Name, creatureName) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
+            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.CreatedAt < createdSince || opened?.Contains(o.Guid) == true || !MageLootRules.IsCorpseOf(o.Name, creatureName) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
             {
                 continue;
             }

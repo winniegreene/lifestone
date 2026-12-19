@@ -395,16 +395,14 @@ public sealed partial class ResupplyRun
 
             foreach (var b in ResupplyPlanner.BuyList(other, counters, budgeted ? FloorPurse() : -1, null, scarabs))
             {
-                var at = union.FindIndex(u => u.Line.Wcid == b.Line.Wcid);
-                if (at < 0)
+                var previous = ResupplyPlanner.Include(union, b);
+                if (previous is null)
                 {
-                    union.Add(b);
                     Say(Text($"town visit: union: {b.Line.Name}: only {other.Key} ({why}) keeps it: keep {b.Line.Keep}, held {b.Held}: buy {b.Count} at {b.Vendor.Name}"));
                 }
-                else if (b.Count > union[at].Count)
+                else if (b.Count > previous.Count)
                 {
-                    Say(Text($"town visit: union: {b.Line.Name}: keep {union[at].Line.Keep} on {ground.Key}, {b.Line.Keep} on {other.Key} ({why}): the larger, not the sum: buy {b.Count} (was {union[at].Count}) at {union[at].Vendor.Name}"));
-                    union[at] = b with { Vendor = union[at].Vendor };
+                    Say(Text($"town visit: union: {b.Line.Name}: keep {previous.Line.Keep} on {ground.Key}, {b.Line.Keep} on {other.Key} ({why}): the larger, not the sum: buy {b.Count} (was {previous.Count}) at {previous.Vendor.Name}"));
                 }
             }
         }

@@ -48,6 +48,9 @@ public interface IBotStopOwner
     /// <summary>The seconds a pass after a failed stop may take, its vitals pass first included.</summary>
     double LimitSeconds { get; }
 
+    /// <summary>Report a completed attempt before the visit reads coverage again.</summary>
+    void ReportAttempt(IGameSessionView session, bool landed, bool retrying) { }
+
     /// <summary>Her whole home pass after the bot's stop failed, the bot's lines she knows among its lines; or null, with the reason logged, when nothing of hers is due.</summary>
     /// <param name="session">The session.</param>
     /// <param name="profile">The profile the stop asked for.</param>

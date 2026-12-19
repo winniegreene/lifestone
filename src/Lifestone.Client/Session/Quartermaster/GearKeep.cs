@@ -1147,11 +1147,23 @@ public sealed class GearKeepMemory
     /// <summary>The last visit's keep, or null before one.</summary>
     public GearKeepPlan? Plan { get; set; }
 
-    /// <summary>
-    /// Every piece she owned when an outfit search of this session began, its pool's or not (a wield unmet, a defence skill needed), and whether it finished or not (late, its terms not at hand): the sale asks its own
-    /// rules for these, whatever the keep's mode, so an unweighed piece is held for one search at most (<see cref="Unweighed"/>).
-    /// </summary>
+    /// <summary>Pieces in a completed search snapshot. Starting a job alone cannot release an item for sale.</summary>
     public HashSet<uint> Weighed { get; } = [];
+
+    internal void RecordSearch(OutfitSearchResult result, IReadOnlySet<uint> snapshot, OutfitField field)
+    {
+        if (!result.Made)
+        {
+            return;
+        }
+
+        Weighed.UnionWith(snapshot);
+        field.Retain(guid => !snapshot.Contains(guid));
+        if (field.Due.Count == 0)
+        {
+            field.Clear();
+        }
+    }
 
     /// <summary>The pieces let go since a plan held them: a banked piece's book guid, and the guids it came back under.</summary>
     public HashSet<uint> Released { get; } = [];

@@ -112,7 +112,7 @@ public sealed partial class ResupplyRun
             }
             else if (step.Drain is { } drain)
             {
-                foreach (var h in CaptureChecked(drain, failed)) { yield return h; }
+                foreach (var h in CaptureChecked(ground, drain, failed)) { yield return h; }
             }
             else if (step.Buy is { } buy)
             {
@@ -224,7 +224,7 @@ public sealed partial class ResupplyRun
     /// One capture with check (the stone read again: empty; the loot item read again: in the main pack, not worn, with mana), act (the Use of the stone on the item) and check (the item is gone and the stone, read again, holds
     /// mana). A capture that did not happen is named; its stone and its item join <paramref name="failed"/>.
     /// </summary>
-    private IEnumerable<ActionHandle?> CaptureChecked(ManaDrain drain, HashSet<uint> failed)
+    private IEnumerable<ActionHandle?> CaptureChecked(HuntingGround ground, ManaDrain drain, HashSet<uint> failed)
     {
         var stone = drain.Stone;
         var item = drain.Item;
@@ -237,6 +237,14 @@ public sealed partial class ResupplyRun
         var mana = S.TryGetAppraisal(item.Guid, out var read) ? read.ItemMana ?? 0 : 0;
         var stoneProblem = fresh is null ? "the stone is not held or not read" : fresh.Value.Charged ? Text($"the stone holds {fresh.Value.Mana} by the read taken now: it is not empty") : null;
         var itemProblem = place != InventoryPlaceKind.MainPack ? Text($"'{item.Name}' is {(place == InventoryPlaceKind.Equipped ? "WORN" : "not in the main pack")} (never drained)") : mana <= 0 ? Text($"'{item.Name}' holds no mana by the read taken now") : null;
+        // Identification yielded to the session. A pin, quest want or new
+        // outfit decision since planning must veto this irreversible action.
+        if (itemProblem is null)
+        {
+            var current = DrainCandidates(ground).Find(f => f.Item.Guid == item.Guid);
+            itemProblem = current.Item.Guid == 0 ? "the item is no longer a drain candidate" : WornManaRefill.NeverDrain(current);
+        }
+
         if (stoneProblem is not null || itemProblem is not null)
         {
             if (stoneProblem is not null)
@@ -286,6 +294,13 @@ public sealed partial class ResupplyRun
         if (vendor is null || ware is null || buy.Count <= 0)
         {
             Log(Text($"gear mana: refill: buy: no profile vendor of {ground.Home.Town} lists wcid {buy.Offer.Wcid} (named: mana-charge-no-vendor): nothing joins the buy list"));
+            return;
+        }
+
+        buy = buy with { Count = Math.Min(buy.Count, ItemManaKeeper.StonesWanted(S.State)) };
+        if (buy.Count == 0)
+        {
+            Log("gear mana: the kit is full, no extra charges ordered");
             return;
         }
 

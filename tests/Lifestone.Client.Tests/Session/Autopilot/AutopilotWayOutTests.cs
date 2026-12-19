@@ -300,6 +300,8 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
         autopilot.StateChanged = arrows.Add;
         static bool Retreat(AutopilotTransition a) => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal);
         var since = double.NaN;
+        var waiting = false;
+        var framesHeld = 0;
         w.Run(
             autopilot,
             a => arrows.Any(Retreat) || (!double.IsNaN(since) && w.Now - since > 20),
@@ -308,6 +310,18 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
             {
                 if (a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 2 })
                 {
+                    if (waiting)
+                    {
+                        Assert.False(a.SeatReady);
+                        Assert.False(a.SafePointNow);
+                        framesHeld++;
+                    }
+                    else if (w.Lines.Any(l => l.Contains("retreat: the way out cannot be made now", StringComparison.Ordinal)))
+                    {
+                        a.AskSeat();
+                        waiting = true;
+                    }
+
                     since = double.IsNaN(since) ? w.Now : since;
                     hurt.Mana(5); // under the recall's 50; no Mana Potion in the pack
                     hurt.Health(40); // under the Temple's derived 50% line (AutopilotRetreatTests)
@@ -316,6 +330,7 @@ public sealed class AutopilotWayOutTests(ITestOutputHelper output)
             });
 
         Assert.False(double.IsNaN(since), "the fight reached its second kill");
+        Assert.True(framesHeld > 0, "the queued task change waited behind the retreat");
         Assert.False(arrows.Any(Retreat), "no retreat ended the fight: " + string.Join(" | ", arrows.Select(a => a.Why)));
         Assert.Contains(w.Lines, l => l.Contains("retreat: the way out cannot be made now: Lifestone Recall is not paid for (mana 5 under 50: the station's share)", StringComparison.Ordinal) && l.Contains("she fights on, doing what she can", StringComparison.Ordinal));
         Assert.DoesNotContain(w.Lines, l => l.Contains("precondition:mana", StringComparison.Ordinal));

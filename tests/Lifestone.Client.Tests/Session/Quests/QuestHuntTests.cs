@@ -88,6 +88,17 @@ public sealed class QuestHuntTests(DatSetFixture fixture) : IClassFixture<DatSet
     }
 
     [Fact]
+    public void The_active_trinket_leaves_one_drudge_to_reach_the_island_portal()
+    {
+        var quest = QuestCatalog.Get("worcer-heirlooms");
+        IReadOnlyList<ulong> table = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83511];
+        var read = QuestHoldRead.Of(quest, table, 45488, 8, out _, 1.04f)!.Value;
+        Assert.Equal((37440L, 583L), (read.HandIn, read.Short));
+        Assert.False(QuestHoldRead.Of(quest, table, 46528, 8, out _, 1.04f)!.Value.Holds);
+        Assert.Equal(2023, QuestHoldRead.Of(quest, table, 45488, 8, out _)!.Value.Short);
+    }
+
+    [Fact]
     public void The_hold_holds_while_the_hand_in_falls_short_of_the_levels_total()
     {
         IReadOnlyList<ulong> table = [0, 0, 1000, 3000, 6000, 10000]; // a hand-made table: level n's total at index n

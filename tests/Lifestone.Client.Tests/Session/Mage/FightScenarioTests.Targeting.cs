@@ -383,7 +383,7 @@ public sealed partial class FightScenarioTests
             r.Frame(scenario);
         }
 
-        var bolt = scenario.SpellId;
+        var bolt = WarSpellData.BoltLineIds["fire"][4]; // V covers the health left after Harm
         Assert.True(tusker.Dead);
         Assert.Equal(1, LinesWith(r, "shot drop: 0x80003001 is back: it has come within 3 m (measured 3.5 m off)"));
         Assert.Equal(3, shots.Asked); // blocked once, then asked again before each of the two bolts that kill it
@@ -421,6 +421,6 @@ public sealed partial class FightScenarioTests
         Assert.True(tusker.Dead);
         Assert.Equal(1, LinesWith(r, "shot drop: 0x80003001 is back: she has moved 2.0 m from where it was measured (more than 1.5 m)"));
         Assert.Equal(3, shots.Asked); // blocked once, then asked again before each of the two bolts that kill it
-        Assert.Equal(scenario.SpellId, r.CastSpells[^1]);
+        Assert.Equal(WarSpellData.BoltLineIds["fire"][4], r.CastSpells[^1]);
     }
 }

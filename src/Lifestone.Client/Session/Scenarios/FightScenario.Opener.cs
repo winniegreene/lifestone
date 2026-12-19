@@ -137,6 +137,9 @@ public sealed partial class FightScenario
         return new CastRules { Name = string.Create(CultureInfo.InvariantCulture, $"Opener({again + 1})"), MaxFizzles = again, MaxResists = again, CeilingBeforeRetry = true };
     }
 
+    private int? ScoredVulnerability(FightPick pick) =>
+        _snap.VulnerabilityLevels.HasValue && FightDebuffs.ElementOf(pick.Debuff) is not null ? pick.Level : null;
+
     private void SettleOpener(uint guid) => _openerSettled.Add(guid);
 
     private void PruneOpeners(WorldObjectTable objects)
@@ -168,7 +171,8 @@ public sealed partial class FightScenario
     /// <param name="clock">The fight's clock.</param>
     /// <param name="guid">The target.</param>
     /// <param name="picked">The debuff line the picker chose (its score won), cast in place of the profile's opener; null for the profile's.</param>
-    private bool TryBeginOpener(IGameSessionView session, double clock, uint guid, string? picked = null)
+    /// <param name="scoredLevel">The matching vulnerability level that earned its cost, if scored.</param>
+    private bool TryBeginOpener(IGameSessionView session, double clock, uint guid, string? picked = null, int? scoredLevel = null)
     {
         if (_options.ArenaHere || _options.SpellId != 0)
         {
@@ -188,7 +192,7 @@ public sealed partial class FightScenario
         }
 
         var name = target.Name ?? "creature";
-        if (ReadHealth(objects, guid, _lastClock, out var health, out var healthSource, out _, Threat.HealthReader.FightOpener) && health < OpenerMinHealthFraction) // M5 7 F20: the live model, not the table's last value
+        if (scoredLevel is null && ReadHealth(objects, guid, _lastClock, out var health, out var healthSource, out _, Threat.HealthReader.FightOpener) && health < OpenerMinHealthFraction) // M5 7 F20: the live model, not the table's last value
         {
             SettleOpener(guid);
             _openersSkipped++;
@@ -221,8 +225,8 @@ public sealed partial class FightScenario
             return false;
         }
 
-        var level = ChooseOpenerLevel(line, _spells, self.Spellbook, skill, _buffOptions.CastChance, LevelCapFor(q), held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, _buffOptions.AccountName) ? need : null, out var why);
-        if (level < 0)
+        var level = ChooseOpenerLevel(line, _spells, self.Spellbook, skill, _buffOptions.CastChance, scoredLevel ?? LevelCapFor(q), held is null ? null : info => LevelFloor.ShortOf(held, info, out var need, _buffOptions.AccountName) ? need : null, out var why);
+        if (level < 0 || (scoredLevel.HasValue && level + 1 != scoredLevel))
         {
             SettleOpener(guid);
             _openersSkipped++;

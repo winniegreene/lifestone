@@ -153,7 +153,7 @@ public sealed record ManaRefillStep(ManaRefillAct Act, IReadOnlyList<ManaDue> Du
 /// (<see cref="PickCharges"/>). (4) A capture dearer than a bought point when nothing can be bought. Buying uncharged stones is never a means in Holtburg: Archmage Cindrue sells only the Minor (efficiency 0.1) and the Lesser (0.25), and a
 /// capture at 0.25 costs more a point than his Tiny Mana Charge (473 pyreals for 100: 4.73 a point).</para>
 /// <para><b>The never-list</b> (<see cref="NeverDrain"/>; M6 16 E5c2: also an item any other row of the rule book keeps): a worn item, a quest item, an item kept aside, a caster she keeps, a piece of her armour set, an attuned or retained item, a supply ware, and anything outside the main pack.</para>
-/// <para><b>The reserve.</b> With nothing due, one capture a visit keeps <see cref="ReserveCharged"/> charged stone for the field (<see cref="WornManaWatch"/> uses it when an item would run out before she is next home), only at a
+/// <para><b>The reserve.</b> With nothing due, fill the kept stones for the field (<see cref="WornManaWatch"/> uses it when an item would run out before she is next home), only at a
 /// cost a point no dearer than a bought one.</para>
 /// <para><b>Not retail:</b> the horizon, the reserve and the order of the means are Lifestone's own; the stones, the charges, their use and their effect are ACE's.</para>
 /// </remarks>
@@ -166,7 +166,7 @@ public static class WornManaRefill
     public const double MarginFloorSeconds = 1800;
 
     /// <summary>The charged stones kept for the field once nothing is due. Lifestone's own.</summary>
-    public const int ReserveCharged = 1;
+    public const int ReserveCharged = ItemManaKeeper.StoneTarget;
 
     /// <summary>The most charges one trip buys. Lifestone's own.</summary>
     public const int MaxChargesATrip = 12;
@@ -310,11 +310,22 @@ public static class WornManaRefill
     /// <param name="stones">The stones held.</param>
     /// <param name="failed">The stones and items a use of this visit did nothing with, or null.</param>
     /// <param name="decisions">Filled with one line per item weighed or refused, or null.</param>
-    public static ManaDrain? PickDrain(IReadOnlyList<DrainFacts> drains, IReadOnlyList<HeldStone> stones, IReadOnlySet<uint>? failed = null, List<string>? decisions = null)
+    public static ManaDrain? PickDrain(IReadOnlyList<DrainFacts> drains, IReadOnlyList<HeldStone> stones, IReadOnlySet<uint>? failed = null, List<string>? decisions = null) =>
+        BestDrain(drains, stones, failed, decisions, reservePrice: null);
+
+    // For the reserve the scarce resource is a pack slot. Maximize the charge
+    // among economical sources. For an immediate refill minimize the cost per point.
+    internal static ManaDrain? Reserve(IReadOnlyList<DrainFacts> drains, IReadOnlyList<HeldStone> stones, double price, IReadOnlySet<uint>? failed = null, List<string>? decisions = null)
+    {
+        var kept = ItemManaKeeper.Kept(stones, static _ => false);
+        return BestDrain(drains, stones.Where(s => kept.Contains(s.Guid)).ToList(), failed, decisions, price);
+    }
+
+    private static ManaDrain? BestDrain(IReadOnlyList<DrainFacts> drains, IReadOnlyList<HeldStone> stones, IReadOnlySet<uint>? failed, List<string>? decisions, double? reservePrice)
     {
         ArgumentNullException.ThrowIfNull(drains);
         ArgumentNullException.ThrowIfNull(stones);
-        var stone = stones.Where(s => !s.Charged && s.Efficiency > 0 && failed?.Contains(s.Guid) != true).OrderByDescending(s => s.Efficiency).ThenBy(s => s.Guid).FirstOrDefault();
+        var stone = stones.Where(s => !s.Charged && s.DestroyChance < 1 && s.Efficiency > 0 && failed?.Contains(s.Guid) != true).OrderByDescending(s => s.Efficiency).ThenBy(s => s.Guid).FirstOrDefault();
         if (stone.Guid == 0)
         {
             return null;
@@ -335,7 +346,7 @@ public static class WornManaRefill
                 continue;
             }
 
-            var captured = (int)Math.Round(stone.Efficiency * f.Item.Mana, MidpointRounding.ToEven);
+            var captured = ItemManaKeeper.Weigh(stone, f.Item).Captured;
             if (captured <= 0)
             {
                 continue;
@@ -344,7 +355,14 @@ public static class WornManaRefill
             var cost = f.Item.Forgone + loss;
             var pick = new ManaDrain(stone, f.Item, captured, cost, Text($"'{stone.Name}' 0x{stone.Guid:X8} (efficiency {stone.Efficiency:0.##}) on '{f.Item.Name}' 0x{f.Item.Guid:X8}: {f.Item.Mana} mana -> {captured} in the stone for a payout of {f.Item.Forgone} forgone{(loss > 0 ? $" and {loss:0} for the stone's {stone.DestroyChance * 100:0.#}% destroy chance" : string.Empty)}: {cost / captured:0.00} pyreals a point"));
             decisions?.Add("gear mana: refill: weigh " + pick.Why);
-            if (best is not { } b || pick.CostPerPoint < b.CostPerPoint || (pick.CostPerPoint == b.CostPerPoint && captured > b.Captured))
+            if (reservePrice is { } ceiling && pick.CostPerPoint > ceiling)
+            {
+                continue;
+            }
+
+            if (best is not { } b || (reservePrice.HasValue
+                ? (pick.Captured, -pick.Cost).CompareTo((b.Captured, -b.Cost)) > 0
+                : (pick.CostPerPoint, -pick.Captured).CompareTo((b.CostPerPoint, -b.Captured)) < 0))
             {
                 best = pick;
             }
@@ -468,9 +486,10 @@ public static class WornManaRefill
             }
 
             var every = Text($"every worn item lasts past the next visit in {input.NextVisitSeconds / 60:0} min plus {input.MarginSeconds / 60:0} min; {charged.Count} charged stone(s) held");
-            if (charged.Count < ReserveCharged && cheapest is { } price && PickDrain(input.Drains, input.Stones, input.Failed, decisions) is { } spare && spare.CostPerPoint <= price.PerPoint)
+            var ceiling = cheapest?.PerPoint ?? ItemManaKeeper.PyrealsPerManaPoint;
+            if (charged.Count < ReserveCharged && Reserve(input.Drains, input.Stones, ceiling, input.Failed, decisions) is { } spare)
             {
-                return new ManaRefillStep(ManaRefillAct.Capture, due, null, spare, null, Text($"the field's reserve ({charged.Count} charged of {ReserveCharged}): {spare.Why}, no dearer than a bought point ({price.PerPoint:0.00})"));
+                return new ManaRefillStep(ManaRefillAct.Capture, due, null, spare, null, Text($"the field's reserve ({charged.Count} charged of {ReserveCharged}): {spare.Why}, within the limit of {ceiling:0.00} per point"));
             }
 
             return new ManaRefillStep(ManaRefillAct.None, due, null, null, null, every);
@@ -521,25 +540,30 @@ public static class WornManaRefill
                 continue;
             }
 
-            var value = state.Objects.TryGet(item.Guid, out var o) ? o.Weenie.Value ?? 0 : 0;
-            var isCharge = CasterManaRule.ChargeMana.TryGetValue(item.Wcid, out var sold);
-            if (state.Appraisals.TryGet(item.Guid, out var a) && !a.IsNotFound)
+            if (ReadStone(state, item) is { } stone)
             {
-                list.Add(new HeldStone(
-                    item.Guid,
-                    item.Name,
-                    a.ItemMana,
-                    a.Float(ItemEfficiencyFloat) ?? (isCharge ? 1.0 : ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid)),
-                    a.Float(DestroyChanceFloat) ?? (isCharge ? 1.0 : DestroyChanceByWcid.GetValueOrDefault(item.Wcid)),
-                    value));
-            }
-            else if (isCharge)
-            {
-                list.Add(new HeldStone(item.Guid, item.Name, sold, 1.0, 1.0, value));
+                list.Add(stone);
             }
         }
 
         return list;
+    }
+
+    internal static HeldStone? ReadStone(GameState state, PackItem item)
+    {
+        var value = state.Objects.TryGet(item.Guid, out var o) ? o.Weenie.Value ?? 0 : 0;
+        if (CasterManaRule.ChargeMana.TryGetValue(item.Wcid, out var sold))
+        {
+            return new HeldStone(item.Guid, item.Name, sold, 1.0, 1.0, value);
+        }
+
+        // A failed appraisal can omit ItemCurMana too. Only a successful
+        // appraisal establishes that a reusable stone really is empty.
+        return state.Appraisals.TryGet(item.Guid, out var a) && a.Success
+            ? new HeldStone(item.Guid, item.Name, a.ItemMana,
+                a.Float(ItemEfficiencyFloat) ?? ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid),
+                a.Float(DestroyChanceFloat) ?? DestroyChanceByWcid.GetValueOrDefault(item.Wcid), value)
+            : null;
     }
 
     /// <summary>ACE's PropertyFloat ItemEfficiency (87), an assessment property.</summary>

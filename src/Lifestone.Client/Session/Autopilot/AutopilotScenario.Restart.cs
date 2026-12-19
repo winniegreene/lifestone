@@ -310,8 +310,7 @@ public sealed partial class AutopilotScenario
     /// <summary>Step 2 of the town visit: the kill tasks finished and not yet handed in, by key, or null when none wait.</summary>
     private string? TurnInsWaiting(IGameSessionView session)
     {
-        var now = session.Clock.Time.GetUtcNow();
-        var done = _options.KillTasks.Where(t => t.ErrandSteps(_context.QuestTimersInUse, now) is not null).Select(t => t.Key).ToList(); // a finished task is the one with its turn-in steps
+        var done = _options.KillTasks.Where(t => t.TurnInDue).Select(t => t.Key).ToList();
         return done.Count == 0 ? null : string.Join(", ", done);
     }
 

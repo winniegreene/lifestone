@@ -120,11 +120,18 @@ public abstract class StationLeg : ScriptLeg
     /// so the caller can skip the stop (M5 7: the restock walk to a vendor the physics refused must not fail the whole trip).
     /// M6 8 G: <paramref name="stopWhen"/>, checked each step of the walk, stops it when it names a reason (the leg is disposed, <see cref="TravelInterrupted"/> says why, nothing else is checked), so the caller can fight back an attacker and walk on (<c>QuestStepLeg.TravelFightingBack</c>); null: never.
     /// <paramref name="recovers"/>, asked with an optional walk's failure, says the caller recovers it at once (a hostile creature in the lane, fought and the walk goes on): the line then says the walk is blocked and the fight-back follows, not that the stop is skipped.
+    /// <paramref name="finished"/> ends a detour whose purpose has already been met, including before a restart after combat.
     /// </remarks>
-    protected IEnumerable<ActionHandle?> TravelTo(TravelRequest request, string what, bool optional = false, Func<string?>? stopWhen = null, Func<string, bool>? recovers = null)
+    protected IEnumerable<ActionHandle?> TravelTo(TravelRequest request, string what, bool optional = false, Func<string?>? stopWhen = null, Func<string, bool>? recovers = null, Func<bool>? finished = null)
     {
         LastTravelFailure = null;
         TravelInterrupted = null;
+        if (finished?.Invoke() == true)
+        {
+            Log($"travel to {what}: detour ended before departure");
+            yield break;
+        }
+
         var mark = S.ActionLog.Total;
         using var leg = Context.Travel.GoTo(S, request, S.Clock.Now);
         // The quest data words a go step "to the Stone"; the line says "travel to", so the data's own "to " is not said twice.
@@ -141,6 +148,12 @@ public abstract class StationLeg : ScriptLeg
             }
 
             yield return null;
+            if (finished?.Invoke() == true)
+            {
+                Log($"travel to {what}: detour ended en route");
+                yield break;
+            }
+
             status = leg.Step(S, S.Clock.Now);
         }
 

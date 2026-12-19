@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -27,7 +28,7 @@ public sealed class QuestKillLootTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0)
+    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0, bool attackAtOpen = false)
     {
         var rig = new QuestRig();
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
@@ -42,6 +43,11 @@ public sealed class QuestKillLootTests
                 rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, basis with { Weenie = basis.Weenie with { Name = prefix + ReaverName, ObjectDescriptionFlags = WorldObjectTable.CorpseFlag, ItemType = 0x800000 } }, isUpdate: false);
                 rig.OnOpen[Corpse] = () =>
                 {
+                    if (attackAtOpen)
+                    {
+                        rig.Attacker(0x80001951, "Drudge Skulker", 4f);
+                    }
+
                     rig.ChestOpens(Corpse, Drop); // ACE's order: the 0196 names the entry, then its CreateObject arrives (the looter waits for it)
                     var item = ReducerHarness.Create(Drop, ReducerHarness.Stamps(), null, name: "a drop");
                     rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, item with { Weenie = item.Weenie with { Name = "a drop", Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, ContainerId = Corpse, WeenieClassId = DropWcid, ItemType = 0x1, Value = dropValue, Burden = dropBurden } }, isUpdate: false);
@@ -61,13 +67,130 @@ public sealed class QuestKillLootTests
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("loot", StringComparison.Ordinal) || l.Contains("kill", StringComparison.Ordinal)).Take(40));
 
-    private sealed class Probe(JourneyContext context) : QuestStepLeg("kill-loot-probe", context)
+    private sealed class Probe(JourneyContext context, bool collecting = false, bool shortOfCash = false) : QuestStepLeg("kill-loot-probe", context)
     {
+        private protected override bool Collecting => collecting;
+
+        private protected override QuestHoldCashRule.Status? HuntNeed => shortOfCash
+            ? new(default, new GateCashRead("next", "next", null, 5000, 0, 0, 0, []), false)
+            : null;
+
         protected override IEnumerable<ActionHandle?> Script()
         {
             var here = S.State.Self.Position!.Value;
             foreach (var h in KillOne(236, ReaverName, here.CellId, here.Origin, new Victim())) { yield return h; }
         }
+    }
+
+    [Theory]
+    [InlineData(1.6f, true)]
+    [InlineData(2.0f, true)]
+    [InlineData(2.5f, false)]
+    public void While_collecting_items_only_corpses_in_hunting_reach_are_opened(float distance, bool take)
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, distance);
+        var run = new Probe(Context(rig, true), collecting: true);
+
+        var (_, status) = rig.Run(run, maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+        Assert.DoesNotContain(rig.R.H.Log.Lines, line => line.Contains("travel to Corpse of", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(2.5f, true)]
+    [InlineData(3.2f, false)]
+    public void The_shopping_shortfall_allows_one_extra_metre_during_collection(float distance, bool take)
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, distance);
+        var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+        Assert.Equal(take, rig.Travel.Requests.Any(request => request.ObjectGuid == Corpse));
+    }
+
+    [Fact]
+    public void A_clear_hand_over_at_two_and_a_half_metres_opens_the_corpse_and_retries_busy_promptly()
+    {
+        var rig = Rig();
+        rig.Travel.HandOverToUse = true;
+        rig.Creature(Reaver, ReaverName, 2.5f);
+        var opens = new List<double>();
+        rig.CastAt = (_, target) =>
+        {
+            rig.Kill(target);
+            rig.Corpse(Corpse, ReaverName, 2.5f);
+            rig.OnOpen[Corpse] = () =>
+            {
+                opens.Add(rig.Now);
+                if (opens.Count == 1)
+                {
+                    rig.R.UseDone(WeenieErrorText.YoureTooBusy);
+                }
+                else
+                {
+                    rig.ChestOpens(Corpse);
+                }
+            };
+        };
+        var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(2, opens.Count);
+        Assert.InRange(opens[1] - opens[0], 1, 3);
+        Assert.Contains($"close:{Corpse:X8}", rig.Events);
+    }
+
+    [Fact]
+    public void A_short_loot_step_cannot_hold_up_collection_for_a_blocked_walk()
+    {
+        var rig = Rig();
+        rig.Creature(Reaver, ReaverName, 2.5f);
+        rig.Travel.RunningSteps = _ => int.MaxValue;
+        var (_, status) = rig.Run(new Probe(Context(rig, true), collecting: true, shortOfCash: true));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Single(rig.Travel.Requests, request => request.ObjectGuid == Corpse);
+        Assert.DoesNotContain($"use:{Corpse:X8}", rig.Events);
+    }
+
+    [Fact]
+    public void A_previous_kill_with_the_same_name_does_not_take_the_new_corpses_place()
+    {
+        const uint old = 0x80001966;
+        var rig = Rig();
+        rig.Corpse(old, ReaverName, 4f);
+        rig.R.Tick(QuestStepLeg.CorpseSeconds + 5);
+        rig.Creature(Reaver, ReaverName, 4f);
+        rig.CastAt = (_, target) =>
+        {
+            rig.Kill(target);
+            rig.After(1, () => rig.Corpse(Corpse, ReaverName, 4f));
+            rig.OnOpen[Corpse] = () => rig.ChestOpens(Corpse);
+        };
+
+        var (_, status) = rig.Run(new Probe(Context(rig, true)));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Contains($"use:{Corpse:X8}", rig.Events);
+        Assert.DoesNotContain($"use:{old:X8}", rig.Events);
+    }
+
+    [Theory]
+    [InlineData(837, 550, false)]
+    [InlineData(4000, 50, true)]
+    public void Quest_loot_uses_the_dungeons_configured_vendor_payout_per_burden(uint value, ushort burden, bool take)
+    {
+        var rig = Rig(dropValue: value, dropBurden: burden);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "holtburg-redoubt = 0, 9");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, true).WithDungeon(GroundCatalog.Get("holtburg-redoubt"));
+
+        var (_, status) = rig.Run(new Probe(context, collecting: true));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
     }
 
     [Fact]
@@ -94,6 +217,69 @@ public sealed class QuestKillLootTests
         Assert.True(rig.Events.Contains($"pick-up:{Drop:X8}"), Trace(rig) + " || " + string.Join(",", rig.Events));
         Assert.Contains(rig.R.H.Log.Lines, l => l.Contains("loot: taking 'a drop'", StringComparison.Ordinal));
         Assert.Contains($"close:{Corpse:X8}", rig.Events);
+    }
+
+    [Fact]
+    public void An_attack_during_open_prevents_even_the_first_pickup_and_closes_the_corpse()
+    {
+        var rig = Rig(attackAtOpen: true);
+        rig.Creature(Reaver, ReaverName, 4f);
+        var (_, status) = rig.Run(new Probe(Context(rig, true)));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.DoesNotContain($"pick-up:{Drop:X8}", rig.Events);
+        Assert.Contains($"close:{Corpse:X8}", rig.Events);
+    }
+
+    [Theory]
+    [InlineData("Drudge Skulker")]
+    [InlineData(ReaverName)]
+    public void Fighting_on_a_corpse_walk_finishes_the_first_corpse_before_the_new_kill(string secondName)
+    {
+        const uint second = 0x80001952;
+        const uint otherCorpse = 0x80001962;
+        var rig = Rig();
+        var kill = rig.CastAt!;
+        rig.CastAt = (spell, target) =>
+        {
+            if (target == Reaver)
+            {
+                kill(spell, target);
+                return;
+            }
+
+            rig.Kill(target);
+            rig.After(0.75, () => rig.Corpse(otherCorpse, secondName, 5f));
+            rig.OnOpen[otherCorpse] = () => rig.ChestOpens(otherCorpse);
+        };
+
+        rig.Travel.RunningSteps = request =>
+        {
+            if (rig.Travel.Requests.Count == 1)
+            {
+                rig.Attacker(Reaver, ReaverName, 8f);
+                return int.MaxValue;
+            }
+
+            if (request.ObjectGuid == Corpse && rig.Travel.Requests.Count == 2)
+            {
+                rig.Attacker(second, secondName, 5f);
+                return int.MaxValue;
+            }
+
+            return 0;
+        };
+        var quest = QuestRig.Quest("test-two", new QuestDone(null, "never said", null), null,
+            QuestRig.Step(0, QuestStepKind.Go, "to her room", place: Room),
+            QuestRig.Step(1, QuestStepKind.Talk, "never reached", target: Brighteyes));
+        var (_, status) = rig.Run(new QuestRun(Context(rig, true), quest, JourneyPlans.FromHome, null, "0-0"));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Single(rig.Events, e => e == $"use:{Corpse:X8}");
+        var firstClosed = rig.Events.IndexOf($"close:{Corpse:X8}");
+        var secondOpened = rig.Events.IndexOf($"use:{otherCorpse:X8}");
+        Assert.True(firstClosed >= 0 && secondOpened > firstClosed, string.Join(", ", rig.Events) + Trace(rig));
+        Assert.Single(rig.Events, e => e == $"pick-up:{Drop:X8}");
     }
 
     [Theory]

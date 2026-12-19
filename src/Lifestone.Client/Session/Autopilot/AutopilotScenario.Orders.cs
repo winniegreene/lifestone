@@ -497,13 +497,13 @@ public sealed partial class AutopilotScenario
             return CarriedDropStep(session); // a discard's drop where she stands, taken here at an earlier frame: it runs to its check after
         }
 
-        if (_stopAsked is not null || _audit is not null || _tripPending || _deathPending || _ladderSpend is not null)
+        if (!ControlAvailable || _audit is not null)
         {
             return null;
         }
 
         var place = Classify(session.State, _ground);
-        if (place is not (AutopilotPlace.Home or AutopilotPlace.Ground) || _hostiles?.InReach(_clock, out _) == true)
+        if (!CanSwitchAt(place))
         {
             SalvageAbort();
             return null;
@@ -593,12 +593,7 @@ public sealed partial class AutopilotScenario
             ReadPolicy(session, "lull"); // the pins and keeps, before the lull's guards (AutopilotScenario.Policy.cs)
         }
 
-        if (_stopAsked is not null || _tripPending || _deathPending || _ladderSpend is not null || _keeperBack is not null || fight is FightScenario { PullRunning: true })
-        {
-            return null;
-        }
-
-        if (_hostiles is null)
+        if (!CanSwitchInFight(fight))
         {
             return null;
         }

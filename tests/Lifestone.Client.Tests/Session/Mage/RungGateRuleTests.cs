@@ -84,7 +84,7 @@ public sealed class RungGateRuleTests
     [InlineData(15, true, 15)] // every condition met (M6 14, D135: the Lodge from 15)
     [InlineData(15, false, 14)] // held on the rung before it, the Burrow (M6 7 AR)
     [InlineData(19, false, 14)] // the move-on level alone never sends her
-    [InlineData(21, false, 20)] // M6 7 AX: the Cave has its gate: one step down, to the Lodge; Walk chains the rest (CaveGateTests)
+    [InlineData(21, false, 19)] // M6 7 AX: the Cave has its gate: one step down, to the Lodge; Walk chains the rest (CaveGateTests)
     public void The_rung_decision_reads_the_gate(int level, bool itemTrained, int expected) =>
         Assert.Equal(expected, RungGateRule.HeldLevel(L, level, All(itemTrained)));
 

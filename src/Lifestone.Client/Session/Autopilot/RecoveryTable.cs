@@ -299,7 +299,7 @@ public sealed class RecoveryFixRun
             var kept = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (var item in PackLayout.Items(state))
             {
-                if ((item.ItemType & PackRules.ManaStoneType) == 0 || !session.TryGetAppraisal(item.Guid, out var a))
+                if ((item.ItemType & PackRules.ManaStoneType) == 0 || WornManaRefill.ReadStone(state, item) is not { } readStone)
                 {
                     continue;
                 }
@@ -310,7 +310,7 @@ public sealed class RecoveryFixRun
                     continue;
                 }
 
-                stones.Add(new HeldStone(item.Guid, item.Name, a.ItemMana, a.Float(ItemEfficiencyFloat) ?? ItemManaKeeper.EfficiencyByWcid.GetValueOrDefault(item.Wcid)));
+                stones.Add(readStone);
             }
 
             var shed = ItemManaKeeper.Shed(stones, _ => false, out var keepWhy);
@@ -379,7 +379,4 @@ public sealed class RecoveryFixRun
     }
 
     private static string Describe(ActionOutcome outcome) => outcome.Kind + (outcome.Detail is null ? string.Empty : " (" + outcome.Detail + ")");
-
-    /// <summary>A stone's efficiency, PropertyFloat 87 (the resupply's <c>ItemEfficiencyFloat</c>).</summary>
-    private const uint ItemEfficiencyFloat = AppraisalIds.ItemEfficiency;
 }

@@ -1,3 +1,7 @@
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement;
+using Lifestone.Client.Movement.Routes;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Movement.Wayfinding;
 
 namespace Lifestone.Client.Session.Scenarios;
@@ -18,5 +22,21 @@ public static class WalkRunnerOptions
     {
         var options = new NavRunnerOptions { Name = name, PredictiveSteering = true, PredictiveOutdoors = true };
         return confirmBudgetMilliseconds is { } budget ? options with { ConfirmBudgetMilliseconds = budget } : options;
+    }
+
+    /// <summary>All live route followers use the session's keys and the same body, door and creature rules.
+    /// The host supplies its collision world, scheduling options and optional movement audit.</summary>
+    public static NavRunner Create(IGameSessionView session, PlayerMovementController controller, INavPathSource source,
+        RouteConfirmer? confirmer, NavRunnerOptions options, ILogSink log, Func<uint, float?>? setupRadius,
+        Func<uint, float?>? setupExtent, MovementAudit? audit = null)
+    {
+        var objects = session.State.Objects;
+        var self = session.State.Self.Guid;
+        return new NavRunner(session.Actions.Move, new ControllerNavBody(controller), source, confirmer, audit, options, log,
+            new HostileCreatureFeed(objects, self, log, setupRadius))
+        {
+            Doors = new SessionDoorFeed(session, log, setupExtent),
+            BodyFeed = new NpcBodyFeed(objects, self, log, setupRadius),
+        };
     }
 }

@@ -54,6 +54,77 @@ public sealed class LadderBandsTests(DatSetFixture fixture) : IClassFixture<DatS
         new(level, null, Climber(war), bot ? FreshBook : static (_, l) => l <= 6, buffs) { StandsByAnother = bot ? BotStands : null, RunGround = run, Leaving = leaving, PlanWar = plan };
 
     [Theory]
+    [InlineData("never")]
+    [InlineData("command")]
+    [InlineData("15-19")]
+    public void An_early_move_respects_the_characters_enabled_grounds(string word)
+    {
+        var settings = AutopilotSettingsFile.Sprint();
+        if (word == "15-19")
+        {
+            settings.SetRange("tusker-lodge", 15, 19);
+        }
+        else
+        {
+            settings.SetWord("tusker-lodge", word == "never" ? AutopilotGroundUse.Never : AutopilotGroundUse.Command);
+        }
+
+        var ask = Ask(10, BotUp, 200, plan: Plan(139)) with { Grounds = AutopilotGroundRules.Of("test.ini", settings) };
+        Assert.Equal("tusker-retreat", RungOwner.Decide(L, ask).Ground?.Key);
+    }
+
+    [Theory]
+    [InlineData(150, "tusker-cave")]
+    [InlineData(200, "tusker-abode")]
+    public void Solo_departure_evaluates_actual_magic_defence_and_the_open_approach(uint skill, string expected)
+    {
+        var ask = Ask(25, BotUp, skill, run: "tusker-abode", leaving: true, bot: false) with
+        {
+            Solo = true,
+            Grounds = AutopilotGroundRules.Of("test.ini", AutopilotSettingsFile.Sprint()),
+            Approach = ground => new(true, ground, "clear", null, []),
+        };
+        var choice = RungOwner.Decide(L, ask);
+        Assert.Equal(expected, choice.Decision.Rung?.GroundKey);
+    }
+
+    [Theory]
+    [InlineData(8, 110, 139, 0, "outskirts")] // neither island route is open
+    [InlineData(10, 110, 139, 0, "lodge")]
+    [InlineData(10, 110, 139, 1600, "burrow")] // too little time to travel
+    [InlineData(10, 90, 139, 0, "burrow")] // even the buffed skill is short
+    [InlineData(15, 140, 164, 0, "cave")]
+    [InlineData(20, 164, 187, 0, "cave")] // 204 against 171 is under 80%
+    [InlineData(20, 180, 187, 0, "abode")]
+    public void Active_bot_spells_allow_an_early_move_only_with_a_route_and_reliable_hits(int level, uint war, uint planned, double now, string expected)
+    {
+        var settings = AutopilotSettingsFile.Sprint();
+        var ask = Ask(level, BotUp, war, plan: Plan(planned)) with { Now = now, Grounds = AutopilotGroundRules.Of("test.ini", settings) };
+        var q = ask.Qualities;
+        const uint additive = EnchantmentRules.BeneficialKind | EnchantmentRules.Additive | 0x1000 | SkillRules.SkillKind;
+        var mastery = new EnchantmentDesc(2322, 1, 50, 0, 300, 0, 1800, 1, 0, 0, 0, additive, MageTemplate.WarMagic, 40f, 0, EnchantmentBucket.Additive);
+        q.Enchantments = [mastery];
+        Assert.Equal(L.RungFor(level).Key, RungOwner.Decide(L, ask).Decision.Rung?.Key);
+        q.Enchantments = [mastery, new EnchantmentDesc(2052, 1, 51, 0, 300, 0, 1800, 1, 0, 0, 0, 0, 0, 0, 0, EnchantmentBucket.Additive),
+            new EnchantmentDesc(2152, 1, 52, 0, 300, 0, 1800, 1, 0, 0, 0, 0, 0, 0, 0, EnchantmentBucket.Additive)];
+        var choice = RungOwner.Decide(L, ask);
+        Assert.Equal(expected, choice.Decision.Rung?.Key);
+        // The Female Tusk can still be due after Burrow's 10–14 hunting window.
+        if (level >= 15)
+        {
+            Assert.Equal(expected, RungOwner.Decide(L, ask with { TrophyDue = key => key == "tusk-female" }).Decision.Rung?.Key);
+        }
+
+        if (expected != L.RungFor(level).Key)
+        {
+            Assert.Equal(L.RungFor(level).Key, RungOwner.Decide(L, ask with { Solo = true }).Decision.Rung?.Key);
+            var handover = ask with { Buffs = null, NamedRung = expected };
+            Assert.Equal(choice.Ground?.Key, RungOwner.Decide(L, handover).Ground?.Key);
+            Assert.Equal(L.RungFor(level).Key, RungOwner.Decide(L, ask with { Buffs = BotDown, RunGround = L.RungFor(level).GroundKey, MidRun = true }).Decision.Rung?.Key);
+        }
+    }
+
+    [Theory]
     [InlineData(10, "burrow")] // by the Refuge's walk: the Town Network admits her from 10
     [InlineData(15, "lodge")] // the Facility Hub's tusker portals from 15
     [InlineData(25, "abode")] // on Flame Bolt V under the bot's lines

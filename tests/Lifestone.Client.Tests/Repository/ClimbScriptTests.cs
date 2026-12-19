@@ -12,6 +12,46 @@ public sealed class ClimbScriptTests
     private static readonly string Module = RepositoryFiles.PathOf("tools", "lib", "Climb.psm1");
 
     [Fact]
+    public void Milestone_needs_a_fresh_unattended_level_stop_and_observed_rewards_across_rungs()
+    {
+        var result = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; " + """
+            $ErrorActionPreference = 'Stop'
+            $log = @'
+            [climber] verdict fresh=created purged=0 granted=0 template=ok level=1
+            climber start: creation done ok=true
+            journey done ok=true
+            journey climber cheat_free=yes granted=0 place=0 recovery_place=0 level=6
+            climber start: gate level_up=allowed
+            autopilot start: Qwinnie on a
+            autopilot done ok=yes stop=rung-moved:b granted=0 places=0 interrupted=0 proof_character=Qwinnie proof_level=23 wand=no villa=no cheat_free=yes player_rules=yes
+            [ladder] at=done level=23
+            autopilot start: Qwinnie on b
+            autopilot done ok=yes stop=level granted=0 places=0 interrupted=0 proof_character=Qwinnie proof_level=80 wand=yes villa=yes cheat_free=yes player_rules=yes
+            [ladder] at=done level=80
+            '@
+            $pass = Get-ClimbM6Verdict $log 0
+            if (-not $pass.Ok) { throw $pass.Why }
+            if ((Get-ClimbM6Verdict $log 1).Ok -or (Get-ClimbM6Verdict $log 0 126).Ok) { throw 'exit or target ignored' }
+            if (-not (Get-ClimbM6Verdict ($log.Replace('80','126')) 0 126).Ok) { throw 'bonus' }
+            foreach ($bad in @(
+                '', $log.Replace('80','79'), $log.Replace('stop=level','stop=minutes'),
+                $log.Replace('fresh=created','fresh=none'), $log.Replace('level=1','level=2'),
+                $log.Replace('recovery_place=0','recovery_place=1'), $log.Replace('wand=yes','wand=no'),
+                $log.Replace('villa=yes',''), $log.Replace('proof_level=80','proof_level=81'),
+                $log.Replace('moved:b granted=0','moved:b granted=1'), $log.Replace('places=0','places=1'),
+                $log.Replace('player_rules=yes','player_rules=no'), $log.Replace('interrupted=0','interrupted=1'),
+                $log.Replace('cheat_free=yes','cheat_free=no'), $log.Replace('autopilot start: Qwinnie on a',''),
+                ($log + ' autopilot order: 1: taken at the end'), ($log + $log))) {
+                if ((Get-ClimbM6Verdict $bad 0).Ok) { throw "accepted invalid run $bad" }
+            }
+            Write-Output 'checked'
+            """);
+
+        Assert.True(result.ExitCode == 0, result.Output);
+        Assert.Contains("checked", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_headless_steps_are_given_the_settings_file_the_game_plays_her_by_and_the_game_step_reads_its_own_store()
     {
         var text = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; $c = Get-ClimbCommands -Minutes 0 -TargetLevel 10 -PlayTimeoutSeconds 100 -Climber Winnie -SettingsFile 'cache/x/Autopilot-Winnie.ini'; 'CREATE ' + ($c.Create -join ' '); 'JOURNEY ' + ($c.Journey -join ' '); 'LEVELUP ' + ($c.LevelUp -join ' ')").Output;

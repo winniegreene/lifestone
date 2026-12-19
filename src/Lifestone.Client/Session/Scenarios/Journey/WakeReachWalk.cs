@@ -61,13 +61,13 @@ internal enum WakeStop
     /// <summary>She is at a group's spot and pulls it: the host's fight-back opens on <see cref="WakeReachWalk.PullTarget"/>.</summary>
     Pull,
 
-    /// <summary>A group she does not take at once: the walk is planned again, no fight (<see cref="WakeReachWalk.TakeReroute"/>).</summary>
+    /// <summary>A group she does not take at once: the walk is planned again, no fight (<see cref="WakeReachWalk.TakeStop"/>).</summary>
     Reroute,
 
-    /// <summary>A group she does not take at once that no way goes round, under <c>--walk-losing-group=wall</c>: the host's walk leaves by its own retreat (<see cref="WakeReachWalk.TakeLeave"/>).</summary>
+    /// <summary>A group she does not take at once that no way goes round, under <c>--walk-losing-group=wall</c>: the host's walk leaves by its own retreat (<see cref="WakeReachWalk.TakeStop"/>).</summary>
     Leave,
 
-    /// <summary>A creature she cannot beat (<see cref="PullCall.Deadly"/>) whose disc the route still enters after its reroute: the walk stops before the disc and fails by <see cref="WakeReachWalk.DeadlyOnRoute"/> (<see cref="WakeReachWalk.TakeDeadly"/>).</summary>
+    /// <summary>A creature she cannot beat (<see cref="PullCall.Deadly"/>) whose disc the route still enters after its reroute: the walk stops before the disc and fails by <see cref="WakeReachWalk.DeadlyOnRoute"/> (<see cref="WakeReachWalk.TakeStop"/>).</summary>
     Deadly,
 }
 
@@ -96,7 +96,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     /// </summary>
     internal const int MaxLegReroutes = 6;
 
-    /// <summary>The retreat's why for a leg that leaves a group no way goes round (<see cref="TakeLeave"/>, <see cref="NoWayRound"/>).</summary>
+    /// <summary>The retreat's why for a leg that leaves a group no way goes round (<see cref="TakeStop"/>, <see cref="NoWayRound"/>).</summary>
     internal const string NoWayRoundWhy = "no-way-round";
 
     /// <summary>The failure's name of a walk stopped before a creature she cannot beat (<see cref="WakeStop.Deadly"/>): the stop's words begin <c>aggro: deadly-on-route:</c>.</summary>
@@ -126,9 +126,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     private Vector2? _lastHer;
     private string _reachWhy = "not read";
     private Func<uint, float?>? _setupRadius;
-    private string? _rerouteStop;
-    private string? _leaveStop;
-    private string? _deadlyStop;
+    private (WakeStop Kind, string Words)? _pendingStop;
     private (WakeGroup Group, string Sentence)? _wall;
     private (WakeGroup Group, uint Waker, int Casts, int Kills, double At, string? Of)? _pull;
     private Tally _tally;
@@ -170,7 +168,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     public void Begin(string what)
     {
         _leg = Mode == TravelAggroMode.Off ? null : what;
-        (_plan, _planAt, _routeVersion, _rerouteStop, _leaveStop, _deadlyStop, _wall, _pull, _lastHer, Stop) = (null, double.NegativeInfinity, -1, null, null, null, null, null, null, WakeStop.None);
+        (_plan, _planAt, _routeVersion, _pendingStop, _wall, _pull, _lastHer, Stop) = (null, double.NegativeInfinity, -1, null, null, null, null, WakeStop.None);
         _bypassSaid.Clear();
         _said.Clear();
         _judged.Clear();
@@ -280,43 +278,17 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         }
     }
 
-    /// <summary>True when <paramref name="stopped"/> is the reroute's stop (consumed): the host plans the walk again with no fight.</summary>
-    /// <param name="stopped">The walk's stop words.</param>
-    public bool TakeReroute(string stopped)
+    /// <summary>Consume only the interruption issued by this walk. Door, rest and quest
+    /// interruptions may arrive through the same callback and must not consume a pending reroute.</summary>
+    public WakeStop TakeStop(string stopped)
     {
-        if (_rerouteStop is not { } words || !string.Equals(words, stopped, StringComparison.Ordinal))
+        if (_pendingStop is not { } pending || pending.Words != stopped)
         {
-            return false;
+            return WakeStop.None;
         }
 
-        _rerouteStop = null;
-        return true;
-    }
-
-    /// <summary>True when <paramref name="stopped"/> is the stop before a creature she cannot beat (consumed): the host fails the walk by these words, whose name is <see cref="DeadlyOnRoute"/>.</summary>
-    /// <param name="stopped">The walk's stop words.</param>
-    public bool TakeDeadly(string stopped)
-    {
-        if (_deadlyStop is not { } words || !string.Equals(words, stopped, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        _deadlyStop = null;
-        return true;
-    }
-
-    /// <summary>True when <paramref name="stopped"/> is the leave's stop (consumed): the host leaves by its own retreat, with <see cref="NoWayRoundWhy"/>.</summary>
-    /// <param name="stopped">The walk's stop words.</param>
-    public bool TakeLeave(string stopped)
-    {
-        if (_leaveStop is not { } words || !string.Equals(words, stopped, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        _leaveStop = null;
-        return true;
+        _pendingStop = null;
+        return pending.Kind;
     }
 
     /// <summary>
@@ -509,7 +481,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     /// <summary>
     /// The rule's answer when <paramref name="chaser"/>, one of <paramref name="group"/> judged too many at once (<see cref="ChaserGroup"/>), chases her and will catch her anyway (the as-they-come rule asks it under
     /// <c>--walk-group=on</c>, on a walk's frame): the answer to a group too many ahead (<see cref="TooMany"/>), its reroute and then, under <c>--walk-losing-group=wall</c>, its leave, else the run past. Never a piece: the chaser's
-    /// call has woken the rest. The stop's words, which <see cref="TakeReroute"/> or <see cref="TakeLeave"/> consume, or null.
+    /// call has woken the rest. The stop's words, which <see cref="TakeStop"/> consumes, or null.
     /// </summary>
     /// <param name="group">The group.</param>
     /// <param name="answer">Its judgement.</param>
@@ -665,9 +637,10 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
             }
 
             Stop = WakeStop.Reroute;
-            _rerouteStop = string.Create(c, $"aggro: reroute: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} ({group.Count}) is more than she takes at once ({answer.Why}){chased}: {how}, and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxLegReroutes} on this leg, one a group; M6 aggro reach, D145)");
+            var words = string.Create(c, $"aggro: reroute: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} ({group.Count}) is more than she takes at once ({answer.Why}){chased}: {how}, and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxLegReroutes} on this leg, one a group; M6 aggro reach, D145)");
             host.Say(Told(Autopilot.ChasedMove.GoesRound));
-            return _rerouteStop;
+            _pendingStop = (Stop, words);
+            return words;
         }
 
         if (chaser is null && plan is not null && Split(group, her) is { } piece)
@@ -686,14 +659,15 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         {
             // the wall's rule: a group she does not take at once is never run past into; the leg leaves by its own retreat
             Stop = WakeStop.Leave;
-            _leaveStop = string.Create(c, $"aggro: no way round: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Fits} of {group.Count}){chased}, {after}, and {noPiece}: she does not run past it; she leaves by the leg's retreat (--walk-losing-group=wall; M6 aggro reach)");
-            if (Once("left:" + key, _leaveStop))
+            var words = string.Create(c, $"aggro: no way round: the group of '{group.Waker.Name}' 0x{group.Waker.Guid:X8} is more than she takes at once ({answer.Fits} of {group.Count}){chased}, {after}, and {noPiece}: she does not run past it; she leaves by the leg's retreat (--walk-losing-group=wall; M6 aggro reach)");
+            if (Once("left:" + key, words))
             {
                 _tally.Left++;
                 host.Say(Told(Autopilot.ChasedMove.TurnsBack));
             }
 
-            return _leaveStop;
+            _pendingStop = (Stop, words);
+            return words;
         }
 
         var stands = chaser is null ? "an idle group never moves, ACE's Monster_Tick, so waiting does not open the way" : "--walk-group=on";
@@ -742,21 +716,23 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
             var herRadius = NavCreatures.PlayerRadiusMetres;
             board.Wall(group.Members.Select(m => (m.Guid, m.Disc(herRadius))));
             Stop = WakeStop.Reroute;
-            _rerouteStop = string.Create(c, $"aggro: reroute: the group of '{w.Name}' 0x{w.Guid:X8} ({group.Count}, {levelWords}) holds one she cannot beat ({answer.Why}): its discs are walls to the walker's planner, as is every other one she cannot beat the server has sent, and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxLegReroutes} on this leg; M6 aggro reach)");
+            var words = string.Create(c, $"aggro: reroute: the group of '{w.Name}' 0x{w.Guid:X8} ({group.Count}, {levelWords}) holds one she cannot beat ({answer.Why}): its discs are walls to the walker's planner, as is every other one she cannot beat the server has sent, and the walk is planned again for another way (reroute {_tally.Reroutes} of at most {MaxLegReroutes} on this leg; M6 aggro reach)");
             host.Say(Autopilot.AutopilotPlain.GoesRoundGroup(w.Name, group.Count, alike));
-            return _rerouteStop;
+            _pendingStop = (Stop, words);
+            return words;
         }
 
         var after = fresh ? string.Create(c, $"the leg's {MaxLegReroutes} reroutes are spent ({_tally.Reroutes} made)") : "after its reroute";
         Stop = WakeStop.Deadly;
-        _deadlyStop = string.Create(c, $"aggro: {DeadlyOnRoute}: '{w.Name}' 0x{w.Guid:X8} (class {w.Wcid}, {levelWords}) and its group of {group.Count}: the route enters its disc of {group.DiscMetres:0.0} m {Math.Max(0, group.EntryArcMetres):0.0} m ahead {after}, and she cannot beat it: {answer.Why}; she stops before the disc and the walk fails by this name (M6 aggro reach)");
-        if (Once("deadly:" + key, _deadlyStop))
+        var deadlyWords = string.Create(c, $"aggro: {DeadlyOnRoute}: '{w.Name}' 0x{w.Guid:X8} (class {w.Wcid}, {levelWords}) and its group of {group.Count}: the route enters its disc of {group.DiscMetres:0.0} m {Math.Max(0, group.EntryArcMetres):0.0} m ahead {after}, and she cannot beat it: {answer.Why}; she stops before the disc and the walk fails by this name (M6 aggro reach)");
+        if (Once("deadly:" + key, deadlyWords))
         {
             _tally.Deadly++;
             host.Say(Autopilot.AutopilotPlain.DeadlyOnRoute(w.Name, level));
         }
 
-        return _deadlyStop;
+        _pendingStop = (Stop, deadlyWords);
+        return deadlyWords;
     }
 
     /// <summary>

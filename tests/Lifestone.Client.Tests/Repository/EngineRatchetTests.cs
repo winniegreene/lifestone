@@ -205,7 +205,7 @@ public sealed class EngineRatchetTests
         // Whether a quest errand is done is read beside QuestEnded
         ["ErrandDone"] = new("src/Lifestone.Client/Session/", Rx(@"Token\(fields, ""done""\)|\bDoneBeforeTheFailure\("), "A", "QuestEnded", Rx(@"\bQuestEnded\(")),
         // When a kill task is turned in is decided beside the errand
-        ["KillTaskTurnIn"] = new("src/Lifestone.Client/Session/", Rx(@"\.Phase == KillTaskPhase\.Complete\b"), "A", "the kill-task errand", Rx(@"\b(KillTaskErrand|LadderKillTaskDone)\(")),
+        ["KillTaskTurnIn"] = new("src/Lifestone.Client/Session/", Rx(@"\bPhase == KillTaskPhase\.Complete\b"), "A", "LadderKillTask.TurnInDue", Rx(@"\b(KillTaskErrand|LadderKillTaskDone)\(")),
         // Whether a quest is done for now is read from its timer in several places
         ["QuestDoneOnce"] = new("src/Lifestone.Client/Session/", Rx(@"input\.Timers\.Get\(quest\.Key\)|LadderQuestDone\(|OwnTimerDue\("), "A", "one quest-timer reading"),
         // A ground held back is kept beside ApproachHolds, copied into it, or handed back outside the one take
@@ -521,12 +521,12 @@ public sealed class EngineRatchetTests
             ["ErrandSlot"] = 3,
             ["ErrandCalledAgain"] = 1,
             ["ErrandDone"] = 3,
-            ["KillTaskTurnIn"] = 2, // 3 before the fight's own end and the level stop's hold asked one check (AutopilotScenario.TurnInCanStart)
+            ["KillTaskTurnIn"] = 1, // LadderKillTask.TurnInDue
             ["QuestDoneOnce"] = 9,
             ["GroundHoldStores"] = 1, // 9 before the fold: ApproachHolds is the one store; its one hand-back, drained by the autopilot, is left
             ["StopLull"] = 0, // 3 before the fold: the stop's wait and the lease end's are one LullWait each (AutopilotScenario.LullHolds)
             ["OwedTripWait"] = 1, // 2 before the fold: the 45 s bound is LullWait's; the one method that asks for an owed trip is left
-            ["InReachByHand"] = 23, // when written: the safe points where she stays (the drops, the sort, the seat, the upkeep, the sub-fight's floor, the survival layer, the pending stop), the stop's, the lease end's and the in-place waits, and LullWait's two
+            ["InReachByHand"] = 20, // when written: the safe points where she stays (the drops, the sort, the seat, the upkeep, the sub-fight's floor, the survival layer, the pending stop), the stop's, the lease end's and the in-place waits, and LullWait's two
             ["ManaLeave"] = 1,
             ["WalkHealthLeave"] = 2,
             ["FighterRetreatShare"] = 3,

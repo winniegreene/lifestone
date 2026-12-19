@@ -274,7 +274,10 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 if (after.IsStockDue)
                 {
                     Log($"WARNING: logistics: check after the visit: the counters{whose} still say {after.Kind}: {after.Reason} (named: m6-visit-left-a-trip-due: the visit did not cure it)");
-                    foreach (var h in BuyAgain(visit, after)) { yield return h; }
+                    if (_secondRun is null)
+                    {
+                        foreach (var h in BuyAgain(visit, after)) { yield return h; }
+                    }
 
                     after = visitCounters.Check(S.State);
                     if (after.IsStockDue)
@@ -400,12 +403,15 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 if (status == ScenarioStatus.Succeeded && stop.Ok)
                 {
                     Log($"logistics: the buff bot's stop ended {status}: {stop.VerdictFields()}");
+                    Context.Facts.BotStopOwner?.ReportAttempt(S, landed: true, retrying: false);
                     _botStop = "ok";
                     yield break;
                 }
 
                 var noScarab = BuffBotRule.NoScarab(stop.Failure);
-                if (attempt < S.State.OwnerFigures.TriesBeforeMovingOn && !noScarab)
+                var retry = BuffBotRule.RetryStop(stop.Failure, attempt, S.State.OwnerFigures.TriesBeforeMovingOn);
+                Context.Facts.BotStopOwner?.ReportAttempt(S, landed: false, retrying: retry);
+                if (retry)
                 {
                     Log(string.Create(CultureInfo.InvariantCulture, $"WARNING: logistics: the buff bot's stop failed ({stop.VerdictFields()}): try {attempt + 1} of {S.State.OwnerFigures.TriesBeforeMovingOn} now (m6-audit-bot-retry)")); // M6 audit (fix 1)
                     continue;
@@ -415,7 +421,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 _botFailure = stop.VerdictFields();
                 Log(noScarab && attempt < S.State.OwnerFigures.TriesBeforeMovingOn
                     ? $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) with no scarab after the stop for them: no try again now, it cannot change the pack; her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)"
-                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} tries: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)");
+                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} {(attempt == 1 ? "try" : "tries")}: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)");
                 foreach (var h in OwnPassAfterFailedStop(profile)) { yield return h; }
 
                 yield break;
@@ -567,11 +573,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             Log($"logistics: the recovery resupply ended {_secondStatus}: {_secondRun!.VerdictFields()} (m6-visit-left-a-trip-due)");
         }
 
-        /// <summary>
-        /// The check after for the ground the rung moves her to once the visit is made (<paramref name="next"/>: the read before the buys, else the read made after her pass). It makes no walk: the visit's one walk bought for the union
-        /// of the grounds she can reach (<see cref="ResupplyOptions.Reach"/>), the gate and errand grounds the read found among them, so a ground the pass opened is already stocked. Check: its counters (the session's, <see cref="TripDesk.On"/>) and
-        /// its buy list; a line still under its keep is named loudly with <c>TODO(next-rung-owed)</c> and waits for the next visit, never for a second walk to a vendor. A ground of another home town is bought for by its own start audit.
-        /// </summary>
+        /// <summary>Verify the newly selected ground against the pack. A changed destination shares the visit's one recovery buy.</summary>
         private IEnumerable<ActionHandle?> NextRungStock(HuntingGround ground, HuntingGround? next)
         {
             if (next is null || string.Equals(next.Key, ground.Key, StringComparison.Ordinal))
@@ -582,7 +584,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             _nextGround = next;
             if (_visitGround is { } visit && string.Equals(next.Key, visit.Key, StringComparison.Ordinal))
             {
-                yield break; // m6-trip-one-ground: the trip's visit was made over it
+                yield break; // checked after the buff stop, below
             }
 
             if (!string.Equals(next.Home.Town, ground.Home.Town, StringComparison.Ordinal))
@@ -595,11 +597,28 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             foreach (var h in Until(() => nextCounters.Check(S.State).Kind != LogisticsKind.Unread, NpcSeconds)) { yield return h; }
 
             var check = nextCounters.Check(S.State);
-            var owed = ResupplyPlanner.BuyList(next, nextCounters);
+            var scarabs = ScarabStock.Of(S.State, Context.Spells);
+            var owed = ResupplyPlanner.BuyList(next, nextCounters, -1, null, scarabs);
+            var price = ResupplyPlanner.Price(owed);
+            if (_secondRun is null && (check.IsStockDue || (price > 0 && price <= PurseView.CoinUnreadAsZero(S.State))))
+            {
+                Log($"logistics: the destination changed to {next.Key}. The pack is short on {owed.Count} stock lines costing {price} pyreals. Using the visit's recovery buy.");
+                foreach (var h in SecondResupply(next)) { yield return h; }
+
+                check = nextCounters.Check(S.State);
+                owed = ResupplyPlanner.BuyList(next, nextCounters, -1, null, scarabs);
+            }
+
+            if (check.IsStockDue || check.Kind == LogisticsKind.Unread)
+            {
+                Fail($"visit-left-a-trip-due: the destination {next.Key} is not ready after the stock check: {check.Reason}");
+                yield break;
+            }
+
             var lines = owed.Count == 0 ? string.Empty : " (" + string.Join(", ", owed.Take(6).Select(b => $"{b.Line.Name} {b.Held}<{b.Line.Keep}")) + (owed.Count > 6 ? ", ..." : string.Empty) + ")";
             Log(owed.Count == 0 && !check.IsTrip && !check.IsStop
                 ? string.Create(CultureInfo.InvariantCulture, $"logistics: the next rung's ground is {next.Key}: check: its counters say {check.Kind}: {check.Reason}; no line stands under its keep: the one visit's union stocked it, no second walk (m6-trip-next-rung)")
-                : string.Create(CultureInfo.InvariantCulture, $"WARNING: logistics: the next rung's ground is {next.Key}: check: its counters say {check.Kind}: {check.Reason}; {owed.Count} line(s) stand under their keeps{lines}: the visit's union did not cover them and no second walk is made, they wait for the next visit (TODO(next-rung-owed))"));
+                : string.Create(CultureInfo.InvariantCulture, $"WARNING: logistics: the next rung's ground is {next.Key}: check: its counters say {check.Kind}: {check.Reason}; {owed.Count} line(s) stand under their keeps{lines}: the remaining top-ups cost {ResupplyPlanner.Price(owed)} pyreals (TODO(next-rung-owed))"));
         }
 
         /// <summary>

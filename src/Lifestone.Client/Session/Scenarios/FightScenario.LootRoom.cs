@@ -25,6 +25,19 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </remarks>
 public sealed partial class FightScenario
 {
+    // Field capacity and mana capture use the same sale verdict. Never compete
+    // with an action, a pending kill, a corpse or an actual attacker.
+    internal ManaDrain? FieldReserve(IGameSessionView session, double now, IReadOnlyList<HeldStone> stones)
+    {
+        if (_phase != Phase.Choose || _pending is { Outcome: null } || _stopRequest is not null || _lootHold is not null
+            || _loot is null || LootBusy || KillInGrace() || SplashPending || AttackerNow(session, now) is not null)
+        {
+            return null;
+        }
+
+        return _loot.Reserve(session.State, stones);
+    }
+
     private sealed partial class LootStep
     {
         /// <summary>The seconds after the last confirmed drop the check waits for the burden the server reports to settle before it calls the room short.</summary>
@@ -89,6 +102,15 @@ public sealed partial class FightScenario
                 _census.Clear();
             }
 
+            var book = FieldBook(state, quiet);
+            var loot = CantripRoom.SellLoot(state, book, quiet ? null : _census); // M6 16 E5c2: the rule book's verdict, with the field's own keeps named in one place (CantripRoom.FieldKeep); M6 sprint (m6-cantrip-fetch): the remembered corpse's room read writes nothing
+            loot.RemoveAll(c => _roomRefused.Contains(c.Guid));
+            _keptAtPlan = [.. book.Memory.KeptAside]; // a note older than this read is one the verdict already weighed: a piece it sells is dropped whatever an old review note says
+            return loot;
+        }
+
+        private Quartermaster.SaleContext FieldBook(GameState state, bool quiet)
+        {
             var keeps = CantripRoom.GearKeeps(state, owner._ground, owner._spells, Quartermaster.Wardrobe.For(state).KeepCastChanceIn(owner._buffOptions.CastChance)); // M6 14 (the owner, 2026-11-16): only the casters her gear rules need, the stones the kit keeps
             var casterLine = CasterKeep.Line(keeps.Verdicts);
             if (!quiet && !string.Equals(casterLine, _casterLine, StringComparison.Ordinal))
@@ -97,11 +119,30 @@ public sealed partial class FightScenario
                 log.Info(LogCategory, "loot: " + casterLine);
             }
 
-            var book = CantripRoom.FieldBook(state, owner._ground, owner._spells, rules, keeps);
-            var loot = CantripRoom.SellLoot(state, book, quiet ? null : _census); // M6 16 E5c2: the rule book's verdict, with the field's own keeps named in one place (CantripRoom.FieldKeep); M6 sprint (m6-cantrip-fetch): the remembered corpse's room read writes nothing
-            loot.RemoveAll(c => _roomRefused.Contains(c.Guid));
-            _keptAtPlan = [.. book.Memory.KeptAside]; // a note older than this read is one the verdict already weighed: a piece it sells is dropped whatever an old review note says
-            return loot;
+            return CantripRoom.FieldBook(state, owner._ground, owner._spells, rules, keeps);
+        }
+
+        internal ManaDrain? Reserve(GameState state, IReadOnlyList<HeldStone> stones)
+        {
+            var book = FieldBook(state, quiet: true);
+            var drains = new List<DrainFacts>();
+            foreach (var item in CantripRoom.SellLoot(state, book))
+            {
+                if (item.Rule == CantripRoom.UnweighedRule || item.Cantrips.Any || item.Value <= 0
+                    || !state.Objects.TryGet(item.Guid, out var o) || (o.ItemType & PackRules.ManaStoneType) != 0
+                    || !state.Appraisals.TryGet(item.Guid, out var a) || !a.Success || a.ItemMana is not > 0 || a.ItemMaxMana is not > 0)
+                {
+                    continue;
+                }
+
+                var sale = rules.Thresholds.PayoutOf(o.ItemType, item.Value);
+                drains.Add(new DrainFacts(new DrainTarget(item.Guid, item.Name, a.ItemMana.Value, a.ItemMaxMana.Value, item.Value, sale > 0 ? sale : item.Value),
+                    QuestItem: ResupplyRun.QuestKeepReason(o, a, book.QuestItems) is not null,
+                    Attuned: GearScore.Attuned(a), Retained: VendorStock.Retained(o, a),
+                    MainPack: state.Self.Inventory.Find(item.Guid).Kind == InventoryPlaceKind.MainPack));
+            }
+
+            return WornManaRefill.Reserve(drains, stones, ItemManaKeeper.PyrealsPerManaPoint);
         }
 
         /// <summary>The plan's room lines: a make-room line per piece (info), a loud line per piece no room could be made for (warn) with what fills the pack.</summary>

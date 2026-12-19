@@ -29,6 +29,9 @@ public sealed partial class AutopilotScenario
         /// <summary>The home arrow's own bounds: the keeper's vitals pass (<see cref="JourneyScenario.VitalsTimeoutSeconds"/>), then a climber's pass, which waits for mana up to the ladder's named limit (<see cref="AutopilotWatchdogs.ClimberPassSeconds"/>).</summary>
         public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals);
 
+        public void ReportAttempt(IGameSessionView session, bool landed, bool retrying) =>
+            autopilot.RecordBotAttempt(session, landed, retrying);
+
         public IStationRun? OwnPass(IGameSessionView session, BuffBotProfile profile) => autopilot.OwnPassAfterFailedStop(session, profile);
 
         public BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile) => autopilot.ReadBotLines(session, profile);

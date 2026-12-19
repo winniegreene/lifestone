@@ -77,6 +77,25 @@ public sealed class QuestHoldCashTests
     }
 
     [Fact]
+    public void The_quote_counts_a_travel_scroll_once_and_reserves_the_missing_tapers()
+    {
+        var catalog = ScrivenerCatalog.Default;
+        var tie = Assert.Single(catalog.LineSpells("Lifestone Tie"));
+        var gate = Cash(28740, 0)!.Value;
+        var quote = GateCashRead.Of(LadderLoader.WarMage, 10, catalog, _ => false, null, w => Home.PriceOf(w),
+            ("Foci of Artifice", gate.FocusPrice), 28740, 0, out _, [tie, tie])!.Value;
+        Assert.Equal(gate.Scrolls + 1000, quote.Scrolls);
+
+        var line = Home.Supplies.StockOf(GearKit.PrismaticTaperWcid)!;
+        var buy = new ResupplyBuy(line, Home.VendorSelling(line.Wcid)!, 100, 152);
+        var funded = quote with { Supplies = ResupplyPlanner.Price([buy]) };
+        Assert.Equal(4560, funded.Supplies);
+        Assert.Equal(quote.Wanted + 4560, funded.Wanted);
+        Assert.True((funded with { Purse = funded.Wanted - 1 }).Holds);
+        Assert.False((funded with { Purse = funded.Wanted - 1, Payout = 1 }).Holds);
+    }
+
+    [Fact]
     public void A_scroll_no_vendor_prices_is_no_read_and_says_so_by_name()
     {
         var read = GateCashRead.Of(LadderLoader.WarMage, 10, ScrivenerCatalog.Default, _ => false, null, _ => null, null, 0, 0, out var why);

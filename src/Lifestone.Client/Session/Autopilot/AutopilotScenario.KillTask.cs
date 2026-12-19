@@ -47,7 +47,7 @@ public sealed partial class AutopilotScenario
     /// <param name="why">The failure.</param>
     private ScenarioStatus? KillTaskSetsGroundAside(string stop, string why)
     {
-        if (_deathPending || _deathAnsweredCut || _options.KillTasks.FirstOrDefault(t => t.Steers && string.Equals(t.Ground, _ground.Key, StringComparison.Ordinal)) is not { } task)
+        if (_deathPending || _deathAnsweredCut || SteeringKillTask() is not { } task || task.Ground != _ground.Key)
         {
             return null;
         }
@@ -66,7 +66,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>The kill task that steers the rung choice now (its counter armed, no shut gate), or null.</summary>
-    private LadderKillTask? SteeringKillTask() => KillTasksOn ? _options.KillTasks.FirstOrDefault(t => t.Steers) : null;
+    private LadderKillTask? SteeringKillTask() => KillTasksOn ? ActivityDirector.Steering(_options.KillTasks) : null;
 
     /// <summary>
     /// Each tick, in any state: the chat lines since the last read go to the kill tasks (<see cref="LadderKillTask.Read"/>: the counter lines and the giver's talk); a task the giver says is on its timer, which the client's timers did not know, is
@@ -198,7 +198,7 @@ public sealed partial class AutopilotScenario
     /// <paramref name="held"/> is the work that started nothing, left to the next town trip. A fight that ended for a talk that cannot start would end again at every lull.
     /// </summary>
     private bool TurnInCanStart(IGameSessionView session, LadderKillTask task, IReadOnlySet<string> held) =>
-        task.Phase == KillTaskPhase.Complete && !held.Contains(task.Key) && _killTaskTries.GetValueOrDefault(task.Key) < KillTaskTriesARun
+        task.TurnInDue && !held.Contains(task.Key) && _killTaskTries.GetValueOrDefault(task.Key) < KillTaskTriesARun
         && KillTaskErrandRefusal(task, session.State.Self.Qualities.Level) is null && AsideWaitsForVitae(session, task.Key) is null;
 
     /// <summary>
@@ -230,9 +230,10 @@ public sealed partial class AutopilotScenario
         }
 
         var now = session.Clock.Time.GetUtcNow();
+        var hasRound = ActivityDirector.HasRound(_options.KillTasks);
         foreach (var task in _options.KillTasks)
         {
-            if (task.ErrandSteps(_context.QuestTimersInUse, now) is not { } steps)
+            if (!ActivityDirector.CanSchedule(task, hasRound) || task.ErrandSteps(_context.QuestTimersInUse, now) is not { } steps)
             {
                 continue;
             }

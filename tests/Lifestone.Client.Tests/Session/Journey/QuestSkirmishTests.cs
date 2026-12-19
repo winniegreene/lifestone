@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -52,6 +53,20 @@ public sealed class QuestSkirmishTests
             attacked();
             return int.MaxValue;
         };
+    }
+
+    [Fact]
+    public void A_walk_defender_with_a_sliver_of_health_gets_the_cheapest_fire_bolt()
+    {
+        var rig = Rig();
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, "Tusker Guard", 3f, 22593);
+            rig.R.Server((p, s) => AceWireWriters.UpdateHealth(p, s, Reaver, 0.02f));
+        });
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Contains($"cast:{WarSpellData.BoltLineIds["fire"][0]}@{Reaver:X8}", rig.Events);
     }
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.Lines("kill").Concat(rig.Lines("fight-back")).Take(40));

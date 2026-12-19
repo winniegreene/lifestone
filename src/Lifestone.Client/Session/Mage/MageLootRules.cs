@@ -372,6 +372,21 @@ public sealed class MageLootRules
         return laid == Thresholds ? this : new MageLootRules(laid, _spells);
     }
 
+    /// <summary>Only ordinary sale loot must pay its share of the remaining budget.
+    /// Start from the configured thresholds each time the pack changes.</summary>
+    internal MageLootRules WithCashTarget(long shortfall, int freeBurden)
+    {
+        if (shortfall <= 0 || freeBurden <= 0)
+        {
+            return this;
+        }
+
+        var needed = (double)shortfall / freeBurden;
+        return needed <= Thresholds.MinPayoutPerBurden
+            ? this
+            : new MageLootRules(Thresholds with { MinPayoutPerBurden = needed }, _spells);
+    }
+
     /// <summary>True when some vendor of the ground buys the item's type (or the ground's sellable types are not known, mask 0). Pyreals are not asked.</summary>
     /// <param name="item">The corpse's item.</param>
     public bool IsSoldHere(in MageLootItem item) => Thresholds.SellableItemTypes == 0 || (item.ItemType & Thresholds.SellableItemTypes) != 0;

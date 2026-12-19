@@ -541,8 +541,8 @@ public sealed class LogisticsCounters
             ? 0
             : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _)?.Price ?? 0;
 
-    /// <summary>The foci the scriveners refused her this session (the sale desk's memory), read in one place.</summary>
-    private static HashSet<uint> FociRefusedOf(GameState state) => SaleDesk.For(state).Memory.FociRefused;
+    /// <summary>Use the same session's focus and spell refusals for both shopping and the quest quote.</summary>
+    private static SaleMemory ShopHistory(GameState state) => SaleDesk.For(state).Memory;
 
     /// <summary>
     /// The coin the way in to the rung whose band holds <paramref name="beforeLevel"/> still asks (<see cref="GateCashRead"/>): the focus the plan names first and the gate's scrolls she lacks, against the purse and the payout of the loot
@@ -553,9 +553,12 @@ public sealed class LogisticsCounters
     /// <param name="beforeLevel">The level whose rung is asked.</param>
     /// <param name="want">What the settings file asks: <c>gate</c>, or a sum of pyreals, which is read against the purse and the payout alone.</param>
     /// <param name="why">Why there is no read, or empty.</param>
-    public GateCashRead? NextGateCash(GameState state, int beforeLevel, QuestCashWant want, out string why)
+    /// <param name="spells">The same component and scarab formulas used by the town visit.</param>
+    /// <param name="early">A harder destination the next pass could open.</param>
+    public GateCashRead? NextGateCash(GameState state, int beforeLevel, QuestCashWant want, out string why, IReadOnlyDictionary<uint, SpellInfo>? spells = null, HuntingGround? early = null)
     {
         ArgumentNullException.ThrowIfNull(state);
+        _ = Check(state); // refresh pack counts, notes and held foci before pricing the trip
         if (want.Pyreals is { } sum)
         {
             why = string.Empty;
@@ -568,11 +571,47 @@ public sealed class LogisticsCounters
             return null;
         }
 
-        var refused = FociRefusedOf(state);
+        var memory = ShopHistory(state);
+        var refused = memory.FociRefused;
         var focus = state.Policy.StarterFoci
             ? FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, refused, out _)
             : null;
-        return GateCashRead.Of(ladder, beforeLevel, ScrivenerCatalog.Default, state.Self.Spellbook.Knows, BuffBotCover.For(state).Covering, _ground.PriceOf, focus is null ? null : (focus.Focus.Name, focus.Price), PurseOf(state), CarriedSalePayout(state), out why);
+        var rung = ladder.Rungs.FirstOrDefault(r => r.Band.Holds(beforeLevel));
+        if (rung?.GroundKey is not { } key || GroundCatalog.TryGet(key) is not { } destination)
+        {
+            why = $"no destination for the gate at level {beforeLevel}";
+            return null;
+        }
+
+        var stock = TripDesk.For(state).Reading(destination);
+        if (stock.Check(state).Kind == LogisticsKind.Unread)
+        {
+            why = "the destination stock cannot be counted yet";
+            return null;
+        }
+
+        var scarabs = ScarabStock.Of(state, spells);
+        var buys = ResupplyPlanner.BuyList(destination, stock, -1, null, scarabs).ToList();
+        if (early is not null && early.Key != destination.Key && early.Home.Town == destination.Home.Town)
+        {
+            var extra = TripDesk.For(state).Reading(early);
+            if (extra.Check(state).Kind != LogisticsKind.Unread)
+            {
+                foreach (var buy in ResupplyPlanner.BuyList(early, extra, -1, null, scarabs))
+                {
+                    ResupplyPlanner.Include(buys, buy);
+                }
+            }
+        }
+        var catalog = ScrivenerCatalog.Default;
+        var planned = EverySpellKeep.PlanNeeds(state, destination, rung, OrderLines)
+            .Where(n => n.Kind == LearnNeedKind.Due && n.Spell is not null)
+            .Select(n => n.GateSpell ?? n.Spell!)
+            .Concat(ScrivenerLearnPlan.TravelLines.SelectMany(line => catalog.LineSpells(line)))
+            .Where(s => !memory.LearnRefused.ContainsKey(s.SpellId) && GearInventory.CountOf(state, [], s.ScrollWcid) == 0);
+        var gate = GateCashRead.Of(ladder, beforeLevel, catalog, state.Self.Spellbook.Knows, BuffBotCover.For(state).Covering, destination.PriceOf,
+            focus is null ? null : (focus.Focus.Name, focus.Price), PurseOf(state), CarriedSalePayout(state), out why, planned);
+        return gate is { } read ? read with { Supplies = ResupplyPlanner.Price(buys) } : null;
     }
 
     /// <summary>True when her load is over the trip's burden line (<see cref="BurdenTripPercent"/> of the capacity): she cannot carry more loot. False when the capacity is unread.</summary>
@@ -749,7 +788,7 @@ public sealed class LogisticsCounters
 
         var q = state.Self.Qualities;
         var load = LootContext.Of(state);
-        var fociRefused = FociRefusedOf(state);
+        var fociRefused = ShopHistory(state).FociRefused;
         var key = HashCode.Combine(q.Level, state.Self.Spellbook.Spells.Count, _fociHeld.Count, PurseOf(state), fociRefused.Count, load.Burden, SkillKey(q));
         if (key == _fociKey)
         {

@@ -96,7 +96,8 @@ public sealed class LadderLineTests(ITestOutputHelper output)
     [InlineData(10, "burrow", LadderStepKind.Moved)] // the Burrow by the Refuge's walk
     [InlineData(14, "burrow", LadderStepKind.Moved)]
     [InlineData(15, "lodge", LadderStepKind.Moved)] // the hub's portals
-    [InlineData(20, "lodge", LadderStepKind.Moved)]
+    [InlineData(19, "lodge", LadderStepKind.Moved)]
+    [InlineData(20, "cave", LadderStepKind.Moved)]
     [InlineData(21, "cave", LadderStepKind.Moved)]
     [InlineData(24, "cave", LadderStepKind.Moved)]
     [InlineData(25, "abode", LadderStepKind.Moved)] // the Abode from 25 on Flame Bolt V

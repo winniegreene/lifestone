@@ -135,7 +135,16 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
 
         // a piece she owned when a search finished is weighed, whether or not a keep was made (the keep off) or its pool took it (a wield unmet): the rows of before
         var searched = new GearKeepMemory();
-        searched.Weighed.Add(fresh.Guid);
+        var field = new OutfitField();
+        field.Mark(fresh.Guid, "Fresh Ring");
+        field.Mark(0x8000F003, "Newer Ring");
+        var search = new OutfitSearchResult(new ArmourSetPlan(ArmourSetKind.Keep, [], [], 0, "test"), [], []);
+        var snapshot = new HashSet<uint> { fresh.Guid };
+        searched.RecordSearch(search with { Made = false }, snapshot, field);
+        Assert.NotNull(searched.Unweighed(fresh.Guid));
+        Assert.Equal(2, field.Due.Count);
+        searched.RecordSearch(search, snapshot, field);
+        Assert.Equal(0x8000F003u, Assert.Single(field.Due).Guid);
         var weighed = trip.Book with { OutfitHolds = searched.OutfitHold, OutfitUnweighed = searched.Unweighed };
         Assert.Equal(("gear-loot", PackAction.Sell), Answer(fresh, weighed));
         var newer = SaleVerdictTests.Item(0x8000F003, 9304, "Newer Ring", Jewelry, 2_500);

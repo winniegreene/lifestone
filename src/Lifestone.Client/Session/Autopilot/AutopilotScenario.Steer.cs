@@ -36,7 +36,7 @@ public sealed partial class AutopilotScenario
     public void AskSeat() => _seatAsked = true;
 
     /// <summary>True when this frame reached a safe point and nothing has since made it unsafe: the dial re-seats straight after the step.</summary>
-    public bool SeatReady => _seatPointAt == _clock && _seatAsked && _end == ScenarioStatus.Running && !_tripPending && !_deathPending && _ladderSpend is null && _state is AutopilotState.KnownState or AutopilotState.Fight;
+    public bool SeatReady => _seatPointAt == _clock && _seatAsked && _end == ScenarioStatus.Running && ControlAvailable && _state is AutopilotState.KnownState or AutopilotState.Fight;
 
     /// <summary>True when someone asked this run to stop: a stop that was asked must not be outrun by a move-on, which would restart the run and lose it.</summary>
     private bool StopRequested => _stopAsked?.StartsWith("request:", StringComparison.Ordinal) == true;
@@ -65,15 +65,19 @@ public sealed partial class AutopilotScenario
         _buyTripTried = carry.BuyTripTried;
     }
 
-    /// <summary>The known state's safe point: present, the audit finished, no corpse owed, no trip or spend in flight, and, as the task arrow's own guards, not dead, at home or on the ground, and no hostile in reach.</summary>
+    // Orders and task changes share these gates. Recheck at handoff, since a spend
+    // or a stop can begin between the fight's lull and the end of this frame.
+    private bool ControlAvailable => _stopAsked is null && !_tripPending && !_deathPending && _ladderSpend is null;
+
+    private bool CanSwitchAt(AutopilotPlace place) =>
+        place is AutopilotPlace.Home or AutopilotPlace.Ground && _inPlaceWait.Quiet(_hostiles, _clock);
+
+    private bool CanSwitchInFight(IStoppableFight fight) =>
+        ControlAvailable && _keeperBack is null && fight is not FightScenario { PullRunning: true } && _hostiles is not null;
+
     private bool SeatAtKnownState(IGameSessionView session)
     {
-        if (!_seatAsked || _stopAsked is not null || _audit is not null || _tripPending || _deathPending || _ladderSpend is not null)
-        {
-            return false;
-        }
-
-        if (Classify(session.State, _ground) is not (AutopilotPlace.Home or AutopilotPlace.Ground) || _hostiles?.InReach(_clock, out _) == true)
+        if (!_seatAsked || !ControlAvailable || _audit is not null || !CanSwitchAt(Classify(session.State, _ground)))
         {
             return false;
         }
@@ -82,15 +86,9 @@ public sealed partial class AutopilotScenario
         return true;
     }
 
-    /// <summary>The fight's safe point, read only when nothing else asked to stop the fight: no hostile in reach, no trip, death, spend or trophy pull in flight, and no keeper's fight-back.</summary>
     private void SeatAtLull(IStoppableFight fight)
     {
-        if (!_seatAsked || _stopAsked is not null || _tripPending || _deathPending || _ladderSpend is not null || _keeperBack is not null || fight is FightScenario { PullRunning: true })
-        {
-            return;
-        }
-
-        if (_hostiles is { } watch && !watch.InReach(_clock, out _))
+        if (_seatAsked && CanSwitchInFight(fight) && _inPlaceWait.Quiet(_hostiles, _clock))
         {
             _seatPointAt = _clock;
         }

@@ -46,7 +46,7 @@ public sealed partial class AutopilotScenario
         {
             var task = _options.KillTasks.FirstOrDefault(t => t.Key == key);
             var quest = task?.Quest ?? QuestCatalog.Get(key);
-            if (task is { Phase: KillTaskPhase.Armed or KillTaskPhase.Complete })
+            if (task is { InRound: true })
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{DailyQuests.LinePrefix}mode={DailyQuests.Word(mode)} key={key} level={level} call=in-round: its round runs ({task.State}): {(_options.ApproachHolds.GivenUpOf(task.Ground) is null ? "the kill task's own rule hunts and turns it in" : "its ground failed her and is set aside for one buff cycle, so her rung's ground stands")} ({why})"));
                 continue;

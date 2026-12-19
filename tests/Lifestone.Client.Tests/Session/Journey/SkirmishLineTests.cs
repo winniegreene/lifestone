@@ -19,6 +19,15 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// </summary>
 public sealed class SkirmishLineTests
 {
+    [Fact]
+    public void Both_walk_hosts_use_the_cap_only_while_distance_is_unknown()
+    {
+        var figures = OwnerFigures.Defaults with { FightBackCap = 2 };
+        Assert.False(Skirmish.OnWalk(figures, [], null, null, 1).Retreat);
+        Assert.True(Skirmish.OnWalk(figures, [], null, null, 2).Retreat);
+        Assert.False(Skirmish.OnWalk(figures, [], 100, null, 2).Retreat);
+    }
+
     private const uint Npc = 0x7F68200D;
     private const uint Reaver = 0x80001950;
     private const string ReaverName = "Jungle Reaver";
@@ -99,6 +108,29 @@ public sealed class SkirmishLineTests
     private static int Steps(QuestRig rig) => rig.Travel.Requests.Count(r => r.Destination.Name == "a spot with a line");
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.Lines("fight-back").Take(30));
+
+    [Fact]
+    public void Coasting_behind_a_wall_after_a_clear_check_costs_no_bolt_before_the_step()
+    {
+        var rig = Rig();
+        var shots = new ScriptedShots(true, Clear, Blocked, Clear);
+        shots.OnFirst = () =>
+        {
+            var at = rig.R.H.State.Self.Position!.Value;
+            rig.After(0, () => rig.Put(at.CellId, at.Origin + new Vector3(0.3f, -0.9f, 0)));
+        };
+        rig.R.Api.UseShots(shots);
+        rig.CastAt = (_, target) =>
+        {
+            Assert.Equal(1, Steps(rig));
+            rig.Kill(target);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig), dt: 0.05);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(1, BoltsAtTheReaver(rig));
+    }
 
     /// <summary>Blocked where she stands, clear from a spot 3 m off: one step there, the line checked again, one bolt, and the walk goes on.</summary>
     [Fact]
@@ -199,7 +231,17 @@ public sealed class SkirmishLineTests
     {
         private int _next;
 
-        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => answers[Math.Min(_next++, answers.Length - 1)];
+        public Action? OnFirst { get; set; }
+
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target)
+        {
+            if (_next == 0)
+            {
+                OnFirst?.Invoke();
+            }
+
+            return answers[Math.Min(_next++, answers.Length - 1)];
+        }
 
         public IReachWorld? ReachWorld(IGameSessionView session) => new Reach(clearFromASpot);
 

@@ -755,6 +755,13 @@ public sealed class BindStation : IStation
 
             // M6 7 BC (live, gate A climb 19: 45 mana held, the tie costs 50, the station failed on a bind that had taken): the tie serves the recall alone, so it waits for its mana in place (check, rest, check) and a tie that
             // cannot be cast or does not link leaves the bind standing (bound=yes is what the audit needs; tied=no never fails the station; the recall home refused with 0x049E binds again, M5 7 F14).
+            if (book.IsKnown && !book.Knows(LifestoneTieSpell))
+            {
+                _tieSkipped = true;
+                Log($"tie skipped: the spellbook lacks Lifestone Tie {LifestoneTieSpell}. The sanctuary bind is enough for /lifestone.");
+                yield break;
+            }
+
             Stage = "tie-mana";
             foreach (var h in RestForSpell(LifestoneTieSpell))
             {

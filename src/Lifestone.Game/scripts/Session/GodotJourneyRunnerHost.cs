@@ -309,18 +309,10 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         {
             var rig = host._mode.Rig ?? throw new InvalidOperationException("play mode has no player");
             var confirmer = host._feeds.ConfirmerFor(rig.Physics, rig.Controller.Walker.Physics.Setup!);
-            return host.CurrentRunner = new NavRunner(
-                session.Actions.Move,
-                new ControllerNavBody(rig.Controller.Controller),
-                source,
-                confirmer,
-                null,
-                host.PilotOptions(session, rig.Controller.Controller, WalkRunnerOptions.Live(name, WalkRunnerOptions.ConfirmBudgetMilliseconds)),
-                host._log,
-                new HostileCreatureFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius)) // the run's creature layer (nav-creature-avoid), each creature's own radius
-            {
-                BodyFeed = new NpcBodyFeed(session.State.Objects, session.State.Self.Guid, host._log, host._setupRadius), // the NPCs' bodies on the plan (M6 4 W2, m6-npc-in-door-lane)
-            };
+            var options = host.PilotOptions(session, rig.Controller.Controller,
+                WalkRunnerOptions.Live(name, WalkRunnerOptions.ConfirmBudgetMilliseconds));
+            return host.CurrentRunner = WalkRunnerOptions.Create(session, rig.Controller.Controller, source,
+                confirmer, options, host._log, host._setupRadius, host._setupExtent);
         }
 
         public void FollowRoute(NavRunner runner)

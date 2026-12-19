@@ -50,7 +50,8 @@ public sealed class LadderTests
     [InlineData(10, "burrow")] // by the Refuge's walk: the Town Network's portals admit her from 10, the Facility Hub's tusker portals from 15
     [InlineData(14, "burrow")]
     [InlineData(15, "lodge")] // the hub's portals
-    [InlineData(20, "lodge")]
+    [InlineData(19, "lodge")]
+    [InlineData(20, "cave")]
     [InlineData(21, "cave")]
     [InlineData(24, "cave")]
     [InlineData(25, "abode")] // the Abode from 25 on Flame Bolt V under the buff bot's lines
@@ -76,6 +77,15 @@ public sealed class LadderTests
         }
 
         return data;
+    }
+
+    [Theory]
+    [InlineData("tusker-cave")]
+    [InlineData("tusker-cavern")]
+    public void Cave_routes_have_a_spell_plan_from_the_first_level_of_the_band(string groundKey)
+    {
+        var first = LadderLoader.WarMage.Rungs.Single(r => r.Key == "cave").Band.From;
+        Assert.Equal(3, GroundCatalog.Get(groundKey).PlanFor(first)?.SpellLevel);
     }
 
     /// <remarks>
@@ -113,7 +123,7 @@ public sealed class LadderTests
         Assert.DoesNotContain(ladder.Rungs, r => r.Key == "temple-20-40" || r.GroundKey == "tusker-temple-20-40" || r.Alternates.Any(a => a.GroundKey == "tusker-temple-20-40"));
         Assert.True(GroundCatalog.Get("tusker-temple-20-40").AdmitsLevel(40)); // the ground stays: only the rung left
         Assert.False(GroundCatalog.Get("tusker-temple-20-40").AdmitsLevel(41)); // the portal's MaxLevel 40 (ACE Portal.cs:172-176 @95ef426d)
-        Assert.Equal(("cave", 21, 24, 25), (ladder.RungFor(24).Key, ladder.RungFor(24).Band.From, ladder.RungFor(24).Band.To, ladder.RungFor(24).MoveOn.Level));
+        Assert.Equal(("cave", 20, 24, 25), (ladder.RungFor(24).Key, ladder.RungFor(24).Band.From, ladder.RungFor(24).Band.To, ladder.RungFor(24).MoveOn.Level));
         Assert.Equal(("abode", 25, 39, 40), (ladder.RungFor(25).Key, ladder.RungFor(25).Band.From, ladder.RungFor(25).Band.To, ladder.RungFor(25).MoveOn.Level)); // M6 barracks and armory: the Abode to 39
         Assert.Equal("town-network:oolutanga-refuge", ladder.RungFor(32).Route); // the island road, not the walk from New Colier
         Assert.DoesNotContain(ladder.Rungs, r => r.Route.StartsWith("walk:new-colier", StringComparison.Ordinal));

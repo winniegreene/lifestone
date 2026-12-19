@@ -67,17 +67,23 @@ public static class BuffBotRule
         reads.Clear();
         foreach (var line in profile.Lines)
         {
-            var left = -1.0;
-            foreach (var entry in qualities.ActiveEnchantments)
-            {
-                if (entry.SpellId == line.SpellId)
-                {
-                    left = Math.Max(left, entry.RemainingSeconds(now));
-                }
-            }
-
+            var left = Remaining(line, qualities, now);
             reads.Add(new BuffBotLineRead(line, left >= 0, Math.Max(0, left)));
         }
+    }
+
+    internal static double Remaining(BuffBotLine line, PlayerQualities qualities, double now)
+    {
+        var left = -1.0;
+        foreach (var entry in qualities.ActiveEnchantments)
+        {
+            if (entry.SpellId == line.SpellId)
+            {
+                left = Math.Max(left, entry.RemainingSeconds(now));
+            }
+        }
+
+        return left;
     }
 
     /// <summary>The lines of <paramref name="reads"/> with at least <paramref name="seconds"/> left.</summary>
@@ -140,6 +146,11 @@ public static class BuffBotRule
     /// <summary>True when the stop failed <see cref="NoScarabToken"/>.</summary>
     /// <param name="failure">The stop's failure, or null.</param>
     public static bool NoScarab(string? failure) => string.Equals(FailureToken(failure), NoScarabToken, StringComparison.Ordinal);
+
+    /// <summary>Retry transient failures within the visit budget. Another identical
+    /// search or fee request cannot fix confirmed absence or an empty pack.</summary>
+    public static bool RetryStop(string? failure, int attempt, int limit) =>
+        attempt < limit && FailureToken(failure) is not ("absent" or NoScarabToken);
 
     /// <summary>D138: true when a character of <paramref name="level"/> pays the bot's fee (a credit a round from <see cref="BuffBotWire.FeeLevel"/>); under it a round is free and no credit is asked for.</summary>
     /// <param name="level">Her level.</param>

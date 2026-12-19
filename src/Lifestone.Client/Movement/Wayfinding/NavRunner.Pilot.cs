@@ -220,6 +220,13 @@ public sealed partial class NavRunner
 
     /// <summary>The longest lead of a plan made standing, in physics steps (3.3 s).</summary>
     public const int PilotLeadMost = 96;
+
+    // Only retry a standing plan if a longer lead could cover the delay just observed.
+    // A fixed maximum with unbounded retries stranded a walker outside Holtburg.
+    internal static int? LongerStandingLead(int current, long elapsed) =>
+        current >= PilotLeadMost || elapsed > PilotLeadMost ? null
+            : Math.Min(Math.Max(current * 2, (int)elapsed + PilotStandLeadSteps), PilotLeadMost);
+
     private ThinkingJob<long>? _pilotJob;
     private readonly List<Vector3> _pilotLine = [];
 
@@ -295,7 +302,12 @@ public sealed partial class NavRunner
                         return PilotLeaves(route, position, string.Create(CultureInfo.InvariantCulture, $"the plan came back {behind} steps on, after its lead of {pilot.LeadFrames} (she ran on meanwhile)"));
                     }
 
-                    _pilotLead = Math.Min(Math.Max(_pilotLead * 2, (int)behind + PilotStandLeadSteps), PilotLeadMost);
+                    if (LongerStandingLead(_pilotLead, behind) is not { } longer)
+                    {
+                        return PilotLeaves(route, position, string.Create(CultureInfo.InvariantCulture, $"the standing plan took {behind} steps, beyond the usable lead of {PilotLeadMost}"));
+                    }
+
+                    _pilotLead = longer;
                     _pilotRoute = null; // she stood longer than the lead: the plan is made again with a longer one
                     PilotNote(string.Create(CultureInfo.InvariantCulture, $"the plan came back {behind} steps on, after its lead: made again with a lead of {_pilotLead}"), position, default);
                 }
@@ -419,8 +431,9 @@ public sealed partial class NavRunner
                         return PilotLeaves(route, position, "on the run, and the keys she holds meet something within the plan's lead");
                     }
 
-                    pilot.Deadline = _pilotOnTheRun && Options.PilotLeadDeadline
-                        ? Stopwatch.GetTimestamp() + (long)(Math.Max(1, Options.PilotRunLeadSteps - 2) * host.Live.Options.SteadyStepSeconds * Stopwatch.Frequency)
+                    var budget = _pilotOnTheRun ? Math.Max(1, Options.PilotRunLeadSteps - 2) : PilotLeadMost;
+                    pilot.Deadline = Options.PilotLeadDeadline
+                        ? Stopwatch.GetTimestamp() + (long)(budget * host.Live.Options.SteadyStepSeconds * Stopwatch.Frequency)
                         : 0;
                     host.Planning = _pilotJob = thinking.Queue(string.Create(CultureInfo.InvariantCulture, $"pilot {Options.Name}"), () => WholePlan(pilot), holdsDecisions: Options.PilotPlanHoldsDecisions);
                     _lastProgressTime = _lastTime;
@@ -488,6 +501,14 @@ public sealed partial class NavRunner
                 return true;
             }
 
+            // A short stop ends at rest, within 1.5 m. A second running approach
+            // here can hit the very wall the simulated coast stopped short of.
+            // Let the ordinary walk-in finish the last metres of a point goal.
+            if (pilot.End == PilotEnd.StoppedShort && _pilotWhole && Options.Stop && _goal is { IsObject: false })
+            {
+                _pGaveUpOn = route;
+            }
+
             // The plan has no more steps: it could not go on clean, or it reached its end with the run still going (an object goal out of reach yet, a door ahead).
             return PilotLeaves(route, position, pilot.End + ": " + pilot.Why);
         }
@@ -529,9 +550,14 @@ public sealed partial class NavRunner
     private static long WholePlan(GhostPilot pilot)
     {
         pilot.Extend(int.MaxValue, PilotWholeBudget);
-        if (!pilot.WalkedClean && pilot.BeginAgainLoose())
+        if (!pilot.WalkedClean && pilot.GhostSteps < PilotWholeBudget && pilot.BeginAgainLoose())
         {
-            pilot.Extend(int.MaxValue, PilotWholeBudget); // the plainer rules, as before the strict ones: what they piloted is still piloted
+            pilot.Extend(int.MaxValue, PilotWholeBudget - pilot.GhostSteps); // the plainer rules, as before the strict ones: what they piloted is still piloted
+        }
+
+        while (pilot.GhostSteps < PilotWholeBudget && pilot.RetryConfinedTurn())
+        {
+            pilot.Extend(int.MaxValue, PilotWholeBudget - pilot.GhostSteps);
         }
 
         return pilot.GhostSteps;
@@ -649,6 +675,7 @@ public sealed partial class NavRunner
             ArriveHeight = whole ? (goal.CellId is { } indoor && !LandDefs.IsOutdoorCell(indoor) ? goal.Point.Z : float.NaN) : _pilotLine[^1].Z,
             Rest = whole ? goal.Point.Global : end,
             Stops = (whole && Options.Stop) || doorStep >= 0 || (objectStop && Options.Stop),
+            AllowShortStop = whole && Options.Stop,
             FrameSeconds = host.FrameSeconds(Options.FrameSeconds),
             SteadyStep = host.Live.Options.SteadyStepSeconds > 0.0,
             Band = _pOutdoors ? CrossTrackMetres : PredictBandMetres,

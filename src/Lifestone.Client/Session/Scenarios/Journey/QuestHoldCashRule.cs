@@ -28,13 +28,21 @@ public static class QuestHoldCashRule
     /// </summary>
     public const int CashLoadPercent = 150;
 
+    // The same observation drives the hold, optional targets, detours and the loot plan.
+    internal readonly record struct Status(QuestHoldRead Experience, GateCashRead? Cash, bool PackFull)
+    {
+        internal bool NeedsCash => !PackFull && Cash is { Holds: true };
+        internal QuestHoldReason Reason => Experience.Holds ? QuestHoldReason.Experience
+            : NeedsCash ? QuestHoldReason.Cash : QuestHoldReason.None;
+        internal bool Enough => Reason == QuestHoldReason.None;
+        internal int LootLoadPercent => NeedsCash ? CashLoadPercent : 100;
+    }
+
     /// <summary>What holds her now: the experience first, else the cash while the quest has a cash line, the read is there and the pack is not full.</summary>
     /// <param name="on">True when the settings file has a cash line for the quest.</param>
     /// <param name="experience">The experience read.</param>
     /// <param name="cash">The cash read, or null when none could be made.</param>
     /// <param name="packFull">True when her load is at <see cref="CashLoadPercent"/> of her capacity.</param>
     public static QuestHoldReason Reason(bool on, QuestHoldRead experience, GateCashRead? cash, bool packFull) =>
-        experience.Holds ? QuestHoldReason.Experience
-        : on && !packFull && cash is { Holds: true } ? QuestHoldReason.Cash
-        : QuestHoldReason.None;
+        new Status(experience, on ? cash : null, packFull).Reason;
 }

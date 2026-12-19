@@ -38,7 +38,8 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
     private IDisposable? _movesSubscription;
     private IDisposable? _motionSubscription;
     private RouteConfirmer? _confirmer;
-    private HostileCreatureFeed? _creatures;
+    private IGameSessionView? _session;
+    private Func<uint, float?>? _setupRadius;
     private ObjectTableFeed? _objectFeed;
     private bool _focusSet;
     private bool _disposed;
@@ -126,7 +127,8 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
         ObjectHost = new ServerObjectPhysicsHost(World, _dats, geometry, _log);
         _objectFeed = new ObjectTableFeed(ObjectHost, session.State.Objects, session.Events, self.Guid); // headless: server positions only, no avatar step, so no transitions (ObjectTableFeed remarks)
         Move = session.Actions.Move; // the human's keys (R2): the runner presses them through IActionApi.Move
-        _creatures = new HostileCreatureFeed(session.State.Objects, self.Guid, _log, HostileCreatureFeed.SetupRadii(_dats)); // the runs' creature layer (nav-creature-avoid), each creature's own radius (nav-creature-radius-host)
+        _session = session;
+        _setupRadius ??= HostileCreatureFeed.SetupRadii(_dats);
         Move.Bind(Walker.Controller, Walker.Controller.Options.RunByDefault);
         _movesSubscription = session.Events.Subscribe<ObjectMoved>((in ObjectMoved e) =>
         {
@@ -238,8 +240,18 @@ public sealed class HeadlessBody(DatSet dats, ILogSink log, string category, Fun
     /// <param name="source">The path source.</param>
     /// <param name="name">The runner's name.</param>
     /// <param name="confirmBudgetMilliseconds">The confirmation budget per step.</param>
-    public NavRunner NewRunner(INavPathSource source, string name, double confirmBudgetMilliseconds) =>
-        new(Move!, new ControllerNavBody(Walker!.Controller), source, Confirmer, Audit, WalkRunnerOptions.Live(name, confirmBudgetMilliseconds) with { Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(Walker.Controller) : null, PilotDoors = _pilotDoors }, _log, _creatures);
+    /// <param name="setupExtent">The door extent lookup shared by the host's walks.</param>
+    public NavRunner NewRunner(INavPathSource source, string name, double confirmBudgetMilliseconds, Func<uint, float?>? setupExtent = null)
+    {
+        var session = _session ?? throw new InvalidOperationException("Create the headless body before starting a walk.");
+        var controller = Walker!.Controller;
+        var options = WalkRunnerOptions.Live(name, confirmBudgetMilliseconds) with
+        {
+            Pilot = _pilotOn ? _pilot ??= new GhostPilotHost(controller) : null,
+            PilotDoors = _pilotDoors,
+        };
+        return WalkRunnerOptions.Create(session, controller, source, Confirmer, options, _log, _setupRadius, setupExtent, Audit);
+    }
 
     private bool _pilotOn;
     private bool _pilotDoors;

@@ -109,6 +109,14 @@ section of [session.md](session.md).
   section 80, "No mana in a quest's fight").
 - **Choices are made at cast time** from her live skills and vitals (which drain level, a bolt or a vulnerability
   first), never fixed when the character is built.
+- With `optimize_combat` on (the default), she compares usable levels of the matching vulnerability and
+  Drain Health Other against attacking directly. A drain must fit the missing health even if a bolt still
+  in the air misses. She counts travel time once when comparing a run of bolts with a vulnerability first.
+- Once the cast animation finishes and her hands are ready, she can start a second bolt while the first
+  travels. She waits if the target's health is unknown or the first bolt is expected to kill. Each shot
+  still needs its own answer. She chooses a cheaper finishing bolt of the same element only if its lowest
+  ordinary hit covers the estimated health left after shots in flight. Quest travel also uses this
+  finishing rule, with its usual wait for impact.
 - **The vulnerability matches the bolt** (2026-11-26; session.md section 56, "The opener"). Each element has its own
   vulnerability spell, and only the one of the bolt she will cast next is scored: Lightning Vulnerability before a
   lightning bolt, Acid before acid, and so on. A bolt whose element is not read gets none.
@@ -127,22 +135,20 @@ section of [session.md](session.md).
   a living hostile creature stands where her walk cannot go round, indoors or out, she fights it even if it has not
   attacked her, then walks the same way again. Each creature is fought once a walk. A peaceful NPC in the way is never
   fought: she waits for it or steps aside.
-- **A quest's dungeon is hunted when its file says so** (2026-11-24; session.md section 80, "A hunt in the quest's
-  dungeon"). On Worcer's Missing Heirlooms, in the Holtburg Redoubt, she shoots every drudge in reach, not only the
-  ones that attack her: a creature in the dungeon, within her cast range. A wall does not hide it (the owner,
-  2026-12-11: on a quest's walk through a hunted dungeon she kills the hostiles she passes in reach): her walk stops
-  and its fight-back answers the blocked line as it answers an attacker's, as the ladder's hunt walks toward a
-  creature it has no line to. She walks toward nothing beyond her cast range. In reach means on her own level of the
-  dungeon: a creature or a corpse more than 3 m over or under her is left, however near in a straight line.
-  She does not take the way out until handing the quest in would bring her to the level its ladder band ends at
-  (10): she hunts the Redoubt first, touring the quest's own places, then walks out and hands it in. Already there,
-  she leaves at once. A stretch with nothing in sight and no experience gained, as long as the file's bound, ends the
-  hunt, and she hands in anyway. Her vitals and retreat rules are unchanged. The rule is the quest file's `hunt`, so
-  another quest takes it by its own file.
-  **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The hold's read is made once a
-  second as she walks the quest's steps: once the hand-in reaches its level and her coin with the loot's payout pays
-  the next rung's way in (her settings file's `[QuestCash]`), she hunts nothing she passes, leaves the corpses, and
-  fights only what attacks her. She still picks up every item, then recalls with `/lifestone`. A recall the server
+- **A quest's dungeon is hunted when its file says so.** For a quest with a hold before the exit,
+  finish the collection steps first. Defend against attackers and clear a blocked path. Leave distant
+  corpses alone during collection and stop looting once the money for supplies is covered.
+  At Worcer's last pickup, count all eight rewards with her active XP enchantment. The trinket raises
+  the base 36,000 to 37,440. Level 10 opens the Town Network route to the island. If she is short,
+  approach living enemies on the current floor first. A completed collection point is never a hunting destination.
+  For ordinary sale loot, divide the missing pyreals by the burden she can still carry. Use that payout
+  per unit of burden or the ground's `[Loot]` minimum, whichever is higher. Recalculate for each corpse.
+  During collection, a cash shortfall permits a step of up to one extra metre in the same room, with three seconds to get in range.
+  **She hunts only while she lacks what the quest is for** (the owner, 2026-12-11). The quest checks her current XP
+  before choosing another target, continuing a hunting tour or taking loot. When the hand-in reaches its level and
+  her coin with the loot's payout pays the next rung's way in (`[QuestCash]`), she ends these detours, even halfway
+  through a walk. Attackers still take priority. During a corpse approach she defers fresh optional targets until
+  she finishes looting. She still collects every required quest item, then recalls with `/lifestone`. A recall the server
   answers "too busy" (her last action still runs) is asked again once a second for 10 s before she walks out.
   While the coin still falls short she may carry loot past her burden, up to 150% of her capacity (ACE halves her
   speed there); the load calls no recall and no trip.
@@ -230,8 +236,8 @@ section of [session.md](session.md).
   this way; the cap is not raised. Strength keeps its 10% cap.
 - **Slots kept free** (the owner, 2026-12-09; her settings file's `pack_slots_kept_free`, 0 to 10, default 3): plain sell loot never takes the last slots of the main pack, so coin, a scroll she can learn, a great cantrip, a quest's wanted item, a wear upgrade and the kit's mana stones always find one; sell loot may still trade with lower sell loot. A find that had to be taken may use the reserve; the next corpse's plan then drops the sell loot of the lowest value until the reserve is whole (a wearable held only for the next outfit search counts as sell loot here), and a pick-up the server refuses for room drops one piece the same way and tries once more (docs/session.md section 145.5).
 - **Portal gems live in the components pack** (the owner, 2026-12-13; docs/session.md, the packs section). A portal gem she keeps (the Aphus Lassel gem of each tusk quest, which stacks to 25, and the Facility Hub's) is put in the components pack, not the main pack, and so is Blackmoor's Favor, the eternal buff gem she keeps and uses at home. Where she holds part stacks of one gem she merges them first, so five single gems take one slot, then moves the stack in at the same moments the packs are sorted (the start, after a death, each town visit). With no free slot in the components pack the gem stays where it is, named in the log.
-- **The fights answer alike** (2026-12-09; F-0140, F-0164, F-0166; her settings file's `shared_fight_answers`, `off`
-  until her run proves it; `report` acts as `off` and logs a `shared fight answers (report)` line where the answers
+- **The fights answer alike** (2026-12-09; F-0140, F-0164, F-0166; her settings file's `shared_fight_answers`, `on`
+  for the Qwinnie sprint profile, `off` by default elsewhere; `report` acts as `off` and logs a `shared fight answers (report)` line where the answers
   differ). With it `on`: (1) the Harm Other level, for the Life Magic strike and the drain alike, is the top level she
   can cast and holds the components for (`WarBoltPick.TopLevel` with `WarBoltPick.ComponentFloor`); (2) a creature she
   left alone that attacks again is released alone when she can tell it attacked (in reach and facing her, its motion
@@ -630,14 +636,14 @@ with that option on until Dora's proof flips the default. Each option needs the 
   all, and the largest pile of the run was 4,953, under the least payout of every item her floors take (the run's loot
   log). Coin was about 453,000 of the 18.8 M she earned by level 72, almost all of it at the Armory, where money no
   longer binds her.
-- **No more mana stones than the kit keeps** (2026-11-26; session.md section 56, "the kit's stones"). She picks up a
-  mana stone only while she holds fewer than the kit's 4. Past that a stone is left on the corpse whatever its value;
-  a quest's want is the one exception. **The four best, not the first four found** (2026-12-09): the stones she keeps
-  are the four best, charged ones first and then the empty ones by their own efficiency (a Major 3, a Greater 2, a
-  Moderate 1.2, a Mana Stone 0.6, a Lesser 0.25, a Minor 0.1). With four held, a stone on a corpse of a higher
-  efficiency than the lowest empty one she keeps is taken, and the lower one goes to the sale as a stone past the
-  kit's target. A tie keeps the held stone, a lower stone is left, and a charged stone is never given up for an empty
-  one.
+- **Keep up to four mana stones** (2026-12-18, session.md section 56). Pathwarden's Great Mana Stone gives
+  1,000 mana once. Take it after equipment if a kit slot and a pack slot remain. Rank reusable stones by capture
+  efficiency, from Major (3) down to Minor (0.1). A tie keeps the held stone. Quest and ground loot use the same
+  limit. To make room for an upgrade, spend the weakest eligible stone on the player. If it survives, reappraise
+  it and drop it only when empty. Wait for the slot to open before taking the upgrade. A refused action ends the
+  exchange. Never sacrifice a protected item. A required quest item still follows the quest's own rule.
+  Fill the reserve with the largest economical charge available from expendable magic loot. Use the ordinary
+  sale and gear protections in town and in the field.
 - **Mana Charges are not carried** (2026-12-14; `--mana-charges-at-once`, off until a run proves it). A charge she
   holds, bought or looted, is used as soon as her worn items can take all of its mana, at home and in the field. When
   she buys charges she takes the fewest that cover the need, not the cheapest a point.
@@ -678,9 +684,11 @@ with that option on until Dora's proof flips the default. Each option needs the 
   ladder errand for cash. Single components are sold only once all four foci are held.
 - **The first dungeon pays for the next gate** (the owner, 2026-12-10; session.md section 80, "A hunt in the quest's
   dungeon"; her settings file's `[QuestCash]`: `quest-key = gate` or a number of pyreals; a quest with no line has no cash hold). A quest's hunt holds her in its dungeon until
-  the hand-in brings her to the band's level and her coin, with the sale of what she carries, pays the focus and the
-  next rung's gate scrolls (`gate`), or reaches the number of pyreals the line names. A fresh climber's file has `worcer-heirlooms = gate`. She then buys them in the one visit after the hand-in and goes straight to the next rung,
-  with no ladder errand for cash and no second trip.
+  the hand-in brings her to the band's level and her coin plus expected sales cover the focus, uncovered scrolls
+  and missing supplies for the next ground (`gate`), or reach the named sum. A fresh climber uses `worcer-heirlooms = gate`.
+  A confirmed absence at either kind of buff stop immediately puts her own scrolls back in the budget.
+  Once the experience is covered, only a smaller cash shortfall restarts the idle timer. At the limit, with no main
+  pack slot, or at 150% burden, she finishes the quest. The town visit still checks what she actually bought.
 - **Consumables are sized to about 75 minutes** of measured use, and to her carrying capacity, so that town trips
   fall about once an hour and loot has room (2026-11-19). A hunt's stock is the exception ("A hunt's stock", above).
   For Prismatic Tapers on a generated ground this sizing is replaced by "Tapers" (next line).
@@ -825,6 +833,11 @@ with that option on until Dora's proof flips the default. Each option needs the 
   errand she fetches what the villa's chests hold of it, so what she counts is all she has. (Amended 2026-11-25: nor
   does the sale offer one or drop it at home, while a quest she may still run uses it; [pack-rules.md](pack-rules.md),
   `quest-item`.)
+- **Leave when a trophy can pay for the next band.** During automatic leveling, a held, enabled and due
+  trophy with a route can start a turn-in at the next safe lull. For the Male Tusker Tusk, compare total XP
+  plus the 200,000 award including equipped quest XP bonuses with the level 20 requirement. Keep hunting if
+  short. Use the confirmed level, active spells and enabled grounds for the next hunt. A trophy's quest
+  window alone cannot send her back to a ground outside its automatic range.
 - **Every tusk goes in on one visit** (2026-11-26; session.md section 83, "The trophy errand"). When she turns in a
   tusk, she turns in every other held, due tusk at once before the way goes on. A ladder errand or a villa fetch
   never uses up a trip's turn-in of a tusk: the tusks have their own.

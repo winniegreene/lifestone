@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -34,16 +35,7 @@ public sealed partial class ResupplyStationTests
     public void A_gate_scroll_of_an_untrained_school_is_never_bought_and_one_of_a_trained_school_is()
     {
         var home = new Home("holtburg-redoubt", 200_000, notes: false, description: GateClimber(10, 1));
-        uint row = 0x80009000;
-        foreach (var scrivener in home.Ground.Scriveners)
-        {
-            home.Vendor.PlaceAt(scrivener.Guid, scrivener.Name, scrivener.Cell, scrivener.Point, 3f, scrivener.Wcid);
-            var shop = home.Shops.Add(scrivener.Guid, ScrivenerMask);
-            foreach (var ware in scrivener.Sells)
-            {
-                shop.Rows.Add((-1, ++row, ware.Name, ware.Wcid, WritableType, ware.Price));
-            }
-        }
+        StockScriveners(home);
 
         var run = home.Start(new ResupplyOptions(Memory: home.Memory));
 
@@ -60,5 +52,41 @@ public sealed partial class ResupplyStationTests
         Assert.True(home.Logged("the burrow gate wants Impenetrability III (1483), not in her book: bought at Holtburg"));
         Assert.Contains(run.BuyList, b => b.Line.Wcid == impenetrability.ScrollWcid);
         Assert.True(run.ScrollsBought >= 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Gate_supplements_follow_the_same_active_cover_as_the_cash_quote(bool covered)
+    {
+        var mage = GateClimber(10, 1);
+        var trained = mage with { Skills = [.. mage.Skills, new SkillDesc(MageTemplate.LifeMagic, 65, 1, 2u, 0, 0u, 0, 0)] };
+        var home = new Home("tusker-retreat", 60_000, notes: false, description: trained);
+        BuffBotCover.For(home.Vendor.State).Set(covered, "the current round");
+        StockScriveners(home);
+        var run = home.Start(new ResupplyOptions(Memory: home.Memory));
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Stations.Run(run, 4000, pump: home.Shops.Pump));
+        foreach (var id in new uint[] { 1310, 1021 })
+        {
+            var scroll = ScrivenerCatalog.Default.Spells.Single(s => s.SpellId == id).ScrollWcid;
+            Assert.Equal(!covered, run.BuyList.Any(b => b.Line.Wcid == scroll));
+        }
+
+        Assert.Contains(run.BuyList, b => b.Line.Wcid == ScrivenerCatalog.Default.Spells.Single(s => s.SpellId == 1483).ScrollWcid);
+    }
+
+    private static void StockScriveners(Home home)
+    {
+        uint row = 0x80009000;
+        foreach (var scrivener in home.Ground.Scriveners)
+        {
+            home.Vendor.PlaceAt(scrivener.Guid, scrivener.Name, scrivener.Cell, scrivener.Point, 3f, scrivener.Wcid);
+            var shop = home.Shops.Add(scrivener.Guid, ScrivenerMask);
+            foreach (var ware in scrivener.Sells)
+            {
+                shop.Rows.Add((-1, ++row, ware.Name, ware.Wcid, WritableType, ware.Price));
+            }
+        }
     }
 }

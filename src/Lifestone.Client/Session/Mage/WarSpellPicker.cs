@@ -653,7 +653,8 @@ public sealed class WarSpellPicker(WarPickSettings settings)
     /// <param name="boltSeconds">The bolt's, or NaN when it could not be worked out.</param>
     /// <param name="missing">Why the bolt could not be worked out (the pick is then the bolt: the data is missing), else <see cref="Unusable.None"/>.</param>
     /// <returns>The chosen option's index (0 for the bolt).</returns>
-    public int Choose(IReadOnlyList<WarOption> options, ReadOnlySpan<WarTarget> targets, in WarMage mage, out double seconds, out double boltSeconds, out Unusable missing)
+    /// <param name="bolt">The bolt for this shot when a cheaper level will finish.</param>
+    public int Choose(IReadOnlyList<WarOption> options, ReadOnlySpan<WarTarget> targets, in WarMage mage, out double seconds, out double boltSeconds, out Unusable missing, WarOption? bolt = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         seconds = boltSeconds = double.NaN;
@@ -663,7 +664,7 @@ public sealed class WarSpellPicker(WarPickSettings settings)
             return 0;
         }
 
-        missing = Evaluate(options[0], targets, in mage, out boltSeconds, out _, out _);
+        missing = Evaluate(bolt ?? options[0], targets, in mage, out boltSeconds, out _, out _);
         seconds = boltSeconds;
         if (missing != Unusable.None)
         {

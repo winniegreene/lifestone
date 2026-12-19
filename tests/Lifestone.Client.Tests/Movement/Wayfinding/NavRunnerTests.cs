@@ -16,6 +16,71 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 public sealed class NavRunnerTests(ITestOutputHelper output)
 {
     [Fact]
+    public void A_walk_retry_is_local_to_the_failed_tight_bend_and_releases_on_the_straight()
+    {
+        Vector3 turn = new(1, 0, 0);
+        Vector3 end = new(1, 10, 0);
+        Vector3[] tight = [Vector3.Zero, turn, end];
+        Assert.Equal(turn, GhostPilot.ConfinedTurn(tight, Vector3.Zero));
+        Assert.Null(GhostPilot.ConfinedTurn(tight, end));
+        Assert.Null(GhostPilot.ConfinedTurn(tight, turn + (Vector3.UnitZ * 4)));
+        Assert.Null(GhostPilot.ConfinedTurn([Vector3.Zero, turn, turn * 2], turn));
+        Assert.Null(GhostPilot.ConfinedTurn([turn * -8, turn, end], turn));
+        var slow = GhostPilot.CornerBrakeDistance(6f, 1.0 / 30);
+        var fast = GhostPilot.CornerBrakeDistance(12f, 1.0 / 30);
+        Assert.False(GhostPilot.WalkAtCorner(turn, Vector3.Zero, slow, false));
+        Assert.True(GhostPilot.WalkAtCorner(turn, Vector3.Zero, fast, false));
+        var boundary = turn + (Vector3.UnitY * (fast + 0.2f));
+        Assert.False(GhostPilot.WalkAtCorner(turn, boundary, fast, false));
+        Assert.True(GhostPilot.WalkAtCorner(turn, boundary, fast, true));
+        Assert.False(GhostPilot.WalkAtCorner(turn, end, fast, true));
+    }
+
+    [Fact]
+    public void A_speed_change_during_a_leg_discards_the_old_measured_top_before_the_next_turn()
+    {
+        var rig = new S5Rig();
+        rig.Body.RunRate = 1.5f;
+        rig.Runner.Start(S5Rig.To(50f, 150f), rig.Body.Now);
+        rig.RunFor(2);
+        Assert.Equal(6f, rig.Runner.PredictTop(), 1);
+        rig.Body.RunRate = 3f;
+        rig.Frame();
+        Assert.Equal(12f, rig.Runner.PredictTop(), 1);
+        rig.Body.RunRate = 2f;
+        rig.Frame();
+        Assert.Equal(8f, rig.Runner.PredictTop(), 1);
+        Assert.Equal(NavRunState.Arrived, rig.RunFor(20));
+        Assert.Equal(0, rig.Runner.Rungs);
+    }
+
+    [Theory]
+    [InlineData(4, 5, 9)]
+    [InlineData(48, 95, 96)]
+    [InlineData(4, 153, null)]
+    [InlineData(96, 145, null)]
+    [InlineData(96, 446, null)]
+    public void A_standing_plan_retries_only_when_the_next_lead_can_cover_the_observed_delay(int current, int elapsed, int? next)
+    {
+        Assert.Equal(next, NavRunner.LongerStandingLead(current, elapsed));
+    }
+
+    [Fact]
+    public void A_doorway_within_tolerance_still_needs_a_turn_when_the_body_hits_the_jamb_head_on()
+    {
+        // Holtburg, leaving the shop in cell A9B30107 for A9B3010B. The 4 degree
+        // heading held through two collisions half a metre short of the doorway.
+        var rig = new S5Rig(180.552f, 83.322f, heading: 4f);
+        var position = rig.Body.Position;
+        var here = NavMap.FromCellFrame(position);
+        var door = new NavPoint(here.LandblockId, new Vector3(181f, 83.9f, here.Z));
+        Assert.True(NavRunner.Passes(here, position, door, NavRunner.DoorwayPassMetres));
+        Assert.False(NavRunner.Passes(here, position, door, NavRunner.DoorwayPassMetres, -Vector3.UnitY));
+        Assert.True(NavRunner.Passes(here, position, door, NavRunner.DoorwayPassMetres, -Vector3.UnitX));
+        Assert.True(NavRunner.Passes(here, position, door, NavRunner.DoorwayPassMetres, Vector3.UnitZ));
+    }
+
+    [Fact]
     public void A_straight_run_arrives_within_the_stop_tolerance_walking_the_last_metres_and_sends_keys_only_on_change()
     {
         var rig = new S5Rig(50f, 50f, heading: 0f);
