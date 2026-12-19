@@ -759,7 +759,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     {
         var w = new ApWorld(Den, output) { Spells = RecallSpells };
         LearnRecall(w);
-        w.Prime = c => c.Facts.LifestoneRecallUnavailable = !payable;
+        w.Prime += c => c.Facts.LifestoneRecallUnavailable = !payable;
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
         autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2, GroundRules = TripWaitRules(tripWait) });
         return w;
@@ -772,6 +772,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         var book = w.Trip.Vendor.State.Self.Spellbook;
         book.IsKnown = true;
         book.Learn(RecallHome.LifestoneRecallSpell);
+        w.Prime += c => c.Facts.LifestoneTied = true; // These cases exercise a payable spell, with an established link.
     }
 
     /// <summary>Her settings file with <c>trip_wait_seconds</c> at <paramref name="seconds"/>, or none when null.</summary>

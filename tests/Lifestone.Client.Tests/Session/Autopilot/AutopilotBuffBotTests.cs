@@ -202,7 +202,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Her_first_departure_from_town_waits_for_the_ratings_start_pick_or_its_bound_and_then_goes_on(bool picked)
+    public void Her_first_departure_requires_a_rated_plan_and_stops_safely_at_the_bound(bool picked)
     {
         var w = AtHome(output);
         var home = new Home(w);
@@ -224,11 +224,19 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
 
         if (picked)
         {
-            gate.Picked(GroundPickRule.Decide(RatingPlayMode.On, w.Ground.Key, [], settingOff: true, toldToSwitch: false));
+            var row = new RatedGround(w.Ground.Key, w.Ground.Name, 100, 1, true, false, "safe");
+            gate.Picked(GroundPickRule.Decide(RatingPlayMode.On, w.Ground.Key, [row], settingOff: true, toldToSwitch: false) with
+            {
+                HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [w.Ground.Key] = new HashSet<uint> { w.Ground.Outdoor!.Creatures[0].Wcid } },
+            });
         }
 
-        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
-        Assert.Contains(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+        Assert.Equal(picked ? ScenarioStatus.Running : ScenarioStatus.Failed, ToTheFight(w, run));
+        Assert.Equal(picked, w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight));
+        if (!picked)
+        {
+            Assert.Contains(w.Lines, line => line.Contains("failed:no-eligible-hunt", StringComparison.Ordinal));
+        }
         Assert.Equal(["buff-bot", "buff"], home.Order);
         Assert.Equal(1, asked);
         Assert.Equal(picked, w.Now - since < FirstPickGate.BoundSeconds);
@@ -591,7 +599,8 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         w.Trip.Vendor.State.Self.Spellbook.Learn(RecallHome.LifestoneRecallSpell);
         w.Level(9); // under the ladder's first quest errand (level 10): the trip asked is the bot's alone
         var home = new Home(w) { BotSeconds = 600 };
-        var settings = AutopilotSettingsFile.Parse($"[Settings]{Environment.NewLine}trip_wait_seconds = {tripWait}{Environment.NewLine}").Settings;
+        var settings = AutopilotSettingsFile.Parse($"[Settings]{Environment.NewLine}trip_wait_seconds = {tripWait}\n[Grounds]\nholtburg-outskirts = auto\n").Settings;
+        w.Prime += c => c.Facts.LifestoneTied = true;
         var run = w.Autopilot(LevelUp with { GroundRules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings) });
         var arrows = new List<AutopilotTransition>();
         run.StateChanged = arrows.Add;

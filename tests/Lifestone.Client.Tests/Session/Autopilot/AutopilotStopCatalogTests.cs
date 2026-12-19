@@ -69,6 +69,7 @@ public sealed class AutopilotStopCatalogTests
         ("AutopilotScenario.LastResort.cs|LastResortStop|decided.Reason!", Kind.Safety, "the last resort could not be cast while busy"),
         ("AutopilotScenario.LastResort.cs|LastResortStop|decided.Reason!", Kind.Safety, "the last resort is refused by its rule"),
         ("AutopilotScenario.LastResort.cs|Stop|stop", Kind.Safety, "LastResortStop's own call, listed above"),
+        ("AutopilotScenario.cs|Stop|\"failed:no-eligible-hunt\"", Kind.CannotGoOn, "no allowed and survivable hunting plan at departure"),
         ("AutopilotScenario.cs|Stop|\"failed:known-state:not-in-world\"", Kind.CannotGoOn, "the autopilot was started out of the world"),
         ("AutopilotScenario.cs|Stop|MinutesBudgetStop", Kind.Finish, "the minutes budget is used before the start"),
         ("AutopilotScenario.cs|Stop|\"failed:known-state:not-present\"", Kind.CannotGoOn, "the player is not present in the world"),

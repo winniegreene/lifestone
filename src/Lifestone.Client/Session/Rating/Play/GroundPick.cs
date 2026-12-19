@@ -187,7 +187,8 @@ public static class GroundPickRule
     /// <param name="generatedGiven">True when the run was given a grounds folder: without one a generated ground is no candidate.</param>
     /// <param name="held">Why a ground may not be picked now, by its key (set aside for a buff cycle, held at launch, the vitae hold, not auto in her settings file); null: none is held.</param>
     /// <param name="gatesIgnored">Her settings file's <c>gates = ignore</c>: a rated ground is a candidate whether or not its portal admits her; the sums are made at <see cref="IgnoredDeathBar"/>, so no survive verdict passes a ground over.</param>
-    public static GroundPick Decide(RatingPlayMode mode, string today, IReadOnlyList<RatedGround> rated, bool settingOff, bool toldToSwitch, bool generatedGiven = true, Func<string, string?>? held = null, bool gatesIgnored = false)
+    /// <param name="incumbent">The actual hunt to retain within the switching margin. An empty key means there is no previous hunt yet.</param>
+    public static GroundPick Decide(RatingPlayMode mode, string today, IReadOnlyList<RatedGround> rated, bool settingOff, bool toldToSwitch, bool generatedGiven = true, Func<string, string?>? held = null, bool gatesIgnored = false, string? incumbent = null)
     {
         ArgumentNullException.ThrowIfNull(today);
         ArgumentNullException.ThrowIfNull(rated);
@@ -222,6 +223,13 @@ public static class GroundPickRule
             return Pick(null, false, "no-ground-rated");
         }
 
+        // The ladder entry is a comparison point. Only a real previous hunt earns a switching margin.
+        var ongoing = candidates.FirstOrDefault(r => r.Key == incumbent);
+        if (ongoing is not null && best.XpPerHour < ongoing.XpPerHour * (1 + LeaveGain - 1e-9))
+        {
+            best = ongoing;
+        }
+
         if (best.Key == today)
         {
             return Pick(0, false, "today-is-the-best-rated");
@@ -240,9 +248,14 @@ public static class GroundPickRule
         }
 
         var gain = (best.XpPerHour!.Value / mine.XpPerHour.Value) - 1;
-        if (gain < LeaveGain - 1e-9) // a fifth more to the rounding of the division
+        if (incumbent is null && gain < LeaveGain - 1e-9) // a fifth more to the rounding of the division
         {
             return Pick(gain, false, "under-the-bar:the-known-path-stays");
+        }
+
+        if (incumbent is not null)
+        {
+            return Pick(gain, true, ongoing == best ? "retain-active-hunt" : "best-eligible-hunt");
         }
 
         return Pick(gain, true, settingOff || toldToSwitch ? "over-the-bar" : "not-setting-off-from-town-and-not-told-to-switch");

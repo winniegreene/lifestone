@@ -505,8 +505,8 @@ internal static class InFight
             var move = InFightRules.Decide(view, mode);
             // Let emergency and recovery moves run while a projectile travels. Only a further
             // attack on this foe can be redundant. Never inspect the pre-sampled damage.
-            var pending = Pending(view, flights, move.Kind == FightMoveKind.OutOfMana ? view.Target : move.Foe);
-            if ((move.Kind == FightMoveKind.Bolt && pending.Hold) || (move.Kind == FightMoveKind.OutOfMana && pending.Count > 0))
+            var pending = PendingShots.For(flights, move.Kind == FightMoveKind.OutOfMana ? view.Target : move.Foe);
+            if (pending.Holds(move.Kind, move.Foe >= 0 ? foes[move.Foe].Health : 0))
             {
                 trace?.Invoke(Line($"    {view.Clock,6:0.00} s  waiting for the next shot on this target until {pending.Next:0.00} s"));
                 if (Until(pending.Next))
@@ -533,7 +533,7 @@ internal static class InFight
             if (move.Kind == FightMoveKind.Bolt)
             {
                 var state = states[move.Foe];
-                var choice = state.Plan?.At(Math.Max(1, (int)Math.Ceiling(foes[move.Foe].Health - pending.Expected)), state.Settled, state.On) ?? default;
+                var choice = state.Plan?.At(Math.Max(1, foes[move.Foe].Health - pending.Expected), state.Settled, state.On) ?? default;
                 if (!state.Settled && choice.Opener is { } cast)
                 {
                     (opener, spell, rule) = (cast, cast.Spell, HerFight.Thrown(cast.Spell, cast.CastSeconds, cast.CastChance, cast.RecoilSeconds));
@@ -636,24 +636,6 @@ internal static class InFight
         }
     }
 
-    private static (int Count, double Expected, double Next, bool Hold) Pending(FightView view, List<InFlight> flights, int target)
-    {
-        var count = 0;
-        var expected = 0.0;
-        var next = double.PositiveInfinity;
-        foreach (var shot in flights)
-        {
-            if (shot.Foe == target)
-            {
-                count++;
-                expected += shot.Expected;
-                next = Math.Min(next, shot.At);
-            }
-        }
-
-        return (count, expected, next, count > 0 && (count >= Lifestone.Client.Session.Casting.ShotLedger.WastedBeforeDrop || expected >= view.Foes[target].Health));
-    }
-
     /// <summary>A creature's side of one fight: what her bolt strikes it with now and its opener's state.</summary>
     private sealed class FoeState
     {
@@ -684,7 +666,6 @@ internal static class InFight
     }
 
     /// <summary>A projectile of hers in flight: when it strikes, at which creature, for how much (0: resisted).</summary>
-    private readonly record struct InFlight(double At, int Foe, int Damage, double Expected);
 
     /// <summary>The effect of a cast that did not fizzle and is not a projectile, at its release: true when it landed, and whether it was resisted.</summary>
     private static (bool Landed, bool Resisted) Effect(FightView view, HerFight her, IReadOnlyList<FoeFight> pack, FightMove move, Spell spell, Random random)

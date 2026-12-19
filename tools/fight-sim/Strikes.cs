@@ -22,6 +22,29 @@ namespace Lifestone.FightSim;
 /// <param name="ManaPerCast">The mean mana one successful cast costs her (Creature_Magic.cs CalculateManaUsage, sampled: Mana Conversion rolls).</param>
 internal sealed record Strike(Spell Spell, double CastChance, double LandChance, int[] Damage, double CastSeconds, double ManaPerCast)
 {
+    // A sample is immutable once drawn. Thousands of simulated casts can share it.
+    private readonly (long Sum, int Landed, int Min, int Max) _hits = Summarize(Damage);
+
+    private static (long, int, int, int) Summarize(int[] sample)
+    {
+        long sum = 0;
+        int landed = 0, min = int.MaxValue, max = 0;
+        foreach (var hit in sample)
+        {
+            if (hit <= 0)
+            {
+                continue;
+            }
+
+            sum += hit;
+            landed++;
+            min = Math.Min(min, hit);
+            max = Math.Max(max, hit);
+        }
+
+        return (sum, landed, landed == 0 ? 0 : min, max);
+    }
+
     /// <summary>The part of <see cref="CastSeconds"/> after the spell takes effect (<see cref="Strikes.RecoilSeconds"/>).</summary>
     public double RecoilSeconds { get; init; }
 
@@ -29,7 +52,7 @@ internal sealed record Strike(Spell Spell, double CastChance, double LandChance,
     public bool[] Critical { get; init; } = [];
 
     /// <summary>The share of landed casts that were critical.</summary>
-    public double CriticalShare => Damage.Count(d => d > 0) == 0 ? 0 : Critical.Count(c => c) / (double)Damage.Count(d => d > 0);
+    public double CriticalShare => _hits.Landed == 0 ? 0 : Critical.Count(c => c) / (double)_hits.Landed;
 
     /// <summary>The landed casts that were not critical.</summary>
     public IEnumerable<int> Plain => Damage.Where((d, i) => d > 0 && !Critical[i]);
@@ -38,19 +61,19 @@ internal sealed record Strike(Spell Spell, double CastChance, double LandChance,
     public IEnumerable<int> Criticals => Damage.Where((d, i) => d > 0 && Critical[i]);
 
     /// <summary>The mean damage of a cast that left her hand (resists count as 0).</summary>
-    public double MeanPerCast => Damage.Length == 0 ? 0 : Damage.Average();
+    public double MeanPerCast => Damage.Length == 0 ? 0 : (double)_hits.Sum / Damage.Length;
 
     /// <summary>The mean damage of a cast that landed.</summary>
-    public double MeanLanded => Damage.Where(d => d > 0).DefaultIfEmpty(0).Average();
+    public double MeanLanded => _hits.Landed == 0 ? 0 : (double)_hits.Sum / _hits.Landed;
 
     /// <summary>The largest sampled hit.</summary>
-    public int MaxLanded => Damage.DefaultIfEmpty(0).Max();
+    public int MaxLanded => _hits.Max;
 
     /// <summary>The smallest sampled hit that landed.</summary>
-    public int MinLanded => Damage.Where(d => d > 0).DefaultIfEmpty(0).Min();
+    public int MinLanded => _hits.Min;
 
     /// <summary>The share of sampled casts that landed (to set beside <see cref="LandChance"/>).</summary>
-    public double LandedShare => Damage.Length == 0 ? 0 : Damage.Count(d => d > 0) / (double)Damage.Length;
+    public double LandedShare => Damage.Length == 0 ? 0 : _hits.Landed / (double)Damage.Length;
 
     /// <summary>The mean damage a second of casting, fizzles included.</summary>
     public double DamagePerSecond => CastSeconds <= 0 ? 0 : MeanPerCast * CastChance / CastSeconds;

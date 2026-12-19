@@ -632,7 +632,7 @@ internal static class Commands
     /// </summary>
     public static KillStats Kills(Strike strike, int health, double regenPerTick, double castOverhead, KillEndsOn ends, int kills = 4000, FightPlan? plan = null)
     {
-        if (strike.Damage.All(d => d == 0) || strike.CastChance <= 0)
+        if (strike.MaxLanded == 0 || strike.CastChance <= 0)
         {
             return new KillStats(double.PositiveInfinity, int.MaxValue, double.PositiveInfinity, double.PositiveInfinity);
         }

@@ -139,7 +139,15 @@ public sealed class AutopilotGroundRulesTests
             Assert.Contains(File, why, StringComparison.Ordinal);
         }
 
-        Assert.Null(rules.Refusal("no-such-ground", taker)); // a key with no profile is refused by its own rules, not the file's
+        var unknown = rules.Refusal("no-such-ground", taker);
+        if (taker == GroundTaker.Rating)
+        {
+            Assert.StartsWith("settings:unknown:", unknown, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(unknown); // a command validates its own destination
+        }
     }
 
     /// <summary>A range is auto between its levels and command outside them for the rating's own switch; the ladder places it by the range, and an order is never refused by it.</summary>

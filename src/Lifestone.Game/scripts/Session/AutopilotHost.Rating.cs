@@ -26,6 +26,7 @@ public sealed partial class AutopilotHost
     private RatedSwitch? _ratedSwitch;
     private string? _ratingOwn; // the ground she would otherwise set off for, as last read
     private bool _ratingRead;
+    private string _lastHunt = string.Empty;
 
     private void TickRating(GameSession session)
     {
@@ -86,9 +87,22 @@ public sealed partial class AutopilotHost
         // Under her own switch the sums are weighed against the ground her own rung choice names, so the margin is re-based when her level opens a new rung.
         var switched = _ratedSwitch?.Lease is { Steers: true };
         _ratingOwn = switched ? scenario.RungDisplacedGround ?? _ratingOwn ?? scenario.Ground.Key : scenario.Ground.Key;
-        var home = AutopilotScenario.Classify(session.State, scenario.Ground) == AutopilotPlace.Home;
-        rating.Tick(session.State, session.Clock.Now, scenario.BuffCycles, _ratingOwn, home, !switched && _jobOptions?.Leases.Steering is not null);
+        var place = AutopilotScenario.Classify(session.State, scenario.Ground);
+        var home = place == AutopilotPlace.Home;
+        var ordered = !switched && _jobOptions?.Leases.Steering is not null;
+        if (place == AutopilotPlace.Ground && !ordered)
+        {
+            _lastHunt = scenario.Ground.Key;
+            rating.AskStart(); // a reconnect in the field has no first departure to trigger the sums
+        }
+
+        rating.Tick(session.State, session.Clock.Now, scenario.BuffCycles, _ratingOwn, home, ordered, _lastHunt);
         var last = rating.Last;
+        if (home && last is null)
+        {
+            _jobOptions?.FirstPick.Invalidate();
+        }
+
         _ratedSwitch?.Tick(new RatedSwitchNow(last, scenario.Ground.Key, _ratingOwn, AutopilotHostLogic.LevelOf(session), home, _jobOptions is { Job: AutopilotJob.LevelUp, Task.Kind: Lifestone.Client.Session.Contracts.AutopilotTaskKind.Job }, scenario.Order, scenario.AskOrder, scenario.CancelOrder, rating.RateAgain));
         if (last is not null)
         {

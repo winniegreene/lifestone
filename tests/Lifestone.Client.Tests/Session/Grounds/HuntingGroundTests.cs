@@ -743,7 +743,7 @@ public sealed class HuntingGroundTests
         { "$.sources.walk", false },
         { "$.storeys", false }, { "$.storeys[0].name", false }, { "$.storeys[0].z_min", false }, { "$.storeys[0].z_max", false }, { "$.storeys[0].cells", false },
         { "$.no_go", false },
-        { "$.targets", false }, { "$.targets[0].wcid", false }, { "$.targets[0].name", false }, { "$.targets[0].level", false }, { "$.targets[0].role", false },
+        { "$.targets[0].wcid", false }, { "$.targets[0].name", false }, { "$.targets[0].level", false }, { "$.targets[0].role", false },
         { "$.level_band", false }, { "$.level_band.min", false }, { "$.level_band.max", false },
         { "$.portal", false }, { "$.portal.guid", false }, { "$.portal.cell", false }, { "$.portal.tie_spell", false }, { "$.portal.recall_spell", false },
         { "$.portal.wcid", false }, { "$.portal.origin", false }, { "$.portal.origin.x", false }, { "$.portal.front_cell", false }, { "$.portal.front_point", false }, { "$.portal.front_point.z", false },
@@ -767,6 +767,19 @@ public sealed class HuntingGroundTests
         { "$.outdoor.creatures[0].name", true }, { "$.outdoor.creatures[0].level", true }, { "$.outdoor.creatures[0].spawn_mass", true }, { "$.outdoor.acquire_radius_m", true }, { "$.outdoor.cell_cap", true },
         { "$.outdoor.expected_yield_per_spot", true },
     };
+
+    [Fact]
+    public void A_dungeon_can_supply_spawns_without_a_target_list()
+    {
+        var copy = FullDenCopy();
+        copy.Remove("targets");
+        copy["sources"]!.AsObject().Remove("targets");
+        var ground = GroundCatalog.Parse(DenFile, copy.ToJsonString());
+        Assert.Empty(ground.Targets);
+        Assert.NotEmpty(ground.Respawn.Slots);
+        var kinds = ground.Respawn.Slots.Where(s => ground.IsWalkable(s.Cell)).Select(s => s.Wcid).ToHashSet();
+        Assert.Contains(FightTargets.Discovered(ground, kinds), t => t.Wcid == 1628);
+    }
 
     [Theory]
     [MemberData(nameof(RequiredFields))]

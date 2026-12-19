@@ -40,6 +40,15 @@ public sealed class FirstPickGate
     /// <summary>True while the first departure is still to be weighed.</summary>
     public bool Holding => _ask is not null && !_open;
 
+    /// <summary>Hold a departure while the previous sheet or its allowed grounds are being replaced.</summary>
+    public void Invalidate()
+    {
+        if (_ask is not null && _huntKinds is not null)
+        {
+            (_huntKinds, _open, _since) = (null, false, double.NaN);
+        }
+    }
+
     /// <summary>Arms it for a run that switches ground by itself.</summary>
     /// <param name="log">The log.</param>
     /// <param name="ask">Asks the rating its start pick.</param>
@@ -68,8 +77,7 @@ public sealed class FirstPickGate
     }
 
     /// <summary>
-    /// Read by the run at a departure from town: the reason she waits, or null to set off. The first read asks the start pick and logs the wait once; at <see cref="BoundSeconds"/> with no pick she sets off for
-    /// <paramref name="ground"/>, logged by name, and a pick made later is taken at her next departure.
+    /// Read by the run at a departure from town: the reason she waits, or null to set off. The first read asks the start pick and logs the wait once; at <see cref="BoundSeconds"/> the wait ends and the departure check refuses an unverified plan.
     /// </summary>
     /// <param name="now">The session clock.</param>
     /// <param name="ground">Today's ground, which stands when the bound is reached.</param>
@@ -85,7 +93,7 @@ public sealed class FirstPickGate
         {
             _since = now;
             _ask!();
-            _log!.Info(RatingPlay.LogCategory, string.Create(c, $"rating-pick: first-departure: waits: the run has made no pick yet, so her first departure from town waits for the start pick (her sheet read now, each ground's map, the sums), {BoundSeconds:0.#} s at most ({nameof(FirstPickGate)}.{nameof(BoundSeconds)}: the maps' first build measured at {MeasuredBuildSeconds:0.#} s plus one more of the slowest, {MeasuredSlowestMapSeconds:0.#} s); today's ground {ground} stands if it is not made by then"));
+            _log!.Info(RatingPlay.LogCategory, string.Create(c, $"rating-pick: first-departure: waits: the run has made no pick yet, so her first departure from town waits for the start pick (her sheet read now, each ground's map, the sums), {BoundSeconds:0.#} s at most ({nameof(FirstPickGate)}.{nameof(BoundSeconds)}: the maps' first build measured at {MeasuredBuildSeconds:0.#} s plus one more of the slowest, {MeasuredSlowestMapSeconds:0.#} s); a hunt on {ground} requires a safe plan"));
         }
 
         if (now >= _since && now - _since < BoundSeconds)
@@ -94,7 +102,7 @@ public sealed class FirstPickGate
         }
 
         _open = true;
-        _log!.Warn(RatingPlay.LogCategory, string.Create(c, $"rating-pick: first-departure: bound: no start pick within {BoundSeconds:0.#} s ({nameof(FirstPickGate)}.{nameof(BoundSeconds)}): she sets off for today's ground {ground} unweighed; a pick made later is taken at her next departure from town"));
+        _log!.Warn(RatingPlay.LogCategory, string.Create(c, $"rating-pick: first-departure: bound: no start pick within {BoundSeconds:0.#} s ({nameof(FirstPickGate)}.{nameof(BoundSeconds)}): no verified hunt on {ground}, automatic departure refused"));
         return null;
     }
 }

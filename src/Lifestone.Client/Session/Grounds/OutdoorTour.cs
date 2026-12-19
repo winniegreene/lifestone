@@ -86,7 +86,12 @@ public static class FightTargets
             if (ground.MayHunt(wcid) && Creatures.Bestiary.Find(wcid) is { Defence.Attackable: not false } kind)
             {
                 result.Add(new GroundTarget(wcid, kind.Identity.Name, kind.Identity.Level, GroundRole.Target,
-                    kind.Vitals.MaxHealth ?? 0, kind.Defence.MagicDefence ?? 0) { ResistHealthDrain = kind.Defence.HealthDrainResist });
+                    kind.Vitals.MaxHealth ?? 0, kind.Defence.MagicDefence ?? 0)
+                {
+                    ResistHealthDrain = kind.Defence.HealthDrainResist,
+                    Xp = kind.Reward.Xp,
+                    DamageTypes = kind.Offence.DamageTypes,
+                });
             }
         }
 

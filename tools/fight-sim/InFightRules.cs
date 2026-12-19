@@ -20,6 +20,33 @@ using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.FightSim;
 
+internal readonly record struct InFlight(double At, int Foe, int Damage, double Expected);
+
+// Decisions see predicted landed hits only. Only Advance may read the sampled damage.
+internal readonly record struct PendingShots(int Count, double Expected, double Next)
+{
+    public static PendingShots For(List<InFlight> flights, int target)
+    {
+        var count = 0;
+        var expected = 0.0;
+        var next = double.PositiveInfinity;
+        foreach (var shot in flights)
+        {
+            if (shot.Foe == target)
+            {
+                count++;
+                expected += shot.Expected;
+                next = Math.Min(next, shot.At);
+            }
+        }
+
+        return new PendingShots(count, expected, next);
+    }
+
+    public bool Holds(FightMoveKind move, double health) => Count > 0 &&
+        (move == FightMoveKind.OutOfMana || (move == FightMoveKind.Bolt && (Count >= ShotLedger.WastedBeforeDrop || Expected >= health)));
+}
+
 /// <summary>What she casts next.</summary>
 internal enum FightMoveKind
 {

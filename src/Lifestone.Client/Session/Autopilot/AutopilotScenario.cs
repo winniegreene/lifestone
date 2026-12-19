@@ -2520,7 +2520,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus BeginTravelOut(string why)
     {
         _townStopDone = true; // the way out comes after the stay's sale, the bot's stop and her pass: an errand from home called from here starts at once (AutopilotScenario.ErrandPending.cs)
-        if (_firstPickLeaving is null && _options.FirstPick.Hold(_clock, _ground.Key) is { } weighing)
+        if (_firstPickLeaving is null && AutomaticHunt() && _options.FirstPick.Hold(_clock, _ground.Key) is { } weighing)
         {
             _firstPickLeaving = why; // the run's first departure waits for the rating's start pick, in the known state (Rating.FirstPickGate)
             _story.Add(_clock, AutopilotPlain.WeighsGrounds);

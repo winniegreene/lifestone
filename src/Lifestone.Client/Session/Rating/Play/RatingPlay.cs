@@ -152,7 +152,7 @@ public sealed class RatingPlay
     /// </summary>
     public void AskStart() => _startAsked = true;
 
-    private sealed record Pass(int Cycle, int Number, string At, HerSheet Sheet, RatedBody Body, string Today, bool SettingOff, bool ToldToSwitch, IReadOnlyDictionary<string, string> Held, double SheetMilliseconds, Queue<HuntingGround> Waiting, List<(HuntingGround Ground, GroundMapRead Map)> Maps, bool HasVitae, ImmutableDictionary<string, GroundExperience.Sample>? Recent);
+    private sealed record Pass(int Cycle, int Number, string At, HerSheet Sheet, RatedBody Body, string Today, bool SettingOff, bool ToldToSwitch, IReadOnlyDictionary<string, string> Held, double SheetMilliseconds, Queue<HuntingGround> Waiting, List<(HuntingGround Ground, GroundMapRead Map)> Maps, bool HasVitae, ImmutableDictionary<string, GroundExperience.Sample>? Recent, string? Incumbent);
 
     /// <summary>Creates it.</summary>
     /// <param name="mode">The option's mode.</param>
@@ -215,7 +215,8 @@ public sealed class RatingPlay
     /// <param name="today">Today's ground: the ladder's rung's or the ordered hunt's.</param>
     /// <param name="settingOff">True when she is in town.</param>
     /// <param name="toldToSwitch">True when an order steers her ground.</param>
-    public void Tick(GameState state, double now, int buffCycles, string today, bool settingOff, bool toldToSwitch)
+    /// <param name="incumbent">The current autonomous hunt, or the empty string for the first choice.</param>
+    public void Tick(GameState state, double now, int buffCycles, string today, bool settingOff, bool toldToSwitch, string? incumbent = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (_mode == RatingPlayMode.Off)
@@ -299,7 +300,7 @@ public sealed class RatingPlay
             // Never queue expensive map work for destinations forbidden by her settings.
             var eligible = grounds.Where(g => !held.ContainsKey(g.Key));
             _pass = new Pass(buffCycles, ++_passes, at, sheet, BodyOf(state, sheet, tables.Jump), today, settingOff, toldToSwitch,
-                held, _clock.GetElapsedTime(started).TotalMilliseconds, new Queue<HuntingGround>(eligible), [], q.TryGetVitae(out _), Experience?.Recent);
+                held, _clock.GetElapsedTime(started).TotalMilliseconds, new Queue<HuntingGround>(eligible), [], q.TryGetVitae(out _), Experience?.Recent, incumbent);
             (_ratedCycle, _toldWait) = (buffCycles, false);
         }
 
@@ -347,7 +348,7 @@ public sealed class RatingPlay
     private void Finish(Pass pass, RatingTables tables)
     {
         var started = _clock.GetTimestamp();
-        var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held, GatesIgnored, pass.HasVitae, pass.Recent);
+        var (pick, rated, her) = Compute(_mode, pass.Sheet, pass.Body, pass.Today, pass.SettingOff, pass.ToldToSwitch, pass.Maps, tables, _embedded, GeneratedGiven, pass.Held, GatesIgnored, pass.HasVitae, pass.Recent, pass.Incumbent);
         pick = pick with
         {
             Cycle = pass.Cycle,
@@ -390,7 +391,7 @@ public sealed class RatingPlay
     }
 
     /// <summary>Her numbers on every kind the maps place, each ground rated, and the pick. Reads nothing live.</summary>
-    public static (GroundPick Pick, IReadOnlyList<RatedGround> Rated, SpotHer Her) Compute(RatingPlayMode mode, HerSheet sheet, RatedBody body, string today, bool settingOff, bool toldToSwitch, IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, RatingTables tables, IReadOnlySet<string> embedded, bool generatedGiven = true, IReadOnlyDictionary<string, string>? held = null, bool gatesIgnored = false, bool hasVitae = false, IReadOnlyDictionary<string, GroundExperience.Sample>? recent = null)
+    public static (GroundPick Pick, IReadOnlyList<RatedGround> Rated, SpotHer Her) Compute(RatingPlayMode mode, HerSheet sheet, RatedBody body, string today, bool settingOff, bool toldToSwitch, IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> maps, RatingTables tables, IReadOnlySet<string> embedded, bool generatedGiven = true, IReadOnlyDictionary<string, string>? held = null, bool gatesIgnored = false, bool hasVitae = false, IReadOnlyDictionary<string, GroundExperience.Sample>? recent = null, string? incumbent = null)
     {
         ArgumentNullException.ThrowIfNull(maps);
         ArgumentNullException.ThrowIfNull(tables);
@@ -407,10 +408,15 @@ public sealed class RatingPlay
                 : RatedTargets.ForOutdoor(ground, her);
             plans[ground.Key] = kinds ?? new HashSet<uint>();
             var hunter = her with { HuntKinds = plans[ground.Key] };
-            rated.Add(GroundPickRule.Rate(ground, read, hunter, !embedded.Contains(ground.Key), hasVitae, recent?.GetValueOrDefault(ground.Key)));
+            var score = GroundPickRule.Rate(ground, read, hunter, !embedded.Contains(ground.Key), hasVitae, recent?.GetValueOrDefault(ground.Key));
+            rated.Add(score);
+            if (!score.Survives || (!score.Open && !gatesIgnored) || (score.Generated && !generatedGiven) || held?.ContainsKey(ground.Key) == true)
+            {
+                plans.Remove(ground.Key);
+            }
         }
 
-        var pick = GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored);
+        var pick = GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored, incumbent);
         return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans } : pick, rated, her);
     }
 

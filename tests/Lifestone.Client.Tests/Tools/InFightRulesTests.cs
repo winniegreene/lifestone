@@ -14,6 +14,25 @@ namespace Lifestone.Client.Tests.Tools;
 /// </summary>
 public sealed class InFightRulesTests
 {
+    [Fact]
+    public void Followups_use_the_actual_spell_mean_and_never_peek_at_the_roll_or_hold_heals()
+    {
+        List<InFlight> shots = [new(8, 0, 0, 40), new(3, 1, 400, 400)];
+        var first = PendingShots.For(shots, 0);
+        Assert.Equal(new PendingShots(1, 40, 8), first);
+        Assert.False(first.Holds(FightMoveKind.Bolt, 41));
+        Assert.True(first.Holds(FightMoveKind.Bolt, 40));
+        Assert.False(first.Holds(FightMoveKind.HealSelf, 1));
+        Assert.False(first.Holds(FightMoveKind.DrainHealth, 1));
+        shots[0] = shots[0] with { Damage = 200 };
+        Assert.Equal(first, PendingShots.For(shots, 0));
+        shots.Add(new(6, 0, 0, 15));
+        var both = PendingShots.For(shots, 0);
+        Assert.Equal(new PendingShots(2, 55, 6), both);
+        Assert.True(both.Holds(FightMoveKind.Bolt, 500));
+        Assert.False(PendingShots.For(shots, 2).Holds(FightMoveKind.OutOfMana, 0));
+    }
+
     private static readonly FightSpell Bolt = new(1, "Flame Bolt III", 3, 15, 100, 2.53, 0.99, default);
     private static readonly FightSpell DrainOne = new(1237, "Drain Health Other I", 1, 10, 1, 1.55, 1.0, DrainPicker.RowOf(1237)!.Value);
     private static readonly FightSpell HealOne = new(6, "Heal Self I", 1, 15, 1, 1.48, 1.0, default);

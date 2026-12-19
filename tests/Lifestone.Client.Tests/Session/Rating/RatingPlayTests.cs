@@ -638,7 +638,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             Assert.NotNull(gate.Hold(100.1, Burrow));
             var wait = Assert.Single(lines, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
             Assert.Contains("149.2 s at most (FirstPickGate.BoundSeconds", wait, StringComparison.Ordinal);
-            Assert.Contains("today's ground " + Burrow + " stands", wait, StringComparison.Ordinal);
+            Assert.Contains("a hunt on " + Burrow + " requires a safe plan", wait, StringComparison.Ordinal);
 
             Ticks(0, 10);
             Assert.Single(lines, l => l.StartsWith("rating-pick: mode=on buff_cycle=0 today=" + Burrow, StringComparison.Ordinal) && l.Contains(" at=run-start ", StringComparison.Ordinal));
@@ -665,7 +665,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
-    public void Her_first_departure_goes_on_with_today_s_ground_at_the_bound_by_name_and_an_unarmed_gate_holds_nothing()
+    public void An_armed_gate_rejects_an_unrated_departure_at_the_bound_and_an_unarmed_gate_holds_nothing()
     {
         var lines = new List<string>();
         var asked = 0;
@@ -681,7 +681,8 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
 
         Assert.Null(gate.Hold(10 + FirstPickGate.BoundSeconds, Burrow)); // no pick in time: today's ground, said by name
         var bound = Assert.Single(lines, l => l.StartsWith("rating-pick: first-departure: bound:", StringComparison.Ordinal));
-        Assert.Contains("she sets off for today's ground " + Burrow + " unweighed", bound, StringComparison.Ordinal);
+        Assert.Contains("no verified hunt on " + Burrow, bound, StringComparison.Ordinal);
+        Assert.True(gate.Unavailable(Burrow));
         Assert.False(gate.Holding);
         Assert.Null(gate.Hold(11, Burrow));
         Assert.Equal(2, lines.Count);

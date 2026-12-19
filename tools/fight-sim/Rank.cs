@@ -108,18 +108,35 @@ internal static partial class Ranking
         var ends = KillEndsOn.Of(her, monster, options.Ends);
         var health = (int)monster.Health.MaxValue;
         var regen = Commands.RegenPerTick(monster);
-        var screening = bolts.Select(b => Strikes.Of(her, monster, b, 200)).ToList();
+        // Keep the damage leaders, but screen for a faster or cheaper finite-health kill too.
+        // A slow one-shot can top the DPS chart even when a lower level finishes sooner.
+        var screening = bolts.Select(b => Strikes.Of(her, monster, b, Math.Min(200, options.Casts))).ToList();
         var screened = screening.OrderByDescending(s => s.DamagePerSecond).Take(2).ToList();
-        // With her heals the fight bolts with the client's war pick (InFightRules.KillPrice): the screen's best by its price a cast is sampled in full too when it is not one of the two.
-        var cheapest = !priced || screening.Count == 0 ? null : screening.OrderByDescending(s => s.MeanPerCast * s.CastChance / Math.Max(1e-9, InFightRules.KillPrice(s.CastSeconds + options.CastOverhead, 1, s.ManaPerAttempt))).First();
+        double Attempts(Strike s) => s.MeanLanded <= 0 || s.CastChance <= 0
+            ? double.PositiveInfinity : Math.Ceiling(health / s.MeanLanded) / (s.CastChance * s.LandedShare);
+        void Include(Strike? line)
+        {
+            if (line is not null && !screened.Any(s => s.Spell.Id == line.Spell.Id))
+            {
+                screened.Add(line);
+            }
+        }
+
+        Include(screening.MinBy(s => Attempts(s) * (s.CastSeconds + options.CastOverhead)));
+        if (priced)
+        {
+            Include(screening.MinBy(s => Attempts(s) * InFightRules.KillPrice(s.CastSeconds + options.CastOverhead, 1, s.ManaPerAttempt)));
+        }
+
         (Strike Strike, KillStats Kill)? best = null;
         (Strike Strike, KillStats Kill)? pick = null;
-        foreach (var candidate in cheapest is null || screened.Any(s => s.Spell.Id == cheapest.Spell.Id) ? screened : [.. screened, cheapest])
+        foreach (var candidate in screened)
         {
-            var strike = Strikes.Of(her, monster, candidate.Spell, options.Casts);
+            var strike = candidate.Damage.Length == options.Casts ? candidate : Strikes.Of(her, monster, candidate.Spell, options.Casts);
             var plan = war is null || facts is null ? null : Openers.PlanFor(her, monster, strike, war, facts, opens: true, options.Casts, options.CastOverhead, plans, ends.FirstSeconds);
             var kill = Commands.Kills(strike, health, regen, options.CastOverhead, ends, 1500, plan);
-            if (screened.Contains(candidate) && (best is null || kill.MeanSeconds < best.Value.Kill.MeanSeconds))
+            if (best is null || kill.MeanSeconds < best.Value.Kill.MeanSeconds ||
+                (kill.MeanSeconds == best.Value.Kill.MeanSeconds && kill.MeanMana < best.Value.Kill.MeanMana))
             {
                 best = (strike, kill);
             }
