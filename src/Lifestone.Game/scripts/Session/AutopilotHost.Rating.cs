@@ -1,8 +1,6 @@
 using System;
-using System.Threading.Tasks;
 using Godot;
 using Lifestone.Client.Options;
-using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
@@ -14,10 +12,8 @@ using Lifestone.Game.Diagnostics;
 namespace Lifestone.Game.Sessions;
 
 /// <summary>
-/// <c>--rating-in-play</c> in the game (docs/rating.md, "In play"): the host only gives <see cref="RatingPlay"/> its threads and folders. The rating's tables and maps (<see cref="RatingDesk"/>) are made whenever the dats are at hand, the option
-/// on or off, and are built only when a reader asks. The sums run on the thinking thread as jobs that hold no decision, the maps'
-/// first builds on a below-normal thread of their own; the maps are kept under <c>user://rating/maps</c>, and her sheet and the pick are written to the steer folder when the run has one. With the option on,
-/// <see cref="RatedSwitch"/> asks the run a hunt order for the pick when she is in town.
+/// Connects the live rating desk to the run and its folders. Only the outfit search uses the
+/// movement planner's thread. Dungeon ratings run independently (docs/rating.md, "In play").
 /// </summary>
 public sealed partial class AutopilotHost
 {
@@ -43,13 +39,13 @@ public sealed partial class AutopilotHost
             if (_dats is { } desked)
             {
                 _ratingDesk = new RatingDesk(desked, new RatingFolder(ProjectSettings.GlobalizePath("user://rating/maps")), _account ?? string.Empty, GodotLogSink.Instance,
-                    _thinking.Run, (name, work) => LowPriorityWork.Run<object?>(name, () => { work(); return null; }), () => _thinking.Computing, TimeProvider.System);
+                    _thinking.Run, TimeProvider.System);
             }
 
             if (options.Mode != RatingPlayMode.Off && _ratingDesk is { } desk)
             {
                 var steer = _hostOptions.SteerDirectory is { Length: > 0 } dir ? System.IO.Path.GetFullPath(dir) : null;
-                _rating = new RatingPlay(options.Mode, desk, steer is null ? null : new RatingFolder(steer), GodotLogSink.Instance, _thinking.Run, TimeProvider.System)
+                _rating = new RatingPlay(options.Mode, desk, steer is null ? null : new RatingFolder(steer), GodotLogSink.Instance, TimeProvider.System)
                 {
                     Experience = _jobOptions?.GroundExperience,
                     GeneratedGiven = GeneratedGrounds.Available,

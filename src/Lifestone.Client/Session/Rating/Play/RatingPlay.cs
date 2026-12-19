@@ -27,8 +27,7 @@ public sealed record RatingTables(HerTables Tables, CreatureAttackTimes Times, C
     internal SkillRule? Jump { get; init; }
 
     /// <summary>
-    /// The tables from <paramref name="dats"/>, with the cast seconds of every War Magic and Life Magic spell worked out here, so a sheet built later on the game thread only looks them up. Made for the thinking
-    /// thread: it reads the SpellTable, the SkillTable and the motion tables.
+    /// Reads the spell, skill and motion tables off the game thread so a live sheet can look up cast times directly.
     /// </summary>
     public static RatingTables FromDats(DatSet dats, string accountName, TimeProvider? clock = null)
     {
@@ -72,10 +71,8 @@ public sealed record RatingTables(HerTables Tables, CreatureAttackTimes Times, C
 }
 
 /// <summary>
-/// The rating in play (<c>--rating-in-play</c>; docs/rating.md, "In play"): at the run's start and at each of her buff cycles her sheet is read from the live state on the game thread, and everything else is handed to the thinking thread in
-/// small jobs: the dats' tables once, then the sums and the pick. Each ground's map (read from the user data or built from the dats) is a load of its own below-normal thread, since a first build takes seconds
-/// (docs/thinking-thread.md, "The loads") and a walk's plan must not wait behind it. The pick is logged beside today's ground and written beside her sheet for the
-/// MCP's <c>rate</c>. It moves her nowhere itself: with the option on, <see cref="RatedSwitch"/> reads <see cref="Last"/> and takes the pick at her next departure from town.
+/// Reads her live sheet on the game thread and sends one job at a time to the rating desk.
+/// <see cref="RatedSwitch"/> uses the last pick at departure from town (docs/rating.md, "In play").
 /// </summary>
 public sealed class RatingPlay
 {
@@ -91,7 +88,6 @@ public sealed class RatingPlay
     private readonly RatingDesk _rating;
     private readonly IRatingStore? _steer;
     private readonly ILogSink _log;
-    private readonly Func<string, Action, Task> _run;
     private readonly TimeProvider _clock;
     private readonly Func<IReadOnlyList<HuntingGround>> _grounds;
     private readonly IReadOnlySet<string> _embedded;
@@ -102,7 +98,7 @@ public sealed class RatingPlay
     private bool _startAsked;
     private Queue<HuntingGround>? _ahead; // with on, the maps read or built before the start pick is asked, so that its wait is the sums'
 
-    /// <summary>The last pick made, or null before the first. Set on the thinking thread.</summary>
+    /// <summary>The last pick made, or null before the first. Published by the rating thread.</summary>
     public GroundPick? Last => _again ? null : _last;
     private volatile GroundPick? _last;
 
@@ -154,34 +150,16 @@ public sealed class RatingPlay
 
     private sealed record Pass(int Cycle, int Number, string At, HerSheet Sheet, RatedBody Body, string Today, bool SettingOff, bool ToldToSwitch, IReadOnlyDictionary<string, string> Held, double SheetMilliseconds, Queue<HuntingGround> Waiting, List<(HuntingGround Ground, GroundMapRead Map)> Maps, bool HasVitae, ImmutableDictionary<string, GroundExperience.Sample>? Recent, string? Incumbent);
 
-    /// <summary>Creates it.</summary>
-    /// <param name="mode">The option's mode.</param>
-    /// <param name="dats">The player's dats.</param>
-    /// <param name="mapStore">Where the maps are kept (the app's user data), or null to keep none.</param>
-    /// <param name="desk">Where her sheet and the pick are written for the MCP (the run's steer folder), or null to write none.</param>
-    /// <param name="accountName">Her account, for her formulas' tapers.</param>
-    /// <param name="log">The log.</param>
-    /// <param name="run">Hands a job to the thinking thread (<c>ThinkingThread.Run</c>): it holds no decision.</param>
-    /// <param name="load">Runs a long load on a below-normal thread of its own (<c>LowPriorityWork.Run</c>): a map's first build.</param>
-    /// <param name="busy">True while the thinking thread has work: the sums wait for it to be free.</param>
-    /// <param name="clock">Times the jobs for their log lines.</param>
-    /// <param name="grounds">The grounds to rate; null: every ground the game knows (<see cref="GroundCatalog.All"/>).</param>
-    public RatingPlay(RatingPlayMode mode, DatSet dats, IRatingStore? mapStore, IRatingStore? desk, string accountName, ILogSink log, Func<string, Action, Task> run, Func<string, Action, Task> load, Func<bool> busy, TimeProvider clock, Func<IReadOnlyList<HuntingGround>>? grounds = null)
-        : this(mode, new RatingDesk(dats, mapStore, accountName, log, run, load, busy, clock), desk, log, run, clock, grounds)
-    {
-    }
-
     /// <summary>Creates it over a <see cref="RatingDesk"/> other readers share.</summary>
     /// <param name="mode">The option's mode.</param>
     /// <param name="rating">The rating's tables and maps.</param>
     /// <param name="desk">Where her sheet and the pick are written for the MCP (the run's steer folder), or null to write none.</param>
     /// <param name="log">The log.</param>
-    /// <param name="run">Hands a job to the thinking thread (<c>ThinkingThread.Run</c>): it holds no decision.</param>
     /// <param name="clock">Times the jobs for their log lines.</param>
     /// <param name="grounds">The grounds to rate; null: every ground the game knows (<see cref="GroundCatalog.All"/>).</param>
-    public RatingPlay(RatingPlayMode mode, RatingDesk rating, IRatingStore? desk, ILogSink log, Func<string, Action, Task> run, TimeProvider clock, Func<IReadOnlyList<HuntingGround>>? grounds = null)
+    public RatingPlay(RatingPlayMode mode, RatingDesk rating, IRatingStore? desk, ILogSink log, TimeProvider clock, Func<IReadOnlyList<HuntingGround>>? grounds = null)
     {
-        (_mode, _rating, _steer, _log, _run, _clock) = (mode, rating ?? throw new ArgumentNullException(nameof(rating)), desk, log ?? throw new ArgumentNullException(nameof(log)), run ?? throw new ArgumentNullException(nameof(run)), clock ?? throw new ArgumentNullException(nameof(clock)));
+        (_mode, _rating, _steer, _log, _clock) = (mode, rating ?? throw new ArgumentNullException(nameof(rating)), desk, log ?? throw new ArgumentNullException(nameof(log)), clock ?? throw new ArgumentNullException(nameof(clock)));
         _grounds = grounds ?? (() => GroundCatalog.All);
         _embedded = GroundCatalog.EmbeddedKeys();
     }
@@ -252,7 +230,7 @@ public sealed class RatingPlay
 
         if (_job is { IsFaulted: true } failed)
         {
-            _log.Error(LogCategory, $"rating-pick: TODO(rating-play-job): a job failed on the thinking thread, and this buff cycle's pick is given up: {failed.Exception?.GetBaseException().GetType().Name}: {failed.Exception?.GetBaseException().Message}");
+            _log.Error(LogCategory, $"rating-pick: TODO(rating-play-job): a background rating job failed, and this buff cycle's pick is given up: {failed.Exception?.GetBaseException().GetType().Name}: {failed.Exception?.GetBaseException().Message}");
             (_job, _pass) = (null, null);
             return;
         }
@@ -335,16 +313,10 @@ public sealed class RatingPlay
             return;
         }
 
-        if (_rating.Busy)
-        {
-            return;
-        }
-
         _pass = null;
-        _job = _run("rating pick", () => Finish(pass, tables));
+        _job = _rating.RunPick(() => Finish(pass, tables));
     }
 
-    /// <summary>The sums and the pick, on the thinking thread.</summary>
     private void Finish(Pass pass, RatingTables tables)
     {
         var started = _clock.GetTimestamp();

@@ -1565,21 +1565,20 @@ Automatic level-up hunting always uses the live rating. Older `pick` and `--rati
 cannot disable it. The standalone report API remains available for diagnostics. See
 [Dungeon fit](dungeon-fit.md#automatic-discovery) for how generated areas enter the catalog.
 
-**The tables and the maps** are `RatingDesk`'s. The host makes one whenever the dats are at hand, with the option on
-or off, and it builds nothing until a reader asks: `MakeTables` hands the tables to the thinking thread, and `LoadMap`
-hands a ground's map to a below-normal thread of its own. `RatingPlay` reads them through it.
+**The tables and the maps** belong to `RatingDesk`. The host creates the desk when the dats are available.
+It builds the tables and maps on demand and shares them with the outfit search.
 
-**What runs where** (`RatingPlay`, ticked by the autopilot's host after the dial):
+**What runs where**
 
 | Step | Thread | When |
 |---|---|---|
-| The dats' tables (`RatingTables.FromDats`: the SpellTable, every War and Life spell's cast seconds, the attack times' readers) | the thinking thread, a job that holds no decision | once, at the first frame of a run |
-| Her sheet (`HerSheetLive.FromState`) and her body (`RatingPlay.BodyOf`) | the game thread | at startup, buff cycles and changes to the character or destination in automatic mode |
-| Each ground's map (`RatedGroundMaps.For`) | a below-normal thread of its own (`LowPriorityWork`), one ground at a time | at that pass; with **on** also ahead of the start pick, from the run's first frames; read from the user data, or built |
-| The sums and the pick (`RatedSpotHer.Of`, `SpotRanking.Rank`, `GroundPickRule.Decide`) | the thinking thread, when it is free | after the last map |
+| Spell and attack tables (`RatingTables.FromDats`) | Dedicated background thread | Once, on first use |
+| Live sheet and body (`HerSheetLive.FromState`, `RatingPlay.BodyOf`) | Game thread | At startup, buff cycles and changes to the character or destination in automatic mode |
+| Ground maps (`RatedGroundMaps.For`) | Dedicated background thread per map | One at a time, including ahead of the first departure in automatic mode |
+| Scoring and selection (`RatedSpotHer.Of`, `SpotRanking.Rank`, `GroundPickRule.Decide`) | Dedicated background thread per pick | After the last map |
 
-Nothing of it runs on the render thread but the sheet's read. A first map build is not a thinking-thread job, because
-it takes seconds and a walk's plan would wait behind it ([thinking-thread.md](thinking-thread.md), "The loads").
+`RatingPlay` waits for each job to finish before submitting the next one. The [movement planner](thinking-thread.md#6-the-loads)
+can calculate a walk throughout the pass. The departure check in town still waits for a current pick.
 
 **The maps.** `RatedGroundMaps` builds a dungeon ground's map with the converter's own code (`DungeonMapBuilder`,
 `SpotFacts`, `DatSpotWorld`) from the player's dats and the ground's profile: its arrival, its entry and exit, its

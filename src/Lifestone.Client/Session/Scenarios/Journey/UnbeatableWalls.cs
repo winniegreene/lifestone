@@ -43,7 +43,7 @@ public sealed class UnbeatableWalls
         _log = log;
         if (_facts.WallDeath is null && OutfitScoreDesk.For(session.State).Rating is { Tables: null } desk)
         {
-            desk.MakeTables(); // on the game thread: the walls read the rating's tables, made once on the thinking thread
+            desk.MakeTables(); // on the game thread: the walls read the rating's tables, made once on their own thread
         }
 
         var board = session.State.Objects.WalkAwareness;

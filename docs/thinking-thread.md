@@ -149,11 +149,10 @@ out as before.
 The autopilot's long loads (the spell table, the den's rooms, a next rung's dungeon rooms) each run on a new thread of
 their own at below-normal priority (`Lifestone.Client.Scheduling.LowPriorityWork`).
 
-The rating in play ([rating.md](rating.md), "In play") follows the same split. Each ground's map, a first build of 2.6 to
-17.2 s, is a load on a thread of its own (`lifestone-rating map <ground>`), one at a time. Its tables once, and its sums
-at each buff cycle, are jobs on the thinking thread that hold no decision (`ThinkingThread.Run`): they read her sheet as
-built on the game thread, the dats and their own tables, and nothing a frame touches. The sums are handed over only
-while the thread has no other work.
+[Dungeon rating](rating.md#11-in-play) uses `LowPriorityWork` for the tables, each ground map and each pick.
+The pick runs on its own below-normal background thread, `lifestone-rating pick`, using the character snapshot
+taken on the game thread. A walk can start even during a long comparison. Giving a walk priority in a shared
+queue would still leave it waiting for the running job to finish.
 
 ## 7. Not on the thread
 

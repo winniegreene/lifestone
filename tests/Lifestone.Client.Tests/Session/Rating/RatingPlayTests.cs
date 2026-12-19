@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Options;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
@@ -343,6 +344,47 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.True(Choose(low).Wants);
     }
 
+    private RatingPlay Play(RatingPlayMode mode, IRatingStore? maps, IRatingStore? steer, ILogSink log,
+        Func<string, Action, Task> load, IReadOnlyList<HuntingGround> grounds)
+    {
+        var desk = new RatingDesk(fixture.Dats, maps, string.Empty, log,
+            (name, _) => throw new InvalidOperationException($"Rating queued {name} on the movement thread"), TimeProvider.System, load);
+        return new RatingPlay(mode, desk, steer, log, TimeProvider.System, () => grounds);
+    }
+
+    [RequiresDatsFact]
+    public async Task A_walk_can_finish_while_the_dungeon_pick_is_still_running()
+    {
+        var log = new Sink([]);
+        using var thinking = new ThinkingThread(log);
+        var desk = new RatingDesk(fixture.Dats, null, string.Empty, log, thinking.Run, TimeProvider.System);
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var pick = desk.RunPick(() =>
+        {
+            started.Set();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(30)), "The walk never released the rating job");
+            Assert.True(Thread.CurrentThread.IsBackground);
+            Assert.Equal(ThreadPriority.BelowNormal, Thread.CurrentThread.Priority);
+        });
+        try
+        {
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10)), "The rating job never started");
+            var walk = thinking.Queue("ground-walk", () => 42);
+            thinking.Start(waitMilliseconds: 10_000);
+            thinking.Pump();
+            Assert.True(walk.IsSettled);
+            Assert.Equal(42, walk.Result);
+            Assert.False(thinking.HoldsDecisions);
+            Assert.False(pick.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            await pick.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
     [RequiresDatsFact]
     public void An_open_hunt_reacts_to_levels_and_spending_without_waiting_for_a_buff_cycle()
     {
@@ -353,8 +395,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         var body = RatingPlay.BodyOf(state, HerSheetLive.FromState(state, tables.Tables, 0), tables.Jump);
         Assert.True(body.JumpSkill > 0);
         static Task Now(string name, Action work) { work(); return Task.CompletedTask; }
-        var play = new RatingPlay(RatingPlayMode.On, fixture.Dats, null, null, string.Empty, new Sink([]), Now, Now,
-            () => false, TimeProvider.System, () => [GroundCatalog.Get(Burrow)]);
+        var play = Play(RatingPlayMode.On, null, null, new Sink([]), Now, [GroundCatalog.Get(Burrow)]);
         play.AskStart();
         void Advance(double now)
         {
@@ -515,9 +556,9 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         gate.Invalidate();
         Assert.True(gate.Holding);
         Assert.Empty(gate.PlanFor(Burrow)!);
-        Assert.False(gate.Holding);
         var later = RatedTargets.ForHunt(ground, slots, her with { DeathBar = 0.5 }, 0);
         gate.Picked(pick with { HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [Burrow] = later! } });
+        Assert.False(gate.Holding);
         Assert.Equal(22589u, Assert.Single(gate.HuntKinds(Burrow)!));
         Assert.Equal(236u, Assert.Single(first!)); // the current fight keeps its snapshot
         gate.Picked(pick with { Mode = RatingPlayMode.Report });
@@ -558,7 +599,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
                 return Task.CompletedTask;
             }
 
-            var play = new RatingPlay(RatingPlayMode.Report, fixture.Dats, new Folder(Path.Combine(folder, "maps")), new Folder(Path.Combine(folder, "desk")), string.Empty, new Sink(lines), Now, Now, () => false, TimeProvider.System, () => grounds);
+            var play = Play(RatingPlayMode.Report, new Folder(Path.Combine(folder, "maps")), new Folder(Path.Combine(folder, "desk")), new Sink(lines), Now, grounds);
             var state = Mage();
             void Ticks(int cycle, int count)
             {
@@ -608,7 +649,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
             Ticks(1, 10);
             Assert.Equal(4, lines.Count(l => l.StartsWith("rating-pick: mode=report", StringComparison.Ordinal)));
 
-            var off = new RatingPlay(RatingPlayMode.Off, fixture.Dats, null, null, string.Empty, new Sink(lines), (_, _) => throw new InvalidOperationException("off runs nothing"), (_, _) => throw new InvalidOperationException("off runs nothing"), () => false, TimeProvider.System, () => grounds);
+            var off = Play(RatingPlayMode.Off, null, null, new Sink(lines), (_, _) => throw new InvalidOperationException("off runs nothing"), grounds);
             off.Tick(state, 0, 5, Burrow, true, true);
         }
         finally
@@ -636,7 +677,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
                 return Task.CompletedTask;
             }
 
-            var play = new RatingPlay(RatingPlayMode.On, fixture.Dats, new Folder(Path.Combine(folder, "maps")), null, string.Empty, new Sink(lines), Now, Now, () => false, TimeProvider.System, () => grounds);
+            var play = Play(RatingPlayMode.On, new Folder(Path.Combine(folder, "maps")), null, new Sink(lines), Now, grounds);
             var gate = new FirstPickGate();
             gate.Arm(new Sink(lines), play.AskStart);
             var state = Mage();
