@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -116,6 +117,22 @@ public sealed class QuestKillLootTests
         Assert.DoesNotContain($"use:{old:X8}", rig.Events);
     }
 
+    [Theory]
+    [InlineData(837, 550, false)]
+    [InlineData(4000, 50, true)]
+    public void Quest_loot_uses_the_dungeons_configured_vendor_payout_per_burden(uint value, ushort burden, bool take)
+    {
+        var rig = Rig(dropValue: value, dropBurden: burden);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "holtburg-redoubt = 0, 9");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, true).WithDungeon(GroundCatalog.Get("holtburg-redoubt"));
+
+        var (_, status) = rig.Run(new Probe(context, collecting: true));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+    }
+
     [Fact]
     public void A_defence_on_a_quest_walk_takes_the_corpses_loot_by_the_rule()
     {
@@ -154,8 +171,10 @@ public sealed class QuestKillLootTests
         Assert.Contains($"close:{Corpse:X8}", rig.Events);
     }
 
-    [Fact]
-    public void Fighting_on_a_corpse_walk_finishes_the_first_corpse_before_the_new_kill()
+    [Theory]
+    [InlineData("Drudge Skulker")]
+    [InlineData(ReaverName)]
+    public void Fighting_on_a_corpse_walk_finishes_the_first_corpse_before_the_new_kill(string secondName)
     {
         const uint second = 0x80001952;
         const uint otherCorpse = 0x80001962;
@@ -170,7 +189,7 @@ public sealed class QuestKillLootTests
             }
 
             rig.Kill(target);
-            rig.Corpse(otherCorpse, "Drudge Skulker", 5f);
+            rig.After(0.75, () => rig.Corpse(otherCorpse, secondName, 5f));
             rig.OnOpen[otherCorpse] = () => rig.ChestOpens(otherCorpse);
         };
 
@@ -184,7 +203,7 @@ public sealed class QuestKillLootTests
 
             if (request.ObjectGuid == Corpse && rig.Travel.Requests.Count == 2)
             {
-                rig.Attacker(second, "Drudge Skulker", 5f);
+                rig.Attacker(second, secondName, 5f);
                 return int.MaxValue;
             }
 
@@ -196,6 +215,7 @@ public sealed class QuestKillLootTests
         var (_, status) = rig.Run(new QuestRun(Context(rig, true), quest, JourneyPlans.FromHome, null, "0-0"));
 
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Single(rig.Events, e => e == $"use:{Corpse:X8}");
         var firstClosed = rig.Events.IndexOf($"close:{Corpse:X8}");
         var secondOpened = rig.Events.IndexOf($"use:{otherCorpse:X8}");
         Assert.True(firstClosed >= 0 && secondOpened > firstClosed, string.Join(", ", rig.Events) + Trace(rig));

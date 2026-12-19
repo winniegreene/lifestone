@@ -24,7 +24,7 @@ public abstract partial class QuestStepLeg
     /// </summary>
     public const double KillLootWalkMetres = FightOptions.DefaultLootRadiusMetres;
 
-    private static readonly MageLootRules QuestLootJudge = new();
+    private readonly HashSet<uint> _openedLoot = [];
     private string? _noRoomSaidIn;
 
     /// <summary>The most seconds one corpse's loot may hold the quest (the walk, the open, the pick-ups at about 2.8 s each, the close). Lifestone's own, the fight's value (<c>FightScenario.LootStep.CorpseSeconds</c>).</summary>
@@ -113,7 +113,7 @@ public abstract partial class QuestStepLeg
 
         // A previous kill with the same name can still be visible while the server
         // is creating this corpse. Allow for the kill report arriving second.
-        uint FindCorpse() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres, kill.Time - CorpseSeconds);
+        uint FindCorpse() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres, kill.Time - CorpseSeconds, _openedLoot);
         foreach (var h in Until(() => StopLoot() || FindCorpse() != 0, CorpseSeconds)) { yield return h; }
         if (StopLoot())
         {
@@ -202,6 +202,7 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
+        _openedLoot.Add(corpse);
         foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved)), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
 
         var judged = JudgeCorpse(corpse, corpseName);
@@ -271,18 +272,29 @@ public abstract partial class QuestStepLeg
             return Context.Facts.KillLoot ?? LootRules.Default;
         }
 
+        // Quest kills use the same vendor prices and [Loot] line as a hunt here.
+        // The quest still owns its cash hold and carrying limit.
+        var ground = state.Self.Position is { } here
+            ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
+            : Context.Dungeon;
+        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers }, Context.Spells);
+        if (state.Policy.LootFloors is { } floors)
+        {
+            judge = judge.WithFloors(floors, ground.Key, BuffBotCover.For(state).SelfBuffs);
+        }
+
         var items = new List<MageLootItem>(view.Entries.Count);
         foreach (var entry in view.Entries)
         {
             if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
             {
-                items.Add(QuestLootJudge.ItemFor(item, state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null, state.Self.Inventory.Find(entry.Guid).Held));
+                items.Add(judge.ItemFor(item, state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null, state.Self.Inventory.Find(entry.Guid).Held));
             }
         }
 
         items = MageLootRules.WithPackMarks(items, state);
         var load = LootContext.Of(state);
-        var plan = QuestLootJudge.Plan(corpseName, state.Self.Name, items, load.Burden, LoadLine(load.Capacity), Quartermaster.PackView.MainPackFree(state), stonesWanted: ItemManaKeeper.StonesWanted(state), stoneBar: ItemManaKeeper.StoneBar(state));
+        var plan = judge.Plan(corpseName, state.Self.Name, items, load.Burden, LoadLine(load.Capacity), Quartermaster.PackView.MainPackFree(state), stonesWanted: ItemManaKeeper.StonesWanted(state), stoneBar: ItemManaKeeper.StoneBar(state));
         Log($"loot: plan for 0x{corpse:X8} by the hunt's rule (burden {load.Burden} of {load.Capacity}{(LootLoadPercent == 100 ? string.Empty : $", the line {LootLoadPercent}%")}): {plan.Summary()}");
         return plan;
     }
