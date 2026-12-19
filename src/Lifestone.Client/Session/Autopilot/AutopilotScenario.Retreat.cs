@@ -446,9 +446,9 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// Takes the retreat: counted (<c>retreats=</c>), the rule reset, then the way home (<see cref="HomeSpec"/>) with no keeper's pass first. The ground is set aside at once for one buff cycle
-    /// (<see cref="GroundFailed"/>), the way a retreating trip out sets it aside (<see cref="RetreatSetsGroundAside"/>), so the next way out holds it and the ladder picks another ground. No recovery is spent and the run goes
+    /// (<see cref="GroundFailed"/>), the way a retreating trip out sets it aside (<see cref="FailedHuntStation"/>), so the next way out holds it and the ladder picks another ground. No recovery is spent and the run goes
     /// on; once the cycle has passed the ground is weighed again by its own rules (<see cref="StationAsideWatch"/>). A ground whose profile records no approach is held the same way (<see cref="ApproachCrossing.SetAside"/>).
-    /// With no other ground in reach she hunts the one the ladder gives her.
+    /// With no reachable hunt the automatic job waits at home for the next assessment.
     /// </summary>
     /// <param name="why">The retreat's reason and numbers.</param>
     /// <param name="kind">Which rule took it: the fight's own, or the survival layer's (<see cref="GuardRetreat"/>).</param>

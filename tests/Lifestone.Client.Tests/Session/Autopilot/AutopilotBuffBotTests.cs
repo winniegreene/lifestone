@@ -195,6 +195,37 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         public void Write(LogSeverity severity, string category, string message, ReadOnlySpan<LogField> fields) => lines.Add(message);
     }
 
+    [Theory]
+    [InlineData(ScenarioStatus.Failed)]
+    [InlineData(ScenarioStatus.Succeeded)] // a walk reporting success while still at home
+    public void A_failed_outdoor_walk_requests_a_new_pick_before_any_fight(ScenarioStatus result)
+    {
+        var w = AtHome(output);
+        var home = new Home(w);
+        var original = w.Factory.Script!;
+        w.Factory.Script = spec => spec.Kind == StationKinds.DenTravel
+            ? new ScriptedRun(spec.Name, _ => result, () => "walk") { Failure = result == ScenarioStatus.Failed ? "walk:blocked" : null }
+            : original(spec);
+        var asked = false;
+        var retry = false;
+        var options = LevelUp;
+        options.FirstPick.Arm(new Said([]), () => asked = true, () => retry = true);
+        var run = w.Autopilot(options);
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => asked, 6000, _ => AnswerWieldsAndModes(w)));
+        Assert.True(asked);
+        var row = new RatedGround(Outskirts, w.Ground.Name, 100, 1, true, false, "safe");
+        options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Outskirts, [row], true, false) with
+        {
+            HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [Outskirts] = new HashSet<uint> { w.Ground.Outdoor!.Creatures[0].Wcid } },
+        });
+
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => retry, 6000, _ => AnswerWieldsAndModes(w)));
+        Assert.True(retry);
+        Assert.Equal(GroundFailure.TripOutFailed, options.ApproachHolds.KindOf(Outskirts));
+        Assert.Equal(["buff-bot", "buff"], home.Order);
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+    }
+
     /// <summary>
     /// The rating's start pick (docs/rating.md, "In play"): after her pass at home the run's first departure waits in the known state, past that state's own 90 s watchdog, until the pick is made or the wait's
     /// bound is reached, and then goes on to the ground.

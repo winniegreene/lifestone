@@ -37,7 +37,7 @@ public sealed class LiveHuntSelection
         _switch = new RatedSwitch(mode, job.Leases, log) { GatesIgnored = ignored };
         if (_automatic)
         {
-            job.FirstPick.Arm(log, _rating.AskStart);
+            job.FirstPick.Arm(log, _rating.AskStart, _rating.RateAgain);
         }
     }
 

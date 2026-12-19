@@ -38,33 +38,6 @@ public sealed partial class AutopilotScenario
     /// <summary>True when the run carries a kill task to run: the level up job's own loop with a selection that names one.</summary>
     private bool KillTasksOn => _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job && _options.KillTasks.Count > 0;
 
-    /// <summary>
-    /// A station failed while a kill task steers her to its ground (the way there, or the hunt there), for every kill task alike: the ground is set aside for one buff cycle at the first failure (<see cref="GroundFailed"/>), the task's
-    /// counter kept, and the recovery takes her home with none of the cycle's recoveries spent; the next rung read gives her own ground, the task's steer leaving the ground alone while its give-up stands. A kill task never ends the
-    /// climb. Null when no kill task steers to the run's ground, or after a death.
-    /// </summary>
-    /// <param name="stop">The station's stop name.</param>
-    /// <param name="why">The failure.</param>
-    private ScenarioStatus? KillTaskSetsGroundAside(string stop, string why)
-    {
-        if (_deathPending || _deathAnsweredCut || SteeringKillTask() is not { } task || task.Ground != _ground.Key)
-        {
-            return null;
-        }
-
-        var onTheWay = _state == AutopilotState.Travel;
-        var giveUp = $"the kill task {task.Key}'s {(onTheWay ? "way to" : "hunt on")} {_ground.Key} failed ({stop}): {why}";
-        if (!GroundFailed(_ground.Key, onTheWay ? GroundFailure.TripOutFailed : GroundFailure.HuntFailed, giveUp))
-        {
-            _log.Warn(LogCategory, $"TODO(m6-kill-task-set-aside): the holds do not read {_ground.Key} as set aside after the act: the usual recovery follows: {giveUp}");
-            return null;
-        }
-
-        FoldInFlight();
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{LadderKillTask.LinePrefix}key={task.Key} set-aside: the task's {(onTheWay ? "way to" : "hunt on")} {_ground.Key} failed ({stop}): the ground is set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min), the counter kept; no recovery is spent (cycle {_cycle}, recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries}); her rung's ground next"));
-        return RecoverTo($"the kill task {task.Key} set aside: {stop}");
-    }
-
     /// <summary>The kill task that steers the rung choice now (its counter armed, no shut gate), or null.</summary>
     private LadderKillTask? SteeringKillTask() => KillTasksOn ? ActivityDirector.Steering(_options.KillTasks) : null;
 

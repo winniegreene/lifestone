@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Data.Animation;
@@ -293,6 +294,25 @@ public sealed record HuntingGround(
     /// <summary>True when the entry portal admits a character of <paramref name="level"/> (its MinLevel and MaxLevel, each when present); true when the profile has no <c>entry</c>. Pure; allocates nothing.</summary>
     /// <param name="level">The character's level.</param>
     public bool AdmitsLevel(int level) => Entry is null || Entry.Admits(level);
+
+    // The rating and the actual hunt order must agree on the door. A
+    // recall-or-tie route alone cannot verify a dungeon entrance.
+    internal string? HuntEntryRefusal(int level, bool ignoreGates = false)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (Entry is { } entry && !ignoreGates && !AdmitsLevel(level))
+        {
+            var range = entry.MaxLevel is { } max ? string.Create(c, $"{entry.MinLevel ?? 1} to {max}") : string.Create(c, $"{entry.MinLevel ?? 1} and up");
+            return string.Create(c, $"portal: the entry portal {entry.Wcid} of {Key} admits levels {range}; level {level} is not admitted");
+        }
+
+        if (Entry is null && Kind == GroundKind.Dungeon)
+        {
+            return $"portal:no-entry: {Key} is a dungeon whose profile has no entry portal, so the level range it admits cannot be read";
+        }
+
+        return null;
+    }
 
     /// <summary>The spell plan's row for a character level, or null when no row holds it. Allocates nothing.</summary>
     /// <param name="characterLevel">The character's level.</param>

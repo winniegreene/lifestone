@@ -558,7 +558,7 @@ public sealed class RoomGraph
             return null;
         }
 
-        if (fromCell == toCell && !Refused(from, to) && StraightInRoom(_cells.GetCell(fromCell)!, from, to))
+        if (fromCell == toCell && !AvoidStep(from, to) && StraightInRoom(_cells.GetCell(fromCell)!, from, to))
         {
             return new CellRoute([fromCell], []);
         }
@@ -1093,16 +1093,10 @@ public sealed class RoomGraph
             cache.Clear(); // a long run plans from ever new body points: the cache stays bounded
         }
 
-        Func<Vector3, Vector3, bool>? meets = (RefusesAny, Patches.HasBoxes) switch
-        {
-            (true, true) => (a, b) => Refused(a, b) || Patches.MeetsBox(a, b),
-            (true, false) => Refused,
-            (false, true) => Patches.MeetsBox, // M6 14 next grounds: a seeded avoid box is gone round inside a room, not only between doorways
-            _ => null,
-        };
+        Func<Vector3, Vector3, bool>? meets = RefusesAny || Patches.HasBoxes ? AvoidStep : null;
         var found = cache.GetOrAdd((cellId, from, to), key =>
         {
-            var vias = _planner.JudgedFloorDetour(_cells.GetCell(key.Cell)!, key.From, key.To, meets, out var refused, bodyInWay: MeetsBody(key.From, key.To));
+            var vias = _planner.JudgedFloorDetour(_cells.GetCell(key.Cell)!, key.From, key.To, meets, out var refused);
             return ([.. vias.Select(p => new CellFrame(key.Cell, new AcFrame(p, Quaternion.Identity)))], refused);
         });
         unwalked = found.Unwalked;
@@ -1159,6 +1153,10 @@ public sealed class RoomGraph
 
     /// <summary>A step no plan walks: within a kept portal's clearance, a plate's wall or a body's disc.</summary>
     private bool Refused(Vector3 a, Vector3 b) => MeetsPortal(a, b) || MeetsPlate(a, b) || MeetsBody(a, b);
+
+    // Try to go around an avoid box just like a solid, including within
+    // one room. Only hard obstacles make the final leg cost infinite.
+    private bool AvoidStep(Vector3 a, Vector3 b) => Refused(a, b) || Patches.MeetsBox(a, b);
 
     /// <summary>True when any list refuses steps (a kept portal, a plate, a body).</summary>
     private bool RefusesAny => _keepOff is not null || Plates is not null || _bodies.Count > 0;

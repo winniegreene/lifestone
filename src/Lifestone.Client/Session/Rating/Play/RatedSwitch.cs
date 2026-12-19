@@ -177,7 +177,7 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
             }
 
             _failed[facts.To] = _seen;
-            log.Warn(RatingPlay.LogCategory, string.Create(c, $"rating-switch: refused: from={facts.From} to={facts.To} order={order.Id}: the take ended {order.Outcome} ({order.Detail}): she stays on her own ground, and {facts.To} is not switched to again before a later buff cycle's sums"));
+            log.Warn(RatingPlay.LogCategory, string.Create(c, $"rating-switch: refused: from={facts.From} to={facts.To} order={order.Id}: the take ended {order.Outcome} ({order.Detail}): the next assessment chooses among the remaining eligible grounds"));
             return;
         }
 
@@ -218,14 +218,14 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
                 _failed[lease.Ground] = _seen;
             }
 
-            log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: over: ground={lease.Ground} outcome={lease.Outcome ?? "lease-lost"} ({lease.OutcomeDetail ?? "the lease holder no longer holds it"}) kills={lease.Kills} fight_s={lease.FightSeconds:0}: her own rung next{(failed ? "; the ground is not switched to again before a later buff cycle's sums" : string.Empty)}"));
+            log.Info(RatingPlay.LogCategory, string.Create(c, $"rating-switch: over: ground={lease.Ground} outcome={lease.Outcome ?? "lease-lost"} ({lease.OutcomeDetail ?? "the lease holder no longer holds it"}) kills={lease.Kills} fight_s={lease.FightSeconds:0}: {(failed ? "the ground is not switched to again while held. Choosing from the remaining hunts" : "her own rung next")}"));
             if (ReferenceEquals(leases.Current, lease))
             {
                 leases.Clear();
             }
 
             (_lease, _endDue, _acted) = (null, null, Math.Max(_acted, _seen));
-            if (!failed && now.AtHome && now.Pick is { Wants: true, Best: { } replacement } && replacement.Key != lease.Ground)
+            if (now.AtHome && now.Pick is { Wants: true, Best: { } replacement } && replacement.Key != lease.Ground)
             {
                 now.RateAgain(); // the next choice may be a third area, outside the ladder too
             }

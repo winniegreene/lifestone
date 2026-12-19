@@ -1652,9 +1652,14 @@ their objectives.
 one can be most of an hour away, so the run's start is rated too.
 
 At home the host preloads maps, then reads the buffed sheet before departure. A reconnect
-in the field requests an assessment on arrival. If the wait reaches the measured cold-build
-bound of 149.2 seconds without an eligible plan, automatic travel stops with
-`failed:no-eligible-hunt`. A replacement sheet invalidates the previous departure plan.
+in the field requests an assessment on arrival. A replacement sheet invalidates the previous
+departure plan. If the rating never returns an assessment within the measured cold-build
+bound of 149.2 seconds, the unverified departure still stops with `failed:no-eligible-hunt`.
+
+A completed assessment with no eligible destination keeps her at home. The live host
+rechecks after the same interval or sooner if her sheet changes. A refused hunt or a failed
+outbound journey triggers an immediate reassessment with that ground set aside for a buff
+cycle. A pending replacement gets its turn before the old ground can block departure.
 
 A run the host builds after a move counts its buff cycles from 0 again; the rating says so once
 (`rating-pick: a new run counts her buff cycles from 0`) and rates at that run's next buff cycle.
@@ -1662,7 +1667,9 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
 - `today` is the ground she would otherwise set off for: the run's ground, or under her own switch the ground her own
   rung choice names (`RungChoice.DisplacedGround`).
 - A candidate is a rated ground that is open to her level and that she survives: the ranking scores only spots and
-  rounds whose packs she survives at the death bar, judged strict (section 4). Generated grounds
+  rounds whose packs she survives at the death bar, judged strict (section 4). A dungeon needs an
+  entry in its profile and a usable route. A recall-or-tie route alone cannot establish entry.
+  Outdoor grounds can also be reached on foot. Generated grounds
   need a valid proof and a travel route. The log lists each reason a ground was passed over, including
   set aside for a buff cycle, held at launch, under the vitae hold, or not `auto` in her settings file
   ([session.md](session.md) section 220).
@@ -1679,8 +1686,8 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
    (M6 D93), with the reason `order-hunt:rating-<cycle>-<n>`. The host's move-on builds the next run on the ground,
    and the travel and the ground's load are the hunt order's.
 3. **The holds bind it.** A shut gate at the take refuses it (`refused:gate-shut:<rung>`). At the way out a shut
-   gate, a held approach (a ground set aside among them) or the vitae hold refuses it, and her own choice stands
-   (`RungOwner.SelfSwitchHeldBy`). Under the settings file's `gates = ignore` a gate holds it no more than her own rung.
+   gate, a held approach (a ground set aside among them) or the vitae hold refuses it
+   (`RungOwner.SelfSwitchHeldBy`). She chooses again among the remaining eligible grounds. Under the settings file's `gates = ignore` a gate holds it no more than her own rung.
 4. **Re-evaluation.** Changes to level, trained skills, gear, enchantments, spells and recent results
    can trigger a new comparison. The current hunt has the switching margin while it remains eligible.
 5. **A pick is not carried stale.** Sums made at another level, or weighed against another ground than the one she

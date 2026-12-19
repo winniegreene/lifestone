@@ -577,6 +577,12 @@ public sealed partial class AutopilotScenario
                 {
                     _ladderCycle = -1; // this frame's cycle check, which follows, reads the lease's steer
                 }
+                else if (home && Rating.RatedSwitch.Mine(order) && _options.FirstPick.Armed)
+                {
+                    // The host sees the failed take after this tick. Never leave
+                    // on the old ground in the same tick as a refusal or wait.
+                    return ScenarioStatus.Running;
+                }
 
                 return null;
             default:

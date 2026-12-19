@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -13,6 +14,49 @@ namespace Lifestone.Client.Session.Autopilot;
 public sealed partial class AutopilotScenario
 {
     private readonly Dictionary<string, (string Check, string Cost)> _approachSaid = new(StringComparer.Ordinal); // the last way-out lines printed for a ground (ApproachNow)
+
+    private bool CanReplaceHunt => _options.FirstPick.Armed && AutomaticHunt()
+        && !_deathPending && !_deathAnsweredCut && _finalStop is null && !OrderErrandInFlight;
+
+    private bool AutomaticWayOut => _state == AutopilotState.Travel && CanReplaceHunt
+        && (ReferenceEquals(_spec, RungOutSpec) || ReferenceEquals(_spec, DenTravelSpec));
+
+    // Resolve ownership here. The same ground failure, hold and recovery
+    // apply whether the trip ran on foot, through portals or by recall.
+    private ScenarioStatus? FailedHuntStation(string stop, string why)
+    {
+        if (_deathPending || _deathAnsweredCut)
+        {
+            return null;
+        }
+
+        if (RetreatedOutGround(stop, _context.Facts.RouteOut) is { } ground)
+        {
+            return FailedDestination(ground, GroundFailure.TripOutRetreat,
+                $"the trip out to {ground} by {_context.Facts.RouteOut!.Value.Route} retreated and she is home alive ({stop}): {why}");
+        }
+
+        var task = SteeringKillTask();
+        if (!AutomaticWayOut && task?.Ground != _ground.Key)
+        {
+            return null;
+        }
+
+        var travel = _state == AutopilotState.Travel;
+        return FailedDestination(_ground.Key, travel ? GroundFailure.TripOutFailed : GroundFailure.HuntFailed,
+            $"{stop}: {why}", task);
+    }
+
+    private ScenarioStatus FailedDestination(string ground, GroundFailure kind, string why, LadderKillTask? task = null)
+    {
+        GroundFailed(ground, kind, why);
+        FoldInFlight();
+        var message = task is not null
+            ? $"{LadderKillTask.LinePrefix}key={task.Key} set-aside: the task's {(kind == GroundFailure.TripOutFailed ? "way to" : "hunt on")} {ground} failed"
+            : kind == GroundFailure.TripOutRetreat ? $"autopilot recovery: the trip out retreated: {ground}" : $"autopilot recovery: cannot reach {ground}";
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{message}. Set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min). Choosing another ground (cycle {_cycle}, recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries}): {why}"));
+        return RecoverTo($"{ground} set aside: {kind.Token()}");
+    }
 
     /// <summary>
     /// <paramref name="ground"/> failed her by <paramref name="kind"/>: it is given up for one buff cycle, an ordered hunt on it counts one try (and is asked to end failed at its last), and the calibration miss is logged once for the
@@ -44,6 +88,10 @@ public sealed partial class AutopilotScenario
         }
 
         CalibrationMiss(ground);
+        if (CanReplaceHunt)
+        {
+            _options.FirstPick.Reconsider();
+        }
         return true;
     }
 

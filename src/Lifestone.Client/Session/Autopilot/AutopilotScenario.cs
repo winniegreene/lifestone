@@ -1882,28 +1882,23 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     return lastResort; // M6 8 N (D120): a failed ladder errand's way home failed: /lifestone, once
                 }
 
-                if (IsRung(_spec) && RungEnded(ok, why, fields) is { } rung)
+                if (TravelEnded(ok, why, fields) is { } result)
                 {
-                    return rung; // M6 4 t3b: the station's own named failure, or the check after it
+                    return result;
                 }
 
-                if (ok && ReferenceEquals(_spec, RecallHomeSpec))
+                if (ReferenceEquals(_spec, RecallHomeSpec))
                 {
                     _bindHow ??= "a Lifestone Recall that landed this session";
                 }
-                else if (ok && ReferenceEquals(_spec, BindSpec))
+                else if (ReferenceEquals(_spec, BindSpec))
                 {
                     _bindHow = "the bind station this session";
                     NoteBindStation(fields); // M6 item 14: the proof is kept (the checkpoint, the hand-over), so no later start walks to the lifestone again
                 }
-                else if (ok && ReferenceEquals(_spec, DenTravelSpec))
+                else if (ReferenceEquals(_spec, DenTravelSpec))
                 {
                     _portalProven = true;
-                }
-
-                if (!ok)
-                {
-                    return StationFailed($"failed:travel:{_spec!.Name}:{JourneyVerdict.Token(why ?? "failed")}", "the travel station failed", why);
                 }
 
                 if (ReferenceEquals(_spec, BindSpec))
@@ -2157,6 +2152,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             {
                 audit.PortalTie = "route";
                 _log.Info(LogCategory, StartupAudit.Line("portal_tie", untied, $"none: the rung-change station takes the climber ({routed.Reason}); it ties a tieable entry on the way"));
+            }
+            else if (CanReplaceHunt)
+            {
+                // Finish the audit (stock, spells and bind still matter).
+                // The first departure will be for a different ground.
+                audit.PortalTie = "gap";
+                GroundFailed(_ground.Key, GroundFailure.TripOutFailed, untied);
             }
             else
             {
@@ -2498,10 +2500,15 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>
     /// The ground's portal is not tied and no route of the travel file reaches it (M5 7 audit; narrowed by M6 4 t3b): a routed ground goes by the rung change (<see cref="AutopilotTravelRule.Out"/>), so this stop is left only for a ground
     /// whose route has no portal and no run (the den: its portal is in landblock 0x1B90, Holtburg's 0xA9B4, and its route <c>recall-or-tie</c> is the recall alone), where the fix would be a mod place the rules forbid after the build.
-    /// The run stops by name.
+    /// An automatic hunt picks again. A directed run stops by name.
     /// </summary>
     private ScenarioStatus PortalGap(string finding)
     {
+        if (CanReplaceHunt)
+        {
+            return FailedDestination(_ground.Key, GroundFailure.TripOutFailed, finding);
+        }
+
         if (_audit is { } audit)
         {
             audit.PortalTie = "gap";
@@ -2575,18 +2582,30 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return trip; // M6 sprint (m6-trip-before-way-out): a trip the counters call now is made from home, so the arrival in the ground calls none
         }
 
-        if (AutomaticHunt() && _session is { } live)
-        {
-            var refusal = _options.GroundRules?.Refusal(_ground.Key, GroundTaker.Rating, live.State.Self.Qualities.Level);
-            if (refusal is not null || _options.FirstPick.Unavailable(_ground.Key))
-            {
-                return Stop("failed:no-eligible-hunt", ok: false, refusal ?? $"No safe rated hunt on {_ground.Key} at departure");
-            }
-        }
-
+        // Resolve the destination once before checking its plan. A switch
+        // can be leaving a ground that has already been set aside.
         if (LeavingHeld(why) is { } held)
         {
-            return held; // M6 7 AW: the gate of the run's ground is read before she leaves for it
+            return held;
+        }
+
+        if (AutomaticHunt() && _session is { } live)
+        {
+            var refusal = _options.GroundRules?.Refusal(_ground.Key, GroundTaker.Rating, live.State.Self.Qualities.Level)
+                ?? (_options.FirstPick.Armed ? _options.ApproachHolds.AbandonedOf(_ground.Key) : null);
+            if (refusal is not null || _options.FirstPick.Unavailable(_ground.Key))
+            {
+                if (CanReplaceHunt && Classify(live.State, _ground) != AutopilotPlace.Home)
+                {
+                    return RecoverTo($"return home to replace the unavailable hunt on {_ground.Key}");
+                }
+                if (_options.FirstPick.Holding || _options.FirstPick.WaitAtHome(_clock))
+                {
+                    _firstPickLeaving = why;
+                    return EnterKnown($"waiting for another hunt after {_ground.Key} became unavailable");
+                }
+                return Stop("failed:no-eligible-hunt", ok: false, refusal ?? $"No safe rated hunt on {_ground.Key} at departure");
+            }
         }
 
         var decided = DecideOut();
@@ -2626,22 +2645,21 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private static bool PlanStop(string fail) =>
         fail.StartsWith("gate:", StringComparison.Ordinal) || fail.StartsWith("TODO(", StringComparison.Ordinal) || fail.StartsWith("rung-change:", StringComparison.Ordinal);
 
-    /// <summary>
-    /// The rung change ended (M6 4 t3b): a failure stops by the station's own name <c>failed:travel:&lt;spec&gt;:&lt;fail&gt;</c> (the verdict's <c>fail=</c>) — at once for a plan's named stop (<see cref="PlanStop"/>), else through the station
-    /// failure's recovery; out and ended well, the check after it (present in the ground's landblocks) before the fight starts, else <see cref="RungNotInGroundStop"/>. Null: go on as a travel that ended well.
-    /// </summary>
-    private ScenarioStatus? RungEnded(bool ok, string? why, string fields)
+    /// <summary>Every way out, including a walk or portal recall, must leave her at the intended ground before she fights.</summary>
+    private ScenarioStatus? TravelEnded(bool ok, string? why, string fields)
     {
         var name = _spec!.Name;
         if (!ok)
         {
-            var fail = Token(fields, "fail") is { Length: > 0 } f && f != "none" ? f : JourneyVerdict.Token(why ?? "failed");
+            var fail = IsRung(_spec) && Token(fields, "fail") is { Length: > 0 } f && f != "none" ? f : JourneyVerdict.Token(why ?? "failed");
             var stop = $"failed:travel:{name}:{JourneyVerdict.Token(fail)}";
             _log.Error(LogCategory, $"autopilot travel: the {name} station failed by name (fail={fail}): {why ?? "no failure text"}");
-            return PlanStop(fail) ? Stop(stop, ok: false, $"the {name} station stopped by its plan's named stop {fail}") : StationFailed(stop, $"the {name} station failed ({fail})", why);
+            return IsRung(_spec) && PlanStop(fail) && !AutomaticWayOut
+                ? Stop(stop, ok: false, $"the {name} station stopped by its plan's named stop {fail}")
+                : StationFailed(stop, $"the {name} station failed ({fail})", why);
         }
 
-        if (!ReferenceEquals(_spec, RungOutSpec))
+        if (!ReferenceEquals(_spec, RungOutSpec) && !AutomaticWayOut)
         {
             return null;
         }
@@ -2649,7 +2667,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         var self = _session!.State.Self;
         if (self.Travel != SelfTravel.Present || !InGround())
         {
-            return Stop(RungNotInGroundStop, ok: false, $"the rung change ended well but the player is not present in {_ground.Key}'s landblocks ({Cell(_session)}, travel {self.Travel})");
+            var detail = $"the {name} station ended well but the player is not present in {_ground.Key}'s landblocks ({Cell(_session)}, travel {self.Travel})";
+            return AutomaticWayOut
+                ? StationFailed($"failed:travel:{name}:not-in-ground", detail)
+                : Stop(RungNotInGroundStop, ok: false, detail);
         }
 
         _log.Info(LogCategory, $"autopilot travel: check after the rung change: present in {_ground.Key} ({Cell(_session)}); the fight starts");
@@ -4323,14 +4344,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return OrderErrandFailed(stop, detail, raw); // M7 S3 (scenario#1): a taken quest order's errand failed before its station's end: the order's road, no recovery spent (AutopilotScenario.Ladder.cs)
         }
 
-        if (RetreatSetsGroundAside(stop, raw ?? detail) is { } aside)
+        if (FailedHuntStation(stop, raw ?? detail) is { } aside)
         {
             return aside;
-        }
-
-        if (KillTaskSetsGroundAside(stop, raw ?? detail) is { } taskAside)
-        {
-            return taskAside; // a kill task's way or hunt failed: it is set aside, no recovery is spent, and she goes back to her own ground
         }
 
         var label = stop.StartsWith("failed:", StringComparison.Ordinal) ? stop["failed:".Length..] : stop;
@@ -4352,30 +4368,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot recovery after {label}: {detail} (cycle {_cycle}, recovery {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries})"));
         return RecoverTo($"recovery after {label}");
-    }
-
-    /// <summary>
-    /// A trip out that retreated is no reason to end the run (sprint 18, lifestone.log 2026-11-24 02:52:14 and 02:56:14 UTC: two retreats by recall from the Tusker Armory's approach spent the cycle's two recoveries and the run stopped
-    /// at level 77, 0 deaths): she stands home and alive, so the ground is set aside at once for one buff cycle (<see cref="SetAsides.CycleSeconds"/>, <see cref="GroundFailed"/>), over report-only as a lost race's is, and
-    /// the ladder's next way out picks another ground. No recovery is spent. Null: not a retreat of a trip out, or the set-aside did not stand.
-    /// </summary>
-    private ScenarioStatus? RetreatSetsGroundAside(string stop, string why)
-    {
-        if (_deathPending || _deathAnsweredCut || RetreatedOutGround(stop, _context.Facts.RouteOut) is not { } ground)
-        {
-            return null;
-        }
-
-        var giveUp = $"the trip out to {ground} by {_context.Facts.RouteOut!.Value.Route} retreated and she is home alive ({stop}): {why}";
-        if (!GroundFailed(ground, GroundFailure.TripOutRetreat, giveUp))
-        {
-            _log.Warn(LogCategory, $"TODO(m6-retreat-sets-ground-aside): the holds do not read the crossing to {ground} as set aside after the act: the usual recovery follows: {giveUp}");
-            return null;
-        }
-
-        FoldInFlight();
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot recovery: the trip out retreated: {ground} is set aside for one buff cycle ({SetAsides.CycleSeconds / 60:0} min) and the ladder picks another ground; no recovery is spent (cycle {_cycle}, recoveries used {_watchdogs.Recoveries} of {_watchdogs.MaxRecoveries}): {giveUp}"));
-        return RecoverTo($"the trip out to {ground} retreated: set aside");
     }
 
     /// <summary>The ground of a trip out that ended by a retreat (<c>failed:travel:rung-change:retreat:...</c> with a route out planned), else null. Pure.</summary>
@@ -4546,6 +4538,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _log.Warn(LogCategory, AutopilotWatchdogs.Line(state, held) + string.Create(CultureInfo.InvariantCulture, $" (bound {_watchdogs.BoundSeconds(state):0} s, cycle {_cycle}, recovery {_watchdogs.Recoveries + 1} of {_watchdogs.MaxRecoveries})"));
+        if (AutomaticWayOut)
+        {
+            return StationFailed($"watchdog:{StateName(state)}", "outbound travel exceeded its time limit");
+        }
+
         FoldInFlight(); // the kills made before the trip count; a cut trip's sold and bought; a cut death keeps its tally
         if (!_watchdogs.TryRecover())
         {

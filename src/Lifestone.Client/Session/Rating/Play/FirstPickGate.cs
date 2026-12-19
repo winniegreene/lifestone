@@ -22,37 +22,75 @@ public sealed class FirstPickGate
     /// <summary>The most her first departure waits, in seconds of the session clock: every map built anew, and one more of the slowest for a busy machine and the sums.</summary>
     public const double BoundSeconds = MeasuredBuildSeconds + MeasuredSlowestMapSeconds;
 
+    private static readonly IReadOnlySet<uint> Empty = new HashSet<uint>();
+    private bool _noCandidate;
     private ILogSink? _log;
     private Action? _ask;
+    private Action? _rateAgain;
+    private double? _retryAt;
     private double _since = double.NaN;
     private bool _open;
     private IReadOnlyDictionary<string, IReadOnlySet<uint>>? _huntKinds;
 
-    internal IReadOnlySet<uint>? HuntKinds(string ground) => _huntKinds?.GetValueOrDefault(ground);
+    internal bool Armed => _ask is not null;
 
-    private static readonly IReadOnlySet<uint> Empty = new HashSet<uint>();
-    private bool _noCandidate;
+    // A rejected destination invalidates the completed pick immediately. Ask
+    // for a fresh ranking even if the character sheet has not changed.
+    internal void Reconsider()
+    {
+        if (_ask is null)
+        {
+            return;
+        }
+
+        (_open, _since, _huntKinds, _retryAt) = (false, double.NaN, null, null);
+        (_rateAgain ?? _ask)();
+    }
+
+    internal bool WaitAtHome(double now)
+    {
+        if (_huntKinds is null)
+        {
+            return false; // no completed assessment (the original timeout still applies)
+        }
+
+        if (_noCandidate)
+        {
+            _retryAt = now + BoundSeconds;
+            _log!.Info(RatingPlay.LogCategory, "rating-pick: no safe reachable hunt. Waiting at home for a new assessment.");
+        }
+        else
+        {
+            Reconsider();
+        }
+
+        return true;
+    }
+
+    internal IReadOnlySet<uint>? HuntKinds(string ground) => _huntKinds?.GetValueOrDefault(ground);
 
     internal IReadOnlySet<uint>? PlanFor(string key) => _ask is null ? null : HuntKinds(key) ?? Empty;
 
     internal bool Unavailable(string key) => _ask is not null && (_noCandidate || PlanFor(key)?.Count == 0);
 
     /// <summary>True while the first departure is still to be weighed.</summary>
-    public bool Holding => _ask is not null && !_open;
+    public bool Holding => _ask is not null && (!_open || _retryAt is not null);
 
     /// <summary>Hold a departure while the previous sheet or its allowed grounds are being replaced.</summary>
     public void Invalidate()
     {
         if (_ask is not null && _huntKinds is not null)
         {
-            (_huntKinds, _open, _since) = (null, false, double.NaN);
+            (_huntKinds, _open, _since, _retryAt) = (null, false, double.NaN, null);
         }
     }
 
     /// <summary>Arms it for a run that switches ground by itself.</summary>
     /// <param name="log">The log.</param>
     /// <param name="ask">Asks the rating its start pick.</param>
-    public void Arm(ILogSink log, Action ask) => (_log, _ask) = (log ?? throw new ArgumentNullException(nameof(log)), ask ?? throw new ArgumentNullException(nameof(ask)));
+    /// <param name="rateAgain">Request a fresh assessment after an unavailable hunt.</param>
+    public void Arm(ILogSink log, Action ask, Action? rateAgain = null) =>
+        (_log, _ask, _rateAgain) = (log ?? throw new ArgumentNullException(nameof(log)), ask ?? throw new ArgumentNullException(nameof(ask)), rateAgain);
 
     /// <summary>
     /// A pick was made, and her switch has read it (the host calls this after <see cref="RatedSwitch.Tick"/>, so an order the pick asks is in the run's hand before the departure goes on). A pick made before the
@@ -62,15 +100,19 @@ public sealed class FirstPickGate
     {
         ArgumentNullException.ThrowIfNull(pick);
         _noCandidate = pick.Best is null;
+        if (!_noCandidate)
+        {
+            _retryAt = null;
+        }
         // Publish each completed snapshot, including a pass with no viable destination.
         _huntKinds = _ask is not null && pick.Mode == RatingPlayMode.On ? pick.HuntKinds : null;
-        if (!Holding)
+        if (!Holding || _retryAt is not null)
         {
             return;
         }
 
         _open = true;
-        if (!double.IsNaN(_since))
+        if (!_noCandidate && !double.IsNaN(_since))
         {
             _log!.Info(RatingPlay.LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: first-departure: picked: buff_cycle={pick.Cycle} today={pick.Today} rated={pick.Best?.Key ?? "none"} acts={pick.Acts}: the wait is over, and she sets off as the pick says (rating-switch lines)"));
         }
@@ -86,6 +128,15 @@ public sealed class FirstPickGate
         if (!Holding)
         {
             return null;
+        }
+
+        if (_retryAt is { } retry)
+        {
+            if (now < retry)
+            {
+                return "waiting at home for a reachable hunt";
+            }
+            Reconsider();
         }
 
         var c = CultureInfo.InvariantCulture;

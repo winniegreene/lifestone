@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Tests.Session.Grounds;
+using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -38,6 +39,48 @@ public sealed class RoomGraphDatTests(DatSetFixture fixture, ITestOutputHelper o
     private DatSet Dats => fixture.Dats;
 
     public static TheoryData<uint> Shops => new() { RenaldShopCell, ThelnothCellarCell };
+
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_shop_and_a_hunting_room_obey_the_same_obstruction_on_direct_and_detour_steps(bool hunting)
+    {
+        var block = hunting ? new LandblockCoord(1, 5) : LandblockCoord.Holtburg;
+        var cells = LandblockCellSet.Load(new CellStructureLibrary(Dats), block);
+        var graph = hunting ? GroundRooms.GraphOf(cells, DenGround.Profile) : new RoomGraph(cells);
+        var id = hunting ? DenGround.Arrival.CellId : RenaldShopCell;
+        var middle = graph.RoomFrame(id)!.Value.Origin;
+        const float unit = CellRoutePlanner.GridDetourMetres;
+        var start = middle - Vector3.UnitX * (3 * unit);
+        var end = middle + Vector3.UnitX * (3 * unit);
+        Assert.Empty(graph.Plan(id, start, id, end)!.Waypoints);
+
+        // A synthetic avoid box across a previously clear walk in the same room.
+        var half = new Vector3(unit / 2);
+        graph.Patches.AddBox(middle - half, middle + half, "test obstruction");
+        var walk = graph.Plan(id, start, id, end)!;
+        Assert.NotEmpty(walk.Waypoints);
+        CheckSteps(walk.Waypoints.Select(w => w.Origin), graph.Patches.MeetsBox);
+
+        // Limit steps to one grid diagonal. The floor probe must use the
+        // supplied restriction even though the floor itself is flat.
+        bool Refuses(Vector3 a, Vector3 b) => graph.Patches.MeetsBox(a, b) ||
+            Vector2.DistanceSquared(new(a.X, a.Y), new(b.X, b.Y)) > 2 * unit * unit;
+        var vias = graph.Planner.JudgedFloorDetour(cells.GetCell(id)!, start, end, Refuses, out var unwalked);
+        Assert.False(unwalked);
+        Assert.NotEmpty(vias);
+        CheckSteps(vias, Refuses);
+
+        void CheckSteps(IEnumerable<Vector3> points, Func<Vector3, Vector3, bool> refused)
+        {
+            var previous = start;
+            foreach (var point in points.Append(end))
+            {
+                Assert.False(refused(previous, point), $"blocked step from {previous} to {point}");
+                previous = point;
+            }
+        }
+    }
 
     /// <summary>
     /// The world walk (W8, building exits): Viamont (0x31D6) is built of buildings set wall to wall, and a door of one opens straight into a door of the next with no ground between, so

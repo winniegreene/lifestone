@@ -9,6 +9,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Tests;
@@ -294,8 +295,8 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     public void The_whole_journey_must_admit_a_candidate(string key, int minimum, string route)
     {
         var ground = GroundCatalog.Get(key);
-        Assert.Null(GroundPickRule.Route(ground, minimum - 1, false).Route);
-        Assert.Equal(route, GroundPickRule.Route(ground, minimum, false).Route?.Key);
+        Assert.Null(TravelRoutes.Default.ForHunt(ground, minimum - 1, false).Route);
+        Assert.Equal(route, TravelRoutes.Default.ForHunt(ground, minimum, false).Route?.Key);
         var settings = AutopilotSettingsFile.Sprint();
         var allowed = settings.GroundUseAt(key, minimum) == AutopilotGroundUse.Auto;
         Assert.Equal(allowed, AutopilotGroundRules.Of("sprint.ini", settings).Refusal(key, GroundTaker.Rating, minimum) is null);
@@ -321,7 +322,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     public void Net_experience_compares_run_speed_and_real_cycle_cost_without_overriding_survival()
     {
         var lodge = Ground("tusker-lodge", 12000);
-        var route = GroundPickRule.Route(GroundCatalog.Get(lodge.Key), 10, false).Route;
+        var route = TravelRoutes.Default.ForHunt(GroundCatalog.Get(lodge.Key), 10, false).Route;
         var slow = GroundPickRule.Net(lodge, 10, 3, route, null);
         var fast = GroundPickRule.Net(lodge, 10, 8, route, null);
         Assert.True(slow.XpPerHour < fast.XpPerHour && fast.XpPerHour < lodge.XpPerHour);

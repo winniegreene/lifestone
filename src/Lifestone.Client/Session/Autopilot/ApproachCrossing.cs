@@ -100,7 +100,7 @@ public static class ApproachCrossing
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(routes);
-        var choice = routes.FirstAdmitted(ground.Key, level, ground.Entry?.MinLevel, ground.Entry?.MaxLevel);
+        var choice = routes.ForHunt(ground, level);
         if (choice is not { Outcome: TravelOutcome.Admitted, Route: { } route })
         {
             why = $"no route to {ground.Key} admits level {level} ({choice.Stop ?? choice.Outcome.ToString()})";

@@ -2336,13 +2336,12 @@ public sealed class CellRoutePlanner
     /// <param name="to">Its end.</param>
     /// <param name="refused">M6 7 AI: a straight step this says yes to is off the walk as one that leaves the floor is (a kept portal's disc, <see cref="Wayfinding.RoomGraph.KeepOff"/>), or null. The caller judges a chain left straight.</param>
     /// <param name="unwalked">True when the walk is left straight and the pre-check's probe refuses it (<see cref="ProbeWalks"/>): no way round was found inside the room.</param>
-    /// <param name="bodyInWay">A solid body blocks the direct step. Search the floor grid even on level ground if the ordinary detour fails.</param>
     /// <remarks>
     /// M6 14 hub plan: the detour with no step refused is worked out once and kept in the planner's <see cref="Memo"/>, and a walk with refusals takes it as it is when none of its steps is refused (from the start through
     /// every via to the end): a refusal only takes steps out of the search, so the shortest chain that keeps all its steps is still the shortest, and a clear chain needs no new grid search. Only a walk whose own steps are refused is searched again. The live hub's first plan searched every walk twice, once bare (the runner's raised-start check)
     /// and once with the leg's kept portals.
     /// </remarks>
-    public IReadOnlyList<Vector3> JudgedFloorDetour(EnvCellData cell, Vector3 from, Vector3 to, Func<Vector3, Vector3, bool>? refused, out bool unwalked, bool bodyInWay = false)
+    public IReadOnlyList<Vector3> JudgedFloorDetour(EnvCellData cell, Vector3 from, Vector3 to, Func<Vector3, Vector3, bool>? refused, out bool unwalked)
     {
         ArgumentNullException.ThrowIfNull(cell);
         if (refused is null || _memo.ReuseBareDetours)
@@ -2360,7 +2359,7 @@ public sealed class CellRoutePlanner
             }
         }
 
-        var kept = FloorDetour(cell, from, to, refused, bodyInWay);
+        var kept = FloorDetour(cell, from, to, refused);
         unwalked = kept.Count == 0 && World() is { } world && !StraightWalks(cell, from, to, world);
         return kept;
     }
@@ -2389,8 +2388,7 @@ public sealed class CellRoutePlanner
     /// <param name="from">The walk's start, landblock space.</param>
     /// <param name="to">Its end.</param>
     /// <param name="refused">As for <see cref="JudgedFloorDetour"/>.</param>
-    /// <param name="bodyInWay">As for <see cref="JudgedFloorDetour"/>.</param>
-    public IReadOnlyList<Vector3> FloorDetour(EnvCellData cell, Vector3 from, Vector3 to, Func<Vector3, Vector3, bool>? refused = null, bool bodyInWay = false)
+    public IReadOnlyList<Vector3> FloorDetour(EnvCellData cell, Vector3 from, Vector3 to, Func<Vector3, Vector3, bool>? refused = null)
     {
         ArgumentNullException.ThrowIfNull(cell);
         bool Walks(Vector3 a, Vector3 b) => refused?.Invoke(a, b) != true && Memo.Answer(_memo.Floors, (Cell: cell.Id, From: a, To: b), static (key, state) => state.Self.StaysOnFloor(state.Cell, key.From, key.To), (Self: this, Cell: cell)); // M6 14 hub plan: kept in the memo
@@ -2522,7 +2520,7 @@ public sealed class CellRoutePlanner
             // No chain over the floor's centres, corners or the rings round the ends: a room cluttered past what those points see (a body beside an object whose disc only bounds it, a gap of
             // half a metre between it and the wall; the world walk's rooms, W8: 0x720001AD and its 39 copies). The walk was left straight through the clutter, which the pre-check then refused
             // while the body slid round it. The foot's own probe then searches the room on a grid (GridDetour).
-            return GridDetour(cell, head ?? from, tail ?? to, world, refused, bodyInWay) is { } grid ? Ended(grid) : [];
+            return GridDetour(cell, head ?? from, tail ?? to, world, refused) is { } grid ? Ended(grid) : [];
         }
 
         var chain = new List<Vector3>();
@@ -2575,14 +2573,14 @@ public sealed class CellRoutePlanner
     /// The points to walk through from <paramref name="from"/> to <paramref name="to"/> in <paramref name="cell"/>, found by the foot's own probe (the pre-check's) on a grid of <see cref="GridDetourMetres"/>: an A* over the points
     /// in the room where the foot finds ground within the step-up of the point before, eight ways, a diagonal past a blocked side only where the probe finds ground along it (a gap the body threads at a slant), the path then pulled straight wherever the probe finds ground along a straight step
     /// (<see cref="GroundAlong"/>). It sees every solid the physics holds, where the planner's discs only bound them. Null without the dats, when the search finds no way within <see cref="GridDetourMostPoints"/>,
-    /// when an end stands over its room's floor (<see cref="GridRaisedMetres"/>), or when the straight walk already has ground and no solid body blocks the way. Not retail: Lifestone's own.
+    /// when an end stands over its room's floor (<see cref="GridRaisedMetres"/>), or when the straight walk already has ground and the step is permitted. Not retail: Lifestone's own.
     /// </summary>
-    private List<Vector3>? GridDetour(EnvCellData cell, Vector3 from, Vector3 to, PhysicsWorld? world, Func<Vector3, Vector3, bool>? refused, bool bodyInWay)
+    private List<Vector3>? GridDetour(EnvCellData cell, Vector3 from, Vector3 to, PhysicsWorld? world, Func<Vector3, Vector3, bool>? refused)
     {
         // A sound floor can still have a blocked lane. Use the same exclusions
-        // when expanding the grid and pulling the path tight around a body.
+        // for the direct step, the search and each shortcut.
         bool Clear(Vector3 a, Vector3 b) => refused?.Invoke(a, b) != true;
-        if (world is null || Raised(from) || Raised(to) || (!bodyInWay && GroundAlong(cell, from, to, world)))
+        if (world is null || Raised(from) || Raised(to) || (Clear(from, to) && GroundAlong(cell, from, to, world)))
         {
             return null;
         }

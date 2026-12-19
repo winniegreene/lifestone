@@ -93,11 +93,6 @@ public static class GroundPickRule
     /// <summary>Her portal quests are not read from the live state, so a way in held by a quest counts as closed.</summary>
     public const string QuestsTodo = "TODO(rating-live-quests): her portal quests are not read from the live state; a quest-held way in counts as closed";
 
-    // Use the same route order and portal limits as the journey. The island
-    // crossing, for example, opens later than several of the dungeon doors.
-    internal static RouteChoice Route(HuntingGround ground, int level, bool hasVitae) =>
-        TravelRoutes.Default.FirstAdmitted(ground.Key, level, ground.Entry?.MinLevel, ground.Entry?.MaxLevel, hasVitae: hasVitae);
-
     internal static RatedGround Net(RatedGround row, int level, double? speed, TravelRoute? route, GroundExperience.Sample? measured)
     {
         if (row.XpPerHour is not > 0)
@@ -129,8 +124,13 @@ public static class GroundPickRule
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(her);
-        var route = Route(ground, her.Level, hasVitae);
-        var open = route.Outcome == TravelOutcome.Admitted || (ground.Kind == GroundKind.Outdoor && route.Outcome == TravelOutcome.NoRoute && (ground.Entry?.Admits(her.Level) ?? true));
+        var route = TravelRoutes.Default.ForHunt(ground, her.Level, hasVitae);
+        // A missing entrance or route cannot be overridden by ignoring level gates.
+        if (!route.AllowsHunt(ground, ignoreGates: true))
+        {
+            return new RatedGround(ground.Key, ground.Name, null, 0, false, generated, route.Stop ?? "no way in");
+        }
+        var open = route.AllowsHunt(ground);
         if (ground.Outdoor is { Cells.Count: > 0, ExpectedYieldPerSpot: > 0 } outdoors && her.HuntKinds is { Count: > 0 } kinds && her.RunMetresPerSecond is > 0)
         {
             // Approximate an outdoor circuit from the actual stop order and the encounter yield.

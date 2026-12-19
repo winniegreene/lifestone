@@ -16,6 +16,23 @@ public sealed class RoomGraphTests
     private const float Tolerance = 0.02f;
 
     [Fact]
+    public void Avoid_boxes_test_the_whole_step_in_both_directions_on_the_walkers_floor()
+    {
+        var patches = new RoomPatches();
+        patches.AddBox(new Vector3(-0.1f), new Vector3(0.1f), "narrow obstruction");
+        var step = Vector3.UnitX * 0.75f;
+        Assert.True(patches.MeetsBox(-step, step));
+        Assert.True(patches.MeetsBox(step, -step));
+        Assert.True(patches.MeetsBox(Vector3.Zero, Vector3.Zero));
+        Assert.True(patches.MeetsBox(-Vector3.One, Vector3.One));
+        Assert.False(patches.MeetsBox(step, step * 2));
+        Assert.False(patches.MeetsBox(-step + Vector3.UnitY, step + Vector3.UnitY));
+        var above = Vector3.UnitZ * (RoomPatches.StoreyMetres + 1);
+        Assert.False(patches.MeetsBox(-step + above, step + above));
+        Assert.Equal(RoomPatches.SeededCostMetres, patches.Cost(-step, step));
+    }
+
+    [Fact]
     public void The_kits_leaning_doorways_have_the_dens_lean()
     {
         var cells = S3RoomKit.Rooms(leaning: true);

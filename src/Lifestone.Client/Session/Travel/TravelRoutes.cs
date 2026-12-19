@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 
@@ -307,7 +308,17 @@ public enum TravelOutcome
 /// <param name="Outcome">What was decided.</param>
 /// <param name="Route">The first admitted route, or null.</param>
 /// <param name="Stop">The named stop for the log, or null when admitted.</param>
-public sealed record RouteChoice(TravelOutcome Outcome, TravelRoute? Route, string? Stop);
+public sealed record RouteChoice(TravelOutcome Outcome, TravelRoute? Route, string? Stop)
+{
+    // An outdoor walk can start at its first cell without a portal route.
+    internal bool AllowsHunt(HuntingGround ground, bool ignoreGates = false) => Outcome switch
+    {
+        TravelOutcome.Admitted => true,
+        TravelOutcome.NoRoute => ground.Kind == GroundKind.Outdoor,
+        TravelOutcome.Refused => ignoreGates,
+        _ => false,
+    };
+}
 
 /// <summary>The decision of <see cref="TravelRoutes.WayHomeFrom"/>.</summary>
 /// <param name="Outcome">What was decided.</param>
@@ -422,6 +433,18 @@ public sealed class TravelRoutes
     /// <summary>The routes of a ground in order of preference; empty when the file has none (<see cref="FirstAdmitted"/> then names <c>TODO(m6-ground-route)</c>).</summary>
     /// <param name="groundKey">The ground's key.</param>
     public IReadOnlyList<TravelRoute> RoutesFor(string groundKey) => _routes.TryGetValue(groundKey, out var r) ? r : [];
+
+    // Check the final entrance as well as every portal on the way to it.
+    // A recall-or-tie row alone supplies no proof of a dungeon entrance.
+    internal RouteChoice ForHunt(HuntingGround ground, int level, bool hasVitae = false)
+    {
+        if (ground.HuntEntryRefusal(level) is { } refusal)
+        {
+            return new(ground.Entry is null ? TravelOutcome.NoRoute : TravelOutcome.Refused, null, refusal);
+        }
+
+        return FirstAdmitted(ground.Key, level, ground.Entry?.MinLevel, ground.Entry?.MaxLevel, hasVitae: hasVitae);
+    }
 
     /// <summary>
     /// The first route of the ground whose gate (the highest MinLevel and lowest MaxLevel on its portals, and the entry's own gate) admits <paramref name="level"/>; a ground with no route is the named stop <c>TODO(m6-ground-route)</c>, a level

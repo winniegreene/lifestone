@@ -814,7 +814,10 @@ public static class RungOwner
     /// <param name="gate">The gate of the ground (<see cref="OrderGate.Of"/>), or null.</param>
     /// <param name="questDone">Whether a quest is done, as her own choice reads it (<see cref="AutopilotScenario.DecideRung"/>); null reads none done.</param>
     /// <param name="grounds">The settings file's rules (<see cref="RungAsk.Grounds"/>), or null: a ground set to <c>never</c> refuses the order by name (<c>settings:never</c>), and <c>gates = ignore</c> leaves the portal's level range unread.</param>
-    public static string? OrderedHuntRefusal(Ladder ladder, string ground, int level, ICollection<string> warnings, out RungGate? gate, Func<string, bool>? questDone = null, AutopilotGroundRules? grounds = null)
+    /// <param name="routes">When choosing a destination, verify the entire journey as well as its entrance.</param>
+    /// <param name="hasVitae">Whether the character has vitae that can prevent portal travel.</param>
+    public static string? OrderedHuntRefusal(Ladder ladder, string ground, int level, ICollection<string> warnings, out RungGate? gate, Func<string, bool>? questDone = null, AutopilotGroundRules? grounds = null,
+        TravelRoutes? routes = null, bool hasVitae = false)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(ground);
@@ -836,16 +839,18 @@ public static class RungOwner
             return NoProfileRefusal(ground, GeneratedGrounds.Refused);
         }
 
-        if (profile.Entry is { } entry && grounds?.GatesIgnored != true && !entry.Admits(level))
+        var ignored = grounds?.GatesIgnored == true;
+        if (routes is not null)
         {
-            var range = entry.MaxLevel is { } max ? string.Create(c, $"{entry.MinLevel ?? 1} to {max}") : string.Create(c, $"{entry.MinLevel ?? 1} and up");
-            return string.Create(c, $"portal: the entry portal {entry.Wcid} of {ground} admits levels {range}; level {level} is not admitted");
+            var route = routes.ForHunt(profile, level, hasVitae);
+            if (!route.AllowsHunt(profile, ignored))
+            {
+                return route.Stop ?? "no admitted route";
+            }
         }
-
-        if (profile.Entry is null && profile.Kind == GroundKind.Dungeon)
+        else if (profile.HuntEntryRefusal(level, ignored) is { } entryFailure)
         {
-            // an outdoor ground with no entry is walked to: no portal limits her on foot. A dungeon with none has no level range read, and whether the travel routes one is not known yet
-            return $"portal:no-entry: {ground} is a dungeon whose profile has no entry portal, so the level range it admits cannot be read";
+            return entryFailure;
         }
 
         if (AutopilotScenario.GroundRefusal(ground) is { } unfightable)
@@ -1195,14 +1200,9 @@ public static class RungOwner
             return "unfightable: " + unfightable;
         }
 
-        if (gatesIgnored)
-        {
-            return ground.Entry is null ? "portal: no entry portal" : null;
-        }
-
-        return ground.Entry is not { } entry || !entry.Admits(level) || TravelRoutes.Default.FirstAdmitted(alternate.GroundKey, level, entry.MinLevel, entry.MaxLevel) is not { Outcome: TravelOutcome.Admitted }
-            ? string.Create(CultureInfo.InvariantCulture, $"portal: no entry portal and route admit level {level}")
-            : null;
+        return TravelRoutes.Default.ForHunt(ground, level).AllowsHunt(ground, gatesIgnored)
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"portal: no entry portal and route admit level {level}");
     }
 
     // The supply forecast can include the same early ground that a pass
@@ -1413,13 +1413,15 @@ public static class RungOwner
             return null;
         }
 
-        if (ground.Entry is not { } entry || !entry.Admits(level) || TravelRoutes.Default.FirstAdmitted(key, level, entry.MinLevel, entry.MaxLevel) is not { Outcome: TravelOutcome.Admitted } route)
+        var route = TravelRoutes.Default.ForHunt(ground, level);
+        if (!route.AllowsHunt(ground))
         {
             why = string.Create(c, $"portal: no entry portal and route of {key} admit level {level}");
             return null;
         }
 
-        why = string.Create(c, $"{next.Key} (levels {next.Band.From}-{next.Band.To}) at level {level}: route {route.Route!.Key} and entry {entry.Wcid} admit her, base War Magic {war}{assisted}, planned {want} at level {next.Band.From}");
+        var way = route.Route is { } admitted && ground.Entry is { } entry ? $"route {admitted.Key} and entry {entry.Wcid}" : "outdoor paths";
+        why = string.Create(c, $"{next.Key} (levels {next.Band.From}-{next.Band.To}) at level {level}: {way} admit her, base War Magic {war}{assisted}, planned {want} at level {next.Band.From}");
         return next;
     }
 

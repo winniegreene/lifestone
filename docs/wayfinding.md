@@ -171,7 +171,13 @@ crossings, where each crossing costs a further 0.5 m, so that of two equal walks
 returns the `CellRoute` that the Academy route uses. `FindPath` is the fewest-doorways search; `PlanScripted` is the den's
 leg (goals at 0.5 m, a stop at the room's `RoomFrame`).
 
-One planner serves every room: the Academy, the shops and the Black Spawn Den. `CellRoutePlanner(cells, maxLean, headSlack)`:
+The Academy, shops and hunting grounds share one indoor planner. `RoomGraph` supplies
+the same step check for a direct walk, a detour, and each shortcut through that detour.
+The floor grid can go around a body, a kept portal, a pressure plate or an avoid box
+even on level ground. A box still adds a cost when no way around it exists. A solid
+obstacle blocks the step.
+
+The two settings on `CellRoutePlanner(cells, maxLean, headSlack)` control doorway clearance.
 
 - `maxLean` (default 0: the upright rule, normal z at most 0.1) is the largest vertical part of a doorway's normal that is
   accepted. The den uses 0.3, because its plazas' doorways lean about 11 degrees (normal z 0.196). The fit test is projected

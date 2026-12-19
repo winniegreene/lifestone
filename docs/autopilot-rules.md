@@ -43,6 +43,8 @@ section of [session.md](session.md).
 - **There is no unknown creature** (2026-11-15). A creature's maximum health and its other facts come from the world
   database (the ground profiles, then the full creature table). Its current health is that maximum less the damage
   her own lines report.
+- **One walking rule.** Shopping, pickup runs, hunts and quests use the [shared room planner](wayfinding.md).
+  Every step of a detour must pass the same obstruction check, including shortcuts through a room.
 - **Solid objects** (2026-11-21; session.md section 130). Every object that is not Ethereal and has a shape in the
   walking band is a body, outdoors and in rooms. It is read from the live object state and the Setup's shape, never
   from a hand list of types. `IgnoreCollisions` does not make an object walkable.
@@ -174,6 +176,11 @@ section of [session.md](session.md).
   gained nothing over twice that many. Fights she
   wins may pull her back a few metres without ending the trip. A quest walk's stops, her own pulls among them, are
   judged the same way and not by their count.
+- **An automatic hunt needs a way in.** The [live rating](rating.md#11-in-play) checks the hunt's entry and
+  route before ranking it. This covers every eligible ground, including generated grounds and outdoor walks.
+  If a hunt is refused, the trip out fails, or she cannot confirm arrival, she sets that destination aside
+  and picks the highest-rated remaining option from home. If none qualify, she waits at home and checks again.
+  Manual orders keep their own limits and quest requirements still apply.
 - **A ground that fails her is set aside once for a buff cycle** (the owner, 2026-12-15; session.md section 213.4). Any
   failure to reach or hold a ground she chose herself, the ladder's choice or an errand's (a daily kill task's ground,
   the wand's hunt), sets it aside for one full buff cycle (45 minutes) at the first failure. There is no counter and no

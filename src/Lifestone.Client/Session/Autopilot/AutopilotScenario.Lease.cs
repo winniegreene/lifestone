@@ -42,7 +42,9 @@ public sealed partial class AutopilotScenario
     public int HeldCountOf(uint wcid) => _session is { } session ? GearInventory.CountOf(session.State, _leaseScratch, wcid) : 0;
 
     /// <summary>Check the same gates before ranking and again at the take so a blocked winner cannot hide the next choice.</summary>
-    public string? RatingRefusal(string ground, int level)
+    public string? RatingRefusal(string ground, int level) => RatingRefusal(ground, level, []);
+
+    private string? RatingRefusal(string ground, int level, List<string> warnings)
     {
         if (_session is not { } session || level < 1)
         {
@@ -70,19 +72,20 @@ public sealed partial class AutopilotScenario
             return "ground held this session";
         }
 
+        // A switch will be taken as a hunt order. Check the same hard
+        // requirements now, before spending time building a map for it.
+        var ladder = _options.GroundRules?.Ladder ?? (_ladder ??= LadderLoader.WarMage);
+        if (RungOwner.OrderedHuntRefusal(ladder, ground, level, warnings, out var gate, LadderQuestDone, _options.GroundRules, _context.Routes, session.State.Self.Qualities.TryGetVitae(out _)) is { } refused)
+        {
+            return refused;
+        }
+
         if (_options.GroundRules?.GatesIgnored == true || _options.RungHoldsReportOnly)
         {
             return null;
         }
 
-        if (GroundCatalog.TryGet(ground) is { Kind: GroundKind.Dungeon } target &&
-            Rating.GroundPickRule.Route(target, level, session.State.Self.Qualities.TryGetVitae(out _)).Route is null)
-        {
-            return "no admitted route";
-        }
-
-        var ladder = _options.GroundRules?.Ladder ?? (_ladder ??= LadderLoader.WarMage);
-        return holds.Vitae.HeldWhy(ground) ?? (OrderGate.Of(ladder, ground, out _) is { } gate ? TakeGateShut(session, gate) : null);
+        return holds.Vitae.HeldWhy(ground) ?? (gate is null ? null : TakeGateShut(session, gate));
     }
 
     /// <summary>
@@ -125,9 +128,13 @@ public sealed partial class AutopilotScenario
         {
             refused = "level:unread: her level is not read (PropertyInt 25)";
         }
-        else if (ask.Until.Kind == HuntUntilKind.Rating && RatingRefusal(ask.Ground, level) is { } blocked)
+        else if (ask.Until.Kind == HuntUntilKind.Rating && RatingRefusal(ask.Ground, level, warnings) is { } blocked)
         {
             refused = blocked;
+            if (CanReplaceHunt)
+            {
+                GroundFailed(ask.Ground, GroundFailure.TripOutFailed, blocked);
+            }
         }
         else if (lease.Met(level, HeldCountOf, out var evidence, session.State.OwnerFigures.Taper.TripUnder))
         {
@@ -139,7 +146,7 @@ public sealed partial class AutopilotScenario
         {
             refused = $"busy: the hunt {live.Id} on {live.Ground} still steers; one lease at a time";
         }
-        else
+        else if (ask.Until.Kind != HuntUntilKind.Rating)
         {
             refused = RungOwner.OrderedHuntRefusal(ladder, ask.Ground, level, warnings, out gate, LadderQuestDone, _options.GroundRules);
         }
@@ -251,6 +258,10 @@ public sealed partial class AutopilotScenario
         if (lease.EndAsked is null && !lease.Met(level, HeldCountOf, out _, session.State.OwnerFigures.Taper.TripUnder))
         {
             lease.AskEnd(outcome, detail);
+            if (lease.Until.Kind == HuntUntilKind.Rating && CanReplaceHunt)
+            {
+                GroundFailed(lease.Ground, GroundFailure.TripOutFailed, detail, endsOrder: false);
+            }
             if (fighting)
             {
                 _log.Info(LogCategory, $"autopilot order: {lease.Id} hunt {lease.Ground}: {outcome} is asked: a fact refuses the hunt now ({detail}): the fight ends in the next lull ({LastHitNow()})");

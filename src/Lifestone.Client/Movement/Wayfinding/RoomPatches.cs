@@ -19,8 +19,6 @@ public sealed class RoomPatches
     /// <summary>A patch counts for steps within this height of it (a storey above or below passes free).</summary>
     public const float StoreyMetres = 3f;
 
-    private const float SampleMetres = 0.5f;
-
     private readonly List<Patch> _patches = [];
 
     /// <summary>The patches in force.</summary>
@@ -124,7 +122,7 @@ public sealed class RoomPatches
         private bool IsBox => Name is not null;
 
         public bool Holds(Vector3 point) => IsBox
-            ? point.X >= Min.X && point.X <= Max.X && point.Y >= Min.Y && point.Y <= Max.Y && point.Z >= Min.Z - StoreyMetres && point.Z <= Max.Z + StoreyMetres
+            ? Meets(point, point)
             : MathF.Abs(point.Z - Centre.Z) <= StoreyMetres && Vector2.Distance(new Vector2(point.X, point.Y), new Vector2(Centre.X, Centre.Y)) <= Radius;
 
         public bool Meets(Vector3 a, Vector3 b)
@@ -135,17 +133,27 @@ public sealed class RoomPatches
                     && SegmentDistance(new Vector2(Centre.X, Centre.Y), new Vector2(a.X, a.Y), new Vector2(b.X, b.Y)) <= Radius;
             }
 
-            // A box: the step sampled every half metre (a den step is a few metres; allocates nothing).
-            var steps = Math.Max(1, (int)MathF.Ceiling(Vector3.Distance(a, b) / SampleMetres));
-            for (var i = 0; i <= steps; i++)
-            {
-                if (Holds(Vector3.Lerp(a, b, (float)i / steps)))
-                {
-                    return true;
-                }
-            }
+            // Intersect the segment's parameter interval with each slab.
+            // Sampling skips thin boxes and steps that clip a corner.
+            var enter = 0f;
+            var exit = 1f;
+            return Clip(a.X, b.X, Min.X, Max.X)
+                && Clip(a.Y, b.Y, Min.Y, Max.Y)
+                && Clip(a.Z, b.Z, Min.Z - StoreyMetres, Max.Z + StoreyMetres);
 
-            return false;
+            bool Clip(float from, float to, float low, float high)
+            {
+                if (from == to)
+                {
+                    return low <= from && from <= high;
+                }
+
+                var t0 = (low - from) / (to - from);
+                var t1 = (high - from) / (to - from);
+                enter = MathF.Max(enter, MathF.Min(t0, t1));
+                exit = MathF.Min(exit, MathF.Max(t0, t1));
+                return enter <= exit;
+            }
         }
 
         public override string ToString() => IsBox
