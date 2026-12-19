@@ -4166,7 +4166,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         public const double ResolveSeconds = CorpseLooter.UnresolvedCapSeconds;
 
         /// <summary>The seconds the appraisals of items with no Value in their description may take; an unanswered one leaves the item unknown (<c>TODO(m5-loot-value-unknown)</c>).</summary>
-        public const double AppraiseSeconds = 5;
+        public const double AppraiseSeconds = MageLootRules.AppraiseSeconds;
 
         /// <summary>The seconds an open or a close may take before it is given up (the Action API's own timeouts are longer; the step must not hold the fight).</summary>
         public const double ActionSeconds = 10;
@@ -5536,9 +5536,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             foreach (var entry in view.Entries)
             {
                 if (entry.Resolved && session.State.Objects.TryGet(entry.Guid, out var item) && (item.ItemType & SellRules.ItemTypeMoney) == 0
-                    && (item.Weenie.Value is null || (rules.WantsKeepAsideAppraisal(item.ItemType) && !session.State.Appraisals.TryGet(entry.Guid, out _))))
+                    && (item.Weenie.Value is null || MageLootRules.NeedsGearRead(session.State, item)))
                 {
-                    log.Info(LogCategory, item.Weenie.Value is null ? $"loot: '{item.Name}' 0x{entry.Guid:X8} has no Value in its description; appraising it" : $"loot: '{item.Name}' 0x{entry.Guid:X8} is a caster or a wearable; appraising it for the keep-aside rule (M5 7 F30)");
+                    log.Info(LogCategory, item.Weenie.Value is null ? $"loot: '{item.Name}' 0x{entry.Guid:X8} has no Value in its description; appraising it" : $"loot: '{item.Name}' 0x{entry.Guid:X8} is a caster or a wearable; appraising it for the wardrobe");
                     _identifies.Add(session.Actions.Identify(entry.Guid, ActionSource.Automation));
                 }
             }
@@ -5575,26 +5575,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return true;
             }
 
-            // M5 7 D149 (the owner): a heavy find worth a look is judged by the self-equip against what the mage wears now, on the appraisal just read; it is kept only as a wearable upgrade.
-            var gearJudge = GearJudge(session);
-            var worn = SelfEquipJudge.Worn(state);
-            var skills = new QualitiesSkills(state.Self.Qualities);
-            var items = new List<MageLootItem>(view.Entries.Count);
-            var cantrips = CantripJudge.Of(state); // M6 14 useful cantrips (the owner, 2026-11-16): a great cantrip keeps its piece only when it is useful to her, her skills read live
-            foreach (var entry in view.Entries)
+            var items = rules.ReadCorpse(state, view, () => LootJudge(session), (item, appraised, cantrips) =>
             {
-                if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
+                if (KeepAsideRule.NeedsAppraisal(item.ItemType) && cantrips.GreatOf(appraised, rules.SpellName) is { Count: > 0 } verdicts && CantripVerdictLog.Once(item.Guid, item.Name, verdicts, "the corpse") is { } line)
                 {
-                    var appraised = state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null;
-                    items.Add(rules.ItemFor(item, appraised, state.Self.Inventory.Find(entry.Guid).Held, c => gearJudge.Judge(c, worn, skills), cantrips));
-                    if (KeepAsideRule.NeedsAppraisal(item.ItemType) && cantrips.GreatOf(appraised, rules.SpellName) is { Count: > 0 } verdicts && CantripVerdictLog.Once(entry.Guid, item.Name, verdicts, "the corpse") is { } line)
-                    {
-                        log.Write(CantripVerdictLog.HasUnread(verdicts) ? LogSeverity.Warning : LogSeverity.Info, LogCategory, line, []);
-                    }
+                    log.Write(CantripVerdictLog.HasUnread(verdicts) ? LogSeverity.Warning : LogSeverity.Info, LogCategory, line, []);
                 }
-            }
-
-            items = MageLootRules.WithPackMarks(items, state); // a pick-up that merges into a held stack takes no slot, and what her salvage takes is marked
+            });
             var context = LootContext.Of(state);
             var packs = SaleDesk.For(state).Packs;
             var memory = SaleDesk.For(state).Memory;
@@ -5704,11 +5691,17 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             owner.NoteFieldFinds(session, _plan.Kept); // --outfit-field: a piece the outfit search could weigh marks the outfit due
             owner.WeighFinds(session, _plan.Kept);
             _wear.Clear();
-            foreach (var guid in _plan.WorthALookGuids)
+            _plan.ProtectUpgrades(session.State);
+            foreach (var guid in _plan.WearCandidates)
             {
-                if (session.State.Self.Inventory.Find(guid).Held && !_plan.Items.Any(i => i.Guid == guid && MageLootRules.IsQuestWant(i))) // M6 5 q4: a quest item is no gear
+                if (session.State.Self.Inventory.Find(guid).Held)
                 {
-                    _wear.Enqueue(guid); // M5 7 D125: a find worth a look is judged for the self-equip before the corpse closes
+                    _wear.Enqueue(guid);
+                    if (!_plan.WorthALookGuids.Contains(guid))
+                    {
+                        continue;
+                    }
+
                     if (_looked.Add(guid))
                     {
                         WorthALook++; // M6 14 (m6-lore-cantrips, the count kept honest): a wand or cantrip piece the rule matched, counted once and only when it is in her packs (not a planned pick-up the loop did not make, not a scroll, not a quest item)

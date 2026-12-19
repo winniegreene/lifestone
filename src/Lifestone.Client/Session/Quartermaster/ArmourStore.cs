@@ -363,6 +363,8 @@ public sealed record ArmourSetPlan(ArmourSetKind Kind, IReadOnlyList<OwnedArmour
     /// <summary>What lighting <see cref="Dark"/> at <see cref="LoreWanted"/> would add to the set worn, in percent of the hour; 0 with none.</summary>
     public double LoreGain { get; init; }
 
+    internal bool EquipmentPoints { get; init; }
+
     /// <summary>The answer as a token for the log: <c>wear (2 dark, lore wanted 265)</c> for a set worn before all its pieces light.</summary>
     public string Token => Kind switch
     {

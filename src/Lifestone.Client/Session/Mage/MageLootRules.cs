@@ -245,8 +245,7 @@ public sealed record MageLootThresholds
 /// <param name="Held">True when the player already holds the item.</param>
 /// <param name="KeepAside">M5 7 F30: why the keep-aside rule keeps the item (its bonus or cantrips), or null when it does not.</param>
 /// <param name="Wcid">M5 7 D121: the item's weenie class id, which the pack layout's rules read (a stock line, a kit line); 0 when not known.</param>
-/// <param name="Gear">M5 7 D149: the self-equip judge's decision on a heavy find worth a look (<see cref="MageLootRules.IsHeavy"/>), made on the corpse with the loot's appraisal; M6 14 (<c>m6-lore-cantrips</c>): and on every other appraised
-/// caster or wearable the keep-aside rule does not keep (a wear upgrade is ranked first); null when not judged (a light find worth a look, or none asked).</param>
+/// <param name="Gear">The wear decision for an appraised caster or wearable, including swaps that wait for town.</param>
 /// <param name="Look">M6 14 (<c>m6-lore-cantrips</c>): true when <paramref name="KeepAside"/> is the keep-aside rule's own match (a wand's bonus, a great cantrip): the soak line's <c>worth_a_look=</c> counts these alone, not a scroll the scroll rule keeps or a quest's want.</param>
 /// <param name="GreatCantrip">
 /// M6 14 keep every great cantrip (the owner, 2026-11-15): true when the keep-aside rule's match casts one of its cantrips at Major or above (<see cref="KeepAsideRule.GreatCantrips"/>; M6 14 useful cantrips, the owner 2026-11-16: a useful
@@ -272,7 +271,7 @@ public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType
     public bool IsMoney => (ItemType & SellRules.ItemTypeMoney) != 0;
 
     /// <summary>M6 14 (<c>m6-lore-cantrips</c>): true for a find the self-equip judge would put on (a wear in a free slot, a swap for the held caster, a replace of a worn piece): ranked first with the keep-aside finds.</summary>
-    public bool IsWearUpgrade => Gear is { Kind: SelfEquipKind.Wear or SelfEquipKind.Swap or SelfEquipKind.Replace };
+    public bool IsWearUpgrade => Gear is { IsUpgrade: true };
 
     /// <summary>The value per burden unit: infinite for a weightless item with a value, 0 for one without.</summary>
     public double ValuePerBurden => Value is not > 0 ? 0 : Burden <= 0 ? double.PositiveInfinity : (double)Value.Value / Burden;
@@ -309,9 +308,32 @@ public sealed class MageLootRules
     /// <param name="id">The spell id.</param>
     public string? SpellName(uint id) => _spells is not null && _spells.TryGetValue(id, out var info) ? info.Name : null;
 
-    /// <summary>True when the keep-aside rule wants an appraisal of an item of this type (it casts or has a bonus only an appraisal tells).</summary>
-    /// <param name="itemType">The item's ItemType.</param>
-    public bool WantsKeepAsideAppraisal(uint itemType) => Thresholds.KeepAside is not null && KeepAsideRule.NeedsAppraisal(itemType);
+    internal const double AppraiseSeconds = 5;
+
+    internal static bool NeedsGearRead(GameState state, WorldObject item) =>
+        KeepAsideRule.NeedsAppraisal(item.ItemType) && !state.Appraisals.TryGet(item.Guid, out _);
+
+    /// <summary>One worn set per corpse. A quest and a hunt differ in their budgets, not in what fits her.</summary>
+    internal List<MageLootItem> ReadCorpse(GameState state, ContainerView view, Func<SelfEquipJudge> judge, Action<WorldObject, Appraisal?, CantripJudge>? note = null)
+    {
+        var items = new List<MageLootItem>(view.Entries.Count);
+        var cantrips = CantripJudge.Of(state);
+        var skills = new QualitiesSkills(state.Self.Qualities);
+        SelfEquipJudge? wear = null;
+        IReadOnlyList<WornPiece>? worn = null;
+        SelfEquipChoice Pick(GearCandidate candidate) => (wear ??= judge()).Judge(candidate, worn ??= SelfEquipJudge.Worn(state), skills);
+        foreach (var entry in view.Entries)
+        {
+            if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
+            {
+                var read = state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null;
+                items.Add(ItemFor(item, read, state.Self.Inventory.Find(entry.Guid).Held, Pick, cantrips));
+                note?.Invoke(item, read, cantrips);
+            }
+        }
+
+        return WithPackMarks(items, state);
+    }
 
     /// <summary>A rule.</summary>
     /// <param name="thresholds">The thresholds, or null for the defaults.</param>
@@ -516,14 +538,12 @@ public sealed class MageLootRules
     }
 
     /// <summary>
-    /// The rule's view of one item of a corpse, with the keep-aside check (M5 7 F30) made on the appraisal. M5 7 D149: a find worth a look heavier than <see cref="MageLootThresholds.MaxItemBurden"/> is judged here by
-    /// <paramref name="judgeWear"/> (the self-equip judge against what the mage wears now, <see cref="SelfEquipJudge.Judge"/>) on the same appraisal the keep-aside match read: the wield and activation requirements, the slots and the
-    /// cantrips all come from it, and the loot step appraised every caster and wearable before planning, so no second appraisal is needed. The plan keeps it only when the judge rates it an upgrade.
+    /// The wear judge and keep-aside rule share the corpse appraisal. Every wearable can improve a slot.
     /// </summary>
     /// <param name="item">The item's world object.</param>
     /// <param name="appraisal">The appraisal the session holds of it, or null.</param>
     /// <param name="held">True when the player already holds it.</param>
-    /// <param name="judgeWear">M5 7 D149: the self-equip judge for a heavy find worth a look; null judges none (such a find is then left, named "not judged").</param>
+    /// <param name="judgeWear">The same judge the gear phase uses, when available.</param>
     /// <param name="cantrips">M6 14 useful cantrips (the owner, 2026-11-16): the judge of her cantrips (<see cref="CantripJudge.Of"/>, her skills live): only a useful great cantrip is kept aside and outranks sell loot; null:
     /// <see cref="CantripJudge.Stateless"/>.</param>
     public MageLootItem ItemFor(WorldObject item, Appraisal? appraisal, bool held, Func<GearCandidate, SelfEquipChoice>? judgeWear = null, CantripJudge? cantrips = null)
@@ -552,8 +572,7 @@ public sealed class MageLootRules
             return aside;
         }
 
-        // M5 7 D149: a heavy find worth a look is kept only as a wearable upgrade (a light one is kept aside unasked, F30 unchanged); M6 14 (m6-lore-cantrips): any other caster or wearable is judged too, so a wear upgrade is ranked first
-        return match is null || IsHeavy(aside) ? aside with { Gear = judgeWear(SelfEquipJudge.CandidateOf(item, appraisal)) } : aside;
+        return aside with { Gear = judgeWear(SelfEquipJudge.CandidateOf(item, appraisal)) };
     }
 
     /// <summary>M6 5 q4 (D57): the keep-aside verdict of an item the fight wants for a quest (<c>quest: want &lt;wcid&gt;</c>, the fight scenario's hook over <c>FightOptions.Want</c>): the heavy rule never leaves it (a tusk weighs 100), the slots and the load line still bound it.</summary>
@@ -684,7 +703,7 @@ public sealed class MageLootRules
             {
                 verdicts[i] = MageLootVerdict.StoneKeepFull; // the owner's ruling of 2026-11-26: no more stones than the keep; run r2 carried 13 against the keep of 4 (18:17 UTC, its pack line "mana-stones (keep) 13")
             }
-            else if (item.KeepAside is not null && IsHeavy(item) && item.Gear is not { IsUpgrade: true } && item.Gear?.LoreNeed is null && !IsQuestWant(item) && !item.GreatCantrip && !item.Cantrips.Any) // M6 5 q4 (D57): a quest want is no gear: the heavy rule does not apply; M6 14 keep every great cantrip (the owner, 2026-11-15, amends D149): nor to a piece with a great cantrip
+            else if (item.KeepAside is not null && IsHeavy(item) && !item.IsWearUpgrade && item.Gear?.LoreNeed is null && !IsQuestWant(item) && !item.GreatCantrip && !item.Cantrips.Any) // M6 5 q4 (D57): a quest want is no gear: the heavy rule does not apply; M6 14 keep every great cantrip (the owner, 2026-11-15, amends D149): nor to a piece with a great cantrip
             {
                 if (item.Salvage == SalvageMode.On)
                 {
@@ -736,7 +755,14 @@ public sealed class MageLootRules
         }
 
         ranked.Sort((a, b) => Compare(items, a, b));
-        aside.Sort((a, b) => IsQuestWant(items[a]) != IsQuestWant(items[b]) ? (IsQuestWant(items[a]) ? -1 : 1) : items[a].GreatCantrip != items[b].GreatCantrip ? (items[a].GreatCantrip ? -1 : 1) : Compare(items, a, b)); // M6 14 want room: the quest's wanted items first of all; M6 14 keep every great cantrip: then the great-cantrip pieces
+        aside.Sort((a, b) =>
+        {
+            var first = items[a];
+            var second = items[b];
+            var priority = (IsQuestWant(second), second.IsWearUpgrade, second.Gear?.UpgradeGain ?? 0, second.GreatCantrip)
+                .CompareTo((IsQuestWant(first), first.IsWearUpgrade, first.Gear?.UpgradeGain ?? 0, first.GreatCantrip));
+            return priority != 0 ? priority : Compare(items, a, b);
+        });
         graded.Sort((a, b) => items[b].Cantrips.CompareTo(items[a].Cantrips) is var byGrade && byGrade != 0 ? byGrade : Compare(items, a, b));
         ranked.InsertRange(0, salvage); // the salvage items before the plain loot
         ranked.InsertRange(0, graded); // the cantrip pieces before the plain loot
@@ -914,7 +940,7 @@ public sealed class MageLootRules
                 }
 
                 var want = IsQuestWant(item);
-                if ((noSlot || overLine) && (item.Rare || item.GreatCantrip || want || item.Cantrips.Any))
+                if ((noSlot || overLine) && (item.Rare || item.IsWearUpgrade || item.GreatCantrip || want || item.Cantrips.Any))
                 {
                     // M6 14 keep every great cantrip (the owner, 2026-11-15): the piece outranks every piece of sell loot: room is made from what she carries, the lowest value per burden first.
                     // M6 14 want room (live 2026-11-17 09:58:23 and 10:01:59, ladder57: three Pyreal Motes the Atlan wand's hunt wanted were left "over the load line" and "no free slot" while the pack held 65 pieces of sell loot): a quest's wanted
@@ -923,7 +949,7 @@ public sealed class MageLootRules
                     {
                         foreach (var loot in picked)
                         {
-                            drops.Add(new RoomDrop(loot, item.Guid, item.Name, Want: want, ForCantrips: want || item.GreatCantrip ? null : item.Cantrips.ToString()));
+                            drops.Add(new RoomDrop(loot, item.Guid, item.Name, Want: want, ForCantrips: want || item.GreatCantrip ? null : item.Cantrips.ToString()) { Upgrade = item.IsWearUpgrade });
                             dropped.Add(loot.Guid);
                             droppedRatio = Math.Max(droppedRatio, loot.ValuePerBurden);
                             carried -= loot.Burden;
@@ -1042,11 +1068,8 @@ public sealed class MageLootRules
     /// <summary>The grade over every piece's: a quest's want may drop any cantrip piece, after all the plain loot.</summary>
     private static readonly CantripGrade MaxGrade = new(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, null);
 
-    /// <summary>
-    /// M6 14 hour load: true for a find the swap may make room for: sell loot (no keep-aside verdict, not the kit's stone, not money) with a value. A wear upgrade is one (it is plain loot for the station's pick, sold if not worn, M6 14
-    /// <c>m6-lore-cantrips</c>): it is ranked first and makes room by the same rule. A keep-aside piece keeps its own rule (a great cantrip's room, or none).
-    /// </summary>
-    private static bool IsSwappable(in MageLootItem item, bool kitStone) => !kitStone && !item.IsMoney && !item.Rare && item.KeepAside is null && item.Value is > 0;
+    /// <summary>Only plain sale loot competes on price. A wear upgrade may make room from sale loot even at a lower price.</summary>
+    private static bool IsSwappable(in MageLootItem item, bool kitStone) => !kitStone && !item.IsWearUpgrade && !item.IsMoney && !item.Rare && item.KeepAside is null && item.Value is > 0;
 
     /// <summary>
     /// M6 14 keep every great cantrip: the sell loot to drop so that <paramref name="piece"/> fits under the load line and, when it goes to the main pack (<paramref name="mainSlot"/>), finds a free slot: from <paramref name="sellLoot"/> not
@@ -1329,6 +1352,12 @@ public sealed class MageLootPlan : LootRules
             var item = Items.First(i => i.Guid == piece);
             var mine = Drops.Where(d => d.ForGuid == piece).ToList();
             var list = string.Join(", ", mine.Select(d => string.Create(CultureInfo.InvariantCulture, $"'{d.Loot.Name}' 0x{d.Loot.Guid:X8} value {d.Loot.Value} burden {d.Loot.Burden} v/b {CantripRoom.Ratio(d.Loot.ValuePerBurden)}")));
+            if (mine[0].Upgrade && !mine[0].Want)
+            {
+                yield return string.Create(CultureInfo.InvariantCulture, $"loot: make room for the wear upgrade '{item.Name}' 0x{item.Guid:X8} (burden {item.Burden}): drop {list}");
+                continue;
+            }
+
             if (mine[0].Swap)
             {
                 // M6 14 hour load (the owner, 2026-11-16): the swap, with every number (M6 14: by value where the slots bind)
@@ -1363,6 +1392,12 @@ public sealed class MageLootPlan : LootRules
         foreach (var s in Shorts)
         {
             var item = Items.First(i => i.Guid == s.Guid);
+            if (item.IsWearUpgrade && !item.GreatCantrip && !s.Want)
+            {
+                yield return string.Create(CultureInfo.InvariantCulture, $"loot: NO ROOM for the wear upgrade '{s.Name}' 0x{s.Guid:X8} (burden {s.Burden}): {s.Why}");
+                continue;
+            }
+
             yield return s.Cantrips is { } cantrips
                 ? string.Create(CultureInfo.InvariantCulture, $"loot: NO ROOM for the cantrip piece '{s.Name}' 0x{s.Guid:X8} ({cantrips}; burden {s.Burden}): {s.Why}; no plain loot and no cantrip piece of a lower grade is left to drop, so it is left on the corpse ({(s.Verdict == MageLootVerdict.Slots ? "no free slot" : "over the load line")}) and the full-pack trip is due (m6-pack-room)")
                 : s.Want
@@ -1490,7 +1525,21 @@ public sealed class MageLootPlan : LootRules
     /// </summary>
     public int WorthALookCount => WorthALookGuids.Count();
 
-    /// <summary>The guids of the items the plan keeps aside as worth a look (the keep-aside rule's matches), in the order they are taken.</summary>
+    /// <summary>Gear to recheck after pickup, including upgrades that matched no keep-aside rule.</summary>
+    internal IEnumerable<uint> WearCandidates => Kept.Where(g => Items.Any(i => i.Guid == g && (i.Look || i.IsWearUpgrade) && !MageLootRules.IsQuestWant(i)));
+
+    // Drop protection starts only after the server put the item in her packs. A completed keep overrides the review.
+    internal void ProtectUpgrades(GameState state)
+    {
+        foreach (var item in Items)
+        {
+            if (item.IsWearUpgrade && (item.ItemType & SelfEquipJudge.CasterType) == 0 && Kept.Contains(item.Guid) && state.Self.Inventory.Find(item.Guid).Held)
+            {
+                SaleDesk.For(state).Packs.WearReview.Add(item.Guid);
+            }
+        }
+    }
+
     public IEnumerable<uint> WorthALookGuids => Kept.Where(g => VerdictOf(g) == MageLootVerdict.KeepAside && Items.Any(i => i.Guid == g && i.Look));
 
     /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the guids of every item the plan keeps aside (<see cref="MageLootVerdict.KeepAside"/>: the rule's matches, the scrolls kept and the quests' wants), in the order they are taken: what the sale never offers.</summary>
@@ -1518,7 +1567,7 @@ public sealed class MageLootPlan : LootRules
             }
 
             // M6 14 keep every great cantrip (the owner, 2026-11-15, amends D149): a heavy great-cantrip piece is kept whatever the self-equip says; the line says which of the two kept it
-            var heavyWhy = Items[i].Gear is { IsUpgrade: true } || !Items[i].GreatCantrip ? "but an upgrade" : "and not an upgrade, but kept for its great cantrip (the owner, 2026-11-15)";
+            var heavyWhy = Items[i].IsWearUpgrade || !Items[i].GreatCantrip ? "but an upgrade" : "and not an upgrade, but kept for its great cantrip (the owner, 2026-11-15)";
             var heavy = _rules.IsHeavy(Items[i]) ? string.Create(CultureInfo.InvariantCulture, $"; heavy (burden {Items[i].Burden} over {_rules.Thresholds.MaxItemBurden}) {heavyWhy}: {gear}") : string.Empty;
             var guid = Items[i].Guid;
             var mine = Drops.Where(d => d.ForGuid == guid).ToList();

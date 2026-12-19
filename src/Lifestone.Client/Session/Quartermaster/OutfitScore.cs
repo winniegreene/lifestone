@@ -20,8 +20,10 @@ public sealed record OutfitVerdict(double XpPerHour, bool Survives, double Death
     /// </summary>
     public double HealthLost { get; init; } = double.NaN;
 
+    internal GearValue? Gear { get; init; }
+
     /// <summary>The verdict as a log fragment.</summary>
-    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"xp_h={XpPerHour:0} survives={(Survives ? "yes" : "no")} death={Death * 100:0.##}% health_lost_a_fight={(double.IsFinite(HealthLost) ? HealthLost.ToString("0", CultureInfo.InvariantCulture) : "n/a")}");
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"xp_h={XpPerHour:0} survives={(Survives ? "yes" : "no")} death={Death * 100:0.##}% health_lost_a_fight={(double.IsFinite(HealthLost) ? HealthLost.ToString("0", CultureInfo.InvariantCulture) : "n/a")}{(Gear is { } value ? " " + value : string.Empty)}");
 }
 
 /// <summary>
@@ -176,6 +178,11 @@ public static class OutfitScore
             return a.Survives ? 1 : -1;
         }
 
+        if (a.Survives && a.Gear.HasValue && b.Gear.HasValue)
+        {
+            return Math.Sign(Gain(b, a, tie));
+        }
+
         var cut = HealthCut(b, a, tie);
         if (cut != 0)
         {
@@ -227,6 +234,14 @@ public static class OutfitScore
             return before.Death > 0 ? (before.Death - after.Death) / before.Death * 100 : 0;
         }
 
+        if (before.Gear is { } worn && after.Gear is { } candidate)
+        {
+            // Log ratios keep the comparison independent of the ground's XP scale and the direction of the swap.
+            var rate = RateWeight * LogChange(before.XpPerHour, after.XpPerHour);
+            var health = tie is null ? 0 : 2 * LogChange(after.HealthLost, before.HealthLost);
+            return Math.Round(candidate.Total - worn.Total + rate + health, 6);
+        }
+
         var cut = HealthCut(before, after, tie);
         if (cut != 0)
         {
@@ -236,6 +251,14 @@ public static class OutfitScore
         return before.XpPerHour > 0 ? ((after.XpPerHour / before.XpPerHour) - 1) * 100 : after.XpPerHour > 0 ? 100 : 0;
     }
 
+    private const double RateWeight = 10;
+
+    // LoreSpend compares a gear upgrade with spending the same XP on training instead.
+    internal static double PointsForRateGain(double percent) => RateWeight * LogChange(100, 100 + percent);
+
+    private static double LogChange(double from, double to) =>
+        double.IsFinite(from) && double.IsFinite(to) ? Math.Log(Math.Max(1, to)) - Math.Log(Math.Max(1, from)) : 0;
+
     /// <summary>True when the health key decides between the two (<see cref="Compare"/>, <see cref="Gain"/>), so the gain is in percent of the health lost a fight and not of the hour.</summary>
     /// <param name="before">The verdict on what she wears.</param>
     /// <param name="after">The verdict on the outfit.</param>
@@ -244,7 +267,7 @@ public static class OutfitScore
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        return before.Survives == after.Survives && HealthCut(before, after, tie) != 0;
+        return before.Gear is null && before.Survives == after.Survives && HealthCut(before, after, tie) != 0;
     }
 
     /// <summary>
@@ -358,12 +381,31 @@ public sealed record OutfitTerms(GearJudgeMode Mode, string Ground, Func<IReadOn
     /// </summary>
     public object? FastKey { get; init; }
 
+    internal GearRating? Gear { get; init; }
+
+    internal OutfitHealthTie? HealthTie { get; init; }
+
+    internal string Unit => Gear is null ? "% of the hour" : "equipment points";
+
+    internal OutfitVerdict Evaluate(IReadOnlyList<Mage.WornPiece> pieces, int? lore, out HerSheet sheet, OutfitFastMemo? memo = null, bool exact = false)
+    {
+        sheet = SheetOf(pieces, lore);
+        var fight = memo?.Fast(this, sheet) ?? Fast(sheet);
+        if (exact && Exact is not null)
+        {
+            fight = Exact(sheet) with { HealthLost = fight.HealthLost };
+        }
+
+        // Two outfits can make the same combat sheet and differ in workmanship or convenience spells.
+        return Gear is null ? fight : fight with { Gear = Gear.Of(pieces, lore) };
+    }
+
     /// <summary>These terms with their sheets read from <paramref name="frame"/>: on a frozen frame, they read nothing the game thread changes.</summary>
     /// <param name="frame">Her state.</param>
     public OutfitTerms Over(HerFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        return SheetOver is { } over ? this with { SheetOf = over(frame) } : this;
+        return this with { SheetOf = SheetOver?.Invoke(frame) ?? SheetOf, Gear = Gear?.Over(frame) };
     }
 
     /// <summary>Why a set is judged on the reference pack and not on the whole ground.</summary>

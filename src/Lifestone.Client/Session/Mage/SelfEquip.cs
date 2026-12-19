@@ -134,7 +134,7 @@ public enum SelfEquipKind
 
     /// <summary>
     /// M6 2 a: an armour or clothing piece whose <see cref="GearScore"/> beats the one worn piece in its coverage by <see cref="SelfEquipJudge.ReplaceMargin"/> (<see cref="SelfEquipChoice.Replaces"/>): that piece comes off, this one goes
-    /// on at <see cref="SelfEquipChoice.Location"/>. Not an <see cref="SelfEquipChoice.IsUpgrade"/> (the loot's keep-aside of heavy finds stays M5 7 D149's); the equip pass acts on it (slice b).
+    /// on at <see cref="SelfEquipChoice.Location"/>.
     /// </summary>
     Replace,
 }
@@ -151,8 +151,11 @@ public sealed record SelfEquipChoice(SelfEquipKind Kind, uint Guid, string Name,
     /// <summary>The decision's verb as the log prints it: wear, swap in, review, no gain from.</summary>
     public string Verb => Kind switch { SelfEquipKind.Wear => "wear", SelfEquipKind.Swap => "swap in", SelfEquipKind.Review => "review", SelfEquipKind.Replace => "replace with", _ => "no gain from" };
 
-    /// <summary>M5 7 D149: true for a wearable upgrade the mage can put on (a Wear in a free slot or a Swap for the held caster), the one kind of heavy find the loot rule keeps aside.</summary>
-    public bool IsUpgrade => Kind is SelfEquipKind.Wear or SelfEquipKind.Swap;
+    /// <summary>Take an upgrade even if the actual swap has to wait for the whole outfit.</summary>
+    public bool IsUpgrade => Kind is SelfEquipKind.Wear or SelfEquipKind.Swap or SelfEquipKind.Replace || UpgradeGain.HasValue;
+
+    /// <summary>A positive decision can wait for a whole outfit swap. Other reviews have no claim on loot space.</summary>
+    public double? UpgradeGain { get; init; }
 
     /// <summary>M6 14 (<c>m6-armour</c>): every worn piece a <see cref="SelfEquipKind.Replace"/> takes off (the wear pick's: a robe can displace several), the first being <see cref="Replaces"/>; empty for a single one.</summary>
     public IReadOnlyList<uint> Displaced { get; init; } = [];
@@ -1075,7 +1078,7 @@ public sealed class SelfEquipJudge
     {
         if (Wear is { } wear && GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery)
         {
-            return WearScore.Judge(candidate, worn, Context(skills), wear).ToChoice(); // M6 14 (m6-armour): the score in percent of her hour
+            return WearScore.Judge(candidate, worn, Context(skills), wear).ToChoice();
         }
 
         var cantrips = UsefulCantrips(appraisal);

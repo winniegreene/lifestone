@@ -977,6 +977,11 @@ public sealed partial class AutopilotScenario
 
         if (at == "cycle")
         {
+            if (level is { } atLevel && _trialCycle is null && _turnInsCycle == 0 && _errandsCycle == 0 && !_options.KillTasks.Any(t => t.Steers))
+            {
+                _options.GroundExperience.Record(_ground.Key, atLevel, tally);
+            }
+
             Emit(new LadderLine(at, _cycle, level, _rung?.Key, _ground.Key, tally, _walkCycleSeconds, _rung?.MoveOn, CastsAKill(_castsCycle, _castsCycleKills), _ladderReason, LadderQuestsDone(), LevelUpSpend.TrainedField(_ladderTrainedCycle), _turnInsCycle, health, _errandsCycle, _survivalHoldsCycle, _survivalLeavesCycle, _lifestoneRecallsCycle, _options.BuffBot, _trialCycle).Text());
             _trialRun ??= _trialCycle; // M6 item 14: a run that fought a cycle of the trial says so on its done line
             _trialCycle = null;

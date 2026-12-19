@@ -1580,7 +1580,7 @@ hands a ground's map to a below-normal thread of its own. `RatingPlay` reads the
 | Step | Thread | When |
 |---|---|---|
 | The dats' tables (`RatingTables.FromDats`: the SpellTable, every War and Life spell's cast seconds, the attack times' readers) | the thinking thread, a job that holds no decision | once, at the first frame of a run |
-| Her sheet (`HerSheetLive.FromState`) and her body (`RatingPlay.BodyOf`) | the game thread | once for the start pick and once at each new buff cycle (`AutopilotScenario.BuffCycles`); the line's `sheet_ms` is its time |
+| Her sheet (`HerSheetLive.FromState`) and her body (`RatingPlay.BodyOf`) | the game thread | at startup, buff cycles and changes to the character or destination in automatic mode |
 | Each ground's map (`RatedGroundMaps.For`) | a below-normal thread of its own (`LowPriorityWork`), one ground at a time | at that pass; with **on** also ahead of the start pick, from the run's first frames; read from the user data, or built |
 | The sums and the pick (`RatedSpotHer.Of`, `SpotRanking.Rank`, `GroundPickRule.Decide`) | the thinking thread, when it is free | after the last map |
 
@@ -1605,9 +1605,28 @@ The first build, measured by `RatingPlayTests.Every_hand_ground_s_map_is_built_f
 embedded profiles took 132.0 s in all, from 2.6 s (tusker-retreat) to 17.2 s (black-spawn-den-aluvian). A map read
 back from the user data is rated in the same pass with no build.
 
-**The pick** (`GroundPickRule`; the owner's rules are in [autopilot-rules.md](autopilot-rules.md), "Picking a
-dungeon"). Each ground's figure is the ranking's for her: the higher of its best spot held and its round walked, at
-`SpotPace.MeasuredLive` and a death bar of 0.01, the spots verb's default. One line a pass:
+**Picking a ground.** Qwinnie's sprint uses `pick = rating`. Her opening quests and the 10–14 Retreat and
+Burrow window stay in the file. From the Lodge onward, the enabled dungeons use `auto`. The built-in level bands
+still provide a fallback and identify each ground's protection requirements. An explicit range, `command` or
+`never` in a character file still limits the automatic choices.
+
+The rating checks the whole route from town including the entry portal. Both trips to Tusker Island start at
+level 10. The Refuge route permits the Lodge at 10 and the Cave at 12. The Facility Hub route to either opens
+at 15. Abode opens at 20, Habitat at 25, Quarters at 30, Barracks at 40 and Armory at 50. These are admission
+levels. A switch must also pass the character's gate, the route safety checks and the combat estimate.
+
+`GroundPickRule` takes the better of a stationary spot and a walking tour at `SpotPace.MeasuredLive` with a
+modeled pack death probability of at most 1%. It estimates net XP per hour using the current run speed, the
+admitted route's walking distance, a normal buff cycle and the default town trip duration. A completed hunting
+cycle contributes actual combat XP divided by elapsed time including travel, restocking and recovery. The latest
+eligible cycle per ground is kept in memory. A full cycle weighs as much as the prediction. Its weight halves
+every five levels. Short samples (under five kills or one minute), quest errands, trials, turn-ins, assisted
+placements, grants and reconnects are excluded. The log shows the model and any measurement separately.
+
+A switch normally requires a 20% improvement. If the current map has no survivable hunt, an eligible positive
+alternative can win immediately. Missing map data leaves the usual ladder in charge. The client only takes an
+automatic switch in town. It checks the destination's gate again at the take and uses that ground's combat
+margin. A trial, a directed hunt or a quest takes priority.
 
 ```
 rating-pick: mode=report buff_cycle=N today=<key> today_xp_h=<n> rated=<key> rated_xp_h=<n> gain=+x% bar=+20% survives=yes|no|unknown would=stay|leave acts=no|switch|switch-at-town why=<rule> at=run-start|buff-cycle|asked-again sums_ms= sheet_ms= grounds= rated_grounds= kinds= maps_built= maps_built_ms=
@@ -1683,7 +1702,8 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
    switched to again before a later buff cycle's sums.
 5. **A pick is not carried stale.** Sums made at another level, or weighed against another ground than the one she
    now sets off for, are not acted on, and the grounds are rated again on her live sheet (`RatingPlay.RateAgain`).
-   `TODO(rating-pick-lapsed-buff)`: a buff that lapsed since the sums is not read; the next buff cycle's sums are.
+   A change in level, XP spent, spell count, enchantments, town gear, recent hunts or fallback destination triggers
+   another pass in automatic mode. Returning to town refreshes the comparison before a new switch.
 6. **An order outranks it.** A `hunt` order's take ends her switch (`cancelled:hunt-order`, `OrderLeases.YieldsTo`).
 
 ```
@@ -1701,8 +1721,8 @@ pick and its wait are proved the same way.
 On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays her own ladder with no order
 ([session.md](session.md) section 219).
 
-- `TODO(rating-live-quests)` and `TODO(rating-live-jump)`: her portal quests and her Jump are not read from the live
-  state, so a quest-held way in and a way that needs a flight count as closed to her.
+- The live rating reads Run and Jump from the character. A missing skill keeps routes requiring a jump closed.
+  `TODO(rating-live-quests)` still applies to portals requiring quest flags.
 
 **The files for the MCP.** With a steer folder, each pass writes `rating-sheet.json` (her built sheet,
 `HerSheetJson`) and `rating-pick.json` (every ground's row, the pick and the named gaps) there. The MCP's `rate` reads
@@ -1724,31 +1744,50 @@ simulator's files are read as before ([session.md](session.md) section 217.1).
 
 ## 12. An outfit's score
 
-`--outfit-score=off|report|on` (default on since Dora's report and acting proof, outfit-report-3 and outfit-act-1; `AutopilotOptions.OutfitScore`). The code is
-`Session/Quartermaster/OutfitScore.cs` and `OutfitScoreDesk.cs`. An outfit is ranked by one number: her experience an
-hour on the ground she goes to, all in with her heals, on her sheet in that outfit (`OutfitSheet.With`, section 1).
-There is a survival floor. An outfit qualifies when at most `GroundPickRule.DeathBar` (1 in 100) of the fights at the
-ground's pack are not won. Among those that qualify, the higher rate wins; with none qualifying, the lower share not
-won wins (`OutfitScore.Compare`). The score adds no fight formula: it is the rating's own.
+The default `--outfit-score=on` ranks complete outfits. The first question is whether she survives the ground's
+reference pack. At most one fight in a hundred may be lost (`GroundPickRule.DeathBar`). If neither outfit qualifies,
+the lower loss rate wins. If both qualify, the larger equipment score wins. The combat simulator still reports XP
+per hour and health lost per fight in their own units.
 
-**The health key** (`--outfit-armour=off|report|on`, default off; `AutopilotOptions.OutfitArmour`,
-`OutfitScoreDesk.ArmourMode`; it needs `--outfit-search`, and without it logs `TODO(outfit-armour-needs-search)` and
-reads off). Each verdict carries `HealthLost`: the health she loses in one fight at the ground's reference pack, in
-health points, before her heals (`GroupRating.HealthLost` of `Fast`). `Exact` does not read it, so each finalist's
-exact verdict takes its own outfit's `Fast` figure (`OutfitSearchJob.RunExact`). With the key (`OutfitHealthTie`, the
-swap margin in percent of the hour), `Compare` has three keys in one order: the floor; then, where both survive with
-rates within the margin of the higher, the one that loses at least `OutfitHealthTie.Cut` (5%, the owner's ruling in
-[autopilot-rules.md](autopilot-rules.md), "Gear and supplies") less health a fight, the cut in percent of the larger
-figure; then the higher rate. `Gain` follows the same order: where the health key decides (`OutfitScore.ByHealth`), the
-gain is that cut, so a set that ties the robe on the hour and takes less damage clears the swap margin. An unread
-figure decides nothing. The key exists because the spot ranking fills her hour with kills capped by each slot's
-respawn and her busy time (`SpotRanking`, `Context.Score`): when she is not busy all the hour, armour that cuts the damage she
-takes only adds idle time, and every outfit earns the same. Within the margin the order is not transitive; every
-sort ends on the guids, so the search stays deterministic. An all-around verdict (section 15) carries the sum of its
-grounds' figures. The figure is the rating's own incoming model, so it ranks outfits on one model: on the Armored
-Tusker it reads about half of what Qwinnie took live (m6r6 one-window.log, 2026-12-08 00:26:55 to 00:27:05 UTC: 21
-hits for 118 health; `fight-sim matchup 11540 --her Qwinnie`: a mean hit of 2.7 at 24.8 attacks a minute). The cause
-is not known yet. The gap scales both outfits' figures alike unless it depends on armour.
+### Equipment points
+
+`Quartermaster/GearRating.cs` defines the mage's preference weights. These are policy choices. The game supplies
+the appraisal, skills, activation rules and spell rows. `OutfitTerms.Evaluate` adds the breakdown to the combat verdict
+for the resulting outfit. A swap loses the lines on every displaced item and keeps those on everything else, including
+the caster in her hands. For a ring or bracelet the single-piece judge tries each unpinned side.
+
+| Contribution | Points |
+|---|---|
+| Useful cantrip | 100 per tier from Minor (1) through Legendary (4) for an attribute or a useful trained, specialised or planned skill |
+| Other defensive cantrip | 30 per tier for armour, wards, vitals and regeneration |
+| Base armour | Up to 10 per covered part, multiplied by `level / (level + ArmorReport.ArmorMod)` using the item's own armour level |
+| Resistances | Base armour points times one quarter of the sum of the mean protection across damage types and the mean on the ground, each protection limited to 0–2 |
+| Workmanship | `2 / sqrt(workmanship)` per armoured part with known positive workmanship. Lower is easier to tinker. |
+| Ordinary beneficial spell | `0.5 × (1 + power / (100 + power))` per built-in line. Even the strongest is worth less than a point because the mage casts her own buffs. |
+
+Only active lines count. An already lit piece keeps its magic. Otherwise the item needs current mana above one and
+must meet the activation requirements at the lore being evaluated. The strongest tier of each cantrip line and the
+strongest ordinary buff of each category count once. Item enchantments that act on individual pieces count separately.
+Temporary casts on gear supply no built-in spell points. The armour and resistance terms use the same underlying
+item values as the combat sheet. Outdoors, protection is averaged over the damage types of all the planned grounds.
+
+`OutfitScore.Gain` adds the difference in equipment points to ten times the natural log of the ratio of the two
+XP rates (new over old). With `--outfit-armour=on` it also adds twice the natural log of the ratio of health lost
+per fight (old over new). Each input is floored at one and an unread pair adds zero. This makes the same proportional
+change worth the same on every ground. The swap margin applies to the combined point gain. Lore spending converts
+the alternative skill training's rate gain to the same units. The survival check always comes first.
+
+Combat-only comparisons, including the simulator calibration below, retain percentage gains and the optional health
+tie break. The combat cache can serve two outfits with identical sheets. The equipment comparison still reads each
+outfit's own workmanship and spell lines. Frozen searches cache each piece's contributions per lore level, and the
+gear keep reuses the search's pool and combat cache.
+
+### Combat estimates
+
+The health contribution uses `Fast` even for exact finalists. The spot ranking itself does not report health.
+The incoming model has a known calibration gap. On the Armored Tusker it reads about half of what Qwinnie took live
+(m6r6 one-window.log, 2026-12-08 00:26:55 to 00:27:05 UTC, 21 hits for 118 health, compared with a mean hit of 2.7
+at 24.8 attacks a minute in `fight-sim matchup 11540 --her Qwinnie`). Whether the gap depends on armour is unknown.
 
 - **`Exact`** ranks the ground's map on the outfit's sheet (`RatedSpotHer.Of` at the death bar, then
   `GroundPickRule.Rate`). It is one spot ranking: seconds of work. Where it reads no death figure it counts 1
@@ -1817,14 +1856,16 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   not in the pool.
 - **Dominance** (`OutfitVector.Dominates`): within one shape (a coverage, or a jewellery slot set) a piece goes when
   another has at least its strength on every spell line (the extract's value; a multiplier's distance from 1), its armour
-  against each damage type, lights no later and is no heavier. A ring or a bracelet goes only when two others dominate
+  level and protection against each damage type, lights no later, is no heavier and has equally good or better workmanship. A ring or a bracelet goes only when two others dominate
   it. A worn or pinned piece never goes. Equal pieces keep the lower guid.
-- **The body:** every exact cover of the parts her armour covers now, the robe one piece of four parts, up to
-  `ArmourSetRule.MaxSets` (reaching it logs `TODO(outfit-max-sets)`). No part she covers now goes bare.
-- **The free places** (underwear, neck, wrists, fingers, trinket) of the best `CoversFilled` covers by `Fast` and of
-  hers are filled greedily by the `Fast` gain each piece adds over what is lit, then one pass of single replacements.
-  Where no piece adds, a piece lit now with a spell takes a free place on a tie, the strongest lines first; a piece
-  with no spell, or one dark now, never does. A line counts once, at its top value, as the server stacks it.
+- **Body coverage.** The search starts with pinned pieces and tries legal covers of all parts she already covers.
+  It tries higher-scoring pieces first, up to `ArmourSetRule.MaxSets` covers. A previously armoured part must retain
+  armour. If worn gear is unread the visit defers the search.
+- **Free places.** For the top `CoversFilled` covers and her own, the search fills bare body parts, underwear and
+  jewellery greedily by the positive gain over the current outfit. It then tries single replacements, including each
+  body piece of the same coverage now that jewellery may duplicate a line. Pins stay put.
+  The cover limit and greedy fill bound the work, so the result can miss an improvement requiring several simultaneous
+  changes.
 - **Her empty places:** what she wears, its free places filled the same way with no replacement, is scored too
   (`OutfitProfileRun.Filled`) and joins the finalists. An empty place asks no margin: when no outfit beats hers over
   the margin and the filled one does not lower her score (`Compare` at or above zero), it is the pick
@@ -1852,8 +1893,7 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   (`OutfitSearchTimingTests.Four_cores_pick_what_one_picks`). `Compare` picks, and the pick replaces what she wears only over the swap margin (her empty places above
   ask none).
 - **The health key** (section 12, `--outfit-armour`): at `on`, every order here (the covers, the fills, the
-  finalists, the pick) and the gear keep's worths call `Compare` and `Gain` with `OutfitHealthTie`, and the plan's
-  reason names the gain "of the health she loses a fight" when the key decided it. At `report` each profile is searched
+  finalists, the pick) and the gear keep's worths use the health contribution described above. At `report` each profile is searched
   a second time with the key over the same scored outfits (`OutfitProfileRun.Would`; their exact scores run in the same
   job), and one line gives what it would choose (`outfit armour (report): profile=<p> ground=<g> would choose [...]
   xp_h=<n>, gain <n>% <unit>: health lost a fight <worn> -> <would>; acted on: [...]`), while the search's own pick is
@@ -1945,6 +1985,10 @@ It is the one rule for her armour, clothing and jewellery, wherever a piece is: 
 bank or in the villa's chests. Each town visit runs it in this order:
 
 1. **Rank.** Every piece she owns is held for an outfit or a job, kept as a spare, or let go, with its reason.
+   When the current plan fills a slot with a higher-scoring copy that covers the old piece's lines, the spare is
+   redundant. A better active cantrip can outweigh a loss of base armour.
+   A paired slot needs both places filled. Pins, explicit keeps, quest items, jobs and other planned outfits keep
+   their claim. Worn gear stays off the sale list until it actually comes off.
 2. **Take back.** With the answer in and before the sale's list is read, she stops at the bot for the bank alone
    ("The visit", below): what the keep lets go comes back, and what this outfit wears comes back.
 3. **Sell.** The sale takes every piece the keep lets go, from the main pack and from the side packs.
@@ -1970,13 +2014,11 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   (`CantripRoom.IsUsefulGreatPiece`: no defence skill asked, a Major or better cantrip of use to her). Its share is what it recovers of
   the planned piece: `OutfitScore.Gain` of the outfit with it over the outfit with the slot empty, against the same
   for the planned piece (`GearKeep.Share`; 1 when it is as good). A stand-in is jewellery of the same slots, or armour
-  or clothing that covers the same parts or fewer (`GearKeep.StandsFor`), so a smaller piece may back up a larger one. An armour piece often gains nothing in the score's
-  own units: its burden costs the hour a little, and the health key reads a cut under 5% as none. The share is then
-  read on the health lost a fight, the planned piece's saving against the stand-in's; 0 when the planned piece saves
-  none there either. The
-  stand-in is a spare, and held, when its share is at least the bar. A piece is a spare for the planned piece it
-  recovers most of; one stand-in a planned piece, so the spares are never more than the pieces of the outfits she
-  plans.
+  or clothing that covers the same parts or fewer (`GearKeep.StandsFor`), so a smaller piece may back up a larger one.
+  If the planned piece gains nothing, the share uses health saved per fight. It is zero if the planned piece also
+  saves no health. A stand-in qualifies above the bar or at it. A piece that backs up several outfits gets credit
+  for its best showing. A drained item gets no spell points until recharged. This is separate from a permanent
+  activation failure.
 - **Which stand-ins.** Of a planned piece's stand-ins over the bar she takes the smaller first (fewer parts covered:
   more pieces worn, so more cantrips), then the lower workmanship (a tinker's difficulty rises with the item's
   workmanship, ACE `RecipeManager.GetTinkerChance`), then the higher share; two for a place, so four for a pair of
@@ -2106,10 +2148,10 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   chest was seen this session; until then nothing is refused or trimmed. A piece the keep stores is recorded in the
   villa's book, and with the keep acting the trip records every weighed wearable it finds in an open chest, so the
   keep judges what the chests hold. With the keep on, gear no keep has judged yet is not stored.
-- **The log:** `gear-keep: holds '<name>' <place> as <reason>, worth <w>% of the hour (<ground>)`, `gear-keep: not
-  held '<name>' <place>: <why>; the sale takes it`, `gear-keep: let go '<name>' #<n> rank <r> (<w>% of the hour on
-  <ground>) for '<name>' rank <r2>`, `gear-keep: let go '<name>' 0x<guid> #<n> for the fill target: worth <w>% of
-  the hour (<class>), slot <slot>, spare <k>, rank <r>; the bot's fill <b>% (<u> of <c>) to <a>% (<v> of <c>)` (the
+- **The log:** `gear-keep: holds '<name>' <place> as <reason>, worth <w> equipment points (<ground>)`, `gear-keep: not
+  held '<name>' <place>: <why>; the sale takes it`, `gear-keep: let go '<name>' #<n> rank <r> (<w> equipment points on
+  <ground>) for '<name>' rank <r2>`, `gear-keep: let go '<name>' 0x<guid> #<n> for the fill target: worth <w>
+  equipment points (<class>), slot <slot>, spare <k>, rank <r>; the bot's fill <b>% (<u> of <c>) to <a>% (<v> of <c>)` (the
   list's row), `gear-keep: room: <free> of <capacity> free with the bot, <d> to deposit, <k> let go, <m> to the villa,
   <s> to the sale; <q> not held asked back, <t> let go for the fill target; the bot's fill <b>% (<u> of <c>) before,
   <a>% (<v> of <c>) after, target 80% (<x> of <c>)`, `gear-keep: room: the fill target is not met: ...` and

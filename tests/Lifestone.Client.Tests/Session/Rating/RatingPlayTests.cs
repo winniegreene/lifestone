@@ -281,6 +281,84 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.True(built > 0);
     }
 
+    [Theory]
+    [InlineData("tusker-lodge", 10, "by-refuge")]
+    [InlineData("tusker-cave", 12, "by-refuge")]
+    [InlineData("tusker-cavern", 15, "by-facility-hub")]
+    [InlineData("tusker-abode", 20, "by-facility-hub")]
+    [InlineData("tusker-habitat", 25, "by-facility-hub")]
+    [InlineData("tusker-quarters", 30, "by-facility-hub")]
+    [InlineData("tusker-barracks", 40, "by-facility-hub")]
+    [InlineData("tusker-armory", 50, "by-facility-hub-barracks")]
+    public void The_whole_journey_must_admit_a_candidate(string key, int minimum, string route)
+    {
+        var ground = GroundCatalog.Get(key);
+        Assert.Null(GroundPickRule.Route(ground, minimum - 1, false).Route);
+        Assert.Equal(route, GroundPickRule.Route(ground, minimum, false).Route?.Key);
+        Assert.Null(AutopilotGroundRules.Of("sprint.ini", AutopilotSettingsFile.Sprint()).Refusal(key, GroundTaker.Rating, minimum));
+    }
+
+    [Fact]
+    public void Net_experience_compares_run_speed_and_real_cycle_cost_without_overriding_survival()
+    {
+        var lodge = Ground("tusker-lodge", 12000);
+        var route = GroundPickRule.Route(GroundCatalog.Get(lodge.Key), 10, false).Route;
+        var slow = GroundPickRule.Net(lodge, 10, 3, route, null);
+        var fast = GroundPickRule.Net(lodge, 10, 8, route, null);
+        Assert.True(slow.XpPerHour < fast.XpPerHour && fast.XpPerHour < lodge.XpPerHour);
+        var history = new GroundExperience();
+        var trip = new AutopilotTally { Kills = 12, Xp = 900, Seconds = 1800 };
+        history.Record(lodge.Key, 10, trip);
+        var observed = history.Recent[lodge.Key];
+        var low = GroundPickRule.Net(lodge, 10, 8, route, observed);
+        var later = GroundPickRule.Net(lodge, 20, 8, route, observed);
+        Assert.True(low.XpPerHour < later.XpPerHour && later.XpPerHour < fast.XpPerHour);
+        Assert.Contains("observed=1800/h", low.Why, StringComparison.Ordinal);
+        Assert.Equal(0, GroundPickRule.Net(lodge with { XpPerHour = 0 }, 10, 8, route, observed).XpPerHour);
+        Assert.Null(GroundPickRule.Net(lodge with { XpPerHour = null }, 10, 8, route, observed).XpPerHour);
+        trip.Reconnects = 1;
+        history.Record(lodge.Key, 11, trip);
+        Assert.Same(observed, history.Recent[lodge.Key]);
+        GroundPick Choose(RatedGround current) => GroundPickRule.Decide(RatingPlayMode.On, lodge.Key,
+            [current, Ground("tusker-cave", 11000)], true, false);
+        Assert.False(Choose(fast).Wants);
+        Assert.True(Choose(low).Wants);
+    }
+
+    [RequiresDatsFact]
+    public void An_open_hunt_reacts_to_levels_and_spending_without_waiting_for_a_buff_cycle()
+    {
+        var state = Mage();
+        var q = state.Self.Qualities;
+        q.Skills[MageTemplate.Jump] = new SkillDesc(MageTemplate.Jump, 100, 1, 3u, 0, 10u, 0, 0);
+        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
+        var body = RatingPlay.BodyOf(state, HerSheetLive.FromState(state, tables.Tables, 0), tables.Jump);
+        Assert.True(body.JumpSkill > 0);
+        static Task Now(string name, Action work) { work(); return Task.CompletedTask; }
+        var play = new RatingPlay(RatingPlayMode.On, fixture.Dats, null, null, string.Empty, new Sink([]), Now, Now,
+            () => false, TimeProvider.System, () => [GroundCatalog.Get(Burrow)]);
+        play.AskStart();
+        void Advance(double now)
+        {
+            for (var i = 0; i < 6; ++i)
+            {
+                play.Tick(state, now, 0, Burrow, true, false);
+            }
+        }
+
+        Advance(0);
+        Assert.Equal(1, play.Last?.Pass);
+        q.Ints[PlayerQualities.LevelProperty]++;
+        Advance(1);
+        Assert.Equal(61, play.Last?.Level);
+        Assert.Equal(2, play.Last?.Pass);
+        Advance(2);
+        Assert.Equal(2, play.Last?.Pass);
+        q.Int64s[PlayerQualities.AvailableExperienceProperty] = 500;
+        Advance(3);
+        Assert.Equal(3, play.Last?.Pass);
+    }
+
     private static RatedGround Ground(string key, double? xp, bool open = true, bool generated = false) => new(key, key, xp, 0, open, generated, "a test's");
 
     /// <summary>The rule's table: the margin, survival, where she stands, a generated ground with and without a grounds folder, a held ground, and what each mode does with it.</summary>

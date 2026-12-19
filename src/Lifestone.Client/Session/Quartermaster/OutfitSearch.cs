@@ -21,6 +21,9 @@ public enum OutfitLight
 
     /// <summary>Never lit for her as she is built (a skill, a heritage, or a limit that lore does not lift).</summary>
     Never,
+
+    /// <summary>The piece can be recharged. Its magic contributes nothing until then.</summary>
+    Drained,
 }
 
 /// <summary>
@@ -30,7 +33,7 @@ public enum OutfitLight
 /// <param name="Shape">Its coverage (ClothingPriority) for armour and clothing; its jewellery slots (EquipMask) for jewellery.</param>
 /// <param name="Jewellery">True for jewellery and the trinket.</param>
 /// <param name="Lines">Each spell line by (enchantment type, key) with its strength: the extract's value, or its distance from 1 for a multiplier; a spell outside the extract is a line of its own, keyed (0, id).</param>
-/// <param name="Armour">Its armour level times its protection against each of the seven damage types (slash to lightning, <see cref="RatingElements.Names"/>).</param>
+/// <param name="Armour">Its protection against each of the seven damage types (slash to lightning, <see cref="RatingElements.Names"/>).</param>
 /// <param name="Burden">Its burden.</param>
 /// <param name="Light">When it lights.</param>
 /// <param name="LoreAt">The Arcane Lore it lights at, for <see cref="OutfitLight.Lore"/>; 0 otherwise.</param>
@@ -61,18 +64,29 @@ public sealed record OutfitVector(uint Guid, uint Shape, bool Jewellery, IReadOn
         var armour = new double[RatingElements.Count];
         for (var e = 0; e < armour.Length; e++)
         {
-            armour[e] = level == 0 ? 0 : level * GearScore.ModVs(a, RatingElements.BitOf(e), out _);
+            armour[e] = level == 0 ? 0 : GearScore.ModVs(a, RatingElements.BitOf(e), out _);
         }
 
-        var (light, at) = !a.Spells.Any() || SelfEquipJudge.ActivationUnmet(a, skills) is null
+        var (light, at) = WearScore.SpellsOff(a, skills) is null
             ? (OutfitLight.Now, 0)
-            : SelfEquipJudge.LoreShort(a, skills, out var lore, out var difficulty) is not null && SelfEquipJudge.ActivationUnmet(a, SelfEquipJudge.WithLore(skills, lore, difficulty)) is null
+            : SelfEquipJudge.LoreShort(a, skills, out var lore, out var difficulty) is not null && WearScore.SpellsOff(a, SelfEquipJudge.WithLore(skills, lore, difficulty)) is null
                 ? (OutfitLight.Lore, difficulty)
                 : (OutfitLight.Never, 0);
-        return new OutfitVector(piece.Guid, jewellery ? piece.ValidLocations & ArmourStore.JewelleryLocations : piece.Coverage, jewellery, lines, armour, piece.Burden, light, at);
+        if (light == OutfitLight.Never && a.ItemMaxMana > 1 && a.ItemMana is 0 or 1 && SelfEquipJudge.ActivationUnmet(a, skills) is null)
+        {
+            light = OutfitLight.Drained;
+        }
+
+        return new OutfitVector(piece.Guid, jewellery ? piece.ValidLocations & ArmourStore.JewelleryLocations : piece.Coverage, jewellery, lines, armour, piece.Burden, light, at) { Level = level, Workmanship = level > 0 && a.Workmanship is > 0 and var work ? work : int.MaxValue };
     }
 
-    private int LightKey => Light switch { OutfitLight.Now => 0, OutfitLight.Lore => LoreAt, _ => int.MaxValue };
+    internal int Level { get; init; }
+    internal int Workmanship { get; init; } = int.MaxValue;
+
+    private int LightKey => Light switch { OutfitLight.Now => 0, OutfitLight.Lore => LoreAt, OutfitLight.Drained => int.MaxValue - 1, _ => int.MaxValue };
+
+    internal bool CoversLines(OutfitVector other) => LightKey <= other.LightKey
+        && other.Lines.All(line => Lines.TryGetValue(line.Key, out var value) && value >= line.Value - Eps);
 
     /// <summary>
     /// True when this piece dominates <paramref name="other"/>: the same shape, at least its strength on every line it has, at least its armour against each damage type, lit no later and no heavier; a piece equal on all of it
@@ -82,21 +96,13 @@ public sealed record OutfitVector(uint Guid, uint Shape, bool Jewellery, IReadOn
     public bool Dominates(OutfitVector other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        if (Shape != other.Shape || Jewellery != other.Jewellery || LightKey > other.LightKey || Burden > other.Burden)
+        if (Shape != other.Shape || Jewellery != other.Jewellery || Burden > other.Burden || Level < other.Level || Workmanship > other.Workmanship || !CoversLines(other))
         {
             return false;
         }
 
-        var strict = LightKey < other.LightKey || Burden < other.Burden || Lines.Keys.Any(k => !other.Lines.ContainsKey(k));
-        foreach (var (key, theirs) in other.Lines)
-        {
-            if (!Lines.TryGetValue(key, out var mine) || mine < theirs - Eps)
-            {
-                return false;
-            }
-
-            strict |= mine > theirs + Eps;
-        }
+        var strict = Level > other.Level || Workmanship < other.Workmanship || LightKey < other.LightKey || Burden < other.Burden
+            || Lines.Count > other.Lines.Count || other.Lines.Any(line => Lines[line.Key] > line.Value + Eps);
 
         for (var e = 0; e < Armour.Length; e++)
         {
@@ -141,6 +147,8 @@ public sealed class OutfitProfileRun
 {
     internal OutfitProfileRun(OutfitProfile profile) => Profile = profile;
 
+    internal OutfitFastMemo? Memo { get; init; }
+
     /// <summary>The profile.</summary>
     public OutfitProfile Profile { get; }
 
@@ -168,7 +176,7 @@ public sealed class OutfitProfileRun
     /// <summary>The pick after the exact scores (or the fast ones where none ran), or null before.</summary>
     public OutfitCandidate? Pick { get; internal set; }
 
-    /// <summary>The pick's gain over what she wears (<see cref="OutfitScore.Gain"/>): in percent of the hour, or of the health lost a fight where <see cref="GainByHealth"/>.</summary>
+    /// <summary>The pick's gain over what she wears, in the active score's units (<see cref="OutfitScore.Gain"/>).</summary>
     public double Gain { get; internal set; }
 
     /// <summary>True when the pick replaces what she wears (its gain is over the swap margin), or adds to it (<see cref="Fills"/>).</summary>
@@ -186,7 +194,7 @@ public sealed class OutfitProfileRun
     public OutfitProfileRun? Would { get; internal set; }
 
     /// <summary>The unit of <see cref="Gain"/> in words.</summary>
-    internal string GainUnit => GainByHealth ? "of the health she loses a fight" : "of the hour";
+    internal string GainUnit => Worn.Fast.Gear.HasValue ? " equipment points" : GainByHealth ? "% of the health she loses a fight" : "% of the hour";
 }
 
 /// <summary>The search's answer: the plan for the ground she sets off for, the other profiles' outfits, and the log lines.</summary>
@@ -197,6 +205,10 @@ public sealed record OutfitSearchResult(ArmourSetPlan Plan, IReadOnlyList<Outfit
 {
     /// <summary>True when the plan was made from the scores; false for a plan that keeps what she wears because the search did not finish (<see cref="OutfitSearch.LateTodo"/>).</summary>
     public bool Made { get; init; } = true;
+
+    // The keep ranks alternatives on precisely the pool and skill readings that produced the plan.
+    internal IReadOnlyList<OwnedArmour>? Pool { get; init; }
+    internal IReadOnlyDictionary<uint, OutfitVector>? Vectors { get; init; }
 
     /// <summary>The health key the picks were ordered by (<c>--outfit-armour=on</c>), or null: the gear keep's worths order by it too.</summary>
     public OutfitHealthTie? Tie { get; init; }
@@ -261,7 +273,24 @@ public static class OutfitSearch
 
     /// <summary>The outfit's key: its guids in order.</summary>
     /// <param name="pieces">Its pieces.</param>
-    public static string KeyOf(IEnumerable<OwnedArmour> pieces) => string.Join(",", pieces.Select(p => p.Guid).Order().Select(g => g.ToString("X8", CultureInfo.InvariantCulture)));
+    public static string KeyOf(IEnumerable<OwnedArmour> pieces)
+    {
+        var guids = pieces.Select(p => p.Guid).ToArray();
+        Array.Sort(guids);
+        // The cache looks up each trial outfit several times. Format its sorted ids in one allocation.
+        return string.Create(Math.Max(0, guids.Length * 9 - 1), guids, static (dest, ids) =>
+        {
+            for (var i = 0; i < ids.Length; i++)
+            {
+                if (i != 0)
+                {
+                    dest[i * 9 - 1] = ',';
+                }
+
+                ids[i].TryFormat(dest[(i * 9)..], out _, "X8", CultureInfo.InvariantCulture);
+            }
+        });
+    }
 
     /// <summary>
     /// The Arcane Lore she can buy within <paramref name="ahead"/> levels: her lore on her own plus the ranks that <paramref name="share"/> of the experience between her level and that level buys on her lore's list
@@ -337,9 +366,14 @@ public static class OutfitSearch
         ArgumentNullException.ThrowIfNull(profiles);
         var started = time?.GetTimestamp() ?? 0;
         var pinned = owned.Where(p => context.Pinned?.Invoke(p.Guid) == true).Select(p => p.Guid).ToHashSet();
-        var frozen = new GearContext(frame is null ? context.Skills : new QualitiesSkills(frame.Qualities), context.Element, context.DamageTypes, context.Useful, context.SpellName) { Pinned = pinned.Contains };
+        var frozen = new GearContext(frame is null ? context.Skills : new QualitiesSkills(frame.Qualities), context.Element, context.DamageTypes, context.Useful, context.SpellName)
+        {
+            Pinned = pinned.Contains,
+            LitBy = frame is null ? context.LitBy : guid => WearScore.LitOn(frame.Qualities, guid),
+        };
         var over = new Dictionary<OutfitTerms, OutfitTerms>(ReferenceEqualityComparer.Instance);
-        OutfitTerms Over(OutfitTerms t) => frame is null ? t : over.TryGetValue(t, out var o) ? o : over[t] = t.Over(frame);
+        OutfitTerms Over(OutfitTerms t) => over.TryGetValue(t, out var o) ? o
+            : over[t] = frame is null ? t with { Gear = t.Gear?.Over(null) } : t.Over(frame);
         List<OutfitProfile> frozenProfiles = [.. profiles.Select(p => p with { Terms = Over(p.Terms) })];
         return new OutfitSearchStart([.. owned], [.. worn], frozen, terms, frozenProfiles, time, armour, weighing, time is null ? 0 : time.GetElapsedTime(started).TotalMilliseconds);
     }
@@ -368,17 +402,18 @@ public static class OutfitSearch
         var pool = Pool(owned, context, out var refused, out var dominated, out var vectors, weighing);
         var tie = new OutfitHealthTie(terms.Weights.SwapMargin);
         var acting = armour == GearJudgeMode.On ? tie : null;
-        double? Lit(OwnedArmour p) => vectors.GetValueOrDefault(p.Guid) is { Light: OutfitLight.Now, Lines.Count: > 0 } v ? v.Lines.Values.Sum() : null;
+        double? Lit(OwnedArmour p) => vectors.GetValueOrDefault(p.Guid) is { Light: OutfitLight.Now, Lines.Count: > 0 } v
+            && WearScore.SpellsCount(ArmourSetRule.AsWorn(p), context.Skills, 0, context.LitBy) ? v.Lines.Values.Sum() : null;
         var runs = new OutfitProfileRun[profiles.Count];
         var memo = weighing?.Scores ?? new OutfitFastMemo();
         memo.KeepOnly(profiles.Select(p => p.Terms));
         void One(int i)
         {
             var cache = new ConcurrentDictionary<string, Lazy<OutfitCandidate>>(StringComparer.Ordinal);
-            var run = Search(profiles[i], pool, worn, dominated, Lit, acting, cache, memo, gang);
+            var run = Search(profiles[i], pool, worn, dominated, Lit, acting, cache, memo, gang, context.Pinned);
             if (armour == GearJudgeMode.Report)
             {
-                run.Would = Search(profiles[i], pool, worn, dominated, Lit, tie, cache, memo, gang);
+                run.Would = Search(profiles[i], pool, worn, dominated, Lit, tie, cache, memo, gang, context.Pinned);
             }
 
             runs[i] = run;
@@ -396,7 +431,7 @@ public static class OutfitSearch
             gang.For(runs.Length, One);
         }
 
-        return new OutfitSearchJob(runs, vectors, terms.Weights.SwapMargin, refused, time is null ? 0 : time.GetElapsedTime(started).TotalMilliseconds) { Time = time, Acting = acting, Tie = tie };
+        return new OutfitSearchJob(runs, vectors, terms.Weights.SwapMargin, refused, time is null ? 0 : time.GetElapsedTime(started).TotalMilliseconds) { Time = time, Acting = acting, Tie = tie, Pool = pool };
     }
 
     /// <summary>The pool: the pieces she can wield that need no defence skill (worn pieces always), less the dominated ones; ordered by shape, then guid.</summary>
@@ -416,7 +451,13 @@ public static class OutfitSearch
 
             if (a is { IsNotFound: false })
             {
-                kept.Add((p, weighing is null ? OutfitVector.Of(p.Piece, context.Skills) : weighing.Vector(p.Piece, context.Skills, stamp!)));
+                var vector = weighing is null ? OutfitVector.Of(p.Piece, context.Skills) : weighing.Vector(p.Piece, context.Skills, stamp!);
+                if (p.Place == ArmourPlace.Worn && vector.Light != OutfitLight.Now && context.LitBy?.Invoke(p.Guid) == true)
+                {
+                    vector = vector with { Light = OutfitLight.Now, LoreAt = 0 };
+                }
+
+                kept.Add((p, vector));
             }
         }
 
@@ -429,7 +470,7 @@ public static class OutfitSearch
             foreach (var (piece, vector) in members.OrderBy(m => m.Piece.Guid))
             {
                 var never = piece.Place == ArmourPlace.Worn || context.Pinned?.Invoke(piece.Guid) == true;
-                if (!never && members.Count(m => m.Piece.Guid != piece.Guid && m.Vector.Dominates(vector)) >= vector.Places)
+                if (!never && members.Where(m => m.Piece.Guid != piece.Guid && m.Vector.Dominates(vector)).Skip(vector.Places - 1).Any())
                 {
                     dominated++;
                     continue;
@@ -456,11 +497,12 @@ public static class OutfitSearch
     /// <param name="cache">The scored outfits, shared between two searches of one profile; null: its own.</param>
     /// <param name="memo">The fast scores by sheet, shared by every profile of one search; null: its own.</param>
     /// <param name="gang">The helper threads, or null. The outfits each step weighs are scored on them first, then read in order, so every order and pick is the one the asking thread alone makes.</param>
-    internal static OutfitProfileRun Search(OutfitProfile profile, IReadOnlyList<OwnedArmour> pool, IReadOnlyList<WornPiece> worn, int dominated, Func<OwnedArmour, double?>? lit = null, OutfitHealthTie? tie = null, ConcurrentDictionary<string, Lazy<OutfitCandidate>>? cache = null, OutfitFastMemo? memo = null, BelowNormalGang? gang = null)
+    /// <param name="pinned">A pinned worn piece must be present in every candidate.</param>
+    internal static OutfitProfileRun Search(OutfitProfile profile, IReadOnlyList<OwnedArmour> pool, IReadOnlyList<WornPiece> worn, int dominated, Func<OwnedArmour, double?>? lit = null, OutfitHealthTie? tie = null, ConcurrentDictionary<string, Lazy<OutfitCandidate>>? cache = null, OutfitFastMemo? memo = null, BelowNormalGang? gang = null, Func<uint, bool>? pinned = null)
     {
         memo ??= new OutfitFastMemo();
         lit ??= static _ => null;
-        var run = new OutfitProfileRun(profile) { Pool = pool.Count, Dominated = dominated };
+        var run = new OutfitProfileRun(profile) { Pool = pool.Count, Dominated = dominated, Memo = memo };
         var weighed = new HashSet<uint>(pool.Select(p => p.Guid));
         var fixedWorn = worn.Where(w => !weighed.Contains(w.Guid)).ToList();
         var wornByGuid = worn.ToDictionary(w => w.Guid);
@@ -472,9 +514,9 @@ public static class OutfitSearch
                 () =>
                 {
                     var outfit = fixedWorn.Concat(pieces.Select(p => wornByGuid.TryGetValue(p.Guid, out var w) ? w : ArmourSetRule.AsWorn(p))).ToList();
-                    var sheet = profile.Terms.SheetOf(outfit, profile.Lore);
+                    var verdict = profile.Terms.Evaluate(outfit, profile.Lore, out var sheet, memo);
                     Interlocked.Increment(ref sheets);
-                    return new OutfitCandidate([.. pieces.OrderBy(p => p.Guid)], sheet, memo.Fast(profile.Terms, sheet));
+                    return new OutfitCandidate([.. pieces.OrderBy(p => p.Guid)], sheet, verdict);
                 },
                 LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
@@ -494,24 +536,31 @@ public static class OutfitSearch
 
         var wornPieces = pool.Where(p => p.Place == ArmourPlace.Worn).ToList();
         run.Worn = Score(wornPieces);
-        var body = pool.Where(IsBody).OrderBy(p => p.Piece.Coverage).ThenBy(p => p.Guid).ToList();
-        var places = pool.Where(p => !IsBody(p)).OrderBy(p => p.Guid).ToList();
+        var locked = wornPieces.Where(p => pinned?.Invoke(p.Guid) == true).ToList();
+        var lockedBody = locked.Where(IsBody).ToList();
+        var lockedRest = locked.Where(p => !IsBody(p)).ToList();
         var wornBody = wornPieces.Where(IsBody).ToList();
-        var needed = wornBody.Aggregate(0u, (m, p) => m | (p.Piece.Coverage & GearCoverage.Body));
-        if (needed == 0)
-        {
-            needed = GearCoverage.Body;
-        }
-
+        var needed = CoverOf(wornBody) & GearCoverage.Body;
+        var occupied = CoverOf(locked.Where(p => !IsJewellery(p)));
+        var armoured = CoverOf(wornBody.Where(p => ArmourBase.Level(p.Piece.Appraisal!) > 0));
+        var body = pool.Where(p => IsBody(p) && (p.Piece.Coverage & occupied) == 0
+            && ((p.Piece.Coverage & armoured) == 0 || ArmourBase.Level(p.Piece.Appraisal!) > 0));
+        // Enumerating by id alone can spend the entire cover budget before reaching the best pair of boots.
+        var ordered = profile.Terms.Gear is { } gear
+            ? body.OrderByDescending(p => gear.Of([ArmourSetRule.AsWorn(p)], profile.Lore).Total).ThenBy(p => p.Guid)
+            : body.OrderBy(p => p.Piece.Coverage).ThenBy(p => p.Guid);
+        // A newly covered part needs no full suit. It can fill a gap alongside any legal cover of the old parts.
+        var places = pool.Where(p => !IsBody(p) || (p.Piece.Coverage & needed) == 0).OrderBy(p => p.Guid).ToList();
+        var candidates = ordered.ToList();
         var covers = new List<List<OwnedArmour>>();
-        ArmourSetRule.Covers(body, needed, 0, [], covers);
+        ArmourSetRule.Covers(candidates, needed, occupied, [.. lockedBody], covers);
         run.Covers = covers.Count;
         run.Bound = covers.Count >= ArmourSetRule.MaxSets;
         var wornRest = wornPieces.Where(p => !IsBody(p)).ToList();
         List<OwnedArmour> CoverOutfit(List<OwnedArmour> cover) => [.. cover, .. wornRest.Where(p => IsJewellery(p) || (p.Piece.Coverage & CoverOf(cover)) == 0)];
         Warm([.. covers.Select(CoverOutfit)]);
         var ranked = covers
-            .Select(cover => (Cover: cover, Scored: Score([.. cover, .. wornRest.Where(p => IsJewellery(p) || (p.Piece.Coverage & CoverOf(cover)) == 0)])))
+            .Select(cover => (Cover: cover, Scored: Score(CoverOutfit(cover))))
             .OrderBy(x => x.Scored, Comparer<OutfitCandidate>.Create(Better))
             .Select(x => x.Cover)
             .Take(CoversFilled)
@@ -521,8 +570,42 @@ public static class OutfitSearch
             ranked.Add(wornBody);
         }
 
+        // A new ring can make a cantrip on the original cover redundant. Reconsider each
+        // unpinned body slot in the filled outfit, even if the cover limit excluded its alternative.
+        var byCoverage = candidates.ToLookup(p => p.Piece.Coverage);
         var fills = new OutfitCandidate[ranked.Count + 1];
-        void FillOne(int i) => fills[i] = i < ranked.Count ? Fill(ranked[i], places, Score, lit, tie, warm: Warm) : Fill(wornBody, places, Score, lit, tie, start: wornRest, replace: false, warm: Warm);
+        void FillOne(int i)
+        {
+            if (i == ranked.Count)
+            {
+                fills[i] = Fill(wornBody, places, Score, lit, tie, start: wornRest, replace: false, warm: Warm);
+                return;
+            }
+
+            var best = Fill(ranked[i], places, Score, lit, tie, start: lockedRest, warm: Warm);
+            if (profile.Terms.Gear is not null)
+            {
+                foreach (var piece in ranked[i])
+                {
+                    var rest = best.Pieces.Where(p => p.Guid != piece.Guid).ToArray();
+                    foreach (var alternative in byCoverage[piece.Piece.Coverage])
+                    {
+                        if (piece.Guid == alternative.Guid)
+                        {
+                            continue;
+                        }
+
+                        var trial = Score([.. rest, alternative]);
+                        if (OutfitScore.Compare(trial.Fast, best.Fast, tie) > 0)
+                        {
+                            best = trial;
+                        }
+                    }
+                }
+            }
+
+            fills[i] = best;
+        }
         if (gang is null)
         {
             for (var i = 0; i < fills.Length; i++)
@@ -622,7 +705,7 @@ public static class OutfitSearch
 
                 var s = score([.. cover, .. chosen, p]);
                 var gain = OutfitScore.Compare(s.Fast, current.Fast, tie);
-                var lines = lit(p);
+                var lines = s.Fast.Gear is null ? lit(p) : null;
                 if (gain < 0 || (gain == 0 && lines is null))
                 {
                     continue;
@@ -644,7 +727,7 @@ public static class OutfitSearch
             current = best!;
         }
 
-        for (var i = replace ? 0 : chosen.Count; i < chosen.Count; i++)
+        for (var i = replace ? start?.Count ?? 0 : chosen.Count; i < chosen.Count; i++)
         {
             var without = chosen.Where((_, j) => j != i).ToList();
             warm?.Invoke([.. places.Where(p => !chosen.Contains(p) && Fits(p, cover, without)).Select(p => (List<OwnedArmour>)[.. cover, .. without, p])]);
@@ -705,7 +788,7 @@ public sealed class OutfitFastMemo
     /// <param name="sheet">Her sheet in an outfit.</param>
     public OutfitVerdict Fast(OutfitTerms terms, HerSheet sheet)
     {
-        var key = (KeyOf(terms), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(HerSheetJson.Key(sheet)))));
+        var key = (KeyOf(terms), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(HerSheetJson.KeyBytes(sheet))));
         var score = _scores.GetOrAdd(key, _ => new Lazy<OutfitVerdict>(() =>
         {
             Interlocked.Increment(ref _played);
@@ -771,6 +854,7 @@ public sealed class OutfitSearchJob
     private readonly double _margin;
     private readonly int _refused;
     private readonly IReadOnlyDictionary<uint, OutfitVector> _vectors;
+    internal IReadOnlyList<OwnedArmour>? Pool { get; init; }
 
     internal OutfitSearchJob(IReadOnlyList<OutfitProfileRun> runs, IReadOnlyDictionary<uint, OutfitVector> vectors, double margin, int refused, double prepareMs)
     {
@@ -824,7 +908,7 @@ public sealed class OutfitSearchJob
             }
         }
 
-        void One(int i) => due[i].Finalist.Exact = due[i].Exact(due[i].Finalist.Sheet) with { HealthLost = due[i].Finalist.Fast.HealthLost };
+        void One(int i) => due[i].Finalist.Exact = due[i].Exact(due[i].Finalist.Sheet) with { HealthLost = due[i].Finalist.Fast.HealthLost, Gear = due[i].Finalist.Fast.Gear };
         if (gang is null)
         {
             for (var i = 0; i < due.Count; i++)
@@ -854,17 +938,17 @@ public sealed class OutfitSearchJob
         {
             var best = Choose(run, Acting);
             var verb = report ? "would choose" : "chose";
-            lines.Add(string.Create(c, $"outfit: profile={run.Profile.Name} ground={run.Profile.Ground} pool={run.Pool} dominated={run.Dominated} covers={run.Covers}{(run.Bound ? " (" + OutfitSearch.MaxSetsTodo + ")" : string.Empty)} finalists={run.Finalists.Count} {verb} [{string.Join(", ", run.Pick!.Pieces)}] xp_h={run.Pick.Score.XpPerHour:0} survives={(run.Pick.Score.Survives ? "yes" : "no")}; she wears xp_h={run.Worn.Score.XpPerHour:0}; gain {run.Gain:0.###}%{(run.GainByHealth ? " " + run.GainUnit : string.Empty)}{(run.Fills ? " for her empty places, which ask no margin" : string.Create(c, $" over the margin {_margin:0.##}"))}{(best.Key != run.Pick.Key && !run.Fills ? string.Create(c, $" (the best, [{string.Join(", ", best.Pieces)}], is not over it)") : string.Empty)}; {run.Sheets} sheets, {(run.Profile.Terms.Exact is null ? "fast scores (no exact score on this host)" : "exact scores")}"));
+            lines.Add(string.Create(c, $"outfit: profile={run.Profile.Name} ground={run.Profile.Ground} pool={run.Pool} dominated={run.Dominated} covers={run.Covers}{(run.Bound ? " (" + OutfitSearch.MaxSetsTodo + ")" : string.Empty)} finalists={run.Finalists.Count} {verb} [{string.Join(", ", run.Pick!.Pieces)}] xp_h={run.Pick.Score.XpPerHour:0} survives={(run.Pick.Score.Survives ? "yes" : "no")}; she wears xp_h={run.Worn.Score.XpPerHour:0}; gain {run.Gain:0.###}{run.GainUnit}{(run.Fills ? " for her empty places, which ask no margin" : string.Create(c, $" over the margin {_margin:0.##}"))}{(best.Key != run.Pick.Key && !run.Fills ? string.Create(c, $" (the best, [{string.Join(", ", best.Pieces)}], is not over it)") : string.Empty)}; {run.Sheets} sheets, {(run.Profile.Terms.Exact is null ? "fast scores (no exact score on this host)" : "exact scores")}"));
             lines.Add(string.Create(c, $"outfit: profile={run.Profile.Name} finalists (xp_h, survives, death, health lost a fight): {string.Join(" | ", run.Finalists.Select(f => string.Create(c, $"{(f.Key == run.Worn.Key ? "worn " : string.Empty)}[{string.Join(", ", f.Pieces)}] {f.Score}")))}"));
             if (run.Would is { } would && Tie is { } tie)
             {
                 Choose(would, tie);
-                lines.Add(string.Create(c, $"outfit armour (report): profile={run.Profile.Name} ground={run.Profile.Ground} would choose [{string.Join(", ", would.Pick!.Pieces)}] xp_h={would.Pick.Score.XpPerHour:0}, gain {would.Gain:0.###}% {would.GainUnit}: health lost a fight {Health(run.Worn.Score)} -> {Health(would.Pick.Score)}; acted on: [{string.Join(", ", run.Pick.Pieces)}]"));
+                lines.Add(string.Create(c, $"outfit armour (report): profile={run.Profile.Name} ground={run.Profile.Ground} would choose [{string.Join(", ", would.Pick!.Pieces)}] xp_h={would.Pick.Score.XpPerHour:0}, gain {would.Gain:0.###}{would.GainUnit}: health lost a fight {Health(run.Worn.Score)} -> {Health(would.Pick.Score)}; acted on: [{string.Join(", ", run.Pick.Pieces)}]"));
             }
         }
 
         lines.Add(string.Create(c, $"outfit: cost {BeginMilliseconds:0.#} ms on the game thread, {PrepareMilliseconds:0} ms of search and {ExactMilliseconds:0} ms of exact scores on the thinking thread; {_refused} piece(s) out of the pool (unappraised, a wield unmet, or a defence skill needed)"));
-        return new OutfitSearchResult(PlanOf(Runs[0], Runs.FirstOrDefault(r => r.Profile.Name == "reach")), Runs, lines) { Tie = Acting };
+        return new OutfitSearchResult(PlanOf(Runs[0], Runs.FirstOrDefault(r => r.Profile.Name == "reach")), Runs, lines) { Tie = Acting, Pool = Pool, Vectors = _vectors };
     }
 
     private static string Health(OutfitVerdict v) => double.IsFinite(v.HealthLost) ? v.HealthLost.ToString("0", CultureInfo.InvariantCulture) : "n/a";
@@ -907,12 +991,13 @@ public sealed class OutfitSearchJob
             if (reach?.Pick is { } r && reach.Changes && r.Pieces.Any(p => p.Place != ArmourPlace.Worn) && LoreOf(r, reach) is { Count: > 0 } dark)
             {
                 var wanted = dark.Max(d => d.LoreAt);
-                return new ArmourSetPlan(ArmourSetKind.Lore, [.. r.Pieces.Where(p => !Jewel(p))], [], reach.Gain, string.Create(c, $"the outfit for {now.Profile.Ground} at Arcane Lore {wanted} beats what she wears by {reach.Gain:0.###}% {reach.GainUnit}; {dark.Count} piece(s) light only there ({string.Join(", ", dark.Select(d => d.Piece))}): the spend buys the lore first"))
+                return new ArmourSetPlan(ArmourSetKind.Lore, [.. r.Pieces.Where(p => !Jewel(p))], [], reach.Gain, string.Create(c, $"the outfit for {now.Profile.Ground} at Arcane Lore {wanted} beats what she wears by {reach.Gain:0.###}{reach.GainUnit}; {dark.Count} piece(s) light only there ({string.Join(", ", dark.Select(d => d.Piece))}): the spend buys the lore first"))
                 {
                     Jewellery = [.. r.Pieces.Where(Jewel)],
                     Dark = [.. dark.Select(d => d.Piece)],
                     LoreWanted = wanted,
                     LoreGain = reach.Gain,
+                    EquipmentPoints = reach.Pick!.Score.Gear.HasValue,
                     Ground = ground,
                 };
             }
@@ -926,8 +1011,8 @@ public sealed class OutfitSearchJob
         var takeOff = now.Worn.Pieces.Where(p => !Jewel(p) && pick.Pieces.All(q => q.Guid != p.Guid) && (p.Piece.Coverage & fresh) != 0).Select(ArmourSetRule.AsWorn).ToList();
         var away = pick.Pieces.Count(p => p.Place is ArmourPlace.Koji or ArmourPlace.Villa);
         var why = now.Fills
-            ? string.Create(c, $"what she wears stays for {now.Profile.Ground}, and her empty places take [{string.Join(", ", pick.Pieces.Where(p => p.Place != ArmourPlace.Worn))}]: {now.Gain:0.###}% {now.GainUnit}, a free place asks no margin ({pick.Score} against {now.Worn.Score})")
-            : string.Create(c, $"the outfit [{string.Join(", ", pick.Pieces)}] beats what she wears for {now.Profile.Ground} by {now.Gain:0.###}% {now.GainUnit} over the margin {_margin:0.##} ({pick.Score} against {now.Worn.Score})");
+            ? string.Create(c, $"what she wears stays for {now.Profile.Ground}, and her empty places take [{string.Join(", ", pick.Pieces.Where(p => p.Place != ArmourPlace.Worn))}]: {now.Gain:0.###}{now.GainUnit}, a free place asks no margin ({pick.Score} against {now.Worn.Score})")
+            : string.Create(c, $"the outfit [{string.Join(", ", pick.Pieces)}] beats what she wears for {now.Profile.Ground} by {now.Gain:0.###}{now.GainUnit} over the margin {_margin:0.##} ({pick.Score} against {now.Worn.Score})");
         return new ArmourSetPlan(away > 0 ? ArmourSetKind.Fetch : ArmourSetKind.Wear, armour, takeOff, now.Gain, away > 0 ? string.Create(c, $"{why}; {away} piece(s) to fetch") : why)
         {
             Jewellery = jewellery,

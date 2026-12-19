@@ -1066,14 +1066,16 @@ public static partial class AutopilotSettingsFile
         settings.Salvage = SalvageMode.On; // the owner, 2026-12-16
         settings.SalvageFromLevel = SprintSalvageFromLevel;
         settings.TripWaitSeconds = (int)AutopilotScenario.KeeperTripLullSeconds; // the fight-back's own wait, so one figure serves the hunt's owed trip too
-        // Open each destination one band early for the same readiness check
-        // that controls the normal handoff. Keep the easier ground first.
-        var rungs = LadderLoader.WarMage.Rungs;
-        for (var i = 1; i < rungs.Count; i++)
+        // Keep the opening quest and the Female Tusk window. From the Lodge on,
+        // compare every enabled ground the actual route admits. With no custom
+        // bands there, the built-in ladder remains the fallback and owns the gates.
+        settings.Pick = AutopilotPick.Rating;
+        var opening = settings.Ranges["tusker-burrow"];
+        foreach (var (key, range) in settings.Ranges.ToArray())
         {
-            if (rungs[i].Key is "lodge" or "cave" or "abode")
+            if (range.From > opening.To)
             {
-                settings.SetRange(rungs[i].GroundKey!, rungs[i - 1].Band.From, rungs[i].Band.To);
+                settings.SetWord(key, AutopilotGroundUse.Auto);
             }
         }
 

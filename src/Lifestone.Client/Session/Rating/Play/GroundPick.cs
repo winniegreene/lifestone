@@ -1,15 +1,37 @@
+using System.Collections.Immutable;
 using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Grounds.Maps;
 
 namespace Lifestone.Client.Session.Rating;
+
+/// <summary>One character's latest completed hunts. Snapshot before handing a pass to the rating worker.</summary>
+public sealed class GroundExperience
+{
+    public sealed record Sample(int Level, long Xp, double Seconds);
+
+    public ImmutableDictionary<string, Sample> Recent { get; private set; } = ImmutableDictionary<string, Sample>.Empty;
+
+    internal void Record(string key, int level, AutopilotTally cycle)
+    {
+        // XP comes from combat. Wall time includes movement, recovery and logistics.
+        // Ignore handoffs, very short samples and sessions interrupted by a disconnect.
+        if (level > 0 && cycle.Kills >= 5 && cycle.Xp > 0 && cycle.Seconds >= 60 && cycle.Reconnects == 0 && cycle.Granted == 0 && cycle.Places == 0)
+        {
+            Recent = Recent.SetItem(key, new Sample(level, cycle.Xp, cycle.Seconds));
+        }
+    }
+}
 
 /// <summary>One ground as the rating rated it for her.</summary>
 /// <param name="Key">The ground's key.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="XpPerHour">The experience an hour the ranking gives her there (the higher of its best spot held and its round walked), or null when it is not rated.</param>
 /// <param name="KillsPerHour">The kills an hour of the same figure, 0 when not rated.</param>
-/// <param name="Open">False when her level is outside the entry portal's limits.</param>
+/// <param name="Open">Whether the route and entry admit her.</param>
 /// <param name="Generated">True for a ground the solver made, read from the run's grounds folder.</param>
 /// <param name="Why">The ranking's reason line, or the named reason it is not rated.</param>
 public sealed record RatedGround(string Key, string Name, double? XpPerHour, double KillsPerHour, bool Open, bool Generated, string Why)
@@ -71,16 +93,44 @@ public static class GroundPickRule
     /// <summary>Her portal quests are not read from the live state, so a way in held by a quest counts as closed.</summary>
     public const string QuestsTodo = "TODO(rating-live-quests): her portal quests are not read from the live state; a quest-held way in counts as closed";
 
-    /// <summary>Her Jump is not read from the live state, so a way that needs a jump's flight counts as one she cannot take.</summary>
-    public const string JumpTodo = "TODO(rating-live-jump): her Jump is not read from the live state; a way that needs a flight counts as closed to her";
+    // Use the same route order and portal limits as the journey. The island
+    // crossing, for example, opens later than several of the dungeon doors.
+    internal static RouteChoice Route(HuntingGround ground, int level, bool hasVitae) =>
+        TravelRoutes.Default.FirstAdmitted(ground.Key, level, ground.Entry?.MinLevel, ground.Entry?.MaxLevel, hasVitae: hasVitae);
+
+    internal static RatedGround Net(RatedGround row, int level, double? speed, TravelRoute? route, GroundExperience.Sample? measured)
+    {
+        if (row.XpPerHour is not > 0)
+        {
+            return row; // observations cannot turn a failed survival check into a candidate
+        }
+
+        var metres = route is null ? 0 : route.Steps.Sum(s => s.WalkMetres ?? 0) + (route.Run?.Metres ?? 0);
+        var walk = speed is > 0 ? metres / speed.Value : 0;
+        var productive = BuffOptions.OneBuffCycleSeconds;
+        var expected = row.XpPerHour.Value * productive / (productive + AutopilotScenario.TripSeedSeconds + walk);
+        var detail = FormattableString.Invariant($"model={row.XpPerHour:0}/h route={route?.Key ?? "local"} walk={walk:0}s");
+        if (measured is { Seconds: > 0, Xp: > 0 } sample && level >= sample.Level)
+        {
+            // A full cycle counts as much as the model. Halve its influence
+            // every five levels so a slow early trip cannot lock out a ground.
+            var seconds = Math.Min(productive, sample.Seconds) * Math.Pow(0.5, (level - sample.Level) / 5.0);
+            var observed = sample.Xp * 3600.0 / sample.Seconds;
+            expected = ((expected * productive) + (observed * seconds)) / (productive + seconds);
+            detail += FormattableString.Invariant($" observed={observed:0}/h over {sample.Seconds:0}s at level {sample.Level}");
+        }
+
+        return row with { XpPerHour = expected, Why = detail + " " + row.Why };
+    }
 
     /// <summary>One ground rated on its map with her numbers, as the spots verb ranks (<see cref="SpotRanking"/>, at <see cref="SpotPace.MeasuredLive"/>).</summary>
-    public static RatedGround Rate(HuntingGround ground, GroundMapRead map, SpotHer her, bool generated)
+    public static RatedGround Rate(HuntingGround ground, GroundMapRead map, SpotHer her, bool generated, bool hasVitae = false, GroundExperience.Sample? measured = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(her);
-        var open = ground.Entry?.Admits(her.Level) ?? true;
+        var route = Route(ground, her.Level, hasVitae);
+        var open = route.Outcome == TravelOutcome.Admitted || (ground.Kind == GroundKind.Outdoor && route.Outcome == TravelOutcome.NoRoute && (ground.Entry?.Admits(her.Level) ?? true));
         if (map.Map is null)
         {
             return new RatedGround(ground.Key, ground.Name, null, 0, open, generated, map.Line);
@@ -93,9 +143,10 @@ public static class GroundPickRule
             return new RatedGround(ground.Key, ground.Name, 0, 0, open, generated, "the ranking scores no spot and no round of it for her");
         }
 
-        return tour is not null && tour.XpPerHour >= (spot?.XpPerHour ?? 0)
+        var row = tour is not null && tour.XpPerHour >= (spot?.XpPerHour ?? 0)
             ? new RatedGround(ground.Key, ground.Name, tour.XpPerHour, tour.KillsPerHour, open, generated, "its round: " + tour.Reason)
             : new RatedGround(ground.Key, ground.Name, spot!.XpPerHour, 0, open, generated, "its best spot: " + spot.Reason);
+        return Net(row, her.Level, her.RunMetresPerSecond, route.Route, measured);
     }
 
     /// <summary>The pick.</summary>
@@ -145,6 +196,12 @@ public static class GroundPickRule
         if (best.Key == today)
         {
             return Pick(0, false, "today-is-the-best-rated");
+        }
+
+        if (mine is { XpPerHour: 0 })
+        {
+            // A known failed survival verdict is different from a missing map.
+            return Pick(null, true, "no-surviving-spot-on-current-ground");
         }
 
         if (mine?.XpPerHour is not > 0)

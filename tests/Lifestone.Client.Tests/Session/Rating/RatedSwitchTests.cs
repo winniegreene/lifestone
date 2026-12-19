@@ -82,6 +82,21 @@ public sealed class RatedSwitchTests
         GroundPickRule.Decide(RatingPlayMode.On, today, [Ground(today, 100), Ground(To, to, generated)], settingOff, toldToSwitch: false) with { Cycle = pass, Pass = pass, Level = level };
 
     [Fact]
+    public void A_failed_survival_read_can_leave_but_a_stale_queued_pick_cannot_launch()
+    {
+        var run = new Run();
+        var pick = GroundPickRule.Decide(RatingPlayMode.On, Own, [Ground(Own, 0), Ground(To, 150)], true, false)
+            with { Pass = 1, Level = 60 };
+        Assert.True(pick.Wants);
+        Assert.Null(pick.Gain);
+        run.Tick(pick, atHome: true);
+        Assert.Equal(To, run.Order?.Hunt?.Ground);
+        run.Tick(null, atHome: true);
+        Assert.Single(run.Cancelled);
+        Assert.Null(run.Leases.Current);
+    }
+
+    [Fact]
     public void In_town_she_asks_the_run_a_hunt_order_for_the_pick_and_the_armed_lease_is_her_switch()
     {
         var run = new Run();
@@ -171,6 +186,19 @@ public sealed class RatedSwitchTests
         busy.Refuse = null;
         busy.Tick(Pick(1), atHome: true);
         Assert.NotNull(busy.Order);
+    }
+
+    [Fact]
+    public void A_fresh_town_read_supersedes_an_old_field_verdict()
+    {
+        var run = new Run();
+        run.Tick(Pick(1), atHome: true);
+        run.Take();
+        run.Tick(Pick(1), atHome: true);
+        run.Tick(Pick(2, to: 110), atHome: false, ground: To, own: Own);
+        run.Tick(null, atHome: true, ground: To, own: Own);
+        run.Tick(Pick(3, to: 135), atHome: true, ground: To, own: Own);
+        Assert.Null(run.Switch.Lease!.EndAsked);
     }
 
     [Fact]

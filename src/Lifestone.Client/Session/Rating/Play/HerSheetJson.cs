@@ -33,6 +33,9 @@ public static class HerSheetJson
         return JsonSerializer.Serialize(sheet, KeyOptions);
     }
 
+    // The combat memo consumes UTF-8 directly. Avoid an intermediate UTF-16 copy of every trial sheet.
+    internal static byte[] KeyBytes(HerSheet sheet) => JsonSerializer.SerializeToUtf8Bytes(sheet, KeyOptions);
+
     public static HerSheet Read(string json)
     {
         ArgumentNullException.ThrowIfNull(json);

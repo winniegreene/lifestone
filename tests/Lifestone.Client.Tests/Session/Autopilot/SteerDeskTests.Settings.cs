@@ -19,7 +19,13 @@ public sealed partial class SteerDeskTests
     [Fact]
     public void A_settings_order_is_the_owners_written_at_once_refused_by_name_when_bad_and_the_sheet_reads_the_file()
     {
-        var text = AutopilotSettingsFile.SprintText();
+        // This test edits a custom upper ladder. The default sprint now rates
+        // these grounds without imposing a level window.
+        var settings = AutopilotSettingsFile.Sprint();
+        settings.SetRange("tusker-armory", 50, 126);
+        settings.SetRange("tusker-quarters", 40, 126);
+        settings.SetRange("tusker-barracks", 40, 49);
+        var text = AutopilotSettingsFile.Write(null, settings);
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         AutopilotGroundRules Build(AutopilotSettings s) => AutopilotGroundRules.Of(SettingsFile, s);
         var live = new AutopilotSettingsLive(SettingsFile, () => text, t => text = t, catalog, Build, Build(AutopilotSettingsFile.Parse(text, catalog).Settings));

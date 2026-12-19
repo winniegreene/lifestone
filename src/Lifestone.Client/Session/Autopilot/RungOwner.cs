@@ -914,6 +914,11 @@ public static class RungOwner
             return own with { Ordered = new OrderedRead(order.Id, order.Ground, ownRefused, warnings, null, false) };
         }
 
+        if (order.Self && (ask.KillTask is { Steers: true } || own.Reason.StartsWith(JobPrefix, StringComparison.Ordinal)))
+        {
+            return own with { Ordered = new OrderedRead(order.Id, order.Ground, "quest takes priority", warnings, null, false) };
+        }
+
         if (OrderedHuntRefusal(ladder, order.Ground, ask.Level, warnings, out var gate, questDone, ask.Grounds) is { } refused)
         {
             return own with { Ordered = new OrderedRead(order.Id, order.Ground, refused, warnings, null, false) };
@@ -927,6 +932,11 @@ public static class RungOwner
             : ApproachHold(ladder, asked, SessionHold(ladder, asked, MinStay(ladder, asked, DecideOwn(ladder, asked))));
         var past = ask.Level > ladder.TopLevel;
         var fightRung = past ? ladder.Rungs[^1] : basis.Decision is { Kind: not (LadderStepKind.Top or LadderStepKind.LevelUnknown), Rung: { } ownRung } ? ownRung : LevelRung(ladder, ask.Level, questDone);
+        if (order.Self && GroundCatalog.TryGet(order.Ground) is { } profile && GroundRungOf(ladder, order.Ground, profile) is { } target)
+        {
+            fightRung = target;
+        }
+
         var heldLevel = past ? ladder.TopLevel : basis.HeldLevel;
         RungGateRead? gateRead = null;
         if (ask.Leaving && string.Equals(ask.RunGround, order.Ground, StringComparison.Ordinal))
