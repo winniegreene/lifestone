@@ -42,7 +42,14 @@ public sealed class ClimbScriptTests
             $pass = Get-ClimbM6Verdict $log 0
             if (-not $pass.Ok) { throw $pass.Why }
             if ((Get-ClimbM6Verdict $log 1).Ok -or (Get-ClimbM6Verdict $log 0 126).Ok) { throw 'exit or target ignored' }
-            if (-not (Get-ClimbM6Verdict ($log.Replace('80','126')) 0 126).Ok) { throw 'bonus' }
+            if ($null -ne $pass.TimeTo80Seconds) { throw 'invented a time' }
+            $clock = '[video] video timer: stopped at the level by the level message, the time kept for a reload level=81 stops_at=80 time=02:00:01 seconds=7201 created_unix=100'
+            $extended = $log.Replace('80','126').Replace('autopilot start: Qwinnie on b', "autopilot start: Qwinnie on b`n$clock")
+            $result = Get-ClimbM6Verdict $extended 0 126
+            if (-not $result.Ok -or $result.TimeTo80Seconds -ne 7201 -or $result.Level -ne 126) { throw 'timed split or extended run missing' }
+            $stopped = Get-ClimbM6Verdict ($extended.Replace('stop=level','stop=minutes')) 1 126
+            if ($stopped.Ok -or $stopped.TimeTo80Seconds -ne 7201) { throw 'lost the split or passed an interrupted run' }
+            if ($null -ne (Get-ClimbM6Verdict ($extended.Replace('stops_at=80','stops_at=81')) 0 126).TimeTo80Seconds) { throw 'different clock' }
             foreach ($bad in @(
                 $log.Replace('{{Take(buy)}}','{{Take(externalBuy)}}'),
                 $log.Replace('{{Take(hunt)}}','{{Take(externalHunt)}}'),
@@ -119,6 +126,16 @@ public sealed class ClimbScriptTests
         var strayDir = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-RecordDir", "x");
         Assert.NotEqual(0, strayDir.ExitCode);
         Assert.Contains("read only with -Record", strayDir.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_recorded_m6_run_keeps_the_same_clock_as_the_unrecorded_sprint()
+    {
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Record", "-RequireM6",
+            "-OneWindow", "-NoOrders", "-Climber", "Qwinnie", "-TargetLevel", "126", "-Finish", "wand,villa");
+        Assert.Equal(0, plan.ExitCode);
+        Assert.Contains("--video-timer=80 ", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("--autopilot-level=126", plan.Output, StringComparison.Ordinal);
     }
 
     [Fact]

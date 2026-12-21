@@ -21,7 +21,7 @@ function Get-SprintClimbArguments {
       recording is Windows Graphics Capture. -NoDisplayHold off Windows: climb's display hold is a Windows call, and
       the launcher holds the Mac awake with caffeinate instead.
     #>
-    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 80, [Parameter(Mandatory)] [string] $OutDir)
+    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 126, [Parameter(Mandatory)] [string] $OutDir)
     $arguments = @('-NoProfile', '-File', 'tools/climb.ps1', '-Climber', $script:Climber, '-OneWindow', '-NoBuild',
         '-TargetLevel', "$TargetLevel", '-Finish', 'wand,villa', '-SteerRun', 'fresh', '-OutDir', $OutDir)
     if ($TargetLevel -ge 80) { $arguments += @('-NoOrders', '-RequireM6') }
@@ -39,9 +39,10 @@ function Get-SprintBackendAction {
 
 function Get-SprintPlan {
     <# The steps in order: Name, Why (a sentence for a player), Commands (what runs, as it would be typed). #>
-    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 80, [Parameter(Mandatory)] [string] $OutDir, [string] $ServerRoot = 'server')
+    param([Parameter(Mandatory)] [string] $Platform, [int] $TargetLevel = 126, [Parameter(Mandatory)] [string] $OutDir, [string] $ServerRoot = 'server')
     $headless = 'dotnet Lifestone.Headless.dll --scenario={0} --account=buffbot'
     $climb = 'pwsh ' + ((Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $OutDir) -join ' ')
+    $clock = if ($TargetLevel -gt 80) { ' The clock freezes at level 80 and stays visible while she continues.' } else { '' }
     if ($Platform -eq 'macos') { $climb = "caffeinate -dimsu $climb" }
     @(
         [pscustomobject]@{ Name = 'check'; Why = 'The machine has what the sprint needs.'; Commands = @('read-only: PowerShell 7, the .NET SDK, Godot 4.7.2 .NET, your dat files' + $(if ($Platform -ne 'windows') { ', MariaDB' } else { '' })) }
@@ -51,7 +52,7 @@ function Get-SprintPlan {
         [pscustomobject]@{ Name = 'server'; Why = 'Start the server if needed. Verify the save connection before resetting Koji.'; Commands = @("pwsh -NoProfile -File $ServerRoot/start-server.ps1") }
         [pscustomobject]@{ Name = 'koji kit'; Why = 'Clear only Qwinnie''s old bank with Koji online, stop the verified bot and replenish his kit.'; Commands = @('pwsh -NoProfile -File tools/koji-reset.ps1 -Giver Qwinnie', ('pwsh -NoProfile -File tools/koji-reset.ps1 -Kit (' + ($headless -f 'bot-create') + ')')) }
         [pscustomobject]@{ Name = 'koji run'; Why = 'Start this build and verify its process, empty Qwinnie bank, tapers and notes before creation.'; Commands = @(($headless -f 'bot-run') + ' (in the background; its log and pid are in the output folder)') }
-        [pscustomobject]@{ Name = 'climb'; Why = "A fresh Qwinnie is created in the game window and climbs to level $TargetLevel on her own."; Commands = @($climb) }
+        [pscustomobject]@{ Name = 'climb'; Why = "A fresh Qwinnie is created in the game window and climbs to level $TargetLevel on her own.$clock"; Commands = @($climb) }
     )
 }
 

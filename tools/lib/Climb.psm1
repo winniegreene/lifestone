@@ -205,7 +205,11 @@ function Get-ClimbM6Verdict {
     if ($null -eq $level -or $level -ne $end.Level) { $why += 'final level missing or inconsistent' }
     if ($last['wand'] -ne 'yes') { $why += 'Atlan wand unconfirmed' }
     if ($last['villa'] -ne 'yes') { $why += 'owned villa unconfirmed' }
-    return [ordered]@{ Ok = ($why.Count -eq 0); Target = $TargetLevel; Level = $level; Wand = $last['wand']; Villa = $last['villa']; Runs = $runs.Count; Stop = $end.Stop; Why = ($why -join '; ') }
+    # The clock can stop on a reward that skips level 80. Read its first stop, independently of the later level verdict.
+    $clock = ConvertFrom-ClimbFields (Get-ClimbFirstLine $Text '\[video\] video timer: stopped at the level by the level message,')
+    $seconds = Get-ClimbCount $clock 'seconds'
+    $timeTo80 = if ($clock['stops_at'] -eq '80' -and (Get-ClimbCount $clock 'level') -ge 80 -and $seconds -ge 0) { $seconds }
+    return [ordered]@{ Ok = ($why.Count -eq 0); Target = $TargetLevel; Level = $level; TimeTo80Seconds = $timeTo80; Wand = $last['wand']; Villa = $last['villa']; Runs = $runs.Count; Stop = $end.Stop; Why = ($why -join '; ') }
 }
 
 function Get-ClimbHealthByLevel {

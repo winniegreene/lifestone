@@ -219,7 +219,7 @@ public sealed partial class VideoTimer : CanvasLayer
                 Log.Info("video", "video timer: shown", ("created_unix", born), ("since", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("level", level), ("stops_at", _level));
                 break;
             case LevelClockNote.Stopped:
-                Log.Info("video", "video timer: stopped at the level by the level message, the time kept for a reload", ("level", level), ("time", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("seconds", reading.Seconds), ("created_unix", born));
+                Log.Info("video", "video timer: stopped at the level by the level message, the time kept for a reload", ("level", level), ("stops_at", _level), ("time", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("seconds", reading.Seconds), ("created_unix", born));
                 break;
             case LevelClockNote.Recalled:
                 Log.Info("video", "video timer: at the level or past it on arrival: the kept time to the level", ("level", level), ("stops_at", _level), ("time", AutopilotPlain.ClockTime(reading.Seconds ?? 0)), ("seconds", reading.Seconds), ("created_unix", born));

@@ -17,9 +17,10 @@ meet a first fault or two. Each step stops by name; send back what it printed.
 
 ## The sprint in one command
 
-The sprint is a fresh Qwinnie, with Koji the buff bot beside her, from level 1 to 80 in one game window.
+The sprint starts a fresh Qwinnie with Koji the buff bot beside her. Her clock starts at creation and freezes
+when she reaches or passes level 80. She keeps playing in the same window until level 126.
 The [M6 verdict](milestones/m6-finalization.md#current-acceptance-criteria) requires the wand and villa.
-Use `-TargetLevel 126` for the optional extended run. Both runs turn off outside orders.
+Use `-TargetLevel 80` to end at the timed milestone. Both runs turn off outside orders.
 
 ```bash
 pwsh -File tools/sprint.ps1          # looks only: prints the plan and says what is missing

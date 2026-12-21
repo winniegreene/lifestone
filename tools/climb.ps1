@@ -140,8 +140,8 @@
     The length of one recording file in seconds (default 3600, soak.ps1's). Read only with -Record.
 
 .PARAMETER TimerLevel
-    The level the on-screen clock (--video-timer) stops at, never above -TargetLevel. Default 126, the run's top level:
-    the clock shows the time to that level. Read only with -Record.
+    The level the on-screen clock (--video-timer) stops at, never above -TargetLevel.
+    Defaults to 80 with -RequireM6 and 126 otherwise. Read only with -Record.
 
 .PARAMETER OneWindow
     M6 onscreen start (owner ruling 2026-11-19: the sprint's whole run in one game window, one process, recorded from its first frame): the three steps run as ONE tools\play.ps1 process with --login-check=climber-start. In the window the live
@@ -236,6 +236,7 @@ Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNam
 if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinnie' -or $TargetLevel -lt 80 -or $Finish -ne 'wand,villa')) {
     throw 'M6 requires -OneWindow -NoOrders -Climber Qwinnie -TargetLevel 80 (or higher) -Finish wand,villa'
 }
+if ($RequireM6 -and -not $PSBoundParameters.ContainsKey('TimerLevel')) { $TimerLevel = 80 }
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
@@ -625,6 +626,7 @@ try {
         if ($RequireM6) {
             $proof = Get-ClimbM6Verdict -Text $text -ExitCode $r.ExitCode -TargetLevel $TargetLevel
             $proof | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir 'm6-verdict.json') -Encoding utf8
+            if ($null -ne $proof.TimeTo80Seconds) { Write-Climb "[climb] M6 from creation to level 80 in $($proof.TimeTo80Seconds) seconds" }
             Write-Climb "[climb] M6 ok=$($proof.Ok) level=$($proof.Level) wand=$($proof.Wand) villa=$($proof.Villa) $($proof.Why)"
             if (-not $proof.Ok) { $failed = $true }
         }

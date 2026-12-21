@@ -31,7 +31,7 @@ public sealed class SprintScriptTests
         {
             "setup-server.ps1 -AddAccount qwinnie", "setup-server.ps1 -AddAccount buffbot", "dotnet build Lifestone.slnx --disable-build-servers",
             "--scenario=bot-create --account=buffbot", "--scenario=bot-run --account=buffbot", "caffeinate -dimsu pwsh", "-Climber Qwinnie -OneWindow -NoBuild",
-            "-TargetLevel 80 -Finish wand,villa -SteerRun fresh", "-NoDisplayHold", "-PlanOnly: nothing was started",
+            "-TargetLevel 126 -Finish wand,villa -SteerRun fresh", "clock freezes at level 80", "-NoDisplayHold", "-PlanOnly: nothing was started",
         })
         {
             Assert.Contains(wanted, plan.Output, StringComparison.Ordinal);
@@ -44,6 +44,21 @@ public sealed class SprintScriptTests
         }
 
         Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void The_default_sprint_keeps_the_m6_clock_and_runs_on_to_126_unless_overridden()
+    {
+        var template = File.ReadAllLines(RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini"));
+        Assert.Contains("timer_to_level = 80", template);
+        var plan = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; (Get-SprintPlan windows -OutDir test)[-1].Commands; Get-SprintClimbArguments windows -OutDir test | Join-String -Separator ' '");
+        Assert.Equal(0, plan.ExitCode);
+        Assert.Equal(2, plan.Output.Split("-TargetLevel 126", StringSplitOptions.None).Length - 1);
+        var shortRun = Pwsh("-File", RepositoryFiles.PathOf("tools", "sprint.ps1"), "-PlanOnly", "-TargetLevel", "80");
+        Assert.Equal(0, shortRun.ExitCode);
+        Assert.Contains("-TargetLevel 80 -Finish wand,villa", shortRun.Output, StringComparison.Ordinal);
+        Assert.Contains("-NoOrders -RequireM6", shortRun.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("while she continues", shortRun.Output, StringComparison.Ordinal);
     }
 
     [Fact]

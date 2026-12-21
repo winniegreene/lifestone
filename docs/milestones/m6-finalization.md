@@ -2,22 +2,28 @@
 
 ## Current acceptance criteria
 
-The owner authorized consolidation first, then one unattended sprint. For these two phases the following
-criteria supersede the historical per-row approval process, batch quotas and level 126 target below.
+The owner reported a completed unattended climb to 80. The next sprint aims to beat that time (2026-12-21).
+These criteria supersede the historical per-row approval process and batch quotas below.
 The numbered rows remain an evidence and backlog index. Keep their IDs and prior rulings intact.
 
 1. **Consolidation.** Combat and survival, navigation, equipment and quest scheduling each need a shared
    decision path. Cover conflicts with regression tests. Remove superseded decisions once parity is demonstrated.
    See [the engine](../automation-engine.md) for current owners.
-2. **Acceptance.** Use a dedicated local world and run `pwsh -File tools/sprint.ps1 -Go`. This recreates Qwinnie.
-   Start at level 1, complete the journey and reach at least **80** in the same window with the Atlan wand in
+2. **Timed climb.** Use a dedicated local world. On approval to recreate Qwinnie, `pwsh -File tools/sprint.ps1 -Go`
+   starts her at level 1. The visible clock starts at creation and holds the first time she reaches or passes
+   **80**, even if a single reward takes her past it. Complete the journey in one window with the Atlan wand in
    inventory or equipped and an owned villa. Koji may buff her. Require player rules, no grants, placements,
    manual takeovers or accepted orders, and a successful level stop. A missing verdict leaves M6 unverified.
-3. **Evidence.** Record the commit, the run's `climb/m6-verdict.json` and the relevant log lines. If the run
+3. **M7 preview.** Leave the clock visible and continue unattended to **126**, then quit normally. Explore
+   Crystalline Crag, Lady Aerfalle and Olthoi Chasm after the timed climb as their routes become playable.
+   Completing these activities is optional. Keep unfinished routes out of the timed climb.
+4. **Evidence.** Record the commit, the run's `climb/m6-verdict.json` and the relevant log lines. Compare
+   `TimeTo80Seconds` with earlier creation-to-80 clocks. A missing clock reading stays null. The final level
+   and stop verdict cover the entire run. Keep development time saved with Codex separate from game time. If the run
    fails, reproduce the first blocking behavior in a test, fix its owner and repeat from a fresh start. Keep
    unrelated findings in the backlog. Do not upload raw logs or local runtime files.
 
-Additional quests and an explicit `-TargetLevel 126` run are optional. A shorter diagnostic climb cannot close M6.
+Use `-TargetLevel 80` for a timed climb without the preview. A shorter diagnostic climb cannot close M6.
 The sections below preserve the earlier plan and history.
 
 Gathered 2026-12-08 on master 7c02b3973, with the lead's unmerged batch named where it bears on a row. This file is

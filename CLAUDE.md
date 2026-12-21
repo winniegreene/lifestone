@@ -217,6 +217,9 @@ Every brief cites this section instead of restating it. All of these are in forc
   - One go-ahead from the owner for an item lets its lead run every slice, the review, the gates and the merge.
   - The lead asks the owner only what these rules reserve (a scope cut, a rule change here, a new test character, an
     install, a push, stopping a live run), in batches, with the recommendation first.
+  - For M6, the lead owns integration, final checks and test readiness. Give independent tasks to short-lived
+    subagents with a focused brief and a separate worktree for edits. Prefer GPT-6 Luna on low for log searches
+    and GPT-6.2 Sol on low or medium for focused fixes when available. Keep complex debugging with the lead.
   - Separate topics may run in their own sessions, each in its own worktree.
 - **Roadmap:** at every slice or phase transition, a compact done / now / next roadmap.
 
