@@ -239,6 +239,27 @@ public sealed class BotBuildTests(DatSetFixture fixture, ITestOutputHelper outpu
 
     // ------------------------------------------------------------------------------------------------ the learn plan
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_war_mage_never_shops_for_physical_debuffs_even_at_the_Armory(bool botCovers)
+    {
+        var q = Winnie(51, creature: true);
+        q.Skills[Life] = new SkillDesc(Life, 260, 1, 2u, 0, 0u, 0, 0);
+        q.Skills[Creature] = new SkillDesc(Creature, 240, 1, 2u, 0, 0u, 0, 0);
+        var needs = Needs(q, botCovers, "tusker-armory");
+        foreach (var name in new[] { "Imperil Other", "Vulnerability Other" })
+        {
+            var physical = needs.Single(n => n.Line.Name == name);
+            Assert.Equal(LearnNeedKind.NoGain, physical.Kind);
+            Assert.Null(physical.Spell);
+            Assert.Equal(0, physical.Target);
+        }
+
+        Assert.NotNull(needs.Single(n => n.Line.Name == "Fire Vulnerability Other").Spell);
+        Assert.NotNull(needs.Single(n => n.Line.Name == "Magic Yield Other").Spell);
+    }
+
     [Fact]
     public void While_the_bot_covers_them_no_scroll_of_its_lines_is_due_and_her_item_lines_are_read_on_the_skill_its_lines_give()
     {

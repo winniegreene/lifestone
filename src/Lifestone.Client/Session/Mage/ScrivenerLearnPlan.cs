@@ -44,7 +44,7 @@ public enum LearnNeedKind
     /// <summary>M6 14 (<c>m6-banes</c>): the line is planned from a later character level (<see cref="ScrivenerLine.FromLevel"/>: the six other armour banes): named with the level, nothing bought until she reaches it.</summary>
     Later,
 
-    /// <summary>M6 14 (<c>m6-caster</c>): a caster aura that would add nothing to any caster she holds and can wield (<see cref="CasterGain.NoGain"/>): named, nothing bought until a caster it adds to is in her hands or packs.</summary>
+    /// <summary>A caster aura with no suitable caster or a debuff that only helps physical attacks. The plan records the reason and schedules no purchase.</summary>
     NoGain,
 }
 
@@ -77,7 +77,7 @@ public sealed record LearnNeed(ScrivenerLine Line, int Target, ScrivenerSpell? S
 
 /// <summary>
 /// M6 item 1 c (D41, D40): the scrolls the spell plan learns on a ground's town trips, beside the ground's own <c>learn</c> list. The lines are the bolt line of the rung's element (<see cref="SpellPlan.BoltLineNames"/>) and the debuff lines the
-/// fight casts (<see cref="FightDebuffs"/>: the element's vulnerability and Imperil Other of Life Magic, Vulnerability Other and Magic Yield Other of Creature Enchantment), each only while its school is trained. A line's target is the highest
+/// fight can use (the element's vulnerability and Magic Yield Other), each only while its school is trained. A line's target is the highest
 /// level whose chance on the CURRENT skill (<see cref="GearCasts.TryCurrentSkill"/>, the buffs counted, as ACE reads it) is at least the ladder's <see cref="Ladder.PlanCastChance"/>, never below the rung's plan level for the bolt line
 /// (<see cref="LadderRung.SpellLevel"/>'s min), within the catalog's levels (I to VI; VII is the loot's, slice e). Only that level is bought, once the book holds no level that serves it (<see cref="HeldLevel{T}"/>) and ACE lets the character read it (<c>Player.CanReadScroll</c>, Player_Skills.cs 458-471 @95ef426d: <c>ResupplyRun.CanRead</c>); a scroll already in the pack is read, not bought again (the
 /// resupply's step). The rung is <see cref="RungOf(Ladder, string, int, bool)"/>'s.
@@ -131,7 +131,7 @@ public static class ScrivenerLearnPlan
     /// <summary>The catalog's levels of a line (I to VI); VII is the loot's (D4).</summary>
     public const int CatalogLevels = 6;
 
-    /// <summary>The element-free debuff lines the fight casts (<see cref="FightDebuffs"/>'s Imperil, Vulnerability and Magic Yield rows).</summary>
+    /// <summary>The element-free debuff lines considered for purchases and carried scrolls.</summary>
     public static IReadOnlyList<string> PlainDebuffLines { get; } = ["Imperil Other", "Vulnerability Other", "Magic Yield Other"];
 
     /// <summary>
@@ -289,6 +289,13 @@ public static class ScrivenerLearnPlan
             if (botCovers is not null && BuffBotCover.Covers(botCovers, line.Name))
             {
                 needs.Add(new LearnNeed(line, 0, null, LearnNeedKind.BotCovers, BuffBotCover.Note(botCovers, line.Name), []));
+                continue;
+            }
+
+            // FightDebuffs scores both at zero for a war mage. Elemental vulnerabilities still help her bolts.
+            if (line.Kind == ScrivenerLineKind.Debuff && line.Name is "Imperil Other" or "Vulnerability Other")
+            {
+                needs.Add(new LearnNeed(line, 0, null, LearnNeedKind.NoGain, "only improves melee or missile attacks", []));
                 continue;
             }
 

@@ -361,7 +361,9 @@ section of [session.md](session.md).
 - **She backs off after paying the bot** (2026-11-23; session.md section 201). Handing him the fee's Platinum Scarab
   brings her up to him. She then steps back to stand 4 to 5 m from him before his round, not 1 m away.
 - **Qwinnie buys planned spells only** (owner, 2026-12-21). Her sprint uses `every_spell = off`. She still
-  buys gate scrolls and can combine planned purchases on a trip to a scrivener.
+  buys gate scrolls and can combine planned purchases on a trip to a scrivener. The war mage skips purchases
+  of Imperil Other and plain Vulnerability Other because they help physical attacks. Her element's vulnerability
+  and Magic Yield Other remain in the plan.
 - **With `every_spell = on`** (session.md section 194), she buys
   every castable spell of her trained schools, as her coin allows above a reserve, ordered by use. She does not buy
   the lines that only weaken a target or its armour, nor the buffs and heals aimed at another character (2026-12-18).
