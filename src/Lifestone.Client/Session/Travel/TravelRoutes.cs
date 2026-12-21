@@ -207,7 +207,7 @@ public sealed record TravelRun(uint EntryWcid, string EntryName, uint EntryGuid,
 public sealed record TravelVia(uint Cell, Vector3 Origin, string Why);
 
 /// <summary>The via points of a run (M6 7 Z).</summary>
-/// <param name="BelowLevel">The run walks them only for a level below this (one above the highest level of the encounter tables it keeps off); a stronger climber runs straight.</param>
+/// <param name="BelowLevel">The run walks them below this exclusive bound. Terrain detours use the level cap plus one.</param>
 /// <param name="Points">The points in order.</param>
 /// <param name="Source">How they were computed.</param>
 public sealed record TravelViaPlan(int BelowLevel, IReadOnlyList<TravelVia> Points, string Source);
@@ -970,7 +970,8 @@ public sealed class TravelRoutes
 
         private TravelViaPlan ReadViaPlan(Obj v, string q)
         {
-            var below = v.Int("below_level", 1, 275);
+            // The bound is exclusive. A terrain detour can apply even at the level cap.
+            var below = v.Int("below_level", 1, Autopilot.AutopilotOptions.MaxLevel + 1);
             var points = v.List("points", (a, ap) =>
             {
                 var cell = a.Hex("cell");

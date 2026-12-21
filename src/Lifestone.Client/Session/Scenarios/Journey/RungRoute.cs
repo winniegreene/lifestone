@@ -643,9 +643,11 @@ public static class RungRoute
         {
             if (route.Run?.Via is { } via && input.Level < via.BelowLevel)
             {
-                // M6 7 Z: the run bends round the outdoor encounter cells for a climber under their creatures' levels; a stronger one runs straight.
+                // Terrain detours apply at every level. Encounter detours can expire.
                 legs.AddRange(via.Points.Select((p, i) => new RungLeg(RungLegKind.Run, "via-" + (i + 1).ToString(CultureInfo.InvariantCulture), Cell: p.Cell, At: p.Origin, Via: p.Why)));
-                why.Add(string.Create(CultureInfo.InvariantCulture, $"the run takes {via.Points.Count} via points round the encounter cells (level {input.Level} under {via.BelowLevel})"));
+                why.Add(via.BelowLevel > Autopilot.AutopilotOptions.MaxLevel
+                    ? string.Join(", ", via.Points.Select(p => p.Why))
+                    : string.Create(CultureInfo.InvariantCulture, $"the run takes {via.Points.Count} via points round the encounter cells (level {input.Level} under {via.BelowLevel})"));
             }
 
             legs.Add(new RungLeg(RungLegKind.Run, "entry-front", Cell: entry.FrontCell, At: entry.Front));

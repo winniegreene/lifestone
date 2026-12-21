@@ -302,7 +302,10 @@ public static class AutoGround
 
         var (closed, behindDoor) = Hazards(inputs, root, sources, walkable, refusals, notes);
         Jumps(inputs, root);
-        Targets(inputs, root, sources, notes);
+        // Rank the same population the tour can visit. A creature behind a pit or a
+        // closed door must not displace every target on the arrival side.
+        var available = ReachableSlots(world, walkable, CellsOf(root["no_go"]).ToHashSet());
+        Targets(inputs, root, sources, notes, available);
 
         if (root["level_band"]!["min"]!.GetValueKind() == JsonValueKind.String)
         {
@@ -340,10 +343,10 @@ public static class AutoGround
         var held = HoldSpot(inputs, root, sources, walkable, closed, notes);
 
         // The tour: the cells of the target slots that are walkable and not no-go, by the draft's rule; with a jump, ordered by the walk so a round crosses each pit once each way.
-        var noGo = CellsOf(root["no_go"]).ToHashSet();
         var targetKinds = root["targets"]!.AsArray().Where(t => t!["role"]!.GetValue<string>() == "target").Select(t => t!["wcid"]!.GetValue<uint>()).ToHashSet();
-        var cutByPack = PackCuts(inputs, world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell)).Select(s => s.Cell).Distinct().Order(), targetKinds);
-        var (hunted, keptCuts, tourRisks) = TourCells([.. world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell)).Select(s => s.Cell)], cutByPack);
+        var targets = available.Where(s => targetKinds.Contains(s.Wcid)).ToArray();
+        var cutByPack = PackCuts(inputs, targets.Select(s => s.Cell).Distinct().Order(), targetKinds);
+        var (hunted, keptCuts, tourRisks) = TourCells([.. targets.Select(s => s.Cell)], cutByPack);
         cutByPack = keptCuts;
         notes.AddRange(tourRisks);
         var cuts = new List<MapWalkCut>();
@@ -377,7 +380,7 @@ public static class AutoGround
         var byWalk = inputs.Jumps.Count > 0 && inputs.WalkMetres is not null;
         var tour = GroundDraft.FirstTour(inputs.All, cells.Storeys, cells.Arrival, hunted, byWalk ? inputs.WalkMetres : null);
         root["tour"] = new JsonArray([.. tour.Select(c => (JsonNode)Hex(c))]);
-        KitDerived(inputs, root, sources, notes, world.Slots.Where(s => targetKinds.Contains(s.Wcid) && walkable.Contains(s.Cell) && !noGo.Contains(s.Cell) && !cutByPack.ContainsKey(s.Cell)).GroupBy(s => s.Wcid).ToDictionary(g => g.Key, g => g.Count()));
+        KitDerived(inputs, root, sources, notes, targets.Where(s => !cutByPack.ContainsKey(s.Cell)).GroupBy(s => s.Wcid).ToDictionary(g => g.Key, g => g.Count()));
         var standing = world.Slots.Count(s => targetKinds.Contains(s.Wcid)) - hunted.Length;
         sources["tour"] = $"the draft's first tour (GroundDraft.FirstTour): the {tour.Count} cells of the {hunted.Length} target slots in walkable cells outside the no-go set{(cutByPack.Count == 0 ? string.Empty : $" and outside the {cutByPack.Count} cell(s) cut for the packs she meets there (AutoGround.PackCuts, by the ranking's own rules: {string.Join(", ", cutByPack.Keys.Select(Hex))})")}, storey by storey from the highest z down, from the arrival, each next cell the nearest by {(byWalk ? "the walk over the room graph with its jumps (GroundTour.RoomMetres)" : "the straight line")}; {standing} target slot(s) stand where the walk does not go; no leg is walked by a body until the ground's own layout test runs (TODO(auto-ground-body-run))";
         if (tour.Count == 0)
@@ -752,12 +755,12 @@ public static class AutoGround
     /// The targets: each creature the slots hold, its numbers by reference to the bestiary. With her numbers, a kind is a target when the simulator has numbers for it and she survives one alone at the run's bar, else
     /// avoided; without them the roles are the draft's.
     /// </summary>
-    private static void Targets(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> notes)
+    private static void Targets(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> notes, DraftSlot[] available)
     {
         var world = inputs.World;
         var roles = new List<string>();
         var levels = new List<int>();
-        var rated = RatedRoles(inputs);
+        var rated = inputs.Rated && inputs.Her is { } her ? RatedRoles(world, available, her) : null;
         foreach (var t in root["targets"]!.AsArray().Select(t => t!.AsObject()))
         {
             var wcid = t["wcid"]!.GetValue<uint>();
@@ -765,7 +768,7 @@ public static class AutoGround
             var why = role == "avoid" ? "an exit by emote" : "the draft's";
             if (role == "target" && rated is not null)
             {
-                (role, why) = rated.TryGetValue(wcid, out var r) ? (r.Target ? "target" : "avoid", r.Why) : ("avoid", "the rating has no numbers for it");
+                (role, why) = rated.TryGetValue(wcid, out var r) ? (r.Target ? "target" : "avoid", r.Why) : ("avoid", "no reachable slot outside the no-go set");
             }
             else if (role == "target" && inputs.Kinds is { } kinds)
             {
@@ -832,17 +835,13 @@ public static class AutoGround
         notes.Add("TODO(auto-ground-attack-facts): no target carries d_val, d_var, an opener or a kill-first role; the fight line reads the bestiary's numbers alone");
     }
 
-    /// <summary>The roles by the rating, or null without it: each kind's slots, her rated kill of it, and the slots' mean delay as the respawn cycle.</summary>
-    private static IReadOnlyDictionary<uint, (bool Target, string Why)>? RatedRoles(AutoGroundInputs inputs)
-    {
-        if (!inputs.Rated || inputs.Her is not { } her)
-        {
-            return null;
-        }
+    internal static DraftSlot[] ReachableSlots(DraftWorld world, IReadOnlySet<uint> walkable, IReadOnlySet<uint> noGo) =>
+        [.. world.Slots.Where(s => walkable.Contains(s.Cell) && !noGo.Contains(s.Cell) && GroundDraft.ProposedRole(world, s.Wcid) == GroundRole.Target)];
 
-        var world = inputs.World;
-        var delays = world.Slots.Select(s => world.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
-        var kinds = Rating.RatedTargets.KindsOf(world.Slots.Select(s => s.Wcid), her);
+    internal static IReadOnlyDictionary<uint, (bool Target, string Why)> RatedRoles(DraftWorld world, DraftSlot[] available, SpotHer her)
+    {
+        var delays = available.Select(s => world.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
+        var kinds = Rating.RatedTargets.KindsOf(available.Select(s => s.Wcid), her);
         return Rating.RatedTargets.Choose(kinds, delays.Length > 0 ? delays.Average() : 0, SpotPace.MeasuredLive.StandSecondsPerKill, her.DeathBar);
     }
 

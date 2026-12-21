@@ -1412,7 +1412,7 @@ public sealed class AutoGroundReproductionTests(DatSetFixture dats, MapWorldFixt
         ["hold_spots"] = ([], "a hand profile holds a spot only where the owner's ruling placed one (section 156), ranked by an earlier run; the generated one takes the ranking it is given"),
         ["targets"] = ([], "the hand files list fewer numbers by reference and add d_val, d_var, an opener and the kill-first and avoid roles by hand"),
         ["avoid_regions"] = ([DenA, DenS, "tusker-armory", "tusker-barracks"], "the dens' box is a pocket found live; the Armory's and the Barracks' boxes differ by the hand's rounding, under 5 cm"),
-        ["entry"] = ([DenA], "the den's file predates the entry section"),
+        ["entry"] = ([DenA], "the Aluvian den uses its measured tie point for the entry front"),
         ["exit"] = ([DenA], "the den's file predates the exit section"),
         ["portal"] = ([DenA], "the den's tie point was measured live"),
         ["galleries"] = ([Redoubt], "TODO(auto-ground-galleries)"),

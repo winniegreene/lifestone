@@ -24,7 +24,7 @@ public sealed class StartupAudit
     public const double KitReadSeconds = 15;
 
     /// <summary>
-    /// The stop name when the ground's portal is known untied and no route reaches its front without a mod place (<c>TODO(m5-portal-retie-route)</c>). M6 4 t3b narrows it to a ground whose travel-file route has no portal and no run (the den):
+    /// The stop name when the ground's portal is known untied and no route reaches its front without a mod place (<c>TODO(m5-portal-retie-route)</c>). M6 4 t3b narrows it to a ground whose travel-file route has no portal and no run (the Sho den's ordinary route):
     /// a routed ground goes by the rung change (<see cref="AutopilotTravelRule.Out"/>, the same rule the Travel state reads), whose failure is its own <c>failed:travel:rung-change:&lt;fail&gt;</c>.
     /// </summary>
     public const string PortalGapStop = "failed:audit:portal-untied";

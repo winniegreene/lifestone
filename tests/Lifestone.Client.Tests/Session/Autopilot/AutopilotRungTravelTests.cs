@@ -14,7 +14,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
 /// M6 item 4 t3b: the autopilot's rung change. Proved: the travel rule (<see cref="AutopilotTravelRule"/>) sends a routed ground (the island's, by the travel file's route), an untieable entry and a known-untied tieable one by
-/// <c>rung-change</c>, keeps <c>den-travel</c> for a tied ground, an unknown tie the book can recall, an outdoor ground and a route with no portal, and leaves the named gap only for an untied ground no route reaches (the den); the way home
+/// <c>rung-change</c>, keeps <c>den-travel</c> for a tied ground, an unknown tie the book can recall, an outdoor ground and a route with no portal, and leaves the named gap only for an untied ground no ordinary route reaches (the Sho den); the way home
 /// is Lifestone Recall when the book holds it (or is unread), else <c>rung-change</c> direction=home where a way home by portals exists; the checkpoint carries a tie across runs (<c>m6-tie-memory</c>); and over the scripted ACE the Travel state
 /// runs the station, checks the arrival before the fight, stops by the station's own <c>fail=</c>, and goes home by portals below Lifestone Recall.
 /// </summary>
@@ -56,7 +56,7 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         var unread = AutopilotTravelRule.Out(In(Temple40, 45), bookRead: false, Routes); // no absence is guessed from a book not read
         Assert.Equal(TravelWay.DenTravel, unread.Way);
 
-        var den = AutopilotTravelRule.Out(In(GroundCatalog.Get(Den), 60), bookRead: true, Routes); // the den's route is the recall alone: its own station
+        var den = AutopilotTravelRule.Out(In(GroundCatalog.Get(ShoDen), 60), bookRead: true, Routes); // the den's route is the recall alone: its own station
         Assert.Equal(TravelWay.DenTravel, den.Way);
         Assert.Equal("recall-or-tie", den.Route);
 
@@ -101,9 +101,26 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         Assert.Equal(TravelWay.RungChange, gated.Way);
         Assert.Contains("its plan stops by name (gate:", gated.Reason, StringComparison.Ordinal);
 
-        var gap = AutopilotTravelRule.Out(In(GroundCatalog.Get(Den), 60, PortalTie.Untied, portalRecall: true), bookRead: true, Routes);
+        var gap = AutopilotTravelRule.Out(In(GroundCatalog.Get(ShoDen), 60, PortalTie.Untied, portalRecall: true), bookRead: true, Routes);
         Assert.Equal(TravelWay.Gap, gap.Way);
         Assert.Contains("TODO(m5-portal-retie-route)", gap.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Aluvian_den_has_a_first_visit_and_a_return_by_recall()
+    {
+        var den = GroundCatalog.Get(Den);
+        var first = In(den, 20, PortalTie.Untied, portalRecall: true, portalTie: true);
+        var plan = RungRoute.Decide(first, Routes);
+        Assert.Null(plan.Stop);
+        Assert.Equal("by-fort-tethana", plan.RouteKey);
+        Assert.Equal(["holtburg-to-network", "network-to-fort-tethana"], plan.Legs.Where(l => l.Kind == RungLegKind.Hop).Select(l => l.Label));
+        Assert.Equal([RungLegKind.Gate, RungLegKind.Tie, RungLegKind.Enter], plan.Legs.TakeLast(3).Select(l => l.Kind));
+        Assert.Equal(den.Portal!.Guid, plan.Legs[^1].Portal!.Guid);
+        Assert.True(AutopilotTravelRule.Out(first, true, Routes).TiesPortal);
+        Assert.True(AutopilotTravelRule.Out(first with { Tie = PortalTie.Tied }, true, Routes).PortalRecall);
+        Assert.Empty(RungRoute.Decide(first with { Level = 19 }, Routes).Legs);
+        Assert.Contains(RungRoute.Decide(first with { Level = AutopilotOptions.MaxLevel }, Routes).Legs, l => l.Via is not null);
     }
 
     // ------------------------------------------------------------------------------------------------ the rule home
@@ -282,17 +299,20 @@ public sealed class AutopilotRungTravelTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot travel: check after the rung change: present in tusker-temple-fort-tethana", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void A_den_travel_refused_untied_on_a_routed_ground_turns_to_the_rung_change_not_the_gap()
+    [Theory]
+    [InlineData(Temple)]
+    [InlineData(Den)]
+    public void A_den_travel_refused_untied_on_a_routed_ground_turns_to_the_rung_change_not_the_gap(string key)
     {
-        var w = new ApWorld(Temple, output) { Prime = c => c.Facts.LifestoneTied = true };
+        var w = new ApWorld(key, output) { Prime = c => c.Facts.LifestoneTied = true };
         w.OwnKit();
+        w.Level(45);
         w.Factory.RefusePortalRecall = true;
         ScriptRung(w);
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => a.State == AutopilotState.Fight);
 
-        Assert.Equal(["buff", "den-travel", "rung-change", "den-fight"], Kinds(w));
+        Assert.Equal(["logistics", "buff", "den-travel", "rung-change", "den-fight"], Kinds(w));
         Assert.Null(autopilot.StopName);
         Assert.DoesNotContain(w.Lines, l => l.Contains("TODO(m5-portal-retie-route)", StringComparison.Ordinal) && l.Contains("gap:", StringComparison.Ordinal));
     }

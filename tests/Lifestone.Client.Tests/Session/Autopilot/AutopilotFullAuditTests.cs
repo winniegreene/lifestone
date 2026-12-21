@@ -367,7 +367,8 @@ public sealed class AutopilotFullAuditTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l == AutopilotScenario.ChatLinePrefix + summary); // every chat line is logged too
 
         // a stop the run makes by itself says so
-        var g = new ApWorld(Den, output) { Prime = c => { c.Facts.LifestoneTied = true; c.Facts.SetPortalTie(Den, PortalTie.Untied); } }; // M6 4 t3b: the den's gap (a routed ground goes by the rung change)
+        var g = new ApWorld(ShoDen, output) { Prime = c => { c.Facts.LifestoneTied = true; c.Facts.SetPortalTie(ShoDen, PortalTie.Untied); } };
+        g.Level(20);
         var gap = g.Autopilot(new AutopilotOptions());
         var said = new List<string>();
         var why = new List<string>();

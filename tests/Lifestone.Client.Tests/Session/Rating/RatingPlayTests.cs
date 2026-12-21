@@ -522,6 +522,22 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
+    public void A_generated_hunt_cannot_lose_all_targets_to_inaccessible_high_xp_slots()
+    {
+        var her = new SpotHer("Mage", 71, "test", 0.01, new Dictionary<uint, SpotKill>
+        {
+            [1] = new(1, "Near", 100, 12, null, null, [0.0]),
+            [2] = new(2, "Far", 10000, 1, null, null, [0.0]),
+        });
+        var world = new DraftWorld([], [new(1, 1, 10, 1), new(1, 2, 20, 2), new(1, 3, 30, 2)], [], [], null, []);
+        var slots = AutoGround.ReachableSlots(world, new HashSet<uint> { 10, 20 }, new HashSet<uint> { 20 });
+        var roles = AutoGround.RatedRoles(world, slots, her);
+        Assert.True(Assert.Single(roles).Value.Target);
+        Assert.True(roles.ContainsKey(1));
+        Assert.Empty(AutoGround.RatedRoles(world, [], her));
+    }
+
+    [Fact]
     public void A_live_hunt_rates_reachable_spawns_only_and_replaces_the_plan_each_pass()
     {
         var ground = GroundCatalog.Get(Burrow);

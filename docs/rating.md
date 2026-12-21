@@ -1614,6 +1614,13 @@ level 10. The Refuge route permits the Lodge at 10 and the Cave at 12. The Facil
 at 15. Abode opens at 20, Habitat at 25, Quarters at 30, Barracks at 40 and Armory at 50. These are admission
 levels. A switch must also pass the character's gate, the route safety checks and the combat estimate.
 
+The Aluvian Black Spawn Den has a level 20 entrance (world portal 7242). Its first trip goes
+through the Town Network to Fort Tethana. The route bends at 0x1C8E002D to reach the descent
+to the tie point. This bend applies even at the level cap. A confirmed primary tie and a
+usable recall permit a return without the walk. The rating uses the route's straight-line
+distance hints for every trip. `DenAccessDatTests` checks the outdoor legs and portal range
+on the terrain. It does not test the creatures along the road.
+
 `GroundPickRule` takes the better of a stationary spot and a walking tour at `SpotPace.MeasuredLive` with a
 modeled pack death probability of at most 1%. It estimates net XP per hour using the current run speed, the
 admitted route's walking distance, a normal buff cycle and the default town trip duration. A completed hunting

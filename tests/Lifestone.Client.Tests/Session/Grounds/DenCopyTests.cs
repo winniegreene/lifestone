@@ -107,7 +107,10 @@ public sealed class DenCopyDatTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Equal((s.Portal.Wcid, s.Portal.Guid, s.Portal.Cell, s.Portal.Origin, s.Portal.FrontCell, s.Portal.Front), (s.Entry!.Wcid, s.Entry.Guid, s.Entry.Cell, s.Entry.Origin, s.Entry.FrontCell, s.Entry.Front));
         Assert.Equal(((int?)20, (int?)null, true), (s.Entry.MinLevel, s.Entry.MaxLevel, s.Entry.Tieable));
         Assert.Equal((GroundExitKind.Portal, 7247u, 0x01030341u, 0x37340014u), (s.Exit!.Kind, s.Exit.Wcid, s.Exit.Cell, s.Exit.Destination));
-        Assert.Null(a.Entry);
+        var entry = Assert.IsType<GroundEntry>(a.Entry);
+        Assert.Equal((7242u, 0x71B90000u, 0x1B90002Cu), (entry.Wcid, entry.Guid, entry.Cell));
+        Assert.Equal((a.Portal!.FrontCell, a.Portal.Front), (entry.FrontCell, entry.Front));
+        Assert.Equal(((int?)20, (int?)null, true), (entry.MinLevel, entry.MaxLevel, entry.Tieable));
         Assert.Null(a.Exit);
     }
 }

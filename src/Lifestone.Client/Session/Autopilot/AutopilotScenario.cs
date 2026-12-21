@@ -2499,7 +2499,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     /// <summary>
     /// The ground's portal is not tied and no route of the travel file reaches it (M5 7 audit; narrowed by M6 4 t3b): a routed ground goes by the rung change (<see cref="AutopilotTravelRule.Out"/>), so this stop is left only for a ground
-    /// whose route has no portal and no run (the den: its portal is in landblock 0x1B90, Holtburg's 0xA9B4, and its route <c>recall-or-tie</c> is the recall alone), where the fix would be a mod place the rules forbid after the build.
+    /// whose route has no portal and no run (the Sho den's ordinary <c>recall-or-tie</c> route requires a separate first tie), where the fix would be a mod place the rules forbid after the build.
     /// An automatic hunt picks again. A directed run stops by name.
     /// </summary>
     private ScenarioStatus PortalGap(string finding)

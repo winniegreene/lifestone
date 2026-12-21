@@ -22,6 +22,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// </summary>
 internal static class AutopilotRig
 {
+    public const string ShoDen = "black-spawn-den-sho";
     public const string Den = "black-spawn-den-aluvian";
     public const string Temple = "tusker-temple-fort-tethana";
     public const double KillSeconds = 2;

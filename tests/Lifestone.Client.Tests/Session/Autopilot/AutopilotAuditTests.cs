@@ -78,10 +78,12 @@ public sealed class AutopilotAuditTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(Den)] // M6 4 t3b: the den's route has no portal and no run, so the gap stays; the routed Temple goes by the rung change (AutopilotRungTravelTests)
+    [InlineData(ShoDen)] // The first tie here requires a separate den-run order.
     public void A_portal_known_untied_stops_the_run_by_the_named_gap_before_any_station(string key)
     {
         var w = new ApWorld(key, output) { Prime = c => { c.Facts.LifestoneTied = true; c.Facts.SetPortalTie(key, PortalTie.Untied); } };
+        w.OwnKit();
+        w.Level(20); // The Sho portal must admit her for the test to reach the missing tie.
         var autopilot = w.Autopilot(new AutopilotOptions());
 
         Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
@@ -93,16 +95,18 @@ public sealed class AutopilotAuditTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(Den)] // M6 4 t3b: the den's route has no portal and no run, so the gap stays; the routed Temple goes by the rung change (AutopilotRungTravelTests)
+    [InlineData(ShoDen)] // The first tie here requires a separate den-run order.
     public void A_den_travel_refused_untied_stops_the_run_by_the_named_gap_not_by_recoveries(string key)
     {
         var w = new ApWorld(key, output);
         w.Factory.RefusePortalRecall = true;
+        w.OwnKit();
+        w.Level(20); // The Sho portal must admit her for the test to reach the missing tie.
         var autopilot = w.Autopilot(new AutopilotOptions());
 
         Assert.Equal(ScenarioStatus.Failed, w.Run(autopilot));
         Assert.Equal(StartupAudit.PortalGapStop, autopilot.StopName);
-        Assert.Equal(["bind", "buff", "den-travel"], Kinds(w));
+        Assert.Equal(["bind", "logistics", "buff", "den-travel"], Kinds(w));
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot recovery after", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot audit portal_tie: the den travel's Primary Portal Recall was refused untied", StringComparison.Ordinal) && l.Contains("TODO(m5-portal-retie-route)", StringComparison.Ordinal));
     }

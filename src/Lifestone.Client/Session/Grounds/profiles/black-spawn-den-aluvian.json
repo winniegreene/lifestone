@@ -206,6 +206,18 @@
     "min": 80,
     "max": 80
   },
+  "entry": {
+    "wcid": 7242,
+    "guid": "0x71B90000",
+    "cell": "0x1B90002C",
+    "origin": { "x": 122.404, "y": 87.4296, "z": 30.005 },
+    "front_cell": "0x1B90002C",
+    "front_point": { "x": 122.4, "y": 84.43, "z": 30.01 },
+    "min_level": 20,
+    "max_level": null,
+    "tieable": true,
+    "source": "World SQL v0.9.296, landblock_instance guid 0x71B90000, outdoor cell from the origin. For 7242, weenie_properties_int has type 86 = 20 and 111 = 1, no 87. No weenie_properties_string type 37. Position type 2 leads to 0x01050375. The front is the measured tie point in sources.portal."
+  },
   "portal": {
     "guid": "0x71B90000",
     "cell": "0x1B90002C",

@@ -21,13 +21,10 @@ public sealed class HuntFallbackTests(ITestOutputHelper output)
     [Fact]
     public void A_route_row_is_not_proof_of_an_entrance()
     {
-        var den = GroundCatalog.Get(Den);
-        Assert.Null(den.Entry);
-        Assert.Null(TravelRoutes.Default.ForHunt(den, 24, false).Route);
         foreach (var dungeon in GroundCatalog.All.Where(g => g.Kind == GroundKind.Dungeon))
         {
             var missing = dungeon with { Entry = null };
-            Assert.NotNull(missing.HuntEntryRefusal(24, ignoreGates: true));
+            Assert.StartsWith("portal:no-entry:", missing.HuntEntryRefusal(24, ignoreGates: true), StringComparison.Ordinal);
             var route = TravelRoutes.Default.ForHunt(missing, 24, false);
             Assert.Null(route.Route);
             Assert.False(route.AllowsHunt(missing, ignoreGates: true));
@@ -38,13 +35,26 @@ public sealed class HuntFallbackTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_recorded_ranking_skips_the_den_then_moves_down_the_list_as_routes_fail()
+    public void The_den_is_rated_with_the_walk_from_town_only_after_the_portal_opens()
+    {
+        var den = GroundCatalog.Get(Den);
+        var routes = TravelRoutes.Default;
+        Assert.Equal(TravelOutcome.Refused, routes.ForHunt(den, 19).Outcome);
+        var route = Assert.IsType<TravelRoute>(routes.ForHunt(den, 20).Route);
+        Assert.Equal(den.Entry!.Guid, route.Run!.EntryGuid);
+        Assert.Equal("by-fort-tethana", route.Key);
+        Assert.True(routes.ForHunt(den, 71).AllowsHunt(den));
+    }
+
+    [Fact]
+    public void The_recorded_ranking_skips_a_held_den_then_moves_down_the_list_as_routes_fail()
     {
         var c = LeaseLadderTests.Climb(output);
         c.Press();
         c.Run(x => x.FightsOn(Abode));
         var run = c.Logic.Scenario!;
         c.Options.ApproachHolds.GiveUp(Abode, "retreat");
+        c.Options.ApproachHolds.GiveUp(Den, "unreachable");
         // XP/hour in one-window.log, 2026-12-19 16:44:34 UTC, level 24.
         RatedGround[] rows =
         [
@@ -92,7 +102,8 @@ public sealed class HuntFallbackTests(ITestOutputHelper output)
         c.Run(_ => asks > 0);
         var run = c.Logic.Scenario!;
         Assert.Equal(Abode, run.Ground.Key);
-        Assert.Contains("portal:no-entry", run.RatingRefusal(Den, 24), StringComparison.Ordinal);
+        const string closed = "tusker-armory";
+        Assert.StartsWith("portal:", run.RatingRefusal(closed, LeaseLadderTests.Level), StringComparison.Ordinal);
         Assert.Null(run.RatingRefusal(Cave, 24));
         c.Options.ApproachHolds.GiveUp(Abode, "retreat");
 
@@ -107,7 +118,7 @@ public sealed class HuntFallbackTests(ITestOutputHelper output)
         }
 
         // Force a stale pick past preflight to exercise the take-time refusal.
-        Offer(Pick(Abode, 1, Den, Cave));
+        Offer(Pick(Abode, 1, closed, Cave));
         c.Run(_ => replacements > 0, frames: 10);
         Assert.Equal(1, replacements);
         Assert.True(gate.Holding);
@@ -117,7 +128,7 @@ public sealed class HuntFallbackTests(ITestOutputHelper output)
         c.Run(x => x.FightsOn(Cave));
         c.Print();
         Assert.True(c.FightsOn(Cave));
-        Assert.DoesNotContain(Den, c.Grounds);
+        Assert.DoesNotContain(closed, c.Grounds);
         Assert.Empty(c.Stopped);
     }
 

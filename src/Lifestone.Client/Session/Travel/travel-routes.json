@@ -3742,11 +3742,35 @@
     "black-spawn-den-aluvian": {
       "routes": [
         {
-          "key": "recall-or-tie",
+          "key": "by-fort-tethana",
           "start": "holtburg",
-          "steps": [],
-          "run": null,
-          "note": "no travel leg in this file: the den's own recall/tie station (Primary Portal Recall) takes the climber; D50"
+          "steps": [
+            { "edge": "holtburg-to-network", "walk_m": 80.0 },
+            { "edge": "network-to-fort-tethana", "walk_m": 56.4 }
+          ],
+          "run": {
+            "to": {
+              "wcid": 7242,
+              "name": "Black Spawn Den",
+              "guid": "0x71B90000",
+              "cell": "0x1B900000",
+              "origin": { "x": 122.404, "y": 87.4296, "z": 30.005 },
+              "facing": { "w": 0.008428, "x": 0, "y": 0, "z": 0.999964 }
+            },
+            "metres": 3528.4,
+            "source": "World SQL v0.9.296, landblock_instance guid 0x71B90000 (7242), including facing. Straight line on global x/y from the Fort Tethana drop 0x2681001D (43001, position type 2).",
+            "via": {
+              "below_level": 276,
+              "points": [
+                {
+                  "cell": "0x1C8E002D",
+                  "origin": { "x": 124, "y": 100, "z": 258.3333 },
+                  "why": "Approach the descent from the west. The direct walk runs out of path at 0x1D8D0040."
+                }
+              ],
+              "source": "DenAccessDatTests on the retail terrain from the Fort Tethana drop. The bend is for terrain at every level."
+            }
+          }
         }
       ]
     },
@@ -3757,7 +3781,7 @@
           "start": "holtburg",
           "steps": [],
           "run": null,
-          "note": "first, as the Aluvian den's: no travel leg in this file for an ordinary rung change: the den's own recall/tie station (Primary Portal Recall) takes the climber; D50. The first tie is the den run's (the route below), made once by order"
+          "note": "no travel leg in this file for an ordinary rung change: the den's own recall/tie station (Primary Portal Recall) takes the climber; D50. The first tie is the den run's (the route below), made once by order"
         },
         {
           "key": "den-run",
