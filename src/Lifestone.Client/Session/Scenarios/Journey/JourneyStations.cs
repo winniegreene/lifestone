@@ -886,28 +886,37 @@ public static class JourneyStations
             return new ScenarioStation(
                 spec.Name,
                 spec.NeedsOverride ?? new StationNeeds(StationWhere.Den, MinHealthPercent: JourneyPlans.FightHealthPercent, MinManaPercent: 50, Buffed: true),
-                c => _denFight = new FightScenario(
-                    c.Spells,
-                    KitAccount(c.Log),
-                    buff,
-                    fight with
+                c =>
+                {
+                    var kinds = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0
+                        ? c.Facts.HuntKinds?.Invoke(fight.Ground) : null;
+                    var collecting = fight.Until is null && c.Facts.CollectBeforeLeaving == fight.Ground;
+                    var active = fight with
                     {
                         Travel = c.Travel,
-                        HuntKinds = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0
-                            ? c.Facts.HuntKinds?.Invoke(fight.Ground) : null,
-                    },
-                    FightWalkChoice.For(c, fight.GroundProfile, dats, spec.Name), // M6 0 a5: an outdoor ground's cells through the journey's travel seam; M6 14 body: else the host's walk over the drawn body for any ground, never the offline walker under it
-                    c.Log,
-                    endSession: false,
-                    stages: FightStages.Place | FightStages.Mode)
-                {
-                    AttackTimes = Vitals.CreatureAttackTimes.For(dats), // M6 14 tactics: the target switch's derived rates at ACE's attack timing, as the vitals guard's
-                    WearJudge = () => c.Facts.WearJudge,
-                    PackSlotsKeptFree = () => c.Facts.PackSlotsKeptFree,
-                    IndoorTargetBand = () => c.Facts.IndoorTargetBand,
-                    LoreWanted = why => c.Facts.LoreWanted?.Invoke(why), // M6 14 own lore: a find or worn piece waiting on her lore asks the spend now
-                    FieldWear = unquiet => OutfitFieldCheck.Start(c, unquiet), // --outfit-field: the wear pick alone at a quiet moment, on this station's ground
-                    Survival = static (in Lifestone.Client.Session.Autopilot.SurvivalInput asked) => Lifestone.Client.Session.Autopilot.SurvivalRule.Decide(in asked, Lifestone.Client.Session.Grounds.LadderLoader.WarMage.Survival), // M6 16 E3.0: the survival layer asked beside the fight's own deciders, under the ladder's lines; report-only (FightScenario.SurvivalShadow.cs)
+                        CollectBeforeLeaving = collecting,
+                        HuntKinds = collecting && kinds is not null
+                            ? kinds.Concat(fight.WantCarriers.Where(w => fight.Want.Contains(w.Item)).Select(w => w.Creature)).ToHashSet()
+                            : kinds,
+                    };
+                    return _denFight = new FightScenario(
+                        c.Spells,
+                        KitAccount(c.Log),
+                        buff,
+                        active,
+                        FightWalkChoice.For(c, active.GroundProfile, dats, spec.Name), // M6 0 a5: an outdoor ground's cells through the journey's travel seam; M6 14 body: else the host's walk over the drawn body for any ground, never the offline walker under it
+                        c.Log,
+                        endSession: false,
+                        stages: FightStages.Place | FightStages.Mode)
+                    {
+                        AttackTimes = Vitals.CreatureAttackTimes.For(dats), // M6 14 tactics: the target switch's derived rates at ACE's attack timing, as the vitals guard's
+                        WearJudge = () => c.Facts.WearJudge,
+                        PackSlotsKeptFree = () => c.Facts.PackSlotsKeptFree,
+                        IndoorTargetBand = () => c.Facts.IndoorTargetBand,
+                        LoreWanted = why => c.Facts.LoreWanted?.Invoke(why), // M6 14 own lore: a find or worn piece waiting on her lore asks the spend now
+                        FieldWear = unquiet => OutfitFieldCheck.Start(c, unquiet), // --outfit-field: the wear pick alone at a quiet moment, on this station's ground
+                        Survival = static (in Lifestone.Client.Session.Autopilot.SurvivalInput asked) => Lifestone.Client.Session.Autopilot.SurvivalRule.Decide(in asked, Lifestone.Client.Session.Grounds.LadderLoader.WarMage.Survival), // M6 16 E3.0: the survival layer asked beside the fight's own deciders, under the ladder's lines; report-only (FightScenario.SurvivalShadow.cs)
+                    };
                 },
                 s => ((FightScenario)s).VerdictFields() + " " + physics.Fields(),
                 (s, status) =>

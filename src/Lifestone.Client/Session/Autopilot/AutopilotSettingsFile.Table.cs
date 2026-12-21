@@ -184,6 +184,15 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>every_spell</c> key: <c>on</c> or <c>off</c>; <c>--autopilot-every-spell</c> overrides it for one run.</summary>
     public const string EverySpellKey = "every_spell";
 
+    /// <summary>Bring the supply visit forward when a newly opened hunt clears the switching margin.</summary>
+    public const string EarlySupplyVisitKey = "early_supply_visit";
+
+    /// <summary>Allow a timed one-way descent for a due trophy before an early supply visit.</summary>
+    public const string TrophyDescentKey = "trophy_descent";
+
+    /// <summary>Learn planned upgrades at a counter already on the trip when cash and pack space allow.</summary>
+    public const string VisitScrollsKey = "visit_scrolls";
+
     /// <summary>The <c>gate_scrolls_first</c> key: <c>on</c> or <c>off</c>; <c>--autopilot-gate-scrolls-first</c> overrides it for one run.</summary>
     public const string GateScrollsFirstKey = "gate_scrolls_first";
 
@@ -390,6 +399,9 @@ public static partial class AutopilotSettingsFile
     private const string ManaChargesAtOnceHelp = "; mana_charges_at_once: on | off. on = she uses a held Mana Charge as soon as her worn items can take all of it, so none rides in her pack, and buys the fewest charges that cover the need; off = a held charge waits for an item that is due, and she buys the cheapest a point.\r\n";
     private const string SalvageHelp = "; salvage: off | report | on. Whether she salvages the materials of [Salvage] below; report = what she would salvage is only logged. salvage_from_level: the level from which she salvages (1 to 275); under it she picks nothing up for salvage and salvages nothing. Her Ust is never sold or dropped.\r\n";
     private const string EverySpellHelp = "; every_spell: on | off. on = while she levels up, on the town trips she already makes she buys and reads every spell a scrivener sells that she can cast, the damage spells first, with the coin above a reserve for her supplies, the buff bot's fee and the villa; off = only the spells her plan needs.\r\n";
+    private const string EarlySupplyVisitHelp = "; early_supply_visit = on | off. Bring the supply visit forward when a newly opened hunt clears the switching margin.\r\n";
+    private const string TrophyDescentHelp = "; trophy_descent = on | off. Allow a timed one-way descent for a due trophy before an early supply visit.\r\n";
+    private const string VisitScrollsHelp = "; visit_scrolls = on | off. Learn planned upgrades at a counter already on the trip when cash and pack space allow.\r\n";
     private const string GateScrollsFirstHelp = "; gate_scrolls_first: on | off. on = a scroll that the next hunting ground's gate wants, when her coin pays for it, sends her to town at once, and the way out from home buys it before she leaves; off = such a trip waits as any scroll does.\r\n";
     private const string HourLoadHelp = "; hour_load: on | off. on = on a comfortable ground the load her pack may reach rises from her burden at the cycle's start to a top line over the hour, and the trip home comes when the pack is full at that top; off = the load line stays the ground's.\r\n";
     private const string HourTripHelp = "; hour_trip: on | off. on = the trip home is due by the clock, when the hour's minutes are fought on a comfortable ground; off = it comes when the pack is full at the cycle's top line.\r\n";
@@ -485,6 +497,9 @@ public static partial class AutopilotSettingsFile
         ManaChargesAtOnceHelp +
         SalvageHelp +
         EverySpellHelp +
+        EarlySupplyVisitHelp +
+        TrophyDescentHelp +
+        VisitScrollsHelp +
         GateScrollsFirstHelp +
         HourLoadHelp +
         HourTripHelp +
@@ -531,7 +546,7 @@ public static partial class AutopilotSettingsFile
         PlateCrossingHelp +
         VitalsInFightPotionHelp +
         TriesBeforeMovingOnHelp +
-        "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, stop_at_level, stop_after_minutes, loot, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gear_keep, outfit_armour, outfit_outdoor, gate_first, quest_exit_recall, mana_charges_at_once, every_spell, gate_scrolls_first, hour_load, hour_trip, light_town_stock, self_buff_cutover, town_sale, villa, rebuff_margin_seconds, buff_hard_margin_seconds, buff_lookahead_margin_seconds, buff_mana_wait_seconds, buff_transfer_tries, defend_forget_seconds, defend_hold_seconds, loot_walk_seconds, loot_aggro_metres, drain_until_percent, heal_below_percent, heal_until_percent, heal_kit_chance_percent, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_survival_mana, fight_ignore_line, death_rebuff, death_recover_corpse, gear_spares, outfit_score, outfit_search, outfit_field, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells, plate_crossing and vitals_infight_potion are read when the game starts.\r\n" + // the rows with AtStart
+        "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, stop_at_level, stop_after_minutes, loot, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gear_keep, outfit_armour, outfit_outdoor, gate_first, quest_exit_recall, mana_charges_at_once, every_spell, early_supply_visit, trophy_descent, visit_scrolls, gate_scrolls_first, hour_load, hour_trip, light_town_stock, self_buff_cutover, town_sale, villa, rebuff_margin_seconds, buff_hard_margin_seconds, buff_lookahead_margin_seconds, buff_mana_wait_seconds, buff_transfer_tries, defend_forget_seconds, defend_hold_seconds, loot_walk_seconds, loot_aggro_metres, drain_until_percent, heal_below_percent, heal_until_percent, heal_kit_chance_percent, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_survival_mana, fight_ignore_line, death_rebuff, death_recover_corpse, gear_spares, outfit_score, outfit_search, outfit_field, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells, plate_crossing and vitals_infight_potion are read when the game starts.\r\n" + // the rows with AtStart
         "\r\n" +
         "[Grounds]\r\n" +
         "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = eligible for automatic selection if its gate allows.\r\n" +
@@ -630,6 +645,9 @@ public static partial class AutopilotSettingsFile
         new(SalvageKey, OneOf(s => s.Salvage, (s, v) => s.Salvage = v), SalvageHelp),
         new(SalvageFromLevelKey, Count(1, MaxStopLevel, "a level", s => s.SalvageFromLevel, (s, v) => s.SalvageFromLevel = v), SalvageHelp),
         new(EverySpellKey, OnOff(s => s.EverySpell, (s, v) => s.EverySpell = v), EverySpellHelp) { AtStart = true, Run = new(15, AutopilotOptions.EverySpellOption) },
+        new(EarlySupplyVisitKey, OnOff(s => s.EarlySupplyVisit, (s, v) => s.EarlySupplyVisit = v), EarlySupplyVisitHelp) { AtStart = true, Run = new(62, AutopilotOptions.EarlySupplyVisitOption) },
+        new(TrophyDescentKey, OnOff(s => s.TrophyDescent, (s, v) => s.TrophyDescent = v), TrophyDescentHelp) { AtStart = true, Run = new(63, AutopilotOptions.TrophyDescentOption) },
+        new(VisitScrollsKey, OnOff(s => s.VisitScrolls, (s, v) => s.VisitScrolls = v), VisitScrollsHelp) { AtStart = true, Run = new(64, AutopilotOptions.VisitScrollsOption) },
         new(GateScrollsFirstKey, OnOff(s => s.GateScrollsFirst, (s, v) => s.GateScrollsFirst = v), GateScrollsFirstHelp) { AtStart = true, Run = new(16, GateScrollRule.Option) },
         new(HourLoadKey, OnOff(s => s.HourLoad, (s, v) => s.HourLoad = v), HourLoadHelp) { AtStart = true, Run = new(17, AutopilotOptions.HourLoadOption) },
         new(HourTripKey, OnOff(s => s.HourTrip, (s, v) => s.HourTrip = v), HourTripHelp) { AtStart = true, Run = new(18, AutopilotOptions.HourTripOption) },

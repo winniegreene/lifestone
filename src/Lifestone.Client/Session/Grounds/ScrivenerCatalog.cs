@@ -69,7 +69,11 @@ public enum ScrivenerLineKind
 /// M6 14 (<c>m6-banes</c>): the character level from which the plan learns the line (the file's <c>from_level</c>), or null for a line learned as soon as its school is trained. The six other armour banes carry one: under it the
 /// plan names the line and buys nothing (<see cref="Mage.LearnNeedKind.Later"/>), so the low rungs' coin and their pass at home are as before.
 /// </param>
-public sealed record ScrivenerLine(string Name, ScrivenerLineKind Kind, string? Element, MagicSchool School, uint? NeedsSkill = null, int? FromLevel = null);
+public sealed record ScrivenerLine(string Name, ScrivenerLineKind Kind, string? Element, MagicSchool School, uint? NeedsSkill = null, int? FromLevel = null)
+{
+    /// <summary>Optional tier to learn at an already scheduled visit to its seller.</summary>
+    public int? OnVisitTier { get; init; }
+}
 
 /// <summary>One create-list row: a scrivener who sells the scroll (D28: every row cites its id).</summary>
 /// <param name="VendorWcid">The scrivener's weenie class id.</param>
@@ -318,7 +322,7 @@ public sealed class ScrivenerCatalog
 
             var lines = top.List("lines", (e, p) =>
             {
-                var f = new Fields(e, p, ["name", "kind", "element", "school"], optional: ["needs_skill", "from_level"]);
+                var f = new Fields(e, p, ["name", "kind", "element", "school"], optional: ["needs_skill", "from_level", "on_visit_tier"]);
                 var kind = f.Text("kind") switch
                 {
                     "bolt" => ScrivenerLineKind.Bolt,
@@ -354,7 +358,13 @@ public sealed class ScrivenerCatalog
                     throw new ScrivenerCatalogException(p + ".from_level", $"{fromLevel} is not a character level (1 to 275)");
                 }
 
-                return new ScrivenerLine(f.Text("name"), kind, element, school, f.Has("needs_skill") ? (uint)f.Int("needs_skill") : null, fromLevel);
+                int? tier = f.Has("on_visit_tier") ? f.Int("on_visit_tier") : null;
+                if (tier is < 1 or > 8)
+                {
+                    throw new ScrivenerCatalogException(p + ".on_visit_tier", $"{tier} is not a spell tier (1 to 8)");
+                }
+
+                return new ScrivenerLine(f.Text("name"), kind, element, school, f.Has("needs_skill") ? (uint)f.Int("needs_skill") : null, fromLevel) { OnVisitTier = tier };
             });
             Unique(lines.Select(l => l.Name), "$.lines", "name");
 

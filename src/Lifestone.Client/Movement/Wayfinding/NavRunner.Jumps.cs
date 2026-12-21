@@ -341,7 +341,7 @@ public sealed partial class NavRunner
                 else if (!jump.Crossing.Standing && turn == 0 && magnitude <= JumpAlignDegrees)
                 {
                     // Act: the run and the jump bar at once (a person holds both keys).
-                    SetRun(true);
+                    SetRun(!jump.Crossing.Drop);
                     SetForward(true);
                     Send(_move.ChargeJump(ActionSource.Automation));
                     run.ChargedAt = now;
@@ -349,7 +349,7 @@ public sealed partial class NavRunner
                     run.Since = now;
                     _log.Info(
                         LogCategory,
-                        "jump: running for the brink with the jump bar filling",
+                        jump.Crossing.Drop ? "jump: walking to the take-off above the lower floor" : "jump: running for the brink with the jump bar filling",
                         new LogField("name", Options.Name),
                         new LogField("jump", jump.Name),
                         new LogField("heading_error_deg", error.ToString("0.0", CultureInfo.InvariantCulture)),

@@ -17,7 +17,7 @@ public sealed record PitJumpSide(uint Cell, Vector3 Brink, Vector3 RunUp, Vector
 
 /// <summary>
 /// A pit a walking body cannot cross and a running jump does (M6 14 pits, <c>TODO(m6-abode-pits)</c>): its two sides, its gap and the flight a jump needs, as a profile's data (the profile's
-/// <c>jumps</c> section, every fact sourced there). Both directions are jumps (<see cref="Directions"/>).
+/// <c>jumps</c> section, every fact sourced there). A lower landing permits only the descent (<see cref="Directions"/>).
 /// </summary>
 /// <remarks>
 /// <para>A walking body stops at the brink (retail's edge slide, <c>CTransition::edge_slide</c>, 11.6096 0x0050BEA0), and the room graph refuses the doorway onto the pit (<see cref="CellRoutePlanner.IsWalkable"/>): the jump is an edge of
@@ -51,8 +51,11 @@ public sealed record PitJump(string Name, uint PitCell, float GapMetres, float N
     /// </summary>
     public float Bar { get; init; } = 1f;
 
-    /// <summary>The jump from <see cref="A"/> to <see cref="B"/> and the one back (a standing jump over plates: <see cref="A"/> to <see cref="B"/> alone).</summary>
-    public IReadOnlyList<DirectedJump> Directions => Standing ? [new(this, A, B)] : [new(this, A, B), new(this, B, A)];
+    /// <summary>A walking jump down to a lower floor. Only the descent is a route.</summary>
+    public bool Drop { get; init; }
+
+    /// <summary>The reverse is available only for a level pit crossing.</summary>
+    public IReadOnlyList<DirectedJump> Directions => Standing || Drop ? [new(this, A, B)] : [new(this, A, B), new(this, B, A)];
 
     /// <summary>
     /// M6 14 pit-hold: the side whose lip <paramref name="point"/> (landblock-local) stands on: within <see cref="LipMetres"/> past that side's brink along the jump's line (or short of it) and within the step-up of its floor's height

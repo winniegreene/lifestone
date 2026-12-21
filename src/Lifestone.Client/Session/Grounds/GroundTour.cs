@@ -236,6 +236,7 @@ public sealed class GroundTour : IGroundTour
         ArgumentNullException.ThrowIfNull(rooms);
         var known = new Dictionary<ulong, double>();
         var middles = new Dictionary<uint, Vector3?>();
+        var directed = rooms.Jumps.Any(j => j.Drop);
         var jumpsKnown = -1L;
         long JumpsMade()
         {
@@ -272,7 +273,7 @@ public sealed class GroundTour : IGroundTour
                 jumpsKnown = made;
             }
 
-            var key = from < to ? ((ulong)from << 32) | to : ((ulong)to << 32) | from;
+            var key = directed || from < to ? ((ulong)from << 32) | to : ((ulong)to << 32) | from;
             if (known.TryGetValue(key, out var metres))
             {
                 return metres;

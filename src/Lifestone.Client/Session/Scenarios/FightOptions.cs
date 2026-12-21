@@ -43,7 +43,23 @@ public sealed record FightOptions
 
     /// <summary>The hunting ground <see cref="Ground"/> names.</summary>
     /// <exception cref="KeyNotFoundException">No profile has the key (naming the known keys); <see cref="FromArguments"/> reports it as an error first.</exception>
-    public HuntingGround GroundProfile => GroundForTest ?? GroundCatalog.Get(Ground);
+    public HuntingGround GroundProfile
+    {
+        get
+        {
+            var ground = GroundForTest ?? GroundCatalog.Get(Ground);
+            if (ground.TrophyRoute is { } route && WantCarriers.Any(c => Want.Contains(c.Item)
+                && (CollectBeforeLeaving || Until is { Chat: null } until && until.ItemWcid == c.Item)
+                && ground.Respawn.Slots.Any(slot => slot.Wcid == c.Creature && !ground.IsWalkable(slot.Cell) && route.IsWalkable(slot.Cell))))
+            {
+                return route;
+            }
+
+            return ground;
+        }
+    }
+
+    internal bool CollectBeforeLeaving { get; init; }
 
     /// <summary>A test's altered copy of the ground; null in every run.</summary>
     internal HuntingGround? GroundForTest { get; init; }

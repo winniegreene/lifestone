@@ -595,6 +595,8 @@ public sealed class JourneyFacts
     /// </summary>
     public bool EverySpell { get; set; }
 
+    internal bool VisitScrolls { get; set; }
+
     /// <summary>
     /// The school order in hand (<see cref="Mage.SchoolLearnPlan"/>): while set, every logistics trip buys and reads the unknown spells of that school, at home and in the towns of the Town Network (<c>ResupplyRun.PlanSchool</c>). The autopilot sets it when
     /// it takes a school order and clears it when the order ends; a plain journey has none.
@@ -680,6 +682,7 @@ public sealed class JourneyFacts
     private FightOptions _combatOptions = new() { LiveCap = true };
     internal Func<int>? LadderBoltCap { get; set; }
     internal Func<string, IReadOnlySet<uint>?>? HuntKinds { get; set; }
+    internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {
         get => LadderBoltCap?.Invoke() is > 0 and var cap ? _combatOptions with { MaxLevel = cap, LiveCap = true } : _combatOptions;

@@ -104,8 +104,14 @@ public sealed record HuntingGround(
         "landblocks", "arrival", "walk", "storeys", "no_go", "targets", "level_band", "portal", "home", "vendors", "spell_plan", "components", "supplies", "hold_spots", "respawn", "tour", "outdoor",
     });
 
+    // A quest and the ordinary hunt share a ground key but can have different reachable rooms.
+    internal (string Key, bool Descent) WalkKey => (Key, Jumps.Any(j => j.Drop));
+
+    /// <summary>One-way extension reserved for a fight collecting a trophy on a separate floor.</summary>
+    public HuntingGround? TrophyRoute { get; internal init; }
+
     /// <summary>The storeys' cells without the no-go cells (built once).</summary>
-    public CellSet Walkable { get; } = CellSet.Union(Storeys.Select(s => s.Cells), NoGo);
+    public CellSet Walkable { get; internal init; } = CellSet.Union(Storeys.Select(s => s.Cells), NoGo);
 
     /// <summary>True when the full cell id is in one of <see cref="Landblocks"/>. Allocates nothing.</summary>
     /// <param name="cell">The full cell id.</param>

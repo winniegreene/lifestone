@@ -74,6 +74,7 @@ public sealed class LiveHuntSelection
         }
 
         _switch.Tick(new RatedSwitchNow(last, scenario.Ground.Key, _ratingOwn, AutopilotHostLogic.LevelOf(session), home, _automatic, scenario.Order, scenario.AskOrder, scenario.CancelOrder, _rating.RateAgain));
+        scenario.EarlierTrip = place == AutopilotPlace.Ground ? _switch.EarlierTrip : null;
         if (_automatic && last is not null)
         {
             _job.FirstPick.Picked(last); // after her switch read it: an order the pick asks is in the run's hand before the departure goes on

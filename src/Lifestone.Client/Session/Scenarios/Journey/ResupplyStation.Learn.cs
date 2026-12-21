@@ -767,6 +767,11 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
+        if (Context.Facts.VisitScrolls && trip.Count == _townLearns.Count)
+        {
+            AddVisitScrolls(ground, trip, coins, notes, freeMain, freeAll);
+        }
+
         var town = plan.Candidate.Town;
         if (_options.Trip?.TownAgain(town) is { } again)
         {

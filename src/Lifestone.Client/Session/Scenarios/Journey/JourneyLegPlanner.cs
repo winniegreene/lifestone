@@ -52,8 +52,8 @@ public sealed class JourneyLegPlanner
     private readonly HuntingGround? _ground;
     private readonly Dictionary<uint, LandblockCellSet> _cells = [];
     private CellStructureLibrary? _structures;
-    private readonly Dictionary<string, RoomGraph> _graphs = [];
-    private readonly Dictionary<string, RoomGraph> _legGraphs = []; // M6 7 U: the grounds' graphs with the exit portal's cell in
+    private readonly Dictionary<(string Key, bool Descent), RoomGraph> _graphs = [];
+    private readonly Dictionary<(string Key, bool Descent), RoomGraph> _legGraphs = []; // M6 7 U: the grounds' graphs with the exit portal's cell in
     private readonly Dictionary<uint, CellRoutePlanner.Memo> _memos = []; // M6 14 hub plan: the indoor-outdoor legs' rooms' work, kept from leg to leg
     private readonly ConcurrentDictionary<uint, CellRoutePlanner.Memo> _ahead; // HubWarmUp's memo, made on its own thread; the game thread takes it up at its next ask for the landblock
 
@@ -84,10 +84,10 @@ public sealed class JourneyLegPlanner
     public RoomGraph GroundGraph(HuntingGround ground)
     {
         ArgumentNullException.ThrowIfNull(ground);
-        if (!_graphs.TryGetValue(ground.Key, out var graph))
+        if (!_graphs.TryGetValue(ground.WalkKey, out var graph))
         {
             graph = _graphSource?.Invoke(ground) ?? GroundRooms.GraphOf(CellsOf(GroundRooms.CoordOf(ground).LandBlockId), ground);
-            _graphs[ground.Key] = graph;
+            _graphs[ground.WalkKey] = graph;
         }
 
         return graph;
@@ -97,10 +97,10 @@ public sealed class JourneyLegPlanner
     /// <param name="ground">The ground.</param>
     private RoomGraph LegGraph(HuntingGround ground)
     {
-        if (!_legGraphs.TryGetValue(ground.Key, out var graph))
+        if (!_legGraphs.TryGetValue(ground.WalkKey, out var graph))
         {
             graph = GroundRooms.LegGraphOf(CellsOf(GroundRooms.CoordOf(ground).LandBlockId), ground);
-            _legGraphs[ground.Key] = graph;
+            _legGraphs[ground.WalkKey] = graph;
         }
 
         return graph;

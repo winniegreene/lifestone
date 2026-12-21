@@ -447,6 +447,61 @@
     "from_arrival_m": 280.2,
     "source": "the pinned world SQL v0.9.296 (GroundDraft, M6 3 a1): the exit portal, landblock_instance guid 0x75C450EC (wcid 22655) in 0x5C450150 at the row\u0027s origin, whose weenie\u0027s Destination (weenie_properties_position, PositionType 2) is 0xF67B000C, outside the landblock; from_arrival_m 280.2 is a hint, the straight-line distance from the arrival in 0x5C450384 to the portal\u0027s origin (a walk over the room graph is longer: item 4\u0027s); no exit by emote Recall is the way out until the walk fix: the exit portal lies on the lower level, which only a drop off the pit\u0027s brink onto its bridge reaches, one way (TODO(m6-abode-lower-level)); the jump of the pit 0x5C4502A9 (M6 14 pits) joins the upper level\u0027s two halves, not the lower level."
   },
+  "trophy_descent": {
+    "storey": {
+      "name": "lower",
+      "z_min": -12,
+      "z_max": -12,
+      "cells": ["0x5C45011F-0x5C4501B6", "0x5C4501B8-0x5C45020A"]
+    },
+    "bridge": ["0x5C4501AE-0x5C4501B2"],
+    "supports": ["0x5C450100-0x5C45011D"],
+    "jump": {
+      "name": "bridge below 0x5C4502A9",
+      "pit_cell": "0x5C4502A9",
+      "gap_m": 5.84,
+      "need_m": 5.84,
+      "sides": [
+        {
+          "cell": "0x5C4502B9",
+          "brink": {
+            "x": 137.8,
+            "y": -60,
+            "z": 0
+          },
+          "run_up": {
+            "x": 141.8,
+            "y": -60,
+            "z": 0
+          },
+          "landing": {
+            "x": 139,
+            "y": -60,
+            "z": 0
+          }
+        },
+        {
+          "cell": "0x5C4501B0",
+          "brink": {
+            "x": 131.96,
+            "y": -60,
+            "z": -12
+          },
+          "run_up": {
+            "x": 130,
+            "y": -60,
+            "z": -12
+          },
+          "landing": {
+            "x": 130,
+            "y": -60,
+            "z": -12
+          }
+        }
+      ],
+      "source": "Retail cells 0x5C45, RoomDrops and the offline keyboard runner (PitJumpDatTests). A full walking jump from the east, released 2.8 m before the lip, lands on the bridge at x 130. The lower rooms are the z -12 map plus the five bridge spans 0x1AE to 0x1B2, with the exit still excluded. One way only."
+    }
+  },
   "jumps": [
     {
       "name": "pit 0x5C4502A9",

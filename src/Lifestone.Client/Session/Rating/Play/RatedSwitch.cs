@@ -62,6 +62,15 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
     /// <summary>The lease her switch holds, or null.</summary>
     public HuntLease? Lease => _lease;
 
+    // Bring the supply visit forward only for a fresh level gate. The order itself still
+    // goes through the usual checks at home, including a changed rating or a new order.
+    internal GroundPick? EarlierTrip { get; private set; }
+
+    internal static bool JustOpened(GroundPick pick, int level, string current) =>
+        pick is { Mode: RatingPlayMode.On, Wants: true, Best: { Open: true, Survives: true } best, Gain: { } gain }
+        && pick.Level == level && best.Key != current && gain >= GroundPickRule.LeaveGain - 1e-9
+        && GroundCatalog.TryGet(best.Key)?.Entry?.MinLevel == level;
+
     /// <summary>True for a hunt order that is her own switch.</summary>
     public static bool Mine(ScenarioOrder? order) => order is { Kind: ScenarioOrderKind.Hunt, Hunt.Until.Kind: HuntUntilKind.Rating };
 
@@ -83,6 +92,7 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
     /// <summary>One step, on the game thread, each frame of the autopilot.</summary>
     public void Tick(in RatedSwitchNow now)
     {
+        EarlierTrip = null;
         if (mode != RatingPlayMode.On)
         {
             return;
@@ -143,6 +153,11 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
 
         if (!now.AtHome)
         {
+            if (now.InHand is null && !GatesIgnored && JustOpened(pick, now.Level, now.Ground))
+            {
+                EarlierTrip = pick;
+            }
+
             Say(string.Create(c, $"rating-switch: waits: buff_cycle={pick.Cycle} to={best.Key} gain={pick.Gain * 100:+0;-0}%: she picks a ground only when setting off from town: taken at her next departure"));
             return;
         }
@@ -264,6 +279,12 @@ public sealed class RatedSwitch(RatingPlayMode mode, OrderLeases leases, ILogSin
                 _endDue = (pick.Pass, why);
                 log.Info(RatingPlay.LogCategory, $"rating-switch: ends: {why}: the switch ends when she next sets off from town");
             }
+        }
+
+        if (_endDue is not null && !now.AtHome && now.LevelUp && now.InHand is null && !GatesIgnored
+            && JustOpened(pick, now.Level, now.Ground))
+        {
+            EarlierTrip = pick;
         }
 
         if (_endDue is { } due && now.AtHome)

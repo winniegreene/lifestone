@@ -387,6 +387,15 @@ public sealed class AutopilotSettings
     /// <summary>The <c>every_spell</c> setting, <c>--autopilot-every-spell</c>'s value at the start; on is the option's default.</summary>
     public bool EverySpell { get; set; } = true;
 
+    /// <summary>Bring the supply visit forward when a newly opened hunt clears the switching margin.</summary>
+    public bool EarlySupplyVisit { get; set; } = true;
+
+    /// <summary>Allow a timed one-way descent for a due trophy before an early supply visit.</summary>
+    public bool TrophyDescent { get; set; } = true;
+
+    /// <summary>Learn planned upgrades at a counter already on the trip when cash and pack space allow.</summary>
+    public bool VisitScrolls { get; set; } = true;
+
     /// <summary>The <c>gate_scrolls_first</c> setting, <c>--autopilot-gate-scrolls-first</c>'s value at the start; on is the option's default.</summary>
     public bool GateScrollsFirst { get; set; } = true;
 

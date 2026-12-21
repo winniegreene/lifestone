@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <param name="logCategory">The host's log category.</param>
 public sealed class JourneyGroundTours(ILogSink log, string logCategory)
 {
-    private readonly Dictionary<string, IGroundTour> _tours = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Key, bool Descent), IGroundTour> _tours = [];
 
     /// <summary>The tours made so far (one per ground).</summary>
     public int Count => _tours.Count;
@@ -27,14 +27,14 @@ public sealed class JourneyGroundTours(ILogSink log, string logCategory)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(make);
-        if (_tours.TryGetValue(ground.Key, out var kept))
+        if (_tours.TryGetValue(ground.WalkKey, out var kept))
         {
             log.Info(logCategory, $"the ground's tour of {ground.Name} is kept for this walk (one tour per ground for the journey, M5 7 P7v): {Knows(kept)}");
             return kept;
         }
 
         var tour = make();
-        _tours[ground.Key] = tour;
+        _tours[ground.WalkKey] = tour;
         log.Info(logCategory, $"the ground's tour of {ground.Name} is made for the journey (one tour per ground, M5 7 P7v: every later walk on it, the death station's and the corpse trip's included, keeps its schedule)");
         return tour;
     }

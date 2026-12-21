@@ -82,6 +82,26 @@ public sealed class RatedSwitchTests
         GroundPickRule.Decide(RatingPlayMode.On, today, [Ground(today, 100), Ground(To, to, generated)], settingOff, toldToSwitch: false) with { Cycle = pass, Pass = pass, Level = level };
 
     [Fact]
+    public void A_newly_opened_winner_advances_the_visit_but_the_order_still_waits_for_home()
+    {
+        var run = new Run();
+        var pick = Pick(1, level: 30) with { Best = Ground("tusker-quarters", 128) };
+        run.Tick(pick, atHome: false, level: 30);
+        Assert.Same(pick, run.Switch.EarlierTrip);
+        Assert.Null(run.Order);
+        Assert.False(RatedSwitch.JustOpened(pick, 31, Own));
+        Assert.False(RatedSwitch.JustOpened(pick with { Level = 31 }, 31, Own));
+        Assert.False(RatedSwitch.JustOpened(pick with { Gain = 0.19 }, 30, Own));
+        Assert.False(RatedSwitch.JustOpened(pick with { Mode = RatingPlayMode.Report }, 30, Own));
+        Assert.False(RatedSwitch.JustOpened(pick with { Best = Ground("tusker-quarters", 0) }, 30, Own));
+        run.Tick(pick, atHome: false, level: 30, levelUp: false);
+        Assert.Null(run.Switch.EarlierTrip);
+        run.Tick(pick, atHome: true, level: 30);
+        Assert.Null(run.Switch.EarlierTrip);
+        Assert.Equal("tusker-quarters", run.Order?.Hunt?.Ground);
+    }
+
+    [Fact]
     public void A_failed_survival_read_can_leave_but_a_stale_queued_pick_cannot_launch()
     {
         var run = new Run();
