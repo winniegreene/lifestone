@@ -181,7 +181,10 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Contains("\r\natlan-wand = 65\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.All(AutopilotSettingsFile.SprintWindows, w => Assert.Equal(new AutopilotQuestLevels(w.From, w.To), s.QuestLevelsOf(w.Quest)));
         var first = AutopilotSettingsFile.First();
-        Assert.All(first.Quests.Where(q => q.Key != Wand && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        const string crag = "oorjit-crystalline-wisp-kill-task";
+        Assert.Equal(AutopilotQuestUse.Command, s.Quests[crag]);
+        Assert.Null(s.QuestLevelsOf(crag));
+        Assert.All(first.Quests.Where(q => q.Key != Wand && q.Key != crag && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
         Assert.All(AutopilotSettingsFile.SprintQuestsOff, q => Assert.Equal(AutopilotQuestUse.Off, s.Quests[q]));
 
         var rules = AutopilotGroundRules.Of("Autopilot-Qwinnie.ini", s);

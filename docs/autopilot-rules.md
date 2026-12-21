@@ -360,7 +360,9 @@ section of [session.md](session.md).
   unlabelled.
 - **She backs off after paying the bot** (2026-11-23; session.md section 201). Handing him the fee's Platinum Scarab
   brings her up to him. She then steps back to stand 4 to 5 m from him before his round, not 1 m away.
-- **She buys every spell she might cast** (2026-11-16; amended 2026-11-20 and 2026-11-22; session.md section 194):
+- **Qwinnie buys planned spells only** (owner, 2026-12-21). Her sprint uses `every_spell = off`. She still
+  buys gate scrolls and can combine planned purchases on a trip to a scrivener.
+- **With `every_spell = on`** (session.md section 194), she buys
   every castable spell of her trained schools, as her coin allows above a reserve, ordered by use. She does not buy
   the lines that only weaken a target or its armour, nor the buffs and heals aimed at another character (2026-12-18).
   Upgrades ride on trips she
@@ -734,7 +736,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
   - **Out of tapers, `/lifestone`** (2026-12-17). Running out should not happen. If too few are left to cast Lifestone
     Recall, she leaves by `/lifestone`, which needs no components and halves her mana; a refused command is sent again.
     This covers a trip, a retreat and the way home, and widens the last resort (M6 D120).
-  - **How many she buys.** With all four foci held: 650 while she works with the buff bot, 2,000 once she buffs herself
+  - **How many she buys.** With all four foci, Qwinnie stocks 750 tapers while she works with the buff bot
+    (owner, 2026-12-21). Other climbers default to 650. She stocks 2,000 once she buffs herself
     (her settings file's `taper_keep_with_bot` and `taper_keep_self_buffed`). Otherwise the ground's own count. The
     figures are from her log of 2026-12-16 and 17 (`cache/m6/sprint/run-fresh-m6r18`): with the bot an outing of about 49
     minutes used at most 547, and self-buffed on the Armory the heaviest hour used 463.
@@ -1163,10 +1166,10 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     kill task and passes the ready directory to the client. An explicit directory still has to contain the ground.
     Keeping Malignant Tabernacle out of automatic ordinary hunts does not prevent Zahir's task. A `never` entry
     excludes the ground from automatic preparation.
-  - **Oorjit's daily runs from 80 to 126 in Qwinnie's template.** She takes the Resonant Portal, speaks to Oorjit,
+  - **Oorjit's daily is by command in Qwinnie's template.** She takes the Resonant Portal, speaks to Oorjit,
     kills 100 roaming wisps and returns on foot. The reward is 20% of the XP between levels at turn-in, capped at
-    20M (ACE World v0.9.296, emote 57708). Level 50 opens the portal. The later start gives her more room
-    to survive two wisps together. See [Outdoor hunting](outdoor-hunting.md) for the route and orders.
+    20M (ACE World v0.9.296, emote 57708). Level 50 opens the portal. See [Outdoor hunting](outdoor-hunting.md)
+    for the route and orders.
   - **Rothe's daily: 40 to 126** (the owner, 2026-12-18). Its pay is 1.33 times the next level's
     experience, at most 5,000,000 (ACE `GrantLevelProportionalXp`; the server's 4% makes 5.2M), so it is capped from
     level 46 up. A round is worth the reward and the 25 Gladiators' 31,200 each: 5.98M from level 46, 2.0M at level 30.

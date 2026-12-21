@@ -885,6 +885,19 @@ public sealed class AutopilotSettingsFileTests
     /// the result reads with no problem and converts no more.
     /// </summary>
     [Fact]
+    public void Qwinnies_speed_run_keeps_planned_scrolls_extra_tapers_and_optional_crag_visits()
+    {
+        var sprint = AutopilotSettingsFile.Sprint();
+        Assert.False(sprint.EverySpell);
+        Assert.True(sprint.GateScrollsFirst);
+        Assert.True(sprint.VisitScrolls);
+        Assert.Equal(750, sprint.TaperKeepWithBot);
+        Assert.Equal(2000, sprint.TaperKeepSelfBuffed);
+        Assert.Equal(25, sprint.TaperTripUnder);
+        Assert.Equal(AutopilotQuestUse.Command, sprint.Quests["oorjit-crystalline-wisp-kill-task"]);
+    }
+
+    [Fact]
     public void An_old_ladder_section_is_turned_into_ground_ranges_and_taken_out()
     {
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);

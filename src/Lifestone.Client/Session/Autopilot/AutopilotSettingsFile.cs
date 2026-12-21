@@ -1050,6 +1050,9 @@ public static partial class AutopilotSettingsFile
         settings.EnduranceForCoordination = true; // the owner's ruling of 2026-11-18: Endurance 100 and Coordination 10 at creation
         settings.Look = Scenarios.ClimberLooks.AuburnPigtails; // the owner's choice of 2026-11-28
         settings.Loot = true;
+        settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
+        settings.EverySpell = false;
+        settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
         foreach (var (quest, from, to) in SprintWindows)
         {
             settings.SetQuestLevels(quest, new AutopilotQuestLevels(from, to));
@@ -1179,7 +1182,6 @@ public static partial class AutopilotSettingsFile
         ("massein-mosswart-kill-task", 77, SprintTopLevel),
         ("zahir-elemental-kill-task", 77, SprintTopLevel),
         ("rothe-tumerok-kill-task", 40, SprintTopLevel),
-        ("oorjit-crystalline-wisp-kill-task", 80, SprintTopLevel),
     ];
 
     /// <summary>The quests a sprint never runs: they pay less experience a minute than the hunt does at their levels (docs/autopilot-rules.md).</summary>

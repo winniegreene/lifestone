@@ -17,11 +17,12 @@ daily_quests = on
 crystalline-crag = command
 
 [Quests]
-oorjit-crystalline-wisp-kill-task = 80-126
+oorjit-crystalline-wisp-kill-task = command
 zahir-elemental-kill-task = 77-126
 ```
 
-The ground stays available by order. The quest windows control the daily visits independently.
+Both the ground and the daily stay available by order. Qwinnie's speed run skips both. For a later
+preview, `oorjit-crystalline-wisp-kill-task = 80-126` lets her take the daily after the clock stops.
 The [Resonant Portal](../src/Lifestone.Client/Session/Travel/travel-routes.json) opens at level 50.
 The [task](../src/Lifestone.Client/Session/Quests/quests/oorjit-crystalline-wisp-kill-task.json)
 starts at 80 because pairs of wisps are dangerous on the younger build.
