@@ -287,7 +287,7 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
 | The heal | `HealPick.ChooseNow` over Heal Self and each Drain Health Other level | `FightScenario.Emergency.cs` `EmergencyStepOwn`, `FightHealPick` | the drain at the fullest creature a drain takes from (`FightEmergency.Fullest`: health share; a kind whose `ResistHealthDrain` is 0 left out), its heal by `BuffStatMods.Transfer` (ACE's transfer arithmetic) at its live health, chance = cast chance x its resist roll; a wound-up level only within `EmergencySecondsMargin`; Heal Self at the highest level cast at `BuffOptions.DefaultCastChance` (`VitalsMeans.Pick`), its heal `MeasuredHeals.SelfSeed` |
 | The fills | `VitalsPolicy.Decide` on `LadderLoader.WarMage.VitalsPolicy` | `FightScenario.VitalsPolicy.cs` `TryPolicyFacts` | presses she may try at the mana order's try chance (`ManaConversionModel.LandingChance`, `ManaOrderOptions.DefaultTryChance`); the health drains whose base mana she holds; one Drain Stamina Other level at `BuffOptions.DefaultCastChance`; each level's cast chance and a drain's share past its source's resist; the creatures on her (M6 heal spend, [session.md](session.md) section 119); the fight's own tally (attacks and damage a second, the burst, the biggest hit) |
 | The kill order | `TargetSwitch.Decide`, folded over the creatures on her | `Session/Vitals/TargetSwitch.cs` | each creature's damage a second on her (the race's sampled mean) and her bolt's damage a second on it |
-| The bolt | the war pick's price of a kill (`InFightRules.KillPrice`: casting seconds, each cast's `WarPickSettings.CastOverheadSeconds`, its mana at `WarPickSettings.DanceSecondsPerMana`), over the spells the client's fight casts at the creature ("The war pick", below) | `Session/Mage/WarSpellPicker.cs` (D89) | ACE's sampled kill of each of her single-projectile spells |
+| The bolt | `CombatAttack.PriceSpells`, `FightPicker.Decide` and `WarBoltPick.CheaperFinisher` | `FightScenario.PickGate.cs`, `FightPicker.cs` and `Journey/WarBoltPick.cs` | the line in hand, available spells, mana, target health, distance and confirmed vulnerability |
 
 **The war pick.** The bolt the fights with her heals cast, `matchup --pack`'s bolts, and the bolts `rank`, `kills` and
 `packs` choose from are the spells the client's ladder fight casts at that creature (`tools/fight-sim/WarCap.cs`
@@ -313,14 +313,13 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
 - **The fire shapes.** While the line is fire, the fight also offers each war option line of the profile (the streak,
   the volley, the blast, the ring) at its highest level under the cap she casts at that chance
   (`FightScenario.WarBuildOptions`, `WarSpellData.HighestUnderCap`), and never an arc (`TODO(m5-war-pick-arc-line)`
-  there). With any other line the bolt is the one option. Two parts are not read offline: the kit's check of a shape's
-  components (every shape counts as carried), and a shape of several projectiles (the volley, the blast, the ring),
-  which the simulator does not throw; `matchup` names each shape left out under its table.
+  there). With any other line the bolt is the one option. The simulator checks the pack for shape components.
+  `matchup` names omitted shapes that would require simulating multiple projectiles.
 - **The table.** `matchup`'s spell table lists every spell she holds (the highest of each name family) and the
   client's own: a spell above the cap is marked `^`, one under it that the fight does not cast at this creature `~`,
   and the line under the table names the creature's line. `her` prints the cap and each line's level under it.
-- **The pick.** Of the spells the fight casts there, the least `InFightRules.KillPrice` (the war pick's seconds all in,
-  `WarSpellPicker`): `her bolt here:`.
+- **The pick.** `her bolt here` starts with the client's bolt line. The picker chooses an opener, a shape or a bolt
+  at each decision. The table also compares individual spells over an entire kill.
 - **Nothing under the cap.** When she holds no such spell the client's fight has nothing to cast and stops; `matchup`
   names it (`TODO(fight-sim-no-capped-bolt)`) and its fights with her heals bolt with the uncapped pick, and `rank`
   refuses to run.
@@ -361,23 +360,22 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
 - **`kills` for dungeon-fit** runs at contact: the spot ranking adds the last bolt's flight from each spot's own
   distance (`SpotRanking`), and a `--distance` there would count it twice.
 
-**The finishers.** With the line the fight holds at a creature in hand (`matchup`'s row of that level), the decider is
-asked at each cast whether one of the war pick's shapes goes instead of the bolt (`OpenerPick.Choose`,
-`FightPlan.At`), as `FightScenario.PickerDecide` asks it:
+**The finishers.** On the client's bolt line, `FightPlan.At` asks the picker again as the target loses health.
 
-- **The options** are `FightScenario.WarBuildOptions`' with the fire line in hand: the line's level first, then each
-  fire shape the war pick casts there (`WarCap.LiveSpells`), made by `FightScenario.WarOptionOf`.
-- **The pick.** `WarSpellPicker.Choose` runs on the target alone at its distance and health share, with her mana full,
-  and fills the snapshot's war fields as `FillSnapshot` does. `FightPicker.Decide` then scores that shape against the
-  bolt. A streak is offered only as a finisher (`WarPickSettings.StreakFinisherFraction`, 15 % of its health).
+- `WarBoltPick.CheaperFinisher` looks for the cheapest known lower bolt whose minimum ordinary damage covers
+  the remaining health. It checks casting chance, range and components. A confirmed vulnerability counts only
+  if it will still be active when the bolt arrives.
+- `WarSpellPicker.Choose` compares the bolt with eligible fire shapes at the target's current distance and health.
+  `FightPicker.Decide` scores the result. A streak is offered only as a finisher
+  (`WarPickSettings.StreakFinisherFraction`, 15 % of health).
 - **The cast** is ACE's strike of that spell (fast cast: the streak's 0.52 s gesture), through the opener when one
   landed.
 - **Only shapes of one projectile are thrown.** A volley or a blast throws several, which needs the projectiles' paths
   to the target (`TODO(fight-sim-multi-projectile)`): it is left out of the options and named under `matchup`'s table.
   Live at level 40 she threw 0.65 finishers a kill, streaks, volleys and a blast (`cache/dora-overnight/gap/findings.md`);
   the simulator throws its 0.23 streaks a kill.
-- **The price gate is not played.** `PricedPick` refuses a move the way out cannot pay for; her mana is full at each
-  offline decision, so it refuses nothing.
+- The standalone kill comparison assumes full mana at each decision. Fights with heals pass current mana.
+  The separate live `PricedPick` check for affording the way out remains outside the simulator.
 - `matchup` prints the shapes the line in hand threw and their casts a kill under the table. The column `s a kill` has
   the shapes and no opener; `s w/ opener` has both.
 
@@ -385,19 +383,17 @@ asked at each cast whether one of the war pick's shapes goes instead of the bolt
 the faster kill. The simulator plays it in `matchup`'s kill seconds and pick and in `kills` (so `rank` and dungeon-fit
 count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, ACE's side in `Openers.cs`):
 
-- **The decision.** `FightPicker.Decide` on a snapshot filled as `FightScenario.FillSnapshot` fills it, at each decision
-  of a kill until the opener is cast (`FightScenario.PickerDecide`): her current skills and full vitals, the creature's
-  maximum health, effective Magic Defense and health-drain resistance from ACE's objects, its health as the kill has
-  left it, the bolt in hand (a fire shape's decision is the fire line's bolt's, as the live snapshot's bolt is the line
-  in hand), the debuff rows of the client's SpellTable and her book (`FillDebuffBook`).
-- **The bolt's and a debuff's cast seconds** are their casts as the simulator plays them, which is what the live fight
-  measures. The bolt's is ACE's whole cast of the bolt in hand and `--cast-overhead`, with its flight added
-  (`Openers.PlanFor`, `OpenerFacts.BoltCastSeconds`); live, `CastCycleMeter` measures it from one send to the next. The
-  debuff's is the first cast's waits and turn (`KillEndsOn.FirstSeconds`), ACE's whole cast of the vulnerability of the
-  bolt's element at the level the fight casts, and `--cast-overhead` (`OpenerFacts.DebuffCastSeconds`); live,
-  `FightScenario.DebuffCastSeconds` reads the opener's seconds from its try to its proof (`NoteDebuffSeconds`), and after
-  three openers their cast cycle. With no such vulnerability the decider reads the client's seed
-  (`FightScenario.DebuffCastSeed`: the bolt's gesture and overhead, 2.70 s).
+- **The decision.** Both paths call `CombatAttack.PriceSpells` and `FightPicker.Decide`. For the bolt's element,
+  the picker scores every known vulnerability under the cap that passes the Life Magic chance, range, component
+  and mana checks. The simulator casts the exact level the picker scored. It uses the same damage roll and
+  accounts for projectile flight once when pricing a chain of bolts.
+- **Cast times.** `Openers.PlanFor` uses ACE's whole bolt cycle plus `--cast-overhead`. It first asks the picker
+  with the client's opener seed. If the picker chooses a vulnerability, that level's ACE cycle plus
+  `KillEndsOn.FirstSeconds` supplies the common opener time for the plan. Live, `CastCycleMeter` and
+  `FightScenario.DebuffCastSeconds` use measured times. The choices can differ when those inputs differ.
+- **Tusker Guard regression.** With Qwinnie's level 44 book, War Magic 313, Life Magic 312, Mana Conversion 226
+  and the fire line at 4.8 m, `matchup 1629` chooses Fire Vulnerability Other IV before Flame Bolt VI.
+  IV and V both save a bolt and IV costs less mana. At Life Magic 318, VI clears the cast chance check.
 - **One footing.** The decider weighs one opener cast against the bolts it saves, so both are counted the same way
   (`FightScenario.DebuffCastOnBoltFooting`). A measured opener holds `FinishCast`'s 1.0 s wait, and the bolt's estimate
   leaves it out, so a measured opener counts only beside a measured bolt: beside the estimate it reads the seed.
@@ -411,13 +407,12 @@ count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, 
   seconds a mana point is `FightRates.SeedSecondsPerMana` (0.09); the damage taken a second is 0, so the heal's rate
   multiplies nothing.
   `matchup` prints them under its table. The target's distance is `--distance`
-  at every decision ("The kill", above), in the snapshot and in the bolt's cast seconds as its flight, as
-  `FillSnapshot` puts it (`FightPicker.FillBolt`'s formula). Live the fight reads the distance anew at each decision.
+  at every decision ("The kill", above). Live the fight reads the distance anew at each decision.
 - **What no ground gives offline:** the debuffs allowed are every one the opener's cast holds
   (`FightScenario.CastableDebuffs`, the element vulnerabilities; the decider scores only the bolt's own element's), the
   target's attributes and swing are unknown (the debuffs that read them are skipped), and no drain is offered (her
   health is full at every decision, in the fights with her heals too).
-- **Where it opens.** Live on the Nubilous Golem (23082) at level 60, every decision at 8.6 m or less took the bolt,
+- **Historical timing comparison before shared spell pricing.** Live on the Nubilous Golem (23082) at level 60, every decision at 8.6 m or less took the bolt,
   and every vulnerability came at 9.6 m or more, with a median of 16.0 m (`cache/dora-overnight/gap/findings.md`). The
   live opener took 4.51 s from its try to its proof: 0.478 s from the try to the server's turn order and 4.032 s from
   there to the proof (`cache/dora-overnight/gap/castparts.txt`), where ACE's whole cast of Lightning Vulnerability
@@ -444,11 +439,9 @@ count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, 
   bolt scores 2.5 s and 1.7 s under the live decider's, whose inputs differ as above. `CastCycleMeter` measures a bolt from its send to the next send, and the next send
   goes before the server frees her (Empyrean Ice: the server's turn order 0.035 s after `FinishCast`'s end, the try up
   to 1 s before it), so the live bolt cycle reads under the 3.41 s from release to release.
-- **The cast.** The line and level are the fight's (`FightScenario.LineOf`, `VulnerabilityLineOf`,
-  `ChooseOpenerLevel` at the ladder's plan chance under the fight's cap; the kit's components are not read), its tries
-  `FightScenario.OpenerRules` at `AutopilotSettings.DefaultTriesBeforeMovingOn` (3: a fizzle and a resist each cast again twice), and
-  a target under half its health is not opened (`FightScenario.OpenerMinHealthFraction`). Each cast's fizzle, resist,
-  seconds and mana are ACE's (`Strikes.CastChance`, `LandChance`, `CastSeconds`, `CalculateManaUsage`).
+- **The cast.** A scored vulnerability can win even below half health. Fizzles and resists spend the same
+  per-target budget (`AutopilotSettings.DefaultTriesBeforeMovingOn`, three sends). The picker can change its
+  choice after a failed attempt. ACE supplies the fizzle and resist probabilities, cast time and mana cost.
 - **Its wait for proof.** The client proves an opener by the server's end of the cast (the `CastSpell ... Sent: ... the
   server ended the cast` line), which ACE sends at `FinishCast`'s end, 1.0 s after the spell takes effect. An opener's
   cast is therefore its windup, its gesture and that 1.0 s, as every cast's is: 3.67 s for Lightning Vulnerability
@@ -458,8 +451,7 @@ count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, 
   through it, so the bolts after it strike through its resistance mod.
 - **In `matchup`:** the spell table's last column, `s w/ opener`, is each spell's seconds a kill with the opener the
   decider plays before it (its plain seconds when it plays none); the lines under the table name each opener, its casts
-  a kill and how often it lands; `her bolt here` is the least price with the opener in, and says the decider's word on
-  a fresh creature.
+  a kill and how often it lands; `her bolt here` reports the live line and the pick on a fresh creature.
 - **In the fights with her heals:** each creature's bolt step asks the same decider ("The clock", below).
 
 **The clock.** The fights with her heals (`InFight.Fight`) run from the client's first try to the strike that kills the

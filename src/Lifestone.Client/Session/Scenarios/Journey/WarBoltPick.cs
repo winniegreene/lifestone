@@ -66,25 +66,31 @@ public static class WarBoltPick
         }
 
         var factor = BoltFactor(state, wcid, element);
-        var ids = WarSpellData.BoltLineIds[element];
         var held = LevelFloor.HeldForAccount(state, MagicSchool.WarMagic, account);
         ManaOrder.TryManaConversion(self.Qualities, out var conversion);
+        var book = new AttackSpells(spells, self.Spellbook.Knows, skill.Init + skill.Ranks, chance, ComponentFloor(held, account), refused);
+        double Seconds(uint id) => CastCycleMeter.For(state).TryMean(id, out var cycle, out _) ? cycle : FightScenario.DebuffCastSeed(ProjectilesInFlight.DefaultModel.Settings);
+        return CheaperFinisher(book, top, current, element, war, conversion, factor, remaining, distance, Seconds, shortStock, vulnerability, clock);
+    }
+
+    internal static SpellInfo? CheaperFinisher(in AttackSpells book, SpellInfo top, WarSpellRow current, string element,
+        uint war, uint conversion, double factor, double remaining, double distance, Func<uint, double> seconds,
+        IReadOnlySet<uint>? shortStock = null, Func<double, double>? vulnerability = null, double clock = 0)
+    {
+        var ids = WarSpellData.BoltLineIds[element];
         double Cost(SpellInfo info) => ManaConversionModel.ExpectedCost(info.BaseMana, info.Power, conversion, (info.Flags & SpellFlags.IgnoresManaConversion) != 0);
         var cost = Cost(top);
         SpellInfo? best = null;
         for (var i = 0; i < current.Level - 1; i++)
         {
             var id = ids[i];
-            if (!self.Spellbook.Knows(id) || refused.Contains(id) || shortStock?.Contains(id) == true
-                || !spells.TryGetValue(id, out var info) || !WarSpellData.TryGet(id, out var row)
-                || !Reaches(war, info.Power, chance) || distance > FightScenario.CastRange(info, skill.Init + skill.Ranks)
-                || Cost(info) >= cost || (held is not null && LevelFloor.ShortOf(held, info, out _, account)))
+            if (shortStock?.Contains(id) == true || book.Available(id, war, distance) is not { } info
+                || !WarSpellData.TryGet(id, out var row) || Cost(info) >= cost)
             {
                 continue;
             }
 
-            var seconds = CastCycleMeter.For(state).TryMean(id, out var cycle, out _) ? cycle : FightScenario.DebuffCastSeed(ProjectilesInFlight.DefaultModel.Settings);
-            var multiplier = vulnerability?.Invoke(clock + seconds + distance / row.SpeedMetresPerSecond) ?? 1;
+            var multiplier = vulnerability?.Invoke(clock + seconds(id) + distance / row.SpeedMetresPerSecond) ?? 1;
             var roll = new BoltRoll(BoltElement.LineOf(row, info.Power), war, 0, factor * multiplier);
             if (roll.Finishes(remaining))
             {

@@ -3101,10 +3101,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     }
 
     /// <summary>The try floor of a bolt level (<see cref="ManaOrder.FloorOf"/>; the ceiling with <c>--cast-mana-tries 0</c>).</summary>
-    private uint FloorFor(SpellInfo info)
+    private uint FloorFor(SpellInfo info) => AttackFloor(info, _manaConversion, _options.Mana, _manaReserve);
+
+    internal static uint AttackFloor(SpellInfo info, uint conversion, ManaOrderOptions options, uint reserve)
     {
         var ceiling = GearCasts.ManaCeiling(info, 0);
-        return _options.Mana.On ? Math.Min(ceiling, ManaOrder.FloorOf(ceiling, info.Power, ceiling, _manaConversion, _options.Mana, (info.Flags & SpellFlags.IgnoresManaConversion) != 0) + _manaReserve) : ceiling; // D88: the reserve for one transfer press and one Revitalize press on top
+        return options.On ? Math.Min(ceiling, ManaOrder.FloorOf(ceiling, info.Power, ceiling, conversion, options, (info.Flags & SpellFlags.IgnoresManaConversion) != 0) + reserve) : ceiling;
     }
 
     /// <summary>The Stamina to Mana Self levels the book holds at the cast chance under the plan cap <paramref name="maxLevel"/>, lowest first, into <c>_danceLevels</c> (their index in <see cref="VitalsMeans.StaminaToManaSelf"/> in <c>_danceIndex</c>); their count.</summary>

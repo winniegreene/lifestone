@@ -2,9 +2,11 @@ using System.Globalization;
 using ACE.Entity.Enum;
 using ACE.Server.Entity;
 using ACE.Server.WorldObjects;
-using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
 
 namespace Lifestone.FightSim;
 
@@ -21,10 +23,36 @@ internal sealed record OpenerCast(Spell Spell, double CastChance, double LandCha
     public double RecoilSeconds { get; init; }
 }
 
+/// <summary>One target's attempt budget and confirmed effect, shared by the kill and pack simulations.</summary>
+internal struct OpenerState
+{
+    private int _attempts;
+    private OpenerCast? _active;
+    internal bool Settled { get; private set; }
+    internal double Until { get; private set; }
+    internal readonly OpenerCast? Active(double clock) => clock < Until ? _active : null;
+
+    internal bool Resolve(OpenerCast cast, double release, bool fizzled, bool resisted)
+    {
+        var (done, landed) = OpenerPick.Step(ref _attempts, fizzled, resisted);
+        Settled = done;
+        if (landed)
+        {
+            _active = cast;
+            Until = release + Build.ClientSpells[cast.Spell.Id].Duration;
+        }
+
+        return landed;
+    }
+}
+
 /// <summary>The fight's move at a decision in a kill (<see cref="FightPlan.At"/>): the opener to cast, or the strike to throw (the bolt in hand's or a war shape's), and which.</summary>
 /// <param name="Opener">The opener to cast, or null.</param>
-/// <param name="Shape">The war shape's strike thrown instead of the bolt, or null for the bolt.</param>
-internal readonly record struct KillMove(OpenerCast? Opener, Strike? Shape);
+/// <param name="Alternative">A lower bolt or a different shape, or null for the bolt in hand.</param>
+internal readonly record struct KillMove(OpenerCast? Opener, Strike? Alternative)
+{
+    public bool IsShape => Alternative is { } shot && BoltElement.ElementOfSpell(shot.Spell.Id) is null;
+}
 
 /// <summary>
 /// The fight's moves before and among one of her bolts at one creature: the client's decider at each decision (docs/fight-sim.md, "The opener" and "The finishers"), ACE's cast of the opener and its effect, and ACE's
@@ -37,7 +65,9 @@ internal sealed class FightPlan
     private readonly string? _element;
     private readonly Func<uint, OpenerCast> _castOf;
     private readonly Func<uint, uint, Strike> _strikeOf;
-    private readonly Dictionary<(long, bool), FightChoice> _decided = [];
+    private readonly Dictionary<(long Health, bool Opens, uint Landed, uint Mana), FightChoice> _decided = [];
+    private readonly double _lastArrival;
+    private readonly uint _fullCost;
 
     /// <param name="facts">Her and the creature as the decider reads them, the war pick's options with them.</param>
     /// <param name="boltId">The bolt in hand at the decision.</param>
@@ -45,31 +75,50 @@ internal sealed class FightPlan
     /// <param name="opens">True when the opener is offered (matchup's <c>s w/ opener</c>, rank, kills); false plays the bolt and the shapes alone.</param>
     /// <param name="castOf">ACE's cast of an opener spell, read once a spell.</param>
     /// <param name="strikeOf">ACE's strike of a war shape, through the opener of the id given (0: none), read once a pair.</param>
-    public FightPlan(OpenerFacts facts, uint boltId, string? element, bool opens, Func<uint, OpenerCast> castOf, Func<uint, uint, Strike> strikeOf) =>
+    public FightPlan(OpenerFacts facts, uint boltId, string? element, bool opens, Func<uint, OpenerCast> castOf, Func<uint, uint, Strike> strikeOf)
+    {
         (_facts, _boltId, _element, Opens, _castOf, _strikeOf) = (facts, boltId, element, opens, castOf, strikeOf);
+        // Above every possible mana gate, choices at the same health can share a cache entry.
+        _fullCost = Math.Max(facts.Rows.All.Max(row => row.BaseMana), facts.WarOptions.Select(o => o.BaseMana).DefaultIfEmpty().Max());
+        if (opens && facts.WarOptions.Count > 0 && facts.BoltCycle is { } cycle && BoltElement.ElementOfSpell(boltId) is { } line)
+        {
+            foreach (var id in WarSpellData.BoltLineIds[line].TakeWhile(id => id != boltId))
+            {
+                if (facts.Knows(id) && WarSpellData.TryGet(id, out var row))
+                {
+                    _lastArrival = Math.Max(_lastArrival, cycle(id) + facts.Distance / row.SpeedMetresPerSecond);
+                }
+            }
+        }
+    }
 
     /// <summary>True when the opener is offered.</summary>
     public bool Opens { get; }
 
-    /// <summary>The cast rules of the opener (<see cref="OpenerPick.Rules"/>).</summary>
-    public CastRules Rules { get; } = OpenerPick.Rules;
-
-    /// <summary>
-    /// The move at a decision on the target with <paramref name="health"/> of its maximum left (read once a whole health point), the opener offered while <paramref name="settled"/> is false; a war shape struck through
-    /// <paramref name="landed"/>, the opener on the target (0: none).
-    /// </summary>
-    public KillMove At(double health, bool settled, uint landed)
+    /// <summary>Only reuse a decision while every candidate finishing bolt can still reach the target in time.</summary>
+    public KillMove At(double health, in OpenerState state, double clock, uint? mana = null)
     {
-        var key = ((long)Math.Round(health), Opens && !settled);
-        if (!_decided.TryGetValue(key, out var choice))
+        var landed = state.Active(clock)?.Spell.Id ?? 0;
+        var key = (Health: (long)Math.Round(health), Opens: Opens && !state.Settled, Landed: landed, Mana: Math.Min(mana ?? _facts.Vitals.Mana, _fullCost));
+        var remaining = state.Until - clock;
+        var cacheable = landed == 0 || remaining > _lastArrival;
+        if (!cacheable || !_decided.TryGetValue(key, out var choice))
         {
-            _decided[key] = choice = OpenerPick.Choose(_facts, _boltId, _element, key.Item1 / _facts.TargetMaxHealth, key.Item2);
+            choice = OpenerPick.Choose(_facts, _boltId, _element, key.Health / _facts.TargetMaxHealth, key.Opens, landed, mana, remaining);
+            if (cacheable)
+            {
+                _decided[key] = choice;
+            }
         }
 
         return choice.Opener is { } opener ? new KillMove(_castOf(opener.SpellId), null)
-            : choice.War is { } war ? new KillMove(null, _strikeOf(war.Row.Id, landed))
+            : choice.War is { } war ? new KillMove(null, _strikeOf(war.Row.Id, 0))
             : default;
     }
+
+    /// <summary>ACE applies the enchantment at impact, including for a projectile already in flight when it wears off.</summary>
+    public Strike AtImpact(Strike shot, in OpenerState state, double impact) => state.Active(impact) is not { } cast ? shot
+        : cast.Through.Spell.Id == shot.Spell.Id ? cast.Through : _strikeOf(shot.Spell.Id, cast.Spell.Id);
 
     /// <summary>The debuff cast seconds the decider reads (<see cref="OpenerFacts.DebuffCastSeconds"/>; NaN: the client's seed).</summary>
     public double DebuffCastSeconds => _facts.DebuffCastSeconds;
@@ -109,14 +158,32 @@ internal static class Openers
         }
 
         uint Current(Skill skill) => her.GetCreatureSkill(skill).Current;
+        var life = her.GetCreatureSkill(Skill.LifeMagic);
+        var war = her.GetCreatureSkill(Skill.WarMagic);
+        var conversion = her.GetCreatureSkill(Skill.ManaConversion);
+        var mc = conversion.AdvancementClass >= SkillAdvancementClass.Trained ? conversion.Current : 0;
+        var shortOf = PackFloor.Of(her);
+        SpellInfo? Highest(IReadOnlyList<uint> ids)
+        {
+            var index = WarBoltPick.TopLevel(ids, WarCap.LiveCap(war.Current),
+                id => book.Contains(id) ? Build.ClientSpells.GetValueOrDefault(id) : null,
+                life.Current, OpenerPick.CastChance, info => shortOf(info) is null);
+            return index < 0 ? null : Build.ClientSpells[ids[index]];
+        }
+
+        var reserve = Highest(VitalsMeans.StaminaToManaSelf) is { } transfer && Highest(VitalsMeans.RevitalizeSelf) is { } refill
+            ? ManaOrder.ManaFloorOf(transfer.BaseMana, transfer.Power, refill.BaseMana, refill.Power, mc) : 0;
         var wand = her.GetEquippedWand();
         return new OpenerFacts
         {
-            WarSkill = Current(Skill.WarMagic),
-            LifeSkill = Current(Skill.LifeMagic),
+            WarSkill = war.Current,
+            WarInitPlusRanks = war.InitLevel + war.Ranks,
+            LifeSkill = life.Current,
+            LifeInitPlusRanks = life.InitLevel + life.Ranks,
             CreatureSkill = Current(Skill.CreatureEnchantment),
             CreatureTrained = her.GetCreatureSkill(Skill.CreatureEnchantment).AdvancementClass >= SkillAdvancementClass.Trained,
-            ManaConversion = Current(Skill.ManaConversion),
+            ManaConversion = mc,
+            ManaReserve = reserve,
             MeleeDefense = Current(Skill.MeleeDefense),
             Vitals = (her.Health.MaxValue, her.Stamina.MaxValue, her.Mana.MaxValue),
             DamageRating = wand is not null && her.GetHeritageBonus(wand) ? GearScore.MasteryBonus : 1.0, // CasterWar.DamageRating: the heritage bonus of SpellProjectile.DamageTarget
@@ -128,7 +195,7 @@ internal static class Openers
             Knows = book.Contains,
             Rows = Rows,
             Distance = distance,
-            ShortOf = PackFloor.Of(her),
+            ShortOf = shortOf,
         };
     }
 
@@ -155,11 +222,22 @@ internal static class Openers
             : WarCap.IsFireShape(id) && war.Lines.FirstOrDefault(l => l.Element == "fire") is { } fire ? (fire.SpellId, "fire")
             : (id, null);
         var withShapes = war.Line is { } line && line.SpellId == id ? facts with { WarOptions = ShapesOf(her, war, facts) } : facts;
+        var attack = war.Lines.FirstOrDefault(l => l.Element == (element ?? BoltElement.ElementOfSpell(bolt)));
+        double Cycle(uint spell) => cache.Cycles.TryGetValue(spell, out var seconds) ? seconds
+            : cache.Cycles[spell] = Strikes.CastSeconds(her, new Spell(spell)) + castOverhead;
         withShapes = withShapes with
         {
-            DebuffCastSeconds = MeasuredDebuffSeconds(her, withShapes, element ?? BoltElement.ElementOfSpell(bolt), castOverhead, firstSeconds),
-            BoltCastSeconds = new Spell(bolt) is { NotFound: false } boltSpell ? Strikes.CastSeconds(her, boltSpell) + castOverhead : double.NaN, // its cycle send to send, as CastCycleMeter measures it
+            DamageRating = attack is null ? facts.DamageRating : attack.Resist * attack.Caster,
+            BoltCastSeconds = Cycle(bolt),
+            BoltCycle = Cycle,
         };
+        // The live picker prices every tier with one observed opener cycle. Seed the first decision,
+        // then use ACE's cycle of that pick as the observation, including the wait before the first send.
+        if (opens && OpenerPick.Decide(withShapes, bolt, element, 1, out _) is { } first)
+        {
+            withShapes = withShapes with { DebuffCastSeconds = firstSeconds + Cycle(first.SpellId) };
+        }
+
         Strike StrikeOf(uint spell, uint opener)
         {
             if (cache.Strikes.TryGetValue((spell, opener), out var known))
@@ -174,16 +252,6 @@ internal static class Openers
     }
 
     /// <summary>
-    /// The debuff cast seconds the live fight's decider reads once an opener's cast is measured (<c>FightScenario.DebuffCastSeconds</c>: the opener's seconds from its try to its proof, <c>NoteDebuffSeconds</c>), as the simulator
-    /// models that cast: the vulnerability of the bolt's element the fight would cast (<see cref="OpenerPick.VulnerabilityFor"/>), its first-cast waits and ACE's cast with FinishCast's wait (the proof is the server's end of the
-    /// cast) and the overhead given. NaN (the client's seed) when the fight casts no such vulnerability.
-    /// </summary>
-    private static double MeasuredDebuffSeconds(Player her, OpenerFacts facts, string? element, double castOverhead, double firstSeconds) =>
-        element is not null && OpenerPick.VulnerabilityFor(facts, element) is { } spell && new Spell(spell.Id) is { NotFound: false } opener
-            ? firstSeconds + Strikes.CastSeconds(her, opener) + castOverhead
-            : double.NaN;
-
-    /// <summary>
     /// The war pick's options with <paramref name="war"/>'s line in hand, as <c>FightScenario.WarBuildOptions</c> builds them (<c>FightScenario.WarOptionOf</c> on the client's SpellTable rows, her War Magic's
     /// initial level and ranks for the reach): option 0 the line's level, then each of <paramref name="war"/>'s fire shapes that throws one projectile. A shape of several projectiles (the volley, the blast) is left out:
     /// <c>TODO(fight-sim-multi-projectile)</c>, named under matchup's table.
@@ -195,7 +263,8 @@ internal static class Openers
         var options = new List<WarOption>();
         foreach (var id in war.Spells)
         {
-            if (!facts.Spells.TryGetValue(id, out var info) || !WarSpellData.TryGet(id, out var row) || (options.Count > 0 && new Spell(id).NumProjectiles != 1))
+            if (!facts.Spells.TryGetValue(id, out var info) || !WarSpellData.TryGet(id, out var row)
+                || (options.Count > 0 && (new Spell(id).NumProjectiles != 1 || facts.ShortOf?.Invoke(info) is not null)))
             {
                 continue;
             }
@@ -249,6 +318,8 @@ internal static class Openers
 /// <summary>What the plans of one creature read from ACE once: the opener casts by opener and bolt, the strikes by spell and the opener on the creature (0: none).</summary>
 internal sealed class PlanCache
 {
+    public Dictionary<uint, double> Cycles { get; } = [];
+
     /// <summary>The opener casts.</summary>
     public Dictionary<(uint Opener, uint Bolt), OpenerCast> Openers { get; } = [];
 

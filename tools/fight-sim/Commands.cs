@@ -358,9 +358,13 @@ internal static class Commands
 
             // With her heals: the same creature and the same sampled attacks, her bolt the client's war pick under its cap, every cast chosen by the client's own rules and played through ACE (InFight.cs).
             var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts);
-            var pickable = strikes.Where(s => client.Any(c => c.Id == s.Strike.Spell.Id)).ToList();
-            var capless = pickable.Count == 0;
-            var picked = (capless ? hers : pickable).OrderBy(s => InFightRules.KillPrice(s.Opened.MeanSeconds, s.Opened.MeanCasts, s.Opened.MeanMana)).First();
+            // Start with the live line. A shape is an alternative at a decision, never a replacement for the line.
+            var picked = strikes.FirstOrDefault(s => s.Strike.Spell.Id == live.Line?.SpellId);
+            var capless = picked.Strike is null;
+            if (picked.Strike is null)
+            {
+                picked = hers.OrderBy(s => InFightRules.KillPrice(s.Opened.MeanSeconds, s.Opened.MeanCasts, s.Opened.MeanMana)).First();
+            }
             var foe = FoeFight.Of(herFight, monster, picked.Strike, race, PlanOf(picked.Strike, opens: true));
             var fights = options.HealedFights ?? DefaultHealedFights;
             var sizes = Enumerable.Range(1, 6).Concat(options.AtOnce > 6 ? [options.AtOnce] : []).ToList();
@@ -378,7 +382,7 @@ internal static class Commands
                 text.Append(traced);
             }
             var under = options.Element is null
-                ? "the client's war pick under its cap (WarSpellPicker: the least seconds a kill with each cast's overhead and its mana at the dance's seconds a point, of the spells the fight casts at it)"
+                ? "the client's bolt line under its cap, with the opener, shapes and finishing bolt chosen at each cast"
                 : Line($"the client's war pick on the {options.Element} line under its cap (--element: the fight casts that one line, FightScenario.ChooseOnLine, and with fire its shapes)");
             var opener = picked.Opened.OpenerCasts > 0 ? Line($", {picked.Opened.Opener} first ({picked.Opened.OpenerCasts:0.00} casts of it a kill, the fight's opener)") : ", no opener (the fight's decider keeps the bolt)";
             text.AppendLine(Line($"  the decider on a fresh one with {picked.Strike.Spell.Name} in hand: {PlanOf(picked.Strike, opens: true).AtFull()}"));
@@ -452,13 +456,13 @@ internal static class Commands
             : Line($"; the line in hand when it is begun: {Lifestone.Client.Session.Mage.SpellPlan.BoltLineNames[inHand]} ({inHand}, --in-hand), which wins a tie (CastElement.BestOn's current)"));
 
     /// <summary>The inputs of the offline opener that the live fight measures as it goes, and the values it holds before it has measured them (<see cref="OpenerPick.Snapshot"/>), as one line.</summary>
-    public static string OpenerInputs(double distance) => Line($"the client's decider (FightPicker.Decide) at each decision until it is cast, its level and its {Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultTriesBeforeMovingOn} tries the fight's own (ChooseOpenerLevel, OpenerRules), its landing and effect ACE's, each cast's seconds ACE's with FinishCast's wait (the client waits for the server's end of the cast as its proof); the bolt's cast seconds its cast as the simulator plays it (ACE's whole cast and the overhead, with its flight: the live fight's measured cast cycle) and a debuff's the opener's (its first-cast waits and whole cast: the live fight's DebuffCastSeconds once it has cast one), one footing (DebuffCastOnBoltFooting); the other inputs the live fight measures are its values before any measure: {Lifestone.Client.Session.Mage.FightRates.SeedSecondsPerMana} s a mana point, no damage taken a second, the target {distance:0.0#} m away at every decision ({(distance > 0 ? "--distance" : "contact: --distance not given")}); no ground: every vulnerability the opener's cast holds, no target attributes");
+    public static string OpenerInputs(double distance) => Line($"CombatAttack.PriceSpells and FightPicker.Decide compare each castable vulnerability of the bolt's element against the bolt and its alternatives. Fizzles and resists share {Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultTriesBeforeMovingOn} attempts. The simulation uses ACE's cast cycles and the given overhead, one final flight, {Lifestone.Client.Session.Mage.FightRates.SeedSecondsPerMana} s per mana, zero incoming damage for pricing and a fixed distance of {distance:0.0#} m.");
 
     /// <summary>What the fights with her heals play of the fight's decider at a creature, as one line.</summary>
     /// <param name="plan">The decider at it, or null.</param>
     public static string DeciderInFight(FightPlan? plan) => plan is null
         ? "the fights with her heals bolt it with the plain strike: no decider was made for it"
-        : Line($"the fights with her heals ask the fight's decider at each bolt at it (\"The opener\" and \"The finishers\", docs/fight-sim.md): the opener until it is settled, laid on that creature alone through ACE's enchantment code, and the war pick's shapes; its debuff cast seconds {(double.IsNaN(plan.DebuffCastSeconds) ? "the client's seed (no vulnerability of the bolt's element is cast)" : Line($"{plan.DebuffCastSeconds:0.00} s, the opener's cast as the simulator plays it (first-cast waits, ACE's cast, FinishCast's wait)"))}; the bolt's {(double.IsNaN(plan.BoltCastSeconds) ? "the estimate (FillBolt), so the debuff's are the client's seed beside it (DebuffCastOnBoltFooting)" : Line($"{plan.BoltCastSeconds:0.00} s and its flight, ACE's whole cast and the overhead (the live fight's measured cast cycle)"))}");
+        : Line($"the fights with her heals price each shot with current mana and any confirmed vulnerability on that target. Opener cycle {(double.IsNaN(plan.DebuffCastSeconds) ? "from the client's seed" : Line($"{plan.DebuffCastSeconds:0.00} s including first-cast waits"))}, bolt cycle {plan.BoltCastSeconds:0.00} s before flight.");
 
     /// <summary>The fights of each pack with her heals in matchup (2,000, as the race's).</summary>
     public const int DefaultHealedFights = 2000;
@@ -507,15 +511,15 @@ internal static class Commands
             var monster = World.BuildCreature(subject);
             var health = (int)monster.Health.MaxValue;
             var regen = RegenPerTick(monster);
-            var (live, bolts, _) = Strikes.LiveWarOn(her, null, options.Element, monster, options.InHand);
-            if (bolts.Count == 0)
+            var (live, bolts, _) = Strikes.LiveWarOn(her, options.With, options.Element, monster, options.InHand);
+            if (bolts.FirstOrDefault(b => b.Id == live.Line?.SpellId) is not { } held)
             {
                 throw new ArgumentException($"{her.Name} knows no single-projectile war spell{(options.Element is null ? string.Empty : " of the " + options.Element + " line")} the client casts at {monster.Name} on her War Magic (WarCap.LiveSpells): no fight to play");
             }
 
             var ends = KillEndsOn.Of(her, monster, options.Ends);
-            var (strike, kill) = bolts.Select(b => Strikes.Of(her, monster, b, options.Casts)).Select(s => (Strike: s, Kill: Kills(s, health, regen, options.CastOverhead, ends)))
-                .OrderBy(s => InFightRules.KillPrice(s.Kill.MeanSeconds, s.Kill.MeanCasts, s.Kill.MeanMana)).First(); // the client's war pick (WarSpellPicker) under its cap, as matchup's fights with her heals
+            var strike = Strikes.Of(her, monster, held, options.Casts);
+            var kill = Kills(strike, health, regen, options.CastOverhead, ends);
             var blows = Blows.Sample(monster, her, options.Fights, options.FightSeconds, applyDebuffs: false);
             if (blows.Blows.Any(b => b.Kind == BlowKind.SpellDebuff))
             {
@@ -645,9 +649,7 @@ internal static class Commands
         for (var k = 0; k < kills; k++)
         {
             double left = health, clock = 0, nextTick = random.NextDouble() * 5, lastRecoil = 0, lastFlight = 0;
-            var bolt = strike;
-            uint on = 0;
-            var settled = plan is not { Opens: true };
+            var state = new OpenerState();
             void Pass(double spent)
             {
                 clock += spent;
@@ -661,33 +663,27 @@ internal static class Commands
 
             while (left > 0 && casts[k] < 10000)
             {
-                var move = plan?.At(left, settled, on) ?? default;
+                var move = plan?.At(left, in state, clock) ?? default;
 
-                // The fight's opener (FightScenario.PickerDecide, TryBeginOpener): asked at each decision until it is cast; cast until it lands or its rules stop it, then settled for this target.
-                if (!settled && move.Opener is { } cast)
+                // A resist returns to the picker with updated health and the remaining attempt budget.
+                if (move.Opener is { } cast)
                 {
-                    settled = true;
                     openers.Add(cast.Spell.Name);
-                    var (n, fizzles, hit) = OpenerPick.Tries(plan!.Rules, cast.CastChance, cast.LandChance, random.NextDouble);
-                    for (var i = 0; i < n; i++)
-                    {
-                        Pass(cast.CastSeconds);
-                    }
-
-                    openerCasts += n;
-                    mana += (5 * fizzles) + (cast.ManaPerCast * (n - fizzles)); // Player_Magic.cs CalculateManaUsage: a fizzle costs 5
-                    if (hit)
+                    var fizzled = random.NextDouble() >= cast.CastChance;
+                    var resisted = !fizzled && random.NextDouble() >= cast.LandChance;
+                    Pass(cast.CastSeconds);
+                    openerCasts++;
+                    mana += fizzled ? 5 : cast.ManaPerCast;
+                    if (state.Resolve(cast, clock - cast.RecoilSeconds, fizzled, resisted))
                     {
                         landed++;
-                        bolt = cast.Through;
-                        on = cast.Spell.Id;
                     }
 
                     continue;
                 }
 
-                var thrownNow = move.Shape ?? bolt;
-                if (move.Shape is not null)
+                var thrownNow = move.Alternative ?? strike;
+                if (move.IsShape)
                 {
                     shapes++;
                     thrown.Add(thrownNow.Spell.Name);
@@ -697,8 +693,9 @@ internal static class Commands
                 if (random.NextDouble() < thrownNow.CastChance)
                 {
                     mana += thrownNow.ManaPerCast;
-                    left -= thrownNow.Damage[random.Next(thrownNow.Damage.Length)];
                     (lastRecoil, lastFlight) = (thrownNow.RecoilSeconds, ends.Flight(thrownNow.Spell));
+                    var impact = plan?.AtImpact(thrownNow, in state, clock - lastRecoil + lastFlight) ?? thrownNow;
+                    left -= impact.Damage[random.Next(impact.Damage.Length)];
                 }
                 else
                 {
