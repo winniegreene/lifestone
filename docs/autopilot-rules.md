@@ -1163,14 +1163,16 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     hour, 2.2 to 2.8 times her rate at levels 40 to 46. It equals her rate at about level 58, so the window ends at 57
     (level 57 earns 9.57M an hour, level 59 12.74M). This is the one window that ends below the run's top: her rate
     climbs to the Armory's after it.
-  - **Massein's daily: 77 to 126.** Round value 16.85M (reward 15.6M, 40 kills of 31,200 at 1.6 s each); it beats her
-    rate when the whole round takes under 49.3 minutes at her best measured rate (20.52M an hour) and under 58.6 minutes
-    at her lowest (17.25M). **Zahir's daily: 77 to 126.** 33.28M (reward 31.2M, 25 kills of 83,200 at 8.5 to 20.9 s);
-    under 97.3 to 115.8 minutes. Their pay is fixed, so those minutes are the same at level 77 and at level 126; the
-    window is the floor the simulator proved to the top of the run, and no level between ends it. Massein's round is
-    measured: Dora at level 80 (run rothe-daily-2) took 24.1 minutes from the home pass to the reward line, 15,599,999
-    paid, 42M an hour against her 17.25M to 20.52M, so it pays 9.5M a round more than hunting. Zahir's walk is not
-    measured. With dailies on or in report mode, `tools/climb.ps1` prepares the generated ground of an enabled
+  - **Massein and Zahir can start at levels 45 through 126.** The simulator used the upgraded level-45
+    sheet for the Kryst Mosswarts, the journey to the Tabernacle and the upper elemental packs. The save
+    at the start of level 44 still had the earlier loadout.
+    Massein pays 15M base experience. With about 1.2M from 40 kills, the trip beats 20.52M per hour
+    if it takes under 47 minutes. Dora's older level-80 trip took 24.1 minutes from home to reward.
+    Zahir pays 30M base experience. With about 2M from 25 kills the corresponding limit is 94 minutes.
+    These estimates exclude bonuses. The task's `hunt_depth` keeps her within 18 metres below the
+    Malignant Tabernacle entrance. She repeats the first 11 tour stops, with 12 credited spawns
+    per full clear. The regular hunting route still includes the deeper floors.
+    With dailies on or in report mode, `tools/climb.ps1` prepares the generated ground of an enabled
     kill task and passes the ready directory to the client. An explicit directory still has to contain the ground.
     Keeping Malignant Tabernacle out of automatic ordinary hunts does not prevent Zahir's task. A `never` entry
     excludes the ground from automatic preparation.
@@ -1194,9 +1196,7 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     4.3M to 4.4M at 45 to 50: it beats her rate wherever her rate is under 21.7M an hour, and none measured reaches it. The Gladiators are level 80, so no rung's `target_margin` bands a
     kill task's hunt (a rung's margin is for its own ground; the quest names the kind): under the abode rung's 35 they
     would be skipped below level 45.
-  - A window is the levels she may *start* a round at; a round she has started is finished. Massein's and Zahir's floor,
-    77, is the level of the one sheet the simulator was run on (no counted kind Deadly); a lower floor needs their own
-    matchup on a lower sheet, as Rothe's had.
+  - Each window controls when she may *start* a round. She finishes a round already in progress.
   This replaces the two rate rules that asked a later round to pay more an hour than her ground (the kill task's of
   2026-11-19 and the dailies' of 2026-12-09), measured over the run's whole history: both are gone.
 - **The daily kill tasks** include Zahir's elementals, Corporal Massein's Mosswart Townsfolk,

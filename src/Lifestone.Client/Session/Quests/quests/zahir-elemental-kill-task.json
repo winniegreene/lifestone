@@ -74,6 +74,7 @@
       "count": 25,
       "ground": "auto-malignant-tabernacle-536c",
       "ground_from": "auto-ground",
+      "hunt_depth": 18,
       "counts": [
         {
           "wcid": 7487,
@@ -147,7 +148,7 @@
   },
   "timer_seconds": 72000,
   "level": {
-    "min": 77,
+    "min": 45,
     "max": null
   },
   "experience": {
@@ -163,7 +164,6 @@
     "The in-progress reply (set 53979) carries no count: the next kill line 'You have killed N ...!' reads it",
     "Zahir's give emotes 53974-53977 (the four elemental essences 33956-33959) pay AwardLevelProportionalXP percent 0.01, max 500,000 each: not part of the task",
     "--daily-quests (AutopilotOptions.DailyQuests) runs this file as a kill task; it is not a ladder quest the settings file picks",
-    "level {min 77, max null}: no emote of Zahir tests a level; the floor is the level of the sheet the simulator proved against every counted kind (none Deadly)",
-    "TODO(m6-daily-band-floor): the band's floor is the level of the one sheet the simulator was run on; a lower floor needs a matchup on a lower sheet"
+    "Zahir has no level check. The level 45 simulation covers the approach and the entrance circuit through z -18. The first 11 tour stops have 12 credited spawns per clear. The lower rooms are outside this hunt."
   ]
 }

@@ -176,7 +176,7 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Equal(new AutopilotQuestLevels(65, null), s.QuestLevelsOf(Wand));
         Assert.Contains("\r\ntusker-guard-kill-task = 40-57\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.Contains("\r\nmassein-mosswart-kill-task = 45-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
-        Assert.Contains("\r\nzahir-elemental-kill-task = 77-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Contains("\r\nzahir-elemental-kill-task = 45-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.Contains("\r\nrothe-tumerok-kill-task = 40-126\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.Contains("\r\natlan-wand = 65\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.All(AutopilotSettingsFile.SprintWindows, w => Assert.Equal(new AutopilotQuestLevels(w.From, w.To), s.QuestLevelsOf(w.Quest)));
@@ -193,7 +193,7 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Null(rules.QuestRefusal(Wand, QuestTaker.Order, 64));
         Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level is >= 40 and <= 57, AutopilotQuestPicks.OfFile(rules, level).Names(KillTask)));
         Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level >= 45, AutopilotQuestPicks.OfFile(rules, level).Allows("massein-mosswart-kill-task")));
-        Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level >= 77, AutopilotQuestPicks.OfFile(rules, level).Allows("zahir-elemental-kill-task")));
+        Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level >= 45, AutopilotQuestPicks.OfFile(rules, level).Allows("zahir-elemental-kill-task")));
         Assert.All(Enumerable.Range(1, 126), level => Assert.Equal(level >= 40, AutopilotQuestPicks.OfFile(rules, level).Allows("rothe-tumerok-kill-task")));
         Assert.True(AutopilotQuestPicks.OfFile(rules, 20).Keeps(Wand)); // its materials and its wield spend are kept below 65: she climbs into it
     }

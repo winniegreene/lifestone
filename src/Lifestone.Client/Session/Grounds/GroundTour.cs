@@ -193,7 +193,7 @@ public sealed class GroundTour : IGroundTour
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(rooms);
-        return ground.Kind == GroundKind.Dungeon && ground.Storeys.Count > 0 && ground.Respawn.Slots.Count > 0
+        return ground.HuntDepth is null && ground.Kind == GroundKind.Dungeon && ground.Storeys.Count > 0 && ground.Respawn.Slots.Count > 0
             ? new GroundTour(ground, RoomMetres(rooms), log, known, now, cell => rooms.Cells.GetCell(cell)?.VisibleCellIds) { HoldReach = RoomReach(rooms), ReturnPath = rooms.FindPath }
             : new ProfileTour(ground);
     }

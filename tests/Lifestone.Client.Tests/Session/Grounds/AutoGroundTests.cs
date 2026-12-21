@@ -2372,6 +2372,53 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
         output.WriteLine("reprove: " + AutoGroundReprove.Summary(all));
     }
 
+    [AutoGroundReproveFact]
+    [Trait("Tier", "Tool")]
+    public void Walk_the_quest_circuits_in_the_named_folder_including_the_return_to_the_first_stop()
+    {
+        var root = Environment.GetEnvironmentVariable(AutoGroundReprove.Variable)!;
+        var kills = Lifestone.Client.Session.Quests.QuestCatalog.All
+            .SelectMany(q => q.Steps.Where(s => s.HuntDepth.HasValue).Select(s => (Step: s, Level: q.Level?.Min ?? 1)));
+        foreach (var folder in AutoGroundReprove.GroundFolders(root))
+        {
+            var key = Path.GetFileName(folder);
+            foreach (var (step, level) in kills.Where(s => s.Step.Ground == key))
+            {
+                var file = key + ".json";
+                var full = GroundCatalog.Parse(file, File.ReadAllText(Path.Combine(folder, file)));
+                var circuit = Assert.IsType<HuntingGround>(full.EntranceCircuit(step.HuntDepth!.Value));
+                Assert.True(circuit.Entry?.Admits(level));
+                var graph = GroundRooms.GraphOf(LandblockCellSet.Load(new CellStructureLibrary(dats.Dats), GroundRooms.CoordOf(full)), circuit);
+                var tour = Assert.IsType<ProfileTour>(GroundTour.For(circuit, graph, NullLogSink.Instance));
+                var stops = new List<uint>();
+                var from = circuit.Arrival.Cell;
+                for (var i = 0; i <= tour.Waypoints; i++)
+                {
+                    var to = tour.Next(from, i)!.Value;
+                    var path = graph.FindPath(from, to);
+                    Assert.NotNull(path);
+                    Assert.All(path, c => Assert.True(circuit.IsWalkable(c)));
+                    stops.Add(to);
+                    from = to;
+                }
+
+                Assert.Equal(stops[0], stops[^1]);
+                var lines = new List<string>();
+                var (failed, _) = Walk(circuit with { Tour = stops }, lines);
+                var kinds = step.Counts.Prepend(step.Target!).Select(t => t.Wcid).ToHashSet();
+                var credits = circuit.Respawn.Slots.Count(s => kinds.Contains(s.Wcid));
+                Assert.True(credits > 0);
+                output.WriteLine($"circuit: {key}, {tour.Waypoints} stops, {circuit.Walkable.Cells.Count} rooms, {credits}/{circuit.Respawn.Slots.Count} spawns count");
+                foreach (var line in lines)
+                {
+                    output.WriteLine(line);
+                }
+
+                Assert.Equal(0, failed);
+            }
+        }
+    }
+
     /// <summary>The walk proof's walks in its order (<see cref="A_body_runs_the_generated_ground_s_walk_to_its_spot_and_round_its_tour"/>): the dungeon's walk, the land graph's mark, then the way in when the dungeon's walk arrived.</summary>
     private (bool? WalkPassed, bool? WayInPassed) ReproveWalks(string key, string profileJson, string overlayJson, int level, Dictionary<string, string> parts, List<string> lines, ISet<string> crossed, ISet<string> recallOnly)
     {

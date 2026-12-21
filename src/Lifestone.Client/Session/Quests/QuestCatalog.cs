@@ -324,6 +324,7 @@ public static class QuestCatalog
             var count = Count(s.TakeOptional("count"), s.Path + ".count");
             var groundFrom = s.TakeOptional("ground_from") is { } fromElement ? Text(fromElement, s.Path + ".ground_from") : null;
             var ground = GroundKey(s.TakeOptional("ground"), s.Path + ".ground", groundFrom, s.Path + ".ground_from");
+            var huntDepth = Count(s.TakeOptional("hunt_depth"), s.Path + ".hunt_depth");
             var spell = Spell(s.TakeOptional("spell"), s.Path + ".spell");
             var answer = Answer(s.TakeOptional("answer"), s.Path + ".answer");
             var armedReply = s.TakeOptional("armed_reply") is { } armedElement ? Text(armedElement, s.Path + ".armed_reply") : null;
@@ -357,6 +358,7 @@ public static class QuestCatalog
             Unused(killRate, kind is QuestStepKind.HuntUntil, word, s.Path + ".kill_rate", "kill_rate", "hunt-until");
             Unused(counts, kind is QuestStepKind.Kill, word, s.Path + ".counts", "counts", "kill");
             Unused(groundFrom, kind is QuestStepKind.Kill or QuestStepKind.HuntUntil, word, s.Path + ".ground_from", "ground_from", "kill and hunt-until");
+            Unused(huntDepth, kind == QuestStepKind.Kill && groundFrom == Grounds.GeneratedGrounds.AutoGroundFrom, word, s.Path + ".hunt_depth", "hunt_depth", "kill on a generated dungeon");
             Unused(opens, kind is QuestStepKind.Use, word, s.Path + ".opens", "opens", "use");
             Unused(chest, kind is QuestStepKind.Use && item is not null, word, s.Path + ".chest", "chest", "a use with a key");
             Unused(burden, kind is QuestStepKind.PickUp && target is not null, word, s.Path + ".burden", "burden", "a pick-up from a container");
@@ -450,6 +452,7 @@ public static class QuestCatalog
 
             return new QuestStep
             {
+                HuntDepth = huntDepth,
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
                 Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,

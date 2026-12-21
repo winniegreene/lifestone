@@ -47,7 +47,7 @@ public sealed record FightOptions
     {
         get
         {
-            var ground = GroundForTest ?? GroundCatalog.Get(Ground);
+            var ground = HuntCircuit ?? GroundForTest ?? GroundCatalog.Get(Ground);
             if (ground.TrophyRoute is { } route && WantCarriers.Any(c => Want.Contains(c.Item)
                 && (CollectBeforeLeaving || Until is { Chat: null } until && until.ItemWcid == c.Item)
                 && ground.Respawn.Slots.Any(slot => slot.Wcid == c.Creature && !ground.IsWalkable(slot.Cell) && route.IsWalkable(slot.Cell))))
@@ -66,6 +66,7 @@ public sealed record FightOptions
 
     // A snapshot for autonomous XP hunting. Quest, loot and fixed-spell jobs keep their objectives.
     internal IReadOnlySet<uint>? HuntKinds { get; init; }
+    internal HuntingGround? HuntCircuit { get; init; }
 
     /// <summary>
     /// M6 5 q4 (D57): the weenie class ids of the items this fight wants (the den-fight spec's <c>want=</c>): a corpse's item of one is kept aside under every value floor and the heavy rule (the verdict <c>quest: want &lt;wcid&gt;</c>), never sold. Empty by default.

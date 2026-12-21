@@ -1170,7 +1170,7 @@ public static partial class AutopilotSettingsFile
     /// The levels Qwinnie's file runs each repeatable kill task at, first and last (docs/autopilot-rules.md, "Repeats by level window", holds the numbers and their sources):
     /// the Male, Female and Crimsonback tusks to the last level her measured experience an hour is under what their turn-in pays an hour (39, 41, 60);
     /// the Tusker Guard kill task from the Barracks' gate (40) to the last level her own ground pays under the round's rate (57), because her hunting rate climbs to the Armory's after it;
-    /// Massein's daily from 45 and Zahir's from 77 to <see cref="SprintTopLevel"/>. Both pay fixed experience.
+    /// Massein's daily and Zahir's entrance circuit from 45 to <see cref="SprintTopLevel"/>. Both pay fixed experience.
     /// Rothe's daily from level 40, the floor that section rules, to <see cref="SprintTopLevel"/>.
     /// </summary>
     public static readonly IReadOnlyList<(string Quest, int From, int To)> SprintWindows =
@@ -1180,7 +1180,7 @@ public static partial class AutopilotSettingsFile
         ("tusk-crimsonback", 12, 60),
         ("tusker-guard-kill-task", 40, 57),
         ("massein-mosswart-kill-task", 45, SprintTopLevel),
-        ("zahir-elemental-kill-task", 77, SprintTopLevel),
+        ("zahir-elemental-kill-task", 45, SprintTopLevel),
         ("rothe-tumerok-kill-task", 40, SprintTopLevel),
     ];
 

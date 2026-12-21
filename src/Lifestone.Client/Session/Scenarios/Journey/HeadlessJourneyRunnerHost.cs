@@ -206,11 +206,13 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
         _log.Info(LogCategory, "the body is placed", cell, new LogField("placements", Placements), new LogField("streamer", _body.Streamer!.StatsLine()));
     }
 
-    /// <summary>The body a leg on foot runs over (what <see cref="Run"/> hands every <see cref="JourneyRunLeg"/>). For tests.</summary>
+    /// <summary>The body a leg on foot runs over (what <see cref="Run(IGameSessionView, TravelRequest, double)"/> hands every <see cref="JourneyRunLeg"/>). For tests.</summary>
     internal IJourneyLegBody JourneyLegBody => _legBody;
 
     /// <inheritdoc />
-    public ITravelLeg Run(IGameSessionView session, TravelRequest request, double now)
+    public ITravelLeg Run(IGameSessionView session, TravelRequest request, double now) => Run(session, request, _planner);
+
+    private ITravelLeg Run(IGameSessionView session, TravelRequest request, JourneyLegPlanner planner)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(request);
@@ -221,7 +223,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
             session.Actions.UseShots(new Casting.PhysicsShotCheck(() => _body.Placed ? _body.Walker?.World : null, _dats)); // M6 8 L: the headless body's physics world answers the shot check, as the player's does in the game
         }
 
-        return new JourneyRunLeg(_planner, _legBody, request, request.Purpose.ToString().ToLowerInvariant() + "-" + Legs.ToString(CultureInfo.InvariantCulture), session.Clock.Now, _log);
+        return new JourneyRunLeg(planner, _legBody, request, request.Purpose.ToString().ToLowerInvariant() + "-" + Legs.ToString(CultureInfo.InvariantCulture), session.Clock.Now, _log);
     }
 
     /// <inheritdoc />
@@ -303,6 +305,8 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
     private sealed class GroundFightWalk(HeadlessJourneyRunnerHost host, HuntingGround ground, IGroundTour tour) : IFightWalk
     {
         private readonly LegRecovery _recovery = new(host._log);
+        private readonly JourneyLegPlanner _walkPlanner = ground.HuntDepth is null ? host._planner
+            : new JourneyLegPlanner(host._dats, graphSource: host.GroundGraph, ground: ground);
         private readonly LegPacing _pacing = new(); // F6: the hold and the walking seconds, the rules RunnerLegs follows (F5)
 
         /// <inheritdoc/>
@@ -339,7 +343,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
             _pacing.Stop();
             _leg?.Dispose();
             var destination = new Navigation.TeleportDestination("ground spot", [], new World.WorldLocation("ground spot", new World.CellPosition(goal.CellId, goal.Origin), HasHeight: true, HeadingDegrees: 0), "journey: the fight's own spot");
-            _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot), now);
+            _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot), _walkPlanner);
             (_goal, _spot) = (goal.CellId, true);
             _legs++;
             _pacing.BeginWalk(now);
@@ -473,7 +477,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
 
                 _leg?.Dispose();
                 var destination = new Navigation.TeleportDestination("ground spot", [], new World.WorldLocation("ground spot", new World.CellPosition(cellId, room.Origin), HasHeight: true, HeadingDegrees: 0), "journey: the ground fight's spot");
-                _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot), now);
+                _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot), _walkPlanner);
                 _goal = cellId;
                 _legs++;
                 _pacing.BeginWalk(now);

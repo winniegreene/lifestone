@@ -17,6 +17,29 @@ public sealed class GroundTourTests
     private static GroundTour Tour(HuntingGround? ground = null, ILogSink? log = null) => new(ground ?? Build(), Metres, log ?? NullLogSink.Instance);
 
     [Fact]
+    public void A_kill_circuit_stays_on_its_upper_storeys_and_leaves_the_normal_hunt_intact()
+    {
+        var full = Build();
+        var upper = Assert.IsType<HuntingGround>(full.EntranceCircuit(5));
+        Assert.NotEqual(full.WalkKey, upper.WalkKey);
+        Assert.Single(upper.Storeys);
+        Assert.True(upper.IsWalkable(Arrival));
+        Assert.False(upper.IsWalkable(L(1)));
+        Assert.True(upper.IsNoGo(L(1)));
+        Assert.All(upper.Respawn.Slots, s => Assert.True(upper.IsWalkable(s.Cell)));
+        Assert.Empty(upper.HoldSpots);
+        var tour = new ProfileTour(upper);
+        Assert.Equal(2, tour.Waypoints);
+        Assert.Equal(T(1), tour.Next(Arrival, 0));
+        Assert.Equal(T(2), tour.Next(T(1), 1));
+        Assert.Equal(T(1), tour.Next(T(2), 2));
+        Assert.True(full.IsWalkable(L(1)));
+        Assert.Equal(5, full.Tour.Count);
+        Assert.Equal(full.Tour, full.EntranceCircuit(6)!.Tour);
+        Assert.Null((full with { Tour = [L(1)] }).EntranceCircuit(5));
+    }
+
+    [Fact]
     public void A_new_target_plan_changes_the_tour_without_forgetting_respawns_or_overriding_avoids()
     {
         var tour = Tour();

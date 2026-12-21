@@ -888,13 +888,16 @@ public static class JourneyStations
                 spec.NeedsOverride ?? new StationNeeds(StationWhere.Den, MinHealthPercent: JourneyPlans.FightHealthPercent, MinManaPercent: 50, Buffed: true),
                 c =>
                 {
-                    var kinds = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0
-                        ? c.Facts.HuntKinds?.Invoke(fight.Ground) : null;
+                    var (kinds, depth) = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0 && c.Facts.HuntPlan is { } plan
+                        ? plan(fight.Ground) : default;
                     var collecting = fight.Until is null && c.Facts.CollectBeforeLeaving == fight.Ground;
                     var active = fight with
                     {
                         Travel = c.Travel,
                         CollectBeforeLeaving = collecting,
+                        HuntCircuit = depth is { } metres
+                            ? fight.GroundProfile.EntranceCircuit(metres) ?? throw new InvalidOperationException($"No entrance circuit for {fight.Ground} within {metres} metres.")
+                            : null,
                         HuntKinds = collecting && kinds is not null
                             ? kinds.Concat(fight.WantCarriers.Where(w => fight.Want.Contains(w.Item)).Select(w => w.Creature)).ToHashSet()
                             : kinds,

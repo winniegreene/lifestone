@@ -18,7 +18,7 @@ crystalline-crag = command
 
 [Quests]
 oorjit-crystalline-wisp-kill-task = command
-zahir-elemental-kill-task = 77-126
+zahir-elemental-kill-task = 45-126
 ```
 
 Both the ground and the daily stay available by order. Qwinnie's speed run skips both. For a later
@@ -41,6 +41,8 @@ with dailies on or in report mode. This uses the same local discovery and walk p
 generated grounds. A custom `-GroundsDir` must already contain `auto-malignant-tabernacle-536c`.
 Use `-PlanOnly` to inspect the choice without starting a run. A quest visit limits voluntary
 attacks to qualifying kinds. She can still defend herself against other attackers.
+Zahir's hunt loops through the first 11 stops, from the arrival down to z = −18.
+The route and monster selection for an ordinary Tabernacle hunt stay unchanged.
 
 ## Adding another circuit
 

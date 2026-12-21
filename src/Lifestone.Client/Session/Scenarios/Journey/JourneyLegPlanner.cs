@@ -52,8 +52,8 @@ public sealed class JourneyLegPlanner
     private readonly HuntingGround? _ground;
     private readonly Dictionary<uint, LandblockCellSet> _cells = [];
     private CellStructureLibrary? _structures;
-    private readonly Dictionary<(string Key, bool Descent), RoomGraph> _graphs = [];
-    private readonly Dictionary<(string Key, bool Descent), RoomGraph> _legGraphs = []; // M6 7 U: the grounds' graphs with the exit portal's cell in
+    private readonly Dictionary<(string Key, bool Descent, int? Depth), RoomGraph> _graphs = [];
+    private readonly Dictionary<(string Key, bool Descent, int? Depth), RoomGraph> _legGraphs = []; // M6 7 U: the grounds' graphs with the exit portal's cell in
     private readonly Dictionary<uint, CellRoutePlanner.Memo> _memos = []; // M6 14 hub plan: the indoor-outdoor legs' rooms' work, kept from leg to leg
     private readonly ConcurrentDictionary<uint, CellRoutePlanner.Memo> _ahead; // HubWarmUp's memo, made on its own thread; the game thread takes it up at its next ask for the landblock
 

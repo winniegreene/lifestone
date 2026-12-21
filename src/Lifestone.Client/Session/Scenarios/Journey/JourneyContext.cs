@@ -681,7 +681,7 @@ public sealed class JourneyFacts
     // A standalone walk has no ground spell plan. A job supplies the same cap it gives its hunt.
     private FightOptions _combatOptions = new() { LiveCap = true };
     internal Func<int>? LadderBoltCap { get; set; }
-    internal Func<string, IReadOnlySet<uint>?>? HuntKinds { get; set; }
+    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {

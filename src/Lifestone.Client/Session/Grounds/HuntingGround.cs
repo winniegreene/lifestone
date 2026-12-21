@@ -105,7 +105,35 @@ public sealed record HuntingGround(
     });
 
     // A quest and the ordinary hunt share a ground key but can have different reachable rooms.
-    internal (string Key, bool Descent) WalkKey => (Key, Jumps.Any(j => j.Drop));
+    internal (string Key, bool Descent, int? Depth) WalkKey => (Key, Jumps.Any(j => j.Drop), HuntDepth);
+
+    internal int? HuntDepth { get; private init; }
+
+    // Bound every choice of room, including routes between stops and pulls on the next floor.
+    // Leave the catalog entry and its generator timings intact for the ordinary hunt.
+    internal HuntingGround? EntranceCircuit(int depth)
+    {
+        var floor = Arrival.Origin.Z - depth;
+        var storeys = Storeys.Where(s => s.ZMin >= floor).ToArray();
+        var walkable = CellSet.Union(storeys.Select(s => s.Cells), NoGo);
+        var stops = Tour.TakeWhile(walkable.Contains).ToArray();
+        if (Kind != GroundKind.Dungeon || !walkable.Contains(Arrival.Cell) || stops.Length == 0)
+        {
+            return null;
+        }
+
+        return this with
+        {
+            HuntDepth = depth,
+            Storeys = storeys,
+            Walkable = walkable,
+            NoGo = CellSet.Of(NoGo.Cells.Concat(Walkable.Cells.Where(c => !walkable.Contains(c)))),
+            Tour = stops,
+            HoldSpots = [],
+            Respawn = Respawn with { Slots = Respawn.Slots.Where(s => walkable.Contains(s.Cell)).ToArray() },
+            TrophyRoute = null,
+        };
+    }
 
     /// <summary>One-way extension reserved for a fight collecting a trophy on a separate floor.</summary>
     public HuntingGround? TrophyRoute { get; internal init; }

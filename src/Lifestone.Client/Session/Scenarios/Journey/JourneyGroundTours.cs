@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <param name="logCategory">The host's log category.</param>
 public sealed class JourneyGroundTours(ILogSink log, string logCategory)
 {
-    private readonly Dictionary<(string Key, bool Descent), IGroundTour> _tours = [];
+    private readonly Dictionary<(string Key, bool Descent, int? Depth), IGroundTour> _tours = [];
 
     /// <summary>The tours made so far (one per ground).</summary>
     public int Count => _tours.Count;

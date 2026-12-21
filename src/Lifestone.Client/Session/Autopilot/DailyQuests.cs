@@ -144,6 +144,11 @@ public static partial class DailyQuests
             return new DailyRead(quest, DailyCall.NoGround, $"due, but its ground may not be hunted by this run: {unusable}", null);
         }
 
+        if (kill.HuntDepth is { } depth && Grounds.GroundCatalog.Get(kill.Ground).EntranceCircuit(depth) is null)
+        {
+            return new DailyRead(quest, DailyCall.NoGround, $"no entrance circuit within {depth} metres on {kill.Ground}", null);
+        }
+
         return new DailyRead(quest, DailyCall.Take, string.Create(c, $"due, level {level} in its band {quest.Level}, the hunt on {kill.Ground}"), null);
     }
 

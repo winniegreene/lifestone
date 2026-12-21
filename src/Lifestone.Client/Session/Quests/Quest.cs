@@ -251,6 +251,9 @@ public sealed record QuestStep
     /// </summary>
     public string? GroundFrom { get; init; }
 
+    /// <summary>Maximum descent in metres from a generated dungeon's arrival for this kill task.</summary>
+    public int? HuntDepth { get; init; }
+
     /// <summary>
     /// A kill step's other counted kinds (the file's <c>counts</c>): creatures that carry the task's KillQuest string beside <see cref="Target"/>, so the server's counter line after a kill of one names its plural.
     /// Empty on the other kinds and on a kill step whose counter names its target alone.

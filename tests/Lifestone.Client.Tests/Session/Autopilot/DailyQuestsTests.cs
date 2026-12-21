@@ -31,7 +31,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
-    [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 77)]
+    [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 45)]
     [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 45)]
     [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege, 40)]
     [InlineData("oorjit-crystalline-wisp-kill-task", 40103u, "Oorjit", 100, 40127u, "Shivering Crystalline Wisp|Corroding Crystalline Wisp|Voltaic Crystalline Wisp|Crystalline Wisp|Incalescent Crystalline Wisp", "crystalline-crag", null, "crystalline-crag", 80)]
@@ -56,8 +56,9 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(counted.Split('|'), kill.CountedNames);
         Assert.Equal(ground, kill.Ground);
         Assert.Null(kill.Todo);
+        Assert.Equal(ground == Tabernacle ? 18 : (int?)null, kill.HuntDepth);
         Assert.Equal(ground == Tabernacle ? GeneratedGrounds.AutoGroundFrom : null, kill.GroundFrom); // the Tabernacle is auto-ground's: a run reads it with --autopilot-grounds-dir
-        Assert.Equal(key == Zahir, q.Todos.Any(t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal)));
+        Assert.DoesNotContain(q.Todos, t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal));
         Assert.Equal(ground, new LadderKillTask(q).Ground);
 
         foreach (var go in new[] { q.Steps[0], q.Steps[3] })
@@ -166,6 +167,19 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(["hop:holtburg-to-network", $"hop:{lastHop}", .. Enumerable.Range(1, vias).Select(i => $"run:via-{i}"), "run:arrival"], plan.Legs.Select(l => l.KindName + ":" + l.Label));
         Assert.Equal(ground.Arrival.Cell, plan.Legs[^1].Cell);
         Assert.True(ground.InLandblocks(plan.Legs[^1].Cell)); // the rung change's check after it: present in the ground's landblocks
+    }
+
+    [Fact]
+    public void The_two_early_dailies_open_at_45_and_still_require_their_ground()
+    {
+        var timers = new QuestTimers("Test");
+        var massein = QuestCatalog.Get(Massein);
+        var zahir = QuestCatalog.Get(Zahir);
+        Assert.Equal(DailyCall.OutOfBand, DailyQuests.Judge(massein, 44, timers, Now).Call);
+        Assert.Equal(DailyCall.OutOfBand, DailyQuests.Judge(zahir, 44, timers, Now).Call);
+        Assert.Equal(DailyCall.Take, DailyQuests.Judge(massein, 45, timers, Now).Call);
+        Assert.Null(RungOwner.KillTaskRefusal(LadderLoader.WarMage, Holding, 45, out _, dailyArmed: true));
+        Assert.Equal(DailyCall.NoGround, DailyQuests.Judge(zahir, 45, timers, Now).Call);
     }
 
     [Fact]
@@ -343,8 +357,8 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(KillTaskPhase.Unread, task.Phase);
         var lines = DailyLines(c);
         Assert.Contains(lines, l => l.Contains($"mode=report key={Rothe} level=55 call=take would=arm: ", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.Contains($"mode=report key={Zahir} level=55 call=out-of-band would=skip: ", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.Contains($"mode=report key={Massein} level=55 call=out-of-band would=skip: ", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"mode=report key={Zahir} level=55 call=no-ground would=skip: ", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains($"mode=report key={Massein} level=55 call=take would=arm: ", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains(" does=", StringComparison.Ordinal));
     }
 
