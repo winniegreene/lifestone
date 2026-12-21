@@ -47,6 +47,33 @@ public sealed class CareerToolTests : IDisposable
         """;
 
     [Fact]
+    public void A_previous_record_joins_at_the_restart_once_without_changing_the_game_files()
+    {
+        var previous = Directory.CreateDirectory(Path.Combine(HerStats, "previous")).FullName;
+        var current = FullSummary.Replace("2026-11-27", "2026-11-28", StringComparison.Ordinal);
+        WriteRecord(current, ["""{"utc":"2026-11-28T02:00:00Z","level":41,"xp":1000}"""]);
+        var file = Path.Combine(previous, "summary.json");
+        var samples = Path.Combine(previous, "samples.ndjson");
+        File.WriteAllText(file, FullSummary);
+        File.WriteAllText(samples, """{"utc":"2026-11-27T05:00:00Z","level":41,"xp":1000}""");
+        var answer = Career(null);
+        Assert.Equal(6.0, answer["hours_in_world"]!.GetValue<double>());
+        Assert.Equal(1624, answer["kills"]!["total"]!.GetValue<long>());
+        Assert.Equal(1624, Career(null)["kills"]!["total"]!.GetValue<long>());
+        Assert.Equal(FullSummary, File.ReadAllText(file));
+        Assert.Equal(current, File.ReadAllText(Path.Combine(HerStats, "summary.json")));
+
+        // A reset can keep the name. Overlapping records or a different XP handoff are not continuations either.
+        File.WriteAllText(file, FullSummary.Replace("50000A12", "50000A13", StringComparison.Ordinal));
+        Assert.Equal(812, Career(null)["kills"]!["total"]!.GetValue<long>());
+        File.WriteAllText(file, current);
+        Assert.Equal(812, Career(null)["kills"]!["total"]!.GetValue<long>());
+        File.WriteAllText(file, FullSummary);
+        File.WriteAllText(samples, """{"utc":"2026-11-27T05:00:00Z","level":41,"xp":999}""");
+        Assert.Equal(812, Career(null)["kills"]!["total"]!.GetValue<long>());
+    }
+
+    [Fact]
     public void A_whole_summary_is_answered_sorted_biggest_first_with_every_number_sourced()
     {
         WriteRecord(FullSummary, Steady(0, 120, 1, 1000, 100));

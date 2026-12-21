@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Lifestone.Client.Session.Autopilot.Steer;
 
 namespace Lifestone.Mcp.Run;
@@ -8,7 +9,10 @@ namespace Lifestone.Mcp.Run;
 /// <param name="Written">When its status.json was last written.</param>
 /// <param name="AgeSeconds">Seconds since then, on the picker's clock.</param>
 /// <param name="Live">True when that is within <see cref="RunPicker.LiveSeconds"/>: a desk is writing it now.</param>
-public sealed record RunSeen(string Name, string Directory, DateTimeOffset Written, double AgeSeconds, bool Live);
+public sealed record RunSeen(string Name, string Directory, DateTimeOffset Written, double AgeSeconds, bool Live)
+{
+    internal string? Character { get; init; }
+}
 
 /// <summary>
 /// Picks the run a server started with <c>--mcp-runs-root</c> reads (docs/instructions.md section 7, "Starting and rebuilding the server"):
@@ -29,6 +33,8 @@ public sealed class RunPicker
 
     private readonly TimeProvider _clock;
     private readonly Lock _gate = new();
+    private readonly IReadOnlyList<string> _roots;
+    private readonly bool _gearDiscovery;
     private IReadOnlyList<RunSeen>? _scan;
     private DateTimeOffset _scanned;
 
@@ -36,11 +42,28 @@ public sealed class RunPicker
     /// <param name="root">The folder whose subfolders are run folders (cache/avatar).</param>
     /// <param name="clock">The clock; null: the system's.</param>
     public RunPicker(string root, TimeProvider? clock = null)
+        : this(root, null, clock)
+    {
+    }
+
+    internal RunPicker(string root, IReadOnlyList<string>? webRunRoots, TimeProvider? clock = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         Root = Path.GetFullPath(root);
         _clock = clock ?? TimeProvider.System;
+        _gearDiscovery = webRunRoots is not null;
+        _roots = webRunRoots is null ? [Root] : webRunRoots
+            .Prepend(Root)
+            .Select(path => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))
+            .Distinct(PathComparer)
+            .ToArray();
     }
+
+    internal static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    internal string SelectionMode => _gearDiscovery
+        ? "linked worktrees: prefers a live Qwinnie run, otherwise the newest status.json"
+        : "--mcp-runs-root: each call reads the run whose status.json was written last (runs lists them)";
 
     /// <summary>The root folder.</summary>
     public string Root { get; }
@@ -57,9 +80,9 @@ public sealed class RunPicker
             }
 
             var found = new List<RunSeen>();
-            if (System.IO.Directory.Exists(Root))
+            foreach (var root in _roots)
             {
-                foreach (var dir in System.IO.Directory.EnumerateDirectories(Root))
+                foreach (var dir in RunDirectories(root))
                 {
                     var status = Path.Combine(dir, SteerSpool.StatusFile);
                     if (!File.Exists(status))
@@ -69,7 +92,11 @@ public sealed class RunPicker
 
                     var written = new DateTimeOffset(File.GetLastWriteTimeUtc(status), TimeSpan.Zero);
                     var age = Math.Max(0, (now - written).TotalSeconds);
-                    found.Add(new RunSeen(Path.GetFileName(dir), dir, written, Math.Round(age, 1), age <= LiveSeconds));
+                    var character = _gearDiscovery ? ReadCharacter(status) : null;
+                    if (!_gearDiscovery || character is not null)
+                    {
+                        found.Add(new RunSeen(Path.GetFileName(dir), dir, written, Math.Round(age, 1), age <= LiveSeconds) { Character = character });
+                    }
                 }
             }
 
@@ -89,6 +116,71 @@ public sealed class RunPicker
         }
 
         var newest = runs[0];
+        if (_gearDiscovery && newest.Live && !IsQwinnie(newest) && runs.FirstOrDefault(r => r.Live && IsQwinnie(r)) is { } qwinnie)
+        {
+            return (qwinnie, "the newest live Qwinnie run under the linked worktrees");
+        }
+
+        if (_gearDiscovery)
+        {
+            return (newest, newest.Live ? "the newest status.json under the linked worktrees" : "the newest status.json under the linked worktrees (not live)");
+        }
+
         return (newest, newest.Live ? "the newest status.json under the root" : "the newest status.json under the root (not live: no desk is writing under the root now)");
+    }
+
+    private static bool IsQwinnie(RunSeen run) => string.Equals(run.Character, "Qwinnie", StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<string> RunDirectories(string root)
+    {
+        if (!Directory.Exists(root))
+        {
+            return [];
+        }
+
+        if (!_gearDiscovery)
+        {
+            return Directory.EnumerateDirectories(root);
+        }
+
+        try
+        {
+            var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+            {
+                return [];
+            }
+
+            return Directory.GetDirectories(root, "*", options);
+        }
+        catch (IOException)
+        {
+            return []; // A linked worktree can be removed while the page is open.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static string? ReadCharacter(string status)
+    {
+        try
+        {
+            if ((File.GetAttributes(status) & FileAttributes.ReparsePoint) != 0)
+            {
+                return null;
+            }
+
+            using var stream = new FileStream(status, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var json = JsonDocument.Parse(stream);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty("character", out var character) && character.ValueKind == JsonValueKind.Object
+                && character.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
 }

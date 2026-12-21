@@ -21,7 +21,7 @@ using var bot = options.BotDirectory is { } botDirectory ? new BotFolder(botDire
 
 // One run folder, or a root whose newest run each call reads (RunSwitch).
 using var run = options.RunDirectory is { } runDirectory ? new RunFolder(runDirectory) : null;
-using var runSwitch = options.RunsRoot is { } root ? new RunSwitch(new RunPicker(root), folder => new McpTools(folder, options.LogFile, redact, options.Role, bot: bot), Console.Error) : null;
+using var runSwitch = options.RunsRoot is { } root ? new RunSwitch(new RunPicker(root, options.WebRunRoots), folder => new McpTools(folder, options.LogFile, redact, options.Role, bot: bot), Console.Error) : null;
 var tools = runSwitch?.All ?? new McpTools(run!, options.LogFile, redact, options.Role, bot: bot).All;
 var version = typeof(McpTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0";
 const string Instructions = "Lifestone: one character playing Asheron's Call by herself on a local server. Start with the digest tool, then ask for sheets, events or the log as needed. stats gives her run worked out (counts, rates, ETAs, seconds since each event), so do no arithmetic on timestamps; storage lists her villa chests and what Koji holds for her. "

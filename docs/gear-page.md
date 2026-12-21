@@ -1,5 +1,16 @@
 # The gear page
 
+When Qwinnie starts or resumes, `tools/climb.ps1` publishes her sheets on the named desk
+or the read-only `qwinnie` desk by default. It keeps career records in the main checkout's
+`cache/avatar/stats/<character-guid>`. A restart continues that character's record. A reset
+creates a separate record. New worktrees link the local desk to a fresh folder in the main
+checkout so a page already running can discover it. Existing desks retain their files.
+
+For an earlier run split across checkouts, the completed record's `summary.json` and
+`samples.ndjson` can sit in a `previous` subfolder of the current character's stats folder.
+The page combines them for display when the character, level and XP match at the handoff
+and the time periods do not overlap. Neither set of files is rewritten.
+
 A web page that shows what she wears, what her armour does for her, what she carries and what she has put away, and lets the
 owner change her armour, pin a piece and discard pieces from any of their own devices. It is served by the MCP server
 (`src/Lifestone.Mcp`, [instructions.md](instructions.md) section 7) from its own process, through its own tools.
@@ -258,15 +269,21 @@ written is said once on stderr, and the pictures are still served from memory.
 ## Starting it
 
 ```powershell
-pwsh -File tools\gear-page.ps1            # publish, then serve cache\avatar's newest run on http://127.0.0.1:8787/
+pwsh -File tools\gear-page.ps1            # publish, then serve the discovered run on http://127.0.0.1:8787/
 pwsh -File tools\gear-page.ps1 -Port 8790 -RunDir cache\avatar\<run> -BotDir server\runtime\buffbot\desk
 ```
 
 The script publishes the server (`tools\mcp-publish.ps1`), then runs it in its window at BelowNormal priority until Ctrl+C:
 
 ```
---mcp-web-only --mcp-role=owner --mcp-web=<port> --mcp-runs-root=cache/avatar
+--mcp-web-only --mcp-role=owner --mcp-web=<port> --mcp-runs-root=cache/avatar --mcp-web-run-root=<discovered root>
 ```
+
+The launcher searches the current checkout and the Git worktrees registered when it starts. In each, it looks for
+run folders directly under `cache/avatar`. The page prefers Qwinnie's newest live run when several characters are
+running. Without a live Qwinnie, it uses the newest status file across those folders. A heartbeat up to 30 seconds
+old counts as live. A run started later in a known worktree appears on the next scan. Use `-RunDir` to pin the page
+to a particular run. `-LiveMatch` selects the window for the optional video and has no effect on gear discovery.
 
 A model's own server can serve the page too, beside stdio: add `--mcp-web=<port>` to an owner-role server. The page and
 the model then share one process and one writer lock.

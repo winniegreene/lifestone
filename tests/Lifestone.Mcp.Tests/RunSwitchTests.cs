@@ -59,6 +59,44 @@ public sealed class RunSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task The_gear_page_prefers_live_Qwinnie_in_a_linked_worktree_and_keeps_same_named_runs_separate()
+    {
+        var otherRoot = Path.Combine(_root, "linked worktree", "cache", "avatar");
+        var dora = WriteRun("daily", "Dora", -1);
+        var qwinnie = WriteRun("daily", "Qwinnie", -2, otherRoot);
+        var picker = new RunPicker(_root, [otherRoot, otherRoot], _clock);
+        using var runs = Switch(picker);
+
+        Assert.Equal([dora, qwinnie], picker.List().Select(r => r.Directory));
+        Assert.Equal(qwinnie, runs.CurrentDirectory);
+        Assert.Contains("who name=Qwinnie ", await Digest(runs), StringComparison.Ordinal);
+        Assert.Equal(dora, new RunPicker(_root, _clock).Current().Run?.Directory);
+
+        _clock.Advance(TimeSpan.FromSeconds(RunPicker.LiveSeconds + 1));
+        WriteRun("daily", "Dora", 0);
+        Assert.Equal(dora, runs.CurrentDirectory);
+        Assert.Contains("who name=Dora ", await Digest(runs), StringComparison.Ordinal);
+
+        _clock.Advance(RunPicker.Rescan);
+        WriteRun("daily", "Qwinnie", -1, otherRoot);
+        WriteRun("daily", "Dora", 0);
+        Assert.Equal(qwinnie, runs.CurrentDirectory);
+        Assert.Contains("who name=Qwinnie ", await Digest(runs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_gear_page_discovers_a_run_that_starts_later_in_a_registered_root()
+    {
+        var otherRoot = Path.Combine(_root, "linked", "cache", "avatar");
+        var picker = new RunPicker(_root, [otherRoot], _clock);
+        Assert.Null(picker.Current().Run);
+
+        _clock.Advance(RunPicker.Rescan);
+        var run = WriteRun("daily", "Dora", 0, otherRoot);
+        Assert.Equal(run, picker.Current().Run?.Directory);
+    }
+
+    [Fact]
     public async Task The_runs_tool_is_listed_before_help_and_help_names_the_run_read()
     {
         WriteRun("sprint20", "Qwinnie", -1);
@@ -93,23 +131,23 @@ public sealed class RunSwitchTests : IDisposable
         }
     }
 
-    private RunSwitch Switch()
+    private RunSwitch Switch(RunPicker? picker = null)
     {
-        var picker = new RunPicker(_root, _clock);
-        return new RunSwitch(picker, folder => new McpTools(folder, null, new Redactor(), McpRole.Observer, _clock));
+        return new RunSwitch(picker ?? new RunPicker(_root, _clock), folder => new McpTools(folder, null, new Redactor(), McpRole.Observer, _clock));
     }
 
     private static async Task<string> Digest(RunSwitch runs) =>
         (await runs.All.Single(t => t.Name == "digest").Run(new JsonObject(), CancellationToken.None)).Body!.GetValue<string>();
 
     // A run folder whose desk last wrote status.json the given seconds before the test clock's now.
-    private void WriteRun(string name, string character, double secondsAgo)
+    private string WriteRun(string name, string character, double secondsAgo, string? root = null)
     {
-        var dir = Path.Combine(_root, name);
+        var dir = Path.Combine(root ?? _root, name);
         Directory.CreateDirectory(dir);
         var at = _clock.GetUtcNow().AddSeconds(secondsAgo);
         var path = Path.Combine(dir, SteerSpool.StatusFile);
         File.WriteAllText(path, new JsonObject { ["v"] = 1, ["run"] = name, ["at_utc"] = SteerJson.Utc(at), ["character"] = new JsonObject { ["name"] = character, ["guid"] = "0x50000A12" } }.ToJsonString());
         File.SetLastWriteTimeUtc(path, at.UtcDateTime);
+        return dir;
     }
 }

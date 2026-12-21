@@ -29,6 +29,8 @@ public enum McpRole
 /// <param name="LiveMatch">The text her game's command line holds, which names the window <paramref name="LiveScript"/> captures; set with it.</param>
 public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole Role, string? HideFile, string? BotDirectory = null, string? RunsRoot = null, int? WebPort = null, bool WebOnly = false, string? LiveScript = null, string? LiveMatch = null)
 {
+    internal IReadOnlyList<string>? WebRunRoots { get; init; }
+
     /// <summary>Parses the command line, or returns why it cannot.</summary>
     /// <param name="args">The arguments.</param>
     /// <param name="options">The options, when parsed.</param>
@@ -40,6 +42,7 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
         string? run = null, root = null, log = null, hide = null, bot = null, liveScript = null, liveMatch = null;
         int? webPort = null;
         var webOnly = false;
+        var webRunRoots = new List<string>();
         var role = McpRole.Observer;
         foreach (var arg in args)
         {
@@ -53,6 +56,14 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
                     break;
                 case "--mcp-runs-root":
                     root = value;
+                    break;
+                case "--mcp-web-run-root":
+                    if (string.IsNullOrWhiteSpace(value))
+                    {
+                        return "bad-args: --mcp-web-run-root needs a directory";
+                    }
+
+                    webRunRoots.Add(value);
                     break;
                 case "--mcp-log":
                     log = value;
@@ -93,7 +104,7 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
 
                     break;
                 default:
-                    return $"unknown-option: {name} (the options are --mcp-run-dir, --mcp-runs-root, --mcp-log, --mcp-role, --mcp-hide-file, --mcp-bot-dir, --mcp-web, --mcp-web-only, --mcp-live-script and --mcp-live-match)";
+                    return $"unknown-option: {name} (the options are --mcp-run-dir, --mcp-runs-root, --mcp-log, --mcp-role, --mcp-hide-file, --mcp-bot-dir, --mcp-web, --mcp-web-only, --mcp-web-run-root, --mcp-live-script and --mcp-live-match)";
             }
         }
 
@@ -109,6 +120,11 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
         if (webOnly && webPort is null)
         {
             return "web-only-needs-port: --mcp-web-only serves the gear page alone, so it needs --mcp-web=<port>";
+        }
+
+        if (webRunRoots.Count > 0 && (!webOnly || !hasRoot))
+        {
+            return "web-run-root-needs-discovery: --mcp-web-run-root needs --mcp-web-only and --mcp-runs-root";
         }
 
         // The page acts as the owner (docs/gear-page.md): a server of another role serves none.
@@ -130,7 +146,10 @@ public sealed record McpOptions(string? RunDirectory, string? LogFile, McpRole R
         }
 
         options = new McpOptions(hasRun ? run : null, string.IsNullOrWhiteSpace(log) ? null : log, role, string.IsNullOrWhiteSpace(hide) ? null : hide, string.IsNullOrWhiteSpace(bot) ? null : bot, hasRoot ? root : null, webPort, webOnly,
-            hasScript ? liveScript : null, hasMatch ? liveMatch : null);
+            hasScript ? liveScript : null, hasMatch ? liveMatch : null)
+        {
+            WebRunRoots = webRunRoots.Count > 0 ? webRunRoots.ToArray() : null,
+        };
         return null;
     }
 

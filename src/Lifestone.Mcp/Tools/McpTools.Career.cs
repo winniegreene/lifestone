@@ -87,6 +87,18 @@ public sealed partial class McpTools
         }
 
         var samples = Career.ReadSamples(Path.Combine(folder, Career.SamplesFile));
+        var previous = Path.Combine(folder, "previous");
+        if (RunFolder.ReadJson(Path.Combine(previous, Career.SummaryFile)) is JsonObject prior)
+        {
+            var earlier = Career.ReadSamples(Path.Combine(previous, Career.SamplesFile));
+            if (Career.JoinPrevious(prior, earlier, summary, samples) is { } combined)
+            {
+                summary = combined;
+                samples = [.. earlier.Concat(samples).TakeLast(Career.MaxSamples)];
+                from += " and its previous folder (same character, consecutive XP records)";
+            }
+        }
+
         var answer = Career.Compute(summary, samples, points, Str(F(status, "character", "name")));
         answer["sources"]!["record"] = from;
         return new ToolAnswer(CleanTree(answer));

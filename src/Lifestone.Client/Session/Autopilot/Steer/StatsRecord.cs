@@ -132,6 +132,62 @@ public sealed class StatsRecord : IDisposable
     /// <param name="guid">The guid.</param>
     public static string FolderOf(uint guid) => guid.ToString("X8", CultureInfo.InvariantCulture);
 
+    /// <summary>Combine consecutive summaries for display, keeping both saved records unchanged.</summary>
+    /// <param name="guid">The character shared by both records.</param>
+    /// <param name="earlier">The archived summary.</param>
+    /// <param name="later">The summary after the restart.</param>
+    /// <param name="updated">The later record's last save.</param>
+    public static string? JoinSummaries(uint guid, string earlier, string later, DateTimeOffset updated)
+    {
+        var first = Sheet.Parse(guid, null, earlier, out _);
+        var next = Sheet.Parse(guid, null, later, out _);
+        if (first is null || next is null || first.Name is null || first.Name != next.Name || first.Since >= next.Since)
+        {
+            return null;
+        }
+
+        first.SecondsInWorld += next.SecondsInWorld;
+        first.KillsTotal += next.KillsTotal;
+        foreach (var (name, row) in next.Kills)
+        {
+            row.N += first.Kills.GetValueOrDefault(name)?.N ?? 0;
+            first.Kills[name] = row;
+        }
+
+        first.Deaths += next.Deaths;
+        foreach (var (name, count) in next.DeathsBy)
+        {
+            first.DeathsBy[name] = first.DeathsBy.GetValueOrDefault(name) + count;
+        }
+
+        first.HitsN += next.HitsN;
+        first.Crits += next.Crits;
+        first.Damage += next.Damage;
+        var best = first.Top.Concat(next.Top).OrderByDescending(h => h.Amount).Take(TopHits).ToArray();
+        first.Top.Clear();
+        first.Top.AddRange(best);
+        foreach (var (key, row) in next.OneHits)
+        {
+            row.N += first.OneHits.GetValueOrDefault(key)?.N ?? 0;
+            first.OneHits[key] = row;
+        }
+
+        foreach (var (id, row) in next.Casts)
+        {
+            if (first.Casts.TryGetValue(id, out var earlierCast))
+            {
+                row.Name ??= earlierCast.Name;
+                row.Sent += earlierCast.Sent;
+                row.Fizzled += earlierCast.Fizzled;
+            }
+
+            first.Casts[id] = row;
+        }
+
+        first.Levels.AddRange(next.Levels);
+        return first.Json(updated);
+    }
+
     /// <summary>
     /// Once a frame from the desk: hears <paramref name="session"/>'s bus (a new session's bus is heard from its first frame), follows the character in the world to her folder, counts her time in the world, records a level-up,
     /// and writes a sample and the summary when they are due.
