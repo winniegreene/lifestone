@@ -782,6 +782,15 @@ public sealed partial class NavRunner : IDisposable
     /// </summary>
     public INavBodyFeed? BodyFeed { get; set; }
 
+    /// <summary>Keep the client's walk pace through the rooms of a crowded building.</summary>
+    public bool WalkIndoors { get; set; }
+
+    // Leave about half a metre to coast into a bend. In the narrow gap beside the counter a
+    // doorway-sized miss cuts through a person, so line up before stepping forward again.
+    private const float WalkingVertexPassMetres = 0.5f;
+    private const float WalkingAimMetres = 0.07f;
+    private const double WalkingTurnDegrees = 18.0;
+
     /// <summary>The failure name of a walk that cannot keep clear of a portal (M6 7 AI), after <c>no path: </c>: <c>portal-keep-off:&lt;name&gt;: ...</c>.</summary>
     public const string PortalKeepOffFailure = "portal-keep-off";
 
@@ -3352,6 +3361,7 @@ public sealed partial class NavRunner : IDisposable
         // m5-nav-one-waypoint (closed in M5 item 0 c2): a route of one waypoint (the start and the goal snapped to one lattice point) has no next vertex
         // past the first: steer at the goal itself (a horizon route's one waypoint is its edge) and let the arrival rule end the run.
         var next = Math.Min(1, waypoints.Count - 1);
+        var walkInside = WalkIndoors && !LandDefs.IsOutdoorCell(position.CellId);
         var previous = ReferenceEquals(route, _nextRoute) ? _lastNext : 0;
         while (next < waypoints.Count - 1)
         {
@@ -3366,7 +3376,7 @@ public sealed partial class NavRunner : IDisposable
                 // Count the remaining rise on a mixed route, where StepCorner does not handle the landing.
                 // Once past, keep looking ahead through small corrections at the turn.
                 var vertex = route.Vertices[next];
-                var radius = VertexPassMetres + (!_dungeonRooms && next < previous ? BuildingPassSlackMetres : 0f);
+                var radius = (walkInside ? WalkingVertexPassMetres : VertexPassMetres) + (!_dungeonRooms && next < previous ? BuildingPassSlackMetres : 0f);
                 var rise = _dungeonRooms || _routeEntirelyIndoors ? 0f : MathF.Max(0f, vertex.Z - here.Z);
                 if (Vector2.DistanceSquared(here.Global, vertex.Global) + (rise * rise) > radius * radius)
                 {
@@ -3411,7 +3421,7 @@ public sealed partial class NavRunner : IDisposable
         var straight = outdoorStraight || indoorStraight;
         // The ghost pilot (NavRunner.Pilot): the keys of a plan run on the ghost of the body, where it has a clean one. A building's rooms and its doorways
         // are the pilot's with NavRunnerOptions.PilotDoors.
-        if (Options.Pilot is not null && ((indoorStraight && _dungeonRooms) || outdoorStraight || Options.PilotDoors))
+        if (!walkInside && Options.Pilot is not null && ((indoorStraight && _dungeonRooms) || outdoorStraight || Options.PilotDoors))
         {
             _pOutdoors = Options.PilotDoors ? LandDefs.IsOutdoorCell(position.CellId) : outdoorStraight;
             _pDriving = true;
@@ -3425,7 +3435,7 @@ public sealed partial class NavRunner : IDisposable
         }
 
         // The predictive steering (NavRunnerPredictive); the tracks are swept through the physics: without it a cell test cannot see a thin wall between two rooms of the route.
-        if (((Options.PredictiveSteering && indoorStraight && _dungeonRooms) || (Options.PredictiveOutdoors && outdoorStraight)) && _confirmer is not null)
+        if (!walkInside && ((Options.PredictiveSteering && indoorStraight && _dungeonRooms) || (Options.PredictiveOutdoors && outdoorStraight)) && _confirmer is not null)
         {
             _pDriving = true; // the keys it sends count as its own (PredictKeyChanges)
             var driven = PredictiveSteer(route, here, position, next);
@@ -3522,21 +3532,23 @@ public sealed partial class NavRunner : IDisposable
         // facing up to TurnInPlaceDegrees off it ran off the line beside a static before it turned (the world walk's rooms, W8: a leg begun beside a staircase 0x02000396 12 and 25 degrees
         // off its first leg, in a house layout repeated over a hundred landblocks, walked into the stairs' side and needed a recovery move). It takes the ordinary dead-band.
         var quantum = _turnRate * PhysicsGlobals.MinQuantum;
-        var release = Math.Max(TurnReleaseDegrees, quantum * TurnReleaseQuanta);
-        var deadBand = Math.Max(corner == 1 && _forward ? CornerApproachDeadBandDegrees : !straight ? HeadingToleranceDegrees : _tracking ? TrackDeadBandDegrees : HeadingDeadBandDegrees, quantum * DeadBandMinQuanta);
+        var release = walkInside ? quantum * TurnReleaseQuanta : Math.Max(TurnReleaseDegrees, quantum * TurnReleaseQuanta);
+        var tolerance = walkInside ? TurnReleaseDegrees
+            : corner == 1 && _forward ? CornerApproachDeadBandDegrees : !straight ? HeadingToleranceDegrees : _tracking ? TrackDeadBandDegrees : HeadingDeadBandDegrees;
+        var deadBand = Math.Max(tolerance, quantum * DeadBandMinQuanta);
         // Indoors a press also waits while the heading's line passes the aimed vertex within its tolerance (nav-indoor-steering): near a vertex a few
         // centimetres off are many degrees, and the body passes the doorway (or stops at the goal) without the key.
         // D134: in the last CornerApproachMetres to a corner no new press (the turn in place sets the heading; a tap there is reversed by it).
         var holding = corner == 1 && _forward && Vector2.Dot(_cornerPoint - here.Global, _cornerIn) <= CornerApproachMetres;
         var passing = holding || (indoorStraight && !_tracking && corner == 0 && Passes(here, position, route.Vertices[_aimVertex],
-            _aimVertex == waypoints.Count - 1 ? 0.5f * DoorwayPassMetres : DoorwayPassMetres, _body.Contact == NavBodyContact.Wall ? _body.ContactNormal : default));
+            walkInside ? WalkingAimMetres : _aimVertex == waypoints.Count - 1 ? 0.5f * DoorwayPassMetres : DoorwayPassMetres, _body.Contact == NavBodyContact.Wall ? _body.ContactNormal : default));
         var turn = _turn != 0
             ? (side == _turn && magnitude > release ? _turn : 0)
             : (magnitude > deadBand && !passing ? side : 0);
         // In a dungeon a doorway is run at, so near one the body turns at it lines up first: a press at the open angle would run it wide of the next doorway (m6-dungeon-run-share).
         // Session 128 (turning on the run): a running body past that limit keeps forward held where the arc of the turn is clear (ArcTurnHolds: the body's run radius, swept against the route's
         // cells, the statics and the physics); only a blocked arc lets forward go for the turn in place. An arc corner (state 3) holds forward through its turn.
-        var standLimit = turnsAtDoorway ? TurnInPlaceNearDoorwayDegrees : TurnInPlaceDegrees;
+        var standLimit = walkInside ? (_forward ? WalkingTurnDegrees : HeadingDeadBandDegrees) : turnsAtDoorway ? TurnInPlaceNearDoorwayDegrees : TurnInPlaceDegrees;
         if (nearStop && !_forward && ReferenceEquals(route, _pGaveUpOn))
         {
             // Face the spot before stepping away from a short stop by a wall.
@@ -3545,7 +3557,7 @@ public sealed partial class NavRunner : IDisposable
 
         var forward = corner == 3 || (corner != 2 && magnitude <= standLimit);
         var arcTurn = false;
-        if (!forward && corner == 0 && _forward && !turnsAtDoorway && !nearStop && ArcTurnHolds(route, position, next, aim, error)) // section 193: not in the stop's walk zone (walked, she turns at the walk's rate, two thirds of the run's, and the arc circles the goal)
+        if (!walkInside && !forward && corner == 0 && _forward && !turnsAtDoorway && !nearStop && ArcTurnHolds(route, position, next, aim, error)) // section 193: not in the stop's walk zone (walked, she turns at the walk's rate, two thirds of the run's, and the arc circles the goal)
         {
             forward = true;
             arcTurn = true;
@@ -3635,7 +3647,7 @@ public sealed partial class NavRunner : IDisposable
         // Session 128: the choice is held for the body's settling time (HeldDoorwayWalk), so the run key no longer flickers by a doorway.
         var walkWanted = nearDoorway || (_doorwayWalk && _dungeonRooms && !forward);
         _doorwayWalk = Options.HoldRunKey && _dungeonRooms ? HeldDoorwayWalk(walkWanted, forward) : walkWanted; // a building keeps the walk chosen each frame: held there, a short walk in a shop ran into a rung (RoomStaticShapesDatTests, 0x72020502)
-        SetRun(!nearStop && !_doorwayWalk);
+        SetRun(!walkInside && !nearStop && !_doorwayWalk);
         SetForward(forward);
     }
 
@@ -4068,6 +4080,21 @@ public sealed partial class NavRunner : IDisposable
     {
         var waypoints = _path!.Waypoints;
         var end = route.Vertices[to].Global;
+        if (WalkIndoors)
+        {
+            // The room graph curved around these people. A shortcut has to leave room to turn, too.
+            var people = _npcs.SeenIndoor;
+            for (var i = 0; i < people.Count; i++)
+            {
+                var person = people[i];
+                if (MathF.Abs(person.Z - here.Z) <= ArrivalHeightMetres
+                    && NpcBodies.SegmentDistance(person.Centre, here.Global, end) < NpcBodies.DiscRadius(person.Radius) + NpcBodies.MeetSlackMetres)
+                {
+                    return false;
+                }
+            }
+        }
+
         if (_keep?.FirstMeeting(here.Global, here.Z, end, route.Vertices[to].Z) is not null)
         {
             return false; // M6 7 AI: the plan went round this portal; the straight run does not cut the corner it turned

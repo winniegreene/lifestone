@@ -728,6 +728,10 @@ first point of the route's last stretch from which the object is within the goal
 before a door. Her rest is inside the range, and the run's own arrival (`ObjectInReach`) ends the walk. The writ's walk to the Agent of the
 Arcanum in Holtburg, past the wedding planner who stands 2.9 m from him, is the test (`HoltburgShopWalksDatTests`).
 
+The writ hand-in requests `TravelRequest.WalkIndoors`. She runs to the hall, then uses the client's walk pace in its rooms.
+Inside, she lines up for the narrow turns and checks any shortcut against the people in the hall. The server takes over
+the last steps once the line to the Agent is clear and she is within reach.
+
 **The server's walk for the last metres to a person** (`TravelRequest.UseReach`, `NavUseTarget.MaxMetres`, `NavRunner.TryHandOver`). ACE
 answers a Use, a Give or a PickUp from beyond the use radius with its own straight walk to the object (`Player_Move.cs`
 `CreateMoveToChain` @95ef426d), and the quest and house stations already send that act from up to `QuestStepLeg.UseReachMetres` (5 m). A

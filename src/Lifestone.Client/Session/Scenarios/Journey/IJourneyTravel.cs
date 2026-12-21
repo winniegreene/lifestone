@@ -80,6 +80,9 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
 {
     /// <summary>For a place to be rather than an exact spot (an outdoor cell visited to look for targets): the metres within which the walk may stand instead when a static covers the spot (<c>NavGoal.OpenWithin</c>); 0: exact.</summary>
     public double OpenWithin { get; init; }
+
+    /// <summary>Use a steady walk in the rooms of a crowded building. Keep the normal pace outdoors.</summary>
+    public bool WalkIndoors { get; init; }
 }
 
 /// <summary>

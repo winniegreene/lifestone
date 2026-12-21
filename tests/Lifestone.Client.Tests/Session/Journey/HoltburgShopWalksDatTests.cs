@@ -146,19 +146,25 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
     /// then outside his 1.5 m range, and the line from her to him keeps off the wedding planner and the refurbisher by her radius and theirs.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(107)]
-    [InlineData(150)]
-    [InlineData(230)]
-    public void The_writs_walk_hands_over_to_the_servers_walk_inside_the_use_reach(int runSkill)
+    [InlineData(107, true)]
+    [InlineData(150, true)]
+    [InlineData(230, true)]
+    [InlineData(276, true)]
+    [InlineData(276, false)]
+    [InlineData(450, true)]
+    public void The_writs_walk_hands_over_to_the_servers_walk_inside_the_use_reach(int runSkill, bool pilotDoors)
     {
         var failed = new List<string>();
         var hall = Hall();
-        var leg = Walk($"run {runSkill} doorways: the lifestone to the Agent, handed over", runSkill, Lifestone, Agent, 0, pilotDoors: true, DoorUseRadius, failed, AgentGuid, hall, QuestStepLeg.UseReachMetres);
+        var leg = Walk($"run {runSkill} doorways {pilotDoors}: to Agent", runSkill, Lifestone, Agent, 0, pilotDoors, DoorUseRadius, failed, AgentGuid, hall, QuestStepLeg.UseReachMetres, walkIndoors: true);
         Assert.True(leg.State == NavRunState.Arrived, $"{leg.State} {leg.Why}");
         Assert.True(failed.Count == 0, string.Join("; ", failed));
         Assert.True(leg.HandedToUse, "the walk did not hand over");
         Assert.Equal(0, leg.Rungs);
         Assert.Equal(0, leg.WallTouches);
+        Assert.True(leg.RanOutside);
+        Assert.False(leg.RanInHall);
+        Assert.Equal(0, leg.BystanderContacts);
 
         var here = NavMap.FromCellFrame(leg.End).Global;
         var agent = NavMap.FromCellFrame(new CellFrame(Agent.Cell, new AcFrame(Agent.At, Quaternion.Identity))).Global;
@@ -307,10 +313,16 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
     {
         public bool HandedToUse { get; init; }
 
+        public int BystanderContacts { get; init; }
+
+        public bool RanOutside { get; init; }
+
+        public bool RanInHall { get; init; }
+
         public CellFrame End { get; init; }
     }
 
-    private Leg Walk(string name, int runSkill, (uint Cell, Vector3 At) from, (uint Cell, Vector3 At) to, uint open, bool pilotDoors, float useRadius, List<string> farUses, uint goalObject = 0, People? people = null, double useReach = 0)
+    private Leg Walk(string name, int runSkill, (uint Cell, Vector3 At) from, (uint Cell, Vector3 At) to, uint open, bool pilotDoors, float useRadius, List<string> farUses, uint goalObject = 0, People? people = null, double useReach = 0, bool walkIndoors = false)
     {
         var world = ServerObjectPhysicsTests.HoltburgWorld(Dats);
         var host = new ServerObjectPhysicsHost(world, Dats, log: NullLogSink.Instance);
@@ -385,7 +397,7 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
             options.Pilot!.Pilot.Trace = line => output.WriteLine("    G " + line); // one leg's pilot decisions, for a look at why it left a route
         }
 
-        var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, options, log) { Doors = doors, BodyFeed = people };
+        var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), source, confirmer, audit, options, log) { Doors = doors, BodyFeed = people, WalkIndoors = walkIndoors };
         if (useReach > 0 && people is not null && people.TryPlace(goalObject, out var usedAt))
         {
             runner.UseTarget = new NavUseTarget(goalObject, usedAt, goal.Range) { MaxMetres = (float)useReach }; // as JourneyRunLeg sets it from the request's UseReach
@@ -396,6 +408,8 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
         var stamps = new List<(double At, float Walked)>();
         var profile = new SortedDictionary<int, double>(); // seconds spent in each 4 m of the walk, by the distance walked
         var (walked, last) = (0f, walker.Controller.Position.Frame.Origin);
+        var ranOutside = false;
+        var ranInHall = false;
         while (!runner.IsDone && now < 240)
         {
             var at = walker.Controller.Position.Frame.Origin;
@@ -419,6 +433,12 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
             }
 
             h.Tick(1.0 / Fps);
+            if (walkIndoors && walker.Controller.HoldRun != walker.Controller.RunByDefault)
+            {
+                ranOutside |= walker.Position.CellId == Lifestone.Cell;
+                ranInHall |= walker.Position.CellId == Agent.Cell;
+            }
+
             thread.Start(waitMilliseconds: 8);
             for (var waited = 0; thread.Computing && waited < 4000; waited++)
             {
@@ -437,6 +457,18 @@ public sealed class HoltburgShopWalksDatTests(DatSetFixture fixture, ITestOutput
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"LEG {name}: {leg.State} run_s={leg.RunSeconds:F1} route_m={leg.RouteMetres:F0} stops={leg.Stops} wall_touches={leg.WallTouches} object_touches={leg.ObjectTouches} rungs={leg.Rungs} replans={leg.Replans} doors_opened={leg.DoorsOpened} pilot_confirmed={leg.Confirmed} pilot_handovers={leg.HandOvers} pilot_steps={leg.PilotSteps} of {leg.Steps}"));
+        if (walkIndoors && people is not null)
+        {
+            // The open door also counts as an object contact. Check the two bystanders separately.
+            leg = leg with
+            {
+                RanOutside = ranOutside,
+                RanInHall = ranInHall,
+                BystanderContacts = lines.Count(l => l.Contains("touched an object", StringComparison.Ordinal)
+                    && people.All.Any(p => p.Guid != goalObject && l.Contains($"object=0x{p.Guid:X8}", StringComparison.Ordinal))),
+            };
+        }
+
         if (Environment.GetEnvironmentVariable("LIFESTONE_SHOP_WALKS_PROFILE") is { Length: > 0 })
         {
             for (var i = 0; i < log.Entries.Count; i++)

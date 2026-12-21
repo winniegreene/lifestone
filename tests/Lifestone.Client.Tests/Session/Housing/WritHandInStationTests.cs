@@ -65,6 +65,7 @@ public sealed class WritHandInStationTests
         Assert.Single(rig.Lines("writ: check before: Agent of the Arcanum (12050) is a generator's child (the landblock_instance 0x7A9B4038 is never sent): found by his weenie class as 0x800095FF (m6-villa-agent-class)"));
         var request = Assert.Single(rig.Travel.Requests);
         Assert.Equal(Agent, request.ObjectGuid); // an object goal: him, not the sign
+        Assert.True(request.WalkIndoors);
         Assert.Equal(["give:80000901@800095FF", "give:80000902@800095FF"], rig.Events.Where(e => e.StartsWith("give:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)); // both stones, to him (in the pack's order)
         Assert.Single(rig.Lines("writ_hand_in: stones_before=2 stones_after=0 writs_before=0 writs_after=1 gives=2 half_pending=no ok=yes reason=none"));
     }
@@ -80,6 +81,7 @@ public sealed class WritHandInStationTests
         Assert.True(run.Ok);
         var request = Assert.Single(rig.Travel.Requests);
         Assert.Equal(0u, request.ObjectGuid); // a point walk to his point: he was not in view
+        Assert.True(request.WalkIndoors);
         var person = Assert.IsType<TravelPerson>(request.Person);
         Assert.Equal((WritFacts.HoltburgAgent.Name, WritFacts.AgentWcid), (person.Name, person.Wcid));
         Assert.Equal(Agent, person.Find()); // the walk's lookup finds him by his class (not the sign, weenie 12304)
