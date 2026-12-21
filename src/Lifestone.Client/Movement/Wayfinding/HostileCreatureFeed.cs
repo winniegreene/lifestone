@@ -3,10 +3,12 @@ using DatReaderWriter.DBObjs;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.World;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Models;
 using Lifestone.Data.Physics.Geometry;
 using Lifestone.Data.Physics.Objects;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Movement.Wayfinding;
 
@@ -96,6 +98,19 @@ public sealed class HostileCreatureFeed(WorldObjectTable objects, uint self, ILo
     {
         ArgumentNullException.ThrowIfNull(dats);
         return new SetupShapes(dats).Radius; // the same numbers as before; the lookup's owner also reads a Setup's collision shape for the NPC bodies (SetupShapes.Of)
+    }
+
+    /// <summary>Read one body for the walk and the outdoor fight using the same scale, alert ranges and kin.</summary>
+    internal static WakeCreature WakeAt(WorldObject o, in CellFrame body, Func<uint, float?>? radius, bool onHer)
+    {
+        var g = body.ToGlobal();
+        var wcid = o.Weenie.WeenieClassId;
+        var facts = Bestiary.Alerting(wcid);
+        var physics = o.Created.Physics;
+        var setup = physics.SetupId is { } id and not 0 ? id : facts.SetupId;
+        var scale = physics.Scale is { } s and > 0f ? s : facts.BodyScale;
+        var bodyRadius = setup != 0 && radius?.Invoke(setup) is { } r and > 0f ? r * scale : NavCreatures.UnknownCreatureRadiusMetres;
+        return new WakeCreature(o.Guid, wcid, o.Name ?? "creature", new Vector2((float)g.X, (float)g.Y), bodyRadius, facts.SightMetres, facts.HearingMetres, facts.Kind, facts.FriendKind, facts.ToleranceBits, onHer, LandDefs.IsOutdoorCell(body.CellId) ? float.NaN : body.Origin.Z);
     }
 
     /// <summary>The creature's own radius: its Setup's radius times its scale, or <see cref="NavCreatures.UnknownCreatureRadiusMetres"/> (logged once) when it cannot be read.</summary>

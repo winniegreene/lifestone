@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -10,7 +11,7 @@ namespace Lifestone.Client.Session.Scenarios;
 
 public sealed partial class FightScenario
 {
-    private sealed record Impact(ProjectilesInFlight.Cast Cast, uint Projectile, CellFrame Origin, double Speed, double Since, double Wait)
+    private sealed record Impact(ProjectilesInFlight.Cast Cast, uint Projectile, CellFrame Origin, double Speed, double Since, double Wait, ShotPlace? Launch)
     {
         public double StopAt = double.NaN;
     }
@@ -40,7 +41,7 @@ public sealed partial class FightScenario
         }
 
         cast.Watching = true;
-        _impacts.Add(new Impact(cast, _boltGuid, _boltOrigin, _boltSpeed, _awaitSince, _hitWait));
+        _impacts.Add(new Impact(cast, _boltGuid, _boltOrigin, _boltSpeed, _awaitSince, _hitWait, _launchPlace));
         _log.Info(LogCategory, $"in flight: continuing while projectile 0x{_boltGuid:X8} travels to 0x{_target:X8}, keeping its impact check");
         _phase = Phase.Choose;
     }
@@ -77,9 +78,12 @@ public sealed partial class FightScenario
                 if (wall)
                 {
                     _tally.NoteWallHit();
+                    RecordWastedShot(session, guid, clock, why);
                 }
-
-                RecordWastedShot(session, guid, clock, why);
+                else
+                {
+                    UnansweredDrops(session, guid, clock, why, shot.Launch);
+                }
             }
 
             cast.Watching = false;

@@ -121,7 +121,7 @@ public static class AutopilotTravelRule
             body,
             RecallWhyNot: recall.WhyNot,
             HasVitae: self.Qualities.TryGetVitae(out _),
-            PortalRecallWhyNot: portalRecall.WhyNot);
+            PortalRecallWhyNot: portalRecall.WhyNot) { Position = self.Position };
     }
 
     /// <summary>The way out to the ground (see the class).</summary>

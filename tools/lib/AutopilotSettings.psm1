@@ -10,7 +10,7 @@ function Read-AutopilotSettingsFile {
       line of a key wins, and a file that is not there reads as Found = $false with no values.
     #>
     param([string] $Path)
-    $read = @{ Found = $false; Path = $Path; Settings = @{}; Display = @{}; Grounds = @{} }
+    $read = @{ Found = $false; Path = $Path; Settings = @{}; Display = @{}; Grounds = @{}; Quests = @{} }
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $read }
     $read.Found = $true
     $section = $null
@@ -19,7 +19,7 @@ function Read-AutopilotSettingsFile {
         if (-not $line -or $line[0] -in ';', '#') { continue }
         if ($line[0] -eq '[') {
             $name = ($line -split '[;#]')[0].Trim().TrimStart('[').TrimEnd(']').Trim().ToLowerInvariant()
-            $section = if ($name -in 'settings', 'display', 'grounds') { $name } else { $null }
+            $section = if ($name -in 'settings', 'display', 'grounds', 'quests') { $name } else { $null }
             continue
         }
         if (-not $section) { continue }
@@ -33,17 +33,34 @@ function Read-AutopilotSettingsFile {
     return $read
 }
 
-# Only these keys request preparation. The game applies the current level, locks and proof checks.
+function Test-AutopilotAutomaticUse([string] $Use) {
+    return $Use -eq 'auto' -or ($Use -match '^([0-9]+)\s*-\s*([0-9]+)$' -and [double]$Matches[1] -ge 1 -and [double]$Matches[2] -ge [double]$Matches[1])
+}
+
+# Preparing a kill task's map leaves its ordinary hunt permissions alone. The game checks the level and proof.
 function Get-AutopilotGeneratedGround {
     param([hashtable] $File)
     if (-not $File) { return }
-    foreach ($key in ($File.Grounds.Keys | Sort-Object)) {
-        if ($key -notmatch '^auto-[a-z0-9]+(-[a-z0-9]+)*-[a-f0-9]{4}$') { continue }
-        $use = $File.Grounds[$key]
-        if ($use -eq 'auto' -or ($use -match '^([0-9]+)\s*-\s*([0-9]+)$' -and [double]$Matches[1] -ge 1 -and [double]$Matches[2] -ge [double]$Matches[1])) {
-            $key
+    $pattern = '^auto-[a-z0-9]+(-[a-z0-9]+)*-[a-f0-9]{4}$'
+    $keys = foreach ($key in $File.Grounds.Keys) {
+        if ($key -match $pattern -and (Test-AutopilotAutomaticUse $File.Grounds[$key])) { $key }
+    }
+    $tasks = if ($File.Quests -and $File.Settings['daily_quests'] -in 'on', 'report') {
+        $catalog = Join-Path $PSScriptRoot '../../src/Lifestone.Client/Session/Quests/quests'
+        foreach ($key in $File.Quests.Keys) {
+            if ($key -notmatch '^[a-z0-9-]+-kill-task$') { continue }
+            $use = $File.Quests[$key]
+            if ($use -notin 'once', 'now' -and -not (Test-AutopilotAutomaticUse $use)) { continue }
+            $path = Join-Path $catalog "$key.json"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $quest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+            foreach ($step in $quest.steps) {
+                if ($step.kind -eq 'kill' -and $step.PSObject.Properties['ground_from'] -and $step.ground_from -eq 'auto-ground' -and
+                    $step.ground -match $pattern -and $File.Grounds[$step.ground] -ne 'never') { $step.ground }
+            }
         }
     }
+    @($keys) + @($tasks) | Where-Object { $_ } | Sort-Object -Unique
 }
 
 function Get-AutopilotSettingsSystem {

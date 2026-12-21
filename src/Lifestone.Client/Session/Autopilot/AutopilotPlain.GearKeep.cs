@@ -45,10 +45,8 @@ public static partial class AutopilotPlain
     /// <param name="other">The piece it would have stood in for.</param>
     public static string GearWeakSpare(string item, string other) => $"Sold the {item}: too weak to stand in for her {other}.";
 
-    /// <summary>Her own buffs cast before her outfit is picked, <paramref name="down"/> of them down; null when they could not be counted yet (after a login).</summary>
-    public static string BuffsBeforeOutfit(int? down) => down is { } n
-        ? string.Create(CultureInfo.InvariantCulture, $"Casting her own spells before picking what to wear: {n} had run out, and she picks her gear with all of them up.")
-        : "Casting her own spells before picking what to wear: she picks her gear with all of them up.";
+    public static string BuffForGear(string spell, string items) =>
+        $"To use {items}, she needs {spell}. Casting it now.";
 
     /// <summary>The sale took a good stand-in because she keeps only so many for one place on her body, and another is better.</summary>
     /// <param name="item">The piece's name.</param>

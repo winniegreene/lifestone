@@ -295,13 +295,7 @@ public static class WakeReach
         for (var j = 0; j < creatures.Count; j++)
         {
             var o = creatures[j];
-            if (j == self || o.OnHer || awake.Contains(j) || !o.Answers || !Kin(w, o) || !Counts(o.Z, w.Z))
-            {
-                continue;
-            }
-
-            var call = Math.Max(0f, Vector2.Distance(w.Centre, o.Centre) - w.BodyRadius - o.BodyRadius);
-            if (call <= o.HearingMetres)
+            if (j != self && !awake.Contains(j) && AnswersCall(in w, in o, out var call))
             {
                 calls.Add(new WakeFriend(o, call));
             }
@@ -309,6 +303,34 @@ public static class WakeReach
 
         calls.Sort((a, b) => a.Creature.Guid.CompareTo(b.Creature.Guid));
         return calls;
+    }
+
+    // The fight's sight check runs while moving. Count the same group as Called without allocating or sorting it.
+    internal static int PullSize(IReadOnlyList<WakeCreature> creatures, int self)
+    {
+        var waker = creatures[self];
+        var count = 1;
+        for (var i = 0; i < creatures.Count; i++)
+        {
+            if (i != self && AnswersCall(in waker, creatures[i], out _))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static bool AnswersCall(in WakeCreature waker, in WakeCreature other, out float metres)
+    {
+        metres = 0;
+        if (other.OnHer || !other.Answers || !Kin(waker, other) || !Counts(other.Z, waker.Z))
+        {
+            return false;
+        }
+
+        metres = Math.Max(0f, Vector2.Distance(waker.Centre, other.Centre) - waker.BodyRadius - other.BodyRadius);
+        return metres <= other.HearingMetres;
     }
 
     /// <summary>The route's length at each of its points.</summary>

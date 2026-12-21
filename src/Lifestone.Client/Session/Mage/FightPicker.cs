@@ -19,7 +19,7 @@ public readonly record struct BoltRoll(BoltLine Line, uint Skill, double Critica
         return KindRating.HitsToKill(health, mean, variance, KindRating.OneHitUnder(Line, Skill, CriticalChance, factor, health));
     }
 
-    internal bool Finishes(double health) => health > 0 && KindRating.OneHitUnder(Line, Skill, 0, Factor, health) == 0;
+    internal bool Finishes(double health, double multiplier = 1) => health > 0 && KindRating.OneHitUnder(Line, Skill, 0, Factor * multiplier, health) == 0;
 }
 
 /// <summary>What the fight's next move is (M5 7 F10, D90): the bolt, a war option of F9's (<see cref="WarSpellPicker"/>), a debuff (<see cref="FightDebuffs"/>) or Drain Health Other as an attack.</summary>
@@ -598,6 +598,14 @@ public sealed class FightPicker
 
                 if (kind == DebuffKind.DrainHealthOther)
                 {
+                    // Keep a finishing bolt ahead of an optional drain. BoltCastSeconds includes flight.
+                    // A confirmed vulnerability can raise even the lowest hit, but it must last until impact.
+                    if (s.DrainLevels != 0 && s.Roll is { } roll &&
+                        roll.Finishes(target.RemainingHealth, VulnerabilityOn(s.TargetGuid, clock + s.BoltCastSeconds, vulnerable)))
+                    {
+                        continue;
+                    }
+
                     var drainOn = s.DrainOffWhy is null && !s.TargetHealthUnknown; // M5 7 F20: a drain is never scored as castable on a stale yield or an unknown health
                     for (var at = 1; at <= level; at++)
                     {

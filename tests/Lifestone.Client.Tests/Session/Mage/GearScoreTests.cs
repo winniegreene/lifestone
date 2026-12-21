@@ -419,11 +419,11 @@ public sealed class GearScoreTests
     }
 
     [Theory]
-    [InlineData(3, 1, 50, "wield: Strength (current, read raw) 10 < 50 (ACE refuses the wield with 0x00A0")]
+    [InlineData(3, 1, 50, "wield: Strength (current) 10 < 50 (ACE refuses the wield with 0x00A0")]
     [InlineData(4, 5, 60, null)]
     [InlineData(5, 5, 150, "wield: Maximum Mana (maximum) 100 < 150 (")]
     [InlineData(6, 5, 80, null)]
-    [InlineData(3, 2, 10, "a wield requirement on Endurance (current, read raw) (10) the read model does not hold (TODO(m5-self-equip-wield-type))")]
+    [InlineData(3, 2, 10, "a wield requirement on Endurance (current) (10) the read model does not hold (TODO(m5-self-equip-wield-type))")]
     [InlineData(9, 1, 10, "a wield requirement of type 9 (skill 1, 10) this code does not read (TODO(m5-self-equip-wield-type))")]
     public void Wield_requirements_of_types_3_to_6_read_the_attributes_and_vitals_and_the_rest_stay_loud(int type, int stat, int difficulty, string? unmet)
     {
@@ -436,7 +436,7 @@ public sealed class GearScoreTests
         {
             Assert.Null(why);
             Assert.Single(met);
-            Assert.Contains(type == 6 ? "Maximum Mana (base, read as the maximum) 100 >= 80" : "Focus (base) 60 >= 60", met[0], StringComparison.Ordinal);
+            Assert.Contains(type == 6 ? "Maximum Mana (base) 100 >= 80" : "Focus (base) 60 >= 60", met[0], StringComparison.Ordinal);
         }
         else
         {

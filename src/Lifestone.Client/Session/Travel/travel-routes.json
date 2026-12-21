@@ -145,6 +145,12 @@
       "source": "0x2681: weenie_properties_position object_Id 43001 position_Type 2 (network-to-fort-tethana): destination; 0x2581: landblock_instance guid 0x7258104B (weenie 43065, fort-tethana-to-network): cell; 0x2780: landblock_instance guid 0x72780000 (weenie 509, the town lifestone); 0x2481: landblock_instance guid 0x72481001 (weenie 2314, Zisaha's room); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
+      "key": "crystalline-crag",
+      "name": "Crystalline Crag",
+      "landblocks": ["0x316D", "0x326C", "0x326B", "0x326A"],
+      "source": "Spell 4954 drops at 0x316D003A beside Oorjit (0x7316D048). Generator 73173 stands in the three hunting landblocks (landblock_instance guids 0x7326C041, 0x7326B02D and 0x7326A038). TravelRoutesSqlTests checks these landblocks and the spell landing."
+    },
+    {
       "key": "stonehold",
       "name": "Stonehold",
       "landblocks": [
@@ -795,6 +801,30 @@
       "max_level": null,
       "bitmask": 1,
       "source": "landblock_instance guid 0x70007096 (weenie_Class_Id 42844, Lin Portal): cell and origin; weenie_properties_position object_Id 42844 position_Type 2: destination; weenie_properties_int object_Id 42844 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
+      "key": "resonant-portal",
+      "kind": "use",
+      "name": "Resonant Portal",
+      "from": "fort-tethana",
+      "to": "crystalline-crag",
+      "wcid": 40104,
+      "guid": "0x7316D003",
+      "cell": "0x316D002A",
+      "origin": { "x": 132.375, "y": 44.5968, "z": 258 },
+      "facing": { "w": -0.622093, "x": 0, "y": 0, "z": 0.782943 },
+      "spell": 4954,
+      "walk_in": [
+        { "cell": "0x2B7C001F", "origin": { "x": 95.83, "y": 152.28, "z": 0 }, "why": "Cross the north side of the ridge above the steep slope in 0x2B7C" },
+        { "cell": "0x2D7A0025", "origin": { "x": 100, "y": 100, "z": 0 }, "why": "Go east of the drop near 0x2C79" },
+        { "cell": "0x2F72002D", "origin": { "x": 136.8, "y": 99.76, "z": 0 }, "why": "Reach the valley before planning the climb around the groups near the portal" }
+      ],
+      "dest_cell": "0x316D003A",
+      "dest_origin": { "x": 170.867, "y": 36.0659, "z": 290.005 },
+      "min_level": 50,
+      "max_level": null,
+      "bitmask": 0,
+      "source": "ACE World v0.9.296 landblock_instance 0x7316D003, Use emotes 77651 to 77653 check level 50 through 999 and cast spell 4954. The spell row gives the landing. Dora's successful approach on 2026-12-21 crossed the ridge at 06:55:26 UTC and the valley at 07:02:10 UTC. Replans south of the ridge failed at 08:02:38 and 08:25:49. The uninterrupted walk from 0x2D7A spent all six reroutes before the portal at 09:19:11."
     },
     {
       "key": "fort-tethana-to-network",
@@ -3705,6 +3735,32 @@
             "source": "the retail dats (TownNetworkWalkDatTests.The_walk_to_the_Mosswart_holding_goes_round_the_sea_by_its_via_points): each leg walked on its own from a fresh map, 747.4 m, 240.0 m, 312.0 m and 72.0 m, none of their straight lines over a landblock entirely under water; the straight line from the drop crosses 0xEA1F, and the live walk of 2026-12-10 01:46 to 01:50 UTC stopped at 0xEA20's shore with no path in the window that follows it"
           },
           "note": "an outdoor ground away from home: the portals to Kryst, then on foot from the drop to the ground's arrival (the profile's outdoor.cells[0]); the second step's walk_m is the straight line from the Town Network's drop (0x00070143, 70, -60) to the portal's origin; reached only by a daily kill task under --daily-quests=on (docs/session.md section 115)"
+        }
+      ]
+    },
+    "crystalline-crag": {
+      "routes": [
+        {
+          "key": "by-resonant-portal",
+          "start": "holtburg",
+          "steps": [
+            { "edge": "holtburg-to-network", "walk_m": 80.0 },
+            { "edge": "network-to-fort-tethana", "walk_m": 56.4 },
+            { "edge": "resonant-portal", "walk_m": 4464.5 }
+          ],
+          "run": null,
+          "via": {
+            "below_level": 275,
+            "points": [
+              {
+                "cell": "0x326C0006",
+                "origin": { "x": 4, "y": 133, "z": 0 },
+                "why": "Pass west of the first generator before turning east to casting range."
+              }
+            ],
+            "source": "The straight approach crosses the first wisp group's 30 m sight radius (ACE World v0.9.296 weenie_properties_float 31). Use a bend like the Kryst route."
+          },
+          "note": "Overland from Fort Tethana to the foot of the Crag. Use the Resonant Portal and approach the first wisps from the west."
         }
       ]
     },

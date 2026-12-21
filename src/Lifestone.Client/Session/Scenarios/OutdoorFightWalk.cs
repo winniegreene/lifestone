@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -56,6 +57,7 @@ public sealed class OutdoorFightWalk : IFightWalk
     private bool _spot; // the leg under way is BeginLegTo's, not the tour's
     private IReadOnlyList<CellFrame>? _floorSpots;
     private readonly Func<uint, float, float, float?>? _terrain;
+    internal Func<uint, float?>? SetupRadius { get; private init; }
 
     /// <summary>The walk over <paramref name="ground"/>'s outdoor cells.</summary>
     /// <param name="ground">An outdoor ground with cells.</param>
@@ -95,7 +97,10 @@ public sealed class OutdoorFightWalk : IFightWalk
             return sampler is null || x < 0 || y < 0 || x >= 192 || y >= 192 ? null : sampler.GetHeight(x, y);
         }
 
-        return new OutdoorFightWalk(ground, travel, (cell, x, y) => HuntGround.SeekHeight(dats, cell, x, y), log, Raw);
+        return new OutdoorFightWalk(ground, travel, (cell, x, y) => HuntGround.SeekHeight(dats, cell, x, y), log, Raw)
+        {
+            SetupRadius = ground.Outdoor is { MaxPullSize: > 0 } ? HostileCreatureFeed.SetupRadii(dats) : null,
+        };
     }
 
     /// <summary>M6 7 AM: the metres between two samples of the line test's terrain walk.</summary>
@@ -356,6 +361,11 @@ public sealed class OutdoorFightWalk : IFightWalk
         {
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"leg {Legs} to outdoor cell 0x{_goal:X8} cancelled after walk_s={_pacing.WalkSeconds:0.0} (counted in the walk's total {_pacing.TotalWalkSeconds:0.0} s: m6-walk-cancel-seconds)"));
             _leg.Pause();
+            if (!_spot)
+            {
+                // A sighting can interrupt a leg almost as soon as it starts. Skipping those bends cuts through the groups the tour avoids.
+                _tour.Interrupted(_goal);
+            }
         }
 
         EndLeg();

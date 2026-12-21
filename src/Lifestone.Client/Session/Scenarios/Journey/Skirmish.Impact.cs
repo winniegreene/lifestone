@@ -20,6 +20,7 @@ internal sealed partial class Skirmish
         public bool Proved;
         public uint Projectile;
         public ProjectilesInFlight.Cast? Flight;
+        public ShotPlace? Launch;
         public double Released;
         public double Wait;
         public bool Confirmed;
@@ -139,6 +140,7 @@ internal sealed partial class Skirmish
             }
 
             shot.Confirmed = true;
+            shot.Launch = fight.ShotPosition(shot.Guid);
             var state = Session.State;
             if (shot.Instant || shot.Life || shot.Answer is not null || !CastTracker.TryReadProjectile(in outcome, out shot.Projectile)
                 || !state.Objects.TryGet(shot.Projectile, out var bolt) || bolt.Velocity.Length() < FightScenario.MinProjectileSpeed
@@ -311,7 +313,7 @@ internal sealed partial class Skirmish
         Log(shot.Answer is null
             ? string.Create(CultureInfo.InvariantCulture, $"fight-back: no damage or resist line for {shot.Spell.Name} at '{shot.Name}' 0x{shot.Guid:X8} within {shot.Wait:0.#} s (a wall hit or a projectile lost): the next cast")
             : string.Create(CultureInfo.InvariantCulture, $"fight-back: {shot.Spell.Name} resolved at '{shot.Name}' 0x{shot.Guid:X8} ({shot.Answer}) {shot.AnsweredAt - shot.Released:0.0} s after the cast's end"));
-        var zeroHit = shot.Zero;
-        NoteNoLine(shot.Guid, shot.Name, shot.Spell.Name, shot.Life, resolved: shot.Answer is not null && !zeroHit, flew: zeroHit || shot.Confirmed);
+        NoteNoLine(shot.Guid, shot.Name, shot.Spell.Name, shot.Life, resolved: shot.Answer is not null && !shot.Zero,
+            flew: shot.Zero || shot.Confirmed, launch: shot.Launch, zeroHit: shot.Zero);
     }
 }

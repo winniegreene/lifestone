@@ -11,6 +11,7 @@ namespace Lifestone.Client.Session.Grounds;
 public sealed class OutdoorTour : IGroundTour
 {
     private readonly IReadOnlyList<OutdoorCell> _cells;
+    private readonly Dictionary<uint, double> _retryAt = [];
     private int _next;
     private int _offered = -1;
 
@@ -42,17 +43,44 @@ public sealed class OutdoorTour : IGroundTour
     /// <inheritdoc/>
     public uint? Next(uint from, double now)
     {
+        // A resumed hunt may be halfway around the circuit. Continue from that stop.
+        if (_offered < 0 && from != 0)
+        {
+            for (var i = 0; i < _cells.Count; i++)
+            {
+                if (_cells[i].Cell == from)
+                {
+                    _next = (i + 1) % _cells.Count;
+                    break;
+                }
+            }
+        }
+
         for (var tries = 0; tries < _cells.Count; tries++)
         {
-            var index = _next++ % _cells.Count;
-            if (_cells[index].Cell != from)
+            var index = _next;
+            _next = (_next + 1) % _cells.Count;
+            var cell = _cells[index].Cell;
+            if (cell != from && (!_retryAt.TryGetValue(cell, out var retry) || now >= retry))
             {
                 _offered = index;
-                return _cells[index].Cell;
+                return cell;
             }
         }
 
         return null;
+    }
+
+    /// <inheritdoc/>
+    public void LegFailed(uint cell, double now) => _retryAt[cell] = now + GroundTour.FailedCellRestSeconds;
+
+    /// <summary>A fight interrupted the walk. Offer its destination again unless she reached it during the fight.</summary>
+    internal void Interrupted(uint cell)
+    {
+        if (_offered >= 0 && _cells[_offered].Cell == cell)
+        {
+            _next = _offered;
+        }
     }
 
     /// <summary>The profile's cell of id <paramref name="cell"/>, or null when the tour has none.</summary>

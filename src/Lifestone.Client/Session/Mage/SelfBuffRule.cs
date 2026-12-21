@@ -275,51 +275,7 @@ public static class SelfBuffRule
         var q = input.State.Self.Qualities;
         var botSpells = BuffBotWire.Profiles.SelectMany(p => p.Lines).Select(l => (ushort)l.SpellId).ToHashSet();
         var own = (q.Enchantments.IsDefault ? [] : q.Enchantments).Where(e => !botSpells.Contains(e.SpellId)).ToList();
-        var book = input.State.Self.Spellbook;
-        var lines = input.Her.Lines.Where(l => l.Role is ProfileRole.CreatureBuff or ProfileRole.LifeBuff).ToList();
-        for (var sweep = 0; sweep < 4; sweep++)
-        {
-            var added = false;
-            foreach (var line in lines)
-            {
-                var set = own.ToImmutableArray();
-                if (!GearCasts.TryCurrentSkillOver(q, GearCasts.SkillOf(line.School), set, out var skill, out _))
-                {
-                    continue;
-                }
-
-                for (var i = line.Spells.Count - 1; i >= 0; i--)
-                {
-                    var spell = line.Spells[i];
-                    if (!book.Knows(spell.Id) || GearCasts.Chance(skill, spell.Power) < input.Bar || !input.Spells.TryGetValue(spell.Id, out var info)
-                        || !BuffStatMods.BySpell.TryGetValue(spell.Id, out var mod) || !(mod.IsAttribute || mod.IsSkill))
-                    {
-                        continue;
-                    }
-
-                    var e = new EnchantmentDesc((ushort)spell.Id, 1, (ushort)info.Category, 0, info.Power, 0, info.Duration, 0, 0, 0, 0, mod.Type, mod.Key, (float)mod.Value, 0, default);
-                    if (!EnchantmentRules.TryClassify(in e, out var bucket))
-                    {
-                        break;
-                    }
-
-                    e = e with { Bucket = bucket };
-                    if (!own.Any(o => o.SpellCategory == e.SpellCategory && o.Bucket == e.Bucket && o.PowerLevel >= e.PowerLevel))
-                    {
-                        own.Add(e);
-                        added = true;
-                    }
-
-                    break;
-                }
-            }
-
-            if (!added)
-            {
-                break;
-            }
-        }
-
+        GearBuffs.Grow(input.State, input.Her.Lines, id => input.Spells.GetValueOrDefault(id), input.Bar, own, statsOnly: true);
         return [.. own];
     }
 

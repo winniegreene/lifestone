@@ -51,6 +51,8 @@ internal abstract partial class TravelLeg
     /// </summary>
     internal const double ArrivalRadiusMetres = 5.0;
 
+    internal static bool AtDrop(Vector3 position, Vector3 drop) => Vector3.Distance(position, drop) <= ArrivalRadiusMetres;
+
     /// <summary>The planar distance from the drop's point to where she stands, or null when either is unknown.</summary>
     internal static double? ArrivalOff(CellFrame? at, Vector3? drop) =>
         at is { } p && drop is { } d ? Vector2.Distance(new Vector2(p.Origin.X, p.Origin.Y), new Vector2(d.X, d.Y)) : null;
@@ -171,7 +173,8 @@ internal abstract partial class TravelLeg
     /// <param name="travelMark">The travel count before the Use.</param>
     /// <param name="prefix">The failure's prefix.</param>
     /// <param name="drop">The landblock-local point the teleport drops her at, or null when unknown.</param>
-    protected IEnumerable<ActionHandle?> ArriveNamed(uint landblock, int travelMark, string prefix, Vector3? drop = null)
+    /// <param name="checkDrop">A scripted transport may stay in the same landblock. Check the height as well as the position.</param>
+    protected IEnumerable<ActionHandle?> ArriveNamed(uint landblock, int travelMark, string prefix, Vector3? drop = null, bool checkDrop = false)
     {
         foreach (var h in Until(() => TeleportSince(travelMark), TeleportStartSeconds))
         {
@@ -200,6 +203,10 @@ internal abstract partial class TravelLeg
         }
 
         var off = ArrivalOff(S.State.Self.Position, drop);
+        if (checkDrop && (drop is not { } goal || S.State.Self.Position is not { } arrived || !AtDrop(arrived.Origin, goal)))
+        {
+            Fail(prefix + ":wrong-drop", $"the teleport ended at {S.State.Self.Position}, outside the landing at {drop}");
+        }
         Log(string.Create(CultureInfo.InvariantCulture, $"{prefix}: check after: present in cell 0x{cell:X8} (landblock 0x{landblock:X4}){(off is { } m ? $", {m:0.0} m from the drop" : string.Empty)}"));
         if (off > ArrivalRadiusMetres)
         {
@@ -645,7 +652,7 @@ internal abstract partial class TravelLeg
 
             if (taken)
             {
-                foreach (var h in ArriveNamed(portal.DestLandblock, travelMark, "hop:" + key, portal.Drop))
+                foreach (var h in ArriveNamed(portal.DestLandblock, travelMark, "hop:" + key, portal.Drop, portal.UseSpell.HasValue))
                 {
                     yield return h;
                 }
@@ -684,7 +691,7 @@ internal abstract partial class TravelLeg
         }
 
         // Taken on touch: the arrival is checked as a Use's.
-        foreach (var h in ArriveNamed(portal.DestLandblock, touchMark, "hop:" + key, portal.Drop))
+        foreach (var h in ArriveNamed(portal.DestLandblock, touchMark, "hop:" + key, portal.Drop, portal.UseSpell.HasValue))
         {
             yield return h;
         }
@@ -955,6 +962,27 @@ internal abstract partial class TravelLeg
         }
 
         HopStep = portal.Key + ":walk-in";
+        if (portal.UseSpell.HasValue)
+        {
+            // Each overland bend needs a complete path of its own. A doorway's fixed way would run straight across the terrain.
+            foreach (var bend in points)
+            {
+                var p = bend.Origin;
+                if (Context.Dats is not { } dats || Fighter.HuntGround.SeekHeight(dats, bend.Cell, p.X, p.Y) is not { } height)
+                {
+                    Fail(portal.Key + ":walk-in", $"no walkable ground at {bend.Cell:X8} {p}");
+                    yield break;
+                }
+
+                foreach (var h in WalkGuarded(HopLegKind, "hop:" + portal.Key, "walk-in", bend.Cell, p with { Z = height }, TravelPurpose.Cell, bend.Why))
+                {
+                    yield return h;
+                }
+            }
+
+            yield break;
+        }
+
         var first = points[0];
         Log(string.Create(CultureInfo.InvariantCulture, $"hop {portal.Key}: walk-in: {points.Count} points, the first by the walk: cell 0x{first.Cell:X8} ({first.Origin.X:0.#}, {first.Origin.Y:0.#}, {first.Origin.Z:0.#}): {first.Why}"));
         foreach (var h in WalkGuarded(HopLegKind, "hop:" + portal.Key, "walk-in-front", first.Cell, first.Origin, TravelPurpose.Cell, $"{first.Why} ({why})"))

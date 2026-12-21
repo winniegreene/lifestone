@@ -106,6 +106,24 @@ public sealed class FightPickerTests(ITestOutputHelper output)
         Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 4).Kind);
     }
 
+    [Fact]
+    public void An_attack_drain_waits_for_a_finishing_bolt_only_if_the_vulnerability_lasts_until_impact()
+    {
+        var s = Slave(health: 240);
+        s.TargetHealthFraction = 0.3; // 120 left, too much for the lowest ordinary hit without the vulnerability
+        Assert.True(WarSpellData.TryGet(85, out var row));
+        var roll = new BoltRoll(BoltElement.LineOf(row, s.BoltPower), (uint)s.WarSkill, VitalsPolicy.CritChance, 1);
+        s.Roll = roll;
+        s.BoltFlightSeconds = 1;
+        Assert.False(roll.Finishes(120));
+        Assert.True((roll with { Factor = 2 }).Finishes(120));
+        var p = Picker(new Recording(), healRate: 0.2, incoming: 0);
+        Assert.Equal(FightMoveKind.DrainHealth, p.Decide(in s, 1).Kind);
+        p.NoteLanded(s.TargetGuid, DebuffKind.FireVulnerability, 2, 20);
+        Assert.Equal(FightMoveKind.Bolt, p.Decide(in s, 2).Kind);
+        Assert.Equal(FightMoveKind.DrainHealth, p.Decide(in s, 20 - s.BoltCastSeconds + 0.5).Kind);
+    }
+
     private static FightSnapshot Guard()
     {
         var s = Slave();

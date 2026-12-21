@@ -1170,6 +1170,7 @@ public static partial class AutopilotSettingsFile
         ("massein-mosswart-kill-task", 77, SprintTopLevel),
         ("zahir-elemental-kill-task", 77, SprintTopLevel),
         ("rothe-tumerok-kill-task", 40, SprintTopLevel),
+        ("oorjit-crystalline-wisp-kill-task", 80, SprintTopLevel),
     ];
 
     /// <summary>The quests a sprint never runs: they pay less experience a minute than the hunt does at their levels (docs/autopilot-rules.md).</summary>

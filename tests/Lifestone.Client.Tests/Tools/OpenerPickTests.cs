@@ -16,6 +16,7 @@ public sealed class OpenerPickTests
 {
     private static readonly IReadOnlyList<ProfileSpell> FireVulnerability = ArenaProfile.ExtraNamed("Fire Vulnerability Other")!.Spells;
     private static readonly uint FlameBoltVI = WarSpellData.BoltLineIds["fire"][5];
+    private static readonly uint FlameBoltV = WarSpellData.BoltLineIds["fire"][4];
     private static readonly uint FlameArcVI = ArenaProfile.Lines.Single(l => l.Name == "Flame Arc").Spells[5].Id;
     private static readonly uint FlameStreakVI = ArenaProfile.Lines.Single(l => l.Name == "Flame Streak").Spells[5].Id;
 
@@ -33,10 +34,16 @@ public sealed class OpenerPickTests
 
     private static readonly Dictionary<uint, SpellInfo> Table = new[]
     {
-        WorldActionRig.Spell(FlameBoltVI, SpellType.Projectile) with { Name = "Flame Bolt VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic },
+        WorldActionRig.Spell(FlameBoltVI, SpellType.Projectile) with { Name = "Flame Bolt VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic, BaseRangeConstant = 50 },
+        WorldActionRig.Spell(FlameBoltV, SpellType.Projectile) with { Name = "Flame Bolt V", Power = 200, BaseMana = 25, School = MagicSchool.WarMagic, BaseRangeConstant = 50 },
         WorldActionRig.Spell(FlameArcVI, SpellType.Projectile) with { Name = "Flame Arc VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic },
         WorldActionRig.Spell(FlameStreakVI, SpellType.Projectile) with { Name = "Flame Streak VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic, BaseRangeConstant = 50 },
-    }.Concat(FireVulnerability.Select(s => WorldActionRig.Spell(s.Id, SpellType.Enchantment) with { Name = s.Name, Power = s.Power, BaseMana = 30, School = MagicSchool.LifeMagic })).ToDictionary(s => s.Id);
+    }.Concat(FireVulnerability.Select((s, i) => WorldActionRig.Spell(s.Id, SpellType.Enchantment) with
+    {
+        Name = s.Name, Power = s.Power, BaseMana = (uint)(10 * (i + 1)), School = MagicSchool.LifeMagic, BaseRangeConstant = 50,
+    })).ToDictionary(s => s.Id);
+
+    private static readonly DebuffRows Rows = DebuffRows.FromSpellTable(Table, out _);
 
     private static OpenerFacts Facts(double health, Func<uint, bool>? knows = null) => new()
     {
@@ -54,8 +61,34 @@ public sealed class OpenerPickTests
         TargetHealthDrainResistance = 1.0,
         Spells = Table,
         Knows = knows ?? Table.ContainsKey,
-        Rows = DebuffRows.Standard,
+        Rows = Rows,
     };
+
+    // Level 44, Tusker Barracks, 12:38:04 UTC on 2026-12-21. The book held II, IV, V and VI.
+    // fight-sim matchup 1629 --distance 4.8 --in-hand fire supplies the sheet and ACE cast cycles.
+    private static OpenerFacts Guard() => Facts(400, id => id == FlameBoltVI || id == FireVulnerability[1].Id ||
+        id == FireVulnerability[3].Id || id == FireVulnerability[4].Id || id == FireVulnerability[5].Id) with
+    {
+        WarSkill = 313, LifeSkill = 312, ManaConversion = 226, DamageRating = 1.05, TargetMagicDefense = 244,
+        Distance = 4.8, BoltCastSeconds = 3.30, DebuffCastSeconds = 3.33,
+    };
+
+    [Fact]
+    public void A_guard_gets_the_winning_IV_even_though_V_is_castable_and_VI_is_known()
+    {
+        var facts = Guard();
+        var pick = OpenerPick.Decide(facts, FlameBoltVI, null, 1, out var why);
+        Assert.True(pick is not null, why);
+        Assert.Equal(FireVulnerability[3].Id, pick.SpellId);
+        var snapshot = OpenerPick.Snapshot(facts, FlameBoltVI, null, 1);
+        Assert.Equal((1 << 2) | (1 << 4) | (1 << 5), snapshot.VulnerabilityLevels);
+        Assert.NotNull(snapshot.Roll);
+
+        var onlyIV = facts with { Knows = id => id == FlameBoltVI || id == FireVulnerability[3].Id };
+        Assert.Equal(pick, OpenerPick.Decide(onlyIV, FlameBoltVI, null, 1, out _));
+        var higher = OpenerPick.Decide(facts with { LifeSkill = Bar(FireVulnerability[5].Power) }, FlameBoltVI, null, 1, out _);
+        Assert.Equal(FireVulnerability[5].Id, higher?.SpellId);
+    }
 
     [Fact]
     public void A_target_with_much_health_is_opened_with_the_bolt_s_element_at_the_cap_s_level()
@@ -70,27 +103,24 @@ public sealed class OpenerPickTests
 
     [Theory]
     [InlineData(100.0, 1.0)] // one bolt kills it: the vulnerability saves less than it costs
-    [InlineData(5000.0, 0.4)] // under half its health (TryBeginOpener's rule)
+    [InlineData(5000.0, 0.01)] // only a finishing shot remains
     public void No_opener_where_the_fight_casts_none(double health, double fraction)
     {
         Assert.Null(OpenerPick.Decide(Facts(health), FlameBoltVI, null, fraction, out _));
     }
 
-    /// <summary>FillSnapshot puts the target's distance in the bolt's cast seconds as its flight (FightPicker.FillBolt): every bolt pays it and the vulnerability once, so a target opened at range is not opened at contact.</summary>
+    /// <summary>As in the live picker, only the last projectile's flight delays a kill. It is common to both plans.</summary>
     [Fact]
-    public void The_target_s_distance_opens_where_contact_does_not()
+    public void Flight_is_not_charged_per_bolt_and_range_still_limits_the_opener()
     {
-        double? least = null;
-        for (var health = 200.0; health <= 5000 && least is null; health += 25)
-        {
-            if (OpenerPick.Decide(Facts(health) with { Distance = 16 }, FlameBoltVI, null, 1.0, out _) is not null)
-            {
-                least = health;
-            }
-        }
-
-        Assert.NotNull(least);
-        Assert.Null(OpenerPick.Decide(Facts(least.Value), FlameBoltVI, null, 1.0, out _));
+        var facts = Facts(5000);
+        var near = OpenerPick.Decide(facts, FlameBoltVI, null, 0.4, out _);
+        var far = OpenerPick.Decide(facts with { Distance = 16 }, FlameBoltVI, null, 0.4, out _);
+        Assert.NotNull(near);
+        Assert.NotNull(far);
+        Assert.Equal(near.AllIn, far.AllIn, 10);
+        Assert.Equal(near.BoltAllIn, far.BoltAllIn, 10);
+        Assert.Null(OpenerPick.Decide(facts with { Distance = 51 }, FlameBoltVI, null, 1, out _));
     }
 
     /// <summary>
@@ -185,41 +215,49 @@ public sealed class OpenerPickTests
         var six = FireVulnerability[5];
         var facts = Facts(5000) with { ShortOf = info => info.Id == six.Id ? "a scarab the pack does not hold" : null };
 
-        Assert.Equal(six.Id, OpenerPick.VulnerabilityFor(Facts(5000), "fire")!.Id);
-        Assert.Equal(FireVulnerability[4].Id, OpenerPick.VulnerabilityFor(facts, "fire")!.Id);
-        Assert.Null(OpenerPick.VulnerabilityFor(Facts(5000) with { ShortOf = _ => "nothing held" }, "fire"));
+        Assert.Equal(six.Id, OpenerPick.Decide(Facts(5000), FlameBoltVI, null, 1, out _)?.SpellId);
+        Assert.Equal(FireVulnerability[4].Id, OpenerPick.Decide(facts, FlameBoltVI, null, 1, out _)?.SpellId);
+        Assert.Null(OpenerPick.Decide(Facts(5000) with { ShortOf = _ => "nothing held" }, FlameBoltVI, null, 1, out _));
     }
 
-    /// <summary>One cast of the opener settled as CastAttempt settles it (OpenerPick.Step): the fight steps it cast by cast, and Tries is its loop.</summary>
-    [Theory]
-    [InlineData(false, false, 0, 0, true, true, 0, 0)] // landed
-    [InlineData(true, false, 0, 0, false, false, 1, 0)] // a fizzle, cast again
-    [InlineData(true, false, 2, 0, true, false, 3, 0)] // the third fizzle: past the two retries
-    [InlineData(false, true, 1, 1, false, false, 1, 2)] // a second resist, cast again
-    [InlineData(false, true, 0, 2, true, false, 0, 3)] // the third resist ends it
-    public void One_opener_cast_is_settled_by_the_fight_s_rules(bool fizzled, bool resisted, int fizzles, int resists, bool done, bool landed, int fizzlesAfter, int resistsAfter)
+    [Fact]
+    public void A_tier_that_cannot_be_cast_cannot_pay_for_a_weaker_opener()
     {
-        var (f, r) = (fizzles, resists);
-
-        var step = OpenerPick.Step(OpenerPick.Rules, ref f, ref r, fizzled, resisted);
-
-        Assert.Equal((done, landed, fizzlesAfter, resistsAfter), (step.Done, step.Landed, f, r));
+        var facts = Guard() with { ShortOf = info => info.Id == FireVulnerability[1].Id ? null : "missing" };
+        Assert.Null(OpenerPick.Decide(facts, FlameBoltVI, null, 1, out _));
+        Assert.Null(OpenerPick.Choose(Guard(), FlameBoltVI, null, 1, true, mana: 0).Opener);
+        Assert.Null(OpenerPick.Choose(Guard(), FlameBoltVI, null, 1, false).Opener);
     }
 
-    /// <summary>The opener's casts under the fight's rules (3 tries: two fizzles and two resists pressed again), each cast one draw for the fizzle and one for the resist.</summary>
-    [Theory]
-    [InlineData(1.0, 1.0, new[] { 0.0, 0.0 }, 1, 0, true)]
-    [InlineData(0.0, 1.0, new[] { 0.5, 0.5, 0.5 }, 3, 3, false)]
-    [InlineData(1.0, 0.0, new[] { 0.5, 0.5, 0.5, 0.5, 0.5, 0.5 }, 3, 0, false)]
-    [InlineData(0.5, 0.5, new[] { 0.9, 0.1, 0.9, 0.9, 0.1, 0.1 }, 4, 2, true)]
-    [InlineData(0.5, 0.5, new[] { 0.9, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9 }, 5, 2, false)]
-    public void The_tries_are_the_fight_s(double castChance, double landChance, double[] draws, int casts, int fizzles, bool landed)
+    [Fact]
+    public void The_cheaper_bolt_must_finish_even_if_the_vulnerability_has_expired_on_arrival()
     {
-        var at = 0;
+        var guard = Guard();
+        Assert.True(WarSpellData.TryGet(FlameBoltVI, out var row));
+        var facts = guard with
+        {
+            WarOptions = [FightScenario.WarOptionOf(Table[FlameBoltVI], "Flame Bolt", row, 0)],
+            Knows = id => id == FlameBoltV || guard.Knows(id),
+            BoltCycle = _ => 3,
+        };
+        // At 122 health the live guard received Flame Bolt V through IV (12:38:11 UTC).
+        FightChoice Finish(uint landed, double left) =>
+            OpenerPick.Choose(facts, FlameBoltVI, null, 122.0 / 400, false, landed, remainingSeconds: left);
+        Assert.Null(Finish(0, 0).War);
+        Assert.Null(Finish(FireVulnerability[3].Id, 3.1).War);
+        Assert.Equal(FlameBoltV, Finish(FireVulnerability[3].Id, 4).War?.Row.Id);
+    }
 
-        var (n, f, hit) = OpenerPick.Tries(OpenerPick.Rules, castChance, landChance, () => draws[at++]);
-
-        Assert.Equal((casts, fizzles, landed), (n, f, hit));
-        Assert.Equal(draws.Length, at);
+    [Theory]
+    [InlineData(false, false, 0, true, true)]
+    [InlineData(true, false, 0, false, false)]
+    [InlineData(false, true, 1, false, false)]
+    [InlineData(false, true, 2, true, false)]
+    [InlineData(true, false, 2, true, false)]
+    public void Fizzles_and_resists_share_one_opener_budget(bool fizzled, bool resisted, int before, bool done, bool landed)
+    {
+        var attempts = before;
+        Assert.Equal((done, landed), OpenerPick.Step(ref attempts, fizzled, resisted));
+        Assert.Equal(before + 1, attempts);
     }
 }

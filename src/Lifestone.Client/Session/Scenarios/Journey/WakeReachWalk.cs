@@ -1141,15 +1141,8 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
                 continue;
             }
 
-            var g = body.ToGlobal();
-            var wcid = o.Weenie.WeenieClassId;
-            var facts = Bestiary.Alerting(wcid);
-            var physics = o.Created.Physics;
-            var setup = physics.SetupId is { } id and not 0 ? id : facts.SetupId;
-            var scale = physics.Scale is { } s and > 0f ? s : facts.BodyScale;
-            var bodyRadius = setup != 0 && radius(setup) is { } r and > 0f ? r * scale : NavCreatures.UnknownCreatureRadiusMetres;
             var onHer = Chasing(o, self) || host.OnHer(o.Guid);
-            into.Add(new WakeCreature(o.Guid, wcid, o.Name ?? "creature", new Vector2((float)g.X, (float)g.Y), bodyRadius, facts.SightMetres, facts.HearingMetres, facts.Kind, facts.FriendKind, facts.ToleranceBits, onHer, LandDefs.IsOutdoorCell(body.CellId) ? float.NaN : body.Origin.Z));
+            into.Add(HostileCreatureFeed.WakeAt(o, body, radius, onHer));
         }
     }
 

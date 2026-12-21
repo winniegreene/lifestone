@@ -36,6 +36,9 @@ public interface IGearSkills
     /// <param name="vital">The vital's maximum id.</param>
     int? VitalMax(uint vital) => null;
 
+    /// <summary>A vital maximum before attribute and vital buffs, for a RawSecondaryAttrib requirement.</summary>
+    int? BaseVitalMax(uint vital) => VitalMax(vital);
+
     /// <summary>M5 7 S2b: the character's heritage (PropertyInt 188), 0 when not known.</summary>
     int Heritage => 0;
 }
@@ -66,10 +69,7 @@ public sealed class QualitiesSkills(PlayerQualities q, System.Collections.Immuta
     public int? Base(uint skill) => Formula(skill) is { } f && SkillRules.TryBase(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)Math.Min(v, int.MaxValue) : null;
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// The raw value (creation plus ranks), the autopilot's own gear read: an attribute buff only raises it, so a limit met by the raw value is met by the current one (ACE reads <c>Current</c>, WorldObject_Use.cs:298-304); one met
-    /// only with the buff is refused here. An order's wield check reads <see cref="CurrentAttribute"/>.
-    /// </remarks>
+    /// <remarks>The raw value (creation plus ranks) for a RawAttrib requirement.</remarks>
     public int? Attribute(uint attribute) => q.TryGetAttributeLevels(attribute, out _, out var raw) ? (int)Math.Min(raw, int.MaxValue) : null;
 
     /// <inheritdoc/>
@@ -77,7 +77,10 @@ public sealed class QualitiesSkills(PlayerQualities q, System.Collections.Immuta
     public int? CurrentAttribute(uint attribute) => q.TryGetAttributeLevels(attribute, out _, out var raw) ? (int)Math.Min(EnchantmentRules.EnchantAttribute(Enchantments, attribute, raw), int.MaxValue) : null;
 
     /// <inheritdoc/>
-    public int? VitalMax(uint vital) => q.TryGetVitalLevels(vital, out _, out var max) ? (int)Math.Min(max, int.MaxValue) : null;
+    public int? VitalMax(uint vital) => q.TryGetVitalLevelsOver(vital, Enchantments, out _, out var max) ? (int)Math.Min(max, int.MaxValue) : null;
+
+    /// <inheritdoc/>
+    public int? BaseVitalMax(uint vital) => q.TryGetVitalLevelsOver(vital, [], out _, out var max) ? (int)Math.Min(max, int.MaxValue) : null;
 
     /// <inheritdoc/>
     public int Heritage => q.TryGetInt(SelfEquipJudge.HeritageGroupInt, out var h) ? h : 0;
@@ -92,6 +95,8 @@ public sealed class QualitiesSkills(PlayerQualities q, System.Collections.Immuta
         MageTemplate.CreatureEnchantment or MageTemplate.ItemEnchantment or MageTemplate.LifeMagic or MageTemplate.WarMagic => (Magic, SkillRules.TrainedClass),
         MageTemplate.ArcaneLore => (FighterGearCheck.ArcaneLoreFormula, SkillRules.TrainedClass),
         MageTemplate.ManaConversion => (ManaConversionFormula, SkillRules.TrainedClass),
+        MageTemplate.MagicDefense => (GroundDraft.MagicDefenseFormula, SkillRules.UntrainedClass),
+        MageTemplate.Run => (Vitals.CreaturePace.RunFormula, SkillRules.UntrainedClass),
         MageTemplate.MeleeDefense => (MeleeDefenseFormula, SkillRules.UntrainedClass),
         MissileDefense => (MissileDefenseFormula, SkillRules.UntrainedClass),
         _ => null,
@@ -485,12 +490,15 @@ public sealed class SelfEquipJudge
     /// <param name="appraisal">The item's appraisal.</param>
     /// <param name="skills">The character's numbers.</param>
     /// <param name="met">Filled with the requirements met, for the log.</param>
-    public static string? WieldUnmet(Appraisal appraisal, IGearSkills skills, List<string>? met = null) => Wield(appraisal, skills, out _, met, currentAttributes: false);
+    public static string? WieldUnmet(Appraisal appraisal, IGearSkills skills, List<string>? met = null) => WieldUnmetNamed(appraisal, skills, out _, met);
+
+    /// <summary>The token for an unreadable wield requirement.</summary>
+    public const string WieldUnread = "unread";
 
     /// <summary>
     /// M7 S5 B12 (the equip order's <c>cant-wield:&lt;req&gt;</c>): the first unmet wield requirement as ACE judges it, and its token by ACE's requirement type: <c>skill:&lt;id&gt;</c> (1, the current value), <c>raw-skill:&lt;id&gt;</c> (2, the
     /// base), <c>attribute:&lt;id&gt;</c> (3, the current attribute: a buff she holds counts, <see cref="IGearSkills.CurrentAttribute"/>), <c>raw-attribute:&lt;id&gt;</c> (4), <c>vital:&lt;id&gt;</c> (5, the maximum), <c>raw-vital:&lt;id&gt;</c> (6,
-    /// its base), <c>level</c> (7) and <c>training:&lt;id&gt;</c> (8). Its words are <see cref="WieldUnmet(Appraisal, IGearSkills, List{string})"/>'s but for type 3, which that read takes raw. A requirement this code cannot read (an unread
+    /// its base), <c>level</c> (7) and <c>training:&lt;id&gt;</c> (8). A requirement this code cannot read (an unread
     /// skill or stat, a type it does not read: the <c>TODO(m5-self-equip-*)</c> words) is <c>unread</c>, never met, and the answer only when no requirement after it is read unmet. Null and no token when every one is met.
     /// <para>Named apart from <see cref="WieldUnmet(Appraisal, IGearSkills, List{string})"/>, not as its overload: an overload would make the two unqualified references to it in <c>GearScore.cs</c> ambiguous (CS0419).</para>
     /// </summary>
@@ -498,13 +506,7 @@ public sealed class SelfEquipJudge
     /// <param name="skills">The character's numbers.</param>
     /// <param name="token">The unmet requirement's token, or null when every one is met.</param>
     /// <param name="met">Filled with the requirements met, for the log.</param>
-    public static string? WieldUnmetNamed(Appraisal appraisal, IGearSkills skills, out string? token, List<string>? met = null) => Wield(appraisal, skills, out token, met, currentAttributes: true);
-
-    /// <summary>The wield requirement's token when an unreadable requirement refuses it (the class's <c>TODO(m5-self-equip-*)</c> words).</summary>
-    public const string WieldUnread = "unread";
-
-    // ACE checks every requirement in turn and refuses at the first unmet one (CheckWieldRequirements): a requirement read unmet is that refusal wherever it stands, so an unread one is kept and the scan goes on.
-    private static string? Wield(Appraisal appraisal, IGearSkills skills, out string? token, List<string>? met, bool currentAttributes)
+    public static string? WieldUnmetNamed(Appraisal appraisal, IGearSkills skills, out string? token, List<string>? met = null)
     {
         token = null;
         ArgumentNullException.ThrowIfNull(appraisal);
@@ -550,13 +552,18 @@ public sealed class SelfEquipJudge
 
                     met?.Add(string.Create(CultureInfo.InvariantCulture, $"wield: skill {skill} class {skills.AdvancementClass(skill)} >= {r.Difficulty}"));
                     break;
-                case 3: // Attrib: ACE reads attribute.Current; the autopilot's read takes the raw one, its floor (a buff only raises it), so a limit met there is met at the wield
+                case 3: // Attrib: ACE reads attribute.Current
                 case 4: // RawAttrib: the base
                 case 5: // SecondaryAttrib: the vital's maximum
-                case 6: // RawSecondaryAttrib: the vital's base; the maximum read here has the enchantments in, so a buffed maximum may pass here and be refused at the wield (ACE is the authority there)
-                    var current = r.Type == 3 && currentAttributes;
-                    var stat = current ? skills.CurrentAttribute(skill) : r.Type <= 4 ? skills.Attribute(skill) : skills.VitalMax(skill);
-                    var what = WieldStatName(r.Type, skill, current);
+                case 6: // RawSecondaryAttrib: the vital's base
+                    var stat = r.Type switch
+                    {
+                        3 => skills.CurrentAttribute(skill),
+                        4 => skills.Attribute(skill),
+                        5 => skills.VitalMax(skill),
+                        _ => skills.BaseVitalMax(skill),
+                    };
+                    var what = WieldStatName(r.Type, skill);
                     if (stat is null)
                     {
                         unread ??= string.Create(CultureInfo.InvariantCulture, $"a wield requirement on {what} ({r.Difficulty}) the read model does not hold (TODO(m5-self-equip-wield-type))");
@@ -692,7 +699,7 @@ public sealed class SelfEquipJudge
 
         if (appraisal.Int(ItemAttributeLimitInt) is { } attribute and > 0 && appraisal.Int(ItemAttributeLevelLimitInt) is { } attributeLimit)
         {
-            var value = skills.Attribute((uint)attribute);
+            var value = skills.CurrentAttribute((uint)attribute);
             if (value is null || value < attributeLimit)
             {
                 return string.Create(CultureInfo.InvariantCulture, $"activation: attribute {attribute} {value?.ToString(CultureInfo.InvariantCulture) ?? "unread"} < {attributeLimit} (its spells would stay off; {Retail(TooLowToUseItemMagic, AttributeName((uint)attribute))})"); // :298-304
@@ -785,12 +792,12 @@ public sealed class SelfEquipJudge
     };
 
     /// <summary>M6 2 a: what a wield requirement of type 3 to 6 names (ACE <c>CheckWieldRequirement</c>, Player_Inventory.cs:2147-2178 @95ef426d), as the log prints it.</summary>
-    private static string WieldStatName(int type, uint stat, bool current) => type switch
+    private static string WieldStatName(int type, uint stat) => type switch
     {
-        3 => AttributeName(stat) + (current ? " (current)" : " (current, read raw)"),
+        3 => AttributeName(stat) + " (current)",
         4 => AttributeName(stat) + " (base)",
         5 => VitalName(stat) + " (maximum)",
-        _ => VitalName(stat) + " (base, read as the maximum)",
+        _ => VitalName(stat) + " (base)",
     };
 
     private static string VitalName(uint vital) => vital switch

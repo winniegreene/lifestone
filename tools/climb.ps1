@@ -308,7 +308,7 @@ if ($NoVilla) {
     Write-Host '[climb] villa: off (-NoVilla: no villa steps at the town trips)'
 }
 $discover = @()
-if (-not $GroundsDir -and -not $DenRun -and -not $DenRunRehearse) {
+if ((-not $GroundsDir -or $GroundsDir -eq 'ready') -and -not $DenRun -and -not $DenRunRehearse) {
     $discover = @(Get-AutopilotGeneratedGround -File $settingsFile)
     if ($discover.Count) { $GroundsDir = 'ready' }
 }

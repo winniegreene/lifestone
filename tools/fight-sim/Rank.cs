@@ -95,22 +95,22 @@ internal static partial class Ranking
     }
 
     /// <summary>
-    /// Sample the leading damage rates and the fastest estimated finish in full. When <paramref name="priced"/>
-    /// is set, add the lowest estimated cost and keep the best measured kill price for the live picker.
-    /// With <paramref name="opener"/> each kill plays the opener and returns the chosen <paramref name="pickPlan"/>.
+    /// The plain race compares spells. A planned fight starts with the live bolt line and lets the
+    /// picker choose its alternatives on each shot. A streak must never become the entire fight's bolt.
     /// </summary>
     private static ((Strike Strike, KillStats Kill)? Best, (Strike Strike, KillStats Kill)? Pick) Bolts(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options, bool priced, bool opener, out FightPlan? pickPlan)
     {
         pickPlan = null;
-        var war = opener ? Strikes.LiveWarOn(her, options.With, null, monster, options.InHand).War : null;
+        var war = opener || priced ? Strikes.LiveWarOn(her, options.With, null, monster, options.InHand).War : null;
         var facts = opener ? Openers.FactsOf(her, monster, options.With, options.Distance) : null;
         var plans = new PlanCache();
         var ends = KillEndsOn.Of(her, monster, options.Ends);
         var health = (int)monster.Health.MaxValue;
         var regen = Commands.RegenPerTick(monster);
-        // Keep the damage leaders, but screen for a faster or cheaper finite-health kill too.
+        // Keep the damage leaders, but screen for a faster finite-health kill too.
         // A slow one-shot can top the DPS chart even when a lower level finishes sooner.
-        var screening = bolts.Select(b => Strikes.Of(her, monster, b, Math.Min(200, options.Casts))).ToList();
+        var screening = bolts.Where(b => !opener || b.Id == war?.Line?.SpellId)
+            .Select(b => Strikes.Of(her, monster, b, opener ? options.Casts : Math.Min(200, options.Casts))).ToList();
         var screened = screening.OrderByDescending(s => s.DamagePerSecond).Take(2).ToList();
         double Attempts(Strike s) => s.MeanLanded <= 0 || s.CastChance <= 0
             ? double.PositiveInfinity : Math.Ceiling(health / s.MeanLanded) / (s.CastChance * s.LandedShare);
@@ -125,7 +125,7 @@ internal static partial class Ranking
         Include(screening.MinBy(s => Attempts(s) * (s.CastSeconds + options.CastOverhead)));
         if (priced)
         {
-            Include(screening.MinBy(s => Attempts(s) * InFightRules.KillPrice(s.CastSeconds + options.CastOverhead, 1, s.ManaPerAttempt)));
+            Include(screening.FirstOrDefault(s => s.Spell.Id == war?.Line?.SpellId));
         }
 
         (Strike Strike, KillStats Kill)? best = null;
@@ -141,7 +141,7 @@ internal static partial class Ranking
                 best = (strike, kill);
             }
 
-            if (pick is null || InFightRules.KillPrice(kill.MeanSeconds, kill.MeanCasts, kill.MeanMana) < InFightRules.KillPrice(pick.Value.Kill.MeanSeconds, pick.Value.Kill.MeanCasts, pick.Value.Kill.MeanMana))
+            if (strike.Spell.Id == war?.Line?.SpellId)
             {
                 (pick, pickPlan) = ((strike, kill), plan);
             }
@@ -258,7 +258,7 @@ internal static partial class Ranking
                     continue;
                 }
 
-                verdicts[wcid] = Evaluate(her, monster, Strikes.ClientBolts(her, null, null, monster, options.InHand), options, xpModifier, herFight, bySlots.GetValueOrDefault(wcid).Company);
+                verdicts[wcid] = Evaluate(her, monster, Strikes.ClientBolts(her, options.With, null, monster, options.InHand), options, xpModifier, herFight, bySlots.GetValueOrDefault(wcid).Company);
                 monster.Destroy(false);
 
                 // Every creature is fought by the one restored her: a change to her that outlives a creature's fights is said, loudly, with the creature that made it (the creatures after it met the changed her).

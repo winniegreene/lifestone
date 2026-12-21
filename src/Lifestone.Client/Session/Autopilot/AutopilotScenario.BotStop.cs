@@ -36,10 +36,6 @@ public sealed partial class AutopilotScenario
 
         public BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile) => autopilot.ReadBotLines(session, profile);
 
-        public BotLinesRead ReadOwnLines(IGameSessionView session) => autopilot.ReadPassLines(session, static _ => true, 0);
-
-        public IStationRun? OwnPassBeforeOutfit(IGameSessionView session) => autopilot.OwnPassHere(session, "before her outfit is judged", autopilot.ReadPassLines(session, static _ => true, 0).Down);
-
         public IStationRun? FeeStop(IGameSessionView session, FeeStopAsk ask) => autopilot.FeeStopBegin(ask);
 
         public void FeeStopEnded(IGameSessionView session, bool ok, string fields) => autopilot.FeeStopEnd(ok, fields);
@@ -49,21 +45,18 @@ public sealed partial class AutopilotScenario
     /// Her whole home pass (<see cref="BuffSpec"/>) after a failed stop, the bot's lines she knows among its own, as the home arrow runs it: the keeper's vitals pass to the station's needs first (its mana rule,
     /// <c>HomePassManaNeed</c>), then the pass; null when the read says nothing of hers is due.
     /// </summary>
-    private IStationRun? OwnPassAfterFailedStop(IGameSessionView session, BuffBotProfile profile) => OwnPassHere(session, "after the failed stop", null, ReadBotLines(session, profile).Words() + ") (m6-bot-fail-own-pass");
-
-    /// <summary>Her whole home pass where she stands, as <see cref="OwnPassAfterFailedStop"/> runs it, for <paramref name="when"/> (the log's words); null when nothing of hers is due.</summary>
-    private IStationRun? OwnPassHere(IGameSessionView session, string when, IReadOnlyList<string>? down, string? read = null)
+    private IStationRun? OwnPassAfterFailedStop(IGameSessionView session, BuffBotProfile profile)
     {
-        read ??= down is { Count: > 0 } ? "down: " + string.Join(", ", down) : "no line of hers is down";
+        var read = ReadBotLines(session, profile).Words();
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         var casts = BuffReads(session).PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
         if (casts == 0)
         {
-            _log.Info(LogCategory, $"buff bot: her own pass {when}: none: nothing of hers is due ({read})");
+            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: nothing of hers is due ({read}) (m6-bot-fail-own-pass)");
             return null;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: her own pass {when}: act: the keeper's vitals pass, then her home pass, where she stands ({(casts < 0 ? "the lines it casts are read by the pass itself" : casts.ToString(CultureInfo.InvariantCulture) + " line(s): " + string.Join(", ", _botLineCasts))}) (m6-bot-fail-own-pass)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff bot: her own pass after the failed stop: act: the keeper's vitals pass, then her home pass, where she stands ({(casts < 0 ? "the lines it casts are read by the pass itself" : casts.ToString(CultureInfo.InvariantCulture) + " line(s): " + string.Join(", ", _botLineCasts))}) (m6-bot-fail-own-pass)"));
         var station = _factory.Create(BuffSpec);
         var needs = HomePassManaNeed(AutopilotState.Buff, BuffSpec, BuffSpec.NeedsOverride ?? station.Needs);
         return new KeeperThenPass(_context.Keeper, new VitalsNeeds((int)Math.Ceiling(needs.MinHealthPercent), (int)Math.Ceiling(needs.MinStaminaPercent), (int)Math.Ceiling(needs.MinManaPercent)), () => station.Start(_context));

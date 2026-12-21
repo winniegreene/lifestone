@@ -533,14 +533,14 @@ internal static class InFight
             if (move.Kind == FightMoveKind.Bolt)
             {
                 var state = states[move.Foe];
-                var choice = state.Plan?.At(Math.Max(1, foes[move.Foe].Health - pending.Expected), state.Settled, state.On) ?? default;
-                if (!state.Settled && choice.Opener is { } cast)
+                var choice = state.Plan?.At(Math.Max(1, foes[move.Foe].Health - pending.Expected), in state.Opener, view.Clock, view.Mana) ?? default;
+                if (choice.Opener is { } cast)
                 {
                     (opener, spell, rule) = (cast, cast.Spell, HerFight.Thrown(cast.Spell, cast.CastSeconds, cast.CastChance, cast.RecoilSeconds));
                 }
-                else if (choice.Shape is { } shape)
+                else if (choice.Alternative is { } shot)
                 {
-                    (strike, spell, rule, shaped) = (shape, shape.Spell, HerFight.Thrown(shape.Spell, shape.CastSeconds + her.Overhead, shape.CastChance, shape.RecoilSeconds), true);
+                    (strike, spell, rule, shaped) = (shot, shot.Spell, HerFight.Thrown(shot.Spell, shot.CastSeconds + her.Overhead, shot.CastChance, shot.RecoilSeconds), choice.IsShape);
                 }
                 else
                 {
@@ -597,14 +597,7 @@ internal static class InFight
             {
                 var state = states[move.Foe];
                 resisted = !fizzled && random.NextDouble() >= opener.LandChance;
-                var (done, on) = OpenerPick.Step(state.Plan!.Rules, ref state.Fizzles, ref state.Resists, fizzled, resisted);
-                if (on && foes[move.Foe].Alive)
-                {
-                    // Laid as ACE lays a cast's (Openers.Through: EnchantmentManager.Add): her bolts after it strike through its resistance mod.
-                    (state.Strike, state.On, landed) = (opener.Through, opener.Spell.Id, true);
-                }
-
-                state.Settled |= done;
+                landed = state.Opener.Resolve(opener, release, fizzled, resisted) && foes[move.Foe].Alive;
                 outcome = fizzled ? "fizzled" : resisted ? "resisted" : "landed";
             }
             else if (strike is not null)
@@ -612,8 +605,11 @@ internal static class InFight
                 if (!fizzled)
                 {
                     // ACE's sampled strike (0 where it resisted), at the projectile's strike: its flight from the distance given (KillEndsOn.Flight).
-                    var hit = strike.Damage[random.Next(strike.Damage.Length)];
-                    flights.Add(new InFlight(release + pack[move.Foe].Ends.Flight(strike.Spell), move.Foe, hit, strike.MeanLanded));
+                    var state = states[move.Foe];
+                    var arrival = release + pack[move.Foe].Ends.Flight(strike.Spell);
+                    var impact = state.Plan?.AtImpact(strike, in state.Opener, arrival) ?? strike;
+                    var hit = impact.Damage[random.Next(impact.Damage.Length)];
+                    flights.Add(new InFlight(arrival, move.Foe, hit, impact.MeanLanded));
                     (landed, resisted, outcome) = (hit > 0, hit == 0, hit > 0 ? Line($"strikes for {hit}") : "resisted");
                 }
             }
@@ -643,26 +639,13 @@ internal static class InFight
         {
             Strike = foe.Strike;
             Plan = mode == FightMode.BoltsOnly ? null : foe.Plan; // bolts only is the race's model: no decider
-            Settled = Plan is not { Opens: true };
         }
 
         /// <summary>The decider at it, or null.</summary>
         public FightPlan? Plan { get; }
 
-        /// <summary>Her bolt on it now: the plain strike, or through the opener once it landed.</summary>
-        public Strike Strike { get; set; }
-
-        /// <summary>True once its opener is cast or will not be.</summary>
-        public bool Settled { get; set; }
-
-        /// <summary>The opener on it (0: none).</summary>
-        public uint On { get; set; }
-
-        /// <summary>The opener's fizzles so far.</summary>
-        public int Fizzles;
-
-        /// <summary>The opener's resists so far.</summary>
-        public int Resists;
+        public Strike Strike { get; }
+        public OpenerState Opener;
     }
 
     /// <summary>A projectile of hers in flight: when it strikes, at which creature, for how much (0: resisted).</summary>

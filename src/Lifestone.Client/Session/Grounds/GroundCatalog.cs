@@ -643,11 +643,30 @@ public static class GroundCatalog
             }
 
 
-            var homeSection = top.Object("home")!;
+            // An outdoor circuit can share a mage's entire town plan. Read the same six fields
+            // through the normal validators. No chained imports or partial local overrides.
+            var provisions = top;
+            if (kind == GroundKind.Outdoor && top.Has("town_kit_from"))
+            {
+                var source = top.Text("town_kit_from");
+                if (source == key || ResourceText(source + ".json") is not { } profile)
+                {
+                    throw Fail("$.town_kit_from", $"'{source}' must name another embedded ground");
+                }
+
+                using var data = JsonDocument.Parse(profile);
+                provisions = Object(data.RootElement.Clone(), "$", nullable: false)!;
+                if (provisions.Has("town_kit_from"))
+                {
+                    throw Fail("$.town_kit_from", $"'{source}' must supply its own town kit");
+                }
+            }
+
+            var homeSection = provisions.Object("home")!;
             var home = new GroundHome(homeSection.Text("town"), homeSection.Hex("lifestone_cell"), homeSection.Point("lifestone_point"));
             homeSection.End();
 
-            var vendors = top.List("vendors", (e, p) =>
+            var vendors = provisions.List("vendors", (e, p) =>
             {
                 var s = Object(e, p, nullable: false)!;
                 var v = new GroundVendor(
@@ -674,7 +693,7 @@ public static class GroundCatalog
             });
             Unique(vendors.Select(v => v.Wcid), "$.vendors", "wcid");
 
-            var plan = top.List("spell_plan", (e, p) =>
+            var plan = provisions.List("spell_plan", (e, p) =>
             {
                 var s = Object(e, p, nullable: false)!;
                 var row = new SpellPlanRow(s.Int("min_level", 1, 10000), s.Int("max_level", 1, 10000), s.Text("family"), s.Int("spell_level", 1, 8));
@@ -697,7 +716,7 @@ public static class GroundCatalog
                 }
             }
 
-            var components = top.List("components", (e, p) =>
+            var components = provisions.List("components", (e, p) =>
             {
                 var s = Object(e, p, nullable: false)!;
                 var c = new GroundComponent((uint)s.Int("wcid", 1, int.MaxValue), s.Text("name"), s.Int("spell_level", 1, 8), s.Int("per_cast", 1, 8));
@@ -705,7 +724,7 @@ public static class GroundCatalog
                 return c;
             });
 
-            var suppliesSection = top.Object("supplies")!;
+            var suppliesSection = provisions.Object("supplies")!;
             var stock = suppliesSection.List("stock", (e, p) =>
             {
                 var s = Object(e, p, nullable: false)!;
@@ -1174,15 +1193,18 @@ public static class GroundCatalog
                     }),
                     (float)outdoorSection.Number("acquire_radius_m", 0.001, 10000),
                     outdoorSection.Int("cell_cap", 1, 10000),
-                    outdoorSection.Number("expected_yield_per_spot", 0, 10000));
+                    outdoorSection.Number("expected_yield_per_spot", 0, 10000))
+                {
+                    MaxPullSize = outdoorSection.OptionalInt("max_pull_size", 1, 10000),
+                };
                 outdoorSection.End();
             }
 
             IReadOnlyList<TownStockLine> townStock = [];
-            if (top.Has("town_stock"))
+            if (provisions.Has("town_stock"))
             {
                 // M6 14 T: the wares bought in another town on the way out; no stock line and no home vendor's ware
-                townStock = top.List("town_stock", (e, p) =>
+                townStock = provisions.List("town_stock", (e, p) =>
                 {
                     var s = Object(e, p, nullable: false)!;
                     var wcid = (uint)s.Int("wcid", 1, int.MaxValue);

@@ -33,7 +33,7 @@ public sealed class WieldUnmetTokenTests
         var prose = SelfEquipJudge.WieldUnmetNamed(appraisal, Low.Instance, out var named);
 
         Assert.Equal(token + id, named);
-        Assert.Equal(SelfEquipJudge.WieldUnmet(appraisal, Low.Instance)!.Replace(" (current, read raw)", " (current)", StringComparison.Ordinal), prose); // the existing callers' words, but an attribute the order reads current
+        Assert.Equal(SelfEquipJudge.WieldUnmet(appraisal, Low.Instance), prose);
         Assert.NotNull(prose);
     }
 
@@ -56,7 +56,7 @@ public sealed class WieldUnmetTokenTests
         var prose = SelfEquipJudge.WieldUnmetNamed(appraisal, Unread.Instance, out var token);
         Assert.Equal("unread", token);
         Assert.Contains("TODO(m5-self-equip-", prose, StringComparison.Ordinal);
-        Assert.Equal(SelfEquipJudge.WieldUnmet(appraisal, Unread.Instance)!.Replace(" (current, read raw)", " (current)", StringComparison.Ordinal), prose);
+        Assert.Equal(SelfEquipJudge.WieldUnmet(appraisal, Unread.Instance), prose);
     }
 
     [Fact]
@@ -85,8 +85,8 @@ public sealed class WieldUnmetTokenTests
         Assert.NotNull(SelfEquipJudge.WieldUnmetNamed(Requiring(4, Strength, 100), buffed, out var raw));
         Assert.Equal("raw-attribute:" + Strength, raw); // RawAttrib reads the base: the buff does not count
 
-        // The autopilot's own gear pick keeps the raw floor: a piece worn only while a buff lasts is not one it puts on.
-        Assert.NotNull(SelfEquipJudge.WieldUnmet(Requiring(3, Strength, 100), buffed));
+        Assert.Null(SelfEquipJudge.WieldUnmet(Requiring(3, Strength, 100), buffed));
+        Assert.NotNull(SelfEquipJudge.WieldUnmet(Requiring(4, Strength, 100), buffed));
     }
 
     [Fact]

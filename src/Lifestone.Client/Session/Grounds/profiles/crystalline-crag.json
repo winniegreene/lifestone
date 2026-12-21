@@ -1,0 +1,253 @@
+{
+  "key": "crystalline-crag",
+  "name": "Crystalline Crag",
+  "kind": "outdoor",
+  "sources": {
+    "landblocks": "The landblocks of generator 73173 in ACE World v0.9.296, landblock_instance.",
+    "arrival": "A casting position southwest of the northern pair of generators. Use the near generator's elevation (ACE World landblock_instance, 73173). Starting at the generator itself put three wisps within 3 m of Dora before she could attack.",
+    "walk": "not used by an outdoor ground: the hunt's cell travels are the travel seam's point goals (HuntScenario.NextCell, TravelPurpose.Cell), not a room-graph walk; these are the dungeon walk's defaults (no doorways, stop within 1.0 m, no dwell, a leg at most WayfindScenario.LegMarginSeconds = 300 s)",
+    "storeys": "none: an outdoor ground has no storeys",
+    "no_go": "none: the hunt keeps out of no cell by a list; it keeps to dry, walkable terrain (outdoor.cells[].terrain and HuntGround.SeekHeight)",
+    "targets": "none: an outdoor ground's creatures are outdoor.creatures",
+    "level_band": "The levels of the roaming wisps in generator 73173, weenie_properties_int type 25.",
+    "portal": "travel-routes.json takes her to the Resonant Portal, landblock_instance 0x7316D003. Use emotes 77651 and 77652 require level 50 and cast spell 4954.",
+    "home": "Holtburg mage provisions from tusker-armory.json, section home. See the source of that section there.",
+    "vendors": "Holtburg mage provisions from tusker-armory.json, section vendors. See the source of that section there.",
+    "spell_plan": "Holtburg mage provisions from tusker-armory.json, section spell_plan. See the source of that section there.",
+    "components": "Holtburg mage provisions from tusker-armory.json, section components. See the source of that section there.",
+    "supplies": "Holtburg mage provisions from tusker-armory.json, section supplies. See the source of that section there.",
+    "hold_spots": "none: today's hunt stands at its cells and holds no spot",
+    "respawn": "The outdoor circuit looks for live wisps. The generator rows for 73173 have a delay of 180 seconds and the generator has a 300 second regeneration interval.",
+    "tour": "none: the hunt visits outdoor.cells in their order",
+    "outdoor": "ACE World v0.9.296 landblock_instance 73173. Walk a circuit of casting positions about 46 m from each generator, beyond 30 m sight (weenie_properties_float 31) and inside the 60 m search used at Dryreach. The walk reads each stop's terrain height at runtime. The successive cumulative probabilities in weenie_properties_generator give the spawn masses. Three slots (PropertyInt 81 and 82) yield 3 x (1 - 0.26) roaming wisps on average. Skip the interactive Crystal 40124. Limit voluntary pulls to two. At level 90 Dora recalled during the three-wisp opening on 2026-12-21 at 10:23:21 UTC. FightSim matchup --pack 40128x1,40127x1,40131x1 --her Dora --healed-fights 200 gave a 10th percentile low of 101 health for that trio versus 144 for 40134x1,40128x1."
+  },
+  "landblocks": [
+    "0x326A",
+    "0x326B",
+    "0x326C"
+  ],
+  "arrival": {
+    "cell": "0x326C0016",
+    "origin": {
+      "x": 49,
+      "y": 125,
+      "z": 304.055
+    },
+    "heading": {
+      "w": 1,
+      "z": 0
+    }
+  },
+  "walk": {
+    "doorway_lean": 0,
+    "stop_within_m": 1.0,
+    "stop_dwell_s": 0,
+    "leg_s": 300
+  },
+  "storeys": [],
+  "no_go": [],
+  "targets": [],
+  "level_band": {
+    "min": 110,
+    "max": 115
+  },
+  "portal": null,
+  "hold_spots": [],
+  "respawn": {
+    "generators": [],
+    "slots": []
+  },
+  "tour": [],
+  "outdoor": {
+    "cells": [
+      {
+        "cell": "0x326C0016",
+        "north": -15.05,
+        "east": -61.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 49,
+          "y": 125,
+          "z": 304.055
+        }
+      },
+      {
+        "cell": "0x326C0014",
+        "north": -15.25,
+        "east": -61.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 50,
+          "y": 93,
+          "z": 300.055
+        }
+      },
+      {
+        "cell": "0x326B0014",
+        "north": -16.05,
+        "east": -61.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 55.5,
+          "y": 88.9,
+          "z": 300.968
+        }
+      },
+      {
+        "cell": "0x326B001A",
+        "north": -16.25,
+        "east": -61.65,
+        "terrain": "dry",
+        "spot": {
+          "x": 88.4,
+          "y": 27.5,
+          "z": 296.493
+        }
+      },
+      {
+        "cell": "0x326A0024",
+        "north": -16.85,
+        "east": -61.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 111.1,
+          "y": 87.4,
+          "z": 295.947
+        }
+      },
+      {
+        "cell": "0x326A002E",
+        "north": -16.65,
+        "east": -61.45,
+        "terrain": "dry",
+        "spot": {
+          "x": 137.5,
+          "y": 133.6,
+          "z": 302.52
+        }
+      },
+      {
+        "cell": "0x326A0040",
+        "north": -16.45,
+        "east": -61.25,
+        "terrain": "dry",
+        "spot": {
+          "x": 180.7,
+          "y": 185.0,
+          "z": 300.055
+        }
+      },
+      {
+        "cell": "0x326B002E",
+        "north": -15.85,
+        "east": -61.45,
+        "terrain": "dry",
+        "spot": {
+          "x": 137.6,
+          "y": 127.0,
+          "z": 300.213
+        }
+      },
+      {
+        "cell": "0x326C0032",
+        "north": -15.45,
+        "east": -61.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 156.4,
+          "y": 43.2,
+          "z": 306.055
+        }
+      },
+      {
+        "cell": "0x326C0024",
+        "north": -15.25,
+        "east": -61.55,
+        "terrain": "dry",
+        "spot": {
+          "x": 116.8,
+          "y": 80.7,
+          "z": 304.055
+        }
+      },
+      {
+        "cell": "0x326C0015",
+        "north": -15.15,
+        "east": -61.75,
+        "terrain": "dry",
+        "spot": {
+          "x": 71.3,
+          "y": 116.8,
+          "z": 304.055
+        }
+      }
+    ],
+    "creatures": [
+      {
+        "wcid": 40127,
+        "name": "Shivering Crystalline Wisp",
+        "level": 115,
+        "spawn_mass": 0.14,
+        "from_bestiary": [
+          "max_health",
+          "resist_health_drain"
+        ]
+      },
+      {
+        "wcid": 40128,
+        "name": "Corroding Crystalline Wisp",
+        "level": 115,
+        "spawn_mass": 0.12,
+        "from_bestiary": [
+          "max_health",
+          "resist_health_drain"
+        ]
+      },
+      {
+        "wcid": 40129,
+        "name": "Voltaic Crystalline Wisp",
+        "level": 115,
+        "spawn_mass": 0.12,
+        "from_bestiary": [
+          "max_health",
+          "resist_health_drain"
+        ]
+      },
+      {
+        "wcid": 40130,
+        "name": "Crystalline Wisp",
+        "level": 110,
+        "spawn_mass": 0.12,
+        "from_bestiary": [
+          "max_health",
+          "resist_health_drain"
+        ]
+      },
+      {
+        "wcid": 40131,
+        "name": "Incalescent Crystalline Wisp",
+        "level": 115,
+        "spawn_mass": 0.12,
+        "from_bestiary": [
+          "max_health",
+          "resist_health_drain"
+        ]
+      },
+      {
+        "wcid": 40134,
+        "name": "Crystalline Wisp",
+        "level": 110,
+        "spawn_mass": 0.12,
+        "from_bestiary": [
+          "max_health",
+          "resist_health_drain"
+        ]
+      }
+    ],
+    "acquire_radius_m": 60,
+    "cell_cap": 11,
+    "max_pull_size": 2,
+    "expected_yield_per_spot": 2.22
+  },
+  "town_kit_from": "tusker-armory"
+}

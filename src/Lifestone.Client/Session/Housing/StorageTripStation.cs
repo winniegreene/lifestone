@@ -341,7 +341,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 {
                     Stage = "armour-set";
                     var swap = new ArmourSwapResult();
-                    foreach (var h in ArmourSetSwap.Run(S, armour.Plan, Log, Describe, swap)) { yield return h; }
+                    foreach (var h in ArmourSetSwap.Run(S, armour.Plan, Log, Describe, swap, Context)) { yield return h; }
 
                     armour.Note(swap.Worn ? ArmourStoreEventKind.SetWorn : ArmourStoreEventKind.SwapFailed, swap.Worn ? armour.Plan.Pieces.Count : swap.Tried ? 1 : 0, swap.Worn ? armour.Plan.Dark.Count : 0);
                     Log("storage: armour set: " + (swap.Worn ? "worn" : "not worn") + ": " + swap.Why);

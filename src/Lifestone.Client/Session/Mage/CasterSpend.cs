@@ -373,5 +373,11 @@ internal sealed class RaisedSkills(IGearSkills inner, IReadOnlyList<CasterSkillS
     public int? Attribute(uint attribute) => inner.Attribute(attribute);
 
     /// <inheritdoc/>
+    public int? CurrentAttribute(uint attribute) => inner.CurrentAttribute(attribute);
+
+    /// <inheritdoc/>
     public int? VitalMax(uint vital) => inner.VitalMax(vital);
+
+    /// <inheritdoc/>
+    public int? BaseVitalMax(uint vital) => inner.BaseVitalMax(vital);
 }

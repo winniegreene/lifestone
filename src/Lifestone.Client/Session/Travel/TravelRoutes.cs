@@ -129,6 +129,9 @@ public sealed record TravelEdge(
     /// <summary>The <c>kind</c> of a walk-only join.</summary>
     public const string WalkKind = "walk";
 
+    /// <summary>A teleporter reached overland from From. Use triggers this spell on the server.</summary>
+    public uint? UseSpell { get; init; }
+
     /// <summary>
     /// Every flag of ACE's PortalBitmask, Unrestricted 0x01 to NoNewAccounts 0x200 (ACE.Entity/Enum/PortalBitmask.cs:6-21 @95ef426d).
     /// The world's rows reach it: BIT_OR of weenie_properties_int type 111 is 1023, its largest value 893.
@@ -763,11 +766,12 @@ public sealed class TravelRoutes
                 return ReadWalk(o, path, places);
             }
 
-            if (kind != "portal")
+            if (kind is not ("portal" or "use"))
             {
-                throw Fail(path + ".kind", $"'{kind}' is neither portal nor {TravelEdge.WalkKind}");
+                throw Fail(path + ".kind", $"'{kind}' must be portal, use or {TravelEdge.WalkKind}");
             }
 
+            uint? spell = kind == "use" ? (uint)o.Int("spell", 1, int.MaxValue) : null;
             var key = o.Text("key");
             var name = o.Text("name");
             var from = o.Text("from");
@@ -793,7 +797,7 @@ public sealed class TravelRoutes
                 throw Fail(path + ".walk_out", "is empty");
             }
 
-            if (walkIn is { Count: < 2 })
+            if (walkIn is { Count: < 2 } && (spell is null || walkIn.Count == 0))
             {
                 throw Fail(path + ".walk_in", "needs the door's front and at least one point of the way");
             }
@@ -808,7 +812,7 @@ public sealed class TravelRoutes
                 throw Fail(path + ".to", $"'{to}' is not a place");
             }
 
-            if (!fromPlace.Landblocks.Contains((ushort)(cell >> 16)))
+            if (spell is null && !fromPlace.Landblocks.Contains((ushort)(cell >> 16)))
             {
                 throw Fail(path + ".cell", $"landblock 0x{cell >> 16:X4} is not a landblock of place '{from}'");
             }
@@ -823,7 +827,7 @@ public sealed class TravelRoutes
                 throw Fail(path + ".min_level", $"{a} is above max_level {b}");
             }
 
-            return new TravelEdge(key, name, from, to, wcid, guid, cell, origin, destCell, destOrigin, min, max, bitmask, source, note, facing, walkOut, walkIn, QuestRestriction: quest);
+            return new TravelEdge(key, name, from, to, wcid, guid, cell, origin, destCell, destOrigin, min, max, bitmask, source, note, facing, walkOut, walkIn, QuestRestriction: quest) { UseSpell = spell };
         }
 
         /// <summary>A walk-only join: no portal, no facing, no walk in or out; its start in the From place and its end in the To place.</summary>

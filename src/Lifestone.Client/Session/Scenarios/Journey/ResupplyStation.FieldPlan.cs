@@ -20,7 +20,7 @@ public sealed partial class ResupplyRun
         var desk = OutfitScoreDesk.For(state);
         var ground = Context.Dungeon;
         if (desk.FieldMode != GearJudgeMode.On || desk.Rating is null || (desk.AllAroundFor(ground) && desk.OutdoorMode != GearJudgeMode.On)
-            || OutfitLinesDown(session) is not null || desk.SearchTerms(ground) is not { } terms)
+            || desk.SearchTerms(ground) is not { } terms)
         {
             return false;
         }
@@ -35,21 +35,22 @@ public sealed partial class ResupplyRun
         var q = state.Self.Qualities;
         var level = q.Level;
         var buffs = q.Enchantments;
-        var skills = new QualitiesSkills(q);
-        var lore = skills.Current(MageTemplate.ArcaneLore);
+        var projection = OutfitBuffs(session);
+        var skills = new QualitiesSkills(projection.Qualities);
+        var lore = new QualitiesSkills(q).Current(MageTemplate.ArcaneLore);
         var judge = Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _);
         // Anything taken off stays in her pack in the field. Never call into the live sale book on a worker.
         var wear = (judge.Wear ?? WearTerms.Default) with { StaysInPack = static _ => true };
         var search = OutfitSearch.Begin(owned, worn, judge.Context(skills, worn), wear,
             [new OutfitProfile("now", ground.Key, ground.Name, terms, null)],
-            desk.Freeze(owned.Select(p => p.Guid)), session.Clock.Time, desk.ArmourMode, OutfitWeighing.For(state));
+            desk.Freeze(owned.Select(p => p.Guid)).WithBuffs(state, projection), session.Clock.Time, desk.ArmourMode, OutfitWeighing.For(state));
         _fieldPlan = new FieldPlan(desk.Plan(search, report: false), Current, unquiet, session.Clock.Now);
         return true;
 
         List<OwnedArmour> Carried() => ArmourStore.ViewAll(state, [], new VillaArmourBook(), out _);
 
-        bool Current() => q.Level == level && q.Enchantments == buffs && skills.Current(MageTemplate.ArcaneLore) == lore
-            && OutfitLinesDown(session) is null && worn.SequenceEqual(SelfEquipJudge.Worn(state)) && owned.SequenceEqual(Carried());
+        bool Current() => q.Level == level && q.Enchantments == buffs && new QualitiesSkills(q).Current(MageTemplate.ArcaneLore) == lore
+            && worn.SequenceEqual(SelfEquipJudge.Worn(state)) && owned.SequenceEqual(Carried());
     }
 
     internal bool FieldReady => _fieldPlan?.Job.IsCompleted == true;
@@ -93,7 +94,6 @@ public sealed partial class ResupplyRun
 
         // Let the checked replacement finish once started, but never begin another under attack.
         var judge = Wardrobe.For(S.State).JudgeWithTerms(Context.Dungeon, Context.Spells, out _).WithOutfitNamed(_outfit.Names);
-        var skills = new QualitiesSkills(S.State.Self.Qualities);
         foreach (var jewel in plan.Jewellery)
         {
             if (field.Unquiet(S, Now) is not null)
@@ -110,7 +110,7 @@ public sealed partial class ResupplyRun
 
             var candidate = SelfEquipJudge.CandidateOf(S.State, item);
             var worn = SelfEquipJudge.Worn(S.State);
-            var choice = judge.Judge(candidate, worn, skills);
+            var choice = judge.Judge(candidate, worn, OutfitSkills());
             if (choice.Kind == SelfEquipKind.Wear)
             {
                 foreach (var h in WearChecked(choice)) { yield return h; }

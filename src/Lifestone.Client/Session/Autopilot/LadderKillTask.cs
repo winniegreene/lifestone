@@ -91,6 +91,20 @@ public sealed class LadderKillTask
     /// <summary>The ground the kill step hunts.</summary>
     public string Ground => Kill.Ground!;
 
+    // A ground can hold other lucrative creatures. Spend the task's voluntary pulls on its counter.
+    internal IReadOnlySet<uint> HuntKinds(Grounds.HuntingGround profile)
+    {
+        var kinds = Grounds.FightTargets.Wcids(profile).ToHashSet();
+        kinds.IntersectWith(Kill.Counts.Prepend(Kill.Target!).Select(t => t.Wcid.GetValueOrDefault()));
+        return kinds;
+    }
+
+    internal bool CanWalkToGiver(uint cell, Travel.TravelRoutes routes) =>
+        (cell & 0xFFFF) < Grounds.FightTargets.FirstIndoorCell
+        && Grounds.GroundCatalog.TryGet(Ground) is { Kind: Grounds.GroundKind.Outdoor } profile && profile.InLandblocks(cell)
+        && Quest.Steps[Kill.Index + 1] is { Kind: QuestStepKind.Go, Place: { } giver }
+        && routes.PlacesAt((ushort)(giver.Cell >> 16)).Any(p => p.Landblocks.Contains((ushort)(cell >> 16)));
+
     /// <summary>The count the task wants.</summary>
     public int Count => Kill.Count!.Value;
 

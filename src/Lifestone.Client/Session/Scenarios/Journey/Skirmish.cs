@@ -280,6 +280,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             var wcid = S.State.Objects.TryGet(guid, out var targetObject) ? targetObject.Weenie.WeenieClassId : 0u;
             var noLine = TakeLineGaveUp(guid); // the line just read gave this cast's bolt up: Life Magic takes this cast only, and the line is read again before the next (Skirmish.Line.cs)
+            _lineShots.RecheckRange(guid, ShotPosition(guid), FightScenario.ShotDropMovedMetres);
             var lifeStrike = noLine || _lineShots.BoltsGivenUp(guid); // M6 14 the Zefir: its bolts came to nothing: Harm Other, which no wall stops (Vitals/LifeStrike.cs)
             FightSnapshot snapshot = default;
             var move = FightMoveKind.Bolt;

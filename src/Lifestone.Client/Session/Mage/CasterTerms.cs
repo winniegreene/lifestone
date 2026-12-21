@@ -291,10 +291,10 @@ public sealed record CasterFold(uint WieldedCaster, double Defence, double ManaF
 
     /// <summary>Her fold now (see the class remarks).</summary>
     /// <param name="state">The read model.</param>
-    public static CasterFold Of(GameState state)
+    public static CasterFold Of(GameState state) => Over(WieldedCasterOf(state), state.Self.Qualities.Enchantments);
+
+    internal static CasterFold Over(uint wielded, System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> all)
     {
-        var wielded = WieldedCasterOf(state);
-        var all = state.Self.Qualities.Enchantments;
         return all.IsDefaultOrEmpty
             ? None with { WieldedCaster = wielded }
             : new CasterFold(wielded, Sum(all, DefenceKey), Product(all, ManaKey), Sum(all, ElementalKey));

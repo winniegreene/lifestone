@@ -1214,7 +1214,11 @@ public sealed record WalkModel(float DoorwayLean, float StopWithinMetres, double
 /// <param name="AcquireRadiusMetres">How far from the spot a creature is sought, in metres.</param>
 /// <param name="CellCap">The most cells one hunt visits.</param>
 /// <param name="ExpectedYieldPerSpot">The expected creatures in the band per spot.</param>
-public sealed record OutdoorGround(IReadOnlyList<OutdoorCell> Cells, IReadOnlyList<GroundCreature> Creatures, float AcquireRadiusMetres, int CellCap, double ExpectedYieldPerSpot);
+public sealed record OutdoorGround(IReadOnlyList<OutdoorCell> Cells, IReadOnlyList<GroundCreature> Creatures, float AcquireRadiusMetres, int CellCap, double ExpectedYieldPerSpot)
+{
+    /// <summary>Maximum size of a voluntary pull including the target's answering friends. Zero leaves pulls unrestricted. Defence always takes priority.</summary>
+    public int MaxPullSize { get; init; }
+}
 
 /// <summary>An outdoor cell of a ground.</summary>
 /// <param name="Cell">The outdoor cell id.</param>

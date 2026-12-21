@@ -119,7 +119,9 @@ section of [session.md](session.md).
   the others. Only eligible targets with a usable line contribute to an area spell. A ring aims at the
   healthiest of those within its reach.
 - She compares bolts, other War spells, the matching vulnerability and Drain Health Other. A drain must
-  fit the missing health even if a bolt in the air misses. She counts travel time once when comparing
+  fit the missing health even if a bolt in the air misses. She skips an optional attack drain when the
+  bolt's lowest hit can finish the target, counting a vulnerability only if it lasts until impact.
+  She counts travel time once when comparing
   a run of bolts with a vulnerability first. After a resist she checks the updated health and costs
   before retrying within the same attempt limit. Each retry of a projectile checks the line again.
 - Once the cast animation finishes and her hands are ready, she can start a second bolt while the first
@@ -398,6 +400,9 @@ section of [session.md](session.md).
   hand-set rule that a Tusker Guard gets bolts only.
 - **A target her bolts cannot hurt** (2026-11-16), such as one hovering out of a projectile's reach, is fought with
   Life Magic's direct damage (Harm Other, the drains), which has no projectile.
+  Two unanswered bolts from the same position also trigger a fallback. A flying bolt can miss a moving
+  target on a clear line. If the target closes appreciably or she moves, she checks the line again from
+  the new position. Shots stopped by the world still follow the obstruction rules.
 - **A Mastery before a roll** (2026-11-23; session.md section 213). Before a recipe's roll she casts the strongest
   Mastery Self of the roll's skill that she knows, and her chance is weighed with it counted.
 - **Alchemy** (M6 D136; confirmed 2026-11-22). Her level-up credits bank. She trains Alchemy from them only when a job
@@ -555,9 +560,10 @@ with that option on until Dora's proof flips the default. Each option needs the 
   1. Rebind at the lifestone when her bind is wrong.
   2. Quest, kill-task and daily turn-ins at home, which pay experience.
   3. Spend her experience.
-  4. Start the armour math, frozen after the spend, so it is not run again. A piece gained or lost since the snapshot is
-     named in the log. Her own buffs are up first: with one down she makes her pass before the math, so the outfit and
-     the gear keep are judged on the sheet she hunts with (the owner, 2026-12-14).
+  4. Compare outfits using a snapshot taken after spending experience. Keep her active buffs, including the bot's,
+     and calculate the stats she could reach with her own spells. The comparison costs no casts. Before changing
+     gear, check the chosen pieces against the stats she will have when the old gear comes off. Cast only what
+     she needs to equip those pieces or activate their spells.
   5. Sell the scarab peas she carries, for cash, at the first vendor that buys them.
   6. Buy everything for her next outing, for the union of the grounds she can reach before her next visit: spells and
      scrolls, components, the gear floor, mana stones and Mana Potions. No health drink and no tincture of any kind. If
@@ -1138,7 +1144,14 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     window is the floor the simulator proved to the top of the run, and no level between ends it. Massein's round is
     measured: Dora at level 80 (run rothe-daily-2) took 24.1 minutes from the home pass to the reward line, 15,599,999
     paid, 42M an hour against her 17.25M to 20.52M, so it pays 9.5M a round more than hunting. Zahir's walk is not
-    measured, and its ground is not in a run without `--autopilot-grounds-dir`, so it waits there.
+    measured. With dailies on or in report mode, `tools/climb.ps1` prepares the generated ground of an enabled
+    kill task and passes the ready directory to the client. An explicit directory still has to contain the ground.
+    Keeping Malignant Tabernacle out of automatic ordinary hunts does not prevent Zahir's task. A `never` entry
+    excludes the ground from automatic preparation.
+  - **Oorjit's daily runs from 80 to 126 in Qwinnie's template.** She takes the Resonant Portal, speaks to Oorjit,
+    kills 100 roaming wisps and returns on foot. The reward is 20% of the XP between levels at turn-in, capped at
+    20M (ACE World v0.9.296, emote 57708). Level 50 opens the portal. The later start gives her more room
+    to survive two wisps together. See [Outdoor hunting](outdoor-hunting.md) for the route and orders.
   - **Rothe's daily: 40 to 126** (the owner, 2026-12-18). Its pay is 1.33 times the next level's
     experience, at most 5,000,000 (ACE `GrantLevelProportionalXp`; the server's 4% makes 5.2M), so it is capped from
     level 46 up. A round is worth the reward and the 25 Gladiators' 31,200 each: 5.98M from level 46, 2.0M at level 30.
@@ -1160,8 +1173,9 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     matchup on a lower sheet, as Rothe's had.
   This replaces the two rate rules that asked a later round to pay more an hour than her ground (the kill task's of
   2026-11-19 and the dailies' of 2026-12-09), measured over the run's whole history: both are gone.
-- **The daily kill tasks** (the owner, 2026-12-09). Zahir's elementals, Corporal Massein's Mosswart Townsfolk and
-  Lieutenant Rothe's Tumerok Gladiators are taken again whenever their 20-hour timer allows, when her level is in the
+- **The daily kill tasks** include Zahir's elementals, Corporal Massein's Mosswart Townsfolk,
+  Lieutenant Rothe's Tumerok Gladiators and Oorjit's Crystalline Wisps. She takes them again when their
+  20-hour timers allow, when her level is in the
   band the simulator proved and her file's levels for the daily hold her level ("Repeats by level window"). A kind the simulator reads Deadly is
   never hunted. Her settings file's `daily_quests` decides them, and `--daily-quests` overrides it for a run
   ([session.md](session.md) section 115, "The daily kill tasks"). The owner turned them on for Qwinnie's climb without

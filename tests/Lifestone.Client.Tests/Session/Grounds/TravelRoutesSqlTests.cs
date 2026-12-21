@@ -60,7 +60,7 @@ public sealed class TravelRoutesSqlTests
         const long Setup = 1, DefaultScale = 39, PhysicsState = 93;
         const long Ethereal = 0x4, ReportCollisions = 0x8;
         var routes = TravelRoutes.Default;
-        var wcids = new HashSet<uint>(routes.Edges.Select(e => e.Wcid));
+        var wcids = new HashSet<uint>(routes.Edges.Where(e => e.UseSpell is null && !e.Walk).Select(e => e.Wcid));
         foreach (var g in routes.GroundKeys)
         {
             wcids.UnionWith(routes.RoutesFor(g).Where(r => r.Run is not null).Select(r => r.Run!.EntryWcid));
@@ -164,6 +164,8 @@ public sealed class TravelRoutesSqlTests
         wcids.UnionWith(IslandExitWcids);
         var gemWcids = new HashSet<uint>(routes.Gems.Select(g => g.Wcid));
         var gemSpells = new HashSet<uint>(routes.Gems.Select(g => g.Spell));
+        gemSpells.UnionWith(routes.Edges.Where(e => e.UseSpell.HasValue).Select(e => e.UseSpell!.Value));
+        guids.UnionWith([0x7326C041u, 0x7326B02Du, 0x7326A038u]);
         using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
         {
@@ -173,6 +175,7 @@ public sealed class TravelRoutesSqlTests
             ["weenie_properties_d_i_d"] = r => r.L("type") == SpellDid && gemWcids.Contains((uint)r.L("object_Id")),
             ["weenie_properties_string"] = r => (r.L("type") == NameString && gemWcids.Contains((uint)r.L("object_Id"))) || (r.L("type") == QuestRestrictionString && wcids.Contains((uint)r.L("object_Id"))),
             ["spell"] = r => gemSpells.Contains((uint)r.L("id")),
+            ["weenie_properties_emote_action"] = r => r.L("emote_Id") is 77651 or 77652,
         });
 
         var instances = tables["landblock_instance"].View().ToLookup(r => (uint)r.L("guid"));
@@ -205,6 +208,17 @@ public sealed class TravelRoutesSqlTests
             Assert.True(row.Cell == e.Cell, $"{e.Key}: cell 0x{e.Cell:X8} vs the SQL's 0x{row.Cell:X8}");
             Same(e.Origin, row.Origin, e.Key + " origin");
             SameFacing(e.Facing, e.Guid, e.Key);
+            if (e.UseSpell is { } id)
+            {
+                var actions = tables["weenie_properties_emote_action"].View();
+                Assert.Equal((int)Assert.Single(actions, r => r.L("type") == 36).L("min"), e.MinLevel);
+                Assert.Equal((uint)Assert.Single(actions, r => r.L("type") == 19).L("spell_Id"), id);
+                var spell = Assert.Single(tables["spell"].View(), r => r.L("id") == id);
+                Assert.Equal((uint)spell.L("position_Obj_Cell_ID"), e.DestCell);
+                Same(e.DestOrigin, new System.Numerics.Vector3((float)spell.F("position_Origin_X"), (float)spell.F("position_Origin_Y"), (float)spell.F("position_Origin_Z")), e.Key + " spell landing");
+                continue;
+            }
+
             var dest = Assert.Single(destinations[e.Wcid]);
             Assert.True((uint)dest.L("obj_Cell_Id") == e.DestCell, $"{e.Key}: destination cell 0x{e.DestCell:X8} vs the SQL's 0x{dest.L("obj_Cell_Id"):X8}");
             Same(e.DestOrigin, new System.Numerics.Vector3((float)dest.F("origin_X"), (float)dest.F("origin_Y"), (float)dest.F("origin_Z")), e.Key + " destination");
@@ -299,6 +313,10 @@ public sealed class TravelRoutesSqlTests
         // M6 4 F2 (4-R11, D28): this test is the places' source. Every landblock of every place is a landblock of a row it already checks: an edge's cell or destination, the start lifestone, the gem's destination, an island exit's drop or a
         // Fort Tethana guid's cell (the file's places carry this as their `source`).
         var rowLandblocks = new HashSet<ushort>();
+        foreach (var gen in instances.SelectMany(group => group).Where(r => r.L("weenie_Class_Id") == 73173))
+        {
+            rowLandblocks.Add((ushort)(gen.L("obj_Cell_Id") >> 16));
+        }
         foreach (var e in routes.Edges)
         {
             rowLandblocks.Add((ushort)(e.Cell >> 16));

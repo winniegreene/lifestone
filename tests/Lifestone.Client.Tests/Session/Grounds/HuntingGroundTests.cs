@@ -568,7 +568,27 @@ public sealed class HuntingGroundTests
     }
 
     [Fact]
-    public void The_outdoor_grounds_have_the_empty_supplies_section()
+    public void An_outdoor_mage_can_carry_the_same_kit_as_a_dungeon_mage()
+    {
+        var crag = GroundCatalog.Get("crystalline-crag");
+        var armory = GroundCatalog.Get("tusker-armory");
+        Assert.Equal(armory.Home, crag.Home);
+        Assert.Equal(armory.Supplies.Stock, crag.Supplies.Stock);
+        Assert.NotEmpty(crag.Supplies.Stock);
+        Assert.Equal(armory.SpellPlan, crag.SpellPlan);
+        Assert.Equal(armory.Components, crag.Components);
+        Assert.Equal(armory.Vendors.Select(v => v.Wcid), crag.Vendors.Select(v => v.Wcid));
+        Assert.Equal(armory.TownStock.Select(t => t.Wcid), crag.TownStock.Select(t => t.Wcid));
+
+        const string file = "crystalline-crag.json";
+        var json = GroundCatalog.ResourceText(file)!;
+        var error = Assert.Throws<GroundProfileException>(() => GroundCatalog.Parse(file,
+            json.Replace("\"tusker-armory\"", "\"crystalline-crag\"", StringComparison.Ordinal)));
+        Assert.Equal("$.town_kit_from", error.JsonPath);
+    }
+
+    [Fact]
+    public void The_outdoor_fighter_grounds_have_the_empty_supplies_section()
     {
         foreach (var key in new[] { "low-b-belt", "low-north-forest-mix" })
         {

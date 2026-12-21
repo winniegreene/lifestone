@@ -40,6 +40,9 @@ public sealed class HerFrame
     /// <summary>The cast chance her wardrobe keeps (<see cref="Quartermaster.Wardrobe.KeepCastChance"/>).</summary>
     internal double KeepCastChance { get; }
 
+    internal HerFrame WithBuffs(GameState state, GearBuffs buffs) => new(buffs.Qualities, Name, Guid, Knows, HerCaster.Of(state, buffs.Qualities), _wornNow,
+        (piece, type) => buffs.Armour(type, Lines(piece, type)), KeepCastChance);
+
     /// <summary>The state as it stands, read as it is asked: the game thread's.</summary>
     /// <param name="state">The live state.</param>
     /// <param name="now">The session clock, for the armour lines the ledger holds.</param>
@@ -86,7 +89,7 @@ internal sealed record HerCaster(ImmutableArray<WarFactor> Factors, bool Mastere
 {
     private static readonly HerCaster None = new(default, false, 1.0, 1.0, false);
 
-    public static HerCaster Of(GameState state)
+    public static HerCaster Of(GameState state, PlayerQualities? projected = null)
     {
         var fold = CasterFold.Of(state);
         if (fold.WieldedCaster == 0)
@@ -100,6 +103,12 @@ internal sealed record HerCaster(ImmutableArray<WarFactor> Factors, bool Mastere
         }
 
         var intrinsic = CasterIntrinsic.Of(fold.WieldedCaster, a, fold);
+        // Appraisals include the real aura. Strip that first, then apply the one the gear check predicts.
+        if (projected is not null)
+        {
+            fold = CasterFold.Over(fold.WieldedCaster, projected.Enchantments);
+        }
+
         var enchantments = a.ItemEnchantments.IsDefaultOrEmpty ? [] : a.ItemEnchantments.ToArray();
         var add = CasterSpells.Top(enchantments, CasterFold.ElementalKey, aura: true, 0) + CasterSpells.Top(enchantments, CasterFold.ElementalKey, aura: false, 0) + fold.Elemental;
         var defenceAdd = CasterSpells.Top(enchantments, CasterFold.DefenceKey, aura: true, 0) + CasterSpells.Top(enchantments, CasterFold.DefenceKey, aura: false, 0) + fold.Defence;

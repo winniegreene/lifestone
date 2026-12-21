@@ -523,7 +523,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         context.Facts.CombatOptions = JourneyStations.CombatOptionsFor(factory) ?? context.Facts.CombatOptions;
         context.Facts.LadderBoltCap = options.Job == AutopilotJob.LevelUp ? () => _ladderBolt : null;
         context.Facts.HuntKinds = options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job
-            ? key => AutomaticHunt() ? options.FirstPick.PlanFor(key) : null : null;
+            ? key => SteeringKillTask() is { } task && task.Ground == key && _ground.Key == key
+                && _options.Trial is not { Steers: true } && _options.Leases.Current is not { Steers: true, Until.Kind: not HuntUntilKind.Rating }
+                ? task.HuntKinds(_ground)
+                : AutomaticHunt() ? options.FirstPick.PlanFor(key) : null
+            : null;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
         _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, AccountFormula.StarterFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
         _counters = Quartermaster.TripDesk.Stated(_ground, _floorOnly.Keys); // M6 16 E5d: the job's statement; the session's trip desk adopts it at the first step (AutopilotScenario.Trips.cs)
@@ -1299,6 +1303,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             case AutopilotPlace.Dead:
                 return UnscriptedDeath();
             default:
+                if (place == AutopilotPlace.Elsewhere && OnWayToTask(session))
+                {
+                    return DepartForHunt("continue on foot from the task giver");
+                }
+
                 if (place == AutopilotPlace.Elsewhere && StartInPlaceStep(session) is { } inPlace)
                 {
                     return inPlace; // a run with no audit: the same rule before the recall home
@@ -2052,6 +2061,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         audit.Place = place.ToString().ToLowerInvariant();
         if (place is not (AutopilotPlace.Home or AutopilotPlace.Ground))
         {
+            if (place == AutopilotPlace.Elsewhere && OnWayToTask(session))
+            {
+                return new AuditDecision(null); // The cycle check and departure gate still run before the walk.
+            }
+
             if (place == AutopilotPlace.Elsewhere && StartInPlaceStep(session) is { } inPlace)
             {
                 return new AuditDecision(inPlace); // a hunt order for the ground she stands on is taken or waited for here, before any recall home (AutopilotScenario.StartInPlace.cs)
@@ -2582,6 +2596,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return trip; // M6 sprint (m6-trip-before-way-out): a trip the counters call now is made from home, so the arrival in the ground calls none
         }
 
+        return DepartForHunt(why);
+    }
+
+    private ScenarioStatus DepartForHunt(string why)
+    {
         // Resolve the destination once before checking its plan. A switch
         // can be leaving a ground that has already been set aside.
         if (LeavingHeld(why) is { } held)
