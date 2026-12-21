@@ -13,6 +13,8 @@ Dora is the character a load makes by default ([session.md](session.md) section 
 | `pwsh -File tools\dora.ps1 -FromFile <file> ...` | The load as Dora, with every `dora.ps1` test (`-Hunt`, `-Walk`, ...) after it. |
 | `pwsh -File tools\dora.ps1 -CopyOf <name> ...` | Saves `<name>`, then loads that file as Dora. One path: no second copy routine. |
 
+`-FromFile` also reads a saved `lifestone-live-character-v1` level snapshot. The player, inventory and wielded rows are translated in memory using the character-file row reader. The original snapshot stays unchanged and the run's `character.json` holds the translated file. The snapshot's account name is not copied. A snapshot has no settings file of its own, so Dora follows the same source-name settings lookup and template fallback as any other load. The usual load restrictions still apply.
+
 ## The save
 
 The save reads the shard by `SELECT`s only, through the read-only `server\runtime\mariadb-ace.cnf` (`tools\lib\CharacterFile.psm1`, `Get-CharacterFileSql`). It never reads

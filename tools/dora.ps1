@@ -22,6 +22,7 @@
     docs/character-file.md): one path, no second copy routine. Implies -Fresh; refused with -Level, -Build, -SkipBuild, -Settings and -FromFile.
 
 .PARAMETER FromFile
+    Also accepts a saved lifestone-live-character-v1 level snapshot. Its player, inventory and wielded rows are translated in memory to a character file; the snapshot is never changed. The run's character.json contains the translated file.
     A character file (docs/character-file.md) to load as Dora: her level and experience, innate attributes, the experience on each attribute, vital and skill, her trained and specialised skills, her spellbook and none more, and every
     item of the file built from its property rows by the server mod's item build, in its pack and place, worn in its slot; what the file does not hold is cleared. The build's Done step compares her sheet and what she carries to the
     file field by field, and after the build the launcher reads her back from the shard and compares every item and every row to the file, naming each difference. Her settings file is written from the source's Autopilot-<name>.ini as

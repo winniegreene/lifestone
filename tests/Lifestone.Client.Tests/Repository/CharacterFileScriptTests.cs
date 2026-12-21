@@ -111,6 +111,47 @@ public sealed class CharacterFileScriptTests : IDisposable
         """;
 
     [Fact]
+    public void A_live_snapshot_uses_the_character_row_reader_and_rejects_inconsistent_inventory()
+    {
+        var path = Path.Combine(_folder, "snapshot.json");
+        var output = Run($$"""
+            function Biota($id, $type) {
+                $b = @{ id=$id; weenie_class_id=42; weenie_type=$type }
+                foreach ($k in 'attribute','attribute2nd','skill','spell_book','enchantment_registry','position','int','int64','float','bool','string','did','iid') { $b["biota_properties_$k"] = @() }
+                return $b
+            }
+            $p = Biota 100 1
+            $p.biota_properties_int = @(@{type=25;value=45},@{type=24;value=7})
+            $p.biota_properties_int64 = @(@{type=1;value=12345},@{type=2;value=90})
+            $p.biota_properties_spell_book = @(@{spell=27})
+            $p.biota_properties_attribute = @(@{type=1;init_level=10;level_from_cp=5;cp_spent=100})
+            $p.biota_properties_skill = @(@{type=34;sac=3;init_level=10;level_from_pp=2;pp=20})
+            $item = Biota 200 35
+            $item.biota_properties_iid = @(@{type=3;value=100})
+            $item.biota_properties_int = @(@{type=10;value=16})
+            $item.biota_properties_string = @(@{type=1;value="Wand`tFire`n"})
+            $item.biota_properties_spell_book = @(@{spell=28;probability=1})
+            $s = @{ format='lifestone-live-character-v1'; utc='2026-12-21T03:45:54Z'; character='Example'; level=45; xp=12345
+                player_row=$p; character_row=@{id=100;name='Example';is_deleted=$false;delete_time=0;character_properties_quest_registry=@();character_properties_title_book=@()}; inventory=@(); wielded=@($item) }
+            Set-Content -LiteralPath '{{path}}' -Value ($s | ConvertTo-Json -Depth 20) -Encoding utf8
+            $f = Read-CharacterFile '{{path}}'
+            "level=$($f.sheet.level) xp=$($f.sheet.totalXp) available=$($f.sheet.availableXp) spells=$($f.sheet.spells -join ',') items=$($f.items.Count) where=$($f.items[0].where) slot=$($f.items[0].slot)"
+            "text=$($f.items[0].rows['string 1'] -ceq "Wand`tFire`n") itemspell=$($f.items[0].spells -join ',')"
+            $s.xp = 5
+            try { ConvertFrom-LiveCharacterSnapshot $s } catch { "xp: $($_.Exception.Message)" }
+            $s.xp = 12345; $item.biota_properties_iid[0].value = 999
+            try { ConvertFrom-LiveCharacterSnapshot $s } catch { "wielder: $($_.Exception.Message)" }
+            $item.biota_properties_iid[0].value = 100; $s.inventory = @($item)
+            try { ConvertFrom-LiveCharacterSnapshot $s } catch { "duplicate: $($_.Exception.Message)" }
+            """);
+        Assert.Contains("level=45 xp=12345 available=90 spells=27 items=1 where=worn slot=16", output, StringComparison.Ordinal);
+        Assert.Contains("text=True itemspell=28 1", output, StringComparison.Ordinal);
+        Assert.Contains("xp: snapshot: level or experience disagrees", output, StringComparison.Ordinal);
+        Assert.Contains("wielder: snapshot: worn item has another wielder", output, StringComparison.Ordinal);
+        Assert.Contains("duplicate: snapshot: duplicate or invalid biota id", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_save_is_read_only_selects_and_its_rows_become_every_item_with_its_place_order_and_rows()
     {
         var output = Run(HandMadeSource + """

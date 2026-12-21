@@ -323,6 +323,9 @@ public sealed partial class VitalsKeeper
     /// <summary>What this pass went on under, when no means filled the stamina and she may not rest for it (<see cref="RestPolicy"/>), or null.</summary>
     public string? WentOn { get; private set; }
 
+    /// <summary>The mana transfer needed a stamina rest that the rest policy forbids.</summary>
+    public bool TransferRestDeclined { get; private set; }
+
     /// <summary>True once a pass went on for want of Revitalize Self in her book (she may not rest for the stamina); the learn pick is asked for the scroll alone (<c>LogisticsCounters.NoteRevitalizeWanted</c>). Kept for the session.</summary>
     public bool RevitalizeMissing { get; private set; }
 
@@ -405,6 +408,7 @@ public sealed partial class VitalsKeeper
         _staminaActive = false;
         _staminaWentOn = false;
         WentOn = null;
+        TransferRestDeclined = false;
         _halted = false;
         _kitAside = false;
         _potionAside = false;
@@ -681,6 +685,7 @@ public sealed partial class VitalsKeeper
 
         if (stamina.Move == StaminaMove.GoOn && decision.Step == ManaStep.RestStamina && !Needs.NoManaRest)
         {
+            TransferRestDeclined = true;
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"vitals: no rest for the transfer's stamina at {at}: {stamina.Why}; she goes on (stamina {s} of {sMax})"));
             return Finish(now);
         }

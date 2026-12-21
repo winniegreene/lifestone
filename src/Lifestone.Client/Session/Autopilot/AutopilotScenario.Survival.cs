@@ -45,6 +45,7 @@ public sealed partial class AutopilotScenario
     private double _survivalHaltAt;
     private double _survivalModeAt;
     private double _survivalAsideUntil = double.NegativeInfinity;
+    private double _survivalManaAsideUntil = double.NegativeInfinity;
     private string _survivalDown = string.Empty;
     private int _survivalHoldsCycle;
     private int _survivalHoldsRun;
@@ -178,6 +179,7 @@ public sealed partial class AutopilotScenario
             RaceWhy = _guard?.RaceWhy,
             MayLeaveRace = down is null && RaceLeaveState(),
             MayWait = down is null && !SurvivalRule.KeepsItsOwnBars(_state) && _context.Keeper is not null && _clock >= _survivalAsideUntil,
+            ManaWaitAside = _clock < _survivalManaAsideUntil,
             MayLeave = down is null && _state == AutopilotState.Trip,
             InFight = false,
             Attackers = _survivalAttackers,
@@ -337,6 +339,13 @@ public sealed partial class AutopilotScenario
         {
             case VitalsKeeperState.Ready:
                 _survivalKeeper = false;
+                if (keeper.TransferRestDeclined)
+                {
+                    // The keeper cannot refill mana without a stamina rest. Allow the walk to continue until the next mana check, while retaining health and danger checks.
+                    _survivalManaAsideUntil = _clock + SurvivalAsideSeconds;
+                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"survival: {StateName(_state)}: go: the transfer needs a forbidden stamina rest, no new mana wait for {SurvivalAsideSeconds:0} s"));
+                }
+
                 if (keeper.WentOn is { } wentOn)
                 {
                     if (keeper.RevitalizeMissing)

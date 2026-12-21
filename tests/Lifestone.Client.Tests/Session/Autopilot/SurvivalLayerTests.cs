@@ -36,6 +36,19 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Equal(SurvivalVerdict.Go, SurvivalRule.Decide(in input, Lines).Verdict);
     }
 
+    [Fact]
+    public void A_declined_transfer_rest_only_sets_aside_the_mana_wait()
+    {
+        var lowMana = Fine() with { ManaPercent = 23, ManaWaitAside = true };
+        Assert.Equal(SurvivalVerdict.Go, SurvivalRule.Decide(in lowMana, Lines).Verdict);
+        var hurt = lowMana with { HealthPercent = 49 };
+        Assert.Equal(SurvivalReason.Heal, SurvivalRule.Decide(in hurt, Lines).Reason);
+        var tired = lowMana with { StaminaPercent = 14 };
+        Assert.Equal(SurvivalReason.Stamina, SurvivalRule.Decide(in tired, Lines).Reason);
+        var retry = lowMana with { ManaWaitAside = false };
+        Assert.Equal(SurvivalReason.Mana, SurvivalRule.Decide(in retry, Lines).Reason);
+    }
+
     [Theory]
     [InlineData(49, 100, 100, SurvivalReason.Heal)]
     [InlineData(100, 100, 14, SurvivalReason.Stamina)]

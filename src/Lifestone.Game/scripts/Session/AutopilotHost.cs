@@ -254,6 +254,14 @@ public sealed partial class AutopilotHost : Node
         SetupStopFile(hostOptions);
         SetupOrders(logic, book, bookCharacter);
         SetupSteer(hostOptions);
+        // Keep the watched climber in the upper left. Other clients keep their own window frames.
+        if (OperatingSystem.IsWindows() && _steerFolder is not null &&
+            _jobOptions is { Climber: "Qwinnie" } && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Windowed)
+        {
+            DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, true);
+            DisplayServer.WindowSetPosition(Vector2I.Zero);
+        }
+
         TellStartPending(); // M7 slice S4 (the review): an unattended start is pending from the setup on
         _closeGate = new WindowCloseGate(() => _logic.Mode, why => _logic.Stop(why), message => Log.Info(LogCategory, message));
         host.CloseDeferral = () => _closeGate.Request() == CloseDecision.Wait; // M5 7 F18: a window close during a run recalls home first (SessionHost._Notification)

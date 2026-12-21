@@ -112,6 +112,9 @@ public readonly record struct SurvivalInput
     /// <summary>The layer may hold this activity (not a state that keeps its own bars, not standing down).</summary>
     public bool MayWait { get; init; }
 
+    /// <summary>The keeper declined a stamina rest for the mana transfer; other waits remain available.</summary>
+    public bool ManaWaitAside { get; init; }
+
     /// <summary>The layer may end this activity.</summary>
     public bool MayLeave { get; init; }
 
@@ -239,7 +242,7 @@ public static partial class SurvivalRule
             return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Stamina, string.Create(CultureInfo.InvariantCulture, $"{numbers}; stamina {word} {stamina}%, on to {lines.BackStamina}%"));
         }
 
-        if (input.ManaPercent < mana)
+        if (!input.ManaWaitAside && input.ManaPercent < mana)
         {
             return new SurvivalDecision(SurvivalVerdict.Wait, SurvivalReason.Mana, string.Create(CultureInfo.InvariantCulture, $"{numbers}; mana {word} {mana}%, on to {lines.BackMana}%"));
         }

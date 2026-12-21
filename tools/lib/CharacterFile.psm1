@@ -248,6 +248,96 @@ function ConvertTo-CharacterFileJson {
     return ($File | ConvertTo-Json -Depth 8)
 }
 
+function ConvertFrom-LiveCharacterSnapshot {
+    <# Translate the saved live-character rows into the same tagged rows as Get-CharacterFileSql. No server access. #>
+    param([Parameter(Mandatory)] [System.Collections.IDictionary] $Snapshot)
+    function Require-Fields($Object, [string[]] $Fields, [string] $Context) {
+        if ($Object -isnot [System.Collections.IDictionary]) { throw "snapshot: $Context is not a row" }
+        foreach ($field in $Fields) { if (-not $Object.Contains($field) -or $null -eq $Object[$field]) { throw "snapshot: $Context has no $field" } }
+    }
+    function Get-RowSet($Object, [string] $Key) {
+        if (-not $Object.Contains($Key) -or $Object[$Key] -isnot [array]) { throw "snapshot: missing or invalid $Key" }
+        return ,$Object[$Key]
+    }
+    function Get-RowProperty($Object, [string] $Kind, [uint32] $Type) {
+        $found = @((Get-RowSet $Object "biota_properties_$Kind") | Where-Object { $_['type'] -eq $Type })
+        if ($found.Count -gt 1) { throw "snapshot: duplicate $Kind $Type" }
+        if ($found.Count) { Require-Fields $found[0] @('value') $Kind; return $found[0]['value'] }
+        return 0
+    }
+    Require-Fields $Snapshot @('format','utc','character','level','xp','player_row','character_row','inventory','wielded') 'root'
+    if ($Snapshot['format'] -ne 'lifestone-live-character-v1') { throw 'snapshot: unsupported format' }
+    $player = $Snapshot['player_row']; $character = $Snapshot['character_row']
+    Require-Fields $player @('id','weenie_class_id','weenie_type') 'player'
+    Require-Fields $character @('id','name','is_deleted','delete_time') 'character'
+    $id = [uint32]$player['id']
+    if (-not $id -or $id -ne [uint32]$character['id'] -or $character['name'] -cne $Snapshot['character'] -or $character['is_deleted'] -or $character['delete_time']) { throw 'snapshot: character identity or deletion state does not match' }
+    if ($Snapshot['character'] -notmatch '^[A-Za-z][A-Za-z0-9 ''-]{0,31}$') { throw 'snapshot: invalid character name' }
+    if ((Get-RowProperty $player 'int' $script:LevelInt) -ne $Snapshot['level'] -or (Get-RowProperty $player 'int64' $script:TotalXpInt64) -ne $Snapshot['xp']) { throw 'snapshot: level or experience disagrees with player rows' }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    function Add-TaggedRow([object[]] $Fields) {
+        $line = ($Fields | ForEach-Object { if ($_ -is [IFormattable]) { $_.ToString($null, [Globalization.CultureInfo]::InvariantCulture) } else { [string]$_ } }) -join "`t"
+        if ($line -match '[\r\n]') { throw 'snapshot: invalid row text' }
+        $lines.Add($line)
+    }
+    Add-TaggedRow @('char', $id, $Snapshot['character'])
+    foreach ($spec in @(@('attribute','attr'), @('attribute2nd','vital'), @('skill','skill'))) {
+        foreach ($r in @((Get-RowSet $player "biota_properties_$($spec[0])") | Sort-Object { $_['type'] })) {
+            if ($spec[1] -eq 'skill') {
+                Require-Fields $r @('type','sac','init_level','level_from_pp','pp') 'skill'
+                Add-TaggedRow @('skill',$r['type'],$r['sac'],$r['init_level'],$r['level_from_pp'],$r['pp'])
+            } else {
+                Require-Fields $r @('type','init_level','level_from_cp','cp_spent') $spec[0]
+                Add-TaggedRow @($spec[1],$r['type'],$r['init_level'],$r['level_from_cp'],$r['cp_spent'])
+            }
+        }
+    }
+    foreach ($r in @((Get-RowSet $player 'biota_properties_spell_book') | Sort-Object { $_['spell'] })) {
+        Require-Fields $r @('spell') 'spell'; Add-TaggedRow @('spell',$r['spell'])
+    }
+    Add-TaggedRow @('cench', (Get-RowSet $player 'biota_properties_enchantment_registry').Count)
+    Add-TaggedRow @('cpos', (Get-RowSet $player 'biota_properties_position').Count)
+    Add-TaggedRow @('quests', (Get-RowSet $character 'character_properties_quest_registry').Count)
+    Add-TaggedRow @('titles', (Get-RowSet $character 'character_properties_title_book').Count)
+    $inventory = Get-RowSet $Snapshot 'inventory'; $wielded = Get-RowSet $Snapshot 'wielded'
+    $seen = @{}; $worn = @{}; $packs = @{}
+    foreach ($q in $wielded) { Require-Fields $q @('id') 'wielded item'; $worn[[uint32]$q['id']] = $true }
+    foreach ($q in $inventory) {
+        Require-Fields $q @('id','weenie_type') 'inventory item'
+        if ($q['weenie_type'] -eq $script:ContainerType -and (Get-RowProperty $q 'iid' $script:ContainerIid) -eq $id) { $packs[[uint32]$q['id']] = $true }
+    }
+    foreach ($q in @($player) + @(@($inventory) + @($wielded) | Sort-Object { $_['id'] })) {
+        Require-Fields $q @('id','weenie_class_id','weenie_type') 'biota'
+        $gid = [uint32]$q['id']
+        if (-not $gid -or $seen.ContainsKey($gid)) { throw 'snapshot: duplicate or invalid biota id' }; $seen[$gid] = $true
+        if ($gid -ne $id) {
+            $owner = [uint32](Get-RowProperty $q 'iid' $script:ContainerIid)
+            $where = if ($worn.ContainsKey($gid)) {
+                if ((Get-RowProperty $q 'iid' $script:WielderIid) -ne $id) { throw 'snapshot: worn item has another wielder' }; 'worn'
+            } elseif ($owner -eq $id) { 'main' } elseif ($packs.ContainsKey($owner)) { 'pack' } else { throw 'snapshot: item is outside the character inventory' }
+            Add-TaggedRow @('item',$gid,$q['weenie_class_id'],$q['weenie_type'],$where,$owner)
+            foreach ($r in @((Get-RowSet $q 'biota_properties_spell_book') | Sort-Object { $_['spell'] })) {
+                Require-Fields $r @('spell','probability') 'item spell'; Add-TaggedRow @('ispell',$gid,$r['spell'],$r['probability'])
+            }
+            Add-TaggedRow @('ench',$gid,(Get-RowSet $q 'biota_properties_enchantment_registry').Count)
+            Add-TaggedRow @('pos',$gid,(Get-RowSet $q 'biota_properties_position').Count)
+        }
+        $kinds = if ($gid -eq $id) { @('int','int64') } else { $script:KindOrder }
+        foreach ($kind in $kinds) {
+            foreach ($r in @((Get-RowSet $q "biota_properties_$kind") | Sort-Object { $_['type'] })) {
+                Require-Fields $r @('type','value') $kind
+                $value = $r['value']
+                if ($kind -eq 'string') { $value = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes([string]$value)) }
+                if ($kind -eq 'bool') { $value = [int][bool]$value }
+                Add-TaggedRow @($kind,$gid,$r['type'],$value)
+            }
+        }
+    }
+    $sheet = ConvertFrom-CharacterFileRows -Rows $lines.ToArray() -Name $Snapshot['character']
+    try { $saved = if ($Snapshot['utc'] -is [datetime]) { $Snapshot['utc'] } else { [datetime]::Parse([string]$Snapshot['utc'], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) } } catch { throw 'snapshot: invalid UTC timestamp' }
+    return New-CharacterFile -Sheet $sheet -Saved $saved
+}
+
 function Get-CharacterFileDefaultPath {
     # cache\characters\<name>-<UTC stamp>.json under the checkout (cache\ is gitignored: a character file is never committed).
     param([Parameter(Mandatory)] [string] $RepoRoot, [Parameter(Mandatory)] [string] $Name, [datetime] $Now = [datetime]::UtcNow)
@@ -262,6 +352,7 @@ function Read-CharacterFile {
     param([Parameter(Mandatory)] [string] $Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "character file: no file $Path" }
     try { $file = Get-Content -LiteralPath $Path -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -Depth 32 } catch { throw "character file: $Path is not JSON: $($_.Exception.Message)" }
+    if ($file -is [System.Collections.IDictionary] -and $file['format'] -eq 'lifestone-live-character-v1') { return ConvertFrom-LiveCharacterSnapshot -Snapshot $file }
     if ($file -isnot [System.Collections.IDictionary] -or $file['format'] -ne $script:FileFormat) { throw "character file: $Path is not a $script:FileFormat file" }
     if ($file['version'] -ne $script:FileVersion) { throw "character file: $Path is version $($file['version']); this tool reads version $script:FileVersion" }
     foreach ($part in 'saved', 'source', 'notCarried', 'sheet', 'items') { if (-not $file.ContainsKey($part)) { throw "character file: $Path has no '$part'" } }
@@ -511,6 +602,6 @@ function Get-CharacterFileBotKeys {
     return @('buff_bot', 'taper_keep_with_bot', 'koji_portals')
 }
 
-Export-ModuleMember -Function Get-CharacterFileRowsNotSent, Get-CharacterFileRowsNotCompared, Get-CharacterFileTables, Get-CharacterFileSql, ConvertFrom-CharacterFileRows, Read-CharacterSheet, Get-CharacterFileNotCarried, New-CharacterFile, ConvertTo-CharacterFileJson,
+Export-ModuleMember -Function Get-CharacterFileRowsNotSent, Get-CharacterFileRowsNotCompared, Get-CharacterFileTables, Get-CharacterFileSql, ConvertFrom-CharacterFileRows, ConvertFrom-LiveCharacterSnapshot, Read-CharacterSheet, Get-CharacterFileNotCarried, New-CharacterFile, ConvertTo-CharacterFileJson,
     Get-CharacterFileDefaultPath, Read-CharacterFile, Format-CharacterFileSummary, Get-CharacterFileSupplies, Compare-CharacterFileItems, Compare-CharacterFileAugmentations, Test-CharacterNameForm, Get-CharacterNameTakenSql,
     Get-CharacterNameCreatureSql, Get-CharacterNameRuleText, Resolve-CharacterName, Get-CharacterLoadAccounts, New-CharacterFileSettings, Get-CharacterFileBotKeys

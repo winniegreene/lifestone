@@ -97,6 +97,23 @@ public sealed class RestPolicyTests
     }
 
     [Fact]
+    public void A_transfer_that_needs_a_forbidden_stamina_rest_reports_the_decline()
+    {
+        var rig = new C2VitalsRig(new C2Character
+        {
+            Level = 45, Stamina = 12, MaxStamina = 326, Mana = 78, MaxMana = 339, Spells = [1676, 1677],
+        });
+        rig.R.H.State.Self.Name = MageTemplate.ClimberName;
+        rig.R.H.State.Policy = Policies.Climber();
+        rig.Keeper.NeedsFor(new VitalsNeeds(MinManaPercent: 60));
+        Assert.Equal(VitalsKeeperState.Ready, rig.RunToEnd(60));
+        Assert.True(rig.Keeper.TransferRestDeclined);
+        Assert.Equal(0, rig.Keeper.Rests);
+        rig.Keeper.NeedsFor(new VitalsNeeds());
+        Assert.False(rig.Keeper.TransferRestDeclined);
+    }
+
+    [Fact]
     public void Every_other_character_keeps_its_percent_lines_and_named_posture()
     {
         var rig = new C2VitalsRig(new C2Character { Level = 10, Stamina = 40 });
