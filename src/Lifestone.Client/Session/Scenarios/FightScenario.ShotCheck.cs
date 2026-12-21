@@ -47,6 +47,21 @@ public sealed partial class FightScenario
     /// <summary><see cref="ShotDropHolds"/> on positions the caller has read already.</summary>
     private bool ShotDropHoldsAt(uint guid, double clock, in CellFrame here, in CellFrame at) => Shots.IsDropped(guid, clock, in here, in at, ShotDropMovedMetres);
 
+    private ShotPlace? _launchPlace;
+
+    private bool UnansweredDrops(IGameSessionView session, uint guid, double clock, string why, ShotPlace? launch)
+    {
+        var name = NameOfTarget(session, guid);
+        var now = PlaceOf(session, guid);
+        if (guid == 0 || !Shots.CountUnanswered(guid, name, why, launch, now, ShotDropMovedMetres))
+        {
+            return false;
+        }
+
+        Shots.DropWasted(guid, name, clock, why, launch ?? now);
+        return true;
+    }
+
     /// <summary>Where she and <paramref name="guid"/> stand now, for a drop's place; null when either position is not known.</summary>
     private static ShotPlace? PlaceOf(IGameSessionView session, uint guid) =>
         session.State.Self.Position is { } here && session.State.Objects.TryGet(guid, out var o) && StandsAt(session, o) is { } at ? new ShotPlace(here, at) : null;

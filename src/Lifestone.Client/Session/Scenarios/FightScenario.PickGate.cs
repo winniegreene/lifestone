@@ -111,10 +111,6 @@ internal static class CombatAttack
             s.Roll = new BoltRoll(BoltElement.LineOf(bolt.Row, bolt.Power), war, model.Settings.CritChance, rating);
             s.VulnerabilityLevels = s.AllowedDebuffs != 0 && life is { } book ? VulnerabilityLevels(in s, picker, book, floor) : 0;
             s.BoltFlightSeconds = flight;
-            if (s.Roll.Value.Finishes(s.TargetHealthFraction * s.TargetMaxHealth))
-            {
-                s.ClearDrains();
-            }
         }
 
         s.BoltMeanDamage = model.MeanHit(bolt, war, rating);

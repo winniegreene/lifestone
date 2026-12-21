@@ -447,6 +447,7 @@ public sealed class ShotLedger(Action<string> log)
     public const double CloseMetres = 3.0;
 
     private readonly Dictionary<uint, int> _wasted = [];
+    private readonly Dictionary<uint, ShotPlace> _unansweredFrom = [];
     private readonly HashSet<uint> _boltsGivenUp = [];
     private readonly Dictionary<uint, DropRecord> _dropped = [];
     private uint _calledClear;
@@ -607,11 +608,55 @@ public sealed class ShotLedger(Action<string> log)
     /// <param name="reached">True when a line showed the bolt reached it.</param>
     public bool CountWasted(uint target, string name, string why, bool reached)
     {
+        _unansweredFrom.Remove(target);
         if (!reached)
         {
             NoteDisagreement(target, name, why);
         }
 
+        return CountMiss(target, name, why);
+    }
+
+    // A projectile that really flew can miss a moving target even with a clear line.
+    // Keep the two-shot budget at the launch position, never at the later timeout position.
+    internal bool CountUnanswered(uint target, string name, string why, ShotPlace? launch, ShotPlace? now, double movedMetres)
+    {
+        if (launch is { } from)
+        {
+            _unansweredFrom.TryAdd(target, from);
+        }
+
+        var limit = CountMiss(target, name, why);
+        return !RecheckRange(target, now, movedMetres) && limit;
+    }
+
+    internal bool RecheckRange(uint target, ShotPlace? now, double movedMetres)
+    {
+        if (now is not { } here || !_unansweredFrom.TryGetValue(target, out var from))
+        {
+            return false;
+        }
+
+        var closed = from.Metres > CloseMetres && (here.Metres <= CloseMetres || from.Metres - here.Metres > movedMetres);
+        if (!closed && from.Caster.ToGlobal().DistanceTo(here.Caster.ToGlobal()) <= movedMetres)
+        {
+            return false;
+        }
+
+        _unansweredFrom.Remove(target);
+        _wasted.Remove(target);
+        _boltsGivenUp.Remove(target);
+        if (_dropped.TryGetValue(target, out var drop) && drop.Kind == ShotDropKind.Wasted)
+        {
+            _dropped.Remove(target);
+        }
+
+        log(string.Create(CultureInfo.InvariantCulture, $"shot check: retry 0x{target:X8} after an unanswered bolt at {from.Metres:0.0} m, now {here.Metres:0.0} m away: check the line again"));
+        return true;
+    }
+
+    private bool CountMiss(uint target, string name, string why)
+    {
         WastedCasts++;
         var count = _wasted.GetValueOrDefault(target) + 1;
         _wasted[target] = count;
@@ -642,7 +687,14 @@ public sealed class ShotLedger(Action<string> log)
 
     /// <summary>A bolt landed on <paramref name="target"/>: it is kept, and its count starts again.</summary>
     /// <param name="target">The target's guid.</param>
-    public void NoteDamage(uint target) => _wasted.Remove(target);
+    public void NoteDamage(uint target)
+    {
+        _wasted.Remove(target);
+        if (!BoltsGivenUp(target))
+        {
+            _unansweredFrom.Remove(target);
+        }
+    }
 
     /// <summary>Leaves <paramref name="target"/> alone for <see cref="DropSeconds"/>.</summary>
     /// <param name="target">The target's guid.</param>
@@ -663,6 +715,11 @@ public sealed class ShotLedger(Action<string> log)
     public void Drop(uint target, string name, double clock, string why, ShotDropKind kind, ShotPlace? place)
     {
         _wasted.Remove(target);
+        if (kind == ShotDropKind.Blocked)
+        {
+            _unansweredFrom.Remove(target);
+        }
+
         _dropped[target] = new DropRecord(clock + DropSeconds, kind, place);
         var where = place is { } p
             ? string.Create(CultureInfo.InvariantCulture, $"; measured with her at 0x{p.Caster.CellId:X8} [{p.Caster.Origin.X:0.0} {p.Caster.Origin.Y:0.0} {p.Caster.Origin.Z:0.0}] and it at 0x{p.Target.CellId:X8} [{p.Target.Origin.X:0.0} {p.Target.Origin.Y:0.0} {p.Target.Origin.Z:0.0}], {p.Metres:0.0} m apart: it ends sooner when she{(kind == ShotDropKind.Blocked ? " or it" : string.Empty)} moves from there{(p.Metres > CloseMetres ? string.Create(CultureInfo.InvariantCulture, $" or it comes within {CloseMetres:0} m") : string.Empty)} (m6-shot-drop-place)")
@@ -686,6 +743,7 @@ public sealed class ShotLedger(Action<string> log)
         }
 
         _dropped.Remove(target);
+        _unansweredFrom.Remove(target);
         log($"shot drop: 0x{target:X8} is back: its {DropSeconds:0} s are up");
         return false;
     }
@@ -718,6 +776,7 @@ public sealed class ShotLedger(Action<string> log)
     /// <param name="movedMetres">The least move that is a new place, in metres (the caller's measured threshold).</param>
     public bool IsDropped(uint target, double clock, in CellFrame caster, in CellFrame at, double movedMetres)
     {
+        RecheckRange(target, new ShotPlace(caster, at), movedMetres);
         if (!IsDropped(target, clock))
         {
             return false;

@@ -128,7 +128,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     private static KeptPortal[] KnownPortals()
     {
         var routes = TravelRoutes.Default;
-        var all = new List<KeptPortal>(routes.Edges.Where(e => !e.Walk).Select(e => Kept(e.Name, e.Cell, e.Origin)));
+        var all = new List<KeptPortal>(routes.Edges.Where(e => !e.Walk && e.UseSpell is null).Select(e => Kept(e.Name, e.Cell, e.Origin)));
         foreach (var key in routes.GroundKeys)
         {
             all.AddRange(routes.RoutesFor(key).Where(r => r.Run is not null).Select(r => Kept(r.Run!.EntryName, r.Run.EntryCell, r.Run.EntryOrigin)));
@@ -195,8 +195,11 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
         var from = routes.PlaceOf(edge.From)?.Landblocks ?? [];
         return edge.Walk
             ? new(edge.Key, edge.Name, 0, 0, edge.DestCell, edge.DestOrigin, edge.DestCell >> 16, null, null, from, Walk: true)
-            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn, QuestRestriction: edge.QuestRestriction, Drop: edge.DestOrigin);
+            : new(edge.Key, edge.Name, edge.Wcid, edge.Guid, edge.Cell, edge.Origin, edge.DestCell >> 16, edge.MinLevel, edge.MaxLevel, from, edge.Facing?.Forward, edge.WalkOut, edge.WalkIn, QuestRestriction: edge.QuestRestriction, Drop: edge.DestOrigin) { UseSpell = edge.UseSpell };
     }
+
+    /// <summary>The spell cast by a scripted transport on Use.</summary>
+    public uint? UseSpell { get; init; }
 }
 
 /// <summary>One leg of a rung change.</summary>
@@ -247,7 +250,11 @@ public sealed record RungLeg(RungLegKind Kind, string Label, RungPortal? Portal 
 /// <param name="RecallWhyNot">M6, the recall's components: why <paramref name="KnowsLifestoneRecall"/> is false, in <see cref="RecallReadiness.Read.WhyNot"/>'s words (the book lacks it, ACE refused it this run, or the pack is short for one cast), for the home plan's
 /// <param name="HasVitae">She carries vitae: a portal whose PortalBitmask has NoVitae refuses her (ACE <c>Portal.CheckUseRequirements</c>, Portal.cs:221-225 @95ef426d), so a route through it is skipped.</param>
 /// reason; null: the book lacks it (every caller before the readiness read).</param>
-public sealed record RungRouteInput(HuntingGround Ground, RungDirection Direction, RungWhere Where, string Place, int Level, bool KnowsLifestoneRecall, bool KnowsPortalRecall, bool KnowsPortalTie, PortalTie Tie, bool HoldsGem, HuntingGround? BodyGround = null, string? StopAtPlace = null, IReadOnlyCollection<string>? FailedRoutes = null, string? RecallWhyNot = null, bool HasVitae = false, string? PortalRecallWhyNot = null, TravelGem? ShortcutGem = null, IReadOnlyList<DueTownStop>? DueTownStops = null);
+public sealed record RungRouteInput(HuntingGround Ground, RungDirection Direction, RungWhere Where, string Place, int Level, bool KnowsLifestoneRecall, bool KnowsPortalRecall, bool KnowsPortalTie, PortalTie Tie, bool HoldsGem, HuntingGround? BodyGround = null, string? StopAtPlace = null, IReadOnlyCollection<string>? FailedRoutes = null, string? RecallWhyNot = null, bool HasVitae = false, string? PortalRecallWhyNot = null, TravelGem? ShortcutGem = null, IReadOnlyList<DueTownStop>? DueTownStops = null)
+{
+    /// <summary>Where the body stands when considering a walk from a route's landing.</summary>
+    public Lifestone.Data.World.CellFrame? Position { get; init; }
+}
 
 /// <summary>M6 6 C2: the travel place that holds a corpse lost on a leg, or none, and why (<see cref="RungRoute.PlaceHolding"/>).</summary>
 /// <param name="Key">The place's key, or null when no place holds it (the corpse is off the route: <c>trip_abort=corpse-off-route</c>).</param>
@@ -526,6 +533,12 @@ public static class RungRoute
 
     private static RungPlan Out(RungRouteInput input, TravelRoutes routes, LeverDoors doors) => HubGemRule.Apply(OutByRoute(input, routes, doors), input, routes);
 
+    internal static bool AtOutdoorLanding(HuntingGround ground, TravelRoute route, Lifestone.Data.World.CellFrame at) =>
+        ground.IsOutdoorFight() && route.Steps.LastOrDefault()?.Edge is { } last
+        && at.CellId >> 16 == last.DestCell >> 16 && at.IsOutdoor
+        && (last.UseSpell is null || last.Cell >> 16 != last.DestCell >> 16
+            || Vector3.DistanceSquared(at.Origin, last.DestOrigin) < Vector3.DistanceSquared(at.Origin, last.Origin));
+
     private static RungPlan OutByRoute(RungRouteInput input, TravelRoutes routes, LeverDoors doors)
     {
         var g = input.Ground;
@@ -572,7 +585,13 @@ public static class RungRoute
         var legs = new List<RungLeg>();
         var why = new List<string>();
         var firstStep = 0;
-        if (input.Where == RungWhere.Elsewhere && route.Start == routes.StartPlace && input.Place != route.Start)
+        // A giver can stand between the last drop and the first stop. From there continue on foot.
+        if (input.Position is { } at && AtOutdoorLanding(g, route, at) && input.Place == route.Steps[^1].Edge.To)
+        {
+            firstStep = route.Steps.Count;
+            why.Add($"already at the landing in {input.Place}");
+        }
+        else if (input.Where == RungWhere.Elsewhere && route.Start == routes.StartPlace && input.Place != route.Start)
         {
             var joins = input.FailedRoutes is { Count: > 0 }; // only after a route failed this run (the fallback): a station started elsewhere still goes home first
             var atGroundHome = string.Equals(input.Place, HomePlaceOf(g, routes), StringComparison.Ordinal); // her home is the ground's town, not the travel file's start: going "home first" would leave it

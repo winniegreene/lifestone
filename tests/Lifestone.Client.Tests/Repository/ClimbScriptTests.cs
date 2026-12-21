@@ -535,7 +535,8 @@ public sealed class ClimbScriptTests
 
         Assert.Equal(0, plan.ExitCode);
         Assert.Contains("[climb] one window: pwsh -NoProfile -File tools/play.ps1 -Account qwinnie -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 8700 -Resolution 1920x1080 ", plan.Output, StringComparison.Ordinal); // the level up job's 6300 s and -HeadlessTimeoutSeconds' 2400; her template's pc_window
-        Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --autopilot-job=level-up --autopilot-start --autopilot-minutes=90 --autopilot-level=80 --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=1\"", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --autopilot-job=level-up --autopilot-start --autopilot-minutes=90 --autopilot-level=80 --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=1 --autopilot-grounds-dir=", plan.Output, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine("cache", "auto-ground", "ready", "Qwinnie") + "\"", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("-Character Qwinnie", plan.Output, StringComparison.Ordinal); // the climber is created in the window
         Assert.DoesNotContain("[climb] step 1 create:", plan.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("--climber-start-wait-file", plan.Output, StringComparison.Ordinal); // no recording: nothing to wait for
@@ -663,7 +664,8 @@ public sealed class ClimbScriptTests
     {
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-Climber", "Qwinnie", "-System", "mac");
         Assert.Equal(0, plan.ExitCode);
-        Assert.Contains("-FullScreen \"-GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=2\"", plan.Output, StringComparison.Ordinal);
+        Assert.Contains("-FullScreen \"-GameArgs:--autopilot-job=level-up --autopilot-start --max-fps=60 --mute --autopilot-climber=Qwinnie --ui-scale=2 --autopilot-grounds-dir=", plan.Output, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine("cache", "auto-ground", "ready", "Qwinnie") + "\"", plan.Output, StringComparison.Ordinal);
         Assert.Contains("loot=the settings file (on)", plan.Output, StringComparison.Ordinal);
         var gone = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-RungHoldsReport");
         Assert.NotEqual(0, gone.ExitCode);
@@ -688,6 +690,31 @@ public sealed class ClimbScriptTests
     }
 
     private static readonly string SettingsModule = RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1");
+
+    [Fact]
+    public void Daily_discovery_reads_the_quest_without_enabling_ordinary_hunts()
+    {
+        var read = Pwsh("-Command", $"Import-Module '{SettingsModule}' -Force -DisableNameChecking; " + """
+            $ErrorActionPreference = 'Stop'
+            $file = Read-AutopilotSettingsFile 'missing.ini'
+            $key = 'auto-malignant-tabernacle-536c'
+            $file.Settings.daily_quests = 'on'
+            $file.Quests['zahir-elemental-kill-task'] = '77-126'
+            $file.Grounds[$key] = 'command'
+            Get-AutopilotGeneratedGround -File $file
+            $file.Grounds[$key]
+            $file.Grounds[$key] = 'never'
+            Get-AutopilotGeneratedGround -File $file
+            $file.Grounds[$key] = 'command'
+            $file.Settings.daily_quests = 'off'
+            Get-AutopilotGeneratedGround -File $file
+            $file.Settings.daily_quests = 'on'
+            $file.Quests['zahir-elemental-kill-task'] = 'off'
+            Get-AutopilotGeneratedGround -File $file
+            """);
+        Assert.Equal(0, read.ExitCode);
+        Assert.Equal(["auto-malignant-tabernacle-536c", "command"], read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
 
     private static (int ExitCode, string Output) Pwsh(params string[] arguments)
     {

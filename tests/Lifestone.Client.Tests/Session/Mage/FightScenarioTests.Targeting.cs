@@ -322,6 +322,49 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void Range_is_rechecked_even_after_a_life_spell_lands_but_a_zero_damage_hit_keeps_its_fallback()
+    {
+        var shots = new ShotLedger(_ => { });
+        const double moved = FightScenario.ShotDropMovedMetres;
+        var here = SpotAt(Den, 20);
+        var far = new ShotPlace(here, SpotAt(Den, 50));
+        var close = new ShotPlace(here, SpotAt(Den, 22));
+        Assert.False(shots.CountUnanswered(7, "Guard", "timeout", far, far, moved));
+        Assert.True(shots.CountUnanswered(7, "Guard", "timeout", far, far, moved));
+        Assert.True(shots.GiveUpBolts(7));
+        shots.NoteDamage(7); // Heart Rend landed while it was approaching.
+        Assert.True(shots.RecheckRange(7, close, moved));
+        Assert.False(shots.BoltsGivenUp(7));
+        Assert.False(shots.CountWasted(7, "Guard", "zero damage", reached: true));
+        Assert.True(shots.CountWasted(7, "Guard", "zero damage", reached: true));
+        Assert.True(shots.GiveUpBolts(7));
+        Assert.False(shots.RecheckRange(7, close, moved));
+        Assert.True(shots.BoltsGivenUp(7));
+    }
+
+    [Fact]
+    public void Two_unanswered_bolts_only_cost_the_old_position_its_shots()
+    {
+        var shots = new ShotLedger(_ => { });
+        const double moved = FightScenario.ShotDropMovedMetres;
+        var here = SpotAt(Den, 20);
+        var far = new ShotPlace(here, SpotAt(Den, 50));
+        var close = new ShotPlace(here, SpotAt(Den, 22));
+        Assert.False(shots.CountUnanswered(7, "Guard", "timeout", far, far, moved));
+        Assert.True(shots.CountUnanswered(7, "Guard", "timeout", far, far, moved));
+        shots.DropWasted(7, "Guard", 1, "timeout", far);
+        Assert.True(shots.IsDropped(7, 2, here, SpotAt(Den, 49.5f), moved));
+        Assert.False(shots.IsDropped(7, 3, here, SpotAt(Den, 40), moved));
+        Assert.False(shots.CountUnanswered(7, "Guard", "timeout", far, close, moved));
+        Assert.False(shots.CountUnanswered(7, "Guard", "timeout", close, close, moved));
+        Assert.True(shots.CountUnanswered(7, "Guard", "timeout", close, close, moved));
+        Assert.True(shots.GiveUpBolts(7));
+        Assert.False(shots.RecheckRange(7, close, moved));
+        Assert.True(shots.BoltsGivenUp(7));
+        Assert.Equal(5, shots.WastedCasts);
+    }
+
+    [Fact]
     public void M6_targeting_a_drop_for_wasted_casts_ends_when_she_moves_but_not_when_its_drawn_body_shifts_and_one_with_no_place_keeps_the_old_rule()
     {
         var lines = new List<string>();

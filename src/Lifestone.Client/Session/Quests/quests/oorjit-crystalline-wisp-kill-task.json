@@ -1,0 +1,163 @@
+{
+  "key": "oorjit-crystalline-wisp-kill-task",
+  "name": "Crystalline Killer",
+  "giver": {
+    "wcid": 40103,
+    "name": "Oorjit"
+  },
+  "start": {
+    "name": "Oorjit on Crystalline Crag",
+    "cell": "0x316D003A",
+    "point": null
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Walk to Oorjit on the plateau",
+      "place": {
+        "name": "Oorjit on Crystalline Crag",
+        "cell": "0x316D003A",
+        "point": [
+          177.805,
+          45.8655,
+          290.005
+        ]
+      },
+      "target": {
+        "wcid": 40103,
+        "name": "Oorjit"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296 landblock_instance guid 0x7316D048, weenie 40103.",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Ask Oorjit for the hunt",
+      "place": null,
+      "target": {
+        "wcid": 40103,
+        "name": "Oorjit"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Go out and kill 100 Wisps in this area and I will reward you.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "Oorjit Use emotes 57705 to 57711. Set 57711 sets the counter, 57710 reports a hunt in progress and 57706 gives the wait and time left.",
+      "todo": null,
+      "armed_reply": "Return to me when you have killed 100 or more wisps in this region.",
+      "wait_reply": "You've completed your quest already."
+    },
+    {
+      "kind": "kill",
+      "what": "Hunt 100 Crystalline Wisps on the plateau",
+      "place": null,
+      "target": {
+        "wcid": 40127,
+        "name": "Shivering Crystalline Wisp"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Your task is complete!",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296 quest 3506 KillTaskCrystallineWisps10109 has max_Solves 100. Each roaming wisp of generator 73173 has that KillQuest in weenie_properties_string type 45.",
+      "todo": null,
+      "count": 100,
+      "ground": "crystalline-crag",
+      "counts": [
+        {
+          "wcid": 40128,
+          "name": "Corroding Crystalline Wisp"
+        },
+        {
+          "wcid": 40129,
+          "name": "Voltaic Crystalline Wisp"
+        },
+        {
+          "wcid": 40130,
+          "name": "Crystalline Wisp"
+        },
+        {
+          "wcid": 40131,
+          "name": "Incalescent Crystalline Wisp"
+        },
+        {
+          "wcid": 40134,
+          "name": "Crystalline Wisp"
+        }
+      ]
+    },
+    {
+      "kind": "go",
+      "what": "Walk to Oorjit on the plateau",
+      "place": {
+        "name": "Oorjit on Crystalline Crag",
+        "cell": "0x316D003A",
+        "point": [
+          177.805,
+          45.8655,
+          290.005
+        ]
+      },
+      "target": {
+        "wcid": 40103,
+        "name": "Oorjit"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World v0.9.296 landblock_instance guid 0x7316D048, weenie 40103.",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Report to Oorjit",
+      "place": null,
+      "target": {
+        "wcid": 40103,
+        "name": "Oorjit"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Excellent work in your hunt.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "Oorjit emote 57708 awards level-proportional XP, adds the title Wisp Whipper, stamps the wait and clears the counter.",
+      "todo": null
+    }
+  ],
+  "done": {
+    "reply": "Excellent work in your hunt.",
+    "stamp": null,
+    "item": null
+  },
+  "timer_seconds": 72000,
+  "level": {
+    "min": 80,
+    "max": null
+  },
+  "experience": {
+    "amount": null,
+    "kind": "proportional",
+    "max": 20000000,
+    "percent": 0.2,
+    "source": "ACE World v0.9.296 weenie_properties_emote_action 57708, order 1, AwardLevelProportionalXP 0.2 capped at 20000000."
+  },
+  "sources": [
+    "ACE World v0.9.296 quests 3506 and 3507. KillTaskCrystallineWisps10109Wait has min_Delta 72000 seconds.",
+    "The travel gate is level 50 (emote 77651). The automatic window starts at 80. The saved mage at 81 passed all 21 pair matchups in RatedSpotHer, the one at 73 passed 10. Only hunt the roaming wisps."
+  ]
+}

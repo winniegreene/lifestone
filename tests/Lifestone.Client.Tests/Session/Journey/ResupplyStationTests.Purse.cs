@@ -46,7 +46,8 @@ public sealed partial class ResupplyStationTests
     {
         var row = GroundCatalog.Get("holtburg-outskirts").VendorOf(716)!;
         var homed = GroundCatalog.All.Where(g => g.Home.Town == "Holtburg" && g.Vendors.Count > 0).ToList();
-        Assert.Equal(18, homed.Count); // M6 14 armory: the Tusker Armory, the sixteenth; M6 redoubt: the Holtburg Redoubt, the seventeenth; M6 retreat: the Tusker Retreat, the eighteenth
+        Assert.Equal(19, homed.Count); // The Crag shares the Armory's Holtburg vendors.
+        Assert.Contains(homed, ground => ground.Key == "crystalline-crag");
         foreach (var ground in homed)
         {
             var here = ground.VendorOf(716);

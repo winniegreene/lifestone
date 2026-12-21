@@ -81,7 +81,9 @@ internal sealed partial class Skirmish
     /// <param name="lifeCast">True for a life cast (Harm Other), false for a bolt.</param>
     /// <param name="resolved">True when a damage, drain or resist line came.</param>
     /// <param name="flew">The cast was confirmed (a bolt's projectile created, a life spell sent and answered): a cast the server ended otherwise (a refusal, no projectile) is the cast policy's and the refusal rules', not a wall's.</param>
-    private void NoteNoLine(uint guid, string name, string spell, bool lifeCast, bool resolved, bool flew)
+    /// <param name="launch">The caster and target positions when the projectile appeared.</param>
+    /// <param name="zeroHit">The projectile reached the creature but dealt no damage.</param>
+    private void NoteNoLine(uint guid, string name, string spell, bool lifeCast, bool resolved, bool flew, ShotPlace? launch = null, bool zeroHit = false)
     {
         var c = CultureInfo.InvariantCulture;
         if (resolved)
@@ -94,9 +96,11 @@ internal sealed partial class Skirmish
         if (!lifeCast)
         {
             // a bolt the server ended with no projectile was booked at its end (ServerStoppedBolt); one refused otherwise is the cast policy's and the refusal rules'
-            if (flew && _lineShots.CountWasted(guid, name, "the bolt came to nothing"))
+            if (flew && (zeroHit
+                ? _lineShots.CountWasted(guid, name, "the bolt did zero damage", reached: true)
+                : _lineShots.CountUnanswered(guid, name, "the bolt came to nothing", launch, ShotPosition(guid), FightScenario.ShotDropMovedMetres)))
             {
-                GiveUpBolts(guid, name, "no damage or resist line: a projectile that strikes the world is destroyed 5 s after, SpellProjectile.ProjectileImpact @95ef426d");
+                GiveUpBolts(guid, name, zeroHit ? "zero damage" : "no damage or resist line from this position");
             }
 
             return;
@@ -106,7 +110,10 @@ internal sealed partial class Skirmish
         Log(string.Create(c, $"fight-back: {spell} at '{name}' 0x{guid:X8} came to nothing ({misses} in a row, {LifeTries} leave it)"));
     }
 
-    /// <summary>At the shot ledger's count (<see cref="ShotLedger.WastedBeforeDrop"/> wasted in a row) the bolts at <paramref name="guid"/> are given up for the leg and Life Magic takes it; <paramref name="why"/> says how the last came to nothing.</summary>
+    private ShotPlace? ShotPosition(uint guid) =>
+        host.WhereSheStands() is { } here && S.State.Objects.TryGet(guid, out var o) && S.Live.At(o) is { } at ? new ShotPlace(here, at) : null;
+
+    /// <summary>Switch to Life Magic after the shot budget is spent. Unanswered shots can be retried when the range changes.</summary>
     private void GiveUpBolts(uint guid, string name, string why)
     {
         if (_lineShots.GiveUpBolts(guid))

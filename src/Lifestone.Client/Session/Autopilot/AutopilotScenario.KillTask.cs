@@ -41,6 +41,14 @@ public sealed partial class AutopilotScenario
     /// <summary>The kill task that steers the rung choice now (its counter armed, no shut gate), or null.</summary>
     private LadderKillTask? SteeringKillTask() => KillTasksOn ? ActivityDirector.Steering(_options.KillTasks) : null;
 
+    private bool AtTaskLanding(IGameSessionView session, LadderKillTask task) =>
+        session.State.Self.Position is { } at && GroundCatalog.TryGet(task.Ground) is { Kind: GroundKind.Outdoor } ground
+        && _context.Routes.ForHunt(ground, session.State.Self.Qualities.Level).Route is { } route
+        && RungRoute.AtOutdoorLanding(ground, route, at);
+
+    private bool OnWayToTask(IGameSessionView session) =>
+        SteeringKillTask() is { } task && task.Ground == _ground.Key && AtTaskLanding(session, task);
+
     /// <summary>
     /// Each tick, in any state: the chat lines since the last read go to the kill tasks (<see cref="LadderKillTask.Read"/>: the counter lines and the giver's talk); a task the giver says is on its timer, which the client's timers did not know, is
     /// recorded now (<see cref="QuestTimers.HowServerStamp"/>: an upper bound, so the next due time is never early).
@@ -269,8 +277,11 @@ public sealed partial class AutopilotScenario
             var what = steps == task.ArmSteps
                 ? "the arm (his reply reads the counter: the start at 0, his count, a turn-in if it was complete, or his wait)"
                 : "the turn-in (the counter reads complete)";
-            _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: errand: {what}: the quest station steps={steps} from={JourneyPlans.FromHome} ({why})");
-            var started = StartErrand(then, forced: false, task.Key, JourneyPlans.FromHome, ladder: true, new QuestReason(QuestPurpose.KillTask, HandIn: steps != task.ArmSteps), $"{why}: the kill task {task.Key}: {what}", steps);
+            var local = steps == task.TurnInSteps && session.State.Self.Position is { } here
+                && task.CanWalkToGiver(here.CellId, _context.Routes);
+            var from = local ? JourneyPlans.FromGround : JourneyPlans.FromHome;
+            _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: errand: {what}: the quest station steps={steps} from={from} ({why})");
+            var started = StartErrand(then, forced: false, task.Key, from, ladder: true, new QuestReason(QuestPurpose.KillTask, HandIn: steps != task.ArmSteps), $"{why}: the kill task {task.Key}: {what}", steps);
             if (started is not null)
             {
                 _killTaskTries[task.Key] = _killTaskTries.GetValueOrDefault(task.Key) + 1;
@@ -300,6 +311,11 @@ public sealed partial class AutopilotScenario
         {
             case KillTaskPhase.Armed when ok:
                 _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: armed: the next rung read takes {task.Ground} in place of her rung's ground");
+                if (_questThen == QuestThen.Home && _session is { } session && AtTaskLanding(session, task))
+                {
+                    return EnterKnown($"after arming {task.Key} at the landing for {task.Ground}");
+                }
+
                 return QuestThenStep("after the kill task's arm " + key);
             case KillTaskPhase.TurnedIn when ok && done:
                 _log.Info(LogCategory, $"{LadderKillTask.LinePrefix}{task.State}: turned in (the experience the station read: {Token(fields, "reward_line") ?? "?"}): the quest's timer runs, and her rung's own ground follows");

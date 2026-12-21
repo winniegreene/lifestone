@@ -262,7 +262,7 @@ public sealed partial class RungChangeStation : IStation
                 recallRead.WhyNot,
                 PortalRecallWhyNot: portalRead.WhyNot,
                 ShortcutGem: shortcutReady ? shortcut : null,
-                DueTownStops: shortcutReady && stopAt is null ? TownStockDue.Now(ground, _level, S.State, Context.Facts, Context.Spells, routes) : null); // the gem is not planned past a door whose stop is due
+                DueTownStops: shortcutReady && stopAt is null ? TownStockDue.Now(ground, _level, S.State, Context.Facts, Context.Spells, routes) : null) { Position = here }; // the gem is not planned past a door whose stop is due
             _plan = RungRoute.Decide(input, routes);
             if (direction == RungDirection.Home && input.KnowsLifestoneRecall && RungRoute.Decide(RungRoute.WithoutRecall(input), routes) is { Stop: null, Legs.Count: > 0, Hops: 0 } onFoot)
             {

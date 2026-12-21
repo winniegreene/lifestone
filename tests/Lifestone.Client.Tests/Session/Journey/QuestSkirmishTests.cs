@@ -632,6 +632,30 @@ public sealed class QuestSkirmishTests
     }
 
     [Fact]
+    public void A_guard_that_closes_during_two_unanswered_flights_gets_a_new_bolt_at_contact()
+    {
+        var rig = DistantGuard(1);
+        var casts = 0;
+        rig.CastAt = (_, guid) =>
+        {
+            Launch(rig);
+            if (++casts == 2)
+            {
+                rig.After(0.5, () => rig.Reported(guid, 1.6f));
+            }
+            else if (casts == 3)
+            {
+                rig.After(0.1, () => rig.Kill(guid));
+            }
+        };
+
+        var (_, status) = rig.Run(GoRun(rig), dt: 0.05);
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(3, casts);
+        Assert.Empty(rig.Lines("its bolts are given up and Life Magic takes it"));
+    }
+
+    [Fact]
     public void Two_unanswered_travel_bolts_keep_their_deadlines_and_give_way_to_life_magic()
     {
         var rig = DistantGuard(1);

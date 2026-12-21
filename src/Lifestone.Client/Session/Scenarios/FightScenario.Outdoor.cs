@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.World;
@@ -23,6 +25,49 @@ public sealed partial class FightScenario
     private bool _bandLevelUnknownNoted;
     private bool _bandMarginUnknownNoted;
     private int _castsAtKill;
+    private readonly List<WakeCreature> _pullCreatures = [];
+    private readonly HashSet<uint> _largePullsNoted = [];
+
+    // Only the voluntary pick and the sight check use this list. The defence pick above them always gets first choice.
+    private void ExcludeLargePulls(IGameSessionView session, in CellFrame here)
+    {
+        if (_ground.Outdoor is not { MaxPullSize: > 0 } outdoor)
+        {
+            return;
+        }
+
+        _pullCreatures.Clear();
+        var radius = (_walk as OutdoorFightWalk)?.SetupRadius;
+        var self = session.State.Self.Guid;
+        foreach (var o in session.State.Objects.All)
+        {
+            if (HostileCreatureFeed.IsHostile(o, self) && !_killed.Contains(o.Guid) && session.Live.At(o) is { } body)
+            {
+                _pullCreatures.Add(HostileCreatureFeed.WakeAt(o, body, radius, onHer: false));
+            }
+        }
+
+        var at = here.ToGlobal();
+        var centre = new Vector2((float)at.X, (float)at.Y);
+        for (var i = 0; i < _pullCreatures.Count; i++)
+        {
+            var c = _pullCreatures[i];
+            if (c.Guid == _target || !_targetWcids.Contains(c.Wcid) || Vector2.DistanceSquared(centre, c.Centre) > _range * _range)
+            {
+                continue;
+            }
+
+            var count = WakeReach.PullSize(_pullCreatures, i);
+            if (count > outdoor.MaxPullSize)
+            {
+                _pickExcluded.Add(c.Guid);
+                if (_largePullsNoted.Add(c.Guid))
+                {
+                    _log.Info(LogCategory, $"outdoor pull: skipped {c.Name} 0x{c.Guid:X8}: {count} together exceeds the ground's limit of {outdoor.MaxPullSize}");
+                }
+            }
+        }
+    }
 
     /// <summary>The creatures the pick skips now (above the character's band), empty on a dungeon or before the first pick.</summary>
     public IReadOnlyList<GroundTarget> BandSkipped => _bandSkipped;

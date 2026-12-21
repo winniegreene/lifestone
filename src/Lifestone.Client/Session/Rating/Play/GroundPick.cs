@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Travel;
@@ -93,7 +95,7 @@ public static class GroundPickRule
     /// <summary>Her portal quests are not read from the live state, so a way in held by a quest counts as closed.</summary>
     public const string QuestsTodo = "TODO(rating-live-quests): her portal quests are not read from the live state; a quest-held way in counts as closed";
 
-    internal static RatedGround Net(RatedGround row, int level, double? speed, TravelRoute? route, GroundExperience.Sample? measured)
+    internal static RatedGround Net(RatedGround row, int level, double? speed, TravelRoute? route, GroundExperience.Sample? measured, double extraMetres = 0)
     {
         if (row.XpPerHour is not > 0)
         {
@@ -101,7 +103,7 @@ public static class GroundPickRule
         }
 
         var metres = route is null ? 0 : route.Steps.Sum(s => s.WalkMetres ?? 0) + (route.Run?.Metres ?? 0);
-        var walk = speed is > 0 ? metres / speed.Value : 0;
+        var walk = speed is > 0 ? (metres + extraMetres) / speed.Value : 0;
         var productive = BuffOptions.OneBuffCycleSeconds;
         var expected = row.XpPerHour.Value * productive / (productive + AutopilotScenario.TripSeedSeconds + walk);
         var detail = FormattableString.Invariant($"model={row.XpPerHour:0}/h route={route?.Key ?? "local"} walk={walk:0}s");
@@ -133,31 +135,43 @@ public static class GroundPickRule
         var open = route.AllowsHunt(ground);
         if (ground.Outdoor is { Cells.Count: > 0, ExpectedYieldPerSpot: > 0 } outdoors && her.HuntKinds is { Count: > 0 } kinds && her.RunMetresPerSecond is > 0)
         {
-            // Approximate an outdoor circuit from the actual stop order and the encounter yield.
-            // No per-kind spawn weights are available, so scale the yield by the safe fraction.
+            // The displayed coordinates are cell centres. The walk goes to the actual generator positions.
             var previous = outdoors.Cells[^1];
             var metres = 0.0;
             foreach (var cell in outdoors.Cells)
             {
-                var dx = cell.East - previous.East;
-                var dy = cell.North - previous.North;
-                metres += Math.Sqrt((dx * dx) + (dy * dy)) * World.AcCoordinates.CellLength / World.AcCoordinates.MapUnitsPerCell;
+                metres += Vector2.Distance(new NavPoint(previous.Cell, previous.Spot).Global, new NavPoint(cell.Cell, cell.Spot).Global);
                 previous = cell;
             }
 
-            var population = outdoors.Creatures.Count(c => c.Level >= ground.LevelBand.Min && c.Level <= ground.LevelBand.Max);
-            var kills = outdoors.Cells.Count * outdoors.ExpectedYieldPerSpot * kinds.Count / Math.Max(kinds.Count, population);
+            // Yield already discounts empty rolls. A skipped kind removes its share of the encounters.
+            var population = outdoors.Creatures.Where(c => c.Level >= ground.LevelBand.Min && c.Level <= ground.LevelBand.Max).ToArray();
+            var mass = population.Sum(c => c.SpawnMass);
+            var kills = 0.0;
             var seconds = metres / her.RunMetresPerSecond.Value;
             var xp = 0.0;
-            foreach (var wcid in kinds)
+            foreach (var creature in population)
             {
-                var kill = her.Kills[wcid];
-                seconds += kills * (kill.SecondsPerKill!.Value + kill.RestSeconds()!.Value + her.Pace.StandSecondsPerKill) / kinds.Count;
-                xp += kills * kill.Xp / kinds.Count;
+                if (!kinds.Contains(creature.Wcid))
+                {
+                    continue;
+                }
+
+                var share = mass > 0 ? creature.SpawnMass / mass : 1.0 / population.Length;
+                var count = outdoors.Cells.Count * outdoors.ExpectedYieldPerSpot * share;
+                var kill = her.Kills[creature.Wcid];
+                seconds += count * (kill.SecondsPerKill!.Value + kill.RestSeconds()!.Value + her.Pace.StandSecondsPerKill);
+                xp += count * kill.Xp;
+                kills += count;
+            }
+
+            if (kills <= 0)
+            {
+                return new RatedGround(ground.Key, ground.Name, 0, 0, open, generated, "outdoor circuit has no qualifying encounters");
             }
 
             var walk = new RatedGround(ground.Key, ground.Name, 3600 * xp / seconds, 3600 * kills / seconds, open, generated, "outdoor circuit estimate from encounter yield and walking time");
-            return Net(walk, her.Level, her.RunMetresPerSecond, route.Route, measured);
+            return Net(walk, her.Level, her.RunMetresPerSecond, route.Route, measured, OutdoorApproach(ground, route.Route, her.Level));
         }
 
         if (map.Map is null)
@@ -176,6 +190,43 @@ public static class GroundPickRule
             ? new RatedGround(ground.Key, ground.Name, tour.XpPerHour, tour.KillsPerHour, open, generated, "its round: " + tour.Reason)
             : new RatedGround(ground.Key, ground.Name, spot!.XpPerHour, 0, open, generated, "its best spot: " + spot.Reason);
         return Net(row, her.Level, her.RunMetresPerSecond, route.Route, measured);
+    }
+
+    // Each walk_m ends at its portal. Include detours to scripted transports and the walk beyond the last drop.
+    private static double OutdoorApproach(HuntingGround ground, TravelRoute? route, int level)
+    {
+        var start = TravelRoutes.Default.StartLifestone;
+        var at = new NavPoint(start.Cell, start.Origin).Global;
+        double extra = 0;
+        foreach (var step in route?.Steps ?? [])
+        {
+            var edge = step.Edge;
+            if (edge.UseSpell.HasValue && edge.WalkIn is { } bends)
+            {
+                foreach (var bend in bends)
+                {
+                    var point = new NavPoint(bend.Cell, bend.Origin).Global;
+                    extra += Vector2.Distance(at, point);
+                    at = point;
+                }
+
+                extra += Vector2.Distance(at, new NavPoint(edge.Cell, edge.Origin).Global) - (step.WalkMetres ?? 0);
+            }
+
+            at = new NavPoint(edge.DestCell, edge.DestOrigin).Global;
+        }
+
+        if (route?.Via is { } via && level < via.BelowLevel)
+        {
+            foreach (var bend in via.Points)
+            {
+                var point = new NavPoint(bend.Cell, bend.Origin).Global;
+                extra += Vector2.Distance(at, point);
+                at = point;
+            }
+        }
+
+        return extra + Vector2.Distance(at, new NavPoint(ground.Arrival.Cell, ground.Arrival.Origin).Global);
     }
 
     /// <summary>The pick.</summary>

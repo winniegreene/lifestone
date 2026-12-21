@@ -1,4 +1,5 @@
 using Lifestone.Client.Options;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 using Lifestone.Client.Session.Autopilot;
@@ -27,6 +28,32 @@ public sealed partial class FightScenarioTests
 
     private static HuntingGround BeltGround => GroundCatalog.Get(Belt);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Crag_avoids_starting_a_trio_but_defends_against_it(bool attacked)
+    {
+        const uint cell = 0x326C0016;
+        var r = new Rig(fight: new FightOptions { Ground = "crystalline-crag" }, characterLevel: 90, range: 60);
+        PlayerTo(r, cell);
+        const uint flags = HostileCreatureFeed.AttackableFlag;
+        r.Add(ScoutGuid, 40128, cell, 30, "Corroding Crystalline Wisp", flags: flags);
+        r.Add(ScoutGuid + 1, 40131, cell, 32, "Incalescent Crystalline Wisp", flags: flags);
+        r.Add(ScoutGuid + 2, 40127, cell, 33, "Shivering Crystalline Wisp", flags: flags);
+        r.Add(ScoutGuid + 3, 40134, cell, 20, "Crystalline Wisp", x: PlayerX + 50, flags: flags);
+        r.Add(ScoutGuid + 4, 40128, cell, 20, "Corroding Crystalline Wisp", x: PlayerX + 52, flags: flags);
+        var scenario = ToTheFight(r, r.Scenario(new FakeWalk()));
+        if (attacked)
+        {
+            MeleeHit(r, "Incalescent Crystalline Wisp");
+        }
+
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
+        Assert.NotEmpty(r.CastTargets);
+        Assert.All(r.CastTargets, t => Assert.Equal(ScoutGuid + (attacked ? 1u : 3u), t));
+        Assert.Equal(attacked ? 1 : 0, scenario.Defended);
+    }
+
     /// <summary>The server puts the player in <paramref name="cell"/> (a later position stamp than the rig's first).</summary>
     private static void PlayerTo(Rig r, uint cell)
     {
@@ -42,6 +69,22 @@ public sealed partial class FightScenarioTests
         var r = new Rig(fight: new FightOptions { Ground = Belt, TargetMargin = RungMargin }, characterLevel: level);
         PlayerTo(r, BeltCell);
         return r;
+    }
+
+    [Fact]
+    public void Outdoor_hunts_resume_in_order_and_give_a_blocked_stop_time_to_clear()
+    {
+        var cells = BeltGround.Outdoor!.Cells;
+        var tour = new OutdoorTour(BeltGround);
+        Assert.Equal(cells[4].Cell, tour.Next(cells[3].Cell, 0));
+        tour.LegFailed(cells[4].Cell, 1);
+        var now = 2.0;
+        for (var i = 0; i < cells.Count - 1; i++)
+        {
+            Assert.NotEqual(cells[4].Cell, tour.Next(0, now));
+        }
+
+        Assert.Equal(cells[4].Cell, tour.Next(0, now + GroundTour.FailedCellRestSeconds));
     }
 
     [Fact]
@@ -289,11 +332,13 @@ public sealed partial class FightScenarioTests
         using var walk = new OutdoorFightWalk(BeltGround, travel, (_, _, _) => 10f, r.Log);
 
         Assert.True(walk.BeginLeg(r.View, 0, out _));
+        var interruptedGoal = walk.LegGoalCell;
         walk.Tick(r.View, 1);
         walk.Tick(r.View, 2.5);
         walk.Abandon();
         Assert.Equal(1, LinesWith(r, "cancelled after walk_s=2.5 (counted in the walk's total 2.5 s: m6-walk-cancel-seconds)"));
         Assert.True(walk.BeginLeg(r.View, 3, out _));
+        Assert.Equal(interruptedGoal, walk.LegGoalCell);
         walk.Tick(r.View, 4);
         Assert.Equal(3.5, walk.WalkSecondsTotal!.Value, 6);
 

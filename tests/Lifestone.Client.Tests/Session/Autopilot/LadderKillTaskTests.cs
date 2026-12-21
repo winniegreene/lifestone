@@ -18,6 +18,27 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 public sealed class LadderKillTaskTests
 {
     [Fact]
+    public void Oorjit_resumes_on_his_reply_and_counts_mixed_wisps_until_the_server_pays()
+    {
+        var log = new RecordingLogSink(LogSeverity.Info);
+        var task = new LadderKillTask(QuestCatalog.Get("oorjit-crystalline-wisp-kill-task"));
+        Assert.Equal([40127u, 40128u, 40129u, 40130u, 40131u, 40134u], task.HuntKinds(GroundCatalog.Get(task.Ground)).Order());
+        Assert.True(task.Read(Line(task.ArmTalk.Expect.Reply!, ChatKind.Tell), log));
+        Assert.Equal(0, task.Counter);
+        Assert.True(task.Read(Line("You haven't made enough progress in your hunt yet. Return to me when you have killed 100 or more wisps in this region.", ChatKind.Tell), log));
+        Assert.True(task.Steers);
+        Assert.False(task.Read(Counter(25), log));
+        Assert.True(task.Read(Line("You have killed 99 Corroding Crystalline Wisps! You must kill 100 to complete your task."), log));
+        Assert.Equal(99, task.Counter);
+        Assert.True(task.Read(Line("You have killed 100 Crystalline Wisps! Your task is complete!"), log));
+        Assert.True(task.TurnInDue);
+        Assert.True(task.Read(Line("Excellent work in your hunt. We'll find your reports very useful.", ChatKind.Tell), log));
+        Assert.Equal(KillTaskPhase.TurnedIn, task.Phase);
+        Assert.True(task.Read(Line("You've completed your quest already.", ChatKind.Tell), log));
+        Assert.Equal(KillTaskPhase.OnTimer, task.Phase);
+    }
+
+    [Fact]
     public void An_open_round_keeps_the_next_daily_from_arming_until_the_reward()
     {
         var log = new RecordingLogSink(LogSeverity.Info);

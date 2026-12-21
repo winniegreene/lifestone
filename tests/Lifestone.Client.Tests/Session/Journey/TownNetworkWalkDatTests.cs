@@ -83,7 +83,7 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [Fact]
     public void Every_edge_of_the_travel_file_has_a_start_in_its_from_place()
     {
-        Assert.Equal(60, Routes.Edges.Count); // Kryst's two (the daily kill task's giver, Corporal Massein); M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
+        Assert.Equal(61, Routes.Edges.Count); // Resonant Portal from Fort Tethana.  Kryst's two (the daily kill task's giver, Corporal Massein); M6 villa: the two of the purchase trip to villa 1423 (the Sawato Portal and the Mire Hill Portal); the four of the minor stones' runs (Holtburg Wilderness Settlement, Blackmire Temple, Mayoi and the West Mayoi Mountain Villas); M6 item 14 (m6-goldscarab): Uziz's two (the town stock's stop at Archmage Sammam al-Ashiz); M6 item 14: the den run's three (Danby's Outpost, the Desert March Portal, the Black Hill portal); M6 5 q6b: the 28 and the four Shoushi and Lin edges; M6 8 B1: the seven of the chains to Crater Lake and to Yinar; M6 8 B2a: the Holtburg Redoubt's way in and out; M6 8 B2c: the Stone Cathedral's two, and Yaraq's four
         Assert.All(Routes.Edges, e => Assert.NotEmpty(StartsIn(e.From)));
         Assert.Contains(StartsIn("holtburg"), s => s.Cell == 0xA9B40019u);
         Assert.Contains(StartsIn("holtburg"), s => s.Name == "lifestone");
@@ -119,7 +119,20 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
         var clock = Stopwatch.StartNew();
         var metres = 0.0;
         var basis = "near";
-        if (edge.WalkIn is { Count: > 0 } walkIn)
+        if (edge.UseSpell is not null && edge.WalkIn is { } bends)
+        {
+            foreach (var bend in bends)
+            {
+                var p = bend.Origin;
+                var height = Lifestone.Client.Session.Fighter.HuntGround.SeekHeight(Dats, bend.Cell, p.X, p.Y);
+                Assert.NotNull(height);
+                var approach = Walk(rig, from, rig.PointGoal(bend.Cell, p with { Z = height.Value }));
+                Assert.True(approach.Ok, approach.Why);
+                metres += approach.Metres;
+                from = approach.End;
+            }
+        }
+        else if (edge.WalkIn is { Count: > 0 } walkIn)
         {
             // M6 8 B1: the door's front by the walk; the way through the door and down the stair is the authored way (A_body_walks_the_way_in_to_the_crater_pathways_portal); the hop goes on from the way's end, inside the portal's room.
             var door = Walk(rig, from, rig.PointGoal(PortalCell(walkIn[0].Cell, walkIn[0].Origin), walkIn[0].Origin));

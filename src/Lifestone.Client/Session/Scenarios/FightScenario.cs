@@ -1381,7 +1381,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     {
         if (_options.HuntKinds is not null)
         {
-            _log.Info(LogCategory, $"hunt: current rating on {_ground.Key} selects [{string.Join(",", _targetWcids)}]");
+            _log.Info(LogCategory, $"hunt: target plan on {_ground.Key} selects [{string.Join(",", _targetWcids)}]");
         }
 
         var self = session.State.Self;
@@ -1880,7 +1880,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         // survival or retaliation on a voluntary target list.
         if (defence == DefenceMove.None && _options.HuntKinds is not null && _targetWcids.Count == 0)
         {
-            return Fail(session, $"fight: no eligible target on {_ground.Key} for the current rating");
+            return Fail(session, $"fight: no eligible target on {_ground.Key} for the current hunt");
         }
 
         if (defence == DefenceMove.Hold)
@@ -2016,6 +2016,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _pickLeaving = leaving;
         _pickHereStorey = _ground.StoreyOf(here.CellId);
         var sightSaw = TakeSightRead(found || leaving); // M6 sprint (m6-sight-one-read): the sight's read of the frame before decides this pick's lines (FightScenario.SightRead.cs)
+        var exclusionsBeforePull = _pickExcluded.Count;
+        if (!found)
+        {
+            ExcludeLargePulls(session, in here);
+        }
+        var largePulls = _pickExcluded.Count - exclusionsBeforePull;
         _blockedThisPick.Clear();
         for (var tier = 0; tier < (leaving ? 2 : 1) && !found; tier++)
         {
@@ -2101,7 +2107,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
 
             CarrierPreference(session); // M6 audit: the wanted tusk's carriers first (FightScenario.TrophyCarriers.cs)
-            return StartWalk(session, clock, _pickExcluded.Count > _killed.Count ? NoClearLine : leaving ? TourLeaves : NoTargetInRange);
+            return StartWalk(session, clock, _pickExcluded.Count > _killed.Count + largePulls ? NoClearLine : leaving ? TourLeaves : NoTargetInRange);
         }
 
         // M6 one target: the target line names the rule that chose it; an attacker the self-defence pick let go (the bolts in flight, the shot drop) that the profile's pick then took is the profile's pick.
@@ -2239,6 +2245,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _pickExcluded.Add(_killPendingGuid); // M6 sprint (m6-sight-one-read): the pick's own exclusion, so the sight drops no walk for a creature the pick would leave out
         }
 
+        ExcludeLargePulls(session, in here);
         _sightBlocked.Clear();
         for (var tries = 0; tries < MaxLinePicks; tries++)
         {
@@ -3318,6 +3325,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             // cast was sent: a close target can be hit in the frame the outcome arrives).
             _awaitSince = clock;
             _hitWait = HitWaitFor(session, in confirmedOutcome, report.SpellId);
+            _launchPlace = PlaceOf(session, _target);
             if (_confirmedFlight is { Option.Row.Kind: WarKind.Bolt } flight && _boltGuid != 0
                 && session.State.Objects.TryGet(_target, out var victim))
             {
@@ -3490,8 +3498,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _tally.NoteMiss();
             _missesInARow++;
             _log.Info(LogCategory, $"miss: the projectile was confirmed but no damage line or kill came within {_hitWait:0.##} s (misses in a row {_missesInARow})");
-            if (WastedDrops(session, clock, string.Create(CultureInfo.InvariantCulture, $"the bolt flew and no damage landed within {_hitWait:0.##} s")))
+            if (UnansweredDrops(session, _target, clock, string.Create(CultureInfo.InvariantCulture, $"the bolt flew and no damage landed within {_hitWait:0.##} s"), _launchPlace))
             {
+                _phase = Phase.Choose;
                 return ScenarioStatus.Running; // M6 8 L
             }
 

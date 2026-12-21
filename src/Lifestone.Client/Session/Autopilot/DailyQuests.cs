@@ -68,8 +68,8 @@ public sealed record DailyRead(Quest Quest, DailyCall Call, string Why, DateTime
 }
 
 /// <summary>
-/// The three repeatable daily kill tasks of the climb (<c>--daily-quests</c>; docs/session.md section 115, "The daily kill tasks"): Zahir's elementals, Corporal Massein's Mosswart Townsfolk and Lieutenant Rothe's
-/// Tumerok Gladiators. Each is a kill-task quest file; this class judges, at a home pass, whether one is due and taken. Pure.
+/// The repeatable daily kill tasks of the climb (<c>--daily-quests</c>; docs/session.md section 115, "The daily kill tasks"): Zahir's elementals, Corporal Massein's Mosswart Townsfolk and Lieutenant Rothe's
+/// Tumerok Gladiators, plus Oorjit's Crystalline Wisps. Each task has a quest file. At home she checks which are due.
 /// </summary>
 public static partial class DailyQuests
 {
@@ -80,7 +80,7 @@ public static partial class DailyQuests
     public const string LinePrefix = "daily: ";
 
     /// <summary>The dailies' quest catalog keys.</summary>
-    public static IReadOnlyList<string> Keys { get; } = ["zahir-elemental-kill-task", "massein-mosswart-kill-task", "rothe-tumerok-kill-task"];
+    public static IReadOnlyList<string> Keys { get; } = ["zahir-elemental-kill-task", "massein-mosswart-kill-task", "rothe-tumerok-kill-task", "oorjit-crystalline-wisp-kill-task"];
 
     /// <summary>True for a daily's key.</summary>
     /// <param name="key">A quest's key.</param>
