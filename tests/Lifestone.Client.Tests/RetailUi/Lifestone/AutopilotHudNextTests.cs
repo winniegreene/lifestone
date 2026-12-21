@@ -2,6 +2,8 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Tests.Session.Grounds;
+using Lifestone.Data.Magic;
+using Lifestone.Data.Tests;
 
 namespace Lifestone.Client.Tests.RetailUi.LifestonePanels;
 
@@ -17,6 +19,21 @@ public sealed class AutopilotHudNextTests
 
     private static StockOutlook O(StockLine line, int held, int under, StockRule rule = StockRule.Normal, StockCall call = StockCall.None, int? keep = null, long coin = 0) =>
         new(line, held, keep ?? line.Keep, under, rule, call, coin);
+
+    [Fact]
+    public void A_mage_sees_tapers_one_combat_scarab_and_the_whole_purse_in_that_order()
+    {
+        var taper = O(Taper, 412, 300);
+        Assert.Equal(
+        [
+            "412 Prismatic Tapers (town under 300).",
+            "20 Pyreal Scarabs.",
+            "48,210 pyreals (40,000 in notes).",
+        ], AutopilotHostLogic.MageSupplies(taper, ("Pyreal Scarab", 20), 8_210, 40_000));
+        Assert.Equal("1 Platinum Scarab.", AutopilotHostLogic.MageSupplies(taper, ("Platinum Scarab", 1), 0, 0)[1]);
+        Assert.Equal("0 Platinum Scarabs.", AutopilotHostLogic.MageSupplies(taper, ("Platinum Scarab", 0), 0, 0)[1]);
+        Assert.Equal(["412 Prismatic Tapers (town under 300).", "0 pyreals."], AutopilotHostLogic.MageSupplies(taper, null, 0, 0));
+    }
 
     [Theory]
     [InlineData(10, 4, 10, 0.0)] // the Lead Scarab right after town: full
@@ -304,5 +321,20 @@ public sealed class AutopilotHudNextTests
             "5 Lead Scarabs (town under 4).",
             "12 Health Tinctures (Dryreach under 6).",
         ], AutopilotHostLogic.SuppliesOf(stock, null, 48_210, town));
+    }
+}
+
+public sealed class AutopilotHudScarabTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+{
+    [RequiresDatsFact]
+    public void The_scarab_follows_the_highest_component_of_the_selected_bolt()
+    {
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        var bolt = ArenaProfile.LineNamed("Flame Bolt")!.Spells;
+        Assert.Equal("Gold Scarab", AutopilotScenario.HighestScarab(spells[bolt[4].Id].Formula)?.Name);
+        Assert.Equal("Pyreal Scarab", AutopilotScenario.HighestScarab(spells[bolt[5].Id].Formula)?.Name);
+        Assert.Equal("Platinum Scarab", AutopilotScenario.HighestScarab(spells[bolt[6].Id].Formula)?.Name);
+        Assert.Equal("Pyreal Scarab", AutopilotScenario.HighestScarab([3, 6, 188, 4])?.Name);
+        Assert.Null(AutopilotScenario.HighestScarab([111, 188]));
     }
 }

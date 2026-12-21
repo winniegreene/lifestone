@@ -756,6 +756,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
   Scarabs (and chorizite) stay: this server requires components, and every spell cast with a focus still needs its
   scarab in her pack (ACE `SpellFormula.GetFociFormula`). (Supersedes "A school without its focus is supplied for the
   stretch", 2026-11-25.)
+- **Mage HUD supplies.** Show Prismatic Tapers, the highest scarab in the selected combat bolt's formula, and pyreals including trade notes.
+  Between fights use the ladder's bolt. Omit the scarab until a bolt is known. Trip decisions and the full stock report still use every supply.
 - **Scarab counts are her settings file's** (2026-12-17; session.md sections 69 and 194; `ScarabStock`, `ScarabFigures`).
   No ground names a scarab count. Scarabs weigh little and burn slowly, so she carries `scarab_keep` (50) of every scarab
   her book burns and `platinum_scarab_keep` (100) of the Platinum Scarab, which pays the buff bot's fee and is the

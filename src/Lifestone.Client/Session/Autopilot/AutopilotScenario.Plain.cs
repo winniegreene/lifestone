@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -24,6 +25,41 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The last way out the travel rule chose (<see cref="AutopilotTravelRule.Out"/>): whether it recalls by her portal tie or ties on the way in.</summary>
     private TravelDecision? _plainOut;
+
+    /// <summary>Use the fight's top bolt, even when a cheaper spell finishes a target. Between fights use the ladder's selected bolt.</summary>
+    internal (string Name, int Held)? CombatScarab(GameState state)
+    {
+        var id = LootFight()?.SpellId ?? 0;
+        if (id == 0 && _ladderBolt > 0 && _ladderBolt <= _ladderBoltLine.Count)
+        {
+            id = _ladderBoltLine[_ladderBolt - 1].Id;
+        }
+
+        if (id == 0 || _context.Spells is not { } spells || !spells.TryGetValue(id, out var spell) || HighestScarab(spell.Formula) is not { } scarab)
+        {
+            return null;
+        }
+
+        // Some combat components are sold away from home and have no line in the ground's counters.
+        return (scarab.Name, GearInventory.CountOf(state, _plainScratch, scarab.Wcid));
+    }
+
+    internal static ComponentWeenie? HighestScarab(IReadOnlyList<uint> formula)
+    {
+        ComponentWeenie? best = null;
+        var highest = 0;
+        for (var i = 0; i < formula.Count; i++)
+        {
+            var power = SpellFormulaRules.PowerLevelOfComponent(formula[i]);
+            if (power > highest && ComponentWeenies.TryGetByComponent(formula[i], out var scarab))
+            {
+                highest = power;
+                best = scarab;
+            }
+        }
+
+        return best;
+    }
 
     private static QuestReason LadderReason(Quest quest, bool early = false) =>
         quest.Ladder is { } band ? new QuestReason(QuestPurpose.Ladder, BandFrom: band.FromLevel, BandBefore: band.BeforeLevel, Early: early) : new QuestReason(QuestPurpose.Ladder);

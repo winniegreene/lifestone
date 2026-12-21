@@ -72,9 +72,11 @@ public sealed partial class AutopilotHostLogic
         if (reader is { OutlookCounted: true })
         {
             var stock = Outlooks(reader);
-            var town = scenario.TownStockNow;
-            var coin = PurseView.Coin(session.State);
-            supplies = SuppliesOf(stock, Pack(session.State, reader), coin >= 0 ? coin : null, town, reader.NoteFaces);
+            long? coin = PurseView.Coin(session.State) is >= 0 and var cash ? cash : null;
+            var taper = Array.FindIndex(stock, static o => o.Line.Wcid == FociComponents.PrismaticTaperWcid);
+            supplies = taper >= 0
+                ? MageSupplies(stock[taper], scenario.CombatScarab(session.State), coin, reader.NoteFaces)
+                : SuppliesOf(stock, Pack(session.State, reader), coin, scenario.TownStockNow, reader.NoteFaces);
         }
 
         if (hunting && trip is null && latest.IsTrip)
@@ -200,6 +202,24 @@ public sealed partial class AutopilotHostLogic
                 _ => AutopilotPlain.SaleTripIn(at),
             });
         }
+    }
+
+    /// <summary>Only the three resources a mage watches on the hunt. Up next and the stock report still read every line.</summary>
+    internal static IReadOnlyList<string> MageSupplies(StockOutlook taper, (string Name, int Held)? combat, long? coin, long notes)
+    {
+        var lines = new List<string>(3) { AutopilotPlain.StockHeld(taper) };
+        if (combat is { } scarab)
+        {
+            var name = scarab.Held == 1 ? scarab.Name : AutopilotPlain.Plural(scarab.Name);
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{scarab.Held:N0} {name}."));
+        }
+
+        if (coin is { } cash)
+        {
+            lines.Add(AutopilotPlain.Pyreals(cash, notes));
+        }
+
+        return lines;
     }
 
     /// <summary>Keep the named supply and pack visible first. Put a blocked purchase beside the funds that can pay for it.</summary>

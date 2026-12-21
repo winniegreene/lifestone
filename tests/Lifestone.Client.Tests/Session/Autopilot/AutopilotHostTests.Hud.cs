@@ -50,9 +50,10 @@ public sealed partial class AutopilotHostTests
         var taper = Array.FindIndex(outlooks, o => o.Line.Wcid == FociComponents.PrismaticTaperWcid);
         Assert.True(taper >= 0, "the den's stock has a Prismatic Taper line");
         var supplies = Assert.IsAssignableFrom<IReadOnlyList<string>>(input.Supplies);
-        Assert.Contains(AutopilotPlain.StockHeld(outlooks[taper]), supplies);
-        var named = AutopilotHostLogic.NamedLine(outlooks);
-        Assert.Equal(AutopilotPlain.StockHeld(outlooks[named]), supplies[0]);
+        Assert.Equal(AutopilotPlain.StockHeld(outlooks[taper]), supplies[0]);
+        Assert.InRange(supplies.Count, 1, 3);
+        Assert.DoesNotContain(supplies, line => line.StartsWith("Pack ", StringComparison.Ordinal));
+        Assert.True(supplies.Count(line => line.Contains("Scarab", StringComparison.Ordinal)) <= 1);
         Assert.Contains(AutopilotPlain.StopsIn(30 * 60 - progress.RunSeconds), input.Next);
         Assert.DoesNotContain(input.Next, line => line.Contains("so far", StringComparison.Ordinal));
         Assert.Equal(view.Supplies, string.Join("\n", supplies));
