@@ -18,7 +18,7 @@ internal sealed record PowerShellRun(int ExitCode, string StdOut, string StdErr,
 
 /// <summary>
 /// Runs short PowerShell scripts against server\lib\LifestoneServer.psm1 for the script tests: Windows PowerShell 5.1
-/// (the scripts must keep working in it, server/README.md) and PowerShell 7 when it is installed. Each run is its own
+/// on Windows, plus PowerShell 7 where installed on Windows and required elsewhere. Each run is its own
 /// window-less process (-NoProfile -NonInteractive), works only on the temporary files its test made, and never starts
 /// a server or touches the network.
 /// </summary>
@@ -29,13 +29,18 @@ internal static class PowerShellHost
 
     private static readonly Lazy<string?> PwshPath = new(FindPwsh);
 
-    /// <summary>The shells to run the script tests in: "powershell" (5.1, always on Windows) and "pwsh" when found.</summary>
+    /// <summary>Use Windows PowerShell on Windows and require pwsh on other platforms.</summary>
     public static TheoryData<string> Shells
     {
         get
         {
-            var data = new TheoryData<string> { "powershell" };
-            if (PwshPath.Value is not null)
+            var data = new TheoryData<string>();
+            if (OperatingSystem.IsWindows())
+            {
+                data.Add("powershell");
+            }
+
+            if (!OperatingSystem.IsWindows() || PwshPath.Value is not null)
             {
                 data.Add("pwsh");
             }
@@ -117,7 +122,7 @@ internal static class PowerShellHost
     /// <summary>A PowerShell single-quoted string literal.</summary>
     public static string Quote(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
 
-    private static string Executable(string shell) => shell switch
+    internal static string Executable(string shell) => shell switch
     {
         "powershell" => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
         "pwsh" => PwshPath.Value ?? throw new InvalidOperationException("pwsh is not installed"),
@@ -128,9 +133,9 @@ internal static class PowerShellHost
     {
         var onPath = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(dir => Path.Combine(dir, "pwsh.exe"))
+            .Select(dir => Path.Combine(dir, OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh"))
             .FirstOrDefault(File.Exists);
-        if (onPath is not null)
+        if (onPath is not null || !OperatingSystem.IsWindows())
         {
             return onPath;
         }

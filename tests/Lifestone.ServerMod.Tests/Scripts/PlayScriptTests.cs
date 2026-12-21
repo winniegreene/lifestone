@@ -326,14 +326,7 @@ public sealed class PlayScriptTests
     /// <summary>Runs play.ps1 in PowerShell 7 (it needs it) and returns its exit code and output; skips quietly into a failure message when pwsh is missing.</summary>
     private static (int Code, string Text) RunPlay(params string[] arguments)
     {
-        var pwsh = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
-        if (!File.Exists(pwsh))
-        {
-            pwsh = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator).Select(d => Path.Combine(d, "pwsh.exe")).FirstOrDefault(File.Exists)
-                ?? throw new InvalidOperationException("PowerShell 7 (pwsh) is needed to run tools\\play.ps1");
-        }
-
-        var start = new ProcessStartInfo(pwsh)
+        var start = new ProcessStartInfo(PowerShellHost.Executable("pwsh"))
         {
             UseShellExecute = false,
             CreateNoWindow = true,
