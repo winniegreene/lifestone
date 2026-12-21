@@ -17,8 +17,8 @@
       "place": {
         "cell": "0x64D50139",
         "point": [
-          108.25,
-          64.5,
+          107.8,
+          64.52,
           81.005
         ],
         "name": "Stonehold, upstairs doorway to Zahir’s balcony"
@@ -30,7 +30,7 @@
         "stamp": null,
         "item": null
       },
-      "source": "Zahir (landblock_instance 0x764D504B) stands at (106.703, 65.3177, 81.005) on the balcony. The outdoor route ends on the street at z 78. The upper doorway is 1.75 m from him on the same floor. Both_visits_to_Zahir_reach_the_upper_balcony checks the route from the Town Network drop.",
+      "source": "Zahir (landblock_instance 0x764D504B) stands at (106.703, 65.3177, 81.005) on the balcony. The outdoor route ends on the street at z 78. This point crosses the closed upper door (0x764D5039) and ends 1.36 m from him on the same floor. Both_visits_to_Zahir_reach_the_upper_balcony checks the door and the route from the Town Network drop.",
       "todo": null
     },
     {
@@ -101,8 +101,8 @@
       "place": {
         "cell": "0x64D50139",
         "point": [
-          108.25,
-          64.5,
+          107.8,
+          64.52,
           81.005
         ],
         "name": "Stonehold, upstairs doorway to Zahir’s balcony"

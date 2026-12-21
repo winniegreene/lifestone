@@ -481,6 +481,10 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
         var from = new CellFrame(edge.DestCell, new AcFrame(edge.DestOrigin, Quaternion.Identity));
         var npc = new Vector3(106.703f, 65.3177f, 81.005f); // landblock_instance 0x764D504B
         using var rig = Rig(from);
+        // The closed balcony door is a placed object. A route that ends just inside its plane never opens it.
+        var radius = DoorCrossings.SetupExtents(Dats)(0x020019FF)!.Value; // door 412, pinned world database v0.9.296
+        var door = new NavDoor(0x764D5039, new CellFrame(0x64D50000, new AcFrame(
+            new Vector3(108.006f, 64.4046f, 81f), new Quaternion(0, 0, -0.866898f, 0.498486f))), radius, false, null);
         var visits = quest.Steps.Where(step => step.Kind == QuestStepKind.Go).ToList();
         Assert.Equal(2, visits.Count);
         foreach (var visit in visits)
@@ -488,6 +492,11 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
             Assert.Null(visit.Target); // A target overrides the point with Zahir's outdoor object goal.
             var place = Assert.IsType<QuestPlace>(visit.Place);
             var goal = rig.PointGoal(place.Cell, place.Point!.Value);
+            var source = rig.Planner.SourceFor(from.CellId, JourneyLegPlanner.GoalCellOf(goal), rig.Map);
+            var path = source.Plan(from, goal, new NavScars());
+            var crossings = DoorCrossings.Map([door], source);
+            var opening = Assert.Single(DoorCrossings.StepsOf(path, crossings, new NavRunnerOptions().DoorStandOffMetres));
+            Assert.Equal(door.Guid, opening.Crossing.Door.Guid);
             var walk = Walk(rig, from, goal);
             Assert.True(walk.Ok, walk.Why);
             Assert.Equal(0x64D50139u, walk.End.CellId);
