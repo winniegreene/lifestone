@@ -302,7 +302,7 @@ public static class ScrivenerLearnPlan
             if (line.FromLevel is { } from && q.Level < from)
             {
                 // M6 14 (m6-banes): a line planned from a later level: named, never due, so the low rungs' coin order and pass are as before
-                needs.Add(new LearnNeed(line, 0, null, LearnNeedKind.Later, string.Create(CultureInfo.InvariantCulture, $"planned from level {from} (scriveners.json from_level; she is level {q.Level}): no scroll of it is bought before"), []));
+                needs.Add(new LearnNeed(line, 0, null, LearnNeedKind.Later, string.Create(CultureInfo.InvariantCulture, $"planned from level {from} (scriveners.json from_level; she is level {q.Level}): no dedicated trip before then"), []));
                 continue;
             }
 

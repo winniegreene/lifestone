@@ -99,7 +99,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         (_mode, _workers, _den, _ground, _log, _thinking) = (mode, services.Workers, den, ground, log, thinking);
         _setupRadius = HostileCreatureFeed.SetupRadii(dats); // each creature's own radius for the runner's creature layer (nav-creature-radius-host)
         _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2: built once per host, every leg's door feed and the fight walk read the doors' own sizes
-        _planner = new JourneyLegPlanner(dats, services.CellStructures, g => g.Key == _ground.Key && _den is { } built ? built.Result : null, ground: _ground, hub: services.JourneyHub); // M5 3 p1: the journey's own ground (2-R12); M6 14 body: any other ground's graph (or the journey ground's with no den station) is built from the dats at its first use
+        _planner = new JourneyLegPlanner(dats, services.CellStructures, g => ReferenceEquals(g.Walkable, _ground.Walkable) && _den is { } built ? built.Result : null, ground: _ground, hub: services.JourneyHub); // M5 3 p1: the journey's own ground (2-R12); M6 14 body: any other ground's graph (or the journey ground's with no den station) is built from the dats at its first use
         _feeds = new PlayerBodyFeeds(services.Workers, log);
         _body = new LegBody(this);
         _tours = new JourneyGroundTours(log, LogCategory);
@@ -192,7 +192,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
     public IFightWalk? FightWalk(JourneyContext context, HuntingGround ground)
     {
         RoomGraph graph;
-        if (ground.Key == _ground.Key && _den is { } den)
+        if (ReferenceEquals(ground.Walkable, _ground.Walkable) && _den is { } den)
         {
             if (!den.IsCompletedSuccessfully)
             {
@@ -206,7 +206,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         {
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             graph = _planner.GroundGraph(ground);
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"fight walk: ground {ground.Key} is not the journey's {_ground.Key}: its room graph is the leg planner's (built from the dats at its first use, kept) ms={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.0}"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"fight walk: ground {ground.Key} uses its own route: its room graph is the leg planner's (built from the dats at its first use, kept) ms={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.0}"));
         }
 
         return new GameFightWalk(new RoutePlayHost(() => _mode.Rig?.Controller.Walker, () => _mode.MovementGate?.Held ?? 0), graph, ground, _log, _setupRadius, _tours.For(ground, () => GroundTour.For(ground, graph, _log)), _setupExtent, FightWalkOptions);

@@ -564,6 +564,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.PackSlotsKeptFree = options.GroundRules?.Settings.PackSlotsKeptFree;
         _context.Facts.DeferCorpse = DeferCorpseRule; // her body first, the vitae burnt off after a failed try (AutopilotScenario.BodyAct.cs)
         _context.Facts.EverySpell = options.EverySpell && options.Job == AutopilotJob.LevelUp; // M6 14 (the owner, 2026-11-16): the climb's trips learn every spell she can cast
+        _context.Facts.VisitScrolls = options.VisitScrolls && options.Job == AutopilotJob.LevelUp;
         _context.Facts.LightTownStock = options.LightTownStock;
         _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs
@@ -1367,6 +1368,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     private ScenarioStatus BeginRun(AutopilotState state, StationSpec spec, string why, bool resume = false)
     {
+        if (_collection is not null && (state is AutopilotState.Trip or AutopilotState.Travel || _ground.Key != _collection.Ground))
+        {
+            ClearCollection();
+        }
+
         if (ReferenceEquals(spec, RungHomeSpec) && _session is { } walker && WalkOutIsDeadly(walker, out var deadly) && LastResortNoWayHome(walker, spec.Name, deadly) is { } instead)
         {
             return instead; // M6 8: no way home works before the walk begins: the last resort, not the walk
@@ -2987,6 +2993,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 reason = ErrandDue;
             }
 
+            if (reason is null && verdict.Kind != LogisticsKind.Unread && !verdict.IsStop && !verdict.IsTrip
+                && !_tripLoop.Holding(TripLoopKills(kills)) && _departureWait.Quiet(_hostiles, _clock))
+            {
+                reason = EarlierSupplyVisit(session);
+            }
+
             if (reason is null && !verdict.IsStop && !verdict.IsTrip && HourLoadTripDue(session, kills))
             {
                 _tripCadence = true; // M6 14 hour load: the hour's trip, after every other trigger (they win); forced: the station's own counters know nothing of the hour
@@ -3624,6 +3636,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (reason == PassOwed)
         {
             return EnterKnown("a whole pass is owed (M6 7 lead)");
+        }
+
+        if (reason == CollectTrophy)
+        {
+            return BackToTheFight("collect the due trophy before the supply trip");
         }
 
         if (reason == BoltCapRose)

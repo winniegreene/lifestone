@@ -373,7 +373,7 @@ public sealed class ArmourBanesTests(ITestOutputHelper output)
             var need = Assert.Single(early, n => n.Line.Name == name);
             Assert.Equal((LearnNeedKind.Later, 0), (need.Kind, need.Target));
             Assert.Null(need.Spell);
-            Assert.Equal("planned from level 32 (scriveners.json from_level; she is level 31): no scroll of it is bought before", need.Why);
+            Assert.Equal("planned from level 32 (scriveners.json from_level; she is level 31): no dedicated trip before then", need.Why);
         }
 
         Assert.All(new[] { "Impenetrability", "Bludgeon Bane" }, name => Assert.Equal((LearnNeedKind.Due, 4), (early.Single(n => n.Line.Name == name).Kind, early.Single(n => n.Line.Name == name).Target)));

@@ -975,6 +975,21 @@ uses the [live rating](rating.md#11-in-play). File order gives no scoring advant
   Only an active hunt gets the 20% margin against switching. Losing eligibility removes it.
 - The character changes destination in town. Approach holds, route requirements and the
   character's configured gates still apply. A directed hunt, quest or trial takes priority.
+- With `early_supply_visit = on`, the automatic level-up job can bring the ordinary supply
+  trip forward at a lull. The winning ground must have opened at this level, pass the
+  survival check and clear the 20% margin. She tries once per level and chooses again
+  in town. Orders, report mode and ignored gates cannot start this trip.
+- With `trophy_descent = on`, before that trip she may pursue a due, selected trophy on
+  a separate floor when she can recall. The time allowance is the fixed award at the
+  winning hunt's rate less one average trip. The usual supply and safety checks still run.
+  Explicit hunt-until quests use the carrier route independently. The Abode route uses
+  the east approach to the bridge and keeps the exit portal cell off limits.
+- With `visit_scrolls = on`, a fully funded town trip can include an `on_visit_tier`
+  upgrade from a seller already in the plan at that tier. Frost Bane V and Drain Health
+  Other V qualify. The usual read and spell selection rules apply. The advance uses
+  cash only and protects planned purchases, supplies, the bot fee and a funded villa
+  or rent. Before the villa is funded, the advance can spend operating coin while
+  leaving trade notes intact. It never sends her to town by itself.
 - The fight and the tour use the same plan generated from spawns and the live character.
   Creatures outside that plan can still attack and trigger self-defence.
 - A failed assessment stops automatic departure. The log identifies held and unrated grounds.

@@ -9,6 +9,7 @@ using Lifestone.Client.Session;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session;
 using Lifestone.Data.Animation;
 using Lifestone.Data.CharacterCreation;
@@ -32,6 +33,68 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 [Trait("Tier", "Exhaustive")]
 public sealed class PitJumpDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
+    [RequiresDatsFact]
+    public void Abode_descent_reaches_a_carrier_without_opening_the_exit_or_an_uphill_jump()
+    {
+        var upper = GroundCatalog.Get("tusker-abode");
+        var ground = Assert.IsType<HuntingGround>(upper.TrophyRoute);
+        var drop = Assert.Single(ground.Jumps, j => j.Drop);
+        var jump = Assert.Single(drop.Directions);
+        var graph = GroundRooms.GraphOf(CellsOf(ground), ground);
+        const uint Carrier = 0x5C450140;
+        Assert.False(upper.IsWalkable(Carrier));
+        Assert.False(ground.IsWalkable(0x5C450150));
+        Assert.Null(graph.FindPath(Carrier, jump.From.Cell));
+        var distance = GroundTour.RoomMetres(graph);
+        Assert.True(double.IsFinite(distance(jump.From.Cell, Carrier)));
+        Assert.True(double.IsPositiveInfinity(distance(Carrier, jump.From.Cell)));
+        foreach (var (run, skill) in new[] { (BuffedRun, BuffedJump), (148, 229) })
+        {
+            var (world, walker) = BodyIn(ground, jump.RunUp, run, skill);
+            var h = new ActionHarness(offline: true);
+            h.Api.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
+            var now = 0.0;
+            var there = Run(h, graph, world, walker, Carrier, "descent", ref now, out _, out var runner);
+            output.WriteLine(there);
+            Assert.Contains(" Arrived ", there, StringComparison.Ordinal);
+            Assert.Equal(1, runner.JumpsLanded);
+            Assert.Equal(Carrier, walker.Position.CellId);
+        }
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Abode_descent_uses_the_carrier_tour_even_after_an_ordinary_hunt(bool fromWest)
+    {
+        var upper = GroundCatalog.Get("tusker-abode");
+        var lower = upper.TrophyRoute!;
+        var planner = new JourneyLegPlanner(fixture.Dats);
+        var tours = new JourneyGroundTours(NullLogSink.Instance, "test");
+        IGroundTour For(HuntingGround floor) =>
+            tours.For(floor, () => GroundTour.For(floor, planner.GroundGraph(floor), NullLogSink.Instance));
+        var plain = For(upper);
+        var tour = For(lower);
+        Assert.NotSame(plain, tour);
+        Assert.Same(plain, For(upper));
+        tour.Prefer([22601], "Redeemer Tusk");
+        // The level 30 save stood west of the pit. A fresh quest arrives on its east side.
+        var start = fromWest
+            ? new CellFrame(0x5C450267, new AcFrame(new Vector3(64.88f, -100.35f, 0.005f), Quaternion.Identity))
+            : new CellFrame(lower.Arrival.Cell, new AcFrame(lower.Arrival.Origin, Quaternion.Identity));
+        var goal = Assert.IsType<uint>(tour.Next(start.CellId, 1));
+        Assert.Contains(lower.Respawn.Slots, slot => slot.Cell == goal && slot.Wcid == 22601);
+        var (world, walker) = BodyIn(lower, start, 148, 229);
+        var h = new ActionHarness(offline: true);
+        h.Api.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
+        var now = 0.0;
+        var there = Run(h, planner.GroundGraph(lower), world, walker, goal, "descent", ref now, out _, out var runner);
+        output.WriteLine(there);
+        Assert.Contains(" Arrived ", there, StringComparison.Ordinal);
+        Assert.Equal(fromWest ? 2 : 1, runner.JumpsLanded);
+        Assert.Equal(goal, walker.Position.CellId);
+    }
+
     private const double Fps = 60.0;
 
     /// <summary>Qwinnie at level 47 with the buff bot's level VII set: Run 103 and Jump 178 (<see cref="Her_buffs_reach_the_weenie_s_run_and_jump"/>).</summary>

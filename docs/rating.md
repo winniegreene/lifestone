@@ -1687,7 +1687,9 @@ A run the host builds after a move counts its buff cycles from 0 again; the rati
 
 1. **In town, with a pick that wants a switch,** it asks the run a hunt order for the ground
    (`AutopilotScenario.AskOrder`; the order's id begins `rating-`, its end is `HuntUntilKind.Rating`). Out of town it
-   waits by name. An order she leaves town with before its take is taken back.
+   waits by name. A new level gate can bring the next supply visit forward once at a lull
+   under [the early supply visit rule](autopilot-rules.md). An order she leaves town with
+   before its take is taken back.
 2. **The run takes it as any hunt order** (`HuntTake`, at the known state at home; a trip's end in town makes no way
    back while it waits). The lease it arms steers her rung choice in `RungOwner.Decide`, the one owner of the rung
    (M6 D93), with the reason `order-hunt:rating-<cycle>-<n>`. The host's move-on builds the next run on the ground,

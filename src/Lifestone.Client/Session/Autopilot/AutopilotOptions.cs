@@ -161,6 +161,15 @@ public sealed record AutopilotOptions
     /// </summary>
     public bool EverySpell { get; init; } = true;
 
+    /// <summary>Bring the supply visit forward when a newly opened hunt clears the switching margin.</summary>
+    public bool EarlySupplyVisit { get; init; } = true;
+
+    /// <summary>Allow a timed one-way descent for a due trophy before an early supply visit.</summary>
+    public bool TrophyDescent { get; init; } = true;
+
+    /// <summary>Learn planned upgrades at a counter already on the trip when cash and pack space allow.</summary>
+    public bool VisitScrolls { get; init; } = true;
+
     /// <summary>
     /// True (the default): a town stop away from home is made only for a line under its trip line, and the coin goes into notes at the counter she already visits (<c>--autopilot-light-town-stock</c>;
     /// docs/autopilot-rules.md, "A town stop away from home is made for a line that is low"). False: every line under its keep calls the stop, and the notes are bought on a walk of their own at the trip's end.
@@ -654,6 +663,15 @@ public sealed record AutopilotOptions
                     }
 
                     break;
+                case EarlySupplyVisitOption:
+                    o = o with { EarlySupplyVisit = OptionValues.Switch(argument, errors, o.EarlySupplyVisit) };
+                    break;
+                case TrophyDescentOption:
+                    o = o with { TrophyDescent = OptionValues.Switch(argument, errors, o.TrophyDescent) };
+                    break;
+                case VisitScrollsOption:
+                    o = o with { VisitScrolls = OptionValues.Switch(argument, errors, o.VisitScrolls) };
+                    break;
                 case EverySpellOption:
                     o = o with { EverySpell = OptionValues.Switch(argument, errors, o.EverySpell) };
                     break;
@@ -1001,6 +1019,15 @@ public sealed record AutopilotOptions
     /// <summary>The option that names <see cref="EverySpell"/>.</summary>
     public const string EverySpellOption = "--autopilot-every-spell";
 
+    /// <summary>Bring the supply visit forward when a newly opened hunt clears the switching margin.</summary>
+    public const string EarlySupplyVisitOption = "--autopilot-early-supply-visit";
+
+    /// <summary>Allow a timed one-way descent for a due trophy before an early supply visit.</summary>
+    public const string TrophyDescentOption = "--autopilot-trophy-descent";
+
+    /// <summary>Learn planned upgrades at a counter already on the trip when cash and pack space allow.</summary>
+    public const string VisitScrollsOption = "--autopilot-visit-scrolls";
+
     /// <summary>The option that names <see cref="LightTownStock"/>.</summary>
     public const string LightTownStockOption = "--autopilot-light-town-stock";
 
@@ -1044,7 +1071,7 @@ public sealed record AutopilotOptions
     /// <summary>The options as the run logs them, in invariant culture.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(KojiPortals is { } koji ? " koji_portals=" + (koji ? "on" : "off") : string.Empty)}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(QuestExitRecall ? " quest_exit_recall=on" : string.Empty)}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
+        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(KojiPortals is { } koji ? " koji_portals=" + (koji ? "on" : "off") : string.Empty)}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(QuestExitRecall ? " quest_exit_recall=on" : string.Empty)}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(EarlySupplyVisit ? string.Empty : " early_supply_visit=off")}{(TrophyDescent ? string.Empty : " trophy_descent=off")}{(VisitScrolls ? string.Empty : " visit_scrolls=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
 
     /// <summary>The command-line name of <paramref name="job"/> (<see cref="JobNames"/>).</summary>
     /// <param name="job">A job.</param>

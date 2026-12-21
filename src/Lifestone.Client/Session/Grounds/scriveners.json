@@ -217,7 +217,8 @@
       "name": "Drain Health Other",
       "kind": "sustain",
       "element": null,
-      "school": "LifeMagic"
+      "school": "LifeMagic",
+      "on_visit_tier": 5
     },
     {
       "name": "Drain Stamina Other",
@@ -374,7 +375,8 @@
       "kind": "item_armor",
       "element": null,
       "school": "ItemEnchantment",
-      "from_level": 32
+      "from_level": 32,
+      "on_visit_tier": 5
     },
     {
       "name": "Acid Bane",

@@ -435,7 +435,7 @@ public static class GroundCatalog
                 walkSection.Number("leg_s", 0.01, 86400));
             walkSection.End();
 
-            var storeys = top.List("storeys", (e, p) =>
+            GroundStorey Storey(JsonElement e, string p)
             {
                 var s = Object(e, p, nullable: false)!;
                 var storey = new GroundStorey(s.Text("name"), (float)s.Number("z_min", -10000, 10000), (float)s.Number("z_max", -10000, 10000), Cells(s.Take("cells"), $"{p}.cells"));
@@ -446,7 +446,9 @@ public static class GroundCatalog
 
                 s.End();
                 return storey;
-            });
+            }
+
+            var storeys = top.List("storeys", Storey);
             for (var i = 0; i < storeys.Count; i++)
             {
                 for (var j = 0; j < i; j++)
@@ -544,6 +546,13 @@ public static class GroundCatalog
 
             var entry = top.Has("entry") ? Entry(top.Object("entry")!, portal) : null; // M6 3 a1: the entry portal's gate (optional)
             var exit = top.Has("exit") ? Exit(top.Object("exit")!, kind) : null; // M6 3 a1: the exit's kind (optional)
+            var descent = top.Has("trophy_descent") ? top.Object("trophy_descent") : null;
+            var lower = descent is null ? null : Storey(descent.Take("storey"), "$.trophy_descent.storey");
+            var drop = descent is null ? null : Jump(descent.Take("jump"), "$.trophy_descent.jump") with { Drop = true };
+            var bridge = descent is null ? null : new GroundGalleries(
+                Cells(descent.Take("bridge"), "$.trophy_descent.bridge"),
+                Cells(descent.Take("supports"), "$.trophy_descent.supports"), drop!.Name);
+            descent?.End();
             var jumps = top.Has("jumps") ? top.List("jumps", Jump) : []; // M6 14 pits: the pits a running jump crosses (optional)
             var plates = top.Has("plates") ? Plates(top.Object("plates")!) : null; // M6 14 holding plates: the pressure plates the walks keep off (optional)
             GroundReachedThrough? reachedThrough = null;
@@ -1293,6 +1302,28 @@ public static class GroundCatalog
                 {
                     throw Fail($"$.tour[{i}]", $"0x{tour[i]:X8} is not walkable (in no storey, or no-go)");
                 }
+            }
+
+            if (lower is not null && drop is not null && bridge is not null)
+            {
+                if (bridge.Cells.Cells.Any(c => !lower.Cells.Contains(c)) || bridge.Floors.Cells.Any(c => lower.Cells.Contains(c) || ground.IsWalkable(c) || ground.IsNoGo(c))
+                    || !ground.IsWalkable(drop.A.Cell) || !lower.Cells.Contains(drop.B.Cell) || ground.IsNoGo(drop.B.Cell)
+                    || drop.A.Brink.Z <= drop.B.Landing.Z || lower.Cells.Cells.Any(ground.IsWalkable))
+                {
+                    throw Fail("$.trophy_descent", "expected a one-way jump from the hunt to a separate, lower floor outside the no-go cells");
+                }
+
+                GroundStorey[] extended = [.. storeys, lower];
+                ground = ground with
+                {
+                    TrophyRoute = ground with
+                    {
+                        Storeys = extended,
+                        Galleries = bridge,
+                        Walkable = CellSet.Union(extended.Select(f => f.Cells), ground.NoGo),
+                        Jumps = [.. jumps, drop],
+                    },
+                };
             }
 
             return ground;
