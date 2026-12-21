@@ -76,6 +76,94 @@ public sealed class GroundTourWalkWorthTests
         Assert.Equal((0, 0), (tour.WorthHolds, tour.WorthWalks));
     }
 
+    private static GroundTour UpcomingGuard(WalkWorthMode mode, bool known = true, ILogSink? log = null)
+    {
+        var tour = Tour(mode, log);
+        if (known)
+        {
+            tour.Killed(Guard, L(3), 0);
+            tour.Created(Guard, L(3), 315); // generator ticks at 315, 345, ... 645
+        }
+
+        tour.Killed(Guard, L(3), known ? 325 : 315); // due at 645, or by 645 if the phase is unknown
+        tour.Killed(Guard, L(1), 380);
+        return tour;
+    }
+
+    [Theory]
+    [InlineData(WalkWorthMode.On, true, 642, true)]
+    [InlineData(WalkWorthMode.On, true, 640, false)]
+    [InlineData(WalkWorthMode.On, false, 642, false)]
+    [InlineData(WalkWorthMode.Off, true, 642, false)]
+    [InlineData(WalkWorthMode.Report, true, 642, false)]
+    public void Only_a_known_respawn_sooner_than_the_chase_redirects_the_walk(WalkWorthMode mode, bool known, double now, bool divert)
+    {
+        var log = new RecordingLogSink();
+        var tour = UpcomingGuard(mode, known, log);
+        tour.Look(L(0), GroundTourPurposeTests.Table(GroundTourPurposeTests.Creature(0x80000F11, Guard, L(5), "Guard")), now);
+
+        // From L(0), L(5) takes 4.8 s. L(3) takes 2.9 s plus any wait for its tick.
+        Assert.Equal(divert ? L(3) : L(5), tour.Next(L(0), now));
+        Assert.Equal(divert ? TourPurpose.Due : TourPurpose.Seen, tour.Purpose);
+        Assert.Equal(divert ? 0u : 0x80000F11u, tour.PurposeGuid);
+        Assert.Equal(0, tour.WorthPassed); // a diversion is not a hold
+        if (mode == WalkWorthMode.Report)
+        {
+            Assert.Contains(log.Lines, line => line.Contains("would divert to slot", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void An_earlier_respawn_can_replace_a_presumed_target_but_keeps_carrier_priority()
+    {
+        var tour = UpcomingGuard(WalkWorthMode.On);
+        Assert.Equal(L(3), tour.Next(L(0), 642));
+        Assert.Equal(TourPurpose.Due, tour.Purpose);
+
+        var carrier = UpcomingGuard(WalkWorthMode.On);
+        carrier.Prefer([Guard], "trophy");
+        Assert.Equal(L(5), carrier.Next(L(0), 642));
+        Assert.Equal(1, carrier.CarrierWalks);
+    }
+
+    [Fact]
+    public void A_hunt_without_a_timed_return_keeps_its_standing_target()
+    {
+        var tour = UpcomingGuard(WalkWorthMode.On);
+        tour.KeepOut(CellSet.Of([T(1), T(2)]));
+        Assert.Equal(L(5), tour.Next(L(0), 642));
+        Assert.Equal(TourPurpose.Presumed, tour.Purpose);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void The_return_counts_each_crossed_storey_once_and_skips_bypassed_floors(bool cross, bool allDue, bool expected)
+    {
+        var ground = Build();
+        var middle = new GroundStorey("middle", -3, -3, CellSet.Of([L(2)]));
+        var low = ground.Storeys[1] with { Cells = CellSet.Of([L(0), L(1), L(3), L(4), L(5)]) };
+        ground = ground with
+        {
+            Storeys = [ground.Storeys[0], middle, low],
+            Respawn = ground.Respawn with { Slots = [.. ground.Respawn.Slots, new(Low, L(2), Guard)] },
+        };
+        var tour = new GroundTour(ground, Metres, NullLogSink.Instance)
+        {
+            WalkWorth = WalkWorthMode.On,
+            Her = RunsAt278(),
+            ReturnPath = (from, to) => cross ? [from, L(2), L(0), L(2), T(0), to] : [from, L(0), T(0), to],
+        };
+        tour.Killed(Slave, T(1), 0);
+        tour.Killed(Slave, T(2), 0);
+        tour.Killed(Slave, T(2), allDue ? 0 : 100);
+
+        // Three guards here versus two or three slaves due upstairs and one guard on the middle floor.
+        Assert.Equal(expected, tour.Next(L(1), 600) == T(1));
+        Assert.Equal(expected, tour.Returning);
+    }
+
     /// <summary>The top's three slaves killed at 0 (due at 660 s); the low's guards of L(1) and L(3) at 300 s (due at 630 s), and of L(5) at <paramref name="lastLow"/>.</summary>
     private static (GroundTour Off, GroundTour On) ReturnDue(double lastLow, ILogSink? log = null)
     {

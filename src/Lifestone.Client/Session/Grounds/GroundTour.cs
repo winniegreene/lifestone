@@ -194,7 +194,7 @@ public sealed class GroundTour : IGroundTour
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(rooms);
         return ground.Kind == GroundKind.Dungeon && ground.Storeys.Count > 0 && ground.Respawn.Slots.Count > 0
-            ? new GroundTour(ground, RoomMetres(rooms), log, known, now, cell => rooms.Cells.GetCell(cell)?.VisibleCellIds) { HoldReach = RoomReach(rooms) }
+            ? new GroundTour(ground, RoomMetres(rooms), log, known, now, cell => rooms.Cells.GetCell(cell)?.VisibleCellIds) { HoldReach = RoomReach(rooms), ReturnPath = rooms.FindPath }
             : new ProfileTour(ground);
     }
 
@@ -804,6 +804,12 @@ public sealed class GroundTour : IGroundTour
     /// </summary>
     public Func<uint, uint, bool>? HoldReach { get; set; }
 
+    /// <summary>The rooms crossed on a timed return, when the tour has a room graph.</summary>
+    internal Func<uint, uint, IReadOnlyList<uint>?>? ReturnPath { get; init; }
+
+    // Without hunted slots on the arrival floor there is no return cycle to plan around.
+    private bool HasReturnRoute => _arrival >= 0 && _hasHunted[_arrival] && _ground.Storeys.Count > 1;
+
     /// <summary>M6 sprint (<c>m6-walk-worth</c>): the walks the rule replaced with a hold (on).</summary>
     public int WorthHolds { get; private set; }
 
@@ -828,6 +834,21 @@ public sealed class GroundTour : IGroundTour
     private uint ChooseWalk(uint from, double now)
     {
         var offer = TourWalk(from, now, again: false);
+        if (WalkWorth != WalkWorthMode.Off && HasReturnRoute && !_carrierCounted && VisitedForMin >= StoreysMin &&
+            (_purpose is TourPurpose.Seen or TourPurpose.Presumed) && EarlierRespawn(from, offer, now) is { } slot)
+        {
+            var note = $"{DueNote(slot, now)} before the walk to 0x{offer:X8} would arrive";
+            if (WalkWorth == WalkWorthMode.On)
+            {
+                _purposeGuid = 0;
+                offer = Offer(Schedule.Slot(slot).Cell, TourPurpose.Due, note);
+            }
+            else
+            {
+                _log.Info(LogCategory, $"tour: walk worth (report-only): would divert to {note} (m6-walk-worth)");
+            }
+        }
+
         if (WalkWorth == WalkWorthMode.Off || Worth(from, now, offer, out var holdNote, out var walkNote))
         {
             // Spend spare time on a visible target only if the walk there and back
@@ -1054,16 +1075,50 @@ public sealed class GroundTour : IGroundTour
         return best;
     }
 
+    /// <summary>
+    /// Before chasing a living or presumed target down a branch, compare the time to reach it with
+    /// the first kill available at a respawn. Only use a learned generator tick and an observed death
+    /// for a diversion. An empty room alone gives an upper bound. Worth still compares the winner with holding.
+    /// </summary>
+    private int? EarlierRespawn(uint from, uint offer, double now)
+    {
+        var speed = RunMetresPerSecond;
+        var best = _metres(from, offer) / speed;
+        int? slot = null;
+        for (var i = 0; i < Schedule.Count; i++)
+        {
+            if (!Schedule.IsHunted(i) || Schedule.IsStanding(i) || !Schedule.PhaseKnown(i) || Schedule.IsSeenEmpty(i))
+            {
+                continue;
+            }
+
+            var due = Schedule.DueAt(i) - now;
+            var cell = Schedule.Slot(i).Cell;
+            if (due >= best || !Offerable(cell, from, now, looked: false))
+            {
+                continue;
+            }
+
+            var ready = Math.Max(due, _metres(from, cell) / speed);
+            if (ready < best)
+            {
+                (best, slot) = (ready, i);
+            }
+        }
+
+        return slot;
+    }
+
     private int _worthCounted; // m6-walk-worth: the last offer's count (1 a weighed walk made, 2 a hold instead), undone when the same leg asks again
     private int _returnWorthSlot = -1; // the slot whose return the rule last weighed and set aside (logged once a slot and due time)
     private double _returnWorthDue = double.NaN;
 
     /// <summary>
     /// M6 sprint (<c>m6-walk-worth</c>, on and report): the timed return is worth its seconds only when it goes where more of the creatures come back. Check before: the window is the return's own (the walk back plus
-    /// <see cref="ReturnMarginSeconds"/>); the arrival's storey's hunted slots standing or due within it, against her own storey's. When her storey's count is no smaller, no return is begun (on; she hunts and holds where she is,
+    /// <see cref="ReturnMarginSeconds"/>). Compare hunted slots standing or due on the arrival and intervening storeys with her own storey's. When her storey's count is no smaller, no return is begun (on; she hunts and holds where she is,
     /// the next offer weighs it again) or the line names it (report). Run 5's Redoubt: 44 timed returns of 629 s went up to the arrival's storey, which holds 2 of its 17 hunted slots (the profile's respawn slots).
     /// </summary>
-    private bool ReturnNotWorth(int first, double walk, double now)
+    private bool ReturnNotWorth(uint from, int first, double walk, double now)
     {
         if (WalkWorth == WalkWorthMode.Off)
         {
@@ -1073,7 +1128,21 @@ public sealed class GroundTour : IGroundTour
         var until = now + walk + ReturnMarginSeconds;
         var there = ComingOn(_arrival, until);
         var here = ComingOn(_storey, until);
-        if (there > here)
+        // A return can pick up fights on the way. Count each crossed storey once,
+        // even if the path doubles back, and never credit a floor the path skips.
+        var passing = 0;
+        if (there <= here && _ground.Storeys.Count > 2 && ReturnPath?.Invoke(from, Schedule.Slot(first).Cell) is { } path)
+        {
+            foreach (var storey in path.Select(_ground.StoreyOf).Distinct())
+            {
+                if (storey >= 0 && storey != _storey && storey != _arrival)
+                {
+                    passing += ComingOn(storey, until);
+                }
+            }
+        }
+
+        if (there + passing > here)
         {
             return false;
         }
@@ -1081,7 +1150,8 @@ public sealed class GroundTour : IGroundTour
         if (_returnWorthSlot != first || _returnWorthDue != Schedule.DueAt(first))
         {
             (_returnWorthSlot, _returnWorthDue) = (first, Schedule.DueAt(first)); // one line and one count a slot and due time, however often the offers ask
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: walk worth{(WalkWorth == WalkWorthMode.Report ? " (report-only)" : string.Empty)}: the timed return for slot {first} in 0x{Schedule.Slot(first).Cell:X8} (due in {Schedule.DueAt(first) - now:0} s, the walk back {walk:0} s) {(WalkWorth == WalkWorthMode.Report ? "would not be begun" : "is not begun")}: within its window of {until - now:0} s {there} hunted slot(s) of '{StoreyName(_arrival)}' stand or come back, against {here} of '{StoreyName(_storey)}', where she stands (m6-walk-worth)"));
+            var via = passing > 0 ? $" plus {passing} on the way" : string.Empty;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"tour: walk worth{(WalkWorth == WalkWorthMode.Report ? " (report-only)" : string.Empty)}: the timed return for slot {first} in 0x{Schedule.Slot(first).Cell:X8} (due in {Schedule.DueAt(first) - now:0} s, the walk back {walk:0} s) {(WalkWorth == WalkWorthMode.Report ? "would not be begun" : "is not begun")}: within its window of {until - now:0} s {there} hunted slot(s) of '{StoreyName(_arrival)}' stand or come back{via}, against {here} of '{StoreyName(_storey)}', where she stands (m6-walk-worth)"));
             if (WalkWorth == WalkWorthMode.Report)
             {
                 WorthPassed++;
@@ -1140,7 +1210,7 @@ public sealed class GroundTour : IGroundTour
             }
         }
 
-        if (!Returning && _storey != _arrival && !ReturnNotWorth(first, walk, now))
+        if (!Returning && _storey != _arrival && !ReturnNotWorth(from, first, walk, now))
         {
             Returning = true;
             _returnSlot = first;
