@@ -61,17 +61,6 @@ public interface IBotStopOwner
     /// <param name="profile">The profile.</param>
     BotLinesRead ReadBotLines(IGameSessionView session, BuffBotProfile profile);
 
-    /// <summary>
-    /// Every line of her own pass as it reads them now, the armour lines on what she wears among them: the sheet her outfit is judged on (docs/rating.md, "The outfit search", "Her buffs up"). A read that holds nothing for an
-    /// owner that keeps no pass of hers.
-    /// </summary>
-    /// <param name="session">The session.</param>
-    BotLinesRead ReadOwnLines(IGameSessionView session) => new([], [], [], 0);
-
-    /// <summary>Her whole home pass before her outfit is judged, where she stands; or null, with the reason logged, when nothing of hers is due or the owner makes none.</summary>
-    /// <param name="session">The session.</param>
-    IStationRun? OwnPassBeforeOutfit(IGameSessionView session) => null;
-
     /// <summary>The stop for the fee's scarabs, started; or null, with the reason logged, when the owner makes none here.</summary>
     /// <param name="session">The session.</param>
     /// <param name="ask">What the bot's stop read.</param>

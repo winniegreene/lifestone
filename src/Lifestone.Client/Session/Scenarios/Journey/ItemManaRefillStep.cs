@@ -399,7 +399,7 @@ public sealed partial class ResupplyRun
 
             // M6 16 E5e4 (live 2026-11-18 00:50:47, ladder67: six worn pieces taken off and put on at home, ACE answering each wield that her Missile Defense, her Melee Defense or her Arcane Lore is too low for the piece's magic): a wield casts a
             // piece's spells only when its activation requirements are met then (TryActivateSpells, Player_Inventory.cs:324-335 @95ef426d), so a piece ACE would refuse again stays on
-            if (Mage.WearScore.SpellsOff(a, new Mage.QualitiesSkills(S.State.Self.Qualities)) is { } refused)
+            if (WearScore.SpellsOff(a, OutfitSkills()) is { } refused)
             {
                 CasterSpellsDropped.Shared.Clear(e.Guid, o.Name);
                 Log(Text($"gear mana: rewear: '{o.Name}' 0x{e.Guid:X8} left on: an off-and-on would light nothing: {refused} (named: spells-stay-off)"));
@@ -414,6 +414,13 @@ public sealed partial class ResupplyRun
             }
 
             Log(Text($"gear mana: rewear: check before: '{o.Name}' 0x{e.Guid:X8} is worn at 0x{e.Location:X} with {a.ItemMana}/{a.ItemMaxMana}; {why}; only a wield casts them again (Player_Inventory.cs:313-315)"));
+            var activation = GearActivation.For(S.State, e.Guid, e.Guid);
+            foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+            if (activation.Problem is not null || WearScore.SpellsOff(a, new QualitiesSkills(S.State.Self.Qualities)) is not null)
+            {
+                continue;
+            }
+
             memory.MarkRewear(e.Guid);
             var off = S.Actions.MoveToPack(e.Guid, S.State.Self.Guid, 0, ActionSource.Automation);
             yield return off;

@@ -354,7 +354,7 @@ internal sealed class ScriptedCaster
     /// <summary>M6 14 the hovering Zefir: the metres a point of War Magic init+ranks adds to a war projectile's range (see <see cref="WarBoltRangeConstant"/>).</summary>
     public const float WarBoltRangeMod = 0.2f;
 
-    private static Dictionary<uint, SpellInfo> BuildTable(IReadOnlyList<ProfileLine> lines)
+    internal static Dictionary<uint, SpellInfo> BuildTable(IReadOnlyList<ProfileLine> lines)
     {
         var table = new Dictionary<uint, SpellInfo>();
         var category = 200u;

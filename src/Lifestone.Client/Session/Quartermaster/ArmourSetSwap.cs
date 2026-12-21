@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Quartermaster;
 
@@ -40,7 +41,8 @@ public static class ArmourSetSwap
     /// <param name="log">Where each step is logged.</param>
     /// <param name="describe">A handle's outcome in words.</param>
     /// <param name="result">What the swap did.</param>
-    public static IEnumerable<ActionHandle?> Run(IGameSessionView session, ArmourSetPlan plan, Action<string> log, Func<ActionHandle, string> describe, ArmourSwapResult result)
+    /// <param name="context">The journey's spell table and cast settings, when available.</param>
+    public static IEnumerable<ActionHandle?> Run(IGameSessionView session, ArmourSetPlan plan, Action<string> log, Func<ActionHandle, string> describe, ArmourSwapResult result, JourneyContext? context = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(plan);
@@ -86,6 +88,19 @@ public static class ArmourSetSwap
             result.Why = string.Create(c, $"armour-set-no-slot: {off.Count} piece(s) come off and the main pack has {PackView.MainPackFree(state)} free slot(s)");
             log("armour set: swap not made (named: " + result.Why + "): what she wears stays on");
             yield break;
+        }
+
+        if (context is not null)
+        {
+            var incoming = on.Select((item, i) => plan.Pieces[i].Piece with { Guid = item.Guid })
+                .Where(p => !IsWorn(p.Guid)).ToList();
+            var activation = new GearActivation(incoming, off.Select(w => w.Guid).ToHashSet());
+            foreach (var h in activation.Prepare(session, context, log)) { yield return h; }
+            if (activation.Problem is { } problem)
+            {
+                result.Why = problem;
+                yield break;
+            }
         }
 
         result.Tried = true;

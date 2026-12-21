@@ -1923,14 +1923,15 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   ground's name. `ArmourSetSwap.Run` wears `Pieces` only. `Holds` and `At` read both lists, so the bot's ask-back and
   the villa fetch take the outfit's pieces. A plan that keeps what she wears becomes a lore plan (`ArmourSetKind.Lore`)
   when the reach outfit, with a piece dark now, beats it over the margin.
-- **Her buffs up** (`ResupplyRun.LinesUpForOutfit`, `OutfitLinesDown`). The search reads her sheet as it stands: her
-  qualities with the enchantments on her, and the armour lines the ledger holds on what she wears. With a line of her
-  own pass down it would pick, and the keep would sell, for a sheet she does not hunt with. So before a search begins
-  her lines are read (`IBotStopOwner.ReadOwnLines`: every line of her pass, the armour lines among them); with one
-  down, or the lines not readable yet (after a login no pass has read them), she makes her whole pass where she
-  stands, once a run, and the lines are read again. With one still down or unread `OutfitBegin` judges nothing (`outfit: not judged now: ...`): the visit's earlier answer stands, or with none the
-  last keep does and the sale holds what no search has weighed. A run with no owner of her pass reads nothing and
-  judges as before.
+- **Buffs for the gear check** (`GearBuffs.Project`). The search takes the buffs still active on her, including the
+  bot's, and works out which spells she can land from her book at her planning chance. Focus, Willpower and
+  the masteries can bring higher spells within reach. The strongest effect in each category counts. The projected
+  stats and armour protections belong to the comparison alone. She spends no mana to judge or keep gear.
+- **Before equipping** (`GearActivation`). Check all incoming pieces against her actual stats without bonuses from
+  pieces coming off. Arcane Lore can turn on a piece's spells. Wield and activation requirements can also involve
+  other skills, attributes or vitals. Raw requirements use unbuffed values. She casts only the needed lines,
+  including any prerequisites, and checks again after each cast. A failed cast leaves the old gear in place.
+  Armour can still earn a place for physical protection when its spells are out of reach.
 - **Once a visit** (`ResupplyRun.OutfitStands`). The equip pass runs the search again only when she owns a piece the
   visit's search did not have (a floor buy, a piece back from the bot under its own id), named in the log; otherwise
   the visit's answer stands (`outfit: the visit's answer stands at the equip pass`). Its terms read her kept load

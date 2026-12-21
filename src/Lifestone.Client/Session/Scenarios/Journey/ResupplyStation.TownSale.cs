@@ -150,8 +150,6 @@ public sealed partial class ResupplyRun
 
         foreach (var h in OutfitScoreReady(ground, "the sale")) { yield return h; }
 
-        foreach (var h in LinesUpForOutfit("the sale")) { yield return h; }
-
         var judge = WithWearTerms(ground, Judge(ground), "the sale");
         _outfitStarted = OutfitBegin(ground, judge, report: mode != GearJudgeMode.On);
     }

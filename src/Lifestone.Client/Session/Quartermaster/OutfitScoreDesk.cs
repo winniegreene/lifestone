@@ -166,6 +166,10 @@ public sealed class OutfitScoreDesk
         }
 
         var body = RatingPlay.BodyOf(_state, HerSheetLive.FromState(_state, tables.Tables, _now()));
+        if (_state.Policy.BuffsByPlay)
+        {
+            body = body with { RunSkill = new QualitiesSkills(GearBuffs.Project(_state, _now(), tables.Tables.Spell).Qualities).Current(MageTemplate.Run) };
+        }
         var map = new Lazy<GroundMapRead>(() => rating.Map(ground), LazyThreadSafetyMode.ExecutionAndPublication);
         return terms with { Exact = sheet => OutfitScore.Exact(sheet, body, ground, map.Value, tables) };
     }
@@ -260,6 +264,8 @@ public sealed class OutfitScoreDesk
         }
 
         var now = _now();
+        HerFrame? projected = null;
+        HerFrame Frame() => projected ??= HerFrame.Live(_state, now).WithBuffs(_state, GearBuffs.Project(_state, now, tables.Tables.Spell));
         var key = (ground.Key, _state.Self.Qualities.Level);
         OutfitPack? pack;
         lock (_gate)
@@ -268,8 +274,14 @@ public sealed class OutfitScoreDesk
             {
                 if (_loading.Add(key))
                 {
-                    var sheet = HerSheetLive.FromState(_state, tables.Tables, now);
+                    var sheet = _state.Policy.BuffsByPlay
+                        ? OutfitSheet.With(Frame(), tables.Tables.WithBoltCycle(_state), Frame().WornNow, null)
+                        : HerSheetLive.FromState(_state, tables.Tables, now);
                     var body = RatingPlay.BodyOf(_state, sheet);
+                    if (projected is not null)
+                    {
+                        body = body with { RunSkill = new QualitiesSkills(projected.Qualities).Current(MageTemplate.Run) };
+                    }
                     _log?.Info(LogCategory, $"outfit score: the reference pack of {ground.Key} is worked out on its map's thread; the wear judges of before decide meanwhile");
                     var workOut = _workOut ?? ((g, her, b, done) => _ = Rating!.LoadMap(g, map =>
                     {
@@ -299,13 +311,14 @@ public sealed class OutfitScoreDesk
         }
 
         var state = _state;
-        return new OutfitTerms(Mode, ground.Key, (outfit, lore) => OutfitSheet.With(state, tables.Tables, now, outfit, lore), sheet => OutfitScore.Fast(sheet, pack, tables.Times, tables.Paces))
+        var terms = new OutfitTerms(Mode, ground.Key, (outfit, lore) => OutfitSheet.With(state, tables.Tables, now, outfit, lore), sheet => OutfitScore.Fast(sheet, pack, tables.Times, tables.Paces))
         {
             SheetOver = frame => (outfit, lore) => OutfitSheet.With(frame, tables.Tables, outfit, lore),
             FastKey = (pack, tables),
             HealthTie = ArmourMode == GearJudgeMode.On ? new OutfitHealthTie(LadderLoader.WarMage.WearScore.SwapMargin) : null,
             Gear = new GearRating(new QualitiesSkills(state.Self.Qualities), g => WearScore.LitOn(state.Self.Qualities, g), SelfEquipJudge.DamageTypesOf(ground), tables.Tables.Spell),
         };
+        return state.Policy.BuffsByPlay ? terms.Over(Frame()) : terms;
     }
 
     /// <summary>
@@ -325,6 +338,14 @@ public sealed class OutfitScoreDesk
         {
             var settled = AroundOf(ground).Select(Settle).ToList(); // every ground's work begun, not only the first's
             return settled.All(s => s);
+        }
+
+        lock (_gate)
+        {
+            if (_packs.ContainsKey((ground.Key, _state.Self.Qualities.Level)))
+            {
+                return true;
+            }
         }
 
         if (Terms(ground, out _) is not null)

@@ -555,9 +555,10 @@ with that option on until Dora's proof flips the default. Each option needs the 
   1. Rebind at the lifestone when her bind is wrong.
   2. Quest, kill-task and daily turn-ins at home, which pay experience.
   3. Spend her experience.
-  4. Start the armour math, frozen after the spend, so it is not run again. A piece gained or lost since the snapshot is
-     named in the log. Her own buffs are up first: with one down she makes her pass before the math, so the outfit and
-     the gear keep are judged on the sheet she hunts with (the owner, 2026-12-14).
+  4. Compare outfits using a snapshot taken after spending experience. Keep her active buffs, including the bot's,
+     and calculate the stats she could reach with her own spells. The comparison costs no casts. Before changing
+     gear, check the chosen pieces against the stats she will have when the old gear comes off. Cast only what
+     she needs to equip those pieces or activate their spells.
   5. Sell the scarab peas she carries, for cash, at the first vendor that buys them.
   6. Buy everything for her next outing, for the union of the grounds she can reach before her next visit: spells and
      scrolls, components, the gear floor, mana stones and Mana Potions. No health drink and no tincture of any kind. If

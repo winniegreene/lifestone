@@ -131,21 +131,20 @@ public sealed partial class ResupplyRun
 
         foreach (var h in KeepGemBuffs()) { yield return h; } // M6 14 (the owner, 2026-11-15): keep Blackmoor's Favor active
 
-        var skills = new QualitiesSkills(S.State.Self.Qualities);
         var judge = Judge(ground);
         foreach (var h in ShedStones(ground, "the visit's start")) { yield return h; }
 
         foreach (var h in AcademyOil()) { yield return h; } // M6 sprint: the Training Wand made an Academy Wand with the oil she carries, before the caster pick (ResupplyStation.AcademyOil.cs)
 
-        foreach (var h in SwapBestCaster(ground, judge, skills)) { yield return h; }
+        foreach (var h in SwapBestCaster(ground, judge, OutfitSkills())) { yield return h; }
 
         foreach (var h in SortPacks(ground, "the visit's start")) { yield return h; }
 
-        foreach (var h in WearShoes(skills)) { yield return h; }
+        foreach (var h in WearShoes(OutfitSkills())) { yield return h; }
 
         foreach (var h in OutfitScoreReady(ground, "the gear phase")) { yield return h; } // the outfit score's reference pack before the wear pick asks for it (ResupplyStation.ArmourSet.cs)
 
-        foreach (var h in SelfEquip(ground, judge, skills)) { yield return h; }
+        foreach (var h in SelfEquip(ground, judge, OutfitSkills())) { yield return h; }
 
         foreach (var h in RefillWornMana(ground)) { yield return h; } // M6 item 14: the worn items' mana by the time to the next visit (ItemManaRefillStep.cs)
 
@@ -231,6 +230,14 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
+        var activation = GearActivation.For(S.State, pick.Guid);
+        foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+        if (activation.Problem is not null)
+        {
+            Shoes = "refused";
+            yield break;
+        }
+
         Log("gear: shoes: wear " + why);
         var handle = new WieldResult();
         foreach (var h in Wardrobe.PutOn(S, new WieldRequest(pick.Guid) { Name = pick.Name, Location = SelfEquipJudge.FootWear }, handle)) { yield return h; } // M6 16 E5e1: the one wield routine
@@ -303,11 +310,13 @@ public sealed partial class ResupplyRun
             {
                 // M6 2 f (2-R15): with the state check after the wield (the piece in the equipped slot), a named line when it is not
                 foreach (var h in WearChecked(choice)) { yield return h; }
+                skills = OutfitSkills();
             }
             else if (choice.Kind == SelfEquipKind.Replace)
             {
                 // M6 2 f (2-R2): a looted piece the judge would put on in place of a worn one is worn here, before the sale could offer it (check, act, check in ReplaceChecked)
                 foreach (var h in ReplaceChecked(choice, worn, candidate)) { yield return h; }
+                skills = OutfitSkills();
             }
             else if (choice.Kind == SelfEquipKind.Review && KeepDecides(candidate))
             {
@@ -376,6 +385,13 @@ public sealed partial class ResupplyRun
             if (into == 0)
             {
                 Log(Text($"gear: no swap: the held caster 0x{choice.Replaces:X8} has no pack to go to: {where}; '{choice.Name}' 0x{choice.Guid:X8} stays in its pack"));
+                yield break;
+            }
+
+            var activation = GearActivation.For(S.State, choice.Guid, choice.Replaces);
+            foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+            if (activation.Problem is not null)
+            {
                 yield break;
             }
 
@@ -691,6 +707,14 @@ public sealed partial class ResupplyRun
                 yield break;
             }
 
+            var activation = GearActivation.For(S.State, guid, old);
+            foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+            if (activation.Problem is not null)
+            {
+                done(false);
+                yield break;
+            }
+
             Packs.Rotation.Add(old);
             var off = S.Actions.MoveToPack(old, into, 0, ActionSource.Automation);
             yield return off;
@@ -741,6 +765,14 @@ public sealed partial class ResupplyRun
         {
             _equipRefused.Add(Text($"rewield '{name}' (no pack: {where})"));
             Log(Text($"gear: rewield '{name}' 0x{guid:X8}: no pack to take it off into: {where}; nothing sent"));
+            done(false);
+            yield break;
+        }
+
+        var activation = GearActivation.For(S.State, guid, guid);
+        foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+        if (activation.Problem is not null)
+        {
             done(false);
             yield break;
         }
@@ -871,10 +903,9 @@ public sealed partial class ResupplyRun
 
         foreach (var h in LeatherSwapPass()) { yield return h; } // M6 item 14: once every piece of the leather set is held, the robe off and the set on, as one act
 
-        var skills = new QualitiesSkills(S.State.Self.Qualities);
         var judge = Judge(ground);
         var equipsBefore = SelfEquips;
-        foreach (var h in SwapBestCaster(ground, judge, skills)) { yield return h; }
+        foreach (var h in SwapBestCaster(ground, judge, OutfitSkills())) { yield return h; }
 
         EquipWorn += SelfEquips - equipsBefore;
         foreach (var h in OutfitScoreReady(ground, "the equip pass")) { yield return h; }
@@ -900,6 +931,7 @@ public sealed partial class ResupplyRun
             }
         }
 
+        var skills = OutfitSkills();
         foreach (var candidate in HeldCandidates())
         {
             if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped || (candidate.ItemType & SelfEquipJudge.CasterType) != 0)
@@ -927,11 +959,13 @@ public sealed partial class ResupplyRun
             {
                 Log("equip pass: " + choice);
                 foreach (var h in WearChecked(choice)) { yield return h; }
+                skills = OutfitSkills();
             }
             else if (choice.Kind == SelfEquipKind.Replace)
             {
                 Log("equip pass: " + choice);
                 foreach (var h in ReplaceChecked(choice, worn, candidate)) { yield return h; }
+                skills = OutfitSkills();
             }
             else if (choice.Kind == SelfEquipKind.Review && judge.Wear is not null)
             {
@@ -999,6 +1033,14 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
+        var activation = GearActivation.For(S.State, choice.Guid);
+        foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+        if (activation.Problem is { } problem)
+        {
+            _equipRefused.Add(problem);
+            yield break;
+        }
+
         var numbersBefore = SelfNumbers();
         var on = new WieldResult();
         foreach (var h in Wardrobe.PutOn(S, new WieldRequest(choice.Guid) { Name = choice.Name, Location = choice.Location }, on)) { yield return h; } // M6 16 E5e1: the one wield routine
@@ -1050,6 +1092,15 @@ public sealed partial class ResupplyRun
             _equipRefused.Add(Text($"replace {names} (no free main-pack slot)"));
             Log(Text($"equip pass: replace {names} with '{choice.Name}': the main pack has {PackView.MainPackFree(S.State)} free slot(s) for {olds.Count} piece(s) to take off; nothing sent"));
             KeepForReview(candidate, "no main-pack slot to take the worn piece off into; the equip pass after the sale reads the room again"); // the sale must not offer a piece the pick chose
+            yield break;
+        }
+
+        var activation = new GearActivation([candidate], guids.ToHashSet());
+        foreach (var h in activation.Prepare(S, Context, Log)) { yield return h; }
+        if (activation.Problem is { } problem)
+        {
+            _equipRefused.Add(problem);
+            KeepForReview(candidate, problem);
             yield break;
         }
 

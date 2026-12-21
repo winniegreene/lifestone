@@ -36,7 +36,7 @@ public static class OutfitSheet
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(outfit);
         var registry = Registry(frame, tables, outfit, loreAt, out var todos);
-        var read = HerSheetLive.ReadOf(frame, outfit, new OutfitSkills(frame.Qualities, registry), registry, herLines: true);
+        var read = HerSheetLive.ReadOf(frame, outfit, new QualitiesSkills(frame.Qualities, registry), registry, herLines: true);
         return HerSheet.Build(todos.Count == 0 ? read : read with { Todos = read.Todos.AddRange(todos) }, tables with { FightCastChance = frame.KeepCastChance });
     }
 
@@ -106,27 +106,5 @@ public static class OutfitSheet
         {
             todos.Add(todo);
         }
-    }
-
-    /// <summary>Her skills, attributes and vitals over an outfit's registry: each by the client's own formula tables (<see cref="QualitiesSkills.Formula"/>, <see cref="PlayerQualities.TryGetVitalLevelsOver"/>).</summary>
-    private sealed class OutfitSkills(PlayerQualities q, ImmutableArray<EnchantmentDesc> registry) : IGearSkills
-    {
-        private readonly QualitiesSkills _skills = new(q, registry);
-
-        public int Level => _skills.Level;
-
-        public int Heritage => _skills.Heritage;
-
-        public int AdvancementClass(uint skill) => _skills.AdvancementClass(skill);
-
-        public int? Current(uint skill) => _skills.Current(skill);
-
-        public int? Base(uint skill) => _skills.Base(skill);
-
-        public int? Attribute(uint attribute) => _skills.Attribute(attribute);
-
-        public int? CurrentAttribute(uint attribute) => _skills.CurrentAttribute(attribute);
-
-        public int? VitalMax(uint vital) => q.TryGetVitalLevelsOver(vital, registry, out _, out var max) ? (int)Math.Min(max, int.MaxValue) : null;
     }
 }

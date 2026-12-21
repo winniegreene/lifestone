@@ -1020,7 +1020,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 : string.Create(CultureInfo.InvariantCulture, $"bank: armour set: check before: {away.Count} of the {fromBot.Count} piece(s) from the bot not read in her packs after {BuffBotStation.SetArrivalSeconds:0} s ({string.Join(", ", away)}): the swap's check names it"));
 
             var result = new ArmourSwapResult();
-            foreach (var h in ArmourSetSwap.Run(S, plan, Log, Describe, result)) { yield return h; }
+            foreach (var h in ArmourSetSwap.Run(S, plan, Log, Describe, result, Context)) { yield return h; }
 
             armour.Note(result.Worn ? ArmourStoreEventKind.SetWorn : ArmourStoreEventKind.SwapFailed, result.Worn ? (plan.Ground is null ? plan.Pieces.Count : result.Put) : result.Tried ? 1 : 0, result.Worn ? plan.Dark.Count : 0); // the outfit search's sentence counts the pieces put on
             Log("bank: armour set: " + (result.Worn ? "worn" : "not worn") + ": " + result.Why);
