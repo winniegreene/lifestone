@@ -6,12 +6,12 @@ using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
-/// <summary>Cassius' Ring of Fire (1785) against the dats (M4 P5b J7): what the SpellTable says, and that the mage's kit carries its components.</summary>
+/// <summary>Cassius' Ring of Fire (1785) against the dats (M4 P5b J7): what the SpellTable says, the components cast and the Diamond Scarabs the mage must earn.</summary>
 [Trait("Tier", "Exhaustive")]
 public sealed class J7RingOfFireDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     [RequiresDatsFact]
-    public void Ring_of_Fire_1785_is_a_War_Magic_projectile_of_power_200_the_profile_line_matches_and_the_mage_kit_carries_its_components_M4_P5b_J7()
+    public void Ring_of_Fire_1785_is_a_War_Magic_projectile_of_power_200_the_profile_line_matches_and_the_mage_earns_the_Diamond_Scarabs_M4_P5b_J7()
     {
         var spells = SpellTableData.Load(fixture.Dats).Spells;
         var ring = spells[1785];
@@ -21,17 +21,26 @@ public sealed class J7RingOfFireDatTests(DatSetFixture fixture, ITestOutputHelpe
         var line = ArenaProfile.ExtraNamed("Cassius' Ring of Fire")!;
         Assert.Equal((ring.Name, ring.Power, ring.School), (line.Spells.Single().Name, line.Spells.Single().Power, line.School));
 
+        var ground = Lifestone.Client.Session.Grounds.GroundCatalog.Get(Lifestone.Client.Session.Scenarios.FightOptions.DefaultGround);
+        Assert.NotNull(ground.Supplies.StockOf(7299));
+        var formula = GearKit.FociFormulaCounts(ring.Formula);
+        Assert.Equal(2, formula[110]);
+        var burns = GearKit.CastBurns(ground, spells, heroRing: true).Where(b => b.SpellId == 1785).ToList();
+        var required = new HashSet<uint>();
+        foreach (var (id, count) in formula)
+        {
+            Assert.True(ComponentWeenies.TryGetByComponent(id, out var weenie), $"component {id}");
+            Assert.Contains(burns, b => b.ComponentId == id && b.Wcid == weenie.Wcid && b.PerCast == count);
+            required.Add(weenie.Wcid);
+        }
+
+        // The profile requires Diamond Scarabs but its starter kit grants zero. The mage earns them in play.
+        Assert.True(required.Remove(7299));
         foreach (var account in new[] { "test", "someone-else" })
         {
-            // M5 3 m1: the hero mage casts the ring on the foci formula (the Diamond Scarab, which no profile carries yet: a named gap, MageKitTests), so the ground here holds a carried Diamond Scarab line.
-            var den = Lifestone.Client.Session.Grounds.GroundCatalog.Get(Lifestone.Client.Session.Scenarios.FightOptions.DefaultGround);
-            var ground = den.Supplies.StockOf(7299) is not null ? den : den with { Supplies = den.Supplies with { Stock = [.. den.Supplies.Stock, new Lifestone.Client.Session.Grounds.StockLine(7299, "Diamond Scarab", 10, 2, 2)] } }; // M5 7 F10: the den carries it now
             var held = GearKit.Build(spells, account, heroRing: true, ground: ground).Items.Where(i => i.Kind == GearKind.Component).Select(i => i.Wcid).ToHashSet();
-            foreach (var id in GearKit.FociFormulaCounts(ring.Formula).Keys)
-            {
-                Assert.True(ComponentWeenies.TryGetByComponent(id, out var weenie), $"component {id}");
-                Assert.True(held.Contains(weenie.Wcid), $"{account}: the Ring of Fire needs component {id} (wcid {weenie.Wcid}), which the kit does not carry");
-            }
+            Assert.DoesNotContain(7299u, held);
+            Assert.Subset(held, required);
         }
     }
 }
