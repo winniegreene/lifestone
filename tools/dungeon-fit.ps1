@@ -276,10 +276,43 @@ $sheet = $sheetText | ConvertFrom-Json
 if ($Rating -and ($Route -or $BoltsOnly)) { throw '-Rating ranks the dungeons by the rating: give no -Route or -BoltsOnly with it' }
 $model = if ($Rating) { 'rating' } elseif ($BoltsOnly) { 'bolts-only' } else { "healed-$HealedFights" }
 
-# The key is what her fights read: the sheet without her level and her portal quests, which only open or shut ways in (the ranking takes them fresh each run: --level, --quests), and without her save, the rows
-# she is built from (fight-sim checks the her they build against the figures: CheckFigures).
+# The display list only has names and WCIDs. Two sceptres of the same kind
+# can have different modifiers. Keep the instance IDs in the exact cache key.
+function Get-EquippedIds($s) {
+    if ($s.PSObject.Properties['save'] -and $s.save -and $s.save.PSObject.Properties['wielded']) {
+        return (@($s.save.wielded | Sort-Object) -join ',')
+    }
+    return ''
+}
+
+# The live opener checks the count of each component. Ignore inventory order,
+# stack splits and object IDs when the held quantities are identical.
+function Get-FightStock($s) {
+    if (-not $s.PSObject.Properties['save'] -or -not $s.save -or -not $s.save.PSObject.Properties['tables']) { return '' }
+    $tables = $s.save.tables
+    if (-not $tables -or -not $tables.PSObject.Properties['biota']) { return '' }
+    $stacks = @{}
+    if ($tables.PSObject.Properties['biota_properties_int']) {
+        foreach ($row in $tables.biota_properties_int) {
+            if ($row.type -eq 12) { $stacks[[long]$row.object_Id] = $row.value } # AppraisalIds.StackSize
+        }
+    }
+    $stock = @{}
+    foreach ($item in $tables.biota) {
+        if ($item.id -eq $s.save.character_id) { continue }
+        $id = [long]$item.id
+        $count = if ($stacks.ContainsKey($id)) { $stacks[$id] } else { 1 }
+        $stock[[long]$item.weenie_Class_Id] += $count
+    }
+    return (($stock.Keys | Sort-Object | ForEach-Object { "$_=$($stock[$_])" }) -join ',')
+}
+
+# The saved level determines the XP between vital refills. Portal quests
+# and any override of the portal level are applied at ranking time.
 function FightSheet($s) {
-    $copy = $s | Select-Object * -ExcludeProperty level, portal_quests, save
+    $copy = $s | Select-Object * -ExcludeProperty portal_quests, save
+    $copy | Add-Member -NotePropertyName equipped_ids -NotePropertyValue (Get-EquippedIds $s)
+    $copy | Add-Member -NotePropertyName held_counts -NotePropertyValue (Get-FightStock $s)
     $copy.stand_ins = $s.stand_ins | Select-Object * -ExcludeProperty quests
     return $copy | ConvertTo-Json -Depth 10 -Compress
 }
@@ -294,7 +327,9 @@ function SheetDiff($was, $now) {
     }
     if (@($was.spells).Count -ne @($now.spells).Count) { $d.Add("spells known $(@($was.spells).Count) -> $(@($now.spells).Count)") }
     $wa = (@($was.wielded | ForEach-Object { $_.name }) -join ', '); $wb = (@($now.wielded | ForEach-Object { $_.name }) -join ', ')
-    if ($wa -ne $wb) { $d.Add("wielded changed") }
+    if ($wa -ne $wb -or (Get-EquippedIds $was) -ne (Get-EquippedIds $now)) { $d.Add("wielded changed") }
+    if ((Get-FightStock $was) -ne (Get-FightStock $now)) { $d.Add("inventory counts changed") }
+    if ($was.level -ne $now.level) { $d.Add("level $($was.level) -> $($now.level)") }
     if ((@($was.enchantments) | ConvertTo-Json -Compress -Depth 4) -ne (@($now.enchantments) | ConvertTo-Json -Compress -Depth 4)) { $d.Add("enchantments $(@($was.enchantments).Count) -> $(@($now.enchantments).Count) (or their values)") }
     return , $d
 }
@@ -513,7 +548,10 @@ try {
         if ($Rating) {
             $spotArgs = @('spots', "--out=$mapsDir", "--rating-sheet=$(Join-Path $runDir 'sheet.json')", "--dat-dir=$datDir", "--rated-kills-out=$killsFile", "--spots-out=$spotsDir", "--svg-top=$SvgTop", "--level=$rankLevel", "--quests=$(@($sheet.portal_quests) -join ';')") + $doorArgs
         }
-        elseif (Test-Path $packsFile) { $spotArgs += "--packs=$packsFile" }
+        else {
+            if (-not $BoltsOnly) { $spotArgs += @("--session-sheet=$(Join-Path $runDir 'sheet.json')", "--dat-dir=$datDir") }
+            if (Test-Path $packsFile) { $spotArgs += "--packs=$packsFile" }
+        }
         Step 'spots' "round $round`: world walk spots$(if ($Rating) { ' fed by the rating' } elseif (Test-Path $packsFile) { ' with the packs fought so far' })"
         $out = & $dotnet $worldWalkDll @spotArgs 2>&1
         $out | Set-Content (Join-Path $runDir ("spots-round{0}.log" -f $round))
@@ -638,6 +676,9 @@ try {
     if ($reused) { $md.Add("Her fight numbers reused (-Nearest): $reused.") }
     $md.Add('')
     $md.Add('These estimates cover fights and movement inside each dungeon. Before departure the live selector checks the allowed areas, verifies the route and accounts for travel time.')
+    if (-not $Rating -and -not $BoltsOnly) {
+        $md.Add('The healed fights use live recovery and pull rules. A pack must also pass the live safety check. Known grounds use the live choice of targets.')
+    }
     $md.Add('')
     $md.Add("## The $([math]::Min($Top, $open.Count)) best of the $($open.Count) dungeon candidates before travel")
     $md.Add('')

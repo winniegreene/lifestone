@@ -12,6 +12,7 @@ using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Messages;
 using Xunit;
@@ -830,7 +831,7 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
         var bare = KindRating.Of(sheet, kind).Best;
         var (_, _, her) = RatingPlay.Compute(RatingPlayMode.Report, sheet, new RatedBody(sheet.Name, sheet.Level), ground.Key, false, false, [(ground, read)], tables, GroundCatalog.EmbeddedKeys());
         output.WriteLine(FormattableString.Invariant($"{kind.Identity.Name} ({kind.Wcid}, {ground.Key}) on the synthetic sheet: its heal {member.Magic.HealPerSecond:0.##}/s, its buff casts {member.Magic.BuffsPerSecond:0.###}/s, Magic Defense +{member.Magic.MagicDefenceAdd:0}; seconds a kill {bare.SecondsPerKill:0.##} without its own magic, {member.Rating.Best.SecondsPerKill:0.##} with it; the pick reads {her.Kills[kind.Wcid].SecondsPerKill:0.##}"));
-        Assert.Equal(member.Rating.Best.SecondsPerKill, her.Kills[kind.Wcid].SecondsPerKill);
-        Assert.NotEqual(bare.SecondsPerKill, her.Kills[kind.Wcid].SecondsPerKill);
+        Assert.Equal(member.Rating.Best.SecondsPerKill - CastGesturePlanner.RecoilSeconds, her.Kills[kind.Wcid].SecondsPerKill);
+        Assert.NotEqual(bare.SecondsPerKill - CastGesturePlanner.RecoilSeconds, her.Kills[kind.Wcid].SecondsPerKill);
     }
 }

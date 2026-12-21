@@ -176,10 +176,12 @@ internal static class Openers
         var wand = her.GetEquippedWand();
         return new OpenerFacts
         {
-            WarSkill = war.Current,
-            WarInitPlusRanks = war.InitLevel + war.Ranks,
-            LifeSkill = life.Current,
+            Wcid = monster.WeenieClassId,
+            Caster = Strikes.CasterOf(her, monster),
             LifeInitPlusRanks = life.InitLevel + life.Ranks,
+            WarInitPlusRanks = war.InitLevel + war.Ranks,
+            WarSkill = war.Current,
+            LifeSkill = life.Current,
             CreatureSkill = Current(Skill.CreatureEnchantment),
             CreatureTrained = her.GetCreatureSkill(Skill.CreatureEnchantment).AdvancementClass >= SkillAdvancementClass.Trained,
             ManaConversion = mc,
@@ -214,30 +216,17 @@ internal static class Openers
     /// <param name="casts">The casts sampled for each strike.</param>
     /// <param name="castOverhead">The client's overhead a cast, as given.</param>
     /// <param name="cache">ACE's casts of the opener spells already read for this creature, by opener and bolt, and its strikes by spell and opener.</param>
-    /// <param name="firstSeconds">The seconds before the server starts her first cast at a creature (<see cref="KillEndsOn.FirstSeconds"/>): part of the opener's cast as the live fight measures it.</param>
-    public static FightPlan PlanFor(Player her, Creature monster, Strike strike, LiveWar war, OpenerFacts facts, bool opens, int casts, double castOverhead, PlanCache cache, double firstSeconds)
+    public static FightPlan PlanFor(Player her, Creature monster, Strike strike, LiveWar war, OpenerFacts facts, bool opens, int casts, double castOverhead, PlanCache cache)
     {
         var id = strike.Spell.Id;
         var (bolt, element) = BoltElement.ElementOfSpell(id) is not null ? (id, (string?)null)
             : WarCap.IsFireShape(id) && war.Lines.FirstOrDefault(l => l.Element == "fire") is { } fire ? (fire.SpellId, "fire")
             : (id, null);
         var withShapes = war.Line is { } line && line.SpellId == id ? facts with { WarOptions = ShapesOf(her, war, facts) } : facts;
-        var attack = war.Lines.FirstOrDefault(l => l.Element == (element ?? BoltElement.ElementOfSpell(bolt)));
+        // Keep simulated time in the combat engine. Only observations can advance the decision meter.
         double Cycle(uint spell) => cache.Cycles.TryGetValue(spell, out var seconds) ? seconds
             : cache.Cycles[spell] = Strikes.CastSeconds(her, new Spell(spell)) + castOverhead;
-        withShapes = withShapes with
-        {
-            DamageRating = attack is null ? facts.DamageRating : attack.Resist * attack.Caster,
-            BoltCastSeconds = Cycle(bolt),
-            BoltCycle = Cycle,
-        };
-        // The live picker prices every tier with one observed opener cycle. Seed the first decision,
-        // then use ACE's cycle of that pick as the observation, including the wait before the first send.
-        if (opens && OpenerPick.Decide(withShapes, bolt, element, 1, out _) is { } first)
-        {
-            withShapes = withShapes with { DebuffCastSeconds = firstSeconds + Cycle(first.SpellId) };
-        }
-
+        withShapes = withShapes with { BoltCycle = Cycle };
         Strike StrikeOf(uint spell, uint opener)
         {
             if (cache.Strikes.TryGetValue((spell, opener), out var known))

@@ -383,65 +383,31 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
 the faster kill. The simulator plays it in `matchup`'s kill seconds and pick and in `kills` (so `rank` and dungeon-fit
 count it), through the client's own functions (`tools/fight-sim/OpenerPick.cs`, ACE's side in `Openers.cs`):
 
-- **The decision.** Both paths call `CombatAttack.PriceSpells` and `FightPicker.Decide`. For the bolt's element,
-  the picker scores every known vulnerability under the cap that passes the Life Magic chance, range, component
-  and mana checks. The simulator casts the exact level the picker scored. It uses the same damage roll and
-  accounts for projectile flight once when pricing a chain of bolts.
-- **Cast times.** `Openers.PlanFor` uses ACE's whole bolt cycle plus `--cast-overhead`. It first asks the picker
-  with the client's opener seed. If the picker chooses a vulnerability, that level's ACE cycle plus
-  `KillEndsOn.FirstSeconds` supplies the common opener time for the plan. Live, `CastCycleMeter` and
-  `FightScenario.DebuffCastSeconds` use measured times. The choices can differ when those inputs differ.
-- **Tusker Guard regression.** With Qwinnie's level 44 book, War Magic 313, Life Magic 312, Mana Conversion 226
-  and the fire line at 4.8 m, `matchup 1629` chooses Fire Vulnerability Other IV before Flame Bolt VI.
-  IV and V both save a bolt and IV costs less mana. At Life Magic 318, VI clears the cast chance check.
-- **One footing.** The decider weighs one opener cast against the bolts it saves, so both are counted the same way
-  (`FightScenario.DebuffCastOnBoltFooting`). A measured opener holds `FinishCast`'s 1.0 s wait, and the bolt's estimate
-  leaves it out, so a measured opener counts only beside a measured bolt: beside the estimate it reads the seed.
-  Mixed, Qwinnie's level-90 build at War Magic 407 dropped Inferno's Gift on the Armored Tusker (11540): the Gift at
-  3.73 s against bolts at 2.70 s, where ACE's whole cast of Ilservian's Flame is 3.36 s (`cast "Ilservian's Flame"`).
-  The decider's own figures were a saving of 5.50 s against a cost of 5.57 s. Played out, the opener takes the fight from
-  8.8 s to 6.7 s and the rate from 30.83 to 39.03 M xp/h (`matchup 11540 --her Qwinnie --build <qwinnie build>
-  --build-level 90 --set "War Magic=407"`, with her heals, one at once). The decider now scores the Gift 11.7 s all in,
-  against 12.7 s for the bolt.
-- **The other inputs the live fight measures** are the values it holds before it has measured anything: the dance's
-  seconds a mana point is `FightRates.SeedSecondsPerMana` (0.09); the damage taken a second is 0, so the heal's rate
-  multiplies nothing.
-  `matchup` prints them under its table. The target's distance is `--distance`
-  at every decision ("The kill", above). Live the fight reads the distance anew at each decision.
-- **What no ground gives offline:** the debuffs allowed are every one the opener's cast holds
-  (`FightScenario.CastableDebuffs`, the element vulnerabilities; the decider scores only the bolt's own element's), the
-  target's attributes and swing are unknown (the debuffs that read them are skipped), and no drain is offered (her
-  health is full at every decision, in the fights with her heals too).
-- **Historical timing comparison before shared spell pricing.** Live on the Nubilous Golem (23082) at level 60, every decision at 8.6 m or less took the bolt,
-  and every vulnerability came at 9.6 m or more, with a median of 16.0 m (`cache/dora-overnight/gap/findings.md`). The
-  live opener took 4.51 s from its try to its proof: 0.478 s from the try to the server's turn order and 4.032 s from
-  there to the proof (`cache/dora-overnight/gap/castparts.txt`), where ACE's whole cast of Lightning Vulnerability
-  Other VI is 3.67 s, so `--send-wait 0.478 --turn-degrees 46.5` give the 4.51 s. `matchup 23082 --her-sheet
-  sheet-level-60.json --in-hand electric --send-wait 0.478 --turn-degrees 46.5`:
-
-  | `--distance` | Seed debuff seconds (2.70 s), bolt estimate | Modelled opener (4.51 s), bolt estimate | Modelled opener and bolt (one footing) | Live |
-  |---|---|---|---|---|
-  | 8.6 m | opens: vulnerability 9.4 s all in, bolt 9.7 s | bolt, 9.7 s all in | bolt, 11.1 s all in | bolt |
-  | 9.6 m | opens: 9.5 s, bolt 9.8 s | bolt, 9.8 s | bolt, 11.3 s | the least distance it opened at |
-  | 16 m | opens: 10.1 s, bolt 10.9 s | bolt, 10.9 s | bolt, 12.3 s | the median distance it opened at |
-
-  The modelled casts keep the bolt at 8.6 m as live does, and do not open at 9.6 m or 16 m where live did. The middle
-  column is the mixed footing the decider no longer reads ("One footing"). The other inputs differ: the live decider
-  reads its measured bolt cycle (Lightning Bolt VI 2.98 to 3.13 s, under the simulator's whole cast, since the next send
-  goes before the server frees her; the Crater Caves run of 2026-12-03 at level 60, `pick: ... measured cast cycle` lines from 11:08:39),
-  the measured opener cycle (Lightning Vulnerability Other VI 4.33 s over 3 casts, 11:07:41), the damage it takes and its
-  mana rate. At 10.2 m with health 145 of 236 and 0.8 a second incoming it scored Lightning Bolt VI 12.5 s and the
-  vulnerability 12.9 s (11:26:26). On the Drudge Ravener (1610) at level 40 the live decider opened at 30.7 m
-  (Fire Vulnerability Other V 17.2 s all in against Flame Bolt V 18.5 s, `b2612031654-02` 17:37:45.119) and at 16.3 m
-  (14.4 s against 14.8 s, 17:39:40.731), each a fresh Ravener's first pick; the simulator keeps the bolt at both
-  (16.0 s and 13.1 s all in: `matchup 1610 --her-sheet <level-40 sheet> --in-hand fire --hands-wait 0.380 --send-wait
-  0.428 --cast-overhead 0.175 --distance 30.7 --starts 183/296/177`, and `--distance 16.3 --starts 166/302/249`). Its
-  bolt scores 2.5 s and 1.7 s under the live decider's, whose inputs differ as above. `CastCycleMeter` measures a bolt from its send to the next send, and the next send
-  goes before the server frees her (Empyrean Ice: the server's turn order 0.035 s after `FinishCast`'s end, the try up
-  to 1 s before it), so the live bolt cycle reads under the 3.41 s from release to release.
-- **The cast.** A scored vulnerability can win even below half health. Fizzles and resists spend the same
-  per-target budget (`AutopilotSettings.DefaultTriesBeforeMovingOn`, three sends). The picker can change its
-  choice after a failed attempt. ACE supplies the fizzle and resist probabilities, cast time and mana cost.
+- **The decision.** `FightPicker.Decide` on a snapshot filled as `FightScenario.FillSnapshot` fills it, at each decision
+  of a kill until the opener is cast (`FightScenario.PickerDecide`): her current skills and full vitals, the creature's
+  maximum health, effective Magic Defense and health-drain resistance from ACE's objects, its health as the kill has
+  left it, the bolt in hand (a fire shape's decision is the fire line's bolt's, as the live snapshot's bolt is the line
+  in hand), the debuff rows of the client's SpellTable and her book (`FillDebuffBook`).
+- **Pricing the attack.** Both forecasts call the live `CombatAttack.Price` and `FightPicker.Decide`.
+  They use the bolt's damage distribution, the equipped caster, elemental resistance and the remaining health.
+  Projectile flight affects the time to impact. It does not lengthen every cast cycle. The picker weighs the
+  bolts saved against the opener's cast, mana and chance of landing. It sees each usable tier of the matching
+  vulnerability. The simulator casts the winning tier exactly, even below half health if it still pays.
+  When the opener is settled the remaining decisions have no opener.
+- **Timing.** A fresh sheet starts with the live fight's initial bolt and opener estimates.
+  A measured bolt cycle replaces the estimate as soon as it is available. Only then can an observed opener
+  replace its seed (`FightScenario.DebuffCastOnBoltFooting`). Server gesture, recoil, turn and send waits
+  still determine elapsed simulation time. They do not count as client observations.
+- **Inputs.** Offline forecasts start with full bars, the client's initial mana recovery cost and no incoming
+  damage measured. The simulator uses `--distance` for each decision. The planner prices the first attack
+  at contact. Live distance, available drains, damage, resource rates and cast measurements can change the choice.
+  In the level 20 Abode replay the first Redeemer took plain Flame Bolt IV. After the first bolt cycle
+  measurement the picker chose Fire Vulnerability Other IV. The measured opener made it too expensive on
+  the next target (`game-console.txt`, 2026-12-21 UTC, 05:49:16.428, 05:49:31.332 and 05:49:43.361).
+- **The cast.** The book, cast chance, available components, mana and range restrict the levels before scoring.
+  Once a vulnerability lands, each finishing bolt is priced with current mana and the time left on the
+  effect at impact. Fizzles and resists share the fight's attempt budget. ACE resolves each cast, its
+  cost and its effect. The simulator reads the mana reserve for stamina transfers from the spellbook.
 - **Its wait for proof.** The client proves an opener by the server's end of the cast (the `CastSpell ... Sent: ... the
   server ended the cast` line), which ACE sends at `FinishCast`'s end, 1.0 s after the spell takes effect. An opener's
   cast is therefore its windup, its gesture and that 1.0 s, as every cast's is: 3.67 s for Lightning Vulnerability
@@ -888,9 +854,8 @@ Each gap is named where it bites, in the output, never papered over.
   the kill times, the race and a creature's stamina and mana in its attacks still tick every 5 s, and `matchup` says so
   for such a creature (`TODO(fight-sim-heartbeat)`). The bestiary's table and the client's reader hold the real
   interval.
-- **The opener is played with the inputs the fight holds before it measures, the casts apart** ("The opener",
-  above): the bolt's and the opener's casts are ACE's whole casts, where the live bolt cycle reads a little under it;
-  the live fight measures its mana rate and the damage it takes, and decides on those.
+- **The opener uses the live decision with initial estimates** ("The opener", above).
+  A saved character alone lacks the live fight's evolving timing, mana and incoming damage measurements.
   The target's distance is one figure for every decision, where the live fight reads it anew, and her vitals are full
   at every decision.
 - **War shapes of several projectiles are not thrown** ("The finishers", above; `TODO(fight-sim-multi-projectile)`).

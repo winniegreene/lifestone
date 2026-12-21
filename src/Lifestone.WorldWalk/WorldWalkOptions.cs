@@ -44,6 +44,9 @@ internal sealed record WorldWalkOptions
     /// <summary>spots: <c>--rating-sheet=FILE</c>, her <c>sheet.json</c>: her numbers come from the rating (<see cref="SpotRated"/>) in place of <see cref="Kills"/> and <see cref="Packs"/>; needs <see cref="DatDir"/>.</summary>
     public string? RatingSheet { get; private init; }
 
+    /// <summary>The character sheet used to simulate the healed fights, for live recovery and pull rules.</summary>
+    public string? SessionSheet { get; private init; }
+
     /// <summary>spots with <see cref="RatingSheet"/>: <c>--rated-kills-out=FILE</c>, where her rated numbers are written in the kills file's shape, for dungeon-fit's report.</summary>
     public string? RatedKillsOut { get; private init; }
 
@@ -178,6 +181,9 @@ internal sealed record WorldWalkOptions
                     break;
                 case "--rating-sheet":
                     o = o with { RatingSheet = value };
+                    break;
+                case "--session-sheet":
+                    o = o with { SessionSheet = value };
                     break;
                 case "--rated-kills-out":
                     o = o with { RatedKillsOut = value };

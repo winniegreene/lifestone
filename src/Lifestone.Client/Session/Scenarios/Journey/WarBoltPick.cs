@@ -38,7 +38,10 @@ public static class WarBoltPick
     }
 
     internal static double BoltFactor(GameState state, uint wcid, string element) =>
-        Bestiary.ResistOf(wcid, element) * CasterWar.Held(state).Whole(element);
+        BoltFactor(CasterWar.Held(state), wcid, element);
+
+    internal static double BoltFactor(CasterWar caster, uint wcid, string element) =>
+        Bestiary.ResistOf(wcid, element) * caster.Whole(element);
 
     // A measured arrival can fall on the other side of a vulnerability's expiry from the book estimate.
     internal static void TrackBolt(GameState state, FightPicker picker, ProjectilesInFlight.Cast flight, uint wcid,

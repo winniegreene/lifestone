@@ -68,15 +68,17 @@ Like the fight simulator, it is safe to run anywhere:
    `-HerSheet FILE` builds her from a sheet file's save in place of the shard, for every simulator step. Use it when
    her save has moved on, as when a climber is re-created.
 
-   The run's key is the SHA-256 of that file, leaving out her level, her portal quests and her save. Neither changes a fight,
-   and the ranking reads both fresh each time (`spots --level`, `--quests`). Three more things go into the key:
+   The run key hashes the sheet including its level, the equipped item IDs and the count held by item class.
+   This distinguishes same-named weapons, accounts for level-up refills and invalidates a cached fight when a
+   component needed by the opener runs out. A different inventory order or stack split leaves the counts unchanged.
+   The rest of the save and the portal quests are excluded. Three other inputs enter the key.
    - a hash of the simulator's sources and of the client folders it imports (`Session.Casting`, `Grounds`, `Mage`,
      `Scenarios`, `Vitals`);
    - the ACE build's `ACE.Server.dll`;
    - the world SQL, and the death model (`healed-<fights>` or `bolts-only`).
 
-   ACE reads a killer's level only for the rare-drop rule (Creature_Death.cs:593-601). The experience a kill gives and
-   the damage path do not read it, so `-Level N` (or `level=N` in `-Set`) costs only the ranking.
+   A portal override with `-Level N` or `level=N` in `-Set` changes the entry check only.
+   To compare the character at different levels, supply the corresponding saves.
 2. **The world's dungeon maps.** The world walk's `maps` verb builds them once per key, which took 3 minutes on
    2026-11-22. The key is made of:
    - the world SQL's SHA-256;
@@ -194,6 +196,22 @@ are read once a run (`SpotDoorFacts`): each placed row's facing, and the weenie'
   `--world-sql`, the spots verb names `TODO(dungeon-fit-doors)` and walks every door as open.
 
 ## Between kills
+
+The healed run gives `spots` both the simulated fights and `--session-sheet` from the same run.
+The planner and simulator use the same pull limits and recovery rules. Where the map key
+matches a hunting ground, the simulator times the targets the live bot would choose.
+ACE still supplies its own fight times, damage, mana costs and pack trials. A failed
+simulation can veto a pull. A win from full bars cannot override a failed live check.
+Direct `spots --kills` without a session sheet retains the standalone calculation.
+
+The hunt clock ends each kill at impact. Earlier casts wait for recoil, while the final
+release overlaps the time to impact and handling the corpse. This matches
+`KillTiming.KillSeconds` in `tools/fight-sim/KillEnds.cs`. Only residual damage and
+mana use need recovery time. Passive regeneration runs through casting, flight, loot
+and each tour's walking time. Level-up refills follow ACE's `Player_Xp.CheckForLevelup`
+(`docs/session.md`, FreshRefill). Spread the bars above the pull lines over a level's
+worth of kill XP using the character XP table. The refill estimate never enters the
+survival test. A quest award or assisted kill can change the actual timing.
 
 A kill costs her more than its casting and its recovery. The ranking adds her pace (`SpotPace`), measured in one live
 run: Qwinnie in the Tusker Armory with her loot on, 2026-11-26T22:02Z to 2026-11-27T03:52Z
@@ -561,8 +579,8 @@ creature after the first change.
 
 The sheet, and so the cache key, is read at the start too, so a run's numbers are for her as saved at that moment.
 For a live climber the key changes when her fight figures change: ranks, gear, a spell learned or a new buff. A
-rebuff alone does not change it, because the sheet leaves out an enchantment's layer, caster and time. A level or a
-portal quest alone does not change it either.
+rebuff alone does not change it, because the sheet leaves out an enchantment's layer, caster and time.
+The saved level and equipped instance IDs also enter the key. A portal quest alone does not change it.
 
 ## Open
 

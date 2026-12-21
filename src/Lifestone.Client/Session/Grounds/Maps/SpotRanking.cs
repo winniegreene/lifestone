@@ -30,6 +30,11 @@ public sealed record SpotKill(uint Wcid, string Name, double Xp, double? Seconds
     /// </summary>
     public bool FightsUnharmed { get; init; }
 
+    /// <summary>The spell and chance to land used for this rated kill, for the dungeon-fit export.</summary>
+    public string? RatedSpell { get; init; }
+
+    public double? RatedLandChance { get; init; }
+
     /// <summary>Her mean mana a kill, or null when the numbers do not say.</summary>
     public double? ManaPerKill { get; init; }
 
@@ -48,26 +53,43 @@ public sealed record SpotKill(uint Wcid, string Name, double Xp, double? Seconds
     /// <summary>Its death animation's length (Ready to Dead), after which ACE starts the slot's delay, or null.</summary>
     public double? DeathAnimSeconds { get; init; }
 
-    /// <summary>
-    /// The seconds she spends getting back what a kill cost, at rest between kills: its mana and the mana to heal its health loss at her rest's mana a second, and its health loss at her healing's rate (the simulator's all-in,
-    /// with nothing regained while casting); 0 when the numbers do not say (<c>TODO(maps-mana)</c> for that kind), and null when a cost cannot be regained at all.
-    /// </summary>
-    public double? RestSeconds()
+    /// <summary>Passive recovery in combat stance. Mana is net of upkeep. Older kill files omit both rates.</summary>
+    public double PassiveHealth { get; init; }
+
+    public double PassiveMana { get; init; }
+
+    /// <summary>The usable part of a level-up refill spread over the kills needed for the level.</summary>
+    public double LevelMana { get; init; }
+
+    public double LevelHealth { get; init; }
+
+    /// <summary>Only the time still needed after the fight and looting. Casting a transfer or a heal takes its own time.</summary>
+    public double? RestSeconds(double standing = 0) => Recovery(standing)?.Seconds;
+
+    internal (double Seconds, double Mana)? Recovery(double standing)
     {
         if (ManaPerKill is not { } mana || ManaPerSecond is not { } manaRate)
         {
-            return 0;
+            return (0, 0);
         }
 
-        var loss = LossPerKill ?? 0;
-        var healMana = loss * (ManaPerHealth ?? 0);
-        if (manaRate <= 0 && mana + healMana > 0)
+        // Health and mana tick through the cast loop (VitalsPolicy.Regen). Do not count the active
+        // part of RestMana here, or spend time healing a second time to cover the same loss.
+        var elapsed = (SecondsPerKill ?? 0) + standing;
+        var loss = Math.Max(0, (LossPerKill ?? 0) - (PassiveHealth * elapsed) - LevelHealth);
+        if (loss > 0 && HealthPerSecond is not > 0)
         {
             return null;
         }
 
-        var heal = loss > 0 ? (HealthPerSecond is { } h and > 0 ? loss / h : (double?)null) : 0;
-        return heal is null ? null : ((mana + healMana) / Math.Max(manaRate, 1e-9)) + heal.Value;
+        var heal = loss > 0 ? loss / HealthPerSecond!.Value : 0;
+        var owed = Math.Max(0, mana + (loss * (ManaPerHealth ?? 0)) - (PassiveMana * (elapsed + heal)) - LevelMana);
+        if (manaRate <= 0 && owed > 0)
+        {
+            return null;
+        }
+
+        return (heal + (owed > 0 ? owed / manaRate : 0), owed);
     }
 }
 
@@ -127,6 +149,12 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
     /// (docs/rating.md, "A session on a ground").
     /// </summary>
     public Func<string, double, double?>? PackDeathAfterIdle { get; init; }
+
+    // A healed simulation can veto a pull even when the session model thinks it is safe.
+    internal SpotHer? SimulatedFights { get; init; }
+
+    // The live bot's choice of target kinds, before sampling its fights in ACE.
+    internal SpotHer? TargetPolicy { get; init; }
 
     /// <summary>
     /// dungeon-fit: the quests whose portals let her through (ACE's Portal.cs:246-255 @95ef426d: she holds the quest and cannot solve it again), and any the simulator was told to treat as held (<c>--quests</c>), compared
@@ -427,6 +455,22 @@ public static partial class SpotRanking
 
         // A pack the one-kind numbers do not cover (more than one kind, or more of one kind than they reach) is the simulator's own fight when its verdict was read.
         var key = PackKey(fighting);
+        if (her.SimulatedFights is { } sim)
+        {
+            var single = kinds.Length == 1 && fighting.Count <= sim.Kills[fighting[0]].Death.Count;
+            if (single || sim.PackDeaths.ContainsKey(key))
+            {
+                if (Judge(fighting, sim) is { } rejection)
+                {
+                    return rejection;
+                }
+            }
+            else
+            {
+                asked?.Add(key);
+            }
+        }
+
         if (idleSeconds > 0 && her.PackDeathAfterIdle is { } session && session(key, idleSeconds) is { } rested)
         {
             return rested <= her.DeathBar ? null : string.Create(CultureInfo.InvariantCulture, $"the fight against {key} after {idleSeconds:0} s idle kills her {rested:P1} of the time");
@@ -869,9 +913,9 @@ public static partial class SpotRanking
                 return known;
             }
 
-            // The session: the packs her shots bring are judged at the pull's lines, and again after the seconds a kill the place leaves her idle. A pass that collects packs for the simulator has no session.
+            // Judge at the pull's lines, then again after any idle, even while collecting packs.
             var atLines = StandWith(c, 0);
-            var idle = her.PackDeathAfterIdle is null || asked is not null ? 0 : IdleSecondsAKill(c);
+            var idle = her.PackDeathAfterIdle is null ? 0 : IdleSecondsAKill(c);
             return _stands[c.Id] = idle >= 1 ? StandWith(c, idle) with { IdleSeconds = idle, AtLines = atLines } : atLines;
         }
 
@@ -934,14 +978,19 @@ public static partial class SpotRanking
         {
             var slot = _slots[line.Slot];
             if (!her.Hunts(slot.Wcid) || !her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
-                || !_generators.TryGetValue(slot.Generator, out var generator) || generator.TickSeconds is not { } tick || tick <= 0 || (slot.DelaySeconds ?? generator.DelaySeconds) is not { } delay
-                || kill.RestSeconds() is not { } rest)
+                || !_generators.TryGetValue(slot.Generator, out var generator) || generator.TickSeconds is not { } tick || tick <= 0 || (slot.DelaySeconds ?? generator.DelaySeconds) is not { } delay)
             {
                 return null;
             }
 
-            var seconds = spk + (kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0);
-            return (new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest + her.Pace.StandSecondsPerKill, kill.Xp), slot, tick);
+            var flight = kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0;
+            if (kill.RestSeconds(her.Pace.StandSecondsPerKill + flight) is not { } rest)
+            {
+                return null;
+            }
+
+            var seconds = spk + flight;
+            return (new Hit(slot, Hour / Returns(tick, seconds + (kill.DeathAnimSeconds ?? 0) + delay), seconds + rest + her.Pace.StandSecondsPerKill, kill.Xp, flight), slot, tick);
         }
 
         /// <summary><see cref="StandAt"/> with the packs her shots bring judged at a pull after <paramref name="idle"/> seconds of waiting (0: at the pull's lines).</summary>
@@ -1038,14 +1087,14 @@ public static partial class SpotRanking
             // The session (docs/rating.md, "A session on a ground"): the slots that notice her where she stands come back at her whether she is ready or not, so she gets a kill's mana back with a pack
             // on her. With the hardest pack the place brings at once on her, a second of her rest nets its mana less what healing that pack's damage takes. When her time on the forced kills alone, each
             // with that recovery, is more than the hour holds, they return faster than she kills them from such a pack: it only grows, and the place is not one she survives.
-            var forced = hits.Where(h => standing.Contains(h.Slot.Id)).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp)).ToList();
+            var forced = hits.Where(h => standing.Contains(h.Slot.Id)).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp, h.Flight)).ToList();
             Cap(forced);
             var forcedSeconds = 0.0;
             foreach (var h in forced)
             {
                 var kill = her.Kills[h.Slot.Wcid];
                 var (atRest, pricePerHealth) = (kill.ManaPerSecond ?? 0, kill.ManaPerHealth ?? 0);
-                var cost = kill.ManaPerKill is { } mana ? mana + ((kill.LossPerKill ?? 0) * pricePerHealth) : 0;
+                var cost = kill.Recovery(her.Pace.StandSecondsPerKill + h.Flight)!.Value.Mana;
                 var net = atRest - (hardest * pricePerHealth);
                 var recovery = cost <= 0 || atRest <= 0 ? 0 : net > 0 ? (cost / net) - (cost / atRest) : double.PositiveInfinity; // beyond the rest at her full rate the hit's time holds
                 forcedSeconds += h.KillsPerHour * (h.Busy + recovery);
@@ -1153,8 +1202,10 @@ public static partial class SpotRanking
     }
 
     /// <summary>One slot she would kill from a spot: how often it comes back, her time a kill (casting, resting and <see cref="SpotPace.StandSecondsPerKill"/>) and its experience.</summary>
-    private sealed class Hit(MapSlot slot, double killsPerHour, double busy, double xp)
+    private sealed class Hit(MapSlot slot, double killsPerHour, double busy, double xp, double flight = 0)
     {
+        public double Flight { get; } = flight;
+
         public MapSlot Slot { get; } = slot;
 
         public double KillsPerHour { get; set; } = killsPerHour;

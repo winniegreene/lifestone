@@ -160,7 +160,7 @@ public static class GroundPickRule
                 var share = mass > 0 ? creature.SpawnMass / mass : 1.0 / population.Length;
                 var count = outdoors.Cells.Count * outdoors.ExpectedYieldPerSpot * share;
                 var kill = her.Kills[creature.Wcid];
-                seconds += count * (kill.SecondsPerKill!.Value + kill.RestSeconds()!.Value + her.Pace.StandSecondsPerKill);
+                seconds += count * (kill.SecondsPerKill!.Value + kill.RestSeconds(her.Pace.StandSecondsPerKill)!.Value + her.Pace.StandSecondsPerKill);
                 xp += count * kill.Xp;
                 kills += count;
             }

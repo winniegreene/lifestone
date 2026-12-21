@@ -37,6 +37,8 @@ internal sealed record OpenerFacts
 
     public uint WarInitPlusRanks { get; init; }
     public uint LifeInitPlusRanks { get; init; }
+    public uint Wcid { get; init; }
+    public CasterWar? Caster { get; init; }
     public uint ManaReserve { get; init; }
 
     /// <summary>The bolt line's resistance times the caster's whole factor, including mastery.</summary>
@@ -74,18 +76,18 @@ internal sealed record OpenerFacts
 
     /// <summary>
     /// A debuff's cast seconds as the fight has measured them (<c>FightScenario.DebuffCastSeconds</c>: an opener's seconds from its try to its proof, over its casts), or NaN for the value it holds before it has measured one
-    /// (<see cref="FightScenario.DebuffCastSeed"/>). <see cref="Openers.PlanFor"/> gives the simulator's own opener cast: its first-cast waits and ACE's cast (docs/fight-sim.md, "The opener").
+    /// (<see cref="FightScenario.DebuffCastSeed"/>).
     /// </summary>
     public double DebuffCastSeconds { get; init; } = double.NaN;
 
     /// <summary>
     /// The bolt's cast seconds as the fight has measured them (<c>FightScenario.CastSeconds</c>: its cast cycle, send to send, over <c>CastCycleMeter.MinCasts</c> casts), or NaN for the estimate it holds before
-    /// (<see cref="FightPicker.FillBolt"/>). <see cref="Openers.PlanFor"/> gives the simulator's own bolt cast: ACE's whole cast and the overhead. The decider reads <see cref="DebuffCastSeconds"/> only beside it
+    /// (<see cref="FightPicker.FillBolt"/>). The decider reads <see cref="DebuffCastSeconds"/> only beside it
     /// (<see cref="FightScenario.DebuffCastOnBoltFooting"/>).
     /// </summary>
     public double BoltCastSeconds { get; init; } = double.NaN;
 
-    /// <summary>Cast cycles for lower finishing bolts.</summary>
+    /// <summary>Time until a finishing bolt launches, used to check vulnerability expiry.</summary>
     public Func<uint, double>? BoltCycle { get; init; }
 
     public uint Floor(SpellInfo info) => FightScenario.AttackFloor(info, ManaConversion, ManaOrderOptions.Default, ManaReserve);
@@ -137,11 +139,6 @@ internal static class OpenerPick
         (s.TargetGuid, s.TargetName, s.TargetHealthFraction, s.TargetMaxHealth, s.TargetMagicDefense, s.Distance, s.LineClear) = (1, f.TargetName, targetFraction, f.TargetMaxHealth, f.TargetMagicDefense, f.Distance, true);
         s.TargetHealthSource = "fight-sim";
         s.TargetHealthDrainResistance = f.TargetHealthDrainResistance;
-        FightPicker.FillTargetStats(ref s, null);
-        s.DebuffLevel = Math.Clamp(WarCap.LiveCap(f.WarSkill), 1, 7);
-        s.AllowedDebuffs = opens && landed == 0 ? FightScenario.CastableDebuffs : 0;
-        FightScenario.FillDebuffBook(ref s, f.Rows, f.Knows, f.CreatureTrained);
-        s.BoltElement = element ?? BoltElement.OfBolt(boltId);
         if (!f.Spells.TryGetValue(boltId, out var top) || !WarSpellData.TryGet(boltId, out var row))
         {
             return s;
@@ -153,29 +150,32 @@ internal static class OpenerPick
         }
 
         var bolt = FightScenario.WarOptionOf(top, top.Name, row, f.WarInitPlusRanks);
-        var cycle = f.BoltCastSeconds;
+        var elementName = element ?? BoltElement.OfBolt(boltId);
+        var attack = new ForecastAttack(id => f.Spells.GetValueOrDefault(id), f.Knows, f.Rows, CastChance, WarCap.LiveCap(f.WarSkill))
+        {
+            LifeInitPlusRanks = f.LifeInitPlusRanks,
+            ShortOf = f.ShortOf,
+            Floor = f.Floor,
+            BoltCycle = f.BoltCastSeconds,
+            OpenerCycle = f.DebuffCastSeconds,
+        };
         if (targetFraction is > 0 and < 1 && row is { Kind: WarKind.Bolt, Level: > 1 } &&
             BoltElement.ElementOfSpell(boltId) is { } line && f.WarOptions.Count > 0)
         {
             var book = new AttackSpells(f.Spells, f.Knows, f.WarInitPlusRanks, CastChance, f.ShortOf);
             var ledger = picker;
             var target = s.TargetGuid;
-            var shot = WarBoltPick.CheaperFinisher(book, top, row, line, f.WarSkill, f.ManaConversion, f.DamageRating,
+            var shot = WarBoltPick.CheaperFinisher(book, top, row, line, f.WarSkill, f.ManaConversion, ForecastAttack.Rating(f.Caster, f.Wcid, line, f.DamageRating),
                 targetFraction * f.TargetMaxHealth, f.Distance, f.BoltCycle ?? (_ => FightScenario.DebuffCastSeed(Estimates.Settings)),
                 vulnerability: arrival => ledger.BoltMultiplier(target, line, arrival));
             if (shot is not null && WarSpellData.TryGet(shot.Id, out var lower))
             {
                 finisher = bolt = FightScenario.WarOptionOf(shot, top.Name, lower, f.WarInitPlusRanks);
-                cycle = f.BoltCycle?.Invoke(shot.Id) ?? double.NaN;
             }
         }
 
-        var measured = !double.IsNaN(cycle);
-        s.DebuffCastSeconds = FightScenario.DebuffCastOnBoltFooting(f.DebuffCastSeconds, measured, Estimates.Settings);
-        var life = new AttackSpells(f.Spells, f.Knows, f.LifeInitPlusRanks, CastChance, f.ShortOf);
-        Span<WarTarget> targets = stackalloc WarTarget[1];
-        CombatAttack.PriceSpells(ref s, picker, bolt, Estimates, f.WarOptions, targets, 0,
-            measured ? cycle : bolt.EffectSeconds + Estimates.Settings.CastOverheadSeconds, f.DamageRating, life, f.Floor);
+        attack.Price(ref s, f.Wcid, bolt, elementName, f.Caster, f.DamageRating, f.WarOptions, f.CreatureTrained,
+            picker, opens && landed == 0);
         return s;
     }
 

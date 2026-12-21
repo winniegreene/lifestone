@@ -99,17 +99,11 @@ internal static class WarCap
             return new LiveWar(line, spells, leftOut, lines);
         }
 
-        foreach (var option in ArenaProfile.Lines.Concat(ArenaProfile.Extras).Where(l => l.Role == ProfileRole.WarOption))
+        foreach (var (name, row) in BoltElement.FireOptions(cap, id => spell(id) is { } info && usable(id) && GearCasts.Chance(warSkill, info.Power) >= PlanChance))
         {
-            var row = WarSpellData.HighestUnderCap(option.Spells.Select(s => s.Id), cap, id => spell(id) is { } info && usable(id) && GearCasts.Chance(warSkill, info.Power) >= PlanChance, out _);
-            if (row is null)
-            {
-                continue;
-            }
-
             if (row.Kind == WarKind.Arc)
             {
-                leftOut.Add(option.Name + ": an arc, which the fight never offers (TODO(m5-war-pick-arc-line))");
+                leftOut.Add(name + ": an arc, which the fight never offers (TODO(m5-war-pick-arc-line))");
                 continue;
             }
 

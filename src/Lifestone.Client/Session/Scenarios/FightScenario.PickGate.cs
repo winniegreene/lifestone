@@ -87,29 +87,27 @@ internal static class CombatAttack
         var state = supply.State;
         s.BoltElement = BoltElement.OfBolt(bolt.Row.Id);
         var rating = planAttack ? WarBoltPick.BoltFactor(state, wcid, s.BoltElement) : CasterWar.DamageRatingOf(state);
-        AttackSpells? life = null;
+        int? levels = planAttack ? 0 : null;
         if (planAttack && s.AllowedDebuffs != 0 && state.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var skill))
         {
-            var held = LevelFloor.HeldForAccount(state, MagicSchool.LifeMagic, supply.Account);
-            life = new AttackSpells(supply.Spells, state.Self.Spellbook.Knows, skill.Init + skill.Ranks, supply.Chance,
-                WarBoltPick.ComponentFloor(held, supply.Account), supply.Refused);
+            var book = new LiveBook(supply, LevelFloor.HeldForAccount(state, MagicSchool.LifeMagic, supply.Account));
+            levels = VulnerabilityLevels(in s, picker, in book, skill.Init + skill.Ranks, supply.Chance);
         }
 
-        return PriceSpells(ref s, picker, bolt, picks.Picker, picks.Options, targets, clock, castSeconds, rating, life, supply.Floor, planAttack);
+        return Price(ref s, picker, bolt, picks.Picker, picks.Options, targets, clock, castSeconds, rating, levels);
     }
 
-    // The live fight and the offline simulator supply the same facts from different world models.
-    internal static int PriceSpells(ref FightSnapshot s, FightPicker picker, WarOption bolt, WarSpellPicker model,
-        IReadOnlyList<WarOption> options, Span<WarTarget> targets, double clock, double castSeconds, double rating,
-        AttackSpells? life, Func<SpellInfo, uint> floor, bool planAttack = true)
+    // A null mask is the unplanned arena path. Zero means an attack with no usable vulnerability.
+    internal static int Price(ref FightSnapshot s, FightPicker picker, WarOption bolt, WarSpellPicker model,
+        IReadOnlyList<WarOption> options, Span<WarTarget> targets, double clock, double castSeconds, double rating, int? levels)
     {
         var war = (uint)s.WarSkill;
         var flight = bolt.Row.SpeedMetresPerSecond > 0 ? s.Distance / bolt.Row.SpeedMetresPerSecond : 0;
         s.BoltName = bolt.Name;
-        if (planAttack)
+        s.VulnerabilityLevels = levels;
+        if (levels.HasValue)
         {
             s.Roll = new BoltRoll(BoltElement.LineOf(bolt.Row, bolt.Power), war, model.Settings.CritChance, rating);
-            s.VulnerabilityLevels = s.AllowedDebuffs != 0 && life is { } book ? VulnerabilityLevels(in s, picker, book, floor) : 0;
             s.BoltFlightSeconds = flight;
         }
 
@@ -122,7 +120,7 @@ internal static class CombatAttack
             return 0;
         }
 
-        if (planAttack)
+        if (levels.HasValue)
         {
             rating *= picker.BoltMultiplier(s.TargetGuid, s.BoltElement ?? BoltElement.Unknown, clock);
         }
@@ -141,14 +139,28 @@ internal static class CombatAttack
         return index;
     }
 
-    // Price only levels the opener can send. An unusable high level must not justify casting a weaker one.
-    private static int VulnerabilityLevels(in FightSnapshot s, FightPicker picker, in AttackSpells life, Func<SpellInfo, uint> floor)
+    internal interface IBook
+    {
+        SpellInfo? Available(uint id, uint mana);
+    }
+
+    private readonly record struct LiveBook(Supply Supply, Dictionary<uint, int>? Held) : IBook
+    {
+        public SpellInfo? Available(uint id, uint mana) =>
+            Supply.State.Self.Spellbook.Knows(id) && !Supply.Refused.Contains(id) && Supply.Spells.TryGetValue(id, out var info)
+            && mana >= Supply.Floor(info) && (Held is null || !LevelFloor.ShortOf(Held, info, out _, Supply.Account)) ? info : null;
+    }
+
+    // Price only levels the opener can send. Keep the live path allocation-free.
+    internal static int VulnerabilityLevels<T>(in FightSnapshot s, FightPicker picker, in T book, uint lifeInitPlusRanks, double chance)
+        where T : struct, IBook
     {
         var levels = 0;
         for (var level = 1; level <= s.DebuffLevel; level++)
         {
-            if (picker.VulnerabilitySpell(in s, level) is { } row &&
-                life.Available(row.Id, (uint)s.LifeSkill, s.Distance) is { } info && s.Mana >= floor(info))
+            if (picker.VulnerabilitySpell(in s, level) is { } row && book.Available(row.Id, s.Mana) is { } info
+                && GearCasts.Chance((uint)s.LifeSkill, info.Power) >= chance
+                && FightScenario.CastRange(info, lifeInitPlusRanks) >= s.Distance)
             {
                 levels |= 1 << level;
             }

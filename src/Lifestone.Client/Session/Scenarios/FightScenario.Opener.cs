@@ -19,7 +19,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <para><b>The level</b> is the highest of the line that the ground's plan cap allows for the character's level (<see cref="PlanCap(Grounds.HuntingGround, int, FightOptions, out string)"/>, the bolt's own cap; M6 14: the ladder's live cap when the options carry it), the spellbook holds, whose cast chance from the current skill of its school reaches the
 /// threshold, and whose components the pack holds (<see cref="LevelFloor"/>: the foci formula's scarab and tapers, so VI at level 80 with Pyreal Scarabs and VII once the pack carries Platinum ones).</para>
 /// <para><b>The tries.</b> A resisted or fizzled cast is pressed again like a bolt, at most her settings file's tries before she moves on (<see cref="OwnerFigures.TriesBeforeMovingOn"/>) casts a target, the first and the rest after a resist or a fizzle; the cast policy proves a landing
-/// by ACE's own chat line (<see cref="CastChatProof"/>, WorldObject_Magic.cs 409-421 and the resist at 192). A target already under half its health (<see cref="OpenerMinHealthFraction"/>) skips the opener: it is not worth the mana.
+/// by ACE's own chat line (<see cref="CastChatProof"/>, WorldObject_Magic.cs 409-421 and the resist at 192). Only an unscored opener skips targets under half health. A scored vulnerability already prices remaining health.
 /// One log line a target: <c>opener: &lt;spell&gt; on &lt;name&gt; 0x&lt;guid&gt;: landed</c>, <c>resisted after n</c> or <c>not cast (&lt;why&gt;)</c>; the verdict line carries <c>openers=</c> (report-only).</para>
 /// </remarks>
 public sealed partial class FightScenario
@@ -149,8 +149,10 @@ public sealed partial class FightScenario
         return end is CastEnd.Resisted or CastEnd.ManaShort && _openerTries < session.State.OwnerFigures.TriesBeforeMovingOn;
     }
 
-    private int? ScoredVulnerability(FightPick pick) =>
-        _snap.VulnerabilityLevels.HasValue && FightDebuffs.ElementOf(pick.Debuff) is not null ? pick.Level : null;
+    private int? ScoredVulnerability(FightPick pick) => ScoredVulnerability(in _snap, in pick);
+
+    internal static int? ScoredVulnerability(in FightSnapshot snapshot, in FightPick pick) =>
+        snapshot.VulnerabilityLevels.HasValue && FightDebuffs.ElementOf(pick.Debuff) is not null ? pick.Level : null;
 
     private void SettleOpener(uint guid) => _openerSettled.Add(guid);
 

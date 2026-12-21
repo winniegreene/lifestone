@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Xunit;
 
@@ -167,8 +168,9 @@ public sealed class HealedFightTests(DatSetFixture fixture) : IClassFixture<DatS
         var plain = KindRating.Of(her, kind).Best.SecondsPerKill;
         var kill = RatedSpotHer.Kill(her, new RatedBody("synthetic", 50), in member, new HerTables(_ => null), Bar, null, times, paces);
         var magic = member.Magic;
-        Assert.Equal(KindRating.With(her, kind, in magic, new FightExposure(standing, 1)).Best.SecondsPerKill, kill.SecondsPerKill!.Value, 9);
-        Assert.True(plain < kill.SecondsPerKill && kill.SecondsPerKill < standing);
+        var cycle = kill.SecondsPerKill!.Value + CastGesturePlanner.RecoilSeconds;
+        Assert.Equal(KindRating.With(her, kind, in magic, new FightExposure(standing, 1)).Best.SecondsPerKill, cycle, 9);
+        Assert.True(plain < cycle && cycle < standing);
     }
 }
 
