@@ -281,6 +281,9 @@ internal sealed class ScriptedShop(VendorRig rig)
         /// <summary>A text every buy is refused with (a 02EB before the 00A0), or null.</summary>
         public string? BuyRefusal { get; set; }
 
+        /// <summary>How many opens answer with busy chat and UseDone 0 but no vendor stock.</summary>
+        public int BusyOpensRemaining { get; set; }
+
         /// <summary>The weenie classes this vendor answers "is unsellable" for.</summary>
         public HashSet<uint> Unsellable { get; } = [];
 
@@ -409,6 +412,14 @@ internal sealed class ScriptedShop(VendorRig rig)
             {
                 case FakeSendKind.Use:
                     Uses++;
+                    if (shop.BusyOpensRemaining > 0)
+                    {
+                        shop.BusyOpensRemaining--;
+                        rig.R.Server((p, q) => AceWireWriters.WeenieError(p, q, WeenieErrorText.YoureTooBusy));
+                        rig.UseDone();
+                        break;
+                    }
+
                     rig.UseDone();
                     Stock(shop);
                     break;

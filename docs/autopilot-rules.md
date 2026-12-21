@@ -577,7 +577,9 @@ with that option on until Dora's proof flips the default. Each option needs the 
   8. Walk to the other vendors and sell the rest. Attuned pieces go back to their NPC on this walk.
   9. Wear what the stops bought, then recharge worn items from her mana stones. Wearing comes before the buffs.
   10. Buy trade notes. Every sale ends with this step, a town stop's sale too: coin over the float never rides out as
-      stacks (the owner, 2026-12-14).
+      stacks (the owner, 2026-12-14). Use the note seller's counter if it is still open. If opening it gets a busy
+      answer, retry once at that counter. Keep the coin for booked purchases. If the visit still ends with ten or more
+      loose coin stacks, log the count and the trade-note decision.
   11. Koji's buffs (what the visit kept is banked in that stop), then her own pass, then out. The buffs are the last
       step. The bank touch of "One gear store" comes at step 7, once the armour math has answered and before the sale.
 

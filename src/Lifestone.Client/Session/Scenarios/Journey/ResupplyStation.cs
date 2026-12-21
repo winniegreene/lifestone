@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -1158,6 +1159,7 @@ public sealed partial class ResupplyRun : ShopLeg
             if (_options.Kit is null)
             {
                 Log(PurseDecision(ground)); // M5 7 D136 follow-up: the purse's decision every trip, the reason when it buys none
+                CheckHuntCoin();
             }
 
             Log("resupply: nothing to buy or sell: no walk");
@@ -1251,6 +1253,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
         if (_options.Kit is null)
         {
+            CheckHuntCoin();
             PackVisited(ground); // M6 14 pack room (m6-pack-room): the next measure's departure; the full-pack line waits for the next item the loot leaves
         }
 
@@ -1575,16 +1578,54 @@ public sealed partial class ResupplyRun : ShopLeg
             yield break;
         }
 
-        var open = new VendorOpenResult();
-        foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
-
-        if (!open.Opened)
+        if (!VendorCounter.IsOpen(S, guid))
         {
-            Refuse("open", Text($"{vendor.Name} did not open for the notes: {open.Answer}"));
-            yield break;
+            var open = new VendorOpenResult();
+            foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+
+            if (!open.Opened && NoteCounterWasBusy(open))
+            {
+                Log(Text($"purse: {vendor.Name} was busy opening for the notes ({open.Answer}); retry the counter once"));
+                foreach (var h in Until(() => VendorCounter.IsOpen(S, guid), CastRules.DefaultBusyWaitSeconds)) { yield return h; }
+                if (!VendorCounter.IsOpen(S, guid))
+                {
+                    foreach (var h in VendorCounter.Open(S, guid, open)) { yield return h; }
+                }
+            }
+
+            if (!VendorCounter.IsOpen(S, guid))
+            {
+                Refuse("open", Text($"{vendor.Name} did not open for the notes: {open.Answer}"));
+                yield break;
+            }
         }
 
         foreach (var h in BuyNotesAtOpenCounter(ground, vendor, guid)) { yield return h; }
+    }
+
+    // ACE can send UseDone 0 alongside the busy chat line, with no stock packet (Holtburg, 2026-12-21 13:26:10 UTC).
+    private static bool NoteCounterWasBusy(VendorOpenResult open)
+    {
+        if (open.Handle?.Outcome is not { } outcome)
+        {
+            return false;
+        }
+
+        return outcome.Code == WeenieErrorText.YoureTooBusy ||
+            (outcome.Kind == ActionOutcomeKind.Refused &&
+                WeenieErrorText.TryFormat(WeenieErrorText.YoureTooBusy, null, out _, out var busy) &&
+                outcome.Detail?.Contains(busy, StringComparison.Ordinal) == true);
+    }
+
+    private void CheckHuntCoin()
+    {
+        const int warningStacks = 10; // The owner's threshold for making room for loot.
+        var coin = Coins();
+        var stacks = Math.Max(CoinFloat.Stacks(coin), HeldOf(SellRules.PyrealWcid).Count);
+        if (stacks >= warningStacks)
+        {
+            Log(Text($"WARNING: purse: the visit ends with {stacks} loose coin stacks ({coin} pyreals); the coin takes pack slots on the next outing"));
+        }
     }
 
     /// <summary>
