@@ -238,7 +238,7 @@ internal static class Commands
         var facts = Openers.FactsOf(her, monster, options.With, options.Distance);
         var plans = new PlanCache();
         var ends = KillEndsOn.Of(her, monster, options.Ends);
-        FightPlan PlanOf(Strike strike, bool opens) => Openers.PlanFor(her, monster, strike, live, facts, opens, options.Casts, options.CastOverhead, plans, ends.FirstSeconds);
+        FightPlan PlanOf(Strike strike, bool opens) => Openers.PlanFor(her, monster, strike, live, facts, opens, options.Casts, options.CastOverhead, plans);
         foreach (var spell in known.Concat(tried).Concat(client.Where(c => known.Concat(tried).All(k => k.Id != c.Id))))
         {
             var strike = Strikes.Of(her, monster, spell, options.Casts);
@@ -452,13 +452,13 @@ internal static class Commands
             : Line($"; the line in hand when it is begun: {Lifestone.Client.Session.Mage.SpellPlan.BoltLineNames[inHand]} ({inHand}, --in-hand), which wins a tie (CastElement.BestOn's current)"));
 
     /// <summary>The inputs of the offline opener that the live fight measures as it goes, and the values it holds before it has measured them (<see cref="OpenerPick.Snapshot"/>), as one line.</summary>
-    public static string OpenerInputs(double distance) => Line($"the client's decider (FightPicker.Decide) at each decision until it is cast, its level and its {Lifestone.Client.Session.Autopilot.AutopilotSettings.DefaultTriesBeforeMovingOn} tries the fight's own (ChooseOpenerLevel, OpenerRules), its landing and effect ACE's, each cast's seconds ACE's with FinishCast's wait (the client waits for the server's end of the cast as its proof); the bolt's cast seconds its cast as the simulator plays it (ACE's whole cast and the overhead, with its flight: the live fight's measured cast cycle) and a debuff's the opener's (its first-cast waits and whole cast: the live fight's DebuffCastSeconds once it has cast one), one footing (DebuffCastOnBoltFooting); the other inputs the live fight measures are its values before any measure: {Lifestone.Client.Session.Mage.FightRates.SeedSecondsPerMana} s a mana point, no damage taken a second, the target {distance:0.0#} m away at every decision ({(distance > 0 ? "--distance" : "contact: --distance not given")}); no ground: every vulnerability the opener's cast holds, no target attributes");
+    public static string OpenerInputs(double distance) => Line($"the client's planned attack (CombatAttack.Price, FightPicker.Decide) prices the usable levels of the bolt's vulnerability until settled, with the client's initial cast estimates, {Lifestone.Client.Session.Mage.FightRates.SeedSecondsPerMana} s a mana point, full bars, no incoming damage and range {distance:0.0#} m. ACE resolves the casts and elapsed time.");
 
     /// <summary>What the fights with her heals play of the fight's decider at a creature, as one line.</summary>
     /// <param name="plan">The decider at it, or null.</param>
     public static string DeciderInFight(FightPlan? plan) => plan is null
         ? "the fights with her heals bolt it with the plain strike: no decider was made for it"
-        : Line($"the fights with her heals ask the fight's decider at each bolt at it (\"The opener\" and \"The finishers\", docs/fight-sim.md): the opener until it is settled, laid on that creature alone through ACE's enchantment code, and the war pick's shapes; its debuff cast seconds {(double.IsNaN(plan.DebuffCastSeconds) ? "the client's seed (no vulnerability of the bolt's element is cast)" : Line($"{plan.DebuffCastSeconds:0.00} s, the opener's cast as the simulator plays it (first-cast waits, ACE's cast, FinishCast's wait)"))}; the bolt's {(double.IsNaN(plan.BoltCastSeconds) ? "the estimate (FillBolt), so the debuff's are the client's seed beside it (DebuffCastOnBoltFooting)" : Line($"{plan.BoltCastSeconds:0.00} s and its flight, ACE's whole cast and the overhead (the live fight's measured cast cycle)"))}");
+        : "the fights with her heals use the client's opener and war choices, with the client's initial timing estimates. ACE resolves the casts.";
 
     /// <summary>The fights of each pack with her heals in matchup (2,000, as the race's).</summary>
     public const int DefaultHealedFights = 2000;
@@ -523,7 +523,7 @@ internal static class Commands
             }
 
             // The fight's decider at this kind (the opener and the war shapes), as matchup's fights with her heals ask it.
-            var plan = Openers.PlanFor(her, monster, strike, live, Openers.FactsOf(her, monster, options.With, options.Distance), opens: true, options.Casts, options.CastOverhead, new PlanCache(), ends.FirstSeconds);
+            var plan = Openers.PlanFor(her, monster, strike, live, Openers.FactsOf(her, monster, options.With, options.Distance), opens: true, options.Casts, options.CastOverhead, new PlanCache());
             var foe = FoeFight.Of(herFight, monster, strike, blows, plan);
             deciders.Add(Line($"{monster.Name}: {plan.AtFull()}"));
             pack.AddRange(Enumerable.Repeat(foe, count));

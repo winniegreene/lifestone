@@ -17,13 +17,12 @@ namespace Lifestone.WorldWalk;
 internal static class SpotRated
 {
     /// <summary>Her numbers for the ranking, from the sheet of <c>--rating-sheet</c>; null with the reason printed when an input is missing.</summary>
-    public static SpotHer? Her(WorldWalkOptions options)
+    public static SpotHer? Her(WorldWalkOptions options, string sheet)
     {
-        var sheet = options.RatingSheet!;
         var list = Path.Combine(options.Out, "wcids.txt");
         if (!File.Exists(sheet) || !File.Exists(list) || !DatSet.Exists(options.DatDir))
         {
-            Console.Error.WriteLine($"spots --rating-sheet needs the sheet file, the maps run's wcids.txt in --out and the dats (--dat-dir); missing: {(!File.Exists(sheet) ? sheet : !File.Exists(list) ? list : "the dats")}");
+            Console.Error.WriteLine($"spots needs the sheet file, the maps run's wcids.txt in --out and the dats (--dat-dir); missing: {(!File.Exists(sheet) ? sheet : !File.Exists(list) ? list : "the dats")}");
             return null;
         }
 
@@ -44,7 +43,7 @@ internal static class SpotRated
         {
             DeathAnimSeconds = RatedSpotHer.DeathAnimations(new DatAnimationSource(dats)),
         });
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: the rating in place of the simulator: {her.Name}'s sheet and the dats read in {read:0.0} s, {rated.Kills.Count} of {wcids.Length} kinds rated in {clock.Elapsed.TotalMilliseconds:0} ms; a pack is safe at a death chance of {options.DeathBar:0.###} or under"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"spots: {her.Name}'s sheet and the dats read in {read:0.0} s, {rated.Kills.Count} of {wcids.Length} kinds rated in {clock.Elapsed.TotalMilliseconds:0} ms; a pack is safe at a death chance of {options.DeathBar:0.###} or under"));
         foreach (var todo in her.Todos)
         {
             Console.WriteLine("spots: " + todo);
@@ -52,14 +51,14 @@ internal static class SpotRated
 
         if (options.RatedKillsOut is { } path)
         {
-            WriteKills(path, her, rated, wcids);
+            WriteKills(path, rated, wcids);
         }
 
         return rated;
     }
 
     /// <summary>Her rated numbers in the shape of the simulator's kills file, for dungeon-fit's report (its "bolts land" column reads <c>land</c> and <c>magic_defense</c>).</summary>
-    private static void WriteKills(string path, HerSheet her, SpotHer rated, IReadOnlyList<uint> wcids)
+    private static void WriteKills(string path, SpotHer rated, IReadOnlyList<uint> wcids)
     {
         var rows = new List<object>();
         foreach (var wcid in wcids)
@@ -76,16 +75,15 @@ internal static class SpotRated
                 continue;
             }
 
-            var best = KindRating.Of(her, kind).Best;
             rows.Add(new
             {
                 wcid,
                 name = kill.Name,
                 level = kind.Identity.Level,
                 xp = kill.Xp,
-                spell = kill.SecondsPerKill is null ? "none" : best.Bolt.Name + (best.Vulnerable ? " after her vulnerability" : string.Empty),
+                spell = kill.RatedSpell ?? "none",
                 magic_defense = kind.Defence.MagicDefence,
-                land = kill.SecondsPerKill is null ? (double?)null : best.LandChance,
+                land = kill.RatedLandChance,
                 seconds_per_kill = kill.SecondsPerKill,
                 reach_m = kill.ReachMetres,
                 bolt_m_per_s = kill.BoltMetresPerSecond,

@@ -30,7 +30,7 @@ Every formula below names the ACE function it re-expresses. ACE's source is `ven
 | The three defences | `DefenceRead.Of`; an untrained one of a sheet from her save's skill row, `SkillRules.Compose` and `Modifiers` | `CreatureSkill.Current`, `GetAugBonus_Current` |
 | Her Melee Defense's modifier | the caster's WeaponDefense plus the enchantments on it and her aura | `GetWeaponMeleeDefenseModifier` (WorldObject_Weapon.cs:86-108) |
 | Her bolts | every War Magic spell of one projectile in her book (`WarProjectileRows`: the bolts, the streaks, the arcs and the named spells of their shapes), each with its damage row, its level, its cast chance (`GearCasts.Chance`), its mean mana (`ManaConversionModel.ExpectedCost`) and its cast seconds | `Spell.MinDamage`, `MaxDamage` (SpellProperties.cs:262-270); `SpellFormula.Level` (SpellFormula.cs:177-190) |
-| Her vulnerabilities | on each element, the level her fight opens with (`FightScenario.ChooseOpenerLevel`): the highest in her book (`DebuffRows.FromSpellTable`) under the fight's level cap that she casts at the fight's chance (below) | |
+| Her vulnerabilities | Every usable level under the war cap for the hunt picker. The unrestricted damage comparison keeps the highest eligible level per element. | |
 | Her cast seconds | `HerTables.ServerCastSeconds`: the windup gestures and the cast gesture at ACE's cast speed, then the fixed second of recoil ACE waits for a player who is not a PK type | `SpellFormula.GetCastTime` (SpellFormula.cs:319-338), `Player.FinishCast` (Player_Magic.cs:982) |
 | Her rest | `RestMana.Of`: her mana regeneration and her stamina dance (below) | |
 | Her upkeep | every enchantment she cast herself that still stands, on her and on the pieces she wears: its mean mana (`ManaConversionModel.ExpectedCost`) over its duration (below) | `EnchantmentManager` rows: `caster_Object_Id`, `duration` |
@@ -149,6 +149,13 @@ both plain and with each matching vulnerability. It minimizes expected kill time
 mana cost. The fastest spell on a nearly dead creature can have relatively low sustained damage.
 `KindRating.AllLines` records the same comparisons during that pass. Area scoring also includes
 the time needed to recover health and mana. The live combat picker still chooses individual casts.
+
+For a hunt, `RatedSpotHer.AttackFor` asks the same picker as the simulator and the live attack.
+`CombatAttack.Price` supplies the bolt roll, the eligible levels and the alternatives. `FightPicker.Decide`
+compares their cost including mana. `KindRating.Hunt` then prices the chosen bolt and opener for individual
+kills and pack risk, including a fight recalculated for a target's wards. The picker reads her current Mana
+Conversion skill. The cost of the resulting casts includes the equipped weapon's modifier.
+See [the simulator's opener](fight-sim.md) for the timing assumptions.
 
 **The hit** (`KindRating.Hit`; ACE `SpellProjectile.CalculateDamage`, SpellProjectile.cs:378-560):
 

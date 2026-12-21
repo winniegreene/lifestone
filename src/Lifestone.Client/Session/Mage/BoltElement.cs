@@ -39,6 +39,19 @@ public sealed record BoltPick(string Element, string LineName, int Index, uint S
 /// </summary>
 public static class BoltElement
 {
+    /// <summary>The extra fire shapes offered by the ladder, at the highest usable tier of each line.</summary>
+    public static IEnumerable<(string Name, WarSpellRow Spell)> FireOptions(int cap, Func<uint, bool> usable)
+    {
+        foreach (var option in ArenaProfile.Lines.Concat(ArenaProfile.Extras).Where(l => l.Role == ProfileRole.WarOption))
+        {
+            var row = WarSpellData.HighestUnderCap(option.Spells.Select(s => s.Id), cap, usable, out _);
+            if (row is not null)
+            {
+                yield return (option.Name, row);
+            }
+        }
+    }
+
     /// <summary>
     /// ACE's mean hit of a war projectile that lands, the critical in it, times <paramref name="factor"/> (the target's resistance, the caster, her rating): the rating's one mean (<see cref="KindRating.Hit"/>, from
     /// <c>SpellProjectile.CalculateDamage</c>) on the spell's row.

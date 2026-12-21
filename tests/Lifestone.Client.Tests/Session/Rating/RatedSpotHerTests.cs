@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Xunit;
 
@@ -48,9 +49,12 @@ public sealed class RatedSpotHerTests(DatSetFixture fixture) : IClassFixture<Dat
         Assert.True(kill.Attackable);
         Assert.Equal(member.Kind.Identity.Name, kill.Name);
         Assert.Equal(member.Rating.Best.XpPerKill, kill.Xp);
-        Assert.Equal(member.Rating.Best.SecondsPerKill, kill.SecondsPerKill);
+        var release = member.Rating.Best.SecondsPerKill - CastGesturePlanner.RecoilSeconds;
+        Assert.Equal(release, kill.SecondsPerKill);
+        Assert.Equal(member.Rating.Best.Bolt.Name + (member.Rating.Best.Vulnerable ? " after her vulnerability" : string.Empty), kill.RatedSpell);
+        Assert.Equal(member.Rating.Best.LandChance, kill.RatedLandChance);
         Assert.Equal(member.Rating.Best.ManaPerKill, kill.ManaPerKill);
-        Assert.Equal(member.Incoming.PerSecond * member.Rating.Best.SecondsPerKill, kill.LossPerKill!.Value, 9);
+        Assert.Equal(member.Incoming.PerSecond * release, kill.LossPerKill!.Value, 9);
         Assert.Equal(her.Heal.PerSecond, kill.HealthPerSecond);
         Assert.Equal(her.Heal.ManaPerHealth, kill.ManaPerHealth);
         Assert.Equal(her.RestManaPerSecond, kill.ManaPerSecond);

@@ -23,7 +23,22 @@ public static class HerSheetLive
         ArgumentNullException.ThrowIfNull(tables);
         var q = state.Self.Qualities;
         var frame = HerFrame.Live(state, now);
-        return HerSheet.Build(ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments), tables.WithBoltCycle(state) with { FightCastChance = frame.KeepCastChance });
+        var meter = Casting.CastCycleMeter.For(state);
+        var cycles = ImmutableDictionary.CreateBuilder<uint, double>();
+        foreach (var id in state.Self.Spellbook.Spells.Keys)
+        {
+            if (meter.TryMean(id, out var seconds, out _))
+            {
+                cycles[id] = seconds;
+            }
+        }
+
+        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments) with
+        {
+            LifeComponents = LevelFloor.HeldForAccount(state, DatReaderWriter.Enums.MagicSchool.LifeMagic, tables.Account),
+            CastCycles = cycles.ToImmutable(),
+        };
+        return HerSheet.Build(read, tables.WithBoltCycle(state) with { FightCastChance = frame.KeepCastChance });
     }
 
     /// <summary>

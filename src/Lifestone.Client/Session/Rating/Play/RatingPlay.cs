@@ -389,11 +389,10 @@ public sealed class RatingPlay
         var rated = new List<RatedGround>(maps.Count);
         foreach (var (ground, read) in maps)
         {
-            var kinds = read.Map is { } map
-                ? RatedTargets.ForHunt(ground, map.Slots, her, RespawnCycle(map))
-                : RatedTargets.ForOutdoor(ground, her);
-            plans[ground.Key] = kinds ?? new HashSet<uint>();
-            var hunter = her with { HuntKinds = plans[ground.Key] };
+            var hunter = read.Map is { } map
+                ? RatedTargets.ForMap(ground, map, her)
+                : her with { HuntKinds = RatedTargets.ForOutdoor(ground, her) ?? new HashSet<uint>() };
+            plans[ground.Key] = hunter.HuntKinds!;
             var score = GroundPickRule.Rate(ground, read, hunter, !embedded.Contains(ground.Key), hasVitae, recent?.GetValueOrDefault(ground.Key));
             rated.Add(score);
             if (!score.Survives || (!score.Open && !gatesIgnored) || (score.Generated && !generatedGiven) || held?.ContainsKey(ground.Key) == true)
@@ -404,17 +403,6 @@ public sealed class RatingPlay
 
         var pick = GroundPickRule.Decide(mode, today, rated, settingOff, toldToSwitch, generatedGiven, held is null ? null : key => held.GetValueOrDefault(key), gatesIgnored, incumbent);
         return (mode == RatingPlayMode.On ? pick with { HuntKinds = plans } : pick, rated, her);
-    }
-
-    private static double RespawnCycle(DungeonMap map)
-    {
-        var delay = new Dictionary<uint, double?>();
-        foreach (var generator in map.Generators)
-        {
-            delay.TryAdd(generator.Guid, generator.DelaySeconds);
-        }
-
-        return map.Slots.Select(s => s.DelaySeconds ?? delay.GetValueOrDefault(s.Generator)).OfType<double>().DefaultIfEmpty().Average();
     }
 
     /// <summary>
@@ -436,7 +424,7 @@ public sealed class RatingPlay
                 continue;
             }
 
-            var cycle = RespawnCycle(map);
+            var cycle = RatedTargets.RespawnCycle(map);
             var roles = RatedTargets.Choose(RatedTargets.KindsOf(map.Slots.Select(s => s.Wcid), her), cycle, her.Pace.StandSecondsPerKill, her.DeathBar);
             var differ = RatedTargets.AgainstList(ground, roles, wcid => map.Slots.FirstOrDefault(s => s.Wcid == wcid)?.Name ?? "creature");
             yield return string.Create(CultureInfo.InvariantCulture, $"rating-targets: ground={ground.Key} report-only: kinds={roles.Count} agree={roles.Count - differ.Count} differ={differ.Count}{(differ.Count == 0 ? string.Empty : ": " + string.Join("; ", differ))} (the ground's own list stands; the rating over her live sheet, a respawn cycle of {cycle:0} s)");

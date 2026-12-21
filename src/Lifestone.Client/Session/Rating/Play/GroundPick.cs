@@ -152,7 +152,7 @@ public static class GroundPickRule
             foreach (var wcid in kinds)
             {
                 var kill = her.Kills[wcid];
-                seconds += kills * (kill.SecondsPerKill!.Value + kill.RestSeconds()!.Value + her.Pace.StandSecondsPerKill) / kinds.Count;
+                seconds += kills * (kill.SecondsPerKill!.Value + kill.RestSeconds(her.Pace.StandSecondsPerKill)!.Value + her.Pace.StandSecondsPerKill) / kinds.Count;
                 xp += kills * kill.Xp / kinds.Count;
             }
 

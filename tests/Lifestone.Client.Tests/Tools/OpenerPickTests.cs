@@ -1,9 +1,12 @@
 using DatReaderWriter.Enums;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Tests.Session;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Tests;
 using Lifestone.FightSim;
 
 namespace Lifestone.Client.Tests.Tools;
@@ -12,12 +15,57 @@ namespace Lifestone.Client.Tests.Tools;
 /// The simulator's opener (docs/fight-sim.md, "The opener"): <c>tools/fight-sim/OpenerPick.cs</c>, compiled into this project too. A synthetic mage with the Flame Bolt VI in hand and Fire Vulnerability Other in her book, against a
 /// target whose health alone changes: the client's own decider opens where the vulnerability's saving over the target's health beats its cost, and the fight's own level and tries follow.
 /// </summary>
-public sealed class OpenerPickTests
+public sealed class OpenerPickTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
     private static readonly IReadOnlyList<ProfileSpell> FireVulnerability = ArenaProfile.ExtraNamed("Fire Vulnerability Other")!.Spells;
     private static readonly uint FlameBoltVI = WarSpellData.BoltLineIds["fire"][5];
     private static readonly uint FlameArcVI = ArenaProfile.Lines.Single(l => l.Name == "Flame Arc").Spells[5].Id;
     private static readonly uint FlameStreakVI = ArenaProfile.Lines.Single(l => l.Name == "Flame Streak").Spells[5].Id;
+
+    [RequiresDatsFact]
+    public void Abode_openers_follow_the_meter_on_the_level_twenty_loadout()
+    {
+        // Abode level 20, gear and skill sheet 403. game-console.txt on 2026-12-21 UTC
+        // at 05:49:16.428, 05:49:31.332 and 05:49:43.361. First opener proof at 05:49:36.443.
+        var tables = HerTables.FromDats(fixture.Dats, string.Empty);
+        var bolt = WarSpellData.BoltLineIds["fire"][3];
+        var four = FireVulnerability[3].Id;
+        var book = new HashSet<uint> { bolt, four, FireVulnerability[1].Id };
+        var spells = book.ToDictionary(id => id, id => tables.Spell(id)!);
+        var read = new HerRead("abode", 20)
+        {
+            WarMagic = 231, LifeMagic = 231, ManaConversion = 158, ManaConversionMod = 167.0 / 158,
+            HealthMax = 133, StaminaMax = 216, ManaMax = 247, CasterMastered = true, Knows = book.Contains,
+        };
+        var her = HerSheet.Build(read, tables);
+        var body = new RatedBody(her.Name, her.Level) { WarInitPlusRanks = 92 };
+        var kind = Lifestone.Client.Session.Creatures.Bestiary.Find(22520)!;
+        var numbers = KindNumbers.For(kind.Wcid, kind);
+        var facts = Facts(numbers.MaxHealth!.Value) with
+        {
+            Wcid = kind.Wcid, TargetMagicDefense = numbers.MagicDefence!.Value, Spells = spells, Rows = tables.Debuffs,
+            Knows = book.Contains, Vitals = (her.HealthMax, her.StaminaMax, her.ManaMax), WarSkill = her.WarMagic,
+            LifeSkill = her.LifeMagic, LifeInitPlusRanks = 92, WarInitPlusRanks = 92, ManaConversion = read.ManaConversion,
+            Caster = CasterWar.OfWhole(0, null, _ => her.DamageRating, true, "mastered"), DamageRating = her.DamageRating,
+        };
+        Assert.Equal((1 << 2) | (1 << 4), OpenerPick.Snapshot(facts, bolt, null, 1).VulnerabilityLevels);
+        Check(double.NaN, double.NaN, 10.7, null);
+        Check(3.01, double.NaN, 2.2, four);
+        Check(3.01, 5.11, 2.2, null);
+
+        void Check(double cycle, double opener, double distance, uint? expected)
+        {
+            var observed = facts with { BoltCastSeconds = cycle, DebuffCastSeconds = opener, Distance = distance };
+            var sim = OpenerPick.Decide(observed, bolt, null, 1, out var why);
+            Assert.True(sim?.SpellId == expected, why);
+            var sheet = her with { CastCycles = her.CastCycles.SetItem(bolt, cycle).SetItem(four, opener) };
+            var attack = RatedSpotHer.AttackFor(sheet, body, kind, tables);
+            Assert.Equal(bolt, attack.Bolt.SpellId);
+            Assert.Equal(expected, attack.Opener?.SpellId);
+            var rated = KindRating.Hunt(sheet, kind, default, attack);
+            Assert.Equal(expected.HasValue, rated.Best.Vulnerable);
+        }
+    }
 
     /// <summary>The least skill at which a spell of <paramref name="power"/> casts at the fight's chance.</summary>
     private static uint Bar(uint power)
@@ -36,7 +84,7 @@ public sealed class OpenerPickTests
         WorldActionRig.Spell(FlameBoltVI, SpellType.Projectile) with { Name = "Flame Bolt VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic },
         WorldActionRig.Spell(FlameArcVI, SpellType.Projectile) with { Name = "Flame Arc VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic },
         WorldActionRig.Spell(FlameStreakVI, SpellType.Projectile) with { Name = "Flame Streak VI", Power = 250, BaseMana = 30, School = MagicSchool.WarMagic, BaseRangeConstant = 50 },
-    }.Concat(FireVulnerability.Select(s => WorldActionRig.Spell(s.Id, SpellType.Enchantment) with { Name = s.Name, Power = s.Power, BaseMana = 30, School = MagicSchool.LifeMagic })).ToDictionary(s => s.Id);
+    }.Concat(FireVulnerability.Select(s => WorldActionRig.Spell(s.Id, SpellType.Enchantment) with { Name = s.Name, Power = s.Power, BaseMana = 30, School = MagicSchool.LifeMagic, BaseRangeConstant = 20 })).ToDictionary(s => s.Id);
 
     private static OpenerFacts Facts(double health, Func<uint, bool>? knows = null) => new()
     {
@@ -68,29 +116,44 @@ public sealed class OpenerPickTests
         Assert.True(choice.AllIn < choice.BoltAllIn, why);
     }
 
-    [Theory]
-    [InlineData(100.0, 1.0)] // one bolt kills it: the vulnerability saves less than it costs
-    [InlineData(5000.0, 0.4)] // under half its health (TryBeginOpener's rule)
-    public void No_opener_where_the_fight_casts_none(double health, double fraction)
+    [Fact]
+    public void One_bolt_finishes_without_an_opener_but_a_scored_vulnerability_can_win_below_half()
     {
-        Assert.Null(OpenerPick.Decide(Facts(health), FlameBoltVI, null, fraction, out _));
+        Assert.Null(OpenerPick.Decide(Facts(100), FlameBoltVI, null, 1.0, out _));
+        Assert.NotNull(OpenerPick.Decide(Facts(5000), FlameBoltVI, null, 0.4, out _));
     }
 
-    /// <summary>FillSnapshot puts the target's distance in the bolt's cast seconds as its flight (FightPicker.FillBolt): every bolt pays it and the vulnerability once, so a target opened at range is not opened at contact.</summary>
     [Fact]
-    public void The_target_s_distance_opens_where_contact_does_not()
+    public void Flight_does_not_lengthen_the_bolt_cycle_and_life_range_limits_the_opener()
     {
-        double? least = null;
-        for (var health = 200.0; health <= 5000 && least is null; health += 25)
-        {
-            if (OpenerPick.Decide(Facts(health) with { Distance = 16 }, FlameBoltVI, null, 1.0, out _) is not null)
-            {
-                least = health;
-            }
-        }
+        var contact = OpenerPick.Decide(Facts(5000), FlameBoltVI, null, 1.0, out _);
+        var inRange = Facts(5000) with { Distance = 16 };
+        var snapshot = OpenerPick.Snapshot(inRange, FlameBoltVI, null, 1);
+        Assert.NotNull(snapshot.Roll);
+        Assert.True(snapshot.BoltFlightSeconds > 0);
+        var atRange = OpenerPick.Decide(inRange, FlameBoltVI, null, 1.0, out _);
+        Assert.NotNull(contact);
+        Assert.NotNull(atRange);
+        Assert.Equal(contact.BoltAllIn, atRange.BoltAllIn, 8);
+        Assert.Equal(contact.AllIn, atRange.AllIn, 8);
+        Assert.Null(OpenerPick.Decide(inRange with { Distance = 21 }, FlameBoltVI, null, 1.0, out _));
+    }
 
-        Assert.NotNull(least);
-        Assert.Null(OpenerPick.Decide(Facts(least.Value), FlameBoltVI, null, 1.0, out _));
+    [RequiresDatsFact]
+    public void The_priced_levels_respect_the_book_pack_and_mana_before_the_decision()
+    {
+        var five = FireVulnerability[4].Id;
+        var six = FireVulnerability[5].Id;
+        var facts = Facts(5000, id => id == five || id == six || id == FlameBoltVI) with
+        {
+            Rows = HerTables.FromDats(fixture.Dats, string.Empty).Debuffs,
+            ShortOf = spell => spell.Id == six ? "missing component" : null,
+        };
+        Assert.Equal(1 << 5, OpenerPick.Snapshot(facts, FlameBoltVI, null, 1).VulnerabilityLevels);
+        Assert.Equal(five, OpenerPick.Decide(facts, FlameBoltVI, null, 1, out _)?.SpellId);
+        var empty = facts with { Vitals = (300, 300, 0) };
+        Assert.Equal(0, OpenerPick.Snapshot(empty, FlameBoltVI, null, 1).VulnerabilityLevels);
+        Assert.Null(OpenerPick.Decide(empty, FlameBoltVI, null, 1, out _));
     }
 
     /// <summary>
@@ -178,16 +241,26 @@ public sealed class OpenerPickTests
         }
     }
 
-    /// <summary>The level floor (ChooseOpenerLevel's shortOf, LevelFloor.ShortOf over her pack): a level her pack does not pay for is passed for the one below it, and none paid for casts none.</summary>
-    [Fact]
-    public void The_opener_s_level_is_one_her_pack_pays_for()
+    [RequiresDatsFact]
+    public void A_lower_level_that_wins_on_cost_is_cast_even_when_the_highest_level_is_available()
     {
-        var six = FireVulnerability[5];
-        var facts = Facts(5000) with { ShortOf = info => info.Id == six.Id ? "a scarab the pack does not hold" : null };
+        var facts = Facts(5000) with { Rows = HerTables.FromDats(fixture.Dats, string.Empty).Debuffs };
+        Assert.Null(OpenerPick.Decide(facts with { ShortOf = _ => "empty" }, FlameBoltVI, null, 1, out _));
+        for (var hp = 200; hp <= 5000; hp += 10)
+        {
+            var snapshot = OpenerPick.Snapshot(facts, FlameBoltVI, null, hp / 5000.0);
+            var picker = new FightPicker(Lifestone.Client.Diagnostics.NullLogSink.Instance, "test") { Rows = facts.Rows };
+            var pick = picker.Decide(in snapshot, 0);
+            if (pick.Kind == Lifestone.Client.Session.Mage.FightMoveKind.Debuff && pick.Level < 6)
+            {
+                Assert.True((snapshot.VulnerabilityLevels & (1 << 6)) != 0);
+                var choice = OpenerPick.Decide(facts, FlameBoltVI, null, hp / 5000.0, out _);
+                Assert.Equal(FireVulnerability[pick.Level - 1].Id, choice?.SpellId);
+                return;
+            }
+        }
 
-        Assert.Equal(six.Id, OpenerPick.VulnerabilityFor(Facts(5000), "fire")!.Id);
-        Assert.Equal(FireVulnerability[4].Id, OpenerPick.VulnerabilityFor(facts, "fire")!.Id);
-        Assert.Null(OpenerPick.VulnerabilityFor(Facts(5000) with { ShortOf = _ => "nothing held" }, "fire"));
+        Assert.Fail("No cheaper tier found on the fire line.");
     }
 
     /// <summary>One cast of the opener settled as CastAttempt settles it (OpenerPick.Step): the fight steps it cast by cast, and Tries is its loop.</summary>

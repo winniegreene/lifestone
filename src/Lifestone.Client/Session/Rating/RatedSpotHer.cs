@@ -95,6 +95,45 @@ public sealed record RatedSpotOptions
 /// </summary>
 public static class RatedSpotHer
 {
+    /// <summary>Keep ACE's measured fights and charge them for the same recovery and pull policy as a live hunt.</summary>
+    public static SpotHer ForSimulation(SpotHer simulation, SpotHer rated)
+    {
+        ArgumentNullException.ThrowIfNull(simulation);
+        ArgumentNullException.ThrowIfNull(rated);
+        if (simulation.Character != rated.Character || simulation.Level != rated.Level || simulation.MaxHealth != rated.MaxHealth
+            || simulation.RunSkill != rated.RunSkill || simulation.JumpSkill != rated.JumpSkill || simulation.DeathBar != rated.DeathBar)
+        {
+            throw new ArgumentException("The healed kills and session sheet must describe the same character, level, vitals, movement skills and death limit.", nameof(simulation));
+        }
+
+        var kills = new Dictionary<uint, SpotKill>();
+        foreach (var (id, fight) in simulation.Kills)
+        {
+            if (!fight.Attackable)
+            {
+                kills.Add(id, fight);
+            }
+            else if (rated.Kills.TryGetValue(id, out var policy) && policy.Attackable)
+            {
+                // A full-bars success cannot overrule an unsafe pull. The reverse veto
+                // also applies to mixed packs and pulls after an idle in SpotRanking.
+                kills.Add(id, fight with
+                {
+                    Death = policy.Death.Zip(fight.Death, Math.Max).ToArray(),
+                    HealthPerSecond = policy.HealthPerSecond,
+                    ManaPerHealth = policy.ManaPerHealth,
+                    ManaPerSecond = policy.ManaPerSecond,
+                    PassiveHealth = policy.PassiveHealth,
+                    PassiveMana = policy.PassiveMana,
+                    LevelHealth = policy.LevelHealth,
+                    LevelMana = policy.LevelMana,
+                });
+            }
+        }
+
+        return rated with { Kills = kills, SimulatedFights = simulation, TargetPolicy = rated, Source = simulation.Source + " with " + rated.Source };
+    }
+
 
     /// <summary>Her retreat line in a ranked fight: none. The simulator's figure the ranking was built on is her death (<c>fight-sim kills</c>: dead, out of mana or stalled), not a retreat.</summary>
     public const double RetreatShare = 0;
@@ -154,7 +193,7 @@ public static class RatedSpotHer
                 continue;
             }
 
-            var member = GroupMember.Of(her, kind, times, paces);
+            var member = ForHunt(her, body, GroupMember.Of(her, kind, times, paces), tables);
             members[wcid] = member;
             kills[wcid] = Kill(her, body, in member, tables, deathBar, options, times, paces);
         }
@@ -186,34 +225,129 @@ public static class RatedSpotHer
         ArgumentNullException.ThrowIfNull(tables);
         var kind = member.Kind;
         var death = new double[MostOfOneKind];
-        Span<GroupMember> pack = [member];
+        var target = ForHunt(her, body, member, tables);
+        Span<GroupMember> pack = [target];
         for (var n = 1; n <= death.Length; n++)
         {
-            pack[0] = member with { Count = n };
+            pack[0] = target with { Count = n };
             ForFight(her, pack, times, paces);
             death[n - 1] = Death(GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), deathBar), deathBar);
         }
 
         // one on her over its own kill: its debuffs on her, and its own enchantments on itself, stand for the share of those seconds they have landed by (ForFight)
-        Span<GroupMember> one = [member with { Count = 1 }];
+        Span<GroupMember> one = [target with { Count = 1 }];
         ForFight(her, one, times, paces);
         var rating = one[0].Rating;
         var best = rating.Best;
         double? reach = rating.Rated && body.WarInitPlusRanks is { } skill && tables.Spell(best.Bolt.SpellId) is { } info ? FightScenario.CastRange(info, skill) : null;
         double? speed = rating.Rated && WarProjectileRows.TryGet(best.Bolt.SpellId, out var row) ? row.SpeedMetresPerSecond : null;
-        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, rating.Rated ? best.SecondsPerKill : null, reach, speed, death)
+        // KindRating times a complete cast cycle. ACE's KillTiming.KillSeconds stops at
+        // the last release plus flight. Only earlier casts must wait for recoil.
+        var seconds = best.SecondsPerKill - CastGesturePlanner.RecoilSeconds;
+        // ACE Player_Xp.CheckForLevelup fills the bars. Budget only what she can
+        // draw above her pull lines, never a refill during a safety judgment.
+        var (levelMana, levelHealth) = (0.0, 0.0);
+        if (rating.Rated && tables.Experience is { } xp && body.Level > 0 && body.Level < xp.LevelCap)
         {
+            var cost = xp.XpForLevel(body.Level + 1) - xp.XpForLevel(body.Level);
+            if (cost > 0)
+            {
+                var share = Math.Clamp(best.XpPerKill / cost, 0, 1);
+                var lines = SessionStart.Lines(her, in one[0]);
+                levelMana = share * Math.Max(0.0, (double)her.ManaMax - lines.PullMana);
+                levelHealth = share * Math.Max(0.0, (double)her.HealthMax - lines.PullHealth);
+            }
+        }
+
+        var opening = rating.Attack?.Opener is { } spell ? " after " + spell.Name : best.Vulnerable ? " after her vulnerability" : string.Empty;
+        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, rating.Rated && seconds > 0 ? seconds : null, reach, speed, death)
+        {
+            RatedSpell = rating.Rated && seconds > 0 ? best.Bolt.Name + opening : null,
+            RatedLandChance = rating.Rated && seconds > 0 ? best.LandChance : null,
             ManaPerKill = rating.Rated ? best.ManaPerKill : null,
-            LossPerKill = rating.Rated ? one[0].Incoming.PerSecond * best.SecondsPerKill : null,
+            LossPerKill = rating.Rated && seconds > 0 ? one[0].Incoming.PerSecond * seconds : null,
             HealthPerSecond = her.Heal.PerSecond,
             ManaPerHealth = double.IsFinite(her.Heal.ManaPerHealth) ? her.Heal.ManaPerHealth : null,
             ManaPerSecond = options?.RestManaPerSecond ?? her.RestManaPerSecond,
+            PassiveMana = her.ManaNetRegen,
+            PassiveHealth = her.HealthRegen,
+            LevelMana = levelMana,
+            LevelHealth = levelHealth,
             DeathAnimSeconds = options?.DeathAnimSeconds?.Invoke(kind.Wcid),
         };
     }
 
     /// <summary>The death chance the ranking reads of a rated fight: the chance her loss reaches the line with the heals her mana pays, and certain for a fight the rating calls lost within the bar's reach.</summary>
     public static double Death(in GroupRating fight, double deathBar) => fight.Won ? fight.DeathTailHealed : fight.DeathTailHealed > deathBar ? fight.DeathTailHealed : Lost;
+
+    private static GroupMember ForHunt(HerSheet her, RatedBody body, GroupMember member, HerTables tables)
+    {
+        if (member.Rating.Attack.HasValue || her.Bolts.IsDefaultOrEmpty || !her.Bolts.Any(b => tables.Spell(b.SpellId) is not null))
+        {
+            return member;
+        }
+
+        var attack = AttackFor(her, body, member.Kind, tables);
+        return member with { Rating = KindRating.Hunt(her, member.Kind, member.Magic, attack) };
+    }
+
+    internal static KindRating.HuntLine AttackFor(HerSheet her, RatedBody body, CreatureCapabilities kind, HerTables tables)
+    {
+        var wcid = kind.Wcid;
+        var cap = Math.Min(FightScenario.Levels, SpellPlan.LevelAt(her.WarMagic, tables.FightCastChance));
+        var numbers = KindNumbers.For(wcid, kind);
+        if (cap < 1 || numbers.MaxHealth is not { } health || numbers.MagicDefence is not { } defence)
+        {
+            return default;
+        }
+
+        var book = her.Bolts.Select(b => b.SpellId).ToHashSet();
+        var caster = CasterWar.OfWhole(0, null, element =>
+        {
+            var i = RatingElements.IndexOf(element);
+            return her.Elemental[i] * her.Cleave[i] * her.DamageRating;
+        }, her.DamageRating > 1, "rated caster");
+        var pick = BoltElement.Lines(wcid, tables.Spell, book.Contains, her.WarMagic, tables.FightCastChance, cap, caster: caster).FirstOrDefault();
+        if (pick is null || tables.Spell(pick.SpellId) is not { } info || !WarSpellData.TryGet(pick.SpellId, out var boltRow))
+        {
+            return default;
+        }
+
+        var war = body.WarInitPlusRanks ?? 0;
+        var bolt = FightScenario.WarOptionOf(info, pick.LineName, boltRow, war);
+        var options = new List<WarOption> { bolt };
+        if (pick.Element == "fire")
+        {
+            foreach (var (_, row) in BoltElement.FireOptions(cap, id => book.Contains(id) && tables.Spell(id) is { } spell && GearCasts.Chance(her.WarMagic, spell.Power) >= tables.FightCastChance))
+            {
+                if (row.Kind != WarKind.Arc && row.Projectiles == 1 && tables.Spell(row.Id) is { } shape)
+                {
+                    options.Add(FightScenario.WarOptionOf(shape, shape.Name, row, war));
+                }
+            }
+        }
+
+        var levels = her.HuntLevels.IsDefault ? her.Vulnerabilities : her.HuntLevels;
+        var snapshot = new FightSnapshot
+        {
+            WarSkill = her.WarMagic, LifeSkill = her.LifeMagic, ManaConversion = her.PickerConversion ?? her.ManaConversion,
+            Health = her.HealthMax, HealthMax = her.HealthMax, Mana = her.ManaMax, ManaMax = her.ManaMax,
+            Stamina = her.StaminaMax, StaminaMax = her.StaminaMax, TargetGuid = 1, TargetName = kind.Identity.Name,
+            TargetMaxHealth = health, TargetHealthFraction = 1, TargetMagicDefense = defence, LineClear = true,
+        };
+        var opener = levels.FirstOrDefault(v => v.Element == RatingElements.IndexOf(pick.Element));
+        var attack = new ForecastAttack(tables.Spell, id => levels.Any(v => v.SpellId == id), tables.Debuffs, tables.FightCastChance, cap)
+        {
+            BoltCycle = her.CastCycles.GetValueOrDefault(info.Id, double.NaN),
+            OpenerCycle = her.CastCycles.GetValueOrDefault(opener.SpellId, double.NaN),
+        };
+        var picker = attack.Price(ref snapshot, wcid, bolt, pick.Element, caster, her.DamageRating, options, creatureTrained: false);
+        var move = picker.Decide(in snapshot, 0);
+        var id = move.Kind == FightMoveKind.War ? options.First(o => o.Name == move.Spell).Row.Id : info.Id;
+        var selected = her.Bolts.First(b => b.SpellId == id);
+        var level = move.Kind == FightMoveKind.Debuff ? FightScenario.ScoredVulnerability(in snapshot, in move) : null;
+        return new KindRating.HuntLine(selected, level is { } at ? levels.First(v => v.Element == selected.Element && v.Level == at) : null);
+    }
 
     /// <summary>The kinds' death animations from the dats: ACE's length of the link from Ready to Dead in the NonCombat stance of the kind's motion table (Creature_Death.cs:94-136 @95ef426d), cached by table.</summary>
     public static Func<uint, double?> DeathAnimations(DatAnimationSource animations)
@@ -329,7 +463,11 @@ public static class RatedSpotHer
             if (pack[i].Magic.Wards)
             {
                 var magic = pack[i].Magic;
-                pack[i] = pack[i] with { Rating = KindRating.With(her, pack[i].Kind, in magic, new FightExposure(seconds, 1)) };
+                var exposure = new FightExposure(seconds, 1);
+                var rating = pack[i].Rating.Attack is { } attack
+                    ? KindRating.Hunt(her, pack[i].Kind, in magic, attack, exposure)
+                    : KindRating.With(her, pack[i].Kind, in magic, exposure);
+                pack[i] = pack[i] with { Rating = rating };
             }
         }
     }

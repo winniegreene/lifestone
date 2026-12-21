@@ -76,7 +76,14 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
     /// <summary>Every line she holds on the kind into <paramref name="lines"/> (at least <see cref="MostLines"/> long holds any sheet); returns how many were written.</summary>
     public static int AllLines(HerSheet her, CreatureCapabilities kind, Span<BoltRating> lines) => Rate(her, kind, lines, default, null).Lines;
 
-    private static KindRating Rate(HerSheet her, CreatureCapabilities kind, Span<BoltRating> into, in TargetMagic magic, FightExposure? fight)
+    internal readonly record struct HuntLine(BoltLine Bolt, VulnerabilityLine? Opener);
+
+    internal HuntLine? Attack { get; init; }
+
+    internal static KindRating Hunt(HerSheet her, CreatureCapabilities kind, in TargetMagic magic, HuntLine attack, FightExposure? fight = null) =>
+        Rate(her, kind, default, in magic, fight, attack) with { Attack = attack };
+
+    private static KindRating Rate(HerSheet her, CreatureCapabilities kind, Span<BoltRating> into, in TargetMagic magic, FightExposure? fight, HuntLine? attack = null)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(kind);
@@ -89,6 +96,19 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
         if (numbers.MagicDefence is not { } defence)
         {
             return new KindRating(kind.Wcid, health, default, 0, DefenceTodo);
+        }
+
+        // Once the picker has committed to a move, cost exactly that move, including when a ward changes exposure.
+        if (attack is { } chosen)
+        {
+            var selected = chosen.Bolt;
+            if (selected.SpellId == 0)
+            {
+                return new KindRating(kind.Wcid, health, default, 0, NoBoltTodo);
+            }
+
+            var line = LineWith(her, kind, health, defence, in selected, chosen.Opener, in magic, magic.Standing(fight, selected.Element));
+            return new KindRating(kind.Wcid, health, line, 1, null);
         }
 
         var best = default(BoltRating);

@@ -63,6 +63,10 @@ public readonly record struct HealLine(string Name, int Level, double Heal, doub
 /// </param>
 public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>? CastSeconds = null)
 {
+    internal string? Account { get; init; }
+    /// <summary>Level thresholds for estimating the frequency of ACE's vital refills.</summary>
+    public Lifestone.Data.CharacterCreation.XpTableData? Experience { get; init; }
+
     /// <summary>
     /// A bolt's seconds where the server's are not read: the cast cycle meter's seed (<see cref="CastCycleMeter.BoltSeed"/>), the answer offline; <see cref="WithBoltCycle"/> gives a session's measured cycle.
     /// </summary>
@@ -104,6 +108,8 @@ public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>
             table is null ? null : id => spells.TryGetValue(id, out var info) ? kept.GetOrAdd(id, _ => ServerCastSeconds(info, components, table, animations, accountName)) : null)
         {
             Debuffs = DebuffRows.FromSpellTable(spells, out _),
+            Account = accountName,
+            Experience = Lifestone.Data.CharacterCreation.XpTableData.Load(dats),
         };
     }
 }
@@ -178,10 +184,15 @@ public sealed record HerSheet
     public ImmutableArray<BoltLine> Bolts { get; init; } = [];
 
     /// <summary>
-    /// The vulnerability her fight opens with on each element, by element: the level <c>FightScenario.ChooseOpenerLevel</c> takes, the highest under her bolt's level cap that she casts at
-    /// <see cref="HerTables.FightCastChance"/>. A higher level she casts less often is never cast, so it opens no kill.
+    /// The highest known tier per element under the cap at <see cref="HerTables.FightCastChance"/> for comparing damage lines.
+    /// The hunt picker can prefer a lower tier or skip the opener.
     /// </summary>
     public ImmutableArray<VulnerabilityLine> Vulnerabilities { get; init; } = [];
+
+    // Combat analysis retains its highest-level lines. Hunting must price every usable level.
+    internal ImmutableArray<VulnerabilityLine> HuntLevels { get; init; }
+    internal uint? PickerConversion { get; init; }
+    internal ImmutableDictionary<uint, double> CastCycles { get; init; } = ImmutableDictionary<uint, double>.Empty;
 
     /// <summary>The Stamina to Mana Self levels she holds and can cast, lowest first, each with the server's seconds (<see cref="RestMana"/>).</summary>
     public ImmutableArray<FillLevel> Presses { get; init; } = [];
@@ -398,18 +409,30 @@ public sealed record HerSheet
 
         bolts.Sort(static (a, b) => (a.Line.Element, a.Speed, a.Line.Level, a.Line.SpellId).CompareTo((b.Line.Element, b.Speed, b.Line.Level, b.Line.SpellId)));
 
-        // the fight's level cap (PlanCap's live cap: the highest war level at the fight's chance on her War Magic), and the opener it casts on each element (FightScenario.ChooseOpenerLevel under that cap at that chance)
+        // Apply the live war cap to the vulnerability book, then keep each usable tier for the hunt picker.
         var vulnerabilities = ImmutableArray.CreateBuilder<VulnerabilityLine>();
+        var huntLevels = ImmutableArray.CreateBuilder<VulnerabilityLine>();
         var fightCap = Math.Min(SpellPlan.LevelAt(r.WarMagic, tables.FightCastChance), FightScenario.Levels);
         foreach (var kind in FightDebuffs.ElementVulnerabilities)
         {
             var element = RatingElements.IndexOf(FightDebuffs.ElementOf(kind)!);
+            var highest = true;
             for (var level = fightCap; level >= 1 && element >= 0; level--)
             {
                 if (tables.Debuffs.Find(kind, level) is { } v && r.Knows(v.Id) && GearCasts.Chance(r.LifeMagic, v.Power) is var chance && chance >= tables.FightCastChance)
                 {
-                    vulnerabilities.Add(new VulnerabilityLine(element, v.Level, v.Id, v.Name, v.Magnitude, v.Power, chance, ManaConversionModel.ExpectedCost(v.BaseMana, v.Power, manaConversion), Seconds(v.Id, tables.BoltSeconds)));
-                    break;
+                    var line = new VulnerabilityLine(element, v.Level, v.Id, v.Name, v.Magnitude, v.Power, chance,
+                        ManaConversionModel.ExpectedCost(v.BaseMana, v.Power, manaConversion), Seconds(v.Id, tables.BoltSeconds));
+                    if (highest)
+                    {
+                        vulnerabilities.Add(line);
+                        highest = false;
+                    }
+
+                    if (r.LifeComponents is null || (tables.Spell(v.Id) is { } spell && !LevelFloor.ShortOf(r.LifeComponents, spell, out _, tables.Account)))
+                    {
+                        huntLevels.Add(line);
+                    }
                 }
             }
         }
@@ -493,6 +516,9 @@ public sealed record HerSheet
             LifeMagic = r.LifeMagic,
             CreatureEnchantment = r.CreatureEnchantment,
             ManaConversion = manaConversion,
+            PickerConversion = r.ManaConversion,
+            HuntLevels = huntLevels.ToImmutable(),
+            CastCycles = r.CastCycles ?? ImmutableDictionary<uint, double>.Empty,
             Defence = r.Defence,
             MeleeDefenceMod = r.MeleeDefenceMod,
             HealthMax = r.HealthMax,
@@ -528,6 +554,8 @@ public sealed record HerSheet
 /// <summary>What a reader reads of her before <see cref="HerSheet.Build"/> derives the rest.</summary>
 internal readonly record struct HerRead(string Name, int Level)
 {
+    public IReadOnlyDictionary<uint, int>? LifeComponents { get; init; }
+    public ImmutableDictionary<uint, double>? CastCycles { get; init; }
     public uint WarMagic { get; init; }
 
     public uint LifeMagic { get; init; }

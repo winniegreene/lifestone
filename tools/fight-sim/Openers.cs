@@ -71,12 +71,6 @@ internal sealed class FightPlan
             : default;
     }
 
-    /// <summary>The debuff cast seconds the decider reads (<see cref="OpenerFacts.DebuffCastSeconds"/>; NaN: the client's seed).</summary>
-    public double DebuffCastSeconds => _facts.DebuffCastSeconds;
-
-    /// <summary>The bolt's cast seconds the decider reads before its flight (<see cref="OpenerFacts.BoltCastSeconds"/>; NaN: the estimate).</summary>
-    public double BoltCastSeconds => _facts.BoltCastSeconds;
-
     /// <summary>The decider's word at full health, as a line.</summary>
     public string AtFull()
     {
@@ -110,9 +104,15 @@ internal static class Openers
 
         uint Current(Skill skill) => her.GetCreatureSkill(skill).Current;
         var wand = her.GetEquippedWand();
+        var life = her.GetCreatureSkill(Skill.LifeMagic);
+        var war = her.GetCreatureSkill(Skill.WarMagic);
         return new OpenerFacts
         {
-            WarSkill = Current(Skill.WarMagic),
+            Wcid = monster.WeenieClassId,
+            Caster = Strikes.CasterOf(her, monster),
+            LifeInitPlusRanks = life.InitLevel + life.Ranks,
+            WarInitPlusRanks = war.InitLevel + war.Ranks,
+            WarSkill = war.Current,
             LifeSkill = Current(Skill.LifeMagic),
             CreatureSkill = Current(Skill.CreatureEnchantment),
             CreatureTrained = her.GetCreatureSkill(Skill.CreatureEnchantment).AdvancementClass >= SkillAdvancementClass.Trained,
@@ -147,19 +147,14 @@ internal static class Openers
     /// <param name="casts">The casts sampled for each strike.</param>
     /// <param name="castOverhead">The client's overhead a cast, as given.</param>
     /// <param name="cache">ACE's casts of the opener spells already read for this creature, by opener and bolt, and its strikes by spell and opener.</param>
-    /// <param name="firstSeconds">The seconds before the server starts her first cast at a creature (<see cref="KillEndsOn.FirstSeconds"/>): part of the opener's cast as the live fight measures it.</param>
-    public static FightPlan PlanFor(Player her, Creature monster, Strike strike, LiveWar war, OpenerFacts facts, bool opens, int casts, double castOverhead, PlanCache cache, double firstSeconds)
+    public static FightPlan PlanFor(Player her, Creature monster, Strike strike, LiveWar war, OpenerFacts facts, bool opens, int casts, double castOverhead, PlanCache cache)
     {
         var id = strike.Spell.Id;
         var (bolt, element) = BoltElement.ElementOfSpell(id) is not null ? (id, (string?)null)
             : WarCap.IsFireShape(id) && war.Lines.FirstOrDefault(l => l.Element == "fire") is { } fire ? (fire.SpellId, "fire")
             : (id, null);
         var withShapes = war.Line is { } line && line.SpellId == id ? facts with { WarOptions = ShapesOf(her, war, facts) } : facts;
-        withShapes = withShapes with
-        {
-            DebuffCastSeconds = MeasuredDebuffSeconds(her, withShapes, element ?? BoltElement.ElementOfSpell(bolt), castOverhead, firstSeconds),
-            BoltCastSeconds = new Spell(bolt) is { NotFound: false } boltSpell ? Strikes.CastSeconds(her, boltSpell) + castOverhead : double.NaN, // its cycle send to send, as CastCycleMeter measures it
-        };
+        // Keep simulated time in the combat engine. Only observations can advance the decision meter.
         Strike StrikeOf(uint spell, uint opener)
         {
             if (cache.Strikes.TryGetValue((spell, opener), out var known))
@@ -172,16 +167,6 @@ internal static class Openers
 
         return new FightPlan(withShapes, bolt, element, opens, opener => cache.Openers.TryGetValue((opener, id), out var known) ? known : cache.Openers[(opener, id)] = CastOf(her, monster, new Spell(opener), strike, casts, castOverhead), StrikeOf);
     }
-
-    /// <summary>
-    /// The debuff cast seconds the live fight's decider reads once an opener's cast is measured (<c>FightScenario.DebuffCastSeconds</c>: the opener's seconds from its try to its proof, <c>NoteDebuffSeconds</c>), as the simulator
-    /// models that cast: the vulnerability of the bolt's element the fight would cast (<see cref="OpenerPick.VulnerabilityFor"/>), its first-cast waits and ACE's cast with FinishCast's wait (the proof is the server's end of the
-    /// cast) and the overhead given. NaN (the client's seed) when the fight casts no such vulnerability.
-    /// </summary>
-    private static double MeasuredDebuffSeconds(Player her, OpenerFacts facts, string? element, double castOverhead, double firstSeconds) =>
-        element is not null && OpenerPick.VulnerabilityFor(facts, element) is { } spell && new Spell(spell.Id) is { NotFound: false } opener
-            ? firstSeconds + Strikes.CastSeconds(her, opener) + castOverhead
-            : double.NaN;
 
     /// <summary>
     /// The war pick's options with <paramref name="war"/>'s line in hand, as <c>FightScenario.WarBuildOptions</c> builds them (<c>FightScenario.WarOptionOf</c> on the client's SpellTable rows, her War Magic's

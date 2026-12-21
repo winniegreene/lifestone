@@ -18,20 +18,48 @@ public readonly record struct RatedTargetKind(uint Wcid, int Slots, double Xp, d
 /// </summary>
 public static class RatedTargets
 {
+    /// <summary>Apply the live hunt's target selection before ranking a dungeon for either combat model.</summary>
+    public static SpotHer ForMap(HuntingGround ground, DungeonMap map, SpotHer her)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(her);
+        return her with { HuntKinds = ForHunt(ground, map.Slots, her, RespawnCycle(map)) ?? new HashSet<uint>() };
+    }
+
+    internal static double RespawnCycle(DungeonMap map)
+    {
+        var delay = new Dictionary<uint, double?>();
+        foreach (var generator in map.Generators)
+        {
+            delay.TryAdd(generator.Guid, generator.DelaySeconds);
+        }
+
+        return map.Slots.Select(s => s.DelaySeconds ?? delay.GetValueOrDefault(s.Generator)).OfType<double>().DefaultIfEmpty().Average();
+    }
+
     // Generate the hunt from the current sheet and reachable spawns. Apply exclusions before
     // scoring so an inaccessible or forbidden high-XP creature cannot displace a real target.
     // A missing rating is different from a completed rating with no safe targets.
     internal static IReadOnlySet<uint>? ForHunt(HuntingGround ground, IReadOnlyList<MapSlot> slots, SpotHer her, double cycle)
     {
         var available = slots.Where(s => ground.IsWalkable(s.Cell) && ground.MayHunt(s.Wcid));
-        var kinds = KindsOf(available.Select(s => s.Wcid), her);
+        // Simulate what the bot actually chooses. Sampling noise can otherwise
+        // make one of two equal-XP variants disappear from its route entirely.
+        var policy = her.TargetPolicy is { } live ? live with { Pace = her.Pace } : her;
+        var kinds = KindsOf(available.Select(s => s.Wcid), policy);
         if (!kinds.Any(k => k.SecondsPerKill > 0 && k.DeathAlone is not null))
         {
             return null;
         }
 
         var roles = Choose(kinds, cycle, her.Pace.StandSecondsPerKill, her.DeathBar);
-        return roles.Where(r => r.Value.Target).Select(r => r.Key).ToHashSet();
+        var targets = roles.Where(r => r.Value.Target).Select(r => r.Key).ToHashSet();
+        if (her.SimulatedFights is not null)
+        {
+            targets.RemoveWhere(id => !her.Kills.TryGetValue(id, out var kill) || !SpotRanking.IsTarget(kill, her.DeathBar));
+        }
+
+        return targets;
     }
 
     internal static IReadOnlySet<uint>? ForOutdoor(HuntingGround ground, SpotHer her)
@@ -44,7 +72,7 @@ public static class RatedTargets
         // Outdoor encounters have no fixed spawn timers. Keep useful encounters along the walk.
         return outdoors.Creatures.Where(c => c.Level >= ground.LevelBand.Min && c.Level <= ground.LevelBand.Max
             && ground.MayHunt(c.Wcid) && her.Kills.TryGetValue(c.Wcid, out var kill)
-            && kill.Xp > 0 && kill.SecondsPerKill > 0 && kill.RestSeconds() is not null && SpotRanking.IsTarget(kill, her.DeathBar))
+            && kill.Xp > 0 && kill.SecondsPerKill > 0 && kill.RestSeconds(her.Pace.StandSecondsPerKill) is not null && SpotRanking.IsTarget(kill, her.DeathBar))
             .Select(c => c.Wcid).ToHashSet();
     }
 
@@ -122,7 +150,7 @@ public static class RatedTargets
         ArgumentNullException.ThrowIfNull(slotWcids);
         ArgumentNullException.ThrowIfNull(her);
         return [.. slotWcids.GroupBy(w => w).Select(g => her.Kills.TryGetValue(g.Key, out var kill)
-            ? new RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill + kill.RestSeconds() : null, kill.Death.Count > 0 ? kill.Death[0] : null)
+            ? new RatedTargetKind(g.Key, g.Count(), kill.Xp, kill.Attackable ? kill.SecondsPerKill + kill.RestSeconds(her.Pace.StandSecondsPerKill) : null, kill.Death.Count > 0 ? kill.Death[0] : null)
             : new RatedTargetKind(g.Key, g.Count(), 0, null, null))];
     }
 

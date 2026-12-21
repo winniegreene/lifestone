@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Grounds.Maps;
+using Lifestone.Client.Session.Rating;
 
 namespace Lifestone.WorldWalk;
 
@@ -26,13 +28,19 @@ internal static class SpotRun
             return 2;
         }
 
+        if (options.SessionSheet is not null && (options.Kills is null || options.RatingSheet is not null || options.Route is not null || options.RatedKillsOut is not null))
+        {
+            Console.Error.WriteLine("spots --session-sheet needs healed --kills and --dat-dir, without --rating-sheet, --rated-kills-out or --route");
+            return 2;
+        }
+
         if (options.Route is not null)
         {
             return SpotRouteRun.Run(options);
         }
 
         var clock = Stopwatch.StartNew();
-        var her = options.RatingSheet is not null ? SpotRated.Her(options) : SpotHer.FromJson(File.ReadAllText(options.Kills!));
+        var her = options.RatingSheet is { } rating ? SpotRated.Her(options, rating) : SpotHer.FromJson(File.ReadAllText(options.Kills!));
         if (her is null)
         {
             return 2;
@@ -41,6 +49,17 @@ internal static class SpotRun
         if (options.Packs is not null)
         {
             her = her with { PackDeaths = SpotHer.PacksFromJson(File.ReadAllText(options.Packs)) };
+        }
+
+        if (options.SessionSheet is { } source)
+        {
+            var rated = SpotRated.Her(options, source);
+            if (rated is null)
+            {
+                return 2;
+            }
+
+            her = RatedSpotHer.ForSimulation(her, rated);
         }
 
         if (options.Level is { } level)
@@ -89,7 +108,9 @@ internal static class SpotRun
 
                 var mine = new List<string>();
                 var shut = doorFacts is null ? null : SpotRanking.ShutDoors(map, doorFacts.Doors(map), pick, keys);
-                map = SpotRanking.Rank(map, her, 10, mine, out var tour, shut);
+                var hunter = (options.RatingSheet is not null || options.SessionSheet is not null) && GroundCatalog.TryGet(map.Header.Key) is { } ground
+                    ? RatedTargets.ForMap(ground, map, her) : her;
+                map = SpotRanking.Rank(map, hunter, 10, mine, out var tour, shut);
                 foreach (var key in mine)
                 {
                     asked.TryAdd(key, 0);

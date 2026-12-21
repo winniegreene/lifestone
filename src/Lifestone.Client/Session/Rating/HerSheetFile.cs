@@ -99,6 +99,7 @@ public static class HerSheetFile
                 RegenMana = regen.Mana,
                 RunSkill = skills.TryGetValue("Run", out var run) ? run : null,
                 Knows = book.Contains,
+                LifeComponents = save?.LifeComponents(tables.Account),
                 Caster = caster,
                 CasterMastered = mastered,
                 Armour = save?.Armour(FightLines.BodyArmour(registry)) ?? default,
@@ -199,6 +200,11 @@ public static class HerSheetFile
         private readonly Dictionary<uint, (int Init, int Ranks)> _skills = [];
         private readonly List<Item> _wielded = [];
         private readonly Dictionary<uint, int> _herInts = [];
+        private readonly Dictionary<uint, int> _held = [];
+
+        public IReadOnlyDictionary<uint, int>? LifeComponents(string? account) =>
+            _held.Count > 0 && (!string.IsNullOrEmpty(account) || _held.ContainsKey(LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.LifeMagic)))
+                ? _held : null;
 
         private sealed class Item
         {
@@ -224,6 +230,18 @@ public static class HerSheetFile
             var read = new Save();
             var tables = save.GetProperty("tables");
             var her = save.GetProperty("character_id").GetUInt32();
+            var stacks = Rows(tables, "biota_properties_int").Where(row => row.GetProperty("type").GetUInt32() == AppraisalIds.StackSize)
+                .ToDictionary(row => row.GetProperty("object_Id").GetUInt32(), row => row.GetProperty("value").GetInt32());
+            foreach (var row in Rows(tables, "biota"))
+            {
+                var id = row.GetProperty("id").GetUInt32();
+                if (id != her && row.TryGetProperty("weenie_Class_Id", out var kind))
+                {
+                    var wcid = kind.GetUInt32();
+                    read._held[wcid] = read._held.GetValueOrDefault(wcid) + stacks.GetValueOrDefault(id, 1);
+                }
+            }
+
             var items = save.GetProperty("wielded").EnumerateArray().Select(w => w.GetUInt32()).ToDictionary(id => id, _ => new Item());
             foreach (var row in Rows(tables, "biota_properties_skill"))
             {

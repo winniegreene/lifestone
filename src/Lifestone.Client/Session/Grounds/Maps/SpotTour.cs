@@ -178,7 +178,7 @@ public static partial class SpotRanking
         /// </summary>
         private (double Xp, double Kills, double Round, double Walking) Figure(IReadOnlyList<(Stand Stand, float Leg, List<Hit> Hits)> round, float metres, double speed, IReadOnlyDictionary<int, HashSet<int>> held)
         {
-            var hits = round.SelectMany(s => InRound(s.Stand, s.Hits, held)).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp)).ToList();
+            var hits = round.SelectMany(s => InRound(s.Stand, s.Hits, held)).Select(h => new Hit(h.Slot, h.KillsPerHour, h.Busy, h.Xp, h.Flight)).ToList();
             Cap(hits);
             if (round.Count == 1)
             {
@@ -204,7 +204,19 @@ public static partial class SpotRanking
             var period = walking;
             for (var i = 0; i < 500; i++)
             {
-                var next = walking + hits.Sum(h => Math.Min(1.0, period * h.KillsPerHour / Hour) * h.Busy);
+                // Spread only the time this round actually spends walking over the
+                // kills it makes. It can replace passive recovery, never a cast.
+                var count = hits.Sum(h => Math.Min(1.0, period * h.KillsPerHour / Hour));
+                var walkPerKill = count > 0 ? walking / count : 0;
+                var next = walking;
+                foreach (var h in hits)
+                {
+                    var kill = her.Kills[h.Slot.Wcid];
+                    var elapsed = her.Pace.StandSecondsPerKill + h.Flight;
+                    var rest = kill.RestSeconds(elapsed + walkPerKill);
+                    var busy = rest is { } remaining ? kill.SecondsPerKill!.Value + elapsed + remaining : h.Busy;
+                    next += Math.Min(1.0, period * h.KillsPerHour / Hour) * busy;
+                }
                 if (Math.Abs(next - period) < 0.01)
                 {
                     period = next;

@@ -37,7 +37,12 @@ internal sealed record OpenerFacts
     /// <summary>Her maximum health, stamina and mana: the decision is made with her full (a fight's first decision).</summary>
     public required (uint Health, uint Stamina, uint Mana) Vitals { get; init; }
 
-    /// <summary>ACE's damage rating factor with the caster she holds (<see cref="CasterWar.DamageRating"/>: the mastery bonus or 1).</summary>
+    public uint Wcid { get; init; }
+    public CasterWar? Caster { get; init; }
+    public uint LifeInitPlusRanks { get; init; }
+    public uint WarInitPlusRanks { get; init; }
+
+    /// <summary>Mastery fallback for a strike without an elemental line.</summary>
     public required double DamageRating { get; init; }
 
     /// <summary>The creature's name.</summary>
@@ -70,17 +75,10 @@ internal sealed record OpenerFacts
     /// </summary>
     public IReadOnlyList<WarOption> WarOptions { get; init; } = [];
 
-    /// <summary>
-    /// A debuff's cast seconds as the fight has measured them (<c>FightScenario.DebuffCastSeconds</c>: an opener's seconds from its try to its proof, over its casts), or NaN for the value it holds before it has measured one
-    /// (<see cref="FightScenario.DebuffCastSeed"/>). <see cref="Openers.PlanFor"/> gives the simulator's own opener cast: its first-cast waits and ACE's cast (docs/fight-sim.md, "The opener").
-    /// </summary>
+    /// <summary>Observed opener cycle, or NaN before the first observation.</summary>
     public double DebuffCastSeconds { get; init; } = double.NaN;
 
-    /// <summary>
-    /// The bolt's cast seconds as the fight has measured them (<c>FightScenario.CastSeconds</c>: its cast cycle, send to send, over <c>CastCycleMeter.MinCasts</c> casts), or NaN for the estimate it holds before
-    /// (<see cref="FightPicker.FillBolt"/>). <see cref="Openers.PlanFor"/> gives the simulator's own bolt cast: ACE's whole cast and the overhead. The decider reads <see cref="DebuffCastSeconds"/> only beside it
-    /// (<see cref="FightScenario.DebuffCastOnBoltFooting"/>).
-    /// </summary>
+    /// <summary>Observed bolt cycle, or NaN before the live meter has enough casts.</summary>
     public double BoltCastSeconds { get; init; } = double.NaN;
 
     /// <summary>
@@ -111,31 +109,10 @@ internal static class OpenerPick
     /// <summary>The cast chance of the fight's spells, the opener's included: the ladder's plan chance (<see cref="WarCap.PlanChance"/>, the level up job's).</summary>
     public static double CastChance => WarCap.PlanChance;
 
-    /// <summary>The picker's estimates the fight holds (<c>WarPickSettings</c>' defaults: the gesture and overhead of a cast, a ring's floor).</summary>
-    private static readonly WarSpellPicker Estimates = new(new WarPickSettings());
+    public static FightSnapshot Snapshot(OpenerFacts f, uint boltId, string? element, double targetFraction) =>
+        Snapshot(f, boltId, element, targetFraction, out _);
 
-    /// <summary>
-    /// The snapshot the fight fills at a decision on a target (<c>FightScenario.FillSnapshot</c>), with <paramref name="boltId"/> as the bolt in hand. The inputs the fight measures as it goes are the values it holds before
-    /// it has measured anything:
-    /// <list type="bullet">
-    /// <item>the bolt's cast seconds are its cycle as the fight measures it (<see cref="OpenerFacts.BoltCastSeconds"/>) with the flight added, else the estimate (<see cref="FightPicker.FillBolt"/>); a debuff's are the
-    /// opener's as the fight measures it (<see cref="OpenerFacts.DebuffCastSeconds"/>) only beside a measured bolt, else the seed (<see cref="FightScenario.DebuffCastOnBoltFooting"/>, docs/fight-sim.md, "The opener");</item>
-    /// <item>the dance's seconds a mana point is <see cref="FightRates.SeedSecondsPerMana"/>, the damage taken a second 0 and the heal's seconds a health point unset (a new <see cref="FightPicker"/>'s
-    /// <see cref="FightRates"/>): at no incoming damage the heal's rate multiplies nothing;</item>
-    /// <item>the target's health is <paramref name="targetFraction"/> of its maximum, read exact;</item>
-    /// <item>the target's distance is <see cref="OpenerFacts.Distance"/> at every decision, where the live fight reads it anew at each: <c>FillSnapshot</c> puts it in the snapshot and in the bolt's cast seconds as its
-    /// flight (<see cref="FightPicker.FillBolt"/>, the formula <c>FillSnapshot</c> uses on the war pick's bolt);</item>
-    /// <item>with <see cref="OpenerFacts.WarOptions"/>, the war pick's choice among them (<see cref="WarSpellPicker.Choose"/>) on the target alone, at its distance and health share, her mana full, as <c>FillSnapshot</c>
-    /// fills the snapshot's war fields.</item>
-    /// </list>
-    /// No ground is read: the debuffs allowed are every one the opener's cast holds (<see cref="FightScenario.CastableDebuffs"/>), and the target's attributes and swing are unknown (the debuffs that read them are skipped, as on a
-    /// ground whose profile gives none). No drain is offered: a decision with her at full health scores none (<c>FightPicker.Consider</c>).
-    /// </summary>
-    /// <param name="f">Her and the creature.</param>
-    /// <param name="boltId">The bolt in hand.</param>
-    /// <param name="element">The element the bolt's vulnerability is scored for, or null for the bolt's own line's (<see cref="BoltElement.OfBolt"/>).</param>
-    /// <param name="targetFraction">The target's health share.</param>
-    public static FightSnapshot Snapshot(OpenerFacts f, uint boltId, string? element, double targetFraction)
+    private static FightSnapshot Snapshot(OpenerFacts f, uint boltId, string? element, double targetFraction, out FightPicker picker)
     {
         ArgumentNullException.ThrowIfNull(f);
         var s = default(FightSnapshot);
@@ -145,39 +122,21 @@ internal static class OpenerPick
         (s.TargetGuid, s.TargetName, s.TargetHealthFraction, s.TargetMaxHealth, s.TargetMagicDefense, s.Distance, s.LineClear) = (1, f.TargetName, targetFraction, f.TargetMaxHealth, f.TargetMagicDefense, f.Distance, true);
         (s.TargetHealthSource, s.TargetHealthAge, s.TargetHealthUnknown) = ("fight-sim", 0, false);
         s.TargetHealthDrainResistance = f.TargetHealthDrainResistance;
-        FightPicker.FillTargetStats(ref s, null);
-        s.DebuffLevel = Math.Clamp(WarCap.LiveCap(f.WarSkill), 1, 7);
-        s.AllowedDebuffs = FightScenario.CastableDebuffs;
-        FightScenario.FillDebuffBook(ref s, f.Rows, f.Knows, f.CreatureTrained);
-        if (f.Spells.TryGetValue(boltId, out var bolt))
+        if (!f.Spells.TryGetValue(boltId, out var spell) || !WarSpellData.TryGet(boltId, out var row))
         {
-            FightPicker.FillBolt(ref s, Estimates, bolt.Id, bolt.Name, bolt.BaseMana, bolt.Power, f.WarSkill, f.Distance, f.DamageRating);
+            picker = new FightPicker(NullLogSink.Instance, "fight-sim") { Rows = f.Rows };
+            return s;
         }
 
-        if (element is not null)
+        var attack = new ForecastAttack(id => f.Spells.GetValueOrDefault(id), f.Knows, f.Rows, CastChance, WarCap.LiveCap(f.WarSkill))
         {
-            s.BoltElement = element;
-        }
-
-        var boltMeasured = !double.IsNaN(f.BoltCastSeconds) && s.BoltMeanDamage > 0;
-        if (boltMeasured && WarSpellData.TryGet(boltId, out var row))
-        {
-            s.BoltCastSeconds = f.BoltCastSeconds + (row.SpeedMetresPerSecond > 0 ? f.Distance / row.SpeedMetresPerSecond : 0); // the flight on the measured cycle, as FillSnapshot adds it
-        }
-
-        s.DebuffCastSeconds = FightScenario.DebuffCastOnBoltFooting(f.DebuffCastSeconds, boltMeasured, Estimates.Settings);
-        if (f.WarOptions.Count > 1)
-        {
-            ReadOnlySpan<WarTarget> targets = [new WarTarget(f.Distance, targetFraction)];
-            var index = Estimates.Choose(f.WarOptions, targets, new WarMage(f.WarSkill, f.ManaConversion, mana, f.TargetMaxHealth, f.DamageRating), out var seconds, out var boltSeconds, out var missing);
-            if (index > 0 && missing == WarSpellPicker.Unusable.None)
-            {
-                var o = f.WarOptions[index];
-                (s.WarName, s.WarSeconds, s.WarBoltSeconds, s.WarLevel) = (o.Name, seconds, boltSeconds, o.Row.Level);
-                s.WarMana = ManaConversionModel.ExpectedCost(o.BaseMana, o.Power, f.ManaConversion, o.IgnoresManaConversion);
-            }
-        }
-
+            LifeInitPlusRanks = f.LifeInitPlusRanks,
+            ShortOf = f.ShortOf,
+            BoltCycle = f.BoltCastSeconds,
+            OpenerCycle = f.DebuffCastSeconds,
+        };
+        var bolt = FightScenario.WarOptionOf(spell, spell.Name, row, f.WarInitPlusRanks);
+        picker = attack.Price(ref s, f.Wcid, bolt, element ?? BoltElement.OfBolt(boltId), f.Caster, f.DamageRating, f.WarOptions, f.CreatureTrained);
         return s;
     }
 
@@ -197,31 +156,28 @@ internal static class OpenerPick
     }
 
     /// <summary>
-    /// The fight's move at a decision on a target at <paramref name="targetFraction"/> of its health, as <c>FightScenario.PickerDecide</c> makes it: the decider (<see cref="FightPicker.Decide"/>) on <see cref="Snapshot"/>,
-    /// the debuffs allowed only while <paramref name="opens"/> (the target's opener not settled). A debuff is cast when the target is not under half its health (<see cref="FightScenario.OpenerMinHealthFraction"/>) and
-    /// its line holds a level her book holds that she casts at <see cref="CastChance"/> under the fight's cap (<c>FightScenario.ChooseOpenerLevel</c>; the kit's components are not read offline); when it cannot be
-    /// begun the decider is asked again with no debuff, as the fight asks it. A war move the decider picks is the war pick's shape of that name (<c>WarIndexOf</c>). The way out's price gate (<c>PricedPick</c>) is
-    /// not played: her mana is full at each decision, the gate's case for refusing nothing.
+    /// Use the level the attack priced. Once the opener is settled, only war moves remain.
     /// </summary>
-    /// <param name="f">Her and the creature.</param>
-    /// <param name="boltId">The bolt in hand.</param>
-    /// <param name="element">The element its vulnerability is scored for, or null for its own line's.</param>
-    /// <param name="targetFraction">The target's health share.</param>
-    /// <param name="opens">True while the target's opener may still be cast.</param>
     public static FightChoice Choose(OpenerFacts f, uint boltId, string? element, double targetFraction, bool opens)
     {
         ArgumentNullException.ThrowIfNull(f);
-        var snapshot = Snapshot(f, boltId, element, targetFraction);
+        var snapshot = Snapshot(f, boltId, element, targetFraction, out var picker);
         if (!opens)
         {
             snapshot.AllowedDebuffs = 0;
         }
 
-        var picker = new FightPicker(NullLogSink.Instance, "fight-sim") { Rows = f.Rows };
         var pick = picker.Decide(in snapshot, 0);
         var why = string.Empty;
         if (pick.Kind == Lifestone.Client.Session.Mage.FightMoveKind.Debuff) // the client's move kinds, not the in-fight engine's
         {
+            if (FightScenario.ScoredVulnerability(in snapshot, in pick) is { } level
+                && picker.VulnerabilitySpell(in snapshot, level) is { } scored)
+            {
+                var chosen = new OpenerChoice(pick.Debuff, FightScenario.LineOf(pick.Debuff)!, scored.Id, scored.Name, pick.AllIn, pick.BoltAllIn);
+                return new FightChoice(chosen, null, pick.Why);
+            }
+
             if (OpenerOf(f, pick, targetFraction, out why) is { } opener)
             {
                 return new FightChoice(opener, null, why);
@@ -281,22 +237,6 @@ internal static class OpenerPick
         var skill = line.School == DatReaderWriter.Enums.MagicSchool.LifeMagic ? f.LifeSkill : f.CreatureSkill;
         var level = FightScenario.ChooseOpenerLevel(line, f.Spells, f.Knows, skill, CastChance, WarCap.LiveCap(f.WarSkill), f.ShortOf, out none);
         return level < 0 ? null : line.Spells[level];
-    }
-
-    /// <summary>The vulnerability of <paramref name="element"/> the fight would open with (<see cref="FightDebuffs.ElementOf"/>'s kind, <see cref="LevelOf"/>'s level), or null.</summary>
-    /// <param name="f">Her and the creature.</param>
-    /// <param name="element">The bolt's element.</param>
-    public static ProfileSpell? VulnerabilityFor(OpenerFacts f, string element)
-    {
-        foreach (var kind in Enum.GetValues<DebuffKind>())
-        {
-            if (FightDebuffs.ElementOf(kind) == element)
-            {
-                return LevelOf(f, kind, out _, out _);
-            }
-        }
-
-        return null;
     }
 
     /// <summary>The opener's cast rules on a fresh target (<see cref="FightScenario.OpenerRules"/> at the settings file's default tries before she moves on).</summary>

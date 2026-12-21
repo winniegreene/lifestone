@@ -90,7 +90,7 @@ internal static partial class Ranking
     {
         var (best, pick) = ChooseBoth(her, monster, bolts, options);
         var plan = pick is { } p ? Openers.PlanFor(her, monster, p.Strike, Strikes.LiveWarOn(her, options.With, null, monster, options.InHand).War, Openers.FactsOf(her, monster, options.With, options.Distance), opens: true, options.Casts,
-            options.CastOverhead, new PlanCache(), KillEndsOn.Of(her, monster, options.Ends).FirstSeconds) : null;
+            options.CastOverhead, new PlanCache()) : null;
         return (best, pick, plan);
     }
 
@@ -133,7 +133,7 @@ internal static partial class Ranking
         foreach (var candidate in screened)
         {
             var strike = candidate.Damage.Length == options.Casts ? candidate : Strikes.Of(her, monster, candidate.Spell, options.Casts);
-            var plan = war is null || facts is null ? null : Openers.PlanFor(her, monster, strike, war, facts, opens: true, options.Casts, options.CastOverhead, plans, ends.FirstSeconds);
+            var plan = war is null || facts is null ? null : Openers.PlanFor(her, monster, strike, war, facts, opens: true, options.Casts, options.CastOverhead, plans);
             var kill = Commands.Kills(strike, health, regen, options.CastOverhead, ends, 1500, plan);
             if (best is null || kill.MeanSeconds < best.Value.Kill.MeanSeconds ||
                 (kill.MeanSeconds == best.Value.Kill.MeanSeconds && kill.MeanMana < best.Value.Kill.MeanMana))
