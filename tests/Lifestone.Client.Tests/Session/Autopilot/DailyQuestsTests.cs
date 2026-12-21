@@ -63,7 +63,17 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
 
         foreach (var go in new[] { q.Steps[0], q.Steps[3] })
         {
-            Assert.Equal(giver, go.Target!.Wcid!.Value);
+            Assert.Equal(giver, q.Steps[go.Index + 1].Target!.Wcid!.Value);
+            if (key == Zahir)
+            {
+                Assert.Null(go.Target);
+                Assert.Equal(0x64D50139u, go.Place!.Cell);
+                Assert.NotNull(go.Place.Point);
+            }
+            else
+            {
+                Assert.Equal(giver, go.Target!.Wcid!.Value);
+            }
             var landblock = (ushort)(go.Place!.Cell >> 16);
             var at = TravelRoutes.Default.PlacesAt(landblock).SingleOrDefault()?.Key;
             Assert.True(place == at, $"{key}: the giver's landblock 0x{landblock:X4} is in {at ?? "no travel place"}");

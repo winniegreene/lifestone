@@ -7,6 +7,7 @@ using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -230,21 +231,19 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
     [RequiresDatsTheory]
     [InlineData("san-ming")]
     [InlineData("shoichi")]
-    [InlineData("zahir")]
     [InlineData("rothe")]
     [InlineData("massein")]
     [InlineData("trophy-smith")]
     public void A_quest_giver_is_reached_from_his_towns_arrival(string name)
     {
         // the daily givers (DailyQuests): the arrival is the Town Network portal's destination (travel-routes.json network-to-stonehold, network-to-dryreach, network-to-kryst); the giver is his landblock_instance row
-        // (Zahir guid 0x764D504B, Lieutenant Rothe 0x7DA75041, Corporal Massein 0x7E922029: the live world database, read-only SELECT). The Diamond Heart trade's Black Hill Trophy Smith (guid 0x74031005, weenie 24216,
+        // (Lieutenant Rothe 0x7DA75041, Corporal Massein 0x7E922029: the live world database, read-only SELECT). The Diamond Heart trade's Black Hill Trophy Smith (guid 0x74031005, weenie 24216,
         // its row's cell 0x40310000) from the Black Hill drop (travel-routes.json desert-march-to-black-hill's dest_cell and dest_origin)
         var (arrival, giver) = name switch
         {
             "trophy-smith" => (new CellFrame(0x3E310004, new AcFrame(new Vector3(11.8f, 93.1f, 238.6f), Quaternion.Identity)), (Guid: 0x74031005u, Cell: 0x40310000u, At: new Vector3(80.8736f, 135.185f, 163.205f))),
             "san-ming" => (new CellFrame(0xDA55001D, new AcFrame(new Vector3(84.8f, 99f, 20f), Quaternion.Identity)), (Guid: 0x7DA5504Bu, Cell: 0xDA55001Du, At: new Vector3(73.5787f, 98.2255f, 20.005f))),
             "shoichi" => (new CellFrame(0xDC3C0011, new AcFrame(new Vector3(59.72f, 10.774f, 18.958f), Quaternion.Identity)), (Guid: 0x7DA3B03Au, Cell: 0xDA3B0116u, At: new Vector3(110.636f, 77.923f, 6.805f))),
-            "zahir" => (new CellFrame(0x64D5000B, new AcFrame(new Vector3(30f, 50f, 78f), Quaternion.Identity)), (Guid: 0x764D504Bu, Cell: 0x64D50023u, At: new Vector3(106.703f, 65.3177f, 81.005f))),
             "rothe" => (new CellFrame(0xDA75002B, new AcFrame(new Vector3(132f, 60f, 18.005f), Quaternion.Identity)), (Guid: 0x7DA75041u, Cell: 0xDA750032u, At: new Vector3(157.207f, 32.6797f, 18.005f))),
             _ => (new CellFrame(0xE822002A, new AcFrame(new Vector3(132.7f, 37.9f, 20.1f), Quaternion.Identity)), (Guid: 0x7E922029u, Cell: 0xE922000Du, At: new Vector3(31.827f, 96.5109f, 0.005f))),
         };
@@ -468,6 +467,34 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
         }
 
         return starts;
+    }
+
+    /// <summary>
+    /// Zahir stands on an upper balcony. The outdoor object goal can end in the street directly below him.
+    /// Check both visits from the Stonehold drop against the actual floor and the NPC's three-dimensional position.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Both_visits_to_Zahir_reach_the_upper_balcony()
+    {
+        var quest = QuestCatalog.Get("zahir-elemental-kill-task");
+        var edge = TravelRoutes.Default.Edge("network-to-stonehold");
+        var from = new CellFrame(edge.DestCell, new AcFrame(edge.DestOrigin, Quaternion.Identity));
+        var npc = new Vector3(106.703f, 65.3177f, 81.005f); // landblock_instance 0x764D504B
+        using var rig = Rig(from);
+        var visits = quest.Steps.Where(step => step.Kind == QuestStepKind.Go).ToList();
+        Assert.Equal(2, visits.Count);
+        foreach (var visit in visits)
+        {
+            Assert.Null(visit.Target); // A target overrides the point with Zahir's outdoor object goal.
+            var place = Assert.IsType<QuestPlace>(visit.Place);
+            var goal = rig.PointGoal(place.Cell, place.Point!.Value);
+            var walk = Walk(rig, from, goal);
+            Assert.True(walk.Ok, walk.Why);
+            Assert.Equal(0x64D50139u, walk.End.CellId);
+            Assert.True(rig.World.TryFixedGroundZ(walk.End, rig.Foot, out var z, out _));
+            Assert.InRange(Math.Abs(z - npc.Z), 0f, 0.1f);
+            Assert.True(Vector3.Distance(walk.End.Origin with { Z = z }, npc) + goal.StopTolerance <= PathwardenRun.UseRange + 1);
+        }
     }
 
     /// <summary>The hop leg's cell of a row (<c>TravelLeg.CellAt</c>: the land cell under an outdoor row's point).</summary>

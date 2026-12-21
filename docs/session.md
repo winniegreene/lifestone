@@ -4765,8 +4765,10 @@ settings file's word), carries as a kill task each daily whose hunt has a ground
 the HUD (`AutopilotPlain.Daily`). In report and on, a daily giver's wait reply records the timer as seen then (an upper
 bound), and Lieutenant Rothe's time left (`You may complete this quest again in 19h 59m 3s.`, ACE's `%tqt`) records
 the server's own due time (`QuestTimers.DueIn`). The walks from each town's arrival to its giver are planned on the dats
-and confirmed by the walker's physics (`TownNetworkWalkDatTests.A_quest_giver_is_reached_from_his_towns_arrival`:
-Zahir 84 m, Lieutenant Rothe 44 m, Corporal Massein 115 m into 0xE922, which is a landblock of the place `kryst`).
+and confirmed by the walker's physics. `TownNetworkWalkDatTests.A_quest_giver_is_reached_from_his_towns_arrival`
+covers Lieutenant Rothe (44 m) and Corporal Massein (115 m into 0xE922, part of `kryst`). Zahir stands on a balcony
+three metres above the street. Both Stonehold visits follow a 107 m route through the building to the upper doorway
+in 0x64D50139. `Both_visits_to_Zahir_reach_the_upper_balcony` checks the floor height and distance to him.
 
 **The daily grounds.** Each daily's kill step names its ground:
 - Zahir's is the Malignant Tabernacle (`auto-malignant-tabernacle-536c`), a ground `tools/auto-ground.ps1` makes from her

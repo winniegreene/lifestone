@@ -15,25 +15,22 @@
       "kind": "go",
       "what": "to Zahir in Stonehold",
       "place": {
-        "cell": "0x64D50023",
+        "cell": "0x64D50139",
         "point": [
-          106.703,
-          65.3177,
+          108.25,
+          64.5,
           81.005
         ],
-        "name": "Zahir, outdoors in Stonehold"
+        "name": "Stonehold, upstairs doorway to Zahir’s balcony"
       },
-      "target": {
-        "wcid": 33967,
-        "name": "Zahir"
-      },
+      "target": null,
       "item": null,
       "expect": {
         "reply": null,
         "stamp": null,
         "item": null
       },
-      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): landblock_instance guid 0x764D504B (weenie_Class_Id 33967 Zahir): cell 0x64D50023, origin (106.703, 65.3177, 81.005); Stonehold is a travel place (travel-routes.json 'stonehold', landblock 0x64D5); the walk from its arrival to him (84 m) is planned on the dats and confirmed by the walker's physics (TownNetworkWalkDatTests.A_quest_giver_is_reached_from_his_towns_arrival)",
+      "source": "Zahir (landblock_instance 0x764D504B) stands at (106.703, 65.3177, 81.005) on the balcony. The outdoor route ends on the street at z 78. The upper doorway is 1.75 m from him on the same floor. Both_visits_to_Zahir_reach_the_upper_balcony checks the route from the Town Network drop.",
       "todo": null
     },
     {
@@ -102,25 +99,22 @@
       "kind": "go",
       "what": "back to Zahir in Stonehold",
       "place": {
-        "cell": "0x64D50023",
+        "cell": "0x64D50139",
         "point": [
-          106.703,
-          65.3177,
+          108.25,
+          64.5,
           81.005
         ],
-        "name": "Zahir, outdoors in Stonehold"
+        "name": "Stonehold, upstairs doorway to Zahir’s balcony"
       },
-      "target": {
-        "wcid": 33967,
-        "name": "Zahir"
-      },
+      "target": null,
       "item": null,
       "expect": {
         "reply": null,
         "stamp": null,
         "item": null
       },
-      "source": "the live world database (read-only SELECT through server/runtime/mariadb-ace.cnf, 2026-12-09): as step 0",
+      "source": "Return to the same upstairs doorway as step 0 before speaking to Zahir.",
       "todo": null
     },
     {
