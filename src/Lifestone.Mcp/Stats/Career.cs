@@ -27,6 +27,24 @@ public static class Career
     /// <summary>The samples' file in a character's folder.</summary>
     public const string SamplesFile = "samples.ndjson";
 
+    // An earlier checkout's finished record can accompany this one. A reset (new guid),
+    // overlapping snapshots and a missing or mismatched XP handoff must never be added.
+    internal static JsonObject? JoinPrevious(JsonObject previous, IReadOnlyList<CareerSample> earlier, JsonObject current, IReadOnlyList<CareerSample> later)
+    {
+        if (earlier.Count == 0 || later.Count == 0 ||
+            Utc(previous["updated_utc"]) is not { } ended || Utc(current["since_utc"]) is not { } started ||
+            Utc(current["updated_utc"]) is not { } saved || ended >= started ||
+            earlier[^1].At > ended || later[0].At < started ||
+            earlier[^1].Xp != Long(current["xp_first"]) || earlier[^1].Level != Long(current["level_first"]) ||
+            !uint.TryParse(FolderName(Str(current["guid"])), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var guid))
+        {
+            return null;
+        }
+
+        var text = Lifestone.Client.Session.Autopilot.Steer.StatsRecord.JoinSummaries(guid, previous.ToJsonString(), current.ToJsonString(), saved);
+        return text is null ? null : JsonNode.Parse(text) as JsonObject;
+    }
+
     /// <summary>
     /// Seconds between two samples past which she was out of the world: no rate is drawn across such a gap. It is the writer's own
     /// rule for its 60 s samples (the shared stats format, "samples.ndjson").

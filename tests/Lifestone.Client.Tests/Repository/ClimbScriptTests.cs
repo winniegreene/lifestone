@@ -138,9 +138,24 @@ public sealed class ClimbScriptTests
         var resume = Assert.Single(plan.Output.Split('\n'), line => line.StartsWith("[climb] step 3 level-up:", StringComparison.Ordinal));
         Assert.Contains("-Character Qwinnie", resume, StringComparison.Ordinal);
         Assert.Contains("-OnScreen", resume, StringComparison.Ordinal);
+        Assert.Contains("--autopilot-stats-dir=", resume, StringComparison.Ordinal);
+        Assert.Contains("--autopilot-steer-dir=cache/avatar/m6codex", resume, StringComparison.Ordinal);
         Assert.Contains("--autopilot-level=126", resume, StringComparison.Ordinal);
         Assert.DoesNotContain("--fresh-character", resume, StringComparison.Ordinal);
         Assert.DoesNotContain("--autopilot-steer-orders", resume, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_default_Qwinnie_start_or_resume_publishes_gear_without_enabling_orders()
+    {
+        foreach (var mode in new[] { "-OneWindow", "-SkipCreate" })
+        {
+            var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Climber", "Qwinnie", mode);
+            Assert.Equal(0, plan.ExitCode);
+            Assert.Contains("--autopilot-steer-dir=cache/avatar/qwinnie", plan.Output, StringComparison.Ordinal);
+            Assert.Contains("--autopilot-stats-dir=", plan.Output, StringComparison.Ordinal);
+            Assert.DoesNotContain("--autopilot-steer-orders", plan.Output, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

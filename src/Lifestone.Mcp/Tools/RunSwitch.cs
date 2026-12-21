@@ -14,11 +14,11 @@ public sealed class RunSwitch : IDisposable
 {
     private readonly RunPicker _picker;
     private readonly Func<RunFolder, McpTools> _make;
-    private readonly Dictionary<string, (RunFolder Folder, McpTools Tools)> _open = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (RunFolder Folder, McpTools Tools)> _open = new(RunPicker.PathComparer);
     private readonly Lock _gate = new();
     private readonly RunFolder _template;
     private readonly TextWriter? _note;
-    private string? _lastRead;
+    private RunSeen? _lastRead;
 
     /// <summary>Creates the switch.</summary>
     /// <param name="picker">Picks the run.</param>
@@ -84,7 +84,7 @@ public sealed class RunSwitch : IDisposable
         var answer = await (whole ? tool.Whole! : tool.Run)(args, cancel).ConfigureAwait(false);
         if (name == "help" && answer.Body is JsonObject help)
         {
-            help["run"] = new JsonObject { ["name"] = run.Name, ["live"] = run.Live, ["picked"] = why, ["mode"] = "--mcp-runs-root: each call reads the run whose status.json was written last (runs lists them)" };
+            help["run"] = new JsonObject { ["name"] = run.Name, ["live"] = run.Live, ["picked"] = why, ["mode"] = _picker.SelectionMode };
             if (help["tools"] is JsonArray listed)
             {
                 listed.Add(new JsonObject { ["name"] = "runs", ["does"] = RunsDescription });
@@ -98,24 +98,24 @@ public sealed class RunSwitch : IDisposable
     {
         lock (_gate)
         {
-            if (!_open.TryGetValue(run.Name, out var open))
+            if (!_open.TryGetValue(run.Directory, out var open))
             {
                 var folder = new RunFolder(run.Directory);
                 open = (folder, _make(folder));
-                _open[run.Name] = open;
+                _open[run.Directory] = open;
             }
 
-            if (_lastRead != run.Name)
+            if (_lastRead is null || !RunPicker.PathComparer.Equals(_lastRead.Directory, run.Directory))
             {
-                _note?.WriteLine($"lifestone-mcp: reading run {run.Name}{(_lastRead is null ? string.Empty : " (was " + _lastRead + ")")}");
-                _lastRead = run.Name;
+                _note?.WriteLine($"lifestone-mcp: reading run {run.Name}{(_lastRead is null ? string.Empty : " (was " + _lastRead.Name + ")")}");
+                _lastRead = run;
             }
 
             return open.Tools;
         }
     }
 
-    private const string RunsDescription = "The runs under the server's runs root, the newest first: each folder's name, how many seconds ago its status.json was written, and whether a desk is writing it now (live). current is the run every other tool reads now: the newest status.json under the root, checked at every call.";
+    private const string RunsDescription = "The runs in the server's search, the newest first: each folder's name, how many seconds ago its status.json was written, and whether a desk is writing it now (live). current is the run every other tool reads now, checked at every call.";
 
     private ToolSpec RunsTool() => new(
         "runs",

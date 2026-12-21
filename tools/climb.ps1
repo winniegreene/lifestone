@@ -236,6 +236,11 @@ Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNam
 if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinnie' -or $TargetLevel -lt 80 -or $Finish -ne 'wand,villa')) {
     throw 'M6 requires -OneWindow -NoOrders -Climber Qwinnie -TargetLevel 80 (or higher) -Finish wand,villa'
 }
+if ($Climber -eq 'Qwinnie' -and -not $SteerRun) {
+    # Publish the gear and career sheets on both creation and resume. Only explicit desks can take orders.
+    $SteerRun = 'qwinnie'
+    $NoOrders = $true
+}
 if ($RequireM6 -and -not $PSBoundParameters.ContainsKey('TimerLevel')) { $TimerLevel = 80 }
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
@@ -381,6 +386,24 @@ if ($GameOption.Count -gt 0) {
     Write-Host "[climb] game options: $($GameOption -join ' ') (-GameOption: passed to the level up job as given)"
 }
 
+# A watched character keeps the same career across worktrees. The character guid separates resets.
+$sharedAvatar = $null
+if ($SteerRun -and $Climber -eq 'Qwinnie') {
+    $common = (& git -C $repoRoot rev-parse --path-format=absolute --git-common-dir).Trim()
+    $sharedAvatar = Join-Path (Split-Path -Parent $common) 'cache/avatar'
+    if (-not ($commands.LevelUp -match '--autopilot-stats-dir(?:=| )')) {
+        $stats = Join-Path $sharedAvatar 'stats'
+        $relativeStats = [IO.Path]::GetRelativePath($repoRoot, $stats)
+        $statsArg = if ($relativeStats -notmatch '\s') { $relativeStats } else { $stats }
+        if ($statsArg -notmatch '\s') {
+            $commands.LevelUp = @($commands.LevelUp | ForEach-Object {
+                if ($_ -like '-GameArgs:*') { "$_ --autopilot-stats-dir=$statsArg" } else { $_ }
+            })
+        }
+        else { Write-Warning '[climb] The shared stats path contains spaces. Keeping stats beside the run.' }
+    }
+}
+
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot ('cache/m6/climb/' + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')) }
 if ($Record) {
     # The recording (-Record): step 3 only, where the window exists. The marker is one white frame and a log line, for lining the take up with the log.
@@ -482,6 +505,24 @@ if ($SteerRun) {
     $stopFile = Join-Path $repoRoot "cache/avatar/$SteerRun/stop"
     if (Test-Path -LiteralPath $stopFile) { Stop-Climb "a stop file is already there and would end the run at once: $stopFile" }
     Write-Climb "[climb] stop file: $stopFile"
+    if ($sharedAvatar -and $SteerRun -match '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+        $desk = Split-Path -Parent $stopFile
+        $sharedDesk = Join-Path $sharedAvatar $SteerRun
+        # A page started before this worktree existed can see its first run through the common root.
+        # Keep the local path for the game's controls and never replace a desk or reuse another run's inbox.
+        if ([IO.Path]::GetFullPath($desk) -ne [IO.Path]::GetFullPath($sharedDesk) -and !(Test-Path -LiteralPath $desk)) {
+            try {
+                if (Test-Path -LiteralPath $sharedDesk) { $sharedDesk += '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) }
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $desk) | Out-Null
+                New-Item -ItemType Directory -Force -Path $sharedAvatar -ErrorAction Stop | Out-Null
+                New-Item -ItemType Directory -Path $sharedDesk -ErrorAction Stop | Out-Null
+                $type = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+                New-Item -ItemType $type -Path $desk -Target $sharedDesk -ErrorAction Stop | Out-Null
+                Write-Climb "[climb] gear page: $desk -> $sharedDesk"
+            }
+            catch { Write-Warning "[climb] Cannot register the new desk in the main checkout. Using local discovery. $($_.Exception.Message)" }
+        }
+    }
 }
 
 # Which code this is, so a fault of the merge can be told from a fault of the climb.

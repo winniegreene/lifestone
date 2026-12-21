@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Publishes the MCP server (tools\mcp-publish.ps1, so a running server never blocks the build), then runs it with
-    --mcp-web-only --mcp-role=owner --mcp-web=<port> over cache\avatar (or one -RunDir) at BelowNormal priority, in this window,
+    --mcp-web-only --mcp-role=owner --mcp-web=<port> over the linked worktrees' cache\avatar folders (or one -RunDir) at BelowNormal priority, in this window,
     until Ctrl+C (docs/gear-page.md). The page binds 127.0.0.1 only.
 
     To reach it from the owner's other devices, the owner runs `tailscale serve --bg <port>` once, themselves: this script prints
@@ -14,7 +14,7 @@
     The port on 127.0.0.1 (default 8787).
 
 .PARAMETER RunDir
-    One run folder to read, in place of the newest run under cache\avatar.
+    One run folder to read, overriding automatic discovery across linked worktrees.
 
 .PARAMETER BotDir
     The buff bot's desk folder (server\runtime\buffbot\desk), so the page lists what Koji holds for her and can ask him to drop it.
@@ -76,7 +76,27 @@ $arguments = @($dll, '--mcp-web-only', '--mcp-role=owner', "--mcp-web=$Port")
 if ($RunDir) {
     $arguments += "--mcp-run-dir=$RunDir"
 } else {
-    $arguments += "--mcp-runs-root=$(Join-Path $repo 'cache\avatar')"
+    $localRoot = Join-Path $repo 'cache\avatar'
+    $arguments += "--mcp-runs-root=$localRoot"
+    $runRoots = @($localRoot)
+    if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) {
+        $listed = & git -C $repo worktree list --porcelain -z 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $recordSeparator = [string][char]0 + [char]0
+            foreach ($record in ($listed -join "`n").Split($recordSeparator)) {
+                $fields = $record.Split([char]0)
+                if ($fields[0].StartsWith('worktree ', [StringComparison]::Ordinal) -and
+                    $fields -notcontains 'bare' -and
+                    -not ($fields -like 'prunable*')) {
+                    $runRoots += Join-Path $fields[0].Substring(9) 'cache\avatar'
+                }
+            }
+        }
+    }
+
+    foreach ($root in $runRoots) {
+        $arguments += "--mcp-web-run-root=$root"
+    }
 }
 
 if ($BotDir) {
