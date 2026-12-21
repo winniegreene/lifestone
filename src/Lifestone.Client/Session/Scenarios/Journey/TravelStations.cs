@@ -520,7 +520,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         }
 
         S.State.Objects.TryGet(lifestone, out var stone);
-        var verdict = BodyInStone(stone, out var body, out var reach, out var detail);
+        var verdict = BodyInStone(context, S, stone, out var body, out var reach, out var detail);
         if (collisionOnly && verdict == false)
         {
             Log($"{where}: the body stands clear of lifestone {lifestone:X8} ({detail}): no step-off");
@@ -562,20 +562,20 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// physics host's own shape) against the body's sphere; null when a shape is unknown. When the host cannot say where the body stands the server's position stands in for it (true when that is
     /// inside, null when it is not), and <paramref name="detail"/> says so.
     /// </summary>
-    private bool? BodyInStone(WorldObject? stone, out CellFrame? body, out float reach, out string detail)
+    internal static bool? BodyInStone(JourneyContext context, IGameSessionView session, WorldObject? stone, out CellFrame? body, out float reach, out string detail)
     {
         reach = 0f;
         body = null;
         var dats = context.Dats;
         var stoneSetupId = stone?.Physics.SetupId ?? 0;
-        if (stone?.Position is not { } stoneAt || dats is null || stoneSetupId == 0 || S.State.Self.Position is not { } serverAt)
+        if (stone?.Position is not { } stoneAt || dats is null || stoneSetupId == 0 || session.State.Self.Position is not { } serverAt)
         {
             detail = "the stone's shape is unknown, so the server's position stands in for the body";
             return null;
         }
 
         body = (context.Runners as IJourneyWalks)?.BodyPosition(context);
-        var selfSetup = S.State.Objects.TryGet(S.State.Self.Guid, out var self) ? self.Physics.SetupId ?? 0 : 0;
+        var selfSetup = session.State.Objects.TryGet(session.State.Self.Guid, out var self) ? self.Physics.SetupId ?? 0 : 0;
         var geometry = new PhysicsGeometryLibrary(dats);
         var shape = PhysicsSetup.Load(dats, stoneSetupId, geometry);
         var bodyShape = selfSetup == 0 ? null : PhysicsSetup.Load(dats, selfSetup, geometry);

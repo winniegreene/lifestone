@@ -169,18 +169,32 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>
-    /// m5-logistics-step-off (3-R19): after Lifestone Recall the player stands inside the lifestone's cylinder, which the client does not collide with (d25-server-object-host), and the first walk would start from there. As the recall-home
-    /// station does before it ends, the player first walks to the ground's known lifestone point (the home profile's measure) when a lifestone object is within its stand-off.
+    /// m5-logistics-step-off (3-R19): the arrival's placement can slide the body clear of the lifestone while it remains within the server position's search radius.
+    /// Use the recall-home station's collision check before walking to the ground's known lifestone point. An unknown body or shape keeps the existing fallback walk.
     /// </summary>
-    private IEnumerable<ActionHandle?> StepOffLifestone(HuntingGround ground)
+    private IEnumerable<ActionHandle?> StepOffLifestone(HuntingGround ground, bool afterLearnTrip = false)
     {
-        if (S.State.Self.Position is { } standing && S.State.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in standing, RecallHomeStation.OnLifestoneMetres, out var lifestone))
+        if (S.State.Self.Position is not { } standing || !S.State.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in standing, RecallHomeStation.OnLifestoneMetres, out var lifestone))
+        {
+            yield break;
+        }
+
+        var prefix = afterLearnTrip ? "learn: town trip" : "resupply";
+        S.State.Objects.TryGet(lifestone, out var stone);
+        if (TravelLeg.BodyInStone(Context, S, stone, out _, out _, out var detail) == false)
+        {
+            Log(Text($"{prefix}: the body stands clear of lifestone {lifestone:X8} ({detail}): no step-off"));
+            yield break;
+        }
+
+        if (!afterLearnTrip)
         {
             Stage = "step-off";
             SteppedOff = true;
-            Log(Text($"resupply: stands in lifestone {lifestone:X8} (within {RecallHomeStation.OnLifestoneMetres} m): stepping off it to the lifestone point before the first walk (m5-logistics-step-off)"));
-            foreach (var h in TravelTo(new TravelRequest(Destination("home-lifestone-point", ground.Home.LifestoneCell, ground.Home.LifestonePoint), TravelPurpose.Bind), "off the lifestone")) { yield return h; }
         }
+
+        Log(Text($"{prefix}: stands in lifestone {lifestone:X8} ({detail}): stepping off it to the lifestone point (m5-logistics-step-off)"));
+        foreach (var h in TravelTo(new TravelRequest(Destination("home-lifestone-point", ground.Home.LifestoneCell, ground.Home.LifestonePoint), TravelPurpose.Bind), "off the lifestone", optional: afterLearnTrip)) { yield return h; }
     }
 
     /// <summary>The sale a vendor's payout could not fit (free slots, 12b) goes on in rounds: the notes made room, so the items that waited are offered again.</summary>

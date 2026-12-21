@@ -950,11 +950,7 @@ public sealed partial class ResupplyRun
         }
 
         Log(Text($"learn: town trip: check after the way home: at {Where()}"));
-        if (S.State.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in home, RecallHomeStation.OnLifestoneMetres, out var lifestone))
-        {
-            Log(Text($"learn: town trip: stands in lifestone {lifestone:X8}: stepping off it to the lifestone point (m5-logistics-step-off)"));
-            foreach (var h in TravelTo(new TravelRequest(Destination("home-lifestone-point", ground.Home.LifestoneCell, ground.Home.LifestonePoint), TravelPurpose.Bind), "off the lifestone", optional: true)) { yield return h; }
-        }
+        foreach (var h in StepOffLifestone(ground, afterLearnTrip: true)) { yield return h; }
     }
 
     private string Where() => S.State.Self.Position is { } p ? Text($"cell 0x{p.CellId:X8} ({p.Origin.X:0.#}, {p.Origin.Y:0.#})") : "an unknown place";
