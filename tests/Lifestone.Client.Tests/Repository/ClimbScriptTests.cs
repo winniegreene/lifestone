@@ -129,6 +129,21 @@ public sealed class ClimbScriptTests
     }
 
     [Fact]
+    public void A_watched_Qwinnie_can_resume_in_view_without_recreating_her()
+    {
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Climber", "Qwinnie",
+            "-SkipCreate", "-NoOrders", "-SteerRun", "m6codex", "-TargetLevel", "126", "-Finish", "wand,villa");
+        Assert.Equal(0, plan.ExitCode);
+        Assert.Contains("steps 1-2 skipped (-SkipCreate)", plan.Output, StringComparison.Ordinal);
+        var resume = Assert.Single(plan.Output.Split('\n'), line => line.StartsWith("[climb] step 3 level-up:", StringComparison.Ordinal));
+        Assert.Contains("-Character Qwinnie", resume, StringComparison.Ordinal);
+        Assert.Contains("-OnScreen", resume, StringComparison.Ordinal);
+        Assert.Contains("--autopilot-level=126", resume, StringComparison.Ordinal);
+        Assert.DoesNotContain("--fresh-character", resume, StringComparison.Ordinal);
+        Assert.DoesNotContain("--autopilot-steer-orders", resume, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_recorded_m6_run_keeps_the_same_clock_as_the_unrecorded_sprint()
     {
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Record", "-RequireM6",

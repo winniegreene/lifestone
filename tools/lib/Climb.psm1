@@ -291,6 +291,8 @@ function Get-ClimbCommands {
     $defaultSize = if ($SteerRun -or $Record) { @('-Resolution', '1920x1080') } else { @() }
     $display = Get-AutopilotDisplayPlan -File $File -System $System -Resolution $(if ($Record -and -not $Resolution -and -not $FullScreen) { '1920x1080' } else { $Resolution }) -FullScreen:$FullScreen -UiScale $UiScale -DefaultWindow $defaultSize
     $size = @($display.Window | Where-Object { $_ })
+    # A watched Qwinnie uses the normal screen position while keeping the automated run silent.
+    if ($SteerRun -and $Climber -eq 'Qwinnie') { $size += '-OnScreen' }
     $script:climbNotes += @($display.Notes)
     if ($null -ne $display.UiScale) { $gameArgs += " --ui-scale=$($display.UiScale)" }
     # M6 item 14 S3: the sprint (-NoQuests: no quest errand from home, no trophy want; the Academy and the Pathwarden chest of step 2 stay) and the buff bot's option. The bot is on by default in both the creation

@@ -42,6 +42,19 @@ kind 199 health 455 from the world database's creature table defence 263 drain 1
 kind 7126 health 225 from the world database's creature table defence 285 drain 1 xp 30000 awareness 18 pinned False run none scale none
 kind 7607 health 220 from the world database's creature table defence 243 drain 1 xp 30000 awareness 18 pinned False run none scale none
 kind 23082 health 275 from the world database's creature table defence 187 drain 1 xp 30000 awareness 18 pinned False run none scale none
+[crystalline-crag]
+outdoor 40127 Shivering Crystalline Wisp level 115 health 720 drain 1
+outdoor 40128 Corroding Crystalline Wisp level 115 health 720 drain 1
+outdoor 40129 Voltaic Crystalline Wisp level 115 health 720 drain 1
+outdoor 40130 Crystalline Wisp level 110 health 720 drain 1
+outdoor 40131 Incalescent Crystalline Wisp level 115 health 720 drain 1
+outdoor 40134 Crystalline Wisp level 110 health 720 drain 1
+kind 40127 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40128 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40129 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40130 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40131 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40134 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
 [dryreach-tumerok-siege]
 outdoor 227 Tumerok Gladiator level 80 health 0 drain 1
 kind 227 health 223 from the world database's creature table defence 226 drain 1 xp 30000 awareness 18 pinned False run none scale none
