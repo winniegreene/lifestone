@@ -92,6 +92,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     private const float SamePortalMetres = 0.5f;
 
     private static readonly Lazy<KeptPortal[]> Known = new(KnownPortals);
+    private static readonly Lazy<WorldPortal?> CactusAcres = new(() => WorldPortals.All.FirstOrDefault(p => p.Guid == 0x7977E00Bu));
 
     /// <summary>Every portal the travel data knows: the travel file's edges and its routes' run targets, the ground profiles' entries, portals and exit portals, and every portal placed in the world (<see cref="WorldPortals"/>, M6 14 m6-14-plaza), each once.</summary>
     internal static IReadOnlyList<KeptPortal> AllKnown => Known.Value;
@@ -102,7 +103,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     public PortalKeepOff KeepOffTheOthers()
     {
         var self = Kept(Name, Cell, Origin).Global;
-        return new PortalKeepOff(Known.Value.Where(p => Vector2.Distance(p.Global, self) > SamePortalMetres));
+        return new PortalKeepOff(OtherPortals(self));
     }
 
     /// <summary>
@@ -113,7 +114,24 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     public PortalKeepOff KeepOffForFront()
     {
         var self = Kept(Name, Cell, Origin);
-        return new PortalKeepOff(Known.Value.Where(p => Vector2.Distance(p.Global, self.Global) > SamePortalMetres).Append(self with { Own = true }));
+        return new PortalKeepOff(OtherPortals(self.Global).Append(self with { Own = true }));
+    }
+
+    private IEnumerable<KeptPortal> OtherPortals(Vector2 self)
+    {
+        var others = Known.Value.Where(p => Vector2.Distance(p.Global, self) > SamePortalMetres);
+        if (Key != "samsur-to-yinar" || CactusAcres.Value is not { } cactus)
+        {
+            return others;
+        }
+
+        // Live 2026-12-21 14:14:35–44 UTC: the replan passed 3.163 m from Cactus Acres,
+        // but the running body dipped inside its 3.137 m clearance and the portal took her.
+        // Give the body another running margin even where the neighbouring portal shares the lane.
+        var cactusGlobal = cactus.Global;
+        return others.Select(p => Vector2.Distance(p.Global, cactusGlobal) <= SamePortalMetres
+            ? p with { MinimumClearance = PortalKeepOff.ClearanceMetres + PortalKeepOff.WobbleMetres }
+            : p);
     }
 
     /// <summary>M6 14 (m6-14-plaza): this portal's point in global metres (<see cref="NavPoint.Global"/>).</summary>

@@ -11,7 +11,11 @@ namespace Lifestone.Client.Movement.Wayfinding;
 /// M6 14 (portal overshoot): the walk's own portal, the one beside its goal that she must not enter yet (a hop's portal on the walk to its front point): kept off by <see cref="PortalKeepOff.OwnClearance"/>, its touch and her stop, not by the others'
 /// clearance, so the front point stays reachable while no step of the plan passes through the portal.
 /// </param>
-public readonly record struct KeptPortal(string Name, Vector2 Global, float Z, bool Outdoor, bool Own = false);
+public readonly record struct KeptPortal(string Name, Vector2 Global, float Z, bool Outdoor, bool Own = false)
+{
+    /// <summary>A route-specific minimum, including when a neighbour would narrow the disc to share a lane.</summary>
+    public float MinimumClearance { get; init; }
+}
 
 /// <summary>
 /// M6 7 AI: the portals a walk must not touch (gate A's climb, live: the walk to the Facility Hub's Tusker Lodge portal, level 15, ran 0.74 m past the Tusker Burrow portal, which took the body on touch; the hop failed by name and the route fell back
@@ -125,6 +129,7 @@ public sealed class PortalKeepOff
     /// <summary>
     /// M6 14 (m6-14-plaza): each portal's clearance. The own portal's is <paramref name="own"/>; another's is <paramref name="clearance"/>, unless a neighbour of the list (not the own portal) stands at its storey so near that the two clearances
     /// close the lane between them: then each keeps half the gap less a body's radius, never less than <see cref="LaneFloorMetres"/> (the lane is shared, its middle a body's width from each disc).
+    /// A route may set a higher minimum on an individual portal to steer away from that lane.
     /// </summary>
     private static float[] Lanes(KeptPortal[] portals, float clearance, float own)
     {
@@ -182,7 +187,8 @@ public sealed class PortalKeepOff
                 }
             }
 
-            result[i] = float.IsInfinity(gap) ? clearance : Math.Clamp((gap / 2f) - BodyRadiusMetres, MathF.Min(LaneFloorMetres, clearance), clearance);
+            var lane = float.IsInfinity(gap) ? clearance : Math.Clamp((gap / 2f) - BodyRadiusMetres, MathF.Min(LaneFloorMetres, clearance), clearance);
+            result[i] = MathF.Max(lane, p.MinimumClearance);
         }
 
         return result;
@@ -197,7 +203,7 @@ public sealed class PortalKeepOff
     /// <summary>The own portal of the list, or null.</summary>
     public KeptPortal? Own => _portals.FirstOrDefault(p => p.Own) is { Own: true } own ? own : null;
 
-    /// <summary>The clearance <paramref name="portal"/> is kept off by: <see cref="OwnClearance"/> for the own portal, else <see cref="Clearance"/>, or its share of a lane with a close neighbour (<see cref="LaneFloorMetres"/>; M6 14 m6-14-plaza).</summary>
+    /// <summary>The clearance <paramref name="portal"/> is kept off by, including any route-specific minimum.</summary>
     /// <param name="portal">A portal of the list.</param>
     public float ClearanceOf(in KeptPortal portal) => portal.Own ? OwnClearance : _byPortal.TryGetValue(portal, out var lane) ? lane : Clearance;
 

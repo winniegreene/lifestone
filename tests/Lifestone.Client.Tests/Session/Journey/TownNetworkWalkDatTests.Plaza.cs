@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
@@ -7,6 +8,8 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Physics.Geometry;
+using Lifestone.Data.Physics.World;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 using Lifestone.Net.Diagnostics;
@@ -33,6 +36,49 @@ public sealed partial class TownNetworkWalkDatTests
     [RequiresDatsFact]
     public void The_walk_to_the_yinar_front_from_the_live_replan_north_of_the_plaza_keeps_every_clearance() =>
         PlazaWalk(new CellFrame(0x977D0006u, new AcFrame(new Vector3(3.34f, 132.72f, 31.22f), Quaternion.Identity)));
+
+    [RequiresDatsTheory]
+    [InlineData(276)]
+    [InlineData(450)]
+    public void The_yinar_approach_runs_past_cactus_acres_with_room_for_steering_error(int runSkill)
+    {
+        var portal = RungPortal.Of(Routes.Edge("samsur-to-yinar"), Routes);
+        var cactus = WorldPortals.All.Single(p => p.Guid == 0x7977E00Bu);
+        var cactusPoint = new NavPoint(cactus.Cell & 0xFFFF0000u, cactus.Origin);
+        var into = Routes.Edge("network-to-samsur");
+        var drop = new CellFrame(into.DestCell, new AcFrame(into.DestOrigin, Quaternion.Identity));
+        var keep = portal.KeepOffForFront();
+        var (frontCell, front, _, _) = TravelLeg.HopFront(portal, PortalCell(portal.Cell, portal.Origin), drop, keep);
+        var goal = NavGoal.ToPoint(new NavPoint(frontCell & 0xFFFF0000u, front), frontCell);
+        // The logged approach south of the plaza, used by the earlier replan regression above.
+        var start = new CellFrame(0x977D0006u, new AcFrame(new Vector3(3.34f, 132.72f, 31.22f), Quaternion.Identity));
+        var from = NavMap.FromCellFrame(start).Global;
+        var runtimeKeep = JourneyRunLeg.LegKeepOffOf(keep, [], from, goal.Point.Global)!
+            .Near(from, goal.Point.Global, JourneyRunLeg.KeepOffReachMetres)
+            .WithOwnClearance(PortalKeepOff.OwnReach(NavRunner.StopMetres(goal.StopTolerance)));
+        var keptCactus = runtimeKeep.Portals.Single(p => p.Global == cactusPoint.Global);
+        const float failedPlanMetres = 3.163f; // nearest point of the failed live plan, 2026-12-21 14:14:35 UTC
+        var defaultKeep = new PortalKeepOff(runtimeKeep.Portals.Select(p => p with { MinimumClearance = 0f }), runtimeKeep.Clearance, runtimeKeep.OwnClearance);
+        Assert.True(defaultKeep.ClearanceOf(keptCactus with { MinimumClearance = 0f }) < failedPlanMetres);
+        Assert.True(runtimeKeep.ClearanceOf(keptCactus) > failedPlanMetres);
+
+        var geometry = new PhysicsGeometryLibrary(Dats);
+        var rig = new OfflineWalkRig(Dats, geometry, new DatAnimationSource(Dats), new LandblockCollisionBuilder(Dats, geometry).Build, NullLogSink.Instance);
+        var nearest = float.PositiveInfinity;
+        var walk = rig.Walk(new OfflineWalkRequest("yinar-cactus-approach", start, goal, 60)
+        {
+            RunSkill = runSkill,
+            PathSource = map => new JourneyLegPlanner(Dats).SourceFor(start.CellId, frontCell, map),
+            JourneyKeepOff = true,
+            KeepOff = keep,
+            TouchAt = cactusPoint,
+            Moved = at => nearest = MathF.Min(nearest, Vector2.Distance(NavMap.FromCellFrame(at).Global, cactusPoint.Global)),
+        });
+        output.WriteLine(FormattableString.Invariant($"nearest the running body came to Cactus Acres: {nearest:0.00} m"));
+        Assert.False(walk.Touched);
+        Assert.True(walk.State == NavRunState.Arrived, walk.Reason);
+        Assert.True(nearest >= PortalKeepOff.ClearanceMetres, $"the body came within {nearest:0.00} m of Cactus Acres");
+    }
 
     private void PlazaWalk(CellFrame? replan)
     {
