@@ -14,9 +14,7 @@ using Xunit.Abstractions;
 namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
-/// The Town Network's rooms worked out ahead (<see cref="JourneyLegPlanner.HubWarmUp"/>, docs/thinking-thread.md section 5; the owner, 2026-11-22: the route planning while other things happen, ideally while she gets buffed), on the retail dats:
-/// a walk from every room a hop drops her in to every portal's front, as the hop walks it; and a walk planned on the warmed memo is the walk a cold memo plans, waypoint for waypoint, in a fraction of the cold one's time (sprint 15:
-/// the run's first Town Network leg worked its rooms out for 6,905 ms with her standing, 06:09:30.304Z).
+/// Check the portal hubs' background preparation against cold plans on the same game data.
 /// </summary>
 public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
@@ -24,14 +22,20 @@ public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper o
 
     private DatSet Dats => fixture.Dats;
 
-    [RequiresDatsFact]
-    public void The_Town_Network_warm_up_walks_from_each_room_a_hop_drops_her_in_to_each_portals_front()
+    private static int DropCount(string hub) =>
+        Routes.Edges.Where(e => e.To == hub && !e.Walk).Select(e => (e.DestCell, e.DestOrigin)).Distinct().Count();
+
+    [RequiresDatsTheory]
+    [InlineData("town-network")]
+    [InlineData("facility-hub")]
+    public void The_hub_warm_up_walks_from_each_drop_to_each_portals_front(string hub)
     {
-        var drops = Routes.Edges.Where(e => e.To == JourneyLegPlanner.TownNetwork).Select(e => (e.DestCell, e.DestOrigin)).Distinct().Count();
-        var portals = Routes.Edges.Count(e => e.From == JourneyLegPlanner.TownNetwork);
+        Assert.Contains(hub, JourneyLegPlanner.PortalHubs);
+        var drops = DropCount(hub);
+        var portals = Routes.Edges.Count(e => e.From == hub && !e.Walk);
         var planner = new JourneyLegPlanner(Dats);
 
-        var warm = planner.HubWarmUp(Routes, JourneyLegPlanner.TownNetwork);
+        var warm = planner.HubWarmUp(Routes, hub);
 
         Assert.NotNull(warm);
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{drops} drops x {portals} portals: {warm.Value.Walks} walks"));
@@ -39,21 +43,22 @@ public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Null(planner.HubWarmUp(Routes, "no-such-hub"));
     }
 
-    [RequiresDatsFact]
+    [RequiresDatsTheory]
     [Trait("Tier", "Exhaustive")]
-    public async Task A_walk_on_the_warmed_memo_is_the_cold_memos_walk_in_a_fraction_of_its_time()
+    [InlineData("holtburg-to-network", "network-to-uziz")]
+    [InlineData("network-to-facility-hub", "hub-burrow")]
+    public async Task A_walk_on_the_warmed_memo_is_the_cold_memos_walk_in_a_fraction_of_its_time(string entry, string exit)
     {
+        var from = Routes.Edge(entry);
+        var to = Routes.Edge(exit);
         var cache = new JourneyHubCache();
         var warmed = new JourneyLegPlanner(Dats, hub: cache);
-        var work = warmed.HubWarmUp(Routes, JourneyLegPlanner.TownNetwork)!.Value;
+        var work = warmed.HubWarmUp(Routes, from.To)!.Value;
         var ahead = Stopwatch.StartNew();
         var planned = await Task.Run(work.Work); // on a thread of its own, as the host runs it: it loads the cells and makes the memo there
         ahead.Stop();
-        Assert.InRange(planned, work.Walks - DropCount(), work.Walks);
+        Assert.InRange(planned, work.Walks - DropCount(from.To), work.Walks);
 
-        // The live leg of sprint 15's longest hold: Holtburg's drop to the front of the Uziz portal (06:09:30 to 06:09:31.745Z).
-        var from = Routes.Edge("holtburg-to-network");
-        var to = Routes.Edge("network-to-uziz");
         var cold = new JourneyLegPlanner(Dats);
         var (coldRoute, coldMs) = Walk(cold, from.DestCell, from.DestOrigin, to);
         var next = new JourneyLegPlanner(Dats, hub: cache);
@@ -61,7 +66,7 @@ public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.NotSame(cold.RoomsMemoOf(from.DestCell), next.RoomsMemoOf(from.DestCell));
         var (warmRoute, warmMs) = Walk(next, from.DestCell, from.DestOrigin, to);
 
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"ahead {ahead.Elapsed.TotalMilliseconds:0} ms for {planned} of {work.Walks} walks; the Uziz walk cold {coldMs:0} ms, on the warmed memo {warmMs:0} ms"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"ahead {ahead.Elapsed.TotalMilliseconds:0} ms for {planned} of {work.Walks} walks, {exit} cold {coldMs:0} ms, on the warmed memo {warmMs:0} ms"));
         Assert.NotNull(coldRoute);
         Assert.NotNull(warmRoute);
         Assert.Equal(coldRoute!.Cells, warmRoute!.Cells);
@@ -74,8 +79,6 @@ public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper o
 
         Assert.True(warmMs < coldMs / 5, $"the walk on the warmed memo took {warmMs:0} ms, cold {coldMs:0} ms");
     }
-
-    private static int DropCount() => Routes.Edges.Where(e => e.To == JourneyLegPlanner.TownNetwork).Select(e => (e.DestCell, e.DestOrigin)).Distinct().Count();
 
     /// <summary>The hop's walk from a drop to <paramref name="portal"/>'s front on <paramref name="planner"/>'s memo, bare: its route and its time.</summary>
     private static (CellRoute? Route, double Ms) Walk(JourneyLegPlanner planner, uint fromCell, Vector3 from, TravelEdge portal)

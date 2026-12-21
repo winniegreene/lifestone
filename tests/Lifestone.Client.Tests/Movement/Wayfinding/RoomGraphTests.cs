@@ -98,6 +98,25 @@ public sealed class RoomGraphTests
     }
 
     [Fact]
+    public void A_portal_blocking_the_crossing_skips_the_floor_search_to_its_approach()
+    {
+        var cells = S3RoomKit.Rooms(withOutside: false);
+        var memo = new CellRoutePlanner.Memo(cells, 0f, RoomGraph.DefaultHeadSlackMetres);
+        var graph = new RoomGraph(cells, memo.MaxLean, memo.HeadSlack, memo);
+        var start = new Vector3(96f, 96f, 0f);
+        var goal = new Vector3(96f, 116f, 0f);
+        var doorway = new NavPoint(S3RoomKit.Block.LandBlockId, new Vector3(96f, 101f, 0f));
+        graph.KeepOff = new PortalKeepOff([new KeptPortal("Gate", doorway.Global, 0f, Outdoor: false)]);
+
+        Assert.Null(graph.Plan(S3RoomKit.A, start, S3RoomKit.C, goal));
+        Assert.Empty(memo.Detours);
+
+        graph.KeepOff = null;
+        Assert.NotNull(graph.Plan(S3RoomKit.A, start, S3RoomKit.C, goal));
+        Assert.NotEmpty(memo.Detours);
+    }
+
+    [Fact]
     public void The_room_graph_matches_the_planner_waypoints_and_walks_back()
     {
         var cells = S3RoomKit.Rooms();

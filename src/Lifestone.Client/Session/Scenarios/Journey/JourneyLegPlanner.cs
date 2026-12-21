@@ -149,6 +149,9 @@ public sealed class JourneyLegPlanner
     /// <summary>The Town Network's place key in the travel file: the hub every Town Network route crosses.</summary>
     public const string TownNetwork = "town-network";
 
+    /// <summary>Prepare the smaller hub first. The gem can take her straight there without a Town Network walk.</summary>
+    public static IReadOnlyList<string> PortalHubs { get; } = ["facility-hub", TownNetwork];
+
     /// <summary>
     /// The thinking thread's change (the owner, 2026-11-22: the route planning while other things happen, ideally while she gets buffed; docs/thinking-thread.md section 5): the work that fills a hub's rooms memo
     /// (<see cref="RoomsMemoOf"/>) ahead with the walks its legs take: from each room a hop into the hub drops her in to the front of each portal out of it (the hop's own front point,

@@ -105,47 +105,52 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         _tours = new JourneyGroundTours(log, LogCategory);
         if (thinking is not null)
         {
-            if (!services.JourneyHub.TryStart(() => WarmHubAhead(log)))
+            if (!services.JourneyHub.TryStart(() => WarmHubsAhead(log)))
             {
-                log.Info(LogCategory, "reusing the Town Network warm-up across ground changes");
+                log.Info(LogCategory, "reusing the portal hub warm-up across ground changes");
             }
         }
     }
 
     /// <summary>
-    /// The owner, 2026-11-22 (the route planning while other things happen, ideally while she gets buffed; docs/thinking-thread.md section 5): the Town Network's rooms worked out ahead, from each room a hop drops her in to the front of
-    /// each of its portals (<see cref="JourneyLegPlanner.HubWarmUp"/>), on a thread of its own below normal priority, while the run's first stops (the Academy, the buff bot) go on: it holds nothing, the memo being safe on several threads.
-    /// A leg in the Town Network meanwhile works out what it still needs as before. Logged at its end with its time; a failure is logged loudly and costs only the head start.
+    /// Capture the planner's tables on the game thread. One background worker prepares both hubs
+    /// while the autopilot plays. A walk that starts sooner computes whatever it still needs.
     /// </summary>
-    private System.Threading.Tasks.Task<bool> WarmHubAhead(ILogSink log)
+    private System.Threading.Tasks.Task<bool> WarmHubsAhead(ILogSink log)
     {
-        if (_planner.HubWarmUp(TravelRoutes.Default, JourneyLegPlanner.TownNetwork) is not { } warm)
-        {
-            log.Warn(LogCategory, "the Town Network's rooms cannot be worked out ahead: the travel file names no portal into or out of it");
-            return System.Threading.Tasks.Task.FromResult(false);
-        }
-
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        log.Info(LogCategory, "the Town Network's rooms are worked out ahead on a thread of their own (below normal), while the run's first stops go on", new LogField("walks_asked", warm.Walks));
+        var hubs = JourneyLegPlanner.PortalHubs.Select(key => (key, _planner.HubWarmUp(TravelRoutes.Default, key))).ToArray();
         return LowPriorityWork.Run("hub-rooms", () =>
         {
-            try
+            var ready = true;
+            foreach (var (key, job) in hubs)
             {
-                var planned = warm.Work(); // the cells, the memo, the fronts and the plans, all on this thread: the game thread only takes the memo up at its next ask
-                log.Info(LogCategory, "the Town Network's rooms were worked out ahead", new LogField("walks", planned), new LogField("of", warm.Walks), new LogField("ms", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds));
-            }
-            catch (ObjectDisposedException e) when (e.ObjectName == typeof(DatSet).FullName)
-            {
-                // The game closed its dats while the work ran: a host made in the run's last seconds (a hunt's end) has no legs left to warm.
-                log.Info(LogCategory, "the Town Network's rooms were not worked out ahead: the game closed its dats first", new LogField("ms", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds));
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                log.Error(LogCategory, "the Town Network's rooms could not be worked out ahead: the legs there work them out as before", new LogField("error", e.GetType().Name), new LogField("message", e.Message));
-                return false;
+                if (job is not { } warm)
+                {
+                    log.Warn(LogCategory, "no route through the hub to prepare", new LogField("hub", key));
+                    ready = false;
+                    continue;
+                }
+
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                log.Info(LogCategory, "preparing portal hub rooms", new LogField("hub", key), new LogField("walks_asked", warm.Walks));
+                try
+                {
+                    var planned = warm.Work();
+                    log.Info(LogCategory, "prepared portal hub rooms", new LogField("hub", key), new LogField("walks", planned), new LogField("of", warm.Walks), new LogField("ms", System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+                }
+                catch (ObjectDisposedException e) when (e.ObjectName == typeof(DatSet).FullName)
+                {
+                    log.Info(LogCategory, "the game closed its dats during portal hub preparation", new LogField("hub", key));
+                    return false;
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    log.Error(LogCategory, "portal hub preparation failed, walks will plan on arrival", new LogField("hub", key), new LogField("error", e.GetType().Name), new LogField("message", e.Message));
+                    ready = false;
+                }
             }
 
-            return true;
+            return ready;
         });
     }
 

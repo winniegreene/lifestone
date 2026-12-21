@@ -636,6 +636,13 @@ public sealed class RoomGraph
                         pair = (null, pair.Push);
                     }
 
+                    // A detour can change how we reach the approach, never the crossing itself.
+                    // Reject blocked crossings before searching the floor around every hub portal.
+                    if (Refused(pair.Approach?.Origin ?? node.Point, pair.Push.Origin))
+                    {
+                        continue;
+                    }
+
                     var cost = node.Cost + CrossingMetres;
                     var at = node.Point;
                     IReadOnlyList<CellFrame> legVias = [];
@@ -646,7 +653,7 @@ public sealed class RoomGraph
                         at = approach.Origin;
                     }
 
-                    if (float.IsInfinity(cost) || Refused(at, pair.Push.Origin))
+                    if (float.IsInfinity(cost))
                     {
                         continue;
                     }

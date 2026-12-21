@@ -1,5 +1,6 @@
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -14,6 +15,44 @@ namespace Lifestone.Client.Tests.Session.Journey;
 public sealed partial class RungChangeTests
 {
     private static TravelGem HubGem => Routes.ShortcutGems[0];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_next_walk_starts_as_soon_as_she_is_present_in_each_hub(bool gem)
+    {
+        var t = new RungRig(level: 15, hubGem: gem);
+        t.Portals(Routes, "holtburg-to-network", "network-to-facility-hub", "hub-burrow");
+        t.Entry(BurrowEntry, Burrow);
+        var present = new Dictionary<uint, double>();
+        var firstWalk = new Dictionary<uint, double>();
+        t.Travel.WalkingOn = _ =>
+        {
+            Assert.Equal(SelfTravel.Present, t.R.H.State.Self.Travel);
+            firstWalk.TryAdd(t.Landblock, t.Now);
+            return false;
+        };
+
+        var (_, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow), each: () =>
+        {
+            if (t.R.H.State.Self.Travel == SelfTravel.Present)
+            {
+                present.TryAdd(t.Landblock, t.Now);
+            }
+        });
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        var network = Routes.Edge("holtburg-to-network").DestCell >> 16;
+        Assert.Equal(!gem, firstWalk.ContainsKey(network));
+        if (!gem)
+        {
+            Assert.Equal(present[network], firstWalk[network]);
+        }
+
+        Assert.Equal(present[HubGem.DestLandblock], firstWalk[HubGem.DestLandblock]);
+        var island = Routes.Edge("hub-burrow").DestCell >> 16;
+        Assert.True(firstWalk[island] - present[island] >= 2);
+    }
 
     private static RungRouteInput HubInput(string ground, int level, bool gem, string? stopAt = null, IReadOnlyList<DueTownStop>? due = null) =>
         new(GroundCatalog.Get(ground), RungDirection.Out, RungWhere.Home, "holtburg", level, false, false, true, PortalTie.Unknown, false, null, stopAt, ShortcutGem: gem ? HubGem : null, DueTownStops: due);

@@ -132,11 +132,12 @@ Past 20,000 lines waiting, the copy leaves lines out, counts them, and once it h
 lifestone.log is written as before, under its lock, and always has every line. Errors are still pushed on the game
 thread. At shutdown the copy prints what waits (up to 2 s), then nothing more.
 
-## 5. The Town Network worked out ahead
+## 5. Preparing the portal hubs
 
-`JourneyLegPlanner.HubWarmUp` fills the Town Network's rooms memo ahead with the walks its legs take. Each walk goes from
-one of the rooms a hop drops her in to the front of one of the network's portals: the hop's own front, front room and
-kept portals, as `PortalHopLeg` walks them. Each is planned bare and with the portals kept off.
+`JourneyLegPlanner.HubWarmUp` prepares the Facility Hub and then the Town Network on one worker. The gem can take
+her directly to the Facility Hub. In each hub the worker plans from each landing to the front of each exit portal,
+using the same front point and room as `PortalHopLeg`. It plans each walk twice, first over the room geometry alone
+and then with portal clearance checks.
 
 `GameServices.JourneyHub` shares this geometry cache across ground changes for the same open game data.
 The first `GodotJourneyRunnerHost` with a route worker starts the work. Later hosts reuse it even if it is
@@ -148,10 +149,9 @@ landblock (`CellsOf`, `RoomsMemoOf`), even while the warm-up still fills it: the
 tables are concurrent dictionaries). It holds only the doorways' and the physics' answers, so it changes no route. A
 leg that loaded the hub's cells before the warm-up made its memo keeps its own.
 
-The part of a Town Network plan made round the NPCs standing there is not warmed: it needs their places, read when she
-arrives. The warm-up can run alongside the route and gear workers. Lines: `the Town Network's rooms are worked out ahead ...`, and at its end
-`the Town Network's rooms were worked out ahead walks= ms=`. A failure is logged as an error, and the legs work the rooms
-out as before.
+On arrival the planner reads the people and objects in the rooms. It checks whether a doorway crossing is blocked
+before searching for a detour to that crossing. A failed warm-up is logged and the walk computes the missing geometry
+when it needs it.
 
 ## 6. The loads
 
@@ -176,6 +176,6 @@ refused paths and the route horizon (`TODO(thinking-stage-2)`).
 - `the raised start's check plan came back from the thinking thread` before a leg in a building's rooms;
 - `autopilot: the decisions waited for the thinking thread; the frames went on` with the frames drawn meanwhile;
 - `autopilot: a walk's plan was made on the thinking thread; the decisions went on` for the fight walk's pilot plans;
-- `the Town Network's rooms were worked out ahead walks= of= ms=` after preparation completes.
-- `reusing the Town Network warm-up across ground changes` when the host finds pending or completed work.
+- `prepared portal hub rooms hub= walks= of= ms=` after each hub finishes.
+- `reusing the portal hub warm-up across ground changes` when the host finds pending or completed work.
 - the `[play] long frame` line's `autopilot_ms`, which reads the autopilot's step only (a held frame's is near zero).

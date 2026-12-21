@@ -164,7 +164,7 @@ internal abstract partial class TravelLeg
 
     /// <summary>
     /// Waits for the teleport that began since <paramref name="travelMark"/> to end present in <paramref name="landblock"/>, failing by name (<c>&lt;prefix&gt;:no-teleport</c>, <c>&lt;prefix&gt;:not-present</c>,
-    /// <c>&lt;prefix&gt;:wrong-landblock</c>), then 2 s. <see cref="ArriveIn"/>'s checks with the failures named for the verdict.
+    /// <c>&lt;prefix&gt;:wrong-landblock</c>). A hub walk can start planning as soon as the arrival checks pass.
     /// With the drop's point given, the arrival's planar distance from it is logged, and one past <see cref="ArrivalRadiusMetres"/> is reported, report-only.
     /// </summary>
     /// <param name="landblock">The landblock she must arrive in.</param>
@@ -204,6 +204,12 @@ internal abstract partial class TravelLeg
         if (off > ArrivalRadiusMetres)
         {
             Context.Log.Warn("journey", string.Create(CultureInfo.InvariantCulture, $"[live {Name}] {prefix}: arrival: report-only: she arrived {off:0.0} m from the drop ({drop!.Value.X:0.0}, {drop.Value.Y:0.0}), over the {ArrivalRadiusMetres:0} m radius: the landblock is right, so the hop counts as arrived"));
+        }
+
+        // The next walk checks body placement and the loaded map before moving (JourneySettleGate).
+        if (Context.Routes.PlaceAt((ushort)landblock) is { } place && JourneyLegPlanner.PortalHubs.Contains(place.Key))
+        {
+            yield break;
         }
 
         foreach (var h in Pause(2))
