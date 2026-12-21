@@ -1217,6 +1217,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     return tripFirst;
                 }
 
+                if (TrophyBeforeDeparture() is { } turnIn)
+                {
+                    return turnIn;
+                }
+
                 if (BuffBotDue(session) is { } botWhy)
                 {
                     Announce(finished, $"the buff bot first, then her own pass and the way to {_ground.Name}");

@@ -875,6 +875,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
   plus the 200,000 award including equipped quest XP bonuses with the level 20 requirement. Keep hunting if
   short. Use the confirmed level, active spells and enabled grounds for the next hunt. A trophy's quest
   window alone cannot send her back to a ground outside its automatic range.
+- **Check held trophies before leaving town.** An urgent recall goes straight to resupply. Once stocked,
+  she checks for enabled, due trophies before hunting again, even with a kill task in progress.
 - **Every tusk goes in on one visit** (2026-11-26; session.md section 83, "The trophy errand"). When she turns in a
   tusk, she turns in every other held, due tusk at once before the way goes on. A ladder errand or a villa fetch
   never uses up a trip's turn-in of a tusk: the tusks have their own.

@@ -2732,10 +2732,10 @@ public sealed partial class AutopilotScenario
         }
 
         var closing = ErrandBandClosing(input); // M6 sprint (m6-errand-band-closing): her band's last level: the errand before the trophy and the kill task, whose rewards could carry her past it
-        var trophy = AutopilotQuestRule.First(calls.Where(c => !AsideNow(c.Quest.Key)).OrderByDescending(c => c.Quest.Key == preferredTrophy).ToList());
+        var trophy = NextTrophy(calls, preferredTrophy);
         if (closing is null && trophy is { } call)
         {
-            return StartErrand(then, forced, call.Quest.Key, call.From!, ladder: false, QuestPurpose.Trophy, $"{why}: the trophy {call.Quest.Key} is held and due: the quest station from={call.From} first (D58)");
+            return TurnInTrophy(call, then, forced, why);
         }
 
         if (closing is not null)
@@ -2769,6 +2769,30 @@ public sealed partial class AutopilotScenario
         }
 
         return StartErrand(then, forced, errand.Quest.Key, errand.From!, ladder: true, LadderReason(errand.Quest), $"{why}: the ladder errand {errand.Quest.Key} is due ({errand.Quest.Ladder}): the quest station from={errand.From} first (D118)");
+    }
+
+    private TrophyQuestCall? NextTrophy(IEnumerable<TrophyQuestCall> allowed, string? preferred = null) =>
+        AutopilotQuestRule.First(allowed.Where(c => !AsideNow(c.Quest.Key)).OrderByDescending(c => c.Quest.Key == preferred).ToList());
+
+    private ScenarioStatus? TurnInTrophy(TrophyQuestCall call, QuestThen then, bool forced, string why) =>
+        StartErrand(then, forced, call.Quest.Key, call.From!, ladder: false, QuestPurpose.Trophy, $"{why}: the trophy {call.Quest.Key} is held and due: the quest station from={call.From} first (D58)");
+
+    // An urgent recall skips the ordinary way-home check. After restocking, check held trophies
+    // before leaving town, even when an active kill task will take her back to the same dungeon.
+    private ScenarioStatus? TrophyBeforeDeparture()
+    {
+        if (!_options.LadderQuests || _options.Task.Kind != AutopilotTaskKind.Job || _options.Leases.Steering is not null
+            || _options.Trial is { Phase: LadderTrialPhase.On } || _questTripActive || _trophyTripTried || _errandPending is not null
+            || LadderInput() is not { } input)
+        {
+            return null;
+        }
+
+        var picks = Picks(input.Level);
+        var trophy = NextTrophy(AutopilotQuestRule.Calls(input).Where(c => c.Runs && picks.Allows(c.Quest.Key)));
+        return trophy is not null && ErrandBandClosing(input) is null
+            ? TurnInTrophy(trophy, QuestThen.Home, false, "before leaving home")
+            : null;
     }
 
     private bool _errandAfterTrip; // a ladder errand waits for the trip its caller makes (the stock's, the learn's, an order's lull): TripEnded calls it once the trip has ended well

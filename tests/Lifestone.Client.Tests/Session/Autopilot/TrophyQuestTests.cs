@@ -362,6 +362,20 @@ public sealed class TrophyQuestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_held_due_tusk_at_home_goes_in_before_another_hunt_even_when_the_trip_skipped_the_ordinary_way_home()
+    {
+        ApWorld? world = null;
+        var (w, autopilot) = Climber(tusk: true, spec => TurnIn(spec, world!));
+        world = w;
+        w.Trip.Vendor.StandAt(w.Ground.Home.LifestoneCell, w.Ground.Home.LifestonePoint);
+        w.Run(autopilot, _ => w.Factory.Made.Any(s => s.Kind == StationKinds.Quest || s.Name == "den-fight"), 400);
+        var quest = Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.Quest);
+        Assert.Equal("tusk-female", quest.Arguments[JourneyPlans.QuestArgument]);
+        Assert.Equal(JourneyPlans.FromHome, quest.Arguments[JourneyPlans.FromArgument]);
+        Assert.DoesNotContain("den-fight", Kinds(w));
+    }
+
+    [Fact]
     public void A_held_due_tusk_is_turned_in_from_the_ground_before_the_trip_and_counted_on_the_ladder_line()
     {
         ApWorld? world = null;
