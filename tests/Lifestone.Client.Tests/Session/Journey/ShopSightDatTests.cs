@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Physics;
@@ -20,6 +21,65 @@ namespace Lifestone.Client.Tests.Session.Journey;
 
 public sealed class ShopSightDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
+    [RequiresDatsFact]
+    public void A_short_use_on_Silencias_roof_stays_above_the_street()
+    {
+        var shops = ShopWindow.For(fixture.Dats)!;
+        const uint roof = 0x90D00015;
+        var rim = Frame(roof, new(58.38f, 111.11f, 297.18f));
+        var seller = Frame(roof, new(59.0085f, 107.151f, 297.207f));
+        Assert.True(rim.Distance(seller) > 4);
+        Assert.True(shops.Visible(rim, seller));
+        Assert.True(shops.OnSharedPlatform(rim, seller));
+        Assert.False(shops.OnSharedPlatform(Frame(roof, new(58.38f, 111.11f, 282.01f)), seller));
+        Assert.False(shops.OnSharedPlatform(Frame(roof, new(58.38f, 112.5f, 297.18f)), seller));
+        Assert.False(shops.OnSharedPlatform(Frame(roof, new(58.38f, 111.11f, 282.01f)),
+            Frame(roof, new(59.01f, 107.15f, 282.01f))));
+    }
+
+    [RequiresDatsFact]
+    public void The_rooftop_purchase_opens_from_the_logged_rim_without_a_street_route()
+    {
+        const uint roof = 0x90D00015;
+        const uint vendor = 0x790D0003;
+        var rig = new QuestRig();
+        var shop = new VendorRig(rig.R, 10000);
+        var server = new ScriptedShop(shop);
+        var seller = new QuestThing(2498, "Silencia the Archmage");
+        var glyph = new QuestThing(19410, "Magic Glyph");
+        shop.PlaceAt(vendor, seller.Name, roof, new(59.0085f, 107.151f, 297.207f), 3f, 2498);
+        server.Add(vendor, VendorRig.MiscType).Rows.Add((-1, 0x80006001, glyph.Name, 19410, VendorRig.MiscType, 7750));
+        rig.Put(roof, new(58.38f, 111.11f, 297.18f));
+        var walked = false;
+        rig.OnOpen[vendor] = () =>
+        {
+            rig.Put(roof, new(58.56f, 109.1f, 297.2f));
+            walked = true;
+        };
+        var quest = QuestRig.Quest("roof-buy", new QuestDone(null, null, glyph), null,
+            QuestRig.Step(0, QuestStepKind.Buy, "a Magic Glyph", target: seller, item: glyph, count: 1));
+        var runners = new J1Runner(); // The rig owns the reported position, with no second body following it.
+        var context = new JourneyContext
+        {
+            Character = "Winnie", Account = "test-tools", Log = rig.R.H.Log, Dats = fixture.Dats,
+            Travel = rig.Travel, Spells = rig.Caster.Table, Runners = runners,
+        };
+        var (_, status) = rig.Run(new QuestRun(context, quest, JourneyPlans.FromHome, null), pump: () =>
+        {
+            if (walked)
+            {
+                server.Pump(); // ACE finishes the Use approach before answering with the shop's stock.
+            }
+        });
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.Lines("buy")));
+        Assert.True(walked);
+        Assert.Single(rig.Lines("reach=use on the same platform"));
+        Assert.Empty(rig.Travel.Requests);
+        Assert.Empty(runners.Requests);
+        Assert.Equal(1, server.Buys);
+        Assert.Single(rig.Lines("buy: check after: 1 Magic Glyph (+1), paid 7750"));
+    }
+
     [RequiresDatsFact]
     public void Every_catalog_shop_has_a_visible_customer_position_and_windows_also_pass_the_renderers_portal_test()
     {

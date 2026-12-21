@@ -80,6 +80,41 @@ public sealed class ThinkingThreadTests
     }
 
     [Fact]
+    public async Task A_route_can_finish_while_the_gear_worker_is_busy()
+    {
+        using var routes = new ThinkingThread(new RecordingLogSink());
+        using var gear = new ThinkingThread(new RecordingLogSink(), "lifestone-gear");
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var limit = TimeSpan.FromSeconds(10);
+        var search = gear.Run("outfit search", () =>
+        {
+            started.SetResult();
+            if (!release.Wait(limit))
+            {
+                throw new TimeoutException("Gear worker was never released");
+            }
+        });
+
+        try
+        {
+            await started.Task.WaitAsync(limit);
+            var route = routes.Queue("first plan", () => 42);
+            routes.Start(waitMilliseconds: 0);
+            await route.Task.WaitAsync(limit);
+            routes.Pump();
+            Assert.Equal(42, route.Result);
+            Assert.False(routes.HoldsDecisions);
+            Assert.False(search.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            await search.WaitAsync(limit);
+        }
+    }
+
+    [Fact]
     public void Jobs_run_one_at_a_time_in_the_order_given()
     {
         using var thinking = new ThinkingThread(new RecordingLogSink());

@@ -431,6 +431,14 @@ public sealed class CorpseLooter
             return false;
         }
 
+        // Identification can span several frames. Honor the current orders at the
+        // point of use or discard, even if a different selector supplies the stone.
+        if (!state.Objects.TryGet(old.Guid, out var stone) || Wardrobe.For(state).IsPinned(old.Guid)
+            || OrderKeeps.For(state).ReasonOf(stone.Weenie.WeenieClassId) is not null)
+        {
+            return false;
+        }
+
         if (read.Appraisal.ItemMana is > 0 || old.DestroyChance >= 1)
         {
             if (_spent || state.Self.Guid == 0)

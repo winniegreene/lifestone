@@ -202,13 +202,13 @@ public sealed class AutopilotSettingsPlayKeysTests : IDisposable
         Assert.Contains(notes, n => n.StartsWith($"{given} overrides the settings file: f says {key} = {k.FileWord}", StringComparison.Ordinal));
     }
 
-    /// <summary>Her sprint's file is unchanged by these keys: each is at its default, so she plays as she did.</summary>
+    /// <summary>The sprint opts into field upgrades. Other play keys in this table keep their defaults.</summary>
     [Fact]
-    public void Qwinnie_s_template_holds_every_key_at_its_default()
+    public void Qwinnies_template_enables_field_upgrades_and_keeps_the_other_play_defaults()
     {
         var read = AutopilotSettingsFile.Parse(File.ReadAllText(RepositoryFiles.PathOf("tools", "templates", "Autopilot-Qwinnie.ini")));
         Assert.Empty(read.Problems);
-        Assert.All(Keys, k => Assert.Equal(k.Default, AutopilotSettingsFile.SettingText(read.Settings, k.Key)));
+        Assert.All(Keys, k => Assert.Equal(k.Key == "outfit_field" ? "on" : k.Default, AutopilotSettingsFile.SettingText(read.Settings, k.Key)));
     }
 
     /// <summary>The options that need another judge read off without it and say so by their named TODO: the key hands the word over and leaves that to the option, and its note names what it needs.</summary>

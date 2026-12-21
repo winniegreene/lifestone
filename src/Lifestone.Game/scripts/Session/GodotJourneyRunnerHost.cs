@@ -99,13 +99,16 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
         (_mode, _workers, _den, _ground, _log, _thinking) = (mode, services.Workers, den, ground, log, thinking);
         _setupRadius = HostileCreatureFeed.SetupRadii(dats); // each creature's own radius for the runner's creature layer (nav-creature-radius-host)
         _setupExtent = DoorCrossings.SetupExtents(dats); // M5 5 d2: built once per host, every leg's door feed and the fight walk read the doors' own sizes
-        _planner = new JourneyLegPlanner(dats, services.CellStructures, g => g.Key == _ground.Key && _den is { } built ? built.Result : null, ground: _ground); // M5 3 p1: the journey's own ground (2-R12); M6 14 body: any other ground's graph (or the journey ground's with no den station) is built from the dats at its first use
+        _planner = new JourneyLegPlanner(dats, services.CellStructures, g => g.Key == _ground.Key && _den is { } built ? built.Result : null, ground: _ground, hub: services.JourneyHub); // M5 3 p1: the journey's own ground (2-R12); M6 14 body: any other ground's graph (or the journey ground's with no den station) is built from the dats at its first use
         _feeds = new PlayerBodyFeeds(services.Workers, log);
         _body = new LegBody(this);
         _tours = new JourneyGroundTours(log, LogCategory);
         if (thinking is not null)
         {
-            WarmHubAhead(log);
+            if (!services.JourneyHub.TryStart(() => WarmHubAhead(log)))
+            {
+                log.Info(LogCategory, "reusing the Town Network warm-up across ground changes");
+            }
         }
     }
 
@@ -114,17 +117,17 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
     /// each of its portals (<see cref="JourneyLegPlanner.HubWarmUp"/>), on a thread of its own below normal priority, while the run's first stops (the Academy, the buff bot) go on: it holds nothing, the memo being safe on several threads.
     /// A leg in the Town Network meanwhile works out what it still needs as before. Logged at its end with its time; a failure is logged loudly and costs only the head start.
     /// </summary>
-    private void WarmHubAhead(ILogSink log)
+    private System.Threading.Tasks.Task<bool> WarmHubAhead(ILogSink log)
     {
         if (_planner.HubWarmUp(TravelRoutes.Default, JourneyLegPlanner.TownNetwork) is not { } warm)
         {
             log.Warn(LogCategory, "the Town Network's rooms cannot be worked out ahead: the travel file names no portal into or out of it");
-            return;
+            return System.Threading.Tasks.Task.FromResult(false);
         }
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         log.Info(LogCategory, "the Town Network's rooms are worked out ahead on a thread of their own (below normal), while the run's first stops go on", new LogField("walks_asked", warm.Walks));
-        _ = LowPriorityWork.Run("hub-rooms", () =>
+        return LowPriorityWork.Run("hub-rooms", () =>
         {
             try
             {
@@ -139,6 +142,7 @@ public sealed class GodotJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalks, 
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 log.Error(LogCategory, "the Town Network's rooms could not be worked out ahead: the legs there work them out as before", new LogField("error", e.GetType().Name), new LogField("message", e.Message));
+                return false;
             }
 
             return true;

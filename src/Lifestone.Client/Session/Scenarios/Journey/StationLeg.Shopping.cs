@@ -42,10 +42,14 @@ public abstract partial class StationLeg
         if (S.State.Objects.TryGet(vendor.Guid, out var known) && known.Position is { } start && Customer is { } here)
         {
             LogLive(start);
-            crowded = here.Distance(start) < ShopLeg.StandOff - NavGoal.DefaultStopTolerance;
-            if (!crowded && here.Distance(start) <= ShopLeg.ReachOf(known) && InSight(known, here, start))
+            var distance = here.Distance(start);
+            crowded = distance < ShopLeg.StandOff - NavGoal.DefaultStopTolerance;
+            var inReach = distance <= ShopLeg.ReachOf(known);
+            if (!crowded && (inReach || ShopWindow.For(Context.Dats)?.OnSharedPlatform(here, start) == true) &&
+                InSight(known, here, start))
             {
-                Log($"vendor: already at {vendor.Name}, staying here");
+                Log(inReach ? $"vendor: already at {vendor.Name}, staying here"
+                    : $"vendor: reach=use on the same platform as {vendor.Name} at {distance:0.00} m, the open walks the last steps");
                 found(vendor.Guid);
                 yield break;
             }

@@ -62,7 +62,7 @@ public sealed partial class NavRunner
                 new LogField("npc", string.Create(CultureInfo.InvariantCulture, $"0x{body.Guid:X8}:{body.Name}")),
                 new LogField("metres", Vector2.Distance(here.Global, body.Centre)),
                 new LogField("disc_m", NpcBodies.DiscRadius(body.Radius)));
-            Plan(now, position, replan: true, "npc");
+            PlanOrQueue(now, position, replan: true, "npc");
             return true;
         }
 

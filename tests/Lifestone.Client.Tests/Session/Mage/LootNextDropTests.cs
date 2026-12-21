@@ -46,10 +46,10 @@ public sealed class LootNextDropTests
 
     /// <summary>
     /// 15:54:43 and 15:54:51: at burden 24,798 of 22,200 under the hour's line 112% (24,864), the swap dropped the Puffy Tunic (v/b 16.4) for a Goblet (20.38) and took it at 15:54:49; the next corpse's swap for the Studded Leather
-    /// Pauldrons (33.74) dropped the Goblet at 15:54:52 and the Yoroi Girth. Left as the next drop, the Goblet is never taken, the Tunic is never dropped for it, and the second corpse ends with the same pack in two fewer actions.
+    /// Pauldrons (33.74) dropped the Goblet at 15:54:52 and the Yoroi Girth. Replay both the unprofitable swap and a profitable one to isolate the next-drop check.
     /// </summary>
     [Fact]
-    public void A_swap_that_would_make_the_find_the_packs_lowest_is_not_made_and_the_next_corpse_ends_with_the_same_pack_in_fewer_actions()
+    public void The_next_drop_check_saves_actions_whether_or_not_the_second_corpse_pays_for_the_swap()
     {
         var tunic = new CarriedLoot(0x8000606F, "Puffy Tunic", 935, 57);
         var girth = new CarriedLoot(0x80005B93, "Yoroi Girth", 14_441, 453);
@@ -61,14 +61,14 @@ public sealed class LootNextDropTests
         var leggings = new MageLootItem(0x80005FBF, "Leather Leggings", Armor, 13_678, 796);
         var coins = new MageLootItem(0x80006001, "Pyreal", Money, 52, 0);
 
-        (int Takes, int Drops, List<uint> Pack) Run(bool check)
+        (int Takes, int Drops, List<uint> Pack) Run(bool check, MageLootItem replacement)
         {
             var rules = Rules(check);
             var pack = new List<CarriedLoot> { tunic, girth, scroll };
             var burden = 24_798L;
             var takes = 0;
             var drops = 0;
-            foreach (var corpse in new[] { new[] { turban, goblet, brew }, new[] { coins, leggings, pauldrons } })
+            foreach (var corpse in new[] { new[] { turban, goblet, brew }, new[] { coins, leggings, replacement } })
             {
                 var plan = rules.Plan("Corpse of Tusker Guard", "Qwinnie", corpse, (int)burden, 22_200, freeSlots: 46, sellLoot: pack, loadLinePercent: 112);
                 foreach (var d in plan.Drops)
@@ -93,11 +93,21 @@ public sealed class LootNextDropTests
             return (takes, drops, pack.Select(p => p.Guid).Order().ToList());
         }
 
-        var before = Run(check: false);
-        var after = Run(check: true);
-        Assert.Equal((4, 3), (before.Takes, before.Drops)); // the Turban, the Goblet, the coins, the Pauldrons; the Tunic, the Goblet and the Girth dropped (the live log's three drops)
+        var uncheckedReplay = Run(check: false, pauldrons);
+        Assert.Equal((3, 1), (uncheckedReplay.Takes, uncheckedReplay.Drops));
+        var replay = Run(check: true, pauldrons);
+        Assert.Equal((2, 0), (replay.Takes, replay.Drops)); // only the turban and coins
+        Assert.Equal(new[] { tunic.Guid, girth.Guid, scroll.Guid, turban.Guid }.Order(), replay.Pack);
+
+        // The recorded 9,919 would lose money on the girth alone. Raise only the payout
+        // so the second trade clears both drops, and check the original action savings.
+        var profitable = pauldrons with { Value = 16_000 };
+        var before = Run(check: false, profitable);
+        var after = Run(check: true, profitable);
+        Assert.Equal((4, 3), (before.Takes, before.Drops));
         Assert.Equal((3, 2), (after.Takes, after.Drops)); // no Goblet taken, no Goblet dropped
-        Assert.Equal(before.Pack, after.Pack); // the same pack: the scroll, the Turban, the Pauldrons (over the scroll's 33.33: not the next drop)
+        Assert.Equal(before.Pack, after.Pack);
+        Assert.Equal(new[] { scroll.Guid, turban.Guid, pauldrons.Guid }.Order(), after.Pack);
 
         var first = Rules().Plan("Corpse of Tusker Guard", "Qwinnie", [turban, goblet, brew], 24_798, 22_200, freeSlots: 46, sellLoot: [tunic, girth, scroll], loadLinePercent: 112);
         Assert.Equal(MageLootVerdict.NextDrop, first.VerdictOf(goblet.Guid));

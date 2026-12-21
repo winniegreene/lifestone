@@ -6,6 +6,7 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Play;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.CharacterCreation;
@@ -450,6 +451,7 @@ public sealed class RunnerLegs
     {
         ArgumentNullException.ThrowIfNull(runner);
         _runner = runner;
+        _checking = null;
         ExpirePatches(clock);
         TakeBody(runner);
         if (_rooms.Plan(from.CellId, from.Origin, goal.CellId, goal.Origin) is null)
@@ -482,6 +484,7 @@ public sealed class RunnerLegs
         ArgumentNullException.ThrowIfNull(runner);
         description = string.Empty;
         _runner = runner;
+        _checking = null;
         _spot = false;
         ExpirePatches(clock);
         TakeBody(runner);
@@ -490,9 +493,18 @@ public sealed class RunnerLegs
             return off; // M6 14 pit-hold: no hold and no tour leg begins in a cell no walk starts from
         }
 
-        var walk = _ground.Walk;
-        var refused = 0;
-        for (var tries = 0; tries < _tour.Waypoints; tries++)
+        return NextWaypoint(runner, from, now, clock, 0, out description);
+    }
+
+    // The tour reads live objects. Only its room-to-room path check can run on the route
+    // worker. Preserve the bound across frames even if every waypoint is unreachable.
+    private sealed record WaypointCheck(ThinkingJob<bool> Job, CellFrame Goal, int Refused);
+    private WaypointCheck? _checking;
+
+    private bool NextWaypoint(NavRunner runner, CellFrame from, double now, double clock, int refused, out string description)
+    {
+        description = string.Empty;
+        while (refused < _tour.Waypoints)
         {
             if (_tour.Next(from.CellId, clock) is not { } cellId)
             {
@@ -516,28 +528,52 @@ public sealed class RunnerLegs
                 return true;
             }
 
-            if (GoalOutOfAvoid(cellId, from.Origin) is not { } room || _rooms.Plan(from.CellId, from.Origin, cellId, room.Origin) is null)
+            if (GoalOutOfAvoid(cellId, from.Origin) is { } room)
             {
-                _log.Warn(LogCategory, "no walk joins the player's cell and a waypoint", new LogField("from", $"0x{from.CellId:X8}"), new LogField("to", $"0x{cellId:X8}"));
-                _tour.LegFailed(cellId, clock); // M6 14 pit-hold: rested as a failed leg's cell, so the tour offers what a walk reaches instead of the same cell each second
-                refused++;
-                continue;
+                if (runner.Options.Thinking is { } worker)
+                {
+                    var job = worker.Queue("tour waypoint", () => _rooms.Plan(from.CellId, from.Origin, cellId, room.Origin) is not null);
+                    _checking = new(job, room, refused);
+                    _goalCell = cellId;
+                    _active = true;
+                    _pacing.Stop();
+                    runner.Pause();
+                    description = $"checking the walk from 0x{from.CellId:X8} to 0x{cellId:X8} on the route worker";
+                    return true;
+                }
+
+                if (_rooms.Plan(from.CellId, from.Origin, cellId, room.Origin) is not null)
+                {
+                    description = StartWaypoint(runner, from, room, now, clock);
+                    return true;
+                }
             }
 
-            Legs++;
-            _goalCell = cellId;
-            _legStart = clock;
-            _dwellUntil = double.NaN;
-            _active = true;
-            _pacing.BeginWalk(now);
-            runner.Start(NavGoal.ToPoint(NavMap.FromCellFrame(room), cellId) with { StopTolerance = walk.StopWithinMetres }, now);
-            description = $"leg {Legs} from 0x{from.CellId:X8} to 0x{cellId:X8} on the runner (the room graph)";
-            return true;
+            RefuseWaypoint(from, cellId, clock);
+            refused++;
         }
 
         _active = false;
         Failure = $"no walk joins the player's cell 0x{from.CellId:X8} and any waypoint of the ground's tour (the player stands off the walkable cells or they are cut)";
         return false;
+    }
+
+    private void RefuseWaypoint(CellFrame from, uint cellId, double clock)
+    {
+        _log.Warn(LogCategory, "no walk joins the player's cell and a waypoint", new LogField("from", $"0x{from.CellId:X8}"), new LogField("to", $"0x{cellId:X8}"));
+        _tour.LegFailed(cellId, clock);
+    }
+
+    private string StartWaypoint(NavRunner runner, CellFrame from, CellFrame room, double now, double clock)
+    {
+        Legs++;
+        _goalCell = room.CellId;
+        _legStart = clock;
+        _dwellUntil = double.NaN;
+        _active = true;
+        _pacing.BeginWalk(now);
+        runner.Start(NavGoal.ToPoint(NavMap.FromCellFrame(room), _goalCell) with { StopTolerance = _ground.Walk.StopWithinMetres }, now);
+        return $"leg {Legs} from 0x{from.CellId:X8} to 0x{_goalCell:X8} on the runner (the room graph)";
     }
 
     /// <summary>
@@ -708,6 +744,36 @@ public sealed class RunnerLegs
             return FightWalkStatus.Idle;
         }
 
+        if (_checking is { } check)
+        {
+            if (!check.Job.IsSettled)
+            {
+                return FightWalkStatus.Walking;
+            }
+
+            _checking = null;
+            if (check.Job.Error is { } error)
+            {
+                Failure = $"the tour waypoint check failed: {error.GetBaseException().Message}";
+                _active = false;
+                return FightWalkStatus.Failed;
+            }
+
+            if (!check.Job.Result)
+            {
+                RefuseWaypoint(position, _goalCell, clock);
+                if (!NextWaypoint(runner, position, now, clock, check.Refused + 1, out var next))
+                {
+                    return FightWalkStatus.Failed;
+                }
+
+                _log.Info(LogCategory, next);
+                return FightWalkStatus.Walking;
+            }
+
+            _log.Info(LogCategory, StartWaypoint(runner, position, check.Goal, now, clock));
+        }
+
         if (Holding)
         {
             if (!_pacing.HoldOver(clock))
@@ -769,11 +835,12 @@ public sealed class RunnerLegs
     /// <summary>Drops the leg and releases the runner's keys; a leg under way (not a hold) logs its walking seconds, which stay in <see cref="WalkSecondsTotal"/> (M6 item 0 a5, <c>m6-walk-cancel-seconds</c>).</summary>
     public void Abandon()
     {
-        if (_active && !Holding)
+        if (_active && !Holding && _checking is null)
         {
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"leg {Legs} to {(_spot ? "the spot in " : string.Empty)}0x{_goalCell:X8} cancelled after walk_s={_pacing.WalkSeconds:0.0} (counted in the walk's total {_pacing.TotalWalkSeconds:0.0} s: m6-walk-cancel-seconds)"));
         }
 
+        _checking = null;
         _active = false;
         _pacing.Stop();
         _runner?.Cancel("the leg was cancelled"); // the runner's own end line, so a cancelled leg's walking is on record

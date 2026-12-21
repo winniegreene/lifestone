@@ -245,6 +245,20 @@ public partial class PortalSpaceChecks : Node
         arbiter.Follow("check-c", worldVisible: true);
         var followReleased = arbiter.Held("check-c") == 0 && arbiter.Visible && !root.Disable3D;
         arbiter.Changed -= OnChanged;
+        var sky = new List<bool>();
+        arbiter.SkyChanged += sky.Add;
+        arbiter.SetLandscapeVisible(false);
+        var enclosed = !arbiter.SkyVisible && arbiter.Visible && !root.Disable3D;
+        arbiter.Hide("check-tunnel");
+        arbiter.SetLandscapeVisible(true);
+        arbiter.SetLandscapeVisible(false);
+        arbiter.Unhide("check-tunnel");
+        var stillInside = !arbiter.SkyVisible && arbiter.Visible;
+        arbiter.SetLandscapeVisible(true);
+        arbiter.SkyChanged -= sky.Add;
+        Check("the sky stays paused across an indoor portal and resumes at the first outdoor view",
+            enclosed && stillInside && arbiter.SkyVisible && sky.SequenceEqual([false, true]),
+            $"enclosed={enclosed} stillInside={stillInside} sky events={string.Join(",", sky)}");
         Note("end");
 
         Check(

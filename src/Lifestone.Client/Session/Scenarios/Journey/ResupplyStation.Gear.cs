@@ -1184,8 +1184,11 @@ public sealed partial class ResupplyRun
     /// server's answer; the caller reads the mode again (check after) and waits for the next visit only when peace did not land.
     /// </summary>
     private IEnumerable<ActionHandle?> EnterPeaceForSwap(SelfEquipChoice choice)
+        => EnterPeaceForSwap(Text($"'{choice.Name}' 0x{choice.Guid:X8}"));
+
+    private IEnumerable<ActionHandle?> EnterPeaceForSwap(string what)
     {
-        Log(Text($"gear: the combat mode is {S.State.Self.Qualities.CombatMode}: setting peace for the swap of '{choice.Name}' 0x{choice.Guid:X8}"));
+        Log(Text($"gear: the combat mode is {S.State.Self.Qualities.CombatMode}: setting peace for the swap of {what}"));
         var peace = S.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Automation);
         yield return peace;
         Log(Text($"gear: peace for the swap: {Describe(peace)}; the mode is {S.State.Self.Qualities.CombatMode} now"));

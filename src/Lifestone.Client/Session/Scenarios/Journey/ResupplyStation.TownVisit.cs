@@ -95,6 +95,11 @@ public sealed partial class ResupplyRun
         }
 
         var (back, worn) = BankTouchDue(plan, BankBook.Shared.Pieces, memory.Released);
+        if (_outfit?.Plan.Kind == ArmourSetKind.Keep)
+        {
+            worn = 0; // the keep protects a deferred winner, but the visit does not need to retrieve it
+        }
+
         var later = Context.Facts.BuffBotOn?.Invoke() == true;
         var give = later ? 0 : BankBook.Deposits(S.State, id => Context.Spells.TryGetValue(id, out var info) ? info.Name : null, static _ => { }, plan, memory.Released).Count;
         if (back + worn + give == 0)

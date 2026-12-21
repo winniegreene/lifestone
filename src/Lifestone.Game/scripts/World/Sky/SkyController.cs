@@ -103,11 +103,11 @@ public partial class SkyController : Node
             Renderer.Initialize(models, shaders, services.Render.Materials);
             AddChild(Renderer);
 
-            // M2: the sky view draws only while the 3D world does (portal space hides it, WorldVisibility); it starts again
-            // with the world's first frame.
+            // The clock and shaders keep advancing indoors. Only render the sky texture when
+            // the main camera can sample it, including the first frame looking out of a door.
             _worldVisibility = services.WorldVisibility;
-            _worldVisibility.Changed += OnWorldVisibilityChanged;
-            Renderer.View.Paused = !_worldVisibility.Visible;
+            _worldVisibility.SkyChanged += OnSkyVisibilityChanged;
+            Renderer.View.Paused = !_worldVisibility.SkyVisible;
             if (_environment?.Environment is { } mainEnvironment)
             {
                 mainEnvironment.BackgroundMode = Godot.Environment.BGMode.Sky;
@@ -153,7 +153,7 @@ public partial class SkyController : Node
 
     private WorldVisibility? _worldVisibility;
 
-    private void OnWorldVisibilityChanged(bool visible)
+    private void OnSkyVisibilityChanged(bool visible)
     {
         if (Renderer is not null)
         {
@@ -165,7 +165,7 @@ public partial class SkyController : Node
     {
         if (_worldVisibility is not null)
         {
-            _worldVisibility.Changed -= OnWorldVisibilityChanged;
+            _worldVisibility.SkyChanged -= OnSkyVisibilityChanged;
             _worldVisibility = null;
         }
 

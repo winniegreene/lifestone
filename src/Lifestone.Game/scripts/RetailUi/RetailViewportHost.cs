@@ -145,6 +145,7 @@ public sealed class RetailViewportHost : IUiViewportHost
             }
 
             entry.Picture = null;
+            entry.Layout = null;
         }
     }
 
@@ -186,12 +187,18 @@ public sealed class RetailViewportHost : IUiViewportHost
         if (entry.Picture is not null && !GodotObject.IsInstanceValid(entry.Picture))
         {
             entry.Picture = null;
+            entry.Layout = null;
         }
 
         var texture = entry.Source?.Texture;
         if (texture is null || !entry.Visible)
         {
-            entry.Picture?.Hide();
+            if (entry.Layout is not null)
+            {
+                entry.Picture?.Hide();
+                entry.Layout = null;
+            }
+
             return;
         }
 
@@ -203,7 +210,15 @@ public sealed class RetailViewportHost : IUiViewportHost
 
         var rect = WindowRect(entry.Box);
         var size = texture.GetSize();
-        var surface = SurfaceNodeOf(id);
+        var surface = _tiles?.SurfaceOf(id);
+        // A viewport texture updates in place. Its sprite only needs to change if
+        // the source, dimensions, hole or owning surface changed since the last frame.
+        var layout = new PictureLayout(texture, size, rect, surface, _scale);
+        if (entry.Layout == layout)
+        {
+            return;
+        }
+
         var parent = surface ?? _container;
         if (entry.Picture.GetParent() != parent)
         {
@@ -213,32 +228,20 @@ public sealed class RetailViewportHost : IUiViewportHost
 
         // On the viewport element's surface the node is at the hole's origin and scaled by the UI scale (a tile at surface pixel p covers window pixels
         // p x scale), so the picture sits at the origin and is scaled to the hole's size over the node's scale; above the surface's own tiles.
-        entry.Picture.Texture = texture;
+        if (entry.Picture.Texture != texture)
+        {
+            entry.Picture.Texture = texture;
+        }
+
         entry.Picture.Position = surface is null ? rect.Position : Vector2.Zero;
         var factor = surface is null ? 1f : 1f / _scale;
         entry.Picture.Scale = size.X > 0 && size.Y > 0 ? new Vector2(rect.Size.X / size.X * factor, rect.Size.Y / size.Y * factor) : Vector2.One;
         entry.Picture.ZIndex = surface is null ? 0 : 1;
         entry.Picture.Show();
+        entry.Layout = layout;
     }
 
-    /// <summary>The node of the surface viewport element <paramref name="viewportElementId"/> owns, or null while it has none (nothing is drawn on it yet).</summary>
-    private Node2D? SurfaceNodeOf(uint viewportElementId)
-    {
-        if (_tiles is null)
-        {
-            return null;
-        }
-
-        foreach (var rootId in _tiles.RootIds)
-        {
-            if (_tiles.TryGetFrame(rootId, out var frame) && frame.ElementId == viewportElementId)
-            {
-                return _tiles.NodeOf(rootId);
-            }
-        }
-
-        return null;
-    }
+    private readonly record struct PictureLayout(Texture2D Texture, Vector2 Size, Rect2I Rect, Node2D? Surface, int Scale);
 
     private sealed class Entry
     {
@@ -251,5 +254,7 @@ public sealed class RetailViewportHost : IUiViewportHost
         public IUiViewportSource? Source { get; set; }
 
         public Sprite2D? Picture { get; set; }
+
+        public PictureLayout? Layout { get; set; }
     }
 }

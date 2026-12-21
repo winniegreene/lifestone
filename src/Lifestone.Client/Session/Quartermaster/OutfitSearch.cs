@@ -346,7 +346,7 @@ public static class OutfitSearch
 
     /// <summary>
     /// The search's game-thread part: its inputs frozen, nothing scored. <paramref name="frame"/> (<see cref="HerFrame.Frozen"/>) gives the profiles' sheets and the pool's skills; the pins are read now. The rest
-    /// runs on the thinking thread (<see cref="OutfitSearchStart.Run"/>), then <see cref="OutfitSearchJob.Finish"/> picks on the game thread.
+    /// runs on the thinking thread (<see cref="OutfitSearchStart.Run"/>), including the final pick in the live visit.
     /// </summary>
     /// <param name="owned">Everything she owns, worn pieces as <see cref="ArmourPlace.Worn"/>.</param>
     /// <param name="worn">What she wears and wields now.</param>
@@ -836,6 +836,13 @@ public sealed class OutfitSearchStart
     /// <summary>The search after <see cref="Run"/>, or null before it ends.</summary>
     public OutfitSearchJob? Job { get; private set; }
 
+    /// <summary>Finish on the same worker as the scores. Only the caller applies the resulting plan.</summary>
+    internal OutfitSearchResult RunAndPick(bool report)
+    {
+        Run(OutfitSearch.Cores);
+        return Job!.Finish(report);
+    }
+
     /// <summary>The search and its exact scores on <paramref name="cores"/> threads, the asking one among them, the helpers at below-normal priority. The thinking thread's.</summary>
     /// <param name="cores">The threads that score; every pick is the same for any count.</param>
     public void Run(int cores)
@@ -848,7 +855,7 @@ public sealed class OutfitSearchStart
     }
 }
 
-/// <summary>A search between its game-thread part and its pick: the exact scores run here on the thinking thread (<see cref="RunExact"/>), then <see cref="Finish"/> picks on the game thread.</summary>
+/// <summary>The frozen search. Exact scoring and the final pick can both run on a worker.</summary>
 public sealed class OutfitSearchJob
 {
     private readonly double _margin;

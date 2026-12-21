@@ -69,6 +69,28 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void A_loose_mote_and_combined_units_do_not_end_carrier_preference_before_sixteen()
+    {
+        var (r, walk) = MoteRig(diamonds: 0, fight: o => o with
+        {
+            WantCarriers = [new WantCarrier(23082, PyrealMote, 0.04, "Pyreal Mote")],
+            Until = new FightUntil(PyrealMote, 16, null) { Chain = [PyrealMote, 6355, 6354, 6329] },
+        });
+        HoldStack(r, 0x80007500, PyrealMote, 1);
+        HoldStack(r, 0x80007501, 6329, 1);
+        var scenario = r.Scenario(walk);
+        for (var i = 0; i < 200 && r.Frame(scenario) == ScenarioStatus.Running; i++)
+        {
+            if (r.Log.Lines.Any(l => l.Contains("tour: the carriers of", StringComparison.Ordinal)))
+            {
+                break;
+            }
+        }
+
+        Assert.Contains(r.Log.Lines, l => l.Contains("tour: the carriers of Pyreal Mote first", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void An_open_ended_mote_hunt_with_no_diamond_scarab_and_no_creature_in_view_hunts_and_does_not_end_on_its_first_frame()
     {
         var (r, walk) = MoteRig(diamonds: 0);

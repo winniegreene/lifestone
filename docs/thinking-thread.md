@@ -6,15 +6,20 @@ commit messages of `m6/thinking-thread` (sprint 15's long frames, the plans' tim
 
 ## 1. The thread
 
-`Lifestone.Client.Scheduling.ThinkingThread`: one dedicated background thread, `lifestone-thinking`, at
-`ThreadPriority.BelowNormal`, with a 16 MiB stack (as the world walk's planner threads). It runs one job at a time.
-A queued walk or pilot plan gets priority over waiting background work such as outfit reference maps.
-The running job finishes first. Both queues preserve submission order, and after eight foreground jobs
-a waiting background job gets a turn. So the thinking never takes more than one processor, and it runs under the game's own main and render
-threads, the local server and every other program at normal priority. The thread starts with the first job. One
-exception: the outfit search scores on up to four cores at below-normal priority (the owner, 2026-12-11). Its job
-shares its loops with three helper threads of its own at `ThreadPriority.BelowNormal` (`BelowNormalGang`,
-`OutfitSearch.Cores`) and ends them when it ends ([rating.md](rating.md) section 13, "Off the game thread").
+The Godot autopilot owns two instances of `Lifestone.Client.Scheduling.ThinkingThread`.
+`lifestone-thinking` handles routes and steering. `lifestone-gear` handles the outfit search,
+its final choice and report, and the evaluation of newly acquired pieces. A long search cannot
+occupy the route queue. Both workers run inside the game process at `ThreadPriority.BelowNormal`,
+start with their first job and reserve a 16 MiB stack each. Each runs one job at a time.
+Queued plans take precedence over background work, with a turn for background work after
+eight foreground jobs. Outfit scoring can also use three below-normal helper threads
+(`BelowNormalGang`, `OutfitSearch.Cores`, [rating.md](rating.md) section 13).
+
+With `outfit_field = on`, a qualifying pickup starts a current-ground search via
+`RatingDesk.Think` and `ThinkingThread.Run`. This job never holds decisions. The fight keeps
+casting and walking while it runs. Only the game thread may change stance or equipment.
+At a safe choice between kills it checks the snapshot against the character and inventory
+again before using the result. See [session.md](session.md) section 65 for the safety checks.
 
 ## 2. Holding jobs and the hold
 
@@ -24,9 +29,8 @@ place, keeps them still:
 
 1. A runner queues its plan during the autopilot's frame (`ThinkingThread.Queue`). From then on `Computing` and
    `HoldsDecisions` are true.
-2. After the frame, the autopilot host hands the queued jobs to the thread (`Start`) and waits for them up to
-   `AutopilotHost.ThinkingWaitMilliseconds` (8 ms, half a 60 Hz frame). A plan back by then is taken up in the next
-   frame with no stand.
+2. At the end of the autopilot step the host dispatches queued work with `Start(waitMilliseconds: 0)`.
+   It spends no frame time waiting for completion.
 3. Each frame begins with `Pump`: the game-thread part of each job that ended (the map's loan returned).
 4. While `HoldsDecisions`, `AutopilotHost._Process` runs none of the autopilot: its decisions wait, while the frames
    are drawn, the network read, the physics stepped and the sound played. The end of each wait is one line:
@@ -47,11 +51,11 @@ A job that does not hold (`ThinkingThread.Run`) is handed over at once and keeps
 no frame touches while it runs. The leg's rooms warm-up (`JourneyLegPlanner.RoomsWarmUp`) is one: the leg waits for it,
 and it runs in turn with the plans.
 
-## 3. A walk's first plan
+## 3. Initial paths and obstacles
 
-`NavRunner.PlanOrQueue` sends to the thread only the plan a run makes while it has no route: its first (`why=start`), and
-the plans after a wait for tiles (`why=tiles`) or for an NPC in the lane (`why=npc-in-lane`). In each the body stands.
-The work is split three ways:
+`NavRunner.PlanOrQueue` handles the initial path, retries after tile or NPC waits, and
+replacements when a creature or NPC obstructs the active route. The runner returns from
+the step as soon as it queues a replacement. The work is split three ways.
 
 - `PreparePlan` (the game thread): the creature layer from its feed, the kept portals, the jump reach and plate speed,
   the scars' discs, and the NPC bodies' feed read (`NpcBodies.Fill`). The game's objects are read only on the game thread.
@@ -64,13 +68,17 @@ The work is split three ways:
 
 `Plan` runs the same three in one step. Every other call site uses it, and so does every host without a thinking thread.
 
+**Hunting waypoints.** The tour chooses a candidate from live objects on the game thread.
+`RunnerLegs` queues the room graph's path check on the route worker before starting the walk.
+A failed check rests that cell and continues the bounded search on a later frame. Cancelling
+the walk discards the pending result. Explicit spot requests still need an immediate answer.
+
 **The raised start's check.** Before a leg makes its runner, it checks with a bare plan over its source whether the body
 stands raised on a counter (FC-a2, `JourneyRunLeg.BeforeRun`). With the body's thinking thread
 (`IJourneyLegBody.Thinking`), that plan is a holding job too, with the walk map lent. The next step takes it up
 (`the raised start's check plan came back from the thinking thread compute_ms= waited_ms=`) and goes on with the same
 source and goal (`BeginRun`): the step off the counter, or the runner. Without one, it plans in the leg's step.
-The replans of a walk stay in their step: the body is running, and they have their own follow-ups in the same step (a
-replan that reproduced the refused path, the stuck ladder's reset).
+Replans with immediate follow-up checks, such as testing a refused path or resetting stuck recovery, stay in their step.
 
 **The pilot's plan.** A route the ghost pilot takes (docs/wayfinding.md, "The ghost pilot") has its whole key plan made on the ghost before the
 first key. With the thread that is a holding job too (`pilot <name>`), queued in the step that takes the route's plan up, after the game thread
@@ -93,7 +101,7 @@ The route's own plan of a fight leg still holds the decisions. It reads the grou
 step (the tour's distances, a stuck spot's patch, a leg's begin): `TODO(thinking-fight-route-plan)`. The journeys' pilot plans hold the decisions
 as before.
 
-**A slow plan stands the body.** A plan not back within the wait runs its slow part on the game thread
+**A slow plan stands the body.** A path still outstanding at dispatch runs its safety step on the game thread
 (`NavRunner.PlanSlow`): every key released, and one line,
 `the plan is on the thinking thread: the body stands until it is back (the frames go on)`. A body never runs on keys no
 step steers. When it is back: `the plan came back from the thinking thread compute_ms= waited_ms= stood=yes|no`.
@@ -130,7 +138,9 @@ thread. At shutdown the copy prints what waits (up to 2 s), then nothing more.
 one of the rooms a hop drops her in to the front of one of the network's portals: the hop's own front, front room and
 kept portals, as `PortalHopLeg` walks them. Each is planned bare and with the portals kept off.
 
-`GodotJourneyRunnerHost` starts the warm-up when the autopilot's walks are made (the run's start), on a thread of its own
+`GameServices.JourneyHub` shares this geometry cache across ground changes for the same open game data.
+The first `GodotJourneyRunnerHost` with a route worker starts the work. Later hosts reuse it even if it is
+still running. A failed attempt permits a retry on the next ground. The warm-up runs on a thread of its own
 below normal priority (`LowPriorityWork`, `lifestone-hub-rooms`), while the run's first stops go on (the Academy, the
 buff bot). It holds nothing, and the game thread does none of its work: the warm-up loads the hub's cells, makes the
 memo, works the fronts out and plans, all on its own thread. The planner takes the memo up at its next ask for that
@@ -139,8 +149,7 @@ tables are concurrent dictionaries). It holds only the doorways' and the physics
 leg that loaded the hub's cells before the warm-up made its memo keeps its own.
 
 The part of a Town Network plan made round the NPCs standing there is not warmed: it needs their places, read when she
-arrives. While the warm-up runs, it and the thinking thread may each take a processor: two threads below normal priority
-at most. Lines: `the Town Network's rooms are worked out ahead ...`, and at its end
+arrives. The warm-up can run alongside the route and gear workers. Lines: `the Town Network's rooms are worked out ahead ...`, and at its end
 `the Town Network's rooms were worked out ahead walks= ms=`. A failure is logged as an error, and the legs work the rooms
 out as before.
 
@@ -156,16 +165,17 @@ queue would still leave it waiting for the running job to finish.
 
 ## 7. Not on the thread
 
-These still run in the autopilot's own step: the fight's line-of-sight target picks, the fight tour's room-graph
-distances, the level-up spend, and a fight leg's replans mid-walk. They read the physics world or the room graph inside
-the fight's step and need their own split: `TODO(thinking-stage-2)`.
+The game thread still selects targets, measures room distances for the tour, handles
+explicit spot requests and spends experience. It also handles replans for stuck recovery,
+refused paths and the route horizon (`TODO(thinking-stage-2)`).
 
 ## 8. The lines it logs
 
-- `the plan came back from the thinking thread` for each first plan, with `compute_ms`, `waited_ms` and `stood`;
-- `the plan is on the thinking thread: the body stands until it is back` for a plan past the wait;
+- `the plan came back from the thinking thread` for initial paths and queued detours, with `compute_ms`, `waited_ms` and `stood`.
+- `the plan is on the thinking thread: the body stands until it is back` when a pending plan releases movement keys.
 - `the raised start's check plan came back from the thinking thread` before a leg in a building's rooms;
 - `autopilot: the decisions waited for the thinking thread; the frames went on` with the frames drawn meanwhile;
 - `autopilot: a walk's plan was made on the thinking thread; the decisions went on` for the fight walk's pilot plans;
-- `the Town Network's rooms were worked out ahead walks= of= ms=` early in a run;
+- `the Town Network's rooms were worked out ahead walks= of= ms=` after preparation completes.
+- `reusing the Town Network warm-up across ground changes` when the host finds pending or completed work.
 - the `[play] long frame` line's `autopilot_ms`, which reads the autopilot's step only (a held frame's is near zero).

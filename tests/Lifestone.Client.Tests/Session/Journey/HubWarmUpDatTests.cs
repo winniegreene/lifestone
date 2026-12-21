@@ -43,7 +43,8 @@ public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper o
     [Trait("Tier", "Exhaustive")]
     public async Task A_walk_on_the_warmed_memo_is_the_cold_memos_walk_in_a_fraction_of_its_time()
     {
-        var warmed = new JourneyLegPlanner(Dats);
+        var cache = new JourneyHubCache();
+        var warmed = new JourneyLegPlanner(Dats, hub: cache);
         var work = warmed.HubWarmUp(Routes, JourneyLegPlanner.TownNetwork)!.Value;
         var ahead = Stopwatch.StartNew();
         var planned = await Task.Run(work.Work); // on a thread of its own, as the host runs it: it loads the cells and makes the memo there
@@ -55,7 +56,10 @@ public sealed class HubWarmUpDatTests(DatSetFixture fixture, ITestOutputHelper o
         var to = Routes.Edge("network-to-uziz");
         var cold = new JourneyLegPlanner(Dats);
         var (coldRoute, coldMs) = Walk(cold, from.DestCell, from.DestOrigin, to);
-        var (warmRoute, warmMs) = Walk(warmed, from.DestCell, from.DestOrigin, to);
+        var next = new JourneyLegPlanner(Dats, hub: cache);
+        Assert.Same(warmed.RoomsMemoOf(from.DestCell), next.RoomsMemoOf(from.DestCell));
+        Assert.NotSame(cold.RoomsMemoOf(from.DestCell), next.RoomsMemoOf(from.DestCell));
+        var (warmRoute, warmMs) = Walk(next, from.DestCell, from.DestOrigin, to);
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"ahead {ahead.Elapsed.TotalMilliseconds:0} ms for {planned} of {work.Walks} walks; the Uziz walk cold {coldMs:0} ms, on the warmed memo {warmMs:0} ms"));
         Assert.NotNull(coldRoute);

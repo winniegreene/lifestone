@@ -85,11 +85,8 @@ public sealed partial class AutopilotHost : Node
     /// </summary>
     private readonly Lifestone.Client.Scheduling.ThinkingThread _thinking = new(GodotLogSink.Instance);
 
-    /// <summary>
-    /// The most the game thread waits after the autopilot's frame for the plans it handed over, in milliseconds: a plan back by then is taken up in the next frame with no stand; a slower one stands the body and the
-    /// decisions wait for it with the frames going on. Half of the 60 Hz frame (16.7 ms), so a frame that waits stays a frame. Not retail: Lifestone's own.
-    /// </summary>
-    public const double ThinkingWaitMilliseconds = 8.0;
+    // Outfit scoring may take seconds. Keep it serial and independent of walking and steering.
+    private readonly Lifestone.Client.Scheduling.ThinkingThread _gear = new(GodotLogSink.Instance, "lifestone-gear");
 
     private long _holdStarted; // the thinking thread: when the decisions began to wait (Stopwatch ticks), 0 while they do not
     private int _holdFrames;
@@ -389,7 +386,7 @@ public sealed partial class AutopilotHost : Node
         }
         finally
         {
-            _thinking.Start(ThinkingWaitMilliseconds); // after the autopilot's frame, never in it: the plans it queued go to the thinking thread (a short one is back before the next frame)
+            _thinking.Start(waitMilliseconds: 0); // no render budget spent waiting. Pump collects results on a later frame.
         }
     }
 
@@ -551,6 +548,7 @@ public sealed partial class AutopilotHost : Node
         _logic?.Dispose();
         _kit?.Dispose();
         _thinking.Dispose();
+        _gear.Dispose();
     }
 
     /// <summary>

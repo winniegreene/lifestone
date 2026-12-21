@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
@@ -119,7 +120,8 @@ public sealed class P1PlacesTests(DatSetFixture fixture) : IClassFixture<DatSetF
         var t = new J1JourneyRig();
         t.Context(budget: 5);
         t.Facts.SetPortalTie(key, PortalTie.Untied);
-        var routed = key != DenGround.Profile.Key; // M6 4 F1 (4-R1): the travel file routes the Temple, so its arrival is the rung change's (here its plan's named gate), never the untied refusal; the den has no route
+        // An untied arrival uses its published route, including the Aluvian den via Fort Tethana.
+        var routed = TravelRoutes.Default.RoutesFor(key).Count != 0;
 
         foreach (var (request, arrival) in new[] { (ToArrival(ground), true), (ToPortalFront(ground), false) })
         {

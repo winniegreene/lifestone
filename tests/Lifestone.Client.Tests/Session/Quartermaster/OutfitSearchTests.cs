@@ -178,6 +178,63 @@ public sealed class OutfitSearchTests(ITestOutputHelper output)
     private static List<OwnedArmour> Suit(string name, int armour, params uint[] spells) =>
         [Armour(name + " Coat", Coat, armour, spells: spells), Armour(name + " Leggings", Legs, armour), Armour(name + " Helm", Head, armour), Armour(name + " Boots", Feet, armour)];
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_worker_can_finish_the_frozen_plan_and_report(bool report)
+    {
+        var owned = Suit("Trial", 150);
+        var expected = Search(owned);
+        var search = OutfitSearch.Begin(owned, [], Context(), Terms(), [Profile("now", Melee)], null);
+        owned.Clear();
+        var result = await Task.Run(() => search.RunAndPick(report)).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(expected.Plan.Kind, result.Plan.Kind);
+        Assert.Equal(expected.Profiles[0].Pick!.Key, result.Profiles[0].Pick!.Key);
+        Assert.Contains(report ? "would choose" : "chose", result.Lines[0], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(21414411, 21414499, 23, 23, true)]
+    [InlineData(21419784, 21480981, 23, 22, true)]
+    [InlineData(21000000, 22000000, 23, 23, false)]
+    [InlineData(21000000, 21000100, 23, 20, false)]
+    public void OutfitPayback_counts_only_extra_work(double before, double after, double oldLoss, double newLoss, bool wait)
+    {
+        var worn = new OutfitVerdict(before, true, 0, "") { HealthLost = oldLoss };
+        var pick = new OutfitVerdict(after, true, 0, "") { HealthLost = newLoss };
+        Assert.Equal(wait, OutfitPayback.Wait(worn, pick, 8, 3000, out _));
+        Assert.False(OutfitPayback.Wait(worn, pick, 0, 3000, out _));
+        Assert.False(OutfitPayback.Wait(worn with { Survives = false }, pick, 8, 3000, out _));
+        Assert.False(OutfitPayback.Wait(worn with { Death = 0.005 }, pick, 8, 3000, out _));
+    }
+
+    [Fact]
+    public void OutfitPayback_preserves_the_search_and_rechecks_at_refresh()
+    {
+        var robe = Robe();
+        var search = Search([robe, .. Suit("Plate", 200, MajorWar)]);
+        Assert.Equal(ArmourSetKind.Wear, search.Plan.Kind);
+        var run = search.Profiles[0];
+        run.Worn.Exact = new OutfitVerdict(21414411, true, 0, "");
+        run.Pick!.Exact = new OutfitVerdict(21414499, true, 0, "");
+        var ledger = new ArmourBuffLedger();
+        ledger.Record(robe.Guid, "Impenetrability", 123, 0, 1800);
+        var later = OutfitPayback.Check(search, ledger, 10, 0, output.WriteLine, out var retry);
+        Assert.Equal(ArmourSetKind.Keep, later.Plan.Kind);
+        Assert.Equal(1680d, retry);
+        Assert.Same(search.Profiles, later.Profiles);
+        Assert.Same(search, OutfitPayback.Check(search, ledger, retry!.Value, 0, output.WriteLine, out _));
+        foreach (var piece in search.Plan.Pieces)
+        {
+            ledger.Record(piece.Guid, "Impenetrability", 123, 0, 1800);
+        }
+
+        Assert.Same(search, OutfitPayback.Check(search, ledger, 10, null, output.WriteLine, out _));
+        var mark = new OutfitField { RecheckAt = 1680 };
+        Assert.True(mark.Mark(100, "new item"));
+        Assert.Equal(0, mark.RecheckAt);
+    }
+
     [Fact]
     public void Shuffled_pool_gives_the_same_outfit()
     {

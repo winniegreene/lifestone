@@ -38,6 +38,8 @@ public sealed class OutfitField
     /// <summary>The quiet moments that passed while the outfit search still thought, for this mark.</summary>
     public int Postponed { get; private set; }
 
+    internal double RecheckAt { get; set; }
+
     /// <summary>Marks the outfit due for a looted piece. False when the piece marked it already.</summary>
     /// <param name="guid">The piece.</param>
     /// <param name="name">Its name, for the log and the HUD.</param>
@@ -48,6 +50,7 @@ public sealed class OutfitField
             return false;
         }
 
+        RecheckAt = 0;
         _due.Add((guid, name));
         return true;
     }
@@ -66,6 +69,7 @@ public sealed class OutfitField
     /// <summary>Clears the mark: the re-check ran, or a visit's outfit search planned over everything she owns.</summary>
     public void Clear()
     {
+        RecheckAt = 0;
         _due.Clear();
         Postponed = 0;
     }

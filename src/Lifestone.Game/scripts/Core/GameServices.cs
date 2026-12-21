@@ -65,6 +65,8 @@ public partial class GameServices : Node
 
     public CellStructureLibrary CellStructures { get; private set; } = null!;
 
+    internal Lifestone.Client.Session.Scenarios.Journey.JourneyHubCache JourneyHub { get; private set; } = null!;
+
     public CellMeshCache CellMeshes { get; private set; } = null!;
 
     public SceneryGenerator Scenery { get; private set; } = null!;
@@ -195,6 +197,7 @@ public partial class GameServices : Node
             GfxObjMeshes = new GfxObjMeshCache(dats);
             Setups = new SetupCache(dats, GfxObjMeshes);
             CellStructures = new CellStructureLibrary(dats);
+            JourneyHub = new();
             CellMeshes = new CellMeshCache(CellStructures);
             Scenery = SceneryGenerator.FromDats(dats);
             Ground = new GroundHeights(dats);

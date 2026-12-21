@@ -342,6 +342,38 @@ public sealed class QuestSkirmishTests
     }
 
     [Fact]
+    public void Two_blocked_defenders_do_not_swap_targets_forever_before_the_life_cast()
+    {
+        var rig = GuardWithLifeSpell("Drain Health Other", 1, 1);
+        rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max);
+        rig.Caster.SetHealth(max * 55 / 100);
+        FirstWalkAttacked(rig, () =>
+        {
+            rig.Attacker(Reaver, "Near guard", 3f, 22593);
+            rig.Attacker(Gout, "Far guard", 4f, 22593);
+        });
+
+        // Both candidates look clear until selected. A fresh ranking used to switch to
+        // the other one before it could use the fallback for the shot it just checked.
+        rig.R.Api.UseShots(new Sight(target =>
+        {
+            var picks = rig.Lines("fight-back: target '");
+            Assert.True(picks.Count < 10, Trace(rig));
+            return picks.Count == 0 || !picks[^1].Contains($"0x{target:X8}", StringComparison.Ordinal);
+        }));
+        var casts = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            casts.Add(spell);
+            rig.Kill(target);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Contains(1237u, casts);
+    }
+
+    [Fact]
     public void A_blocked_bolt_can_give_way_to_a_drain_when_no_harm_is_known()
     {
         var rig = GuardWithLifeSpell("Drain Health Other", 1, 1);
@@ -505,11 +537,22 @@ public sealed class QuestSkirmishTests
     }
 
     [Theory]
-    [InlineData(1f, 2)]
-    [InlineData(0.02f, 1)]
-    public void On_the_road_only_a_nonlethal_bolt_gets_a_follow_up_before_impact(float health, int expected)
+    [InlineData(1f, 2, false)]
+    [InlineData(0.02f, 1, false)]
+    [InlineData(1f, 2, true)]
+    public void On_the_road_only_a_nonlethal_bolt_gets_a_follow_up_before_impact(float health, int expected, bool liveClock)
     {
         var rig = DistantGuard(health);
+        if (liveClock)
+        {
+            // A real shot check takes time even when the session has not stepped.
+            rig.R.Api.UseShots(new Sight(_ =>
+            {
+                rig.R.H.R.Time.Advance(TimeSpan.FromMilliseconds(5));
+                return true;
+            }));
+        }
+
         var times = new List<double>();
         rig.CastAt = (_, guid) =>
         {
@@ -833,6 +876,32 @@ public sealed class QuestSkirmishTests
     private const uint Sneaker = 0x80007EB7; // r7's lane creature (the sprint's one-window.log, 2026-12-08 03:30:09.563 UTC)
     private const uint SneakerWcid = 940; // Drudge Sneaker (QuestWalkFightBackTests: the try 5 log's "weenie 940")
     private const uint HarmOtherII = 1172; // HarmOtherRows: II is 1172
+
+    [Fact]
+    public void Climber_can_pay_for_harm_on_a_blocked_road_without_a_hunt_route()
+    {
+        var rig = Rig();
+        rig.R.H.State.Policy = Policies.ModelClimber();
+        rig.Caster.Table[HarmOtherII] = WorldActionRig.Spell(HarmOtherII, DatReaderWriter.Enums.SpellType.Boost) with
+        {
+            Name = "Harm Other II", School = DatReaderWriter.Enums.MagicSchool.LifeMagic,
+            Power = 50, BaseMana = 20, BaseRangeConstant = 20f,
+        };
+        rig.R.Spells([.. rig.Caster.Table.Values]);
+        rig.R.H.State.Self.Spellbook.Learn(HarmOtherII);
+        rig.R.Api.UseShots(new Sight(_ => false));
+        FirstWalkAttacked(rig, () => rig.Attacker(Sneaker, "Drudge Sneaker", 3f, SneakerWcid));
+        var spells = new List<uint>();
+        rig.CastAt = (spell, target) =>
+        {
+            spells.Add(spell);
+            rig.Kill(target);
+        };
+
+        var (_, status) = rig.Run(GoRun(rig));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(HarmOtherII, Assert.Single(spells));
+    }
 
     /// <summary>
     /// The r7 shape (the sprint's one-window.log, 2026-12-08 03:30:05 to 03:30:10 UTC, Nen Ai's Pet Drudge, step 5 to the Greenmire Cider): a Drudge Sneaker that does not attack her stands where her walk cannot go round; her

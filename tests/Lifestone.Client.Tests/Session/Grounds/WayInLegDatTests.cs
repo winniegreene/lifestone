@@ -25,6 +25,52 @@ public sealed class WayInLegDatTests(DatSetFixture fixture, ITestOutputHelper ou
 {
     private DatSet Dats => fixture.Dats;
 
+    [RequiresDatsTheory]
+    [InlineData(0x4AF00014u, 65f, 95f, -0.895f)] // southern approach whose three-metre front falls inside the static
+    [InlineData(0x4BF2001Cu, 94.2223f, 83.8704f, 8.005f)]
+    [InlineData(0x49F10019u, 87.5146f, 16.9673f, 5.17713f)]
+    [InlineData(0x4AF00015u, 68.5427f, 113.603f, -0.895f)]
+    public void Coral_Caves_reaches_use_range_from_the_south_and_placed_drops(uint cell, float x, float y, float z)
+    {
+        const uint target = 0x4AF00015;
+        var origin = new Vector3(69.151f, 104.98f, -0.963f);
+        var facing = new Lifestone.Client.Session.Travel.PortalFacing(-0.98552, 0, 0, -0.169557).Forward;
+        var portal = new RungPortal("coral", "Coral Caves", 31326, 1957625856, target, origin, 0x0033, null, null, [], facing);
+        var start = new CellFrame(cell, new AcFrame(new Vector3(x, y, z), Quaternion.Identity));
+        var geometry = new PhysicsGeometryLibrary(Dats);
+        var rig = new OfflineWalkRig(Dats, geometry, new DatAnimationSource(Dats), new LandblockCollisionBuilder(Dats, geometry).Build, NullLogSink.Instance);
+        var keep = portal.KeepOffForFront();
+        var (_, front, _, _) = TravelLeg.HopFront(portal, target, start, keep);
+        if (cell == 0x4AF00014)
+        {
+            var tile = TileOf(target & 0xFFFF0000u);
+            var (fx, fy) = NavTile.NodeAt(new Vector2(front.X, front.Y));
+            Assert.False(tile.IsWalkable(fx, fy));
+        }
+
+        var walk = rig.Walk(new OfflineWalkRequest("coral-front", start, NavGoal.ToPoint(new NavPoint(0x4AF00000, front)), 180)
+        {
+            RunSkill = 333,
+            PathSource = map => new JourneyLegPlanner(Dats).SourceFor(cell, target, map),
+            JourneyKeepOff = true,
+            KeepOff = keep,
+        });
+        output.WriteLine($"front {front} {walk.State} {walk.Reason} end {walk.End.Origin}");
+        Assert.Equal(NavRunState.Arrived, walk.State);
+        var goal = NavGoal.ToObject(portal.Guid, new NavPoint(0x4AF00000, origin), (float)DenTravelStation.PortalRangeMetres, false, null);
+        var seek = rig.Walk(new OfflineWalkRequest("coral-seek", walk.End, goal, 30)
+        {
+            RunSkill = 333,
+            PathSource = map => new JourneyLegPlanner(Dats).SourceFor(walk.End.CellId, JourneyLegPlanner.GoalCellOf(goal), map),
+            JourneyKeepOff = true,
+            KeepOff = portal.KeepOffTheOthers(),
+            TouchAt = goal.Point,
+        });
+        output.WriteLine($"seek {seek.State} {seek.Reason} {seek.LeftMetres} end {seek.End.Origin}");
+        Assert.True(seek.Touched || seek.LeftMetres <= DenTravelStation.PortalRangeMetres);
+        Assert.True(seek.Touched || seek.State is NavRunState.Arrived or NavRunState.ArrivedWithoutSight, seek.Reason);
+    }
+
     private static JsonObject Entry(uint cell, Vector3 origin, Vector3 front) => new()
     {
         ["cell"] = $"0x{cell:X8}",

@@ -221,7 +221,7 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
             @"\.Awareness\.(Table\w+|Tolerance|TargetingTactic|FriendType|FoeType)\b|TableRunSkill\b|TableVisualMetres\b|TableAuralMetres\b|\.Reward\.Xp\b|\.Body\.CreatureType\b|CreatureBody\b"
             + @"|Bestiary\.Find\([^)]*\)[!?]*\.(Body|Reward)\b|\.Vitals\.(MaxMana|HealthRate|StaminaRate|ManaRate|UsesMana|HeartbeatSeconds|HealthPerSecond|StaminaPerSecond|ManaPerSecond)\b|\.Defence\.ManaDrainResist\b|CreatureBehaviour(Row)?\b",
             RegexOptions.CultureInvariant);
-        // The rating (docs/rating.md, M6 D146) reads a kind's experience, regeneration, pace, wake reach and TargetingTactic by design; it decides nothing in play yet, so the old readers' values above still stand.
+        // The rating (docs/rating.md, M6 D146) reads a kind's experience, regeneration, pace, wake reach and TargetingTactic.
         string[] own =
         [
             "src/Lifestone.Client/Session/Bestiary/Bestiary.cs", "src/Lifestone.Client/Session/Bestiary/CreatureCapabilities.cs", "src/Lifestone.Client/Session/Grounds/CreatureBehaviour.cs",
@@ -230,7 +230,10 @@ public sealed class CreatureBehaviourTests(DatSetFixture fixture, ITestOutputHel
         ];
         var readers = CheckoutFiles.CSharpUnder("src/")
             .Where(path => !own.Contains(path))
-            .Where(path => CheckoutFiles.Lines(CheckoutFiles.ReadText(path)).Any(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && fields.IsMatch(line)))
+            .Where(path => CheckoutFiles.Lines(CheckoutFiles.ReadText(path)).Any(line =>
+                !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && fields.IsMatch(line)
+                // FightTargets.Discovered copies XP into the rating input for a newly discovered target.
+                && !(path == "src/Lifestone.Client/Session/Grounds/OutdoorTour.cs" && line.Trim() == "Xp = kind.Reward.Xp,")))
             .ToList();
         Assert.Empty(readers);
 

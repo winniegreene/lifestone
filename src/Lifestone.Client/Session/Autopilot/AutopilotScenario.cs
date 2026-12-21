@@ -1202,7 +1202,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 if (TownSaleAtHome(session) is { } sale)
                 {
                     Announce(finished, $"selling her loot in {_ground.Home.Town} first, then the way to {_ground.Name}");
-                    return sale; // a sale at every stop in town (docs/autopilot-rules.md, "She sells at every town visit")
+                    return sale; // an optional sale at home when it cannot wait for the next trip (docs/autopilot-rules.md, "She sells at every town visit")
                 }
 
                 if (BuffBotDue(session) is not null && TripBeforeWayOut("home: a trip is owed, so it comes before the buff bot") is { } tripFirst)

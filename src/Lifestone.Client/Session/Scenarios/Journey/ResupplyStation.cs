@@ -1037,7 +1037,8 @@ public sealed partial class ResupplyRun : ShopLeg
 
         if (_options.Wear)
         {
-            foreach (var h in EquipPass(ground)) { yield return h; }
+            var pass = _fieldPlan is null ? EquipPass(ground) : WearFieldPlan(_fieldPlan);
+            foreach (var h in pass) { yield return h; }
 
             Log("resupply: wear only: done: " + EquipLine);
             yield break;

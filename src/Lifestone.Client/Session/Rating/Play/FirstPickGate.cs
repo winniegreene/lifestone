@@ -24,6 +24,7 @@ public sealed class FirstPickGate
 
     private static readonly IReadOnlySet<uint> Empty = new HashSet<uint>();
     private bool _noCandidate;
+    private bool _recheckedEmptyPick;
     private ILogSink? _log;
     private Action? _ask;
     private Action? _rateAgain;
@@ -54,13 +55,16 @@ public sealed class FirstPickGate
             return false; // no completed assessment (the original timeout still applies)
         }
 
-        if (_noCandidate)
+        // A town assessment can precede the last protective buffs. Check again
+        // at departure once before backing off for a full map-build interval.
+        if (_noCandidate && _recheckedEmptyPick)
         {
             _retryAt = now + BoundSeconds;
             _log!.Info(RatingPlay.LogCategory, "rating-pick: no safe reachable hunt. Waiting at home for a new assessment.");
         }
         else
         {
+            _recheckedEmptyPick = _noCandidate;
             Reconsider();
         }
 
@@ -102,6 +106,7 @@ public sealed class FirstPickGate
         _noCandidate = pick.Best is null;
         if (!_noCandidate)
         {
+            _recheckedEmptyPick = false;
             _retryAt = null;
         }
         // Publish each completed snapshot, including a pass with no viable destination.

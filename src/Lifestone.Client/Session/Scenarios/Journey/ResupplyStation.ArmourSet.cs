@@ -121,7 +121,7 @@ public sealed partial class ResupplyRun
     /// Why her outfit cannot be judged on the sheet she hunts with now: the lines of her own pass that are down, by name, or that they cannot be read (no pass of this session has read them yet, as after a login). Null when
     /// every line is up, or the run has no owner of her pass.
     /// </summary>
-    private string? OutfitLinesDown() => Context.Facts.BotStopOwner?.ReadOwnLines(S) switch
+    private string? OutfitLinesDown(IGameSessionView? session = null) => Context.Facts.BotStopOwner?.ReadOwnLines(session ?? S) switch
     {
         { Unread: true } => "her lines cannot be read",
         { Down.Count: > 0 } read => "down: " + string.Join(", ", read.Down),
@@ -190,7 +190,7 @@ public sealed partial class ResupplyRun
     }
 
     /// <summary>An outfit search begun and not yet waited for: what <see cref="OutfitAwait"/> reads, and when it began on the visit's clock (seconds).</summary>
-    private sealed record OutfitStarted(HuntingGround Ground, OutfitSearchStart Search, Task? Task, IReadOnlyList<OwnedArmour> Owned, IReadOnlyList<WornPiece> Worn, GearContext Context, bool AllAround, bool Report, double At);
+    private sealed record OutfitStarted(HuntingGround Ground, OutfitSearchStart Search, Task<OutfitSearchResult> Task, IReadOnlyList<OwnedArmour> Owned, IReadOnlyList<WornPiece> Worn, GearContext Context, bool AllAround, double At);
 
     /// <summary>
     /// The outfit search's first half, on the game thread: the profiles' terms and her state frozen, then the search and its exact scores handed to the thinking thread as one job (run here when there is no thinking thread). Null,
@@ -252,13 +252,8 @@ public sealed partial class ResupplyRun
         var context = judge.Context(skills, worn);
         var search = OutfitSearch.Begin(owned, worn, context, judge.Wear ?? WearTerms.Default, profiles, desk.Freeze(owned.Select(p => p.Guid)), S.Clock.Time, desk.ArmourMode, OutfitWeighing.For(S.State));
         Log(Text($"outfit: {profiles.Count} profile(s) ({string.Join(", ", profiles.Select(p => p.Name + " " + p.Ground))}){(notReady.Count == 0 ? string.Empty : $"; next ground(s) {string.Join(", ", notReady)} not ready (their reference pack is being made)")}; {owned.Count} piece(s) owned{(unread == 0 ? string.Empty : $", {unread} unread in her packs not counted")}; reach lore: {reachWhy}{(allAround ? $"; {ground.Key} has no map, so now is the all-around outfit: {nowTerms.Ground}, survival on each and the geometric mean of the rates (--outfit-outdoor={desk.OutdoorMode.ToString().ToLowerInvariant()})" : string.Empty)}; the search goes to the thinking thread ({search.BeginMilliseconds:0.#} ms here to freeze her state)"));
-        var task = desk.Think(search);
-        if (task is null)
-        {
-            search.Run(OutfitSearch.Cores);
-        }
-
-        return new OutfitStarted(ground, search, task, owned, worn, context, allAround, report, S.Clock.Now);
+        var task = desk.Plan(search, report);
+        return new OutfitStarted(ground, search, task, owned, worn, context, allAround, S.Clock.Now);
     }
 
     /// <summary>
@@ -270,20 +265,20 @@ public sealed partial class ResupplyRun
     {
         var task = started.Task;
         var from = S.Clock.Now;
-        var doneOnArrival = task is null || task.IsCompleted;
+        var doneOnArrival = task.IsCompleted;
         if (!doneOnArrival)
         {
             OutfitThinking = true;
-            foreach (var h in Until(() => task!.IsCompleted, OutfitSearch.WaitSeconds)) { yield return h; }
+            foreach (var h in Until(() => task.IsCompleted, OutfitSearch.WaitSeconds)) { yield return h; }
 
             OutfitThinking = false;
         }
 
-        var job = started.Search.Job;
+        var job = task.IsCompletedSuccessfully ? started.Search.Job : null;
         var ran = job is null ? "not finished" : Text($"{job.PrepareMilliseconds + job.ExactMilliseconds:0} ms");
         OutfitWaitMilliseconds = (S.Clock.Now - from) * 1000;
         Log(Text($"outfit: overlap at {where}: the job began {(from - started.At) * 1000:0} ms before this step and {(doneOnArrival ? "was done when she reached it" : "was still on the thinking thread")}; its run on the thinking thread {ran}; the wait here {OutfitWaitMilliseconds:0} ms (bound {OutfitSearch.WaitSeconds:0} s from this wait)"));
-        if (task is { IsCompletedSuccessfully: false } || job is null)
+        if (job is null)
         {
             var why = task is { IsFaulted: true } ? Text($"TODO(outfit-search-failed): the search's job threw {task.Exception?.GetBaseException().GetType().Name}: {task.Exception?.GetBaseException().Message}; she keeps what she wears this visit (no retry)") : OutfitSearch.LateTodo;
             Log("WARNING: outfit: " + why);
@@ -291,7 +286,7 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        _outfit = job.Finish(started.Report);
+        _outfit = task.Result; // completed successfully above, including the final pick
         _outfitPool = [.. started.Owned.Select(piece => piece.Guid)];
         GearKeepMemory.For(S.State).RecordSearch(_outfit, _outfitPool, OutfitField.For(S.State));
         foreach (var line in _outfit.Lines)
@@ -301,6 +296,26 @@ public sealed partial class ResupplyRun
 
         OutfitPiecesSince(started);
         KeepPass(_outfit, started.Owned, started.Worn, started.Context, started.AllAround ? OutfitScoreDesk.For(S.State).OutdoorMode : GearJudgeMode.On);
+        if (OutfitSearchModeOn(started.Ground) == GearJudgeMode.On)
+        {
+            var proposed = _outfit.Plan;
+            _outfit = OutfitPayback.Check(_outfit, ArmourBuffLedger.For(S.State), S.Clock.Now, null, Log, out var retry);
+            if (retry is { } at && proposed.Kind == ArmourSetKind.Wear && OutfitScoreDesk.For(S.State).FieldMode == GearJudgeMode.On)
+            {
+                // Re-score from current inventory and buffs before the refresh. A newer find wakes the check earlier.
+                var mark = OutfitField.For(S.State);
+                var pending = mark.Due.Count != 0;
+                foreach (var part in proposed.Pieces.Where(p => p.Place == ArmourPlace.Pack))
+                {
+                    mark.Mark(part.Guid, part.Piece.Name);
+                }
+
+                if (!pending)
+                {
+                    mark.RecheckAt = at;
+                }
+            }
+        }
     }
 
     /// <summary>The wait of the last <see cref="OutfitAwait"/> for the job, in ms (0 when the job was done before it).</summary>

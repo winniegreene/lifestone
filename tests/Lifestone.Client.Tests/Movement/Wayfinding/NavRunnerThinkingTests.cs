@@ -11,7 +11,7 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 
 /// <summary>
 /// The runner on the thinking thread (<see cref="NavRunnerOptions.Thinking"/>, docs/thinking-thread.md; the owner, 2026-11-22): the plan a run makes while it has no route is worked out there, with the walk map lent, and taken
-/// up at the first step after it is back, giving the same route, the same keys and the same arrival as the plan in its step; the replans of a walk stay in their step; a plan not back within the frame's budget stands
+/// up at the first step after it is back, giving the same route, the same keys and the same arrival as the plan in its step; stuck recovery stays in its step; a plan not back within the frame's budget stands
 /// the body while the host's decisions wait; a plan that throws, a run started again while its plan computes, and a plan never handed over are each named, never silent. Each frame here is the autopilot host's order
 /// (<c>AutopilotHost._Process</c>): settle what ended, step nothing while a job computes, hand over after the step.
 /// </summary>
@@ -44,7 +44,7 @@ public sealed class NavRunnerThinkingTests
     }
 
     [Fact]
-    public void The_replans_of_a_walk_stay_in_their_step_on_the_game_thread()
+    public void The_replans_for_stuck_recovery_stay_in_their_step_on_the_game_thread()
     {
         using var thinking = new ThinkingThread(new RecordingLogSink());
         var rig = new S5Rig(50f, 50f, heading: 0f, new NavRunnerOptions { Thinking = thinking });

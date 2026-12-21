@@ -809,16 +809,17 @@ with that option on until Dora's proof flips the default. Each option needs the 
   the trip is the sale once the swap has nothing left to gain. Why: she buffs herself and renews her lines in the field,
   and the hour trips came home at 79% and 110% load for about seven minutes each. `--autopilot-hour-trip on` restores the
   clocked trip.
-- **She sells at every town visit** (2026-12-07; session.md section 149, "The town stop's sale"). Whenever she stands
-  in her home town anyway (after a recall, an errand's return, a death, a move home, or at the start), she sells what a
-  trip's sale would sell before she heads out, at the vendors of that town that buy it, once a stay. Nothing is added
-  for it: no recall, hop or trip, no vendor in another town, and no walk to a vendor that buys nothing she would sell.
-  The ground's burden line is only the limit of what she picks up while she hunts; it never holds back a sale in town.
-  On by default (`--autopilot-town-sale`) since Dora's runs proved it.
+- **Check sales at each town visit** (2026-12-20, owner request to batch small errands). A regular logistics trip
+  still sells as usual. A separate home sale can wait when all buyers are at least 40 m away, at most five items
+  would free at most 2% of capacity, and the stock, purse and pack checks pass. The purse must cover the ground's
+  reserve and at least 150,000 pyreals. A pending errand keeps its sale. A villa deposit of one or two finds can
+  wait with at least three review slots free and no other reason to visit the chests. Both checks require ten
+  percentage points of burden headroom, at least five free main slots and two over the ground's minimum.
+  A missed keeper or incomplete inventory rules out waiting. These thresholds are tuning choices.
+  Report mode still lists the full sale and off still leaves sales to logistics.
 - **Errands do not wait for a sale** (the owner, 2026-12-15; session.md section 195). A ladder errand, a kill task's talk,
-  a start quest and a trophy's turn-in start when they are called, whatever her load and free slots are. Selling and
-  banking happen at every town pass ("She sells at every town visit", "She leaves town light", "The town visit's order"),
-  and she leaves town as light as she can. This replaces two older rulings: a ladder errand called at the fight's trip
+  a start quest and a trophy's turn-in start when they are called, whatever her load and free slots are. At home she checks sales
+  and banking before departure, with the small errand exceptions above. This replaces two older rulings: a ladder errand called at the fight's trip
   waited for the sale when her load was over the trip line (2026-11-10), and she sold before she went on a quest from home
   (2026-11-17). The hunt's stock trip is another rule ("A hunt's stock").
   An errand that starts from home and is called on a hunting ground goes home by her one way home, not by its own first

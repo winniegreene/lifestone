@@ -312,6 +312,7 @@ public sealed partial class AutopilotScenario
         var coins = PurseView.Coin(state); // M6 16 E5a1: the one coin read, -1 unread
         var notes = PurseView.NotesCounterCanChange(state);
         var merchantTakes = NoteMasks.Takes(LockpickFacts.Merchant.Wcid);
+        var finds = VillaStoreList(state, act: false).Count;
         return new VillaInput(
             VillaNowForTest ?? session.Clock.Time.GetUtcNow(),
             _options.VillaOpensAt,
@@ -329,7 +330,7 @@ public sealed partial class AutopilotScenario
             VillaMemory.For(state).HalfPending,
             _context.QuestTimersInUse,
             [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey) && VillaFetchWordAllows(c.QuestKey))],
-            VillaStoreList(state, act: false).Count,
+            finds,
             PackTally.FreeReview,
             StorageTripStation.WalkEstablished(owned is null ? null : VillaFacts.HouseAt(owned.Position.CellId >> 16)),
             VillaAside(),
@@ -345,6 +346,7 @@ public sealed partial class AutopilotScenario
             SetFetch = [.. ArmourSetMemory.For(state).Plan.At(ArmourPlace.Villa).Select(p => p.Guid)],
             TakeBack = VillaTakeBack(state),
             ChestLook = VillaChestLook(state),
+            RoomToBatch = finds is 1 or 2 && SmallErrand.Room(state, _counters),
         };
     }
 

@@ -119,7 +119,7 @@ public sealed class AutopilotSettingsDisplayTests
         Assert.Equal(((int?)null, (int?)null, true, true, AutopilotPick.Rating), (s.StopAtLevel, s.StopAfterMinutes, s.Loot, s.BuffBot, s.Pick)); // M6 D149: no stop at 80; tools\lib\Climb.psm1's sprint: loot on, the bot used
         var (args, _) = AutopilotDisplay.Switches([], s, "Autopilot-Qwinnie.ini");
         Assert.Contains("--rating-in-play=on", args);
-        Assert.Equal(["--walk-group=report", "--daily-quests=on", "--gear-keep=on", "--outfit-armour=on", "--outfit-outdoor=on", "--autopilot-gate-first=on", "--quest-exit-recall=on", "--mana-charges-at-once=on", .. RulesOfPlayLeftAtDefault], args.TakeLast(RuleSwitchDefaults.Length)); // the sprint turns on the first eight; the others keep their options' defaults
+        Assert.Equal(["--walk-group=report", "--daily-quests=on", "--gear-keep=on", "--outfit-armour=on", "--outfit-outdoor=on", "--autopilot-gate-first=on", "--quest-exit-recall=on", "--mana-charges-at-once=on", .. RemainingSwitches("on")], args.TakeLast(RuleSwitchDefaults.Length));
         Assert.Equal(AutopilotGroundUse.Command, s.GroundUse("tusker-holding"));
         AssertDisplay(s);
     }
@@ -146,22 +146,22 @@ public sealed class AutopilotSettingsDisplayTests
         Assert.Equal((80, 90.0, true, false, FinishGoals.Wand | FinishGoals.Villa), (o.Level, o.Minutes, o.LootOn, o.BuffBot, o.Finish));
     }
 
-    /// <summary>The switches of the keys the sprint's file does not turn on: each option's own default, in the order the keys are added.</summary>
-    private static readonly string[] RulesOfPlayLeftAtDefault =
+    // The sprint template enables field upgrades. A file without that setting keeps the default off.
+    private static string[] RemainingSwitches(string fieldMode) =>
     [
         "--autopilot-every-spell=on", "--autopilot-gate-scrolls-first=on", "--autopilot-hour-load=on", "--autopilot-hour-trip=off", "--autopilot-light-town-stock=on", "--autopilot-self-buff-cutover=on", "--autopilot-town-sale=on", "--autopilot-villa=on",
         "--buff-rebuff-margin-s=300", "--buff-hard-margin-s=30", "--buff-lookahead-margin-s=60", "--buff-mana-wait-s=180", "--buff-transfer-tries=8",
         "--fight-defend-forget-s=20", "--fight-defend-hold-s=30", "--fight-loot-walk-s=20", "--fight-loot-aggro-m=6", "--fight-drain-until=75",
         "--heal-below=75", "--heal-until=90", "--heal-chance=0.7", "--autopilot-watchdog-recoveries=2",
         "--fight-hold-spot=report", "--fight-walk-worth=on", "--fight-life-through=on", "--fight-survival-mana=off", "--fight-ignore-line=off", "--death-rebuff=on", "--death-recover-corpse=on",
-        "--gear-spares=report", "--outfit-score=on", "--outfit-search=on", "--outfit-field=off", "--hub-gem=on", "--travel-aggro=pull", "--walk-portal-run=on",
+        "--gear-spares=report", "--outfit-score=on", "--outfit-search=on", $"--outfit-field={fieldMode}", "--hub-gem=on", "--travel-aggro=pull", "--walk-portal-run=on",
         "--hop-use-reach=on", "--walk-losing-group=cost", "--lever-doors=on", "--building-legs=off", "--walk-awareness=own", "--autopilot-player-rules=on",
         "--leave-by-recall=off", "--exit-portal-cells=closed", "--plate-crossing=off", "--vitals-infight-potion=on",
     ];
 
     /// <summary>What the switches of the rules of play add from a file that names none of them: each option's own default.</summary>
     private static readonly string[] RuleSwitchDefaults =
-        ["--walk-group=off", "--daily-quests=off", "--gear-keep=on", "--outfit-armour=off", "--outfit-outdoor=off", "--autopilot-gate-first=off", "--quest-exit-recall=off", "--mana-charges-at-once=off", .. RulesOfPlayLeftAtDefault];
+        ["--walk-group=off", "--daily-quests=off", "--gear-keep=on", "--outfit-armour=off", "--outfit-outdoor=off", "--autopilot-gate-first=off", "--quest-exit-recall=off", "--mana-charges-at-once=off", .. RemainingSwitches("off")];
 
     /// <summary>The word the parser that reads <paramref name="key"/>'s option holds after <paramref name="args"/>.</summary>
     private static string Parsed(string key, IReadOnlyList<string> args)

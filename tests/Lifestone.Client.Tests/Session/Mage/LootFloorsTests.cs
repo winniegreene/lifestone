@@ -121,6 +121,28 @@ public sealed class LootFloorsTests
     }
 
     [Fact]
+    public void The_mote_hunt_filters_plain_sales_without_losing_motes_or_upgrades()
+    {
+        var floors = AutopilotSettingsFile.Sprint().LootFloorsOf();
+        var fight = new FightOptions { Loot = true, Ground = "crater-caves", LootFloors = floors };
+        var thresholds = fight.LootThresholdsFor(selfBuffs: false);
+        Assert.Equal((10500L, 50.0), (thresholds.MinPayout, thresholds.MinPayoutPerBurden));
+        var rules = new MageLootRules(fight.EffectiveLootThresholds).WithFloors(floors, fight.Ground, true);
+        var plan = rules.Plan("Corpse of Nubilous Golem", "Amy",
+        [
+            new MageLootItem(1, "Ring", 0x8, 2371, 15),
+            new MageLootItem(2, "Heavy Mail", 0x2, 13000, 400),
+            new MageLootItem(3, "Ring", 0x8, 13000, 15),
+            new MageLootItem(4, "Pyreal Mote", 0x80, 10, 1) { KeepAside = MageLootRules.QuestWantPrefix + "mote" },
+            new MageLootItem(5, "Leather Sleeves", 0x2, 10528, 437,
+                Gear: new SelfEquipChoice(SelfEquipKind.Replace, 5, "Leather Sleeves", 0, 0, "replaces the worn sleeves")),
+        ], 21305, 24000, 74);
+        Assert.Equal(MageLootVerdict.Payout, plan.VerdictOf(1));
+        Assert.Equal(MageLootVerdict.Payout, plan.VerdictOf(2));
+        Assert.Equal([3u, 4u, 5u], plan.Kept.Order());
+    }
+
+    [Fact]
     public void Coin_off_leaves_every_pile_whatever_its_size()
     {
         var rules = new MageLootRules(new MageLootThresholds()).WithFloors(new LootFloors(MageLootThresholds.NoCoin, new Dictionary<string, LootFloorLine>(), null), Armory, false);

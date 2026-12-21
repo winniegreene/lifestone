@@ -610,7 +610,8 @@ public sealed class LiveGateRunnerTests
 
         var bad = RunRunner(["-Plan", "-Loopback", "bogus"], expectSuccess: false);
         Assert.Contains("unknown -Loopback value 'bogus'", bad, StringComparison.Ordinal);
-        Assert.Contains("actions, fighter, m6-climber, m6-quests,", bad, StringComparison.Ordinal);
+        // PowerShell wraps the error at the host's column width.
+        Assert.Contains("actions, fighter, m6-climber, m6-quests,", Regex.Replace(bad, @"\r?\n\s*\|\s*", " "), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -947,7 +948,7 @@ public sealed class LiveGateRunnerTests
         // The scan reads two folders: the checkout's gate folder and the log dir (the main checkout's). The plan prints a path under the checkout as <worktree> first and then what is left under the main checkout
         // as <main>, so in a worktree the two differ, and in the main checkout (where the worktree IS the main checkout) the same folder prints as <worktree> twice, since the first replacement takes both (M5 item 2 k1).
         var inMain = string.Equals(Path.GetFullPath(CheckoutFiles.MainCheckoutRoot).TrimEnd('\\', '/'), Path.GetFullPath(RepositoryFiles.Root).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
-        var folders = "<worktree>\\cache\\gate\\gate," + (inMain ? "<worktree>" : "<main>") + "\\cache\\gate\\gate";
+        var folders = Path.Combine("<worktree>", "cache", "gate", "gate") + "," + Path.Combine(inMain ? "<worktree>" : "<main>", "cache", "gate", "gate");
         var plan = Steps(Plan("-Loopback", "full"), "SOLO").Single(s => s.Name == "leak-scan").Command;
         Assert.Contains("-ScanDir " + folders, plan, StringComparison.Ordinal);
         Assert.Contains("-FullScan -ScanDir " + folders, Steps(Plan("-Serial", "-Loopback", "full"), "SERIAL").Single(s => s.Name == "leak-scan").Command, StringComparison.Ordinal); // -Serial closes with the leak scan too
@@ -957,7 +958,7 @@ public sealed class LiveGateRunnerTests
         Assert.Equal(2, scanned.Length);
         Assert.Equal(inMain, scanned[0] == scanned[1]);
         Assert.Equal(inMain, !plan.Contains("<main>", StringComparison.Ordinal));
-        Assert.StartsWith("<worktree>\\cache\\gate\\", scanned[0], StringComparison.Ordinal);
+        Assert.StartsWith(Path.Combine("<worktree>", "cache", "gate") + Path.DirectorySeparatorChar, scanned[0], StringComparison.Ordinal);
         Assert.Contains("foreach ($extra in $ScanDir)", Smoke, StringComparison.Ordinal);
         Assert.Contains("scanned    = $leaks.Scanned", Smoke, StringComparison.Ordinal);
     }
@@ -1387,7 +1388,7 @@ public sealed class LiveGateRunnerTests
         Assert.Equal(["recreate", "loopback", "smoke", "autopilot-mage"], lane.Select(s => s.Name).ToArray()); // one character per account in the world: after the mage's journey, same account, same lane
         var autopilot = lane[^1];
         Assert.Contains("smoke.ps1 -Only autopilot-mage -Backend require -NoBuild", autopilot.Command, StringComparison.Ordinal);
-        Assert.Contains("<worktree>\\cache\\gate\\gate\\autopilot-mage", autopilot.Command, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine("<worktree>", "cache", "gate", "gate", "autopilot-mage"), autopilot.Command, StringComparison.Ordinal);
         Assert.Contains("-NoScan -ContendedFrames -UserDataSlot g1", autopilot.Command, StringComparison.Ordinal); // contended frames (report-only), the journey's own smoke slot
         Assert.Equal(1, Steps(plan, "PARALLEL").Count(s => s.Name == "autopilot-mage")); // the test lane only (D19); the melee and archer lanes have none
         Assert.DoesNotContain(Steps(plan, "SOLO"), s => s.Name.Contains("autopilot", StringComparison.Ordinal));
@@ -1568,7 +1569,7 @@ public sealed class LiveGateRunnerTests
         var step = Assert.Single(Steps(plan, "PARALLEL"));
         Assert.Equal(("test", "smoke"), (step.Lane, step.Name));
         Assert.Contains("-Only journey-mage -Backend require -NoBuild", step.Command, StringComparison.Ordinal);
-        Assert.Contains("<worktree>\\cache\\gate\\gate-r7\\journey-mage", step.Command, StringComparison.Ordinal); // the round's own folder: the first round's logs are never overwritten
+        Assert.Contains(Path.Combine("<worktree>", "cache", "gate", "gate-r7", "journey-mage"), step.Command, StringComparison.Ordinal); // the round's own folder: the first round's logs are never overwritten
         Assert.Contains(plan, l => l.StartsWith("[gate-plan] rerun: round=7 tag=gate-r7 -Steps journey-mage = journey-mage;", StringComparison.Ordinal));
         Assert.Contains(plan, l => l.StartsWith("[gate-plan] backend: server\\start-server.ps1", StringComparison.Ordinal) && l.Contains("stop-server.ps1 in a finally", StringComparison.Ordinal));
         Assert.DoesNotContain(plan, l => l.StartsWith("[gate-plan] phase SOLO", StringComparison.Ordinal));

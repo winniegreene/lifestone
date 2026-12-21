@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Hosting;
 using Lifestone.Client.Session.Contracts;
@@ -295,10 +296,13 @@ public sealed class NavCreatureTests
         Assert.Equal(18f, CreatureAwareness.MetresOf(1)); // VisualAwarenessRange_Default
     }
 
-    [Fact]
-    public void The_runner_replans_once_when_a_creature_walks_onto_the_route_ahead_and_passes_outside_its_disc()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_runner_replans_once_when_a_creature_walks_onto_the_route_ahead_and_passes_outside_its_disc(bool background)
     {
-        var rig = new CreatureRig(20, 96);
+        using var worker = background ? new ThinkingThread(new RecordingLogSink()) : null;
+        var rig = new CreatureRig(20, 96, worker);
         rig.Runner.Start(NavGoal.ToPoint(NavPoint.At(rig.Block, 170, 96)), rig.Body.Now);
         rig.RunFor(1.0); // a straight start: nothing in the way
         Assert.Equal(0, rig.Runner.CreatureReplans);
@@ -314,6 +318,7 @@ public sealed class NavCreatureTests
 
         Assert.Equal(NavRunState.Arrived, rig.Runner.State);
         Assert.Equal(1, rig.Runner.CreatureReplans);
+        Assert.Equal(background ? 2 : 0, rig.Runner.ThinkingPlans);
         Assert.True(nearest >= creature.Radius - 2f, $"the body came {nearest:F1} m from the creature, its disc {creature.Radius:F1} m");
         Assert.Contains("creatures_max=1 creature_replans=1 creature_min_m=", rig.Runner.VerdictFields(), StringComparison.Ordinal);
     }
@@ -384,12 +389,15 @@ public sealed class NavCreatureTests
     /// <summary>The scripted body over a flat tile with the real planner and a feed the test fills.</summary>
     private sealed class CreatureRig : INavCreatureFeed
     {
-        public CreatureRig(float x, float y)
+        private readonly ThinkingThread? _worker;
+
+        public CreatureRig(float x, float y, ThinkingThread? worker = null)
         {
+            _worker = worker;
             H = new ActionHarness(offline: true);
             Body = new S5KinematicBody(x, y, heading: 90f);
             H.Api.Move.Bind(Body, false);
-            Runner = new NavRunner(H.Api.Move, Body, new OutdoorPathSource(new PathPlanner(Map(Flat(Block)))), creatures: this);
+            Runner = new NavRunner(H.Api.Move, Body, new OutdoorPathSource(new PathPlanner(Map(Flat(Block)))), options: new NavRunnerOptions { Thinking = worker }, creatures: this);
         }
 
         public uint Block { get; } = MovementTestKit.Block.LandBlockId;
@@ -417,7 +425,9 @@ public sealed class NavCreatureTests
         public void Frame()
         {
             Body.Advance(S5Rig.Dt);
+            _worker?.Pump();
             Runner.Step(Body.Now);
+            _worker?.Start(waitMilliseconds: 10_000);
             H.Tick(S5Rig.Dt);
         }
 

@@ -301,6 +301,17 @@ public sealed class HourLoadTests
     }
 
     [Fact]
+    public void A_higher_ratio_does_not_justify_several_drops_for_less_total_sale_value()
+    {
+        var ring = new MageLootItem(31, "Ring", Jewelry, 3873, 30);
+        var plan = Rules().Plan("Corpse of Nubilous Golem", "Qwinnie", [ring], burden: Capacity, Capacity, freeSlots: 2,
+            sellLoot: [new CarriedLoot(1, "Bowl", 2937, 25), new CarriedLoot(2, "Necklace", 3340, 26)]);
+        Assert.Empty(plan.Kept);
+        Assert.Empty(plan.Drops);
+        Assert.Contains("2 drops would give up", Assert.Single(plan.SwapShorts).Why, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Over_the_line_the_lowest_value_per_burden_still_goes_first_and_the_burden_after_is_no_more_than_before()
     {
         var heavyFind = new MageLootItem(41, "Silver Platter", Gem, 9000, 600); // v/b 15

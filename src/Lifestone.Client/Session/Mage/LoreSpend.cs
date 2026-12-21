@@ -188,6 +188,13 @@ public static class LoreSpend
                 continue;
             }
 
+            // WearScore.LoreReview requires a lore shortfall. Avoid scoring every already usable
+            // piece against the whole outfit during the spend, especially after a shopping trip.
+            if (SelfEquipJudge.LoreShort(c.Appraisal, skills, out _, out _) is null)
+            {
+                continue;
+            }
+
             var choice = judge.Judge(c, worn, skills);
             if (choice is { Kind: SelfEquipKind.Review, LoreNeed: { } need, LoreKind: SelfEquipKind.Wear or SelfEquipKind.Replace })
             {

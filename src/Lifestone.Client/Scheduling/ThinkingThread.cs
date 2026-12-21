@@ -42,13 +42,16 @@ public sealed class ThinkingThread : IDisposable
     private readonly List<ThinkingJob> _open = []; // holding jobs handed over and not yet settled (the game thread's)
     private readonly object _start = new();
     private readonly ILogSink _log;
+    private readonly string _name;
     private Thread? _thread;
     private bool _disposed;
 
     /// <summary>A thinking thread; its thread starts with the first job.</summary>
     /// <param name="log">Where its loud lines go (a slow or a failed job, a long one).</param>
-    public ThinkingThread(ILogSink log)
+    /// <param name="name">The worker name used in diagnostics.</param>
+    public ThinkingThread(ILogSink log, string name = ThreadName)
     {
+        _name = name;
         ArgumentNullException.ThrowIfNull(log);
         _log = log;
     }
@@ -233,7 +236,7 @@ public sealed class ThinkingThread : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_thread is null)
             {
-                _thread = new Thread(Loop, StackBytes) { IsBackground = true, Name = ThreadName, Priority = Priority };
+                _thread = new Thread(Loop, StackBytes) { IsBackground = true, Name = _name, Priority = Priority };
                 _thread.Start();
             }
 

@@ -130,10 +130,9 @@ public sealed record NavRunnerOptions
     public float DoorStandOffMetres { get; init; } = 1.3f;
 
     /// <summary>
-    /// The thinking thread (the owner, 2026-11-22; docs/thinking-thread.md): with one, the plan a run makes while it has no route (its first, and the plans after a wait for tiles or for an NPC in the lane, when
-    /// the body stands) is worked out there and taken up at the first step after it is back; its host must hand the queued jobs over after its frame (<see cref="ThinkingThread.Start"/>), settle them before the next
-    /// (<see cref="ThinkingThread.Pump"/>) and step the runner only while <see cref="ThinkingThread.Computing"/> is false. The replans during a walk stay on the game thread, in the step that needs them (sprint 15:
-    /// 9.3 s of the autopilot's 10.9 s in frames over 50 ms were first plans, 0.14 s replans). Null (the default, every host but the autopilot's): every plan in its step, as before.
+    /// With a worker, initial plans, tile and NPC retries, and creature and NPC detours run off the game thread.
+    /// The host dispatches with <see cref="ThinkingThread.Start"/> and calls <see cref="ThinkingThread.Pump"/> before
+    /// stepping again. Replans requiring immediate follow-up stay inline. Without a worker all plans run inline.
     /// </summary>
     public ThinkingThread? Thinking { get; init; }
 
@@ -414,6 +413,12 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>Indoors, a route vertex the body is within this of is passed (the next vertex is the one after it), in metres. Not retail: Lifestone's own.</summary>
     public const float VertexPassMetres = 0.75f;
 
+    // Let a small sideways drift on a landing keep the outgoing leg. A real retreat still reacquires the vertex.
+    private const float BuildingPassSlackMetres = 0.2f;
+
+    // More than a single step down on a building route.
+    private const float StairDropMetres = 0.4f;
+
     /// <summary>A leg within this of a N/S/E/W axis is snapped to it for the corner (the den's corridors run on the axes), in degrees. Not retail: Lifestone's own.</summary>
     public const double CornerAxisSnapDegrees = 5.0;
 
@@ -655,7 +660,7 @@ public sealed partial class NavRunner : IDisposable
     private int _pressCorner;
     private int _releasedCorner;
     private sbyte[] _cornerChecked = new sbyte[16];
-    private bool _cornerRouteIndoors;
+    private bool _routeEntirelyIndoors;
     private float _steerProgress;
     private NavPath? _cornerCheckedPath;
     private double _cornerTurnFrom;
@@ -1038,6 +1043,14 @@ public sealed partial class NavRunner : IDisposable
         _planQueued = null;
         _planFrom = null;
         NoteOptionsOff();
+        // Only a staging point. The subsequent object seek still has to reach the actual portal.
+        // Use the planner's attached tile and portal scars, never load terrain on the game thread.
+        if (goal is { IsObject: false, OpenWithin: 0f } && (goal.CellId is null || LandDefs.IsOutdoorCell(goal.CellId.Value))
+            && KeepOff?.Own is { Outdoor: true } portal && Vector2.DistanceSquared(goal.Point.Global, portal.Global) <= 3.1f * 3.1f)
+        {
+            goal = goal with { OpenWithin = 3f, OutdoorPortalFront = true };
+        }
+
         _goal = goal;
         _path = null;
         _route = null;
@@ -1674,7 +1687,7 @@ public sealed partial class NavRunner : IDisposable
 
         if (StepCreatures(now, position, here, route, s))
         {
-            if (IsDone || _confirming || _route is null)
+            if (_planJob is not null || IsDone || _confirming || _route is null)
             {
                 return;
             }
@@ -1685,7 +1698,7 @@ public sealed partial class NavRunner : IDisposable
 
         if (StepNpcBodies(now, position, here, route, s)) // M6 sprint (m6-npc-ahead): a body seen on the route ahead after the plan
         {
-            if (IsDone || _confirming || _route is null)
+            if (_planJob is not null || IsDone || _confirming || _route is null)
             {
                 return;
             }
@@ -1769,7 +1782,7 @@ public sealed partial class NavRunner : IDisposable
                 new LogField("creature", "0x" + c.Guid.ToString("X8", CultureInfo.InvariantCulture)),
                 new LogField("metres", Vector2.Distance(me, c.Centre)),
                 new LogField("radius", c.Radius));
-            Plan(now, position, replan: true, "creature");
+            PlanOrQueue(now, position, replan: true, "creature");
             return true;
         }
 
@@ -2526,7 +2539,7 @@ public sealed partial class NavRunner : IDisposable
     }
 
     /// <summary>
-    /// The plan a run makes while it has no route (the body stands): with a thinking thread (<see cref="NavRunnerOptions.Thinking"/>), what reads the game is read here (the creature layer, the NPC bodies' feed, the kept
+    /// Initial plans and replacements for a creature obstruction. With a thinking thread (<see cref="NavRunnerOptions.Thinking"/>), what reads the game is read here (the creature layer, the NPC bodies' feed, the kept
     /// portals: <see cref="PreparePlan"/>), the walk map is lent (<see cref="NavMap.Lend"/>) and <see cref="ComputePlan"/> is queued for the thread; false then, and the first step after it is back takes it up
     /// (<see cref="TakePlan"/>). A plan not back within the frame's budget stands the body (<see cref="PlanSlow"/>). Without one: <see cref="Plan"/>.
     /// </summary>
@@ -2754,6 +2767,12 @@ public sealed partial class NavRunner : IDisposable
         _npcLaneWaited = false;
         _path = path;
         _route = path.ToRoute();
+        _routeEntirelyIndoors = true;
+        foreach (var waypoint in path.Waypoints)
+        {
+            _routeEntirelyIndoors &= waypoint.Indoor;
+        }
+
         NoteJumps(path); // M6 14 pits
         NoteLegs(path);
         _rooms = (_paths as INavRoomSource)?.Rooms; // read again after the plan (M6 4 W2, W1's note 1): a two-landblock source's Rooms follows the plan's start, so a plan from outdoors runs straight in the goal's rooms
@@ -3333,12 +3352,32 @@ public sealed partial class NavRunner : IDisposable
         // m5-nav-one-waypoint (closed in M5 item 0 c2): a route of one waypoint (the start and the goal snapped to one lattice point) has no next vertex
         // past the first: steer at the goal itself (a horizon route's one waypoint is its edge) and let the arrival rule end the run.
         var next = Math.Min(1, waypoints.Count - 1);
-        while (next < waypoints.Count - 1 && (route.ArcLengthAt(next) <= s + 0.01f || (waypoints[next].Indoor && here.HorizontalDistance(route.Vertices[next]) <= VertexPassMetres)))
+        var previous = ReferenceEquals(route, _nextRoute) ? _lastNext : 0;
+        while (next < waypoints.Count - 1)
         {
-            next++; // D134: indoors a vertex the body is within VertexPassMetres of is passed (a body beside it would turn on the spot to touch it)
+            if (route.ArcLengthAt(next) > s + 0.01f)
+            {
+                if (!waypoints[next].Indoor)
+                {
+                    break;
+                }
+
+                // A stair landing can be within reach on the map while the body is still climbing against its side.
+                // Count the remaining rise on a mixed route, where StepCorner does not handle the landing.
+                // Once past, keep looking ahead through small corrections at the turn.
+                var vertex = route.Vertices[next];
+                var radius = VertexPassMetres + (!_dungeonRooms && next < previous ? BuildingPassSlackMetres : 0f);
+                var rise = _dungeonRooms || _routeEntirelyIndoors ? 0f : MathF.Max(0f, vertex.Z - here.Z);
+                if (Vector2.DistanceSquared(here.Global, vertex.Global) + (rise * rise) > radius * radius)
+                {
+                    break;
+                }
+            }
+
+            next++;
         }
 
-        if (ReferenceEquals(route, _nextRoute) && next < _lastNext)
+        if (next < previous)
         {
             ProgressBacks++; // D134: the next vertex stepped back on the same route (report-only)
             SteeringTally.AddProgressBack();
@@ -3618,14 +3657,9 @@ public sealed partial class NavRunner : IDisposable
             _cornerActive = false;
             _cornerArcing = false;
             _cornerLast = -1;
-            _cornerRouteIndoors = true;
-            foreach (var waypoint in _path!.Waypoints)
-            {
-                _cornerRouteIndoors &= waypoint.Indoor;
-            }
         }
 
-        if (!_cornerRouteIndoors)
+        if (!_routeEntirelyIndoors)
         {
             return 0; // a building's route (a door to the outside): its rooms hold furniture the cells do not show, so its corners run as before
         }
@@ -3752,7 +3786,9 @@ public sealed partial class NavRunner : IDisposable
                 last = k;
             }
 
-            if (Math.Abs(turn) < CornerMinDegrees)
+            // Across a thin shop doorway the entry and exit offsets can overlap: two
+            // opposite-facing segments contribute a full revolution to a nearly straight run.
+            if (Math.Abs(turn) < CornerMinDegrees || (!_dungeonRooms && Math.Abs(turn) >= 360 && Math.Abs(Normalize(turn)) < CornerMinDegrees))
             {
                 first = last;
                 continue;
@@ -4039,6 +4075,15 @@ public sealed partial class NavRunner : IDisposable
 
         for (var k = next; k < to; k++)
         {
+            // Don't shortcut a switchback onto a descending stair. The straight line can
+            // clear the room walls above the stair while running into the side of the flight.
+            var bend = route.Vertices[k];
+            if (!_routeEntirelyIndoors && bend.Z - route.Vertices[to].Z > StairDropMetres
+                && Vector2.Dot(bend.Global - here.Global, end - bend.Global) < 0f)
+            {
+                return false;
+            }
+
             var tolerance = waypoints[k].Doorway ? DoorwayPassMetres : SkipOffRouteMetres;
             if (SegmentDistance(route.Vertices[k].Global, here.Global, end) > tolerance)
             {

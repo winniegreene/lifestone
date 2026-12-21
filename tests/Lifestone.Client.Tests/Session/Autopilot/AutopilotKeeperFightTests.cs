@@ -759,6 +759,8 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
     {
         var w = new ApWorld(Den, output) { Spells = RecallSpells };
         LearnRecall(w);
+        // Reach the fight via the rig's scripted den recall even when the den also has a walking route.
+        w.Trip.Vendor.State.Self.Spellbook.Learn(DenTravelStation.PortalRecallSpell);
         w.Prime += c => c.Facts.LifestoneRecallUnavailable = !payable;
         w.Factory.Script = spec => spec.Kind == StationKinds.Logistics ? Trip(spec) : null;
         autopilot = w.Autopilot(new AutopilotOptions { TripAfterKills = 2, GroundRules = TripWaitRules(tripWait) });

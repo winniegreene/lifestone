@@ -1,13 +1,16 @@
 using DatReaderWriter.Enums;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Quartermaster;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Tests;
 using Lifestone.Tests.Shared.Net;
 using Xunit;
 
@@ -20,6 +23,88 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// </summary>
 public sealed partial class ResupplyStationTests
 {
+    [Fact]
+    public void Qwinnies_sprint_enables_field_search_without_overriding_an_explicit_off()
+    {
+        Assert.Equal(GearJudgeMode.On, AutopilotSettingsFile.Sprint().OutfitField);
+        Assert.Contains("outfit_field = on", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
+        Assert.Equal(GearJudgeMode.Off, AutopilotSettingsFile.Parse("[Settings]\noutfit_field = off\n").Settings.OutfitField);
+    }
+
+    [RequiresDatsFact]
+    public async Task Field_search_runs_on_the_gear_worker_before_the_quiet_moment_and_rejects_a_stale_result()
+    {
+        using var data = new DatSetFixture();
+        using var worker = new ThinkingThread(NullLogSink.Instance, "test-field-gear");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var f = new FloorHome(gauntlets: false);
+        var state = f.Home.Vendor.State;
+        var session = f.Home.Stations.View;
+        var desk = OutfitScoreDesk.For(state);
+        desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, search: GearJudgeMode.On, field: GearJudgeMode.On);
+        desk.SearchTermsFrom = g => new OutfitTerms(GearJudgeMode.On, g.Key, OutfitSearchTests.SheetOf, OutfitSearchTests.Melee);
+        var searches = 0;
+        Exception? fault = null;
+        desk.Rating = new RatingDesk(data.Dats, null, string.Empty, NullLogSink.Instance, async (name, work) =>
+        {
+            searches++;
+            await release.Task;
+            try
+            {
+                await worker.Run(name, work);
+            }
+            catch (Exception e)
+            {
+                fault = e;
+                throw;
+            }
+        }, TimeProvider.System);
+        f.Home.Vendor.R.Raw(AceM3Writers.PublicUpdatePropertyInt(200, f.Robe, 4, 0x17F00));
+        Appraise(f.Home, f.Robe, new() { [28] = 50, [107] = 1000, [108] = 1000 });
+        Appraise(f.Home, f.Training); // The synthetic sheet reads every worn piece, including the wand.
+        var necklace = f.Home.OwnPiece("Gold Necklace", 2367, 0x8000, 0);
+        var appraisal = Mage.KeepAsideRuleTests.Answer(necklace, null, OutfitSearchTests.MajorWar);
+        state.Appraisals.Add(appraisal with { IntProperties = appraisal.IntProperties.Add(107, 1000).Add(108, 1000) }, 0);
+        OutfitField.For(state).Mark(necklace, "Gold Necklace");
+        var spells = new Dictionary<uint, SpellInfo> { [OutfitSearchTests.MajorWar] = WorldActionRig.Spell(OutfitSearchTests.MajorWar, SpellType.Enchantment) with { Name = "Major War Magic Aptitude" } };
+        var fighting = true;
+        OutfitFieldCheck Check() => new(f.Home.Start(new ResupplyOptions(Wear: true), spells, character: MageTemplate.ClimberName),
+            f.Home.Ground.Name, f.Home.Vendor.H.Log, (_, _) => fighting ? "under attack" : null);
+        var first = Check();
+        var sent = f.Home.Vendor.H.Net.Sends.Count;
+        Assert.True(first.Prepare(session));
+        Assert.False(first.Ready);
+        Assert.False(worker.HoldsDecisions);
+        Assert.Equal(sent, f.Home.Vendor.H.Net.Sends.Count);
+        f.Home.Vendor.R.PrivateInt(PlayerQualities.LevelProperty, 11);
+        release.SetResult();
+        await Ready(first);
+        Assert.Null(fault);
+        Assert.False(first.Current);
+        var fresh = Check();
+        Assert.True(fresh.Prepare(session));
+        await Ready(fresh);
+        Assert.Null(fault);
+        Assert.True(fresh.Current);
+        Assert.Equal(sent, f.Home.Vendor.H.Net.Sends.Count);
+        Assert.NotEqual(InventoryPlaceKind.Equipped, f.Inventory.Find(necklace).Kind);
+        fighting = false;
+        var status = f.Home.Stations.Run(fresh, 600, pump: f.Pump);
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join("\n", f.Home.Lines));
+        Assert.Equal(2, searches); // the equip phase never launches a third search
+        Assert.True(f.Inventory.Find(necklace).Kind == InventoryPlaceKind.Equipped, string.Join("\n", f.Home.Lines));
+        Assert.Empty(OutfitField.For(state).Due);
+
+        static async Task Ready(OutfitFieldCheck check)
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!check.Ready)
+            {
+                await Task.Delay(5, limit.Token);
+            }
+        }
+    }
+
     [Fact]
     public void In_the_field_the_wear_pick_alone_wears_a_looted_necklace_the_outfit_search_names()
     {

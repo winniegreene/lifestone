@@ -16,7 +16,7 @@ namespace Lifestone.Game.RetailUi;
 /// back-to-front order is the nodes' <see cref="CanvasItem.ZIndex"/>; a hidden surface's node is not drawn; a surface's fade
 /// is the node's modulate (tiles do not overlap, so it equals fading the whole surface).</para>
 /// <para><b>Uploads.</b> Each tile keeps its <see cref="ImageTexture"/> for good (re-made only when its size changes) and every
-/// upload goes through one reused <see cref="Image"/> per tile size and one reused byte array per tile size, so a steady
+/// upload goes through one reused <see cref="Image"/> per tile size and the tile's last pixel buffer, so a steady
 /// stream of tile updates makes no new image or texture; a tile that did not change is not touched. The pixels are the
 /// compositor's (straight alpha, not premultiplied): the canvas blend is the plain alpha mix, as the CPU reference of
 /// the tests (<c>RetailFramesTests</c>) shows them.</para>
@@ -28,7 +28,6 @@ public sealed class RetailUiTiles : IUiTileSink
 
     private readonly Node2D _container;
     private readonly Dictionary<int, RootView> _roots = [];
-    private readonly Dictionary<int, byte[]> _scratch = [];
     private readonly Dictionary<int, Image> _images = [];
     private int _scale = 1;
 
@@ -89,6 +88,21 @@ public sealed class RetailUiTiles : IUiTileSink
     /// <summary>The node of surface <paramref name="rootId"/>, or null (checks and the viewport host).</summary>
     public Node2D? NodeOf(int rootId) => _roots.TryGetValue(rootId, out var root) ? root.Node : null;
 
+    // The viewport host follows the backmost matching surface each frame, even during screen changes.
+    internal Node2D? SurfaceOf(uint elementId)
+    {
+        RootView? match = null;
+        foreach (var root in _roots.Values)
+        {
+            if (root.Frame.ElementId == elementId && (match is null || root.Frame.Order < match.Frame.Order))
+            {
+                match = root;
+            }
+        }
+
+        return match?.Node;
+    }
+
     /// <summary>The texture of tile (<paramref name="tileX"/>, <paramref name="tileY"/>) of surface <paramref name="rootId"/>, or null before its first upload.</summary>
     public ImageTexture? TileTexture(int rootId, int tileX, int tileY) =>
         _roots.TryGetValue(rootId, out var root) && tileX >= 0 && tileX < root.TilesX && tileY >= 0 && tileY < root.TilesY
@@ -141,19 +155,14 @@ public sealed class RetailUiTiles : IUiTileSink
 
         var width = tile.Box.Width;
         var height = tile.Box.Height;
-        var length = width * height * 4;
-        if (rgba.Length != length || length == 0)
+        ref var slot = ref root.Slots[(tile.TileY * root.TilesX) + tile.TileX];
+        slot.Pixels ??= new UiTilePixels();
+        var bytes = slot.Pixels.Prepare(width, height, rgba, out var resize);
+        if (bytes is null)
         {
             return;
         }
 
-        if (!_scratch.TryGetValue(length, out var bytes))
-        {
-            bytes = new byte[length];
-            _scratch.Add(length, bytes);
-        }
-
-        rgba.CopyTo(bytes);
         var key = (width << 16) | height;
         if (!_images.TryGetValue(key, out var image))
         {
@@ -162,12 +171,9 @@ public sealed class RetailUiTiles : IUiTileSink
         }
 
         image.SetData(width, height, false, Image.Format.Rgba8, bytes);
-        ref var slot = ref root.Slots[(tile.TileY * root.TilesX) + tile.TileX];
-        if (slot.Texture is null || slot.Width != width || slot.Height != height)
+        if (slot.Texture is null || resize)
         {
             slot.Texture = ImageTexture.CreateFromImage(image);
-            slot.Width = width;
-            slot.Height = height;
             if (slot.Sprite is null)
             {
                 slot.Sprite = new Sprite2D { Name = $"Tile{tile.TileX}x{tile.TileY}", Centered = false, Position = new Vector2(tile.TileX * TileSize, tile.TileY * TileSize) };
@@ -182,7 +188,7 @@ public sealed class RetailUiTiles : IUiTileSink
         }
 
         TilesUploaded++;
-        BytesUploaded += length;
+        BytesUploaded += bytes.Length;
     }
 
     /// <inheritdoc/>
@@ -208,8 +214,7 @@ public sealed class RetailUiTiles : IUiTileSink
     {
         public Sprite2D? Sprite;
         public ImageTexture? Texture;
-        public int Width;
-        public int Height;
+        public UiTilePixels? Pixels;
     }
 
     private sealed class RootView(Node2D node)

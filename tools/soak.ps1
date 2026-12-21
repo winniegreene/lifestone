@@ -250,8 +250,11 @@ else {
         }
     }
     catch { $problems.Add("the backend's state could not be read ($($_.Exception.GetType().Name))") }
-    $foreign = @(Get-ForeignGodot)
-    foreach ($g in $foreign) { $problems.Add("a Godot process is running: pid $($g.Pid) started $($g.Started) args: $($g.Args)") }
+    try {
+        $foreign = @(Get-ForeignGodot)
+        foreach ($g in $foreign) { $problems.Add("a Godot process is running: pid $($g.Pid) started $($g.Started) args: $($g.Args)") }
+    }
+    catch { $problems.Add("Godot processes could not be checked ($($_.Exception.GetType().Name))") }
 }
 
 Write-Host "[soak] main checkout (backend, lock, server folders): $MainCheckout"

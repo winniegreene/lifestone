@@ -134,6 +134,15 @@ public sealed class LoreSpendTests(ITestOutputHelper output)
         return new LoreSpendFacts(LoreSpend.Wants(judge, pack, [], skills), StandingLore.Of(q, botApplies: false, out var why), why, judge.Context(skills), judge.Wear, Rate, "the test's rate");
     }
 
+    [Fact]
+    public void The_spend_skips_outfit_scores_for_gear_at_or_below_her_lore()
+    {
+        var (h, _) = Qwinnie62();
+        var judge = Judge().WithOutfitNamed(_ => throw new InvalidOperationException("unexpected gear comparison"));
+        var lore = Lore(h);
+        Assert.Empty(LoreSpend.Wants(judge, [Ring(lore), Ring(lore - 1)], [], new QualitiesSkills(h.State.Self.Qualities)));
+    }
+
     private static int Lore(ActionHarness h) => new QualitiesSkills(h.State.Self.Qualities).Current(MageTemplate.ArcaneLore)!.Value;
 
     private XpSpendRule Spend(ActionHarness h, Server server, Func<LoreSpendFacts?>? facts)

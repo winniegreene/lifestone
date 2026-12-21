@@ -42,6 +42,15 @@ public sealed class SoakFrameWindow
     /// <summary>M6 16 Eperf: the mean frame since the last <see cref="Reset"/>, in milliseconds (0 when none): every frame's time over the frames, exact for the whole interval.</summary>
     public double Mean => Frames == 0 ? 0.0 : _total / Frames;
 
+    /// <summary>Frames longer than 20 ms, allowing a little jitter around the normal 60 Hz cadence.</summary>
+    public int Over20 { get; private set; }
+
+    /// <summary>Frames taking longer than two 60 Hz refresh intervals.</summary>
+    public int OverTwoRefreshes { get; private set; }
+
+    /// <summary>Of the over-20 ms frames, those where drawing alone exceeded one 60 Hz interval.</summary>
+    public int SlowDraws { get; private set; }
+
     /// <summary>Frames longer than 50 ms since the last <see cref="Reset"/>.</summary>
     public int Over50 { get; private set; }
 
@@ -50,7 +59,8 @@ public sealed class SoakFrameWindow
 
     /// <summary>Adds one frame time in milliseconds. Allocation free.</summary>
     /// <param name="milliseconds">The frame time.</param>
-    public void Add(double milliseconds)
+    /// <param name="drawMilliseconds">Wall time between pre-draw and post-draw, zero if unavailable.</param>
+    public void Add(double milliseconds, double drawMilliseconds = 0.0)
     {
         _ring[_next] = milliseconds;
         _next = _next + 1 == _ring.Length ? 0 : _next + 1;
@@ -64,6 +74,20 @@ public sealed class SoakFrameWindow
         if (milliseconds > Max)
         {
             Max = milliseconds;
+        }
+
+        if (milliseconds > 20.0)
+        {
+            Over20++;
+            if (drawMilliseconds > 1000.0 / 60)
+            {
+                SlowDraws++;
+            }
+
+            if (milliseconds > 1000.0 / 30)
+            {
+                OverTwoRefreshes++;
+            }
         }
 
         if (milliseconds > Over50Milliseconds)
@@ -102,6 +126,9 @@ public sealed class SoakFrameWindow
         _total = 0.0;
         Frames = 0;
         Max = 0.0;
+        Over20 = 0;
+        OverTwoRefreshes = 0;
+        SlowDraws = 0;
         Over50 = 0;
         Over75 = 0;
     }

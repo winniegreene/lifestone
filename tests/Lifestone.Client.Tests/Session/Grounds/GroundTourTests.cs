@@ -92,6 +92,37 @@ public sealed class GroundTourTests
     }
 
     [Fact]
+    public void Combat_outlasting_a_return_does_not_send_her_to_the_next_dead_slot_minutes_early()
+    {
+        var tour = Tour();
+        tour.Killed(Slave, T(1), 1); // due 661
+        tour.Killed(Slave, T(2), 222); // due 882
+        tour.Killed(Slave, T(2), 223);
+        Assert.Equal(T(1), tour.Next(L(5), 611));
+        Assert.True(tour.Returning);
+        tour.Killed(Guard, L(5), 665);
+        Assert.Equal(L(3), tour.Next(L(5), 666));
+        Assert.Equal(TourPurpose.Presumed, tour.Purpose);
+        Assert.False(tour.Returning);
+        Assert.Equal(1, tour.Returns);
+    }
+
+    [Theory]
+    [InlineData(611, true)]
+    [InlineData(660, false)]
+    public void A_visible_target_can_fit_before_a_scheduled_return(double now, bool timeForDetour)
+    {
+        var tour = Tour();
+        tour.Killed(Slave, T(1), 1);
+        tour.Killed(Slave, T(2), 2);
+        tour.Killed(Slave, T(2), 3);
+        tour.Look(L(5), GroundTourPurposeTests.Table(GroundTourPurposeTests.Creature(0x80000F11, Guard, L(3))), now);
+        Assert.Equal(timeForDetour ? L(3) : T(1), tour.Next(L(5), now));
+        Assert.Equal(timeForDetour ? TourPurpose.Seen : TourPurpose.Return, tour.Purpose);
+        Assert.Equal(timeForDetour ? 0x80000F11u : 0u, tour.PurposeGuid);
+    }
+
+    [Fact]
     public void On_the_arrival_storey_a_slot_due_in_the_cell_the_player_stands_in_is_a_hold_not_a_leave_and_returns_count_only_returns_from_another_storey()
     {
         var log = new RecordingLogSink();

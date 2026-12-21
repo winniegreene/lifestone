@@ -128,6 +128,8 @@ public sealed record NavGoal
     /// </summary>
     public float OpenWithin { get; init; }
 
+    internal bool OutdoorPortalFront { get; init; }
+
     /// <summary>Whether this is an object goal.</summary>
     public bool IsObject => Guid is not null;
 

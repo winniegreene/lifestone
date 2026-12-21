@@ -4682,7 +4682,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         /// <summary>
         /// M5 7 P7b (D139 j): the fight has no target in reach and nothing could be retried: the oldest corpse lost from view, not yet walked back to, whose spot the aggro rule passes, is offered for a walk back. One farther than
-        /// <see cref="LootWalkBackMaxMetres"/> is given up, named. A spot the aggro rule holds is logged once and skipped. True with the corpse, its spot and the leg's note.
+        /// <see cref="LootWalkBackMaxMetres"/> is given up, named, except for a wanted carrier on the ground.
+        /// Ordinary corpses outside the loot radius and spots held by the aggro rule stay queued. True with the corpse, its spot and the leg's note.
         /// </summary>
         public bool TryWalkBack(IGameSessionView session, double clock, out uint corpse, out CellFrame spot, out string note)
         {
@@ -4716,6 +4717,19 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     Decay(k, clock, wanted is null
                         ? string.Create(CultureInfo.InvariantCulture, $"lost from view {clock - k.LostAt:0} s ago, and where it lay is {away:0.#} m off, beyond the walk back's {LootWalkBackMaxMetres:0} m (FightScenario.LootWalkBackMaxMetres)")
                         : string.Create(CultureInfo.InvariantCulture, $"lost from view {clock - k.LostAt:0} s ago, {away:0.#} m off, and where it lay (0x{lies.CellId:X8}) is off the ground {owner._ground.Name}: {WantWhy(wanted)}, but no walk back leaves the ground"));
+                    continue;
+                }
+
+                // Reacquiring a corpse ends the walk immediately. Outside the loot radius
+                // the retry would simply leave it. Let the hunt bring us back in range.
+                if (away > owner.LootRadius && wanted is null && k.RoomFor is null)
+                {
+                    if (!k.WalkBackHeldLogged)
+                    {
+                        k.WalkBackHeldLogged = true;
+                        log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: no walk back to 0x{k.Corpse:X8} at {away:0.#} m outside the loot radius ({owner.LootRadius:0.#} m), still queued"));
+                    }
+
                     continue;
                 }
 
@@ -4791,7 +4805,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             foreach (var k in _retry)
             {
                 if (!session.State.Objects.TryGet(k.Corpse, out var corpse) || corpse.Position is not { } lies || Blocked(session, clock, lies.ToGlobal(), k.Guid, out _)
-                    || WalkHeld(session, clock, in own, own.ToGlobal().DistanceTo(lies.ToGlobal()), k.Guid, out _) // M6 14 (m6-loot-walk-waits): the same check the retry's own look would make
+                    || WalkHeld(session, clock, in own, own.ToGlobal().DistanceTo(lies.ToGlobal()), k, out _) // M6 14 (m6-loot-walk-waits): the same check the retry's own look would make
                     || !RoomNow(session, clock, k)) // M6 sprint (m6-cantrip-fetch): a corpse remembered for a great cantrip is fetched only once the plan's own rule finds room for it
                 {
                     continue;
@@ -5133,7 +5147,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return true;
             }
 
-            if (WalkHeld(session, clock, in own, away, _kill.Guid, out var heldBy))
+            if (WalkHeld(session, clock, in own, away, _kill, out var heldBy))
             {
                 WalkWaits++; // M6 14 (m6-loot-walk-waits): no walk to a corpse begins with a hostile in reach of her; the corpse waits like any put-off one
                 Requeue(session, clock, heldBy);
@@ -5691,8 +5705,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var named = looter.StoppedBy is "pack-full" or "burden" ? $"; the loop stopped on {looter.StoppedBy}, the rest of the corpse is left" : string.Empty;
             log.Info(LogCategory, $"loot: corpse 0x{_corpse:X8} done: kept {kept} of {_plan!.Kept.Count} planned (value {value}); {looter.Summary}{named}");
             owner.NoteUntilCount(session, _kill.Name, _corpse, WantedBy(_kill)); // M6 14 want loot: hunt-until: N of 16
-            owner.NoteFieldFinds(session, _plan.Kept); // --outfit-field: a piece the outfit search could weigh marks the outfit due
             owner.WeighFinds(session, _plan.Kept);
+            owner.NoteFieldFinds(session, _plan.Kept); // --outfit-field: queue the search after its pieces
             _wear.Clear();
             _plan.ProtectUpgrades(session.State);
             foreach (var guid in _plan.WearCandidates)

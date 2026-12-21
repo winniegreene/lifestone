@@ -36,10 +36,26 @@ internal sealed partial class Skirmish
             return fallback;
         }
 
+        // Finish the one-cast fallback for a blocked shot before ranking bolts again.
+        // Otherwise two attackers can displace each other on every retry, each erasing
+        // the other's verdict and sending another health query without yielding a frame.
+        // Only a still-present attacker can keep that decision.
+        if (_lineGaveUp != 0)
+        {
+            foreach (var a in _attackers)
+            {
+                if (a.Guid == _lineGaveUp && !_lineShots.IsDropped(a.Guid, S.Clock.Now, a.Metres))
+                {
+                    (guid, name, metres) = (a.Guid, a.Name, a.Metres);
+                    return true;
+                }
+            }
+        }
+
         var keep = false;
         foreach (var a in _attackers)
         {
-            if (_lineShots.BoltsGivenUp(a.Guid) || _serverNoLine.Contains(a.Guid) || _lineGaveUp == a.Guid
+            if (_lineShots.BoltsGivenUp(a.Guid) || _serverNoLine.Contains(a.Guid)
                 || _lineShots.IsDropped(a.Guid, S.Clock.Now, a.Metres))
             {
                 continue;

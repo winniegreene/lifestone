@@ -404,8 +404,17 @@ public sealed class GroundRulesTests(DatSetFixture fixture, ITestOutputHelper ou
             return status;
         }
 
+        string BeginLeg()
+        {
+            Assert.True(walk.BeginLeg(rig.View, now, out var description), walk.Failure);
+            // The host hands off the waypoint check at the end of the frame that began the leg.
+            thread.Start(waitMilliseconds: 8);
+            Wait(() => !thread.HoldsDecisions, "the waypoint check came back");
+            return description;
+        }
+
         // A leg whose plan stays out for six frames: every one of them is a frame the fight's walk was ticked in.
-        Assert.True(walk.BeginLeg(rig.View, now, out var first), walk.Failure);
+        var first = BeginLeg();
         var firstGoal = walk.LegGoalCell;
         Assert.Equal(GatedFrames, FramesWithThePlanOut(GatedFrames));
         Release();
@@ -418,7 +427,7 @@ public sealed class GroundRulesTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal(firstGoal, walker.Position.CellId);
 
         // The fight abandons a leg with its plan still out: the thread drops the plan, and another runner of her body does not touch the pilot while it is there.
-        Assert.True(walk.BeginLeg(rig.View, now, out _), walk.Failure);
+        BeginLeg();
         var secondGoal = walk.LegGoalCell;
         FramesWithThePlanOut(2);
         var dropped = pilot!.Planning!;
@@ -446,7 +455,7 @@ public sealed class GroundRulesTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal(PilotEnd.Declined, pilot.Pilot.End);
         Assert.Contains("cancelled", pilot.Pilot.Why, StringComparison.Ordinal);
 
-        Assert.True(walk.BeginLeg(rig.View, now, out var third), walk.Failure);
+        var third = BeginLeg();
         var thirdGoal = walk.LegGoalCell;
         Assert.Equal(FightWalkStatus.Arrived, Run(85));
         output.WriteLine($"{third}: {runner.RunSeconds:F1} s, pilot plans {runner.PilotPlans}, pilot steps {runner.PilotFrames}, hand-overs {runner.PilotHandOvers} ({runner.PilotHandOverWhy}), wall touches {runner.WallTouches}");

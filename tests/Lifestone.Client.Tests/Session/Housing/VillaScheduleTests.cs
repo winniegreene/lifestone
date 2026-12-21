@@ -327,6 +327,23 @@ public sealed class VillaScheduleTests
     }
 
     [Fact]
+    public void SmallErrand_waits_only_for_optional_deposits_with_headroom()
+    {
+        var small = Input(Opens.AddDays(1), HouseOwnership.Owned, held: new PriceHeld(5_000_000, 0, 2, 0),
+            rentDue: Opens.AddDays(30).ToUnixTimeSeconds(), store: 1, reviewFree: 9) with { RoomToBatch = true };
+        var later = VillaSchedule.Decide(small);
+        Assert.Equal(VillaStep.None, later.Step);
+        Assert.Contains(later.Lines, l => l.Contains("batch-storage", StringComparison.Ordinal));
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { StoreItems = 3 }).Step);
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { ReviewFree = 1 }).Step);
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { ReviewFree = -1 }).Step);
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { SetFetch = [1u] }).Step);
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { ChestFetch = "quest" }).Step);
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { ChestLook = "full" }).Step);
+        Assert.Equal(VillaStep.Storage, VillaSchedule.Decide(small with { TakeBack = [1u] }).Step);
+    }
+
+    [Fact]
     public void The_storage_trip_runs_with_a_house_and_finds_to_store_and_waits_by_name_for_the_portal_walk()
     {
         var house = Opens.AddDays(30).ToUnixTimeSeconds();

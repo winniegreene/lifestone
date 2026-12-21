@@ -648,6 +648,7 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
 
         Frames++;
         var afterCompositeMark = Stopwatch.GetTimestamp();
+        var uploadsBefore = Tiles.TilesUploaded;
         if (Compositor.HasChangesToCopy && !builtThisFrame && !(ShellHoldsWorld && Stopwatch.GetElapsedTime(stepStart, afterCompositeMark).TotalMilliseconds > ShellCopySkipMilliseconds))
         {
             CopyTiles();
@@ -655,10 +656,13 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
 
         var afterCopy = Stopwatch.GetTimestamp();
         Cursor.Update(Manager.Cursor, Scale);
+        var afterCursor = Stopwatch.GetTimestamp();
         Viewports.Refresh();
+        var afterViewports = Stopwatch.GetTimestamp();
         TrackShellPaint();
         FollowWorld();
-        var total = Stopwatch.GetElapsedTime(stepStart).TotalMilliseconds;
+        var end = Stopwatch.GetTimestamp();
+        var total = Stopwatch.GetElapsedTime(stepStart, end).TotalMilliseconds;
         WorstStepMilliseconds = Math.Max(WorstStepMilliseconds, total);
         if (total > SlowStepMilliseconds)
         {
@@ -673,6 +677,10 @@ public partial class RetailUiLayer : CanvasLayer, IUiLoginHost, ICg3DViewHost
                 ("warm_up", Stopwatch.GetElapsedTime(afterScreens, start).TotalMilliseconds),
                 ("composite", LastCompositeMilliseconds),
                 ("copy", Stopwatch.GetElapsedTime(afterCompositeMark, afterCopy).TotalMilliseconds),
+                ("tiles", Tiles.TilesUploaded - uploadsBefore),
+                ("cursor", Stopwatch.GetElapsedTime(afterCopy, afterCursor).TotalMilliseconds),
+                ("viewports", Stopwatch.GetElapsedTime(afterCursor, afterViewports).TotalMilliseconds),
+                ("shell_world", Stopwatch.GetElapsedTime(afterViewports, end).TotalMilliseconds),
                 ("warm_up_running", _warm is not null),
                 ("mode", Screens?.Flow.CurrentMode));
         }

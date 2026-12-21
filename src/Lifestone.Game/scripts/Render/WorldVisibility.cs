@@ -16,7 +16,7 @@ namespace Lifestone.Game.Render;
 /// <i>streaming</i>: hiding is a draw switch, not an unload (portal space shows the tunnel while the destination loads).
 /// A <c>SubViewport</c> keeps rendering whatever the main viewport does (pinned by <c>--portal-space-checks</c>), so the
 /// tunnel's view is unaffected; the sky's own view is paused with the world (<c>SkyView.Paused</c>, wired by the
-/// sky controller through <see cref="Changed"/>).</para>
+/// sky controller through <see cref="SkyChanged"/>).</para>
 /// <para><b>Use.</b> A request is held per owner: <see cref="Hide"/> and <see cref="Unhide"/> are balanced calls, and
 /// <see cref="Follow"/> is the idempotent form for an owner that follows a per-frame state (the portal presenter follows
 /// <c>PortalFrame.WorldVisible</c>). Owners are short stable names (<see cref="PortalSpaceOwner"/>).</para>
@@ -47,6 +47,29 @@ public sealed class WorldVisibility
 
     /// <summary>Raised after the world's visibility changed, with the new state (true = the world is drawn again).</summary>
     public event Action<bool>? Changed;
+
+    private bool _landscapeVisible = true;
+
+    /// <summary>The world can be visible in an enclosed room while the sky is completely covered.</summary>
+    public bool SkyVisible => Visible && _landscapeVisible;
+
+    /// <summary>Raised when the camera begins or stops using the sky texture.</summary>
+    public event Action<bool>? SkyChanged;
+
+    /// <summary>Follows the portal view that selects the camera's outdoor background.</summary>
+    public void SetLandscapeVisible(bool visible)
+    {
+        if (_landscapeVisible == visible)
+        {
+            return;
+        }
+
+        _landscapeVisible = visible;
+        if (Visible)
+        {
+            SkyChanged?.Invoke(visible);
+        }
+    }
 
     /// <summary>The owners holding requests, for the log and the HUD (<c>none</c> while the world shows).</summary>
     public string Describe() => _requests.Describe();
@@ -87,6 +110,11 @@ public sealed class WorldVisibility
         var visible = Visible;
         _viewport.Disable3D = !visible;
         Log.Info("render", visible ? "world shown" : "world hidden", ("by", owner), ("holding", _requests.Describe()));
+        if (_landscapeVisible)
+        {
+            SkyChanged?.Invoke(visible);
+        }
+
         Changed?.Invoke(visible);
     }
 }

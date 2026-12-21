@@ -59,6 +59,15 @@ public sealed class OutfitFieldCheck : IStationRun
 
     public string Name => "outfit-field";
 
+    // The fight calls this before giving the station control. Preparing must never step
+    // the station: a step is allowed to issue inventory and stance actions.
+    internal bool Prepare(IGameSessionView session) =>
+        _run is ResupplyRun run && run.PrepareField(session, _unquiet);
+
+    internal bool Ready => _run is ResupplyRun { FieldReady: true };
+
+    internal bool Current => _run is ResupplyRun { FieldCurrent: true };
+
     public string Stage => _run.Stage;
 
     public string? Failure { get; private set; }
@@ -126,8 +135,20 @@ public sealed class OutfitFieldCheck : IStationRun
             return ScenarioStatus.Running;
         }
 
-        mark.Clear(); // at most one re-check a mark, whatever the search answered
         var after = SelfEquipJudge.Worn(session.State).Select(w => w.Guid).ToHashSet();
+        if (_run is ResupplyRun { FieldRefreshAt: { } retry })
+        {
+            mark.RecheckAt = retry;
+        }
+        else if (_run is ResupplyRun { FieldInterrupted: true })
+        {
+            mark.Retain(guid => !after.Contains(guid) && session.State.Self.Inventory.Find(guid).Held);
+            _log.Info(OutfitField.LogCategory, "outfit field: interrupted, remaining finds will be reconsidered after combat");
+        }
+        else
+        {
+            mark.Clear();
+        }
         PutOn = [.. _due.Where(d => after.Contains(d.Guid))];
         var resupply = _run as ResupplyRun;
         var named = _due.Count(d => resupply?.OutfitNames(d.Guid) == true);

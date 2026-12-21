@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Hosting;
@@ -280,16 +281,24 @@ public sealed class NpcBodyTests
         Assert.Equal(1, rig.Runner.NpcLaneWaits);
     }
 
-    [Fact]
-    public void An_npc_who_comes_into_sight_on_the_route_ahead_is_planned_round_before_the_body_meets_him()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_npc_who_comes_into_sight_on_the_route_ahead_is_planned_round_before_the_body_meets_him(bool background)
     {
         // M6 sprint (run 5, cache/m6/sprint/run5/step3-levelup.log 14:24:58 to 14:26:09 UTC): the walk to the Apprentice Scrivener of Life Magic was planned 265 m from the Scrivener of Item Magic, out of sight, so
         // not round him; the walk ran into him outside the door and replanned only after four rungs. Here the feed shows a body only within 25 m of the walker, as the object table does at its reach.
-        var rig = new BodyRig(40, 96.5f) { SightMetres = 25f };
+        using var worker = background ? new ThinkingThread(new RecordingLogSink()) : null;
+        var rig = new BodyRig(40, 96.5f, worker: worker) { SightMetres = 25f };
         var npc = Body(Scrivener, 95, 96.5f, HumanRadius);
         rig.Bodies.Add(npc);
         rig.Runner.Start(NavGoal.ToPoint(NavPoint.At(rig.Block, 130, 96.5f)), rig.Body.Now);
         rig.Frame();
+        if (background)
+        {
+            rig.Frame(); // take up the initial plan
+        }
+
         Assert.Empty(rig.Runner.Npcs.Stamped); // 55 m off at the plan: the plan goes straight through his spot
         Assert.Equal(2, rig.Runner.Path!.Waypoints.Count);
 
@@ -301,6 +310,7 @@ public sealed class NpcBodyTests
         }
 
         Assert.Equal(NavRunState.Arrived, rig.Runner.State);
+        Assert.Equal(background ? 2 : 0, rig.Runner.ThinkingPlans);
         Assert.Equal(1, rig.Runner.NpcReplans); // m6-npc-ahead: once, when he came into sight on the route ahead
         Assert.Equal(0, rig.Runner.NpcLaneWaits);
         Assert.True(nearest >= 2 * NavCreatures.PlayerRadiusMetres, $"the body came {nearest:F2} m from his centre (two body radii: touching)");
@@ -361,12 +371,15 @@ public sealed class NpcBodyTests
     /// <summary>The scripted body over a flat tile (or <paramref name="tile"/>) with the real planner and a body feed the test fills.</summary>
     private sealed class BodyRig : INavBodyFeed
     {
-        public BodyRig(float x, float y, NavTile? tile = null, bool feed = true)
+        private readonly ThinkingThread? _worker;
+
+        public BodyRig(float x, float y, NavTile? tile = null, bool feed = true, ThinkingThread? worker = null)
         {
+            _worker = worker;
             H = new ActionHarness(offline: true);
             Body = new S5KinematicBody(x, y, heading: 90f);
             H.Api.Move.Bind(Body, false);
-            Runner = new NavRunner(H.Api.Move, Body, new OutdoorPathSource(new PathPlanner(Map(tile ?? Flat(Block))))) { BodyFeed = feed ? this : null };
+            Runner = new NavRunner(H.Api.Move, Body, new OutdoorPathSource(new PathPlanner(Map(tile ?? Flat(Block)))), options: new NavRunnerOptions { Thinking = worker }) { BodyFeed = feed ? this : null };
         }
 
         public uint Block { get; } = MovementTestKit.Block.LandBlockId;
@@ -398,7 +411,9 @@ public sealed class NpcBodyTests
         public void Frame()
         {
             Body.Advance(S5Rig.Dt);
+            _worker?.Pump();
             Runner.Step(Body.Now);
+            _worker?.Start(waitMilliseconds: 10_000);
             H.Tick(S5Rig.Dt);
         }
 

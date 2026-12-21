@@ -916,7 +916,8 @@ public sealed class MageLootRules
                     // M6 14 hour load (the owner's ruling, 2026-11-16: she is not married to something just because she picked it up): sell loot of a lower value per burden she carries makes way for a better find, on every ground and at every load.
                     // M6 14 (live ladder42 19:51:19 UTC: 0 of 102 slots free at 108% burden, under the line 136%): where the slots bind and the burden does not, a slot is worth its item's value: the lowest value she carries makes way
                     var bySlot = noSlot && !overLine;
-                    if (MakeRoom(item, job == PackJob.Main, carried, slots, capacity, line, sellLoot, dropped, out var swapped, out var refused, belowRatio: bySlot ? double.PositiveInfinity : item.ValuePerBurden, noHeavier: true, belowValue: bySlot ? item.Value ?? 0 : long.MaxValue, reserve: reserve))
+                    if (MakeRoom(item, job == PackJob.Main, carried, slots, capacity, line, sellLoot, dropped, out var swapped, out var refused, belowRatio: bySlot ? double.PositiveInfinity : item.ValuePerBurden, noHeavier: true, belowValue: bySlot ? item.Value ?? 0 : long.MaxValue, reserve: reserve)
+                        && (salvage.Contains(i) || WorthSwapping(item, swapped, out refused)))
                     {
                         foreach (var loot in swapped)
                         {
@@ -1048,6 +1049,32 @@ public sealed class MageLootRules
 
         var byValueTie = a.Value.CompareTo(b.Value);
         return byValueTie != 0 ? byValueTie : b.Burden.CompareTo(a.Burden) is var byBurden && byBurden != 0 ? byBurden : a.Guid.CompareTo(b.Guid);
+    }
+
+    // One lighter replacement can free burden for the next find. Before spending
+    // several drops on plain sale loot, require a gain across the whole trade.
+    private bool WorthSwapping(in MageLootItem item, List<CarriedLoot> swapped, out string why)
+    {
+        why = string.Empty;
+        if (swapped.Count < 2)
+        {
+            return true;
+        }
+
+        var payout = Thresholds.PayoutOf(item.ItemType, item.Value ?? 0);
+        long lost = 0;
+        foreach (var carried in swapped)
+        {
+            lost += carried.ItemType == 0 ? carried.Value : Thresholds.PayoutOf(carried.ItemType, carried.Value);
+        }
+
+        if (payout > lost)
+        {
+            return true;
+        }
+
+        why = $"the {swapped.Count} drops would give up {lost} in sale proceeds for {payout}";
+        return false;
     }
 
     /// <summary>The first of <paramref name="loot"/> in the swap's drop order (<see cref="DropOrder"/>); <paramref name="loot"/> is not empty.</summary>

@@ -18,6 +18,8 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Cantrips">The grade of the cantrips it casts (<see cref="CantripGrade"/>; none for plain loot): such a piece is dropped only for a piece of a higher grade, after all the plain loot.</param>
 public readonly record struct CarriedLoot(uint Guid, string Name, long Value, long Burden, string Rule = "gear-loot", CantripGrade Cantrips = default)
 {
+    internal uint ItemType { get; init; }
+
     /// <summary>The value per burden unit: infinite for a weightless item with a value, 0 for one without.</summary>
     public double ValuePerBurden => Value <= 0 ? 0 : Burden <= 0 ? double.PositiveInfinity : (double)Value / Burden;
 }
@@ -397,7 +399,7 @@ public static class CantripRoom
 
             // M6 14 (live ladder42 19:51:19 UTC): every item the pack rules sell is sell loot (gear, trade goods, scrolls the scroll rule leaves, essences, healing kits, salvage), not gear and trade goods alone
             var grade = GradeOf(entry.Guid, o, book);
-            list.Add(new CarriedLoot(entry.Guid, o.Name, o.Weenie.Value ?? 0, o.Weenie.Burden ?? 0, unweighed ? UnweighedRule : answer.Rule, grade));
+            list.Add(new CarriedLoot(entry.Guid, o.Name, o.Weenie.Value ?? 0, o.Weenie.Burden ?? 0, unweighed ? UnweighedRule : answer.Rule, grade) { ItemType = o.ItemType });
             Count(census, unweighed ? "sell loot, an outfit piece no search has weighed" : grade.Any ? "sell loot with a cantrip" : "sell loot");
         }
 

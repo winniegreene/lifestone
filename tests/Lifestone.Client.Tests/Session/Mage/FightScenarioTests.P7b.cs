@@ -105,6 +105,33 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void An_optional_corpse_lost_beyond_the_loot_radius_does_not_pull_her_back()
+    {
+        var r = new Rig(fight: LootRetryFight()) { Corpses = true };
+        r.Add(SlaveA, TuskerSlave, Den, 30);
+        r.Add(SlaveB, TuskerSlave, Den, 34, hitsToKill: 6);
+        var walk = new FakeWalk { TicksPerLeg = 40 };
+        var scenario = r.Scenario(walk);
+        for (var i = 0; i < 400 && LinesWith(r, "is put off:") == 0; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        r.R.Raw(AceWireWriters.ObjectDelete(CorpseA, 1));
+        var h = r.R.H.R;
+        // About 18 m from the corpse, still in range of the second tusker.
+        h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(ActionHarness.Amy, 1, 3, 2, 1, cell: Den, x: PlayerX + 15));
+        for (var i = 0; i < 600 && LinesWith(r, "no walk back to 0x80001101") == 0; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        Assert.Equal(1, LinesWith(r, "no walk back to 0x80001101 at 18 m outside the loot radius (15 m), still queued"));
+        Assert.Empty(walk.Spots);
+        Assert.DoesNotContain(CorpseA, r.Opened);
+    }
+
+    [Fact]
     public void A_walk_back_that_ends_short_of_the_spot_gives_the_corpse_up_for_a_named_reason_M5_7_P7b_D139_j()
     {
         var r = new Rig(fight: LootRetryFight(kills: 3)) { Corpses = true };

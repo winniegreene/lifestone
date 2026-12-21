@@ -223,7 +223,7 @@ public sealed class PathPlanner
         if (!_map.Walkable(start))
         {
             // A body brushing a static stands on its conservative stamp: start from the nearest open node next to it.
-            if (!TrySnapStart(ref start, ref startG))
+            if (!TrySnapStart(ref start, ref startG) && !(goal.OutdoorPortalFront && TryWaterStart(ref start, ref startG)))
             {
                 return Fail(NavStatus.StartBlocked, "start-blocked", goal, t0);
             }
@@ -679,8 +679,16 @@ public sealed class PathPlanner
         return false;
     }
 
+    // Coral Caves' return drop is 3.27 m inside a static stamp over shallow water. Keep normal starts,
+    // buildings and slopes unchanged. The runner confirms the path from the body's original position.
+    private const float WaterStartMetres = 3.5f;
+
+    private bool TryWaterStart(ref int start, ref Vector2 startG) =>
+        (_map.Flags(start) & (NavFlags.Static | NavFlags.Water | NavFlags.Building)) == (NavFlags.Static | NavFlags.Water)
+        && TrySnapStart(ref start, ref startG, (int)MathF.Ceiling(WaterStartMetres));
+
     /// <summary>The open node within <see cref="StartSnapNodes"/> of a blocked start nearest the start point, preferring one no scar holds deeper than the body (<see cref="SnapDeeperInScar"/>); the start point becomes its centre.</summary>
-    private bool TrySnapStart(ref int start, ref Vector2 startG)
+    private bool TrySnapStart(ref int start, ref Vector2 startG, int radius = StartSnapNodes)
     {
         int gx = _map.NodeGx(start);
         int gy = _map.NodeGy(start);
@@ -688,9 +696,9 @@ public sealed class PathPlanner
         int found = -1;
         float bestClear = float.MaxValue;
         int foundClear = -1;
-        for (int dy = -StartSnapNodes; dy <= StartSnapNodes; dy++)
+        for (int dy = -radius; dy <= radius; dy++)
         {
-            for (int dx = -StartSnapNodes; dx <= StartSnapNodes; dx++)
+            for (int dx = -radius; dx <= radius; dx++)
             {
                 if (!_map.TryNodeG(gx + dx, gy + dy, out int node) || !_map.Walkable(node))
                 {
@@ -698,6 +706,11 @@ public sealed class PathPlanner
                 }
 
                 float d2 = Vector2.DistanceSquared(_map.NodeCentre(node), startG);
+                if (radius > StartSnapNodes && (d2 > WaterStartMetres * WaterStartMetres || MathF.Abs(_map.Z(node) - _map.Z(start)) > 0.5f || ScarredNode(node)))
+                {
+                    continue;
+                }
+
                 if (d2 < best)
                 {
                     best = d2;

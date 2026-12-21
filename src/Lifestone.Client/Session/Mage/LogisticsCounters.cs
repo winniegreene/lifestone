@@ -943,6 +943,9 @@ public sealed class LogisticsCounters
     /// <summary>The supplies' burden line, in percent of the capacity.</summary>
     public int BurdenTripPercent => _burdenTripPercent;
 
+    /// <summary>The lower of the normal loot limit and the trip threshold, in percent of capacity.</summary>
+    internal int CarryLimitPercent => Math.Min(_lootLoadLinePercent, _burdenTripPercent);
+
     /// <summary>
     /// M6 14 pit-hold (live 2026-11-13, the Tusker Abode: from 14:05 UTC her burden stood at 99% of 17,250 and from 14:53 her main pack was full, and no trip was called): what a full pack calls on this ground, for the audit's
     /// <c>load</c> line, said as it is. The slot line fires under <see cref="MinFreeSlots"/> free slots (the profile's <c>loot.min_free_slots</c>; 0, absent, is no line); the burden line fires strictly over

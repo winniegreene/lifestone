@@ -184,6 +184,25 @@ public sealed partial class SoakLineTests
     }
 
     [Fact]
+    public void Short_hitches_are_counted_before_the_long_frame_gate_with_the_draw_of_the_same_frame()
+    {
+        var window = new SoakFrameWindow(2);
+        window.Add(20, 19);
+        window.Add(21, 1000.0 / 60);
+        window.Add(23, 17);
+        window.Add(1000.0 / 30, 18);
+        window.Add(34, 8);
+        Assert.Equal(4, window.Over20);
+        Assert.Equal(2, window.SlowDraws);
+        Assert.Equal(1, window.OverTwoRefreshes);
+        Assert.Equal(0, window.Over50);
+        window.Reset();
+        Assert.Equal(0, window.Over20);
+        Assert.Equal(0, window.SlowDraws);
+        Assert.Equal(0, window.OverTwoRefreshes);
+    }
+
+    [Fact]
     public void A_full_ring_keeps_the_last_frames_for_the_percentile_and_every_frame_for_the_counts()
     {
         var window = new SoakFrameWindow(10);

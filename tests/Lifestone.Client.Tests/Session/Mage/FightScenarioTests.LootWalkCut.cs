@@ -186,6 +186,29 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void A_short_optional_loot_walk_waits_for_a_clear_shot_and_is_retried()
+    {
+        var r = new Rig(fight: LootRetryFight()) { Corpses = true, MoveToSeconds = 1 };
+        var a = r.Add(SlaveA, TuskerSlave, Den, 24);
+        var b = r.Add(SlaveB, TuskerSlave, Den, 45);
+        var scenario = r.Scenario(new FakeWalk());
+        for (var i = 0; i < 400 && !b.Dead; i++)
+        {
+            r.Frame(scenario);
+            Assert.Empty(r.Opened);
+        }
+
+        Assert.True(a.Dead && b.Dead);
+        Assert.Equal(1, scenario.LootWalkWaits);
+        for (var i = 0; i < 200 && r.Opened.Count == 0; i++)
+        {
+            r.Frame(scenario);
+        }
+
+        Assert.Equal([CorpseA], r.Opened);
+    }
+
+    [Fact]
     public void A_corpse_within_reach_of_her_hand_is_opened_with_a_target_in_sight_as_before_M6_14()
     {
         // The rule is about ACE's walk: a corpse she can open from where she stands needs none.

@@ -144,7 +144,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         uint target = 0, selected = 0;
         var tallies = new Dictionary<uint, (double Since, double Fire, int Casts)>(); // M6 14 the hovering Zefir: each target's first frame, the excused seconds then (the dance's and the steps for a line), and the casts at it (the decision window)
         var onTheRun = host.OnTheRun; // M6 14 caught on the run (rule 2): the run past named the set; when it is spent, the run past judges again here
-        var judgedAt = double.NaN;
+        var rejudged = false;
 
         void Killed(uint guid, string name)
         {
@@ -213,14 +213,14 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             if (!found)
             {
-                if (!onTheRun || judgedAt == S.Clock.Now)
+                if (!onTheRun || rejudged)
                 {
                     break; // none to fight (a judgement that named a set no pick then finds, in the same frame, ends it too: never a loop without a frame)
                 }
 
                 // M6 14 caught on the run (rule 2; the owner's ruling, 2026-11-15: under attack on the run she either fights or runs, never stands between): the set is spent: the run past judges the attackers present again right here, the safety lines included; while it names any to
                 // fight, this fight-back goes on in the same combat mode (no peace, no new walk)
-                judgedAt = S.Clock.Now;
+                rejudged = true;
                 if (host.RunPastAgain() is not { } again)
                 {
                     break;
@@ -235,6 +235,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 continue;
             }
 
+            rejudged = false;
             if (S.Clock.Now - started - ExcusedSeconds > FightBackSeconds) // M6 14 fire dance: the dance's seconds are not the attacker's, nor the steps for a line
             {
                 var timedOut = string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8} still attacks after {FightBackSeconds:0} s of fight-back ({casts} cast(s), {kills} kill(s))");
@@ -393,6 +394,9 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             var checkedFrom = S.State.Self.Position;
             var checkedAt = S.Clock.Now;
+            // The live clock advances even inside a single Step. Only a yield lets the session
+            // receive a new position or impact. Retrying on elapsed time spins until shot expiry.
+            var yieldedSinceCheck = false;
             var projectile = !lifeStrike && move is FightMoveKind.Bolt or FightMoveKind.War;
             if (projectile && LineBlocked(guid, name, spell!))
             {
@@ -429,6 +433,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 {
                     foreach (var h in Recover(recovery, spell!, held))
                     {
+                        yieldedSinceCheck = true;
                         yield return h;
                     }
 
@@ -494,6 +499,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             // M6 6 R1F: the check before each cast: the magic mode (check, act, check; a refused cast left the climber out of it in live round 1); not reached is the named stop.
             foreach (var h in WarBoltPick.MagicBeforeCast(S, TravelLeg.ModeSeconds, Log))
             {
+                yieldedSinceCheck = true;
                 yield return h;
             }
 
@@ -509,6 +515,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 var sample = from;
                 while (S.Clock.Now - checkedAt < 0.35)
                 {
+                    yieldedSinceCheck = true;
                     yield return null;
                     if (S.State.Self.Position is not { } current ||
                         (S.Actions.Move.IsStandingStill && current.ToGlobal().DistanceTo(sample.ToGlobal()) < 0.01))
@@ -520,13 +527,13 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 }
             }
 
-            if (!Alive(guid) || (pending.Target is not null && checkedAt != S.Clock.Now))
+            if (!Alive(guid) || (pending.Target is not null && yieldedSinceCheck))
             {
                 continue; // changing mode or stepping took time, so read the target and its incoming damage again
             }
 
             // Either body can move while settling or changing mode, even if our own position is unchanged.
-            if (projectile && checkedAt != S.Clock.Now && LineBlocked(guid, name, spell))
+            if (projectile && yieldedSinceCheck && LineBlocked(guid, name, spell))
             {
                 foreach (var h in AnswerNoLine(guid, name, wcid, spell, retreating)) { yield return h; }
                 continue;

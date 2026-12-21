@@ -994,10 +994,10 @@ The client is authoritative for its own movement, and ACE checks very little. So
 
 **Defects to fix when vendoring:**
 
-1. **RawMotionState actions are missing their f32 speed.** `OAC:Messages/RawMotionStatePacker.cs` writes 4 bytes per action; retail and ACE use 8. With one action, ACE reads the position cell as 0x42A80000 and the coordinates shift (§10). The field is latent until emotes or soul-emote actions are sent.
+1. **RawMotionState actions are missing their f32 speed.** `OAC:Messages/RawMotionStatePacker.cs` writes 4 bytes per action; retail and ACE use 8. With one action, ACE reads the position cell as 0x42A80000 and the coordinates shift (§10). The field is unused until emotes or soul-emote actions are sent.
 2. **The UpdateMotion sticky GUID is read without alignment.** `OAC:Messages/UpdateMotion.cs` reads it straight after the commands. ACE writes `Align()` first (`InterpretedMotionState.Write`, then `MovementInvalid.Write`), so whenever the u16 field count is odd the GUID is read 2 bytes early. This matters for StickToObject (melee approach). It was found by reading the code; confirm it with a golden fixture.
 3. **Strings are written as ASCII.** `OAC:Packets/PacketWriter.WriteString16L` encodes ASCII, so non-ASCII becomes `?`, while reads use CP1252. Switch to CP1252: Lifestone takes Windows-1252 from `CodePagesEncodingProvider.Instance` without registering a process-wide provider (`Wire/Cp1252.cs`).
-4. **The optional-header parser skips EchoResponse** (0x04000000, 8 bytes) and NetError. `PacketCodec.TryParseBorrowedOptional` does not consume them. The bug is latent because OpenAC never sends EchoRequest. Add both, or never send echoes.
+4. **The optional-header parser skips EchoResponse** (0x04000000, 8 bytes) and NetError. `PacketCodec.TryParseBorrowedOptional` does not consume them. The bug is dormant because OpenAC never sends EchoRequest. Add both, or never send echoes.
 
 All four defects are fixed (N2, N7); `docs/third-party/net.md`, "Defects fixed in the OpenAC import", lists them with the ones found later.
 

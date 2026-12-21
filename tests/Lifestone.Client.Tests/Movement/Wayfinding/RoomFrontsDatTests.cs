@@ -17,7 +17,7 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 /// <summary>
 /// Way-in walks to portals and fronts in a building's rooms that ended <c>no-doorway-lane-reaches-the-goal</c> at their first plan (docs/wayfinding.md, "Stairs a probe misses"; docs/session.md, "The front point"). The Defiled Temple's
 /// wings (0xA8E0) and the Lost Garden's Dungeon of Tatters room (0xB131) lie down a ramp, the static 0x020003C4, that the stair search did not walk; the Aerlinthe Reservoir and High Valley portals (0xB5EA, 0xB132) had their
-/// front on the far side of the portal from their room's way in, which the walk keeps off its own portal by no way round.
+/// front on the far side of the portal from their room's way in, so the walk turns the front towards the entrance.
 /// </summary>
 public sealed class RoomFrontsDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
@@ -74,7 +74,7 @@ public sealed class RoomFrontsDatTests(DatSetFixture fixture, ITestOutputHelper 
     /// <summary>
     /// A hop's front in its portal's room that the room's doorway sees only past the portal is put on the doorway's side, 3 m from the portal still: the Aerlinthe Reservoir Portal 0x7B5EA00A (the world SQL's row:
     /// (131.879, 67.007, 34.8) in 0xB5EA0102, facing north) across its room from the doorway at y 60, and the High Valley portal 0x7B132002 ((88.1006, 18.8529, 52.097) in 0xB132010A) with its doorway to the west. With the
-    /// walk's keep-off of its own portal (<see cref="TravelLeg.FrontKeepMetres"/>) the room graph plans from the building's door to the turned front and to neither portal's facing front. A front the doorways see clear
+    /// walk's keep-off of its own portal (<see cref="TravelLeg.FrontKeepMetres"/>) the room graph plans from the building's door to the turned front in both rooms. Only the Reservoir has a clear detour to the facing front. A front the doorways see clear
     /// stays: the temple wing's entry front.
     /// </summary>
     [RequiresDatsTheory]
@@ -93,11 +93,34 @@ public sealed class RoomFrontsDatTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.Equal(ty, room.Value.At.Y, 0.1f);
         Assert.Equal(3f, Vector2.Distance(new Vector2(px, py), new Vector2(room.Value.At.X, room.Value.At.Y)), 0.01f);
 
-        var global = new Vector2(((cell >> 24) * 192f) + px, (((cell >> 16) & 0xFF) * 192f) + py);
-        rooms.KeepOff = new PortalKeepOff([new KeptPortal("own", global, pz, Outdoor: false, Own: true)], PortalKeepOff.ClearanceMetres, TravelLeg.FrontKeepMetres);
+        var origin = new Vector2((cell >> 24) * 192f, ((cell >> 16) & 0xFF) * 192f);
+        Vector2 Global(Vector3 point) => origin + new Vector2(point.X, point.Y);
+        var keep = new PortalKeepOff([new KeptPortal("own", Global(portal), pz, Outdoor: false, Own: true)], PortalKeepOff.ClearanceMetres, TravelLeg.FrontKeepMetres);
+        rooms.KeepOff = keep;
         var start = InsideOf(Assert.Single(rooms.ExitsToOutside, e => e.CellId == door));
-        Assert.NotNull(rooms.Plan(door, start, cell, room.Value.At));
-        Assert.Null(rooms.Plan(door, start, cell, facing));
+        void AssertClearPath(Vector3 goal)
+        {
+            var plan = rooms.Plan(door, start, cell, goal);
+            Assert.NotNull(plan);
+            Assert.Equal(cell, plan.Cells[^1]);
+            var previous = start;
+            foreach (var next in plan.Waypoints.Select(w => w.Origin).Append(goal))
+            {
+                Assert.Null(keep.FirstMeeting(Global(previous), previous.Z, Global(next), next.Z));
+                previous = next;
+            }
+        }
+
+        AssertClearPath(room.Value.At);
+        if (cell == 0xB5EA0102u)
+        {
+            Assert.NotNull(keep.FirstMeeting(Global(room.Value.At), room.Value.At.Z, Global(facing), facing.Z));
+            AssertClearPath(facing);
+        }
+        else
+        {
+            Assert.Null(rooms.Plan(door, start, cell, facing));
+        }
     }
 
     /// <summary>The temple wing's entry front (the profile's, 3 m along the portal 0x7A8E0027's facing in 0xA8E00103) lies on the side its doorways come in from, so it stays.</summary>

@@ -63,13 +63,14 @@ public partial class InteriorController : Node
     private readonly Image _stateImage = Image.CreateEmpty(SurfaceLightingCode.CellStateTableSize, SurfaceLightingCode.CellStateTableSize, false, Image.Format.Rgba8);
     private ImageTexture _doorwayTexture = null!;
     private ImageTexture _stateTexture = null!;
+    private readonly Color[] _doorwayPixels = new Color[(1 + DoorwayRows.MaxConePlanes) * DoorwayRows.Capacity];
     private bool _stateDirty;
     private CellWalker _walker = null!;
     private GameServices _services = null!;
     private WorldRoot _world = null!;
     private FlyCamera _camera = null!;
     private uint _lastSweepCell;
-    private WorldEnvironment? _worldEnvironment;
+    private Godot.Environment _indoorEnvironment = null!;
     private uint _cameraCullMask = 0xFFFFF;
     private bool _landscapeHidden;
     private bool _indoorAmbient;
@@ -166,7 +167,12 @@ public partial class InteriorController : Node
         _world = world;
         _dynamicLights = new DynamicLightTable(world.ToRender); // M3 4.1 r2: the global exists before any cell shader is made
         _camera = camera;
-        _worldEnvironment = environment;
+        // Preserve the world tonemapping and blend space. A glance back through a door can
+        // switch the view every frame, so prepare the black indoor background just once.
+        _indoorEnvironment = environment?.Environment?.Duplicate() as Godot.Environment ?? new Godot.Environment();
+        _indoorEnvironment.BackgroundMode = Godot.Environment.BGMode.Color;
+        _indoorEnvironment.BackgroundColor = Colors.Black;
+        _indoorEnvironment.Sky = null;
         _cameraCullMask = camera.Camera.CullMask;
         Tracker = new CellTracker(Registry);
         _walker = new CellWalker(Registry);
@@ -174,6 +180,7 @@ public partial class InteriorController : Node
         SetIndoorAmbient(false, force: true);
         RenderingServer.GlobalShaderParameterSet(SurfaceLightingCode.IndoorAmbient, new Vector3(IndoorAmbientLevel, IndoorAmbientLevel, IndoorAmbientLevel));
         _doorwayImage.Fill(NoPlane);
+        Array.Fill(_doorwayPixels, NoPlane);
         _doorwayTexture = ImageTexture.CreateFromImage(_doorwayImage);
         _doorwayTexture.ResourceName = "lifestone_doorway_planes";
         RenderingServer.GlobalShaderParameterSet(SurfaceLightingCode.DoorwayPlanes, _doorwayTexture);
@@ -596,6 +603,11 @@ public partial class InteriorController : Node
 
     public override void _ExitTree()
     {
+        if (_landscapeHidden)
+        {
+            _services.WorldVisibility.SetLandscapeVisible(true);
+        }
+
         SetIndoorAmbient(false);
         _dynamicLights?.Dispose();
         Log.Info(
@@ -839,12 +851,13 @@ public partial class InteriorController : Node
             _rowOfDoorway = new int[Math.Max(view.Doorways.Count, _rowOfDoorway.Length * 2)];
         }
 
+        var dirty = false;
         var rows = DoorwayRows.Assign(view.Doorways, DoorwayRows.Capacity, _rowOfDoorway, _doorwayOfRow);
         for (var r = 0; r < rows; r++)
         {
             var doorway = view.Doorways[_doorwayOfRow[r]];
             var corner = _world.ToRender(AcCoordinates.LandblockOrigin(doorway.Coord));
-            _doorwayImage.SetPixel(0, r, ToWorldPlane(doorway.Plane, corner));
+            dirty |= WritePlane(0, r, ToWorldPlane(doorway.Plane, corner));
             if (doorway.Cone.Count > DoorwayRows.MaxConePlanes && _truncatedCones++ < 5)
             {
                 Log.Error("interiors", "doorway cone has more planes than the doorway table holds; the interior shows outside the opening",
@@ -853,14 +866,28 @@ public partial class InteriorController : Node
 
             for (var i = 0; i < DoorwayRows.MaxConePlanes; i++)
             {
-                _doorwayImage.SetPixel(1 + i, r, i < doorway.Cone.Count ? ToWorldPlane(doorway.Cone[i], corner) : NoPlane);
+                dirty |= WritePlane(1 + i, r, i < doorway.Cone.Count ? ToWorldPlane(doorway.Cone[i], corner) : NoPlane);
             }
         }
 
-        if (rows > 0)
+        if (dirty)
         {
             _doorwayTexture.Update(_doorwayImage);
         }
+    }
+
+    // Compare after the world transform so rebasing also invalidates stationary doorways.
+    private bool WritePlane(int column, int row, Color plane)
+    {
+        ref var previous = ref _doorwayPixels[(row * (1 + DoorwayRows.MaxConePlanes)) + column];
+        if (previous == plane)
+        {
+            return false;
+        }
+
+        _doorwayImage.SetPixel(column, row, plane);
+        previous = plane;
+        return true;
     }
 
     private void WriteStateOf(uint cellId, CellDrawState state)
@@ -912,17 +939,13 @@ public partial class InteriorController : Node
         }
 
         _landscapeHidden = hidden;
+        _services.WorldVisibility.SetLandscapeVisible(!hidden);
         var camera = _camera.Camera;
         if (hidden)
         {
             _cameraCullMask = camera.CullMask;
             camera.CullMask = CellsLayerMask;
-
-            // Retail clears to black every frame (SceneTool::BeginScene); outdoors the sky covers it.
-            var environment = _worldEnvironment?.Environment?.Duplicate() as Godot.Environment ?? new Godot.Environment();
-            environment.BackgroundMode = Godot.Environment.BGMode.Color;
-            environment.BackgroundColor = Colors.Black;
-            camera.Environment = environment;
+            camera.Environment = _indoorEnvironment;
         }
         else
         {

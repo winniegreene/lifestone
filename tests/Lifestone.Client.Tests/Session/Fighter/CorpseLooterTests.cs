@@ -983,6 +983,7 @@ public sealed class CorpseLooterTests
     [InlineData("survives", true, true, true)]
     [InlineData("consumed", true, false, true)]
     [InlineData("refused", true, false, false)]
+    [InlineData("kept", false, false, false)]
     [InlineData("pinned", false, false, false)]
     [InlineData("unread", false, false, false)]
     [InlineData("still charged", true, false, false)]
@@ -1025,6 +1026,11 @@ public sealed class CorpseLooterTests
                         if (result == "pinned")
                         {
                             Lifestone.Client.Session.Quartermaster.Wardrobe.For(state).StatePins(held.ToHashSet(), 1);
+                        }
+
+                        if (result == "kept")
+                        {
+                            Lifestone.Client.Session.Quartermaster.OrderKeeps.For(state).State(new Dictionary<uint, string> { [2435] = "keep" }, 1);
                         }
 
                         var mana = spend && (!spent || result == "still charged") ? 500 : 0;

@@ -425,6 +425,9 @@ public partial class RetailUiChecks : Node
             Feed(tiles, 1, 0, UiBox.FromPositionAndSize(0, 0, width, height), noise, width, height);
             var before = Enumerable.Range(0, 6).Select(n => tiles.TileTexture(1, n % 3, n / 3)).ToArray();
             var uploadedBefore = tiles.TilesUploaded;
+            Feed(tiles, 1, 0, UiBox.FromPositionAndSize(0, 0, width, height), noise, width, height);
+            Check("an identical repaint needs no upload", tiles.TilesUploaded == uploadedBefore,
+                $"{tiles.TilesUploaded - uploadedBefore} repeated tile uploads");
             var changed = (byte[])noise.Clone();
             for (var y = 128; y < 200; y++)
             {
@@ -444,6 +447,18 @@ public partial class RetailUiChecks : Node
                 "one dirty tile uploads alone, into its own texture, and the picture follows",
                 tiles.TilesUploaded - uploadedBefore == 1 && same == 6 && off == 0,
                 $"{tiles.TilesUploaded - uploadedBefore} tile(s) uploaded, {same} of 6 textures reused, {off} pixels differ ({first})");
+
+            var blank = new byte[noise.Length];
+            FeedTile(tiles, 1, grid, 1, 1, blank, width);
+            FeedTile(tiles, 1, grid, 1, 1, blank, width);
+            await FramesAsync(3);
+            var cleared = Capture(stage.View, out _);
+            FeedTile(tiles, 1, grid, 1, 1, changed, width);
+            await FramesAsync(3);
+            var restored = Capture(stage.View, out _);
+            Check("clearing twice uploads once and the old picture can return",
+                tiles.TilesUploaded - uploadedBefore == 3 && !cleared.AsSpan().SequenceEqual(got) && restored.AsSpan().SequenceEqual(got),
+                $"{tiles.TilesUploaded - uploadedBefore} total uploads including the change, clear and restore");
         }
     }
 
@@ -533,6 +548,13 @@ public partial class RetailUiChecks : Node
                 $"a hidden viewport at scale {scale} shows nothing in its hole and tells its source",
                 hiddenPixels[holeCentre] == 0 && hiddenPixels[holeCentre + 1] == 0 && hiddenPixels[holeCentre + 2] == 0 && !source.LastVisible,
                 $"hole centre ({hiddenPixels[holeCentre]},{hiddenPixels[holeCentre + 1]},{hiddenPixels[holeCentre + 2]}) wants black, source visible {source.LastVisible}");
+
+            host.Bind(viewportId, UiBox.FromPositionAndSize(origin.X + hx0, origin.Y + hy0, hw, hh), visible: true);
+            host.Refresh();
+            await FramesAsync(3);
+            var restored = Capture(stage.View, out _);
+            Check($"a viewport at scale {scale} shows the same picture after hiding and showing again",
+                source.LastVisible && restored.AsSpan().SequenceEqual(got), $"source visible {source.LastVisible}");
         }
     }
 

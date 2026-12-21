@@ -32,7 +32,7 @@ public sealed partial class AutopilotHost
             if (_dats is { } desked)
             {
                 _ratingDesk = new RatingDesk(desked, new RatingFolder(ProjectSettings.GlobalizePath("user://rating/maps")), _account ?? string.Empty, GodotLogSink.Instance,
-                    _thinking.Run, TimeProvider.System);
+                    _gear.Run, TimeProvider.System);
             }
 
             if (options.Mode != RatingPlayMode.Off && _ratingDesk is { } desk && _jobOptions is { } job)

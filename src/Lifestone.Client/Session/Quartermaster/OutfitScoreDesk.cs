@@ -177,12 +177,18 @@ public sealed class OutfitScoreDesk
     /// <param name="pieces">The pieces an outfit may hold.</param>
     public HerFrame Freeze(IEnumerable<uint> pieces) => HerFrame.Frozen(_state, _now(), pieces);
 
-    /// <summary>Hands the outfit search's thinking-thread part (<see cref="OutfitSearchStart.Run"/>) to the thinking thread, or null in a host with no rating desk.</summary>
-    /// <param name="search">The search.</param>
-    public Task? Think(OutfitSearchStart search)
+    /// <summary>Compute the plan and its report from the frozen inputs. Offline hosts can run inline.</summary>
+    internal async Task<OutfitSearchResult> Plan(OutfitSearchStart search, bool report)
     {
         ArgumentNullException.ThrowIfNull(search);
-        return Rating?.Think("outfit search", () => search.Run(OutfitSearch.Cores));
+        if (Rating is not { } rating)
+        {
+            return search.RunAndPick(report);
+        }
+
+        OutfitSearchResult? result = null;
+        await rating.Think("outfit search", () => result = search.RunAndPick(report)).ConfigureAwait(false);
+        return result!;
     }
 
     public const string LogCategory = "gear";

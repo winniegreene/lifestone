@@ -206,7 +206,7 @@ public sealed record FightOptions
 
     /// <summary>
     /// <c>--fight-loot-aggro-m</c> (M5 7 F27; default <see cref="DefaultLootAggroMetres"/>, 6 m; 0 is off, rule and attacker check both): a corpse is put off (kept in the queue, retried when the fight has no target and the rule passes, until
-    /// <see cref="LootRetryWindowSeconds"/> after the kill) only when a creature is attacking the mage now (the fight's self-defence list) or a living target creature of the ground stands within this many metres of the corpse.
+    /// <see cref="LootRetryWindowSeconds"/> after the kill) under attack or when a living target stands this near the corpse. A walk also waits for nearby hostiles and for clear shots that take priority over the detour.
     /// </summary>
     public double LootAggroMetres { get; init; } = DefaultLootAggroMetres;
 

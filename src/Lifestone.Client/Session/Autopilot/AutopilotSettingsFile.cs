@@ -1060,6 +1060,7 @@ public static partial class AutopilotSettingsFile
         settings.GearKeep = Quartermaster.GearJudgeMode.On;
         settings.OutfitArmour = Quartermaster.GearJudgeMode.On;
         settings.OutfitOutdoor = Quartermaster.GearJudgeMode.On;
+        settings.OutfitField = Quartermaster.GearJudgeMode.On;
         settings.GateFirst = true;
         settings.QuestExitRecall = true;
         settings.ManaChargesAtOnce = true;
@@ -1094,7 +1095,7 @@ public static partial class AutopilotSettingsFile
     /// The <c>[Loot]</c> lines of a first file, Qwinnie's, Winnie's and Dora's alike: <c>tools\loot-table.ps1 floors</c> over the 25,000-corpse tables (seed 0) with run m6r18's measured inputs, the main pack filled to 80% in an
     /// hour, and, for the three grounds of her last levels, in four hours once she buffs herself (docs/loot-table.md, "Her loot floors"). A ground with no rate of its own takes a measured one: the Cavern the Cave's, the Habitat
     /// the Abode's, the Quarters and Temple Fort Tethana the Barracks', the Holding and the Black Spawn Den the Armory's. Too few corpses were measured on the Redoubt, the Outskirts, the Retreat, the Burrow and the Sho den, so
-    /// their lines are their old ground figures, converted as <see cref="LootComment"/> says. The Crater Caves have no line.
+    /// their lines are their old ground figures, converted as <see cref="LootComment"/> says. The Crater Caves line uses a full recorded mote hunt (docs/loot-table.md).
     /// </summary>
     public static readonly IReadOnlyList<(string Ground, string Line)> FirstLootLines =
     [
@@ -1114,6 +1115,7 @@ public static partial class AutopilotSettingsFile
         ("holtburg-outskirts", "0, 9"),
         ("tusker-retreat", "0, 9"),
         ("tusker-burrow", "0, 9"),
+        ("crater-caves", "10500, 50"),
     ];
 
     /// <summary>

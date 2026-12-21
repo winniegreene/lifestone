@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Routes;
@@ -12,6 +13,29 @@ using Lifestone.Data.World;
 using Lifestone.Data.World.Cells;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
+
+/// <summary>
+/// Shared by the successive ground planners over one open set of game data. Only fixed geometry is shared.
+/// The game thread starts the warm-up once. A fault lets the next host try again.
+/// </summary>
+public sealed class JourneyHubCache
+{
+    internal ConcurrentDictionary<uint, CellRoutePlanner.Memo> Rooms { get; } = new();
+    private Task<bool>? _warm;
+
+    /// <summary>Schedule from the game thread. Never wait for work still in progress.</summary>
+    public bool TryStart(Func<Task<bool>> schedule)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        if (_warm is { } previous && (!previous.IsCompleted || (previous.IsCompletedSuccessfully && previous.Result)))
+        {
+            return false;
+        }
+
+        _warm = schedule();
+        return true;
+    }
+}
 
 /// <summary>
 /// The journey's leg planning, one for both hosts (M4 P5b J5b): the goal a <see cref="TravelRequest"/> names (<see cref="GoalOf"/>: a point with the
@@ -31,15 +55,17 @@ public sealed class JourneyLegPlanner
     private readonly Dictionary<string, RoomGraph> _graphs = [];
     private readonly Dictionary<string, RoomGraph> _legGraphs = []; // M6 7 U: the grounds' graphs with the exit portal's cell in
     private readonly Dictionary<uint, CellRoutePlanner.Memo> _memos = []; // M6 14 hub plan: the indoor-outdoor legs' rooms' work, kept from leg to leg
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, CellRoutePlanner.Memo> _ahead = new(); // HubWarmUp's memo, made on its own thread; the game thread takes it up at its next ask for the landblock
+    private readonly ConcurrentDictionary<uint, CellRoutePlanner.Memo> _ahead; // HubWarmUp's memo, made on its own thread; the game thread takes it up at its next ask for the landblock
 
     /// <summary>A planner over the dats.</summary>
     /// <param name="dats">The dats (the terrain's heights, the landblocks' cells), or null for a planner that plans only point goals with a height and the host's ground graph (tests).</param>
     /// <param name="structures">The cell structure library to share (null: made here at the first indoor leg).</param>
     /// <param name="graphSource">Where a ground's room graph comes from (the Godot host builds its fight ground's on a worker), or null (or a null answer) to build it here from the dats at the first leg in that ground.</param>
     /// <param name="ground">The journey's dungeon ground (<see cref="JourneyContext.Dungeon"/>): the room graph a leg in its landblocks plans over; null finds the ground by the cell in the catalog (<see cref="JourneyGrounds.DungeonOf(uint)"/>; M5 3 p1, 2-R12).</param>
-    public JourneyLegPlanner(DatSet? dats, CellStructureLibrary? structures = null, Func<HuntingGround, RoomGraph?>? graphSource = null, HuntingGround? ground = null)
+    /// <param name="hub">Geometry shared across runs over these dats. Omit for a private cache.</param>
+    public JourneyLegPlanner(DatSet? dats, CellStructureLibrary? structures = null, Func<HuntingGround, RoomGraph?>? graphSource = null, HuntingGround? ground = null, JourneyHubCache? hub = null)
     {
+        _ahead = hub?.Rooms ?? new();
         _ground = ground;
         _dats = dats;
         _structures = structures;

@@ -158,7 +158,7 @@ public sealed partial class FightScenario
                 return true;
             }
 
-            if (WalkHeld(session, clock, in own, away, _kill.Guid, out var heldBy))
+            if (WalkHeld(session, clock, in own, away, _kill, out var heldBy))
             {
                 WalkWaits++;
                 Requeue(session, clock, heldBy + "; " + why + ", so it is walked to once nothing is in the way");

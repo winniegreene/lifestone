@@ -88,6 +88,8 @@ public sealed record VillaInput(
     /// </summary>
     public long LockpickNotes { get; init; }
 
+    internal bool RoomToBatch { get; init; }
+
     /// <summary>The level the villa's steps start at while no house is owned (<see cref="VillaSchedule.FromLevel"/>; a rig may lower it to drive the schedule on a low character).</summary>
     public int FromLevel { get; init; } = VillaSchedule.FromLevel;
 
@@ -471,6 +473,11 @@ public static class VillaSchedule
                 if (!input.StorageWalkReady)
                 {
                     return (false, "walk-missing", what + ", but TODO(villa-house-portal-walk): no plan reaches the owned house's portal room, so the trip would stop at storage:house-portal-walk", null);
+                }
+
+                if (input.RoomToBatch && Autopilot.SmallErrand.Storage(input.StoreItems, input.ReviewFree, input.ChestFetch, input.TakeBack.Count, input.ChestLook))
+                {
+                    return (false, "batch-storage", what + " can wait for more finds or a required chest visit", null);
                 }
 
                 return (true, input.StoreItems == 0 ? "fetch" : input.ReviewFree == 0 ? "review-full" : "town-trip", what + " at the town trip", null);

@@ -278,6 +278,8 @@ turns at the corners.
 
 **Indoors** (nav-indoor-steering, M5 item 2), over a room path with the body in a room: the same straight run. The body aims at the farthest room vertex, up to the first past the look-ahead, that it may run straight to. Every skipped doorway vertex lies within 0.5 m of the line (`DoorwayPassMetres`, the room graph's push tolerance), so the body still goes through each doorway. The line, at the body's radius (0.48 m: the centre and both sides every 0.5 m, 1 m above the floor), stays inside the body's cell and the cells the route enters between (retail's `CEnvCell::point_in_cell`, as `LandblockCellSet.Contains` tests it). With a `RouteConfirmer`, it runs no further than the physics' sweep reached at plan time (a 0.48 m sphere, 1 m up, from each room vertex to each later one until one is stopped: `PhysicsWorld.SweepViewer`, the confirmer's wall-check transition), and it takes no more of the creature layer than the route does. The turn rules are the outdoor run's (the 6 degree dead-band, the release rule, tracking past 1 m off), and a press also waits while the heading's line passes the aimed vertex within its tolerance (0.5 m; 0.25 m for the goal), since near a vertex a few centimetres off are many degrees. Outdoors towards a doorway it is P5a's pursuit, as before. **Through a doorway at a run** (M5 item 2 fix F6, D47): on a room graph every cell-to-cell portal is a doorway vertex, and the thin-doorway walk within 3 m of each (`WalkNearDoorwayMetres`) made the live round-2 mage walk 52 m of a den leg with no creature near. Indoors the body now runs through a doorway between two rooms (`NavRunner.RunsThroughDoorway`) and walks near it only where the route turns more than 60 degrees there (`WalkSharpTurnDegrees`, the turn-in-place angle) or the physics' sweep from the vertex before it does not reach the vertex after it; the building's door (a neighbour vertex outdoors) keeps the thin-doorway walk. Measured on the dats, 12 legs from the arrival: the den 94 % of the metres walked at 2.56 m/s before, 4 % at 6.03 m/s after; Tusker Temple 97 % at 2.42 m/s before, 10 % at 5.18 m/s after, with no frame of wall contact and no rung (`IndoorRunThroughDatTests`; `IndoorSteeringTests.Doorways_between_rooms_are_run_through_not_walked_near`, `A_sharp_turn_at_a_doorway_is_walked_and_the_doorway_after_it_is_run`). The track passes a doorway vertex up to 1.4 m off at a run (0.5 m walking): the live watch looks for a jamb clipped at a corner.
 
+**Shop doors and stairs.** On the same building route, a waypoint just passed gets 20 cm of extra tolerance so small corrections at a landing do not reverse the turn. A larger retreat or a new route can still bring the waypoint back. Overlapping doorway offsets can add two half turns to a nearly straight passage. The corner check ignores that extra revolution in buildings. Routes crossing the exterior use ordinary steering on stairs. These routes count the height still to climb in the approach distance and keep the landing on a sharp descent. Fully indoor routes already handle the turn with `StepCorner`. The seven walks in `HoltburgShopWalkDatTests` exercise both modes on the retail collision geometry at six Run skills.
+
 **In a dungeon the walk near a doorway is half a metre (M6 7 F).** In rooms with no way outside (`RoomGraph.ExitsToOutside` empty, `NavRunner.DungeonRooms`), a doorway the body does not run through cost up to 6 m of walk, 3 m each side. Three things changed there. (1) The body walks only within 0.5 m of such a doorway (`WalkNearDungeonDoorwayMetres`), only before it, and not at all where its straight run aims past the vertex (the line passes it within 0.5 m and the cells and the sweep hold it; a corner in progress does not count as aiming past). (2) That walk lasts through the turn in place (`_doorwayWalk`). A measured fact of the physics: forward let go from a walk stops the body in about 0.3 m, forward let go from a run coasts it about 2 m over the turn, and the run key pressed while forward is up glides it on at run speed with no forward key (the Lodge's leg 0x0283 left its route that way, a replan, before this rule). (3) Within 3 m of such a doorway forward waits for 30 degrees of heading error, not 60 (`TurnInPlaceNearDoorwayDegrees`): with no walk there, a run begun 50 degrees off the aim swung metres wide. A building's door and rooms and the land keep the full 3 m and the 60 degrees, since those passed live. The 2 m walk before a stop is unchanged. A body standing in a dungeon that would run off a turn in place still 60 degrees off its aim first predicts the curve the run sweeps, from its top run speed (`INavBody.RunSpeed`, retail's `get_max_speed`) and the measured turn rate (`NavRunner.CurveClear`): at 7 m/s and 127 degrees a second the curve bulges 1.6 m off the straight line the plan confirmed. While a point of the curve leaves the rooms or meets a static where the straight run the same distance out does not, it turns on in place (`CurveTurns`, logged). The cave of Alabree's tour leg to 0x0162015C, begun facing away beside the pillar 0x02000209, ran into the gap between the pillar and a pot (two rungs) and now arrives clean (`AlabreeCaveWalkDatTests.A_leg_begun_facing_away_beside_the_pillar_turns_before_it_runs`). Buildings are left out: a building's doorway leads off its rooms onto the land, which the rooms do not hold. Measured on the dats (`IndoorRunThroughDatTests`, 144 legs of twelve dungeon profiles at run skill 230), the walked share of all legs falls from 0.189 to 0.039 in the Burrow, 0.030 to 0.016 in the Lodge, 0.220 to 0.066 in the Quarters, 0.171 to 0.076 in the Abode and 0.175 to 0.067 in the Holding. The 127 legs that arrive keep 0 rungs and 0 wall frames; the 17 legs the physics refuses replan as before.
 
 **A body standing still turns before it runs (the world walk's rooms, W8).** On the way to an indoor corner (D134) the runner lets a heading error of up to 15 degrees ride and presses no new turn key in the last 2.5 m, since the body turns in place at the corner. Both rules are for a body already running along the leg. A body that starts a leg standing still, beside a static and facing up to 60 degrees off the leg, ran forward on its old heading and hit the static before it turned. For example, a staircase 0x02000396 runs along a room's side in a house layout repeated over a hundred landblocks; a body 0.33 m from its side, facing 12 or 25 degrees off its first leg, ran into the stairs and needed a recovery move. So the two rules apply only while forward is held, and a standing body takes the ordinary 6 degree dead-band. The stuck-pocket legs of M5 7 P7i, which began inside a corner's approach, now turn by the ordinary press, not by P7i's fallback. Pinned by `RoomStaticShapesDatTests` (0x42AE0109 and 0x46A50109) and `StuckPocketDatTests`.
@@ -652,6 +654,16 @@ at Run 150 (the first 4 m out of a shop take 3.4 to 4.2 s where 4 m of open grou
 villa's house-portal walk (the recall spot to the house portal, through the yard's gate and three doors) both ways at Run 158, 186 and
 the cap, the gate shut and open: 29.1 to 37.2 s with 0 to 2 stuck rungs on the doorway rules, 17.7 to 25.7 s with none with the pilot
 at doors (that rig's doors open 0.6 s after a Use, and its plans are made in the step).
+
+**Outdoor portal approaches.** At Coral Caves (portal 31326 in `0x4AF00015`) the point three metres
+before the portal can land on a blocked tile. When a walk keeps clear of its own outdoor portal and
+ends within 3.1 m of it, a blocked staging point may move up to 3 m to an open node. The final walk
+still targets the portal itself at its normal use range.
+
+The return drop is 3.27 m from the nearest open node. If the usual start search fails on a static
+over water outside buildings, this staging walk can plan from an unscarred open node within 3.5 m
+and half a metre of map height. The body starts at the actual drop and still has to walk out under
+collision. `WayInLegDatTests` exercises both legs from the south and three portal drops.
 
 **A spot against a wall** (`PilotShortArriveMetres`, 0.35 m; `PilotShortArrivals`). A plan ends `StoppedShort` when she rests near the
 spot and no clean step from there reaches it: the spot stands nearer a wall than her body is wide (the Town Network's portal fronts,
@@ -1115,6 +1127,28 @@ Every walk's reach of a portal is measured in the plane: the seek's object goal 
 No way in is made through a portal to a drop in the air and down from there.
 
 Tests: `PortalUseReachTests` (the rule and the option), `RungChangeTests.A_portal_off_her_level_after_the_seek_ends_the_hop_by_name_only_when_the_option_is_on`, `WayInLegDatTests.An_outdoor_entry_a_storey_or_more_over_its_open_land_is_refused_by_name` (on the dats). The offline rig has no server: it cannot show ACE's answer to a Use.
+
+## Choosing the next hunt walk
+
+The tour checks a timed return again after each interruption. A later slot must qualify for its own
+return window. If the original monster has respawned, the tour ranks live targets and standing slots
+again. While a return is pending, a visible target can fit on the way if both walks fit before the
+scheduled respawn at the runner's measured speed. The estimate covers travel only. Combat triggers
+another check. A wanted carrier still has priority.
+
+A clear shot defers even a short optional corpse walk. A corpse already within hand reach costs no
+walk. Short walks for wanted drops, a remembered cantrip or the last kill retain the usual safety
+checks. Deferred corpses use the existing retry window. If an ordinary corpse disappears from view
+outside the loot radius, it stays queued until the hunt brings her closer or the retry expires.
+This avoids starting a walk that ends with an out-of-range refusal as soon as the corpse reappears.
+
+## Trading on an outdoor platform
+
+At Silencia's tower the roof is at 297.2 m and the outdoor map follows terrain at 282 m. From the
+logged stop at (58.38, 111.11, 297.18) the vendor is just over four metres away. When both people
+share an elevated outdoor cell, are within a step vertically and have a clear view within the short
+Use distance, opening the shop lets the server walk the last steps. The normal facing and sight
+checks and the confirmation that the shop opened still apply.
 
 ## Open TODOs
 

@@ -122,9 +122,10 @@ public partial class SoakLine : Node
         try
         {
             var frameMs = _frameClock.Next((long)Engine.GetProcessFrames(), delta * 1000.0); // M6 14 hub plan: the wall time between frames; the engine's delta does not show a long hold
-            _frames.Add(frameMs);
             var now = Time.GetTicksMsec();
             _longFrames.Step(frameMs, now, _autopilot); // M6 16 Eperf2: the long-frame line, at most one every few seconds
+            // Step closes the phase counters for the frame we just timed.
+            _frames.Add(frameMs, FramePhases.Times.Closed(FramePhase.Draw) * 1000.0 / Stopwatch.Frequency);
             if (now >= _nextSilenceSampleAt)
             {
                 _nextSilenceSampleAt = now + SilenceSampleMilliseconds;
@@ -247,6 +248,9 @@ public partial class SoakLine : Node
         _builder.Clear();
         SoakLineFormat.Append(_builder, s);
         Log.Info(SoakLineFormat.Category, _builder.ToString());
+        // Keep the soak schema stable. One summary per interval also covers the hitches below the long-frame gate.
+        Log.Info("play", "frame pacing", ("frames", _frames.Frames), ("over_20_ms", _frames.Over20),
+            ("over_33_33_ms", _frames.OverTwoRefreshes), ("over_20_with_draw_over_16_67_ms", _frames.SlowDraws));
         Lines++;
         _frames.Reset();
         _silenceMaxSeconds = 0.0;

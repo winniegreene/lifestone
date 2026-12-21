@@ -115,7 +115,25 @@ worked out here offline, so that a client without `cache\loot-table\` keeps the 
   for 39,640 / (1.5 × 7,950 − 3,632) = 4.78. Rounding down the minimum lets the live shortfall decide
   while it is larger and still filters cheap heavy pieces as it falls. Too few corpses were measured on the
   Outskirts, the Retreat, the Burrow and the Sho den, so their lines carry the floors their ground profiles held, as
-  payout; the section's last comment line gives the conversion. The Crater Caves have no line.
+  payout; the section's last comment line gives the conversion.
+
+### Crater Caves
+
+The first-file setting `crater-caves = 10500, 50` uses a full 16-mote hunt from December 20, 2026.
+The 402 recorded opens in that hunt yielded 1,067 ordinary sale decisions in the log, including
+finds refused for room. The search uses the recorded buyer payouts and burdens. It excludes items that
+had their own keep or refusal rule. The main pack started with 74 free slots. Allowing 21 empty slots,
+two salvage bags, 12 scrolls, 16 equipment finds and five slots for the mote chain left 18 for sale.
+The starting burden left 2,695 units at the load line.
+
+On the same grid as the other grounds, the best pair for that budget admitted 18 sale candidates
+worth 207,359 pyreals at 1,493 burden. This is a replay of logged prices. It does not model changes
+in the subsequent fights or guarantee that all 18 items fit as equipment changes. The setting applies
+to new files. An existing file keeps its own lines and fallback.
+
+When several drops would make room for one ordinary sale item, their combined sale proceeds must
+be lower than the find's payout. A single lighter replacement can still free burden. Wanted items,
+equipment upgrades, cantrips and salvage keep their own rules.
 
 To work the lines out again:
 

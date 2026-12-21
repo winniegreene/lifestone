@@ -327,6 +327,8 @@ public sealed class GroundTour : IGroundTour
     /// <summary>True while the tour heads back for the arrival's storey.</summary>
     public bool Returning { get; private set; }
 
+    private int _returnSlot = -1;
+
     /// <summary>The run speed the walk back is measured at: the arrived legs' room-graph metres over their walking seconds, or <see cref="DefaultRunMetresPerSecond"/> until a leg of <see cref="MinSpeedSampleMetres"/> arrived.</summary>
     public double RunMetresPerSecond => _sampleSeconds > 0 ? _sampleMetres / _sampleSeconds : DefaultRunMetresPerSecond;
 
@@ -828,6 +830,14 @@ public sealed class GroundTour : IGroundTour
         var offer = TourWalk(from, now, again: false);
         if (WalkWorth == WalkWorthMode.Off || Worth(from, now, offer, out var holdNote, out var walkNote))
         {
+            // Spend spare time on a visible target only if the walk there and back
+            // fits before the spawn. Recheck the schedule when combat ends.
+            if (_purpose == TourPurpose.Return && !(now < _loopHoldUntil) &&
+                SeenTarget(from, now, -1, offer, (Schedule.DueAt(_returnSlot) - now) * RunMetresPerSecond) is { } seen)
+            {
+                return seen;
+            }
+
             return offer;
         }
 
@@ -1106,21 +1116,34 @@ public sealed class GroundTour : IGroundTour
         var first = Schedule.EarliestDueOn(_arrival);
         if (first < 0)
         {
-            if (Returning)
-            {
-                _note = $"the timed return {Returns}: back to the arrival's storey '{StoreyName(_arrival)}'";
-                return NearestStanding(from, _arrival, now) ?? NearestAny(from, _arrival, now);
-            }
-
+            Returning = false;
             return null;
         }
 
         var cell = Schedule.Slot(first).Cell;
         var walk = _metres(from, cell) / RunMetresPerSecond;
         var due = Schedule.DueAt(first);
-        if (!Returning && _storey != _arrival && double.IsFinite(walk) && due - now <= walk + ReturnMarginSeconds && !ReturnNotWorth(first, walk, now)) // 2-R3: a return is from another storey, never a wait on the arrival's
+        // A fight can outlast the respawn. Never inherit the old commitment
+        // for the next dead slot, which can be a full generator cycle away.
+        if (!double.IsFinite(walk) || due - now > walk + ReturnMarginSeconds || !Offerable(cell, from, now, looked: false))
+        {
+            Returning = false;
+            return null;
+        }
+
+        if (Returning && first != _returnSlot)
+        {
+            Returning = false;
+            if (Schedule.IsStanding(_returnSlot))
+            {
+                return null; // rank living targets and standing slots again
+            }
+        }
+
+        if (!Returning && _storey != _arrival && !ReturnNotWorth(first, walk, now))
         {
             Returning = true;
+            _returnSlot = first;
             Returns++;
             _log.Info(
                 LogCategory,
@@ -1135,7 +1158,7 @@ public sealed class GroundTour : IGroundTour
         }
 
         _note = $"the timed return {Returns}: " + DueNote(first, now);
-        return Offerable(cell, from, now, looked: false) ? cell : NearestStanding(from, _arrival, now) ?? NearestAny(from, _arrival, now);
+        return cell;
     }
 
     /// <inheritdoc/>
@@ -1272,7 +1295,7 @@ public sealed class GroundTour : IGroundTour
     }
 
     /// <summary>F5: the nearest living target the object table holds (<see cref="Look"/>'s table, each where it stands now: <see cref="Look"/>'s live positions), on a walkable cell of the ground that is offerable, off storey <paramref name="notOn"/> when it is not -1; null for none.</summary>
-    private uint? SeenTarget(uint from, double now, int notOn)
+    private uint? SeenTarget(uint from, double now, int notOn, uint? returnCell = null, double budgetMetres = double.PositiveInfinity)
     {
         if (_objects is null)
         {
@@ -1297,7 +1320,8 @@ public sealed class GroundTour : IGroundTour
             }
 
             var metres = _metres(from, cell);
-            if (double.IsFinite(metres) && metres < bestMetres)
+            if (double.IsFinite(metres) && metres < bestMetres &&
+                (returnCell is not { } back || metres + _metres(cell, back) <= budgetMetres))
             {
                 (best, bestCell, bestMetres) = (o, cell, metres);
             }
@@ -1407,23 +1431,19 @@ public sealed class GroundTour : IGroundTour
         return null;
     }
 
-    private uint? NearestStanding(uint from, int storey, double now) => Nearest(from, storey, now, standingOnly: true);
-
-    private uint? NearestAny(uint from, int storey, double now) => Nearest(from, storey, now, standingOnly: false);
-
-    private uint? Nearest(uint from, int storey, double now, bool standingOnly)
+    private uint? NearestStanding(uint from, int storey, double now)
     {
         uint? best = null;
         var bestMetres = double.PositiveInfinity;
         for (var i = 0; i < Schedule.Count; i++)
         {
-            if (!Schedule.IsHunted(i) || (standingOnly && !Schedule.IsStanding(i)) || Schedule.StoreyOf(i) != storey)
+            if (!Schedule.IsHunted(i) || !Schedule.IsStanding(i) || Schedule.StoreyOf(i) != storey)
             {
                 continue;
             }
 
             var cell = Schedule.Slot(i).Cell;
-            if (!Offerable(cell, from, now, looked: standingOnly))
+            if (!Offerable(cell, from, now))
             {
                 continue;
             }

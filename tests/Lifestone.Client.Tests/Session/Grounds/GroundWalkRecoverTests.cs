@@ -5,6 +5,7 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
+using Lifestone.Client.Scheduling;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
@@ -167,6 +168,50 @@ public sealed class GroundWalkRecoverTests(DatSetFixture fixture, ITestOutputHel
         Assert.StartsWith("3 legs failed in a row (", legs.Failure, StringComparison.Ordinal);
         Assert.Equal(3, legs.Failure!.Split("the leg did not finish within 0.2 s").Length - 1);
         output.WriteLine(legs.Failure);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_background_waypoint_check_skips_an_unreachable_cell_and_respects_abandon(bool abandon)
+    {
+        const uint outside = 0x40409999u;
+        using var worker = new ThinkingThread(NullLogSink.Instance);
+        var rig = new IndoorRig(IndoorRoomKit.Ring(), 0f, IndoorRoomKit.RingSouthWest, RingStart, heading: 0f,
+            options: NavRunnerOptions.Default with { Thinking = worker });
+        var tour = new ListTour(outside, IndoorRoomKit.RingSouthEast);
+        var legs = new RunnerLegs(RingGround(legSeconds: 60), tour, rig.Graph, NullLogSink.Instance,
+            cell => cell == outside ? new CellFrame(outside, new AcFrame(new Vector3(96, 96, 0), Quaternion.Identity)) : RingCentre(cell));
+        Assert.True(legs.Begin(rig.Runner, rig.Indoor.Position, rig.Body.Now, rig.Body.Now, out _));
+        Assert.True(worker.HoldsDecisions);
+        Assert.Equal(0, legs.Legs);
+        Assert.Empty(tour.Failed);
+        if (abandon)
+        {
+            legs.Abandon();
+        }
+
+        var status = FightWalkStatus.Walking;
+        for (var i = 0; i < 600 && status == FightWalkStatus.Walking; i++)
+        {
+            worker.Start(waitMilliseconds: 10_000);
+            worker.Pump();
+            Assert.False(worker.HoldsDecisions);
+            status = Frame(rig, legs);
+        }
+
+        if (abandon)
+        {
+            Assert.Equal(FightWalkStatus.Idle, status);
+            Assert.Empty(tour.Failed);
+            Assert.Equal(0, legs.Legs);
+            return;
+        }
+
+        Assert.Equal([outside], tour.Failed);
+        Assert.Equal(FightWalkStatus.Arrived, status);
+        Assert.Equal(1, legs.Legs);
+        Assert.Equal(IndoorRoomKit.RingSouthEast, rig.Indoor.CellId);
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
+using Lifestone.Net.Session;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
@@ -51,6 +52,9 @@ public sealed class OrderSaleHoldTests(ITestOutputHelper output)
         GearKeepMemory.For(vendor.State).Weighed.Add(RingGuid); // an outfit search has weighed it: the sale asks its own rules
         vendor.Arrive(GemGuid, "Black Garnet", 2394, GemType, 373);
         vendor.Put(GemGuid);
+        // At 82% load the stop sells now, so the order arrives during the sale even when small sales can wait.
+        vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute(1, 1, 0, 122, 0));
+        vendor.R.PrivateInt(PlayerInventory.EncumbranceProperty, 15_000);
         vendor.Tick();
         w.Factory.Script = spec => spec.Kind == StationKinds.Quest && spec.Arguments.GetValueOrDefault(JourneyPlans.QuestArgument) is { } key && key.StartsWith(ErrandCompiler.KeyPrefix, StringComparison.Ordinal)
             ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Succeeded, () => $"key={key} from={spec.Arguments[JourneyPlans.FromArgument]} steps=1/1 done=yes xp=+0 reward_line=0 timer=none ok=yes fail=none")

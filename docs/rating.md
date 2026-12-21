@@ -1843,6 +1843,25 @@ and the rest's heal and the mana price are explained there (section 8, "The gear
 
 ## 13. The outfit search
 
+### When a change pays for itself
+
+On the Dec 20 Armory visits at 22:12 and 23:15 UTC, second passes took 73 and 80 seconds of casting for
+17 casts each. Two hunts lasted 50 and 51 minutes. `OutfitPayback` estimates 4.5 seconds per extra armor line,
+once per outfit even if several pieces change. It counts active lines from the worn ledger that the incoming
+pieces lack. Lines within two minutes of refresh are already due for the purpose of this estimate. In the field
+only the lines the ground maintains count.
+
+Over the shorter of 50 minutes and the next charged refresh, the seconds gained are the interval times
+`1 - worn XP/h / proposed XP/h`. Defer a marginal set when those seconds cannot cover the casts. Empty-slot
+fills, an improvement from unsafe to safe, a 5% cut in health lost or a 0.1 percentage point reduction in
+death chance bypass the delay. Jewelry alone has zero armor casts. Mixed sets stay together because the
+score was computed for the entire set.
+
+The keep still evaluates the original winner. For carried armor the field check can wake at the refresh
+window or on a new find, with a fresh search and all normal quiet and snapshot checks. A visit reevaluates
+all owned pieces. A delayed answer never authorizes a later swap on its own.
+
+
 `--outfit-search=off|report|on` (default on, by the same proof; it needs `--outfit-score`, and without it logs
 `TODO(outfit-search-needs-score)` and reads off). The code is `Session/Quartermaster/OutfitSearch.cs`, the town visit's
 hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
@@ -1873,12 +1892,13 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   the pins, and her state as a sheet reads it (`OutfitScoreDesk.Freeze`, `HerFrame.Frozen`: her qualities copied,
   the caster in her hands, what she wears now, and the ledger's armour lines on every piece she owns for every rated
   damage type). The profiles' terms read their sheets from that frame (`OutfitTerms.Over`), and the pool reads its
-  skills. The pool, the search and the exact scores then run as one job on the thinking thread
-  (`OutfitSearchStart.Run`, `OutfitScoreDesk.Think`), reading nothing the game thread changes; a sheet that asks the
+  skills. The gear worker builds the pool, runs the search, scores the finalists, picks an outfit
+  and prepares its report in one job (`OutfitSearchStart.RunAndPick`, `OutfitScoreDesk.Plan`).
+  It reads only the snapshot. A sheet that asks the
   lines of a piece the frame did not list throws `TODO(outfit-frame-unlisted)`. The station begins the job
   (`ResupplyRun.OutfitBegin`) and waits for it at the step that needs its answer (`ResupplyRun.OutfitAwait`), up to
   `OutfitSearch.WaitSeconds` counted from that wait; past it, or when the job throws, she keeps what she wears and the
-  log names `TODO(outfit-search-late)` or `TODO(outfit-search-failed)`. No retry. `Finish` picks on the game thread.
+  log names `TODO(outfit-search-late)` or `TODO(outfit-search-failed)`. The game thread applies only a completed plan.
   The wait logs the overlap (`outfit: overlap at ...`): how long the visit went on after the job began, whether the
   job was done by then, its own run on the thinking thread and the wait, in ms. A piece she came to own, or lost,
   after the snapshot is named in a warning; the plan stands as made over the snapshot, with no rerun.
@@ -1929,7 +1949,7 @@ hook `Session/Scenarios/Journey/ResupplyStation.ArmourSet.cs`.
   (`AutopilotPlain.Gear.cs`).
 - **Weighed as she loots** (`OutfitWeighing`): after a corpse's pick-ups, with the search on or in report and a
   rating desk, each appraised armour, clothing or jewellery piece taken (no caster) has its `OutfitVector` worked out
-  on the thinking thread, her skills frozen at the loot (`FightScenario.WeighFinds`; the log says `outfit weigh:`).
+  on the gear worker, her skills frozen at the loot (`FightScenario.WeighFinds`; the log says `outfit weigh:`).
   The pool reads a piece's vector from there while the piece, its appraisal and her numbers (`OutfitWeighing.StampOf`:
   level, heritage, every skill and primary attribute) are the same, and weighs it again otherwise. Nothing waits for
   it. Dominance and the scores are not weighed at loot: they depend on the whole pool and on each outfit

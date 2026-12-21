@@ -9,7 +9,7 @@ namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
 /// The outfit's re-check in the field (<c>--outfit-field</c>; docs/session.md section 65, "The re-check in the field"): the loot step marks the outfit due for a piece the outfit search could weigh (<see cref="NoteFieldFinds"/>),
-/// and the choice between kills runs the wear pick alone at the next quiet moment (<see cref="BeginFieldWear"/>), by the combines' and the buff refresh's own rules for a move between kills (<see cref="FieldUnquiet"/>).
+/// and starts a frozen search without taking control from combat. Only a finished, current plan can take the next quiet moment (<see cref="BeginFieldWear"/>, <see cref="FieldUnquiet"/>).
 /// The wear pick may leave the magic mode for a swap, so she enters it again after.
 /// </summary>
 public sealed partial class FightScenario
@@ -18,6 +18,8 @@ public sealed partial class FightScenario
     public Func<Func<IGameSessionView, double, string?>, OutfitFieldCheck>? FieldWear { get; init; }
 
     private OutfitFieldCheck? _fieldCheck;
+    private OutfitFieldCheck? _fieldPending;
+    private double _fieldRetryAt;
     private ActionHandle? _fieldMagic;
     private double _fieldMagicAt;
     private bool _fieldNoJourneyTold;
@@ -98,8 +100,33 @@ public sealed partial class FightScenario
 
             if (mark.Mark(guid, item.Name ?? "piece"))
             {
-                _log.Info(OutfitField.LogCategory, mode == GearJudgeMode.Report ? OutfitField.WouldLine(name) : $"outfit field: {name} looted ({why}): the outfit is due a re-check at the hunt's next quiet moment");
+                _log.Info(OutfitField.LogCategory, mode == GearJudgeMode.Report ? OutfitField.WouldLine(name) : $"outfit field: {name} looted ({why}): the outfit is due a background re-check");
             }
+        }
+
+        if (mode == GearJudgeMode.On && mark.Due.Count > 0)
+        {
+            PrepareFieldWear(session, session.Clock.Now);
+        }
+    }
+
+    private void PrepareFieldWear(IGameSessionView session, double clock)
+    {
+        if (_fieldPending is not null || FieldWear is null || clock < _fieldRetryAt || clock < OutfitField.For(session.State).RecheckAt)
+        {
+            return;
+        }
+
+        var check = FieldWear(FieldUnquiet);
+        if (check.Prepare(session))
+        {
+            _fieldPending = check;
+            _log.Info(OutfitField.LogCategory, "outfit field: search started, the hunt continues");
+        }
+        else
+        {
+            // Reuse the loot settling interval while waiting for a buff, appraisal or reference map.
+            _fieldRetryAt = clock + CombineSettleSeconds;
         }
     }
 
@@ -107,7 +134,7 @@ public sealed partial class FightScenario
     private string? FieldUnquiet(IGameSessionView session, double clock)
     {
         var hostile = CombineUnsafe(session, clock) ?? (RefreshHostileOwn(session, clock, out var what) ? what : null);
-        var busy = LootBusy || SplashPending || _killPendingAt >= 0;
+        var busy = LootBusy || SplashPending || _killPendingAt >= 0 || CastUnanswered() is not null;
         return OutfitField.Unquiet(new OutfitFieldMoment(AttackersNow(session, clock), hostile, HealthUnderFloor(session, clock), busy, _stopRequest is not null || _spotRecall is not null, clock - _lootStepAt, CombineSettleSeconds));
     }
 
@@ -117,7 +144,22 @@ public sealed partial class FightScenario
         var state = session.State;
         var mark = OutfitField.For(state);
         var mode = OutfitScoreDesk.For(state).FieldMode;
-        if (mark.Due.Count == 0 || mode == GearJudgeMode.Off || FieldUnquiet(session, clock) is not null)
+        if (mark.Due.Count == 0 || mode == GearJudgeMode.Off)
+        {
+            _fieldPending = null;
+            return null;
+        }
+
+        if (mode == GearJudgeMode.On && FieldWear is not null)
+        {
+            PrepareFieldWear(session, clock);
+            if (_fieldPending is not { Ready: true })
+            {
+                return null; // no station step, stance change or wait for the worker
+            }
+        }
+
+        if (FieldUnquiet(session, clock) is not null)
         {
             return null;
         }
@@ -125,6 +167,7 @@ public sealed partial class FightScenario
         var gone = DropGone(state, mark);
         if (mark.Due.Count == 0)
         {
+            _fieldPending = null;
             _log.Info(OutfitField.LogCategory, $"outfit field: {OutfitField.Names(gone)} worn already or no longer in her packs: no re-check");
             return null;
         }
@@ -148,8 +191,17 @@ public sealed partial class FightScenario
             return null;
         }
 
-        _log.Info(OutfitField.LogCategory, $"outfit field: {quiet}: the wear pick runs for {OutfitField.Names(mark.Due)}");
-        _fieldCheck = FieldWear(FieldUnquiet);
+        if (_fieldPending is not { Current: true } ready)
+        {
+            _log.Info(OutfitField.LogCategory, "outfit field: gear or character changed during the search, refreshing the plan");
+            _fieldPending = null;
+            PrepareFieldWear(session, clock);
+            return null;
+        }
+
+        _log.Info(OutfitField.LogCategory, $"outfit field: {quiet}: the finished plan is checked for {OutfitField.Names(mark.Due)}");
+        _fieldCheck = ready;
+        _fieldPending = null;
         _phase = Phase.FieldWear;
         return FieldWearStep(session, clock);
     }

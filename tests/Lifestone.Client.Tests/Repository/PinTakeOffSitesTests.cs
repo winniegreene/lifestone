@@ -99,6 +99,7 @@ public sealed class PinTakeOffSitesTests
         ("Autopilot/RecoveryTable.cs", "_pending = session.Actions.Drop(stone.Guid,", ReadsBoth), // the recovery's stone shed
         ("Autopilot/AutopilotScenario.ItemDrops.cs", "session.Actions.Drop(g, ActionSource.Automation)", ReadsBoth), // the settings file's DROP words: a pinned piece or a kept weenie is refused by name (AutopilotItemDropRule)
         ("BuffBot/BotBrainScenario.cs", "session.Actions.SplitTo3D(step.Item,", OtherPath),
+        ("Fighter/CorpseLooter.cs", "_exchange = actions.Drop(old.Guid,", ReadsBoth), // replacing an empty mana stone with a better one
         ("Scenarios/FightScenario.LootRoom.cs", "_pending = session.Actions.Drop(loot.Guid,", Verdict), // the field's room: CantripRoom.SellLoot
         ("Scenarios/Journey/PathwardenStation.cs", "var drop = S.Actions.Drop(g, ActionSource.Host)", ReadsBoth), // ShedOne: the shed-first's and the shed's
         ("Scenarios/Journey/ResupplyStation.cs", "var drop = S.Actions.Drop(cheapest,", Verdict), // the sale's offer

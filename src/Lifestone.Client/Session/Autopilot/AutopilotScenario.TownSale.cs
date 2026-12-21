@@ -2,6 +2,8 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -59,6 +61,12 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
+        if (BatchSale(session.State, plan))
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"town sale: saving {plan.Items} item(s), burden {plan.SoldBurden}, for the next shopping trip. Pack, stock and purse have room."));
+            return null;
+        }
+
         _townSalePlain = new PlainTownSale(plan.Town, plan.LoadPercent, plan.SoldBurden);
         return BeginRun(AutopilotState.Trip, TownSaleSpec, plan.Line);
     }
@@ -102,6 +110,11 @@ public sealed partial class AutopilotScenario
         return EnterKnown("the town stop's sale ended");
     }
 
+    private bool BatchSale(GameState state, TownSalePlan plan) =>
+        _options.TownSale == TownSaleMode.On && _errandPending is null
+        && SmallErrand.Sale(plan, PurseView.EverythingHeldUnreadAsZero(state), _ground.Supplies.Purse.Total)
+        && SmallErrand.Room(state, _counters) && _counters.CheckStock(state).Kind == LogisticsKind.None;
+
     /// <summary>The audit's load line at home with the option not off: the stop's sale it is about to make, or would make, in the fix's words; null otherwise, and the line is the full-pack rule's.</summary>
     private string? TownSaleLoadFix(StartupAudit audit)
     {
@@ -111,6 +124,11 @@ public sealed partial class AutopilotScenario
         }
 
         var plan = TownSale.Read(session.State, _ground, "home, the start-up audit");
+        if (BatchSale(session.State, plan))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"the next shopping trip can sell these {plan.Items} item(s) without a separate stop");
+        }
+
         var pickup = string.Create(CultureInfo.InvariantCulture, $"the burden line {_counters.BurdenTripPercent}% is the pickup limit while she hunts, not a limit on the sale here");
         return !plan.Sells ? $"none: {plan.NoSale}; {pickup} ({TownSale.Rule})"
             : _options.TownSale == TownSaleMode.Report

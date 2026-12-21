@@ -18,8 +18,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <para><b>The cut (check, act, check, D141).</b> When the loot step lets go of a corpse whose walk is still under way (an attacker, the step's own time limits, the fight's end), the walk is ended as a person at the keys
 /// ends one, with a movement key (<see cref="MoveIntents.EndServerMove"/>). Before: the Use is unanswered. After: the Use's answer is read; the fight casts nothing until it has come, for at most
 /// <see cref="LootWalkCutSeconds"/>. A key that was not taken, or an answer that does not come in that time, is named and the fight casts anyway.</para>
-/// <para><b>The walk that does not start.</b> ACE's walk to a corpse is not begun while a living target stands within the loot's aggro reach of her, or, for a walk longer than that reach, while the fight has a target it
-/// could cast at from where she stands (<see cref="TargetInSight"/>). The corpse is put off like any other and retried when the fight has no target.</para>
+/// <para><b>The walk that does not start.</b> A nearby hostile holds every loot walk. A clear shot also holds optional walks and long approaches (<see cref="TargetInSight"/>).
+/// The corpse is queued for a gap in combat.</para>
 /// <para><b>The cast that waits.</b> A cast with no answer for <see cref="CastWaitSeconds"/> while an attacker is on her writes what the client believes she is doing (<see cref="CastWaitWatch"/>, report-only).</para>
 /// </remarks>
 public sealed partial class FightScenario
@@ -269,11 +269,11 @@ public sealed partial class FightScenario
 
         /// <summary>
         /// M6 14 (m6-loot-walk-waits): asked before a Use that would let ACE walk her <paramref name="away"/> metres to a corpse, and of each put-off corpse before it is retried. True (and why) when a living target stands
-        /// within the loot's aggro reach (<c>--fight-loot-aggro-m</c>) of her, or when the walk is longer than that reach and the fight has a target it could cast at from here (<see cref="FightScenario.TargetInSight"/>):
+        /// within the loot's aggro reach (<c>--fight-loot-aggro-m</c>) of her, or when a clear shot takes priority over this walk (<see cref="FightScenario.TargetInSight"/>):
         /// ACE's walk to a corpse that far is long (the walks of 2026-11-12: 18 to 22 m in 7 to 8 s), and every one of them was begun in the frame a tusker came into range and line. A corpse within reach of her hand
         /// is not asked (no walk). The reach at 0 turns the rule off with the rest of the aggro rule.
         /// </summary>
-        private bool WalkHeld(IGameSessionView session, double clock, in CellFrame own, double away, uint except, out string why)
+        private bool WalkHeld(IGameSessionView session, double clock, in CellFrame own, double away, LootKill kill, out string why)
         {
             why = string.Empty;
             var reach = owner._options.LootAggroMetres;
@@ -282,16 +282,32 @@ public sealed partial class FightScenario
                 return false;
             }
 
-            var near = owner.HostileBeside(session, own.ToGlobal(), reach, except, out var at);
+            var near = owner.HostileBeside(session, own.ToGlobal(), reach, kill.Guid, out var at);
             if (near != 0)
             {
                 why = string.Create(CultureInfo.InvariantCulture, $"{NameOf(session, near)} 0x{near:X8} stands {at:0.#} m from the mage (aggro reach {reach:0.#} m, --fight-loot-aggro-m) and the corpse is {away:0.#} m away: ACE's walk to it does not start with a hostile in reach (m6-loot-walk-waits)");
                 return true;
             }
 
-            if (away <= reach || owner.TargetInSight(session, clock, in own) is not (> 0 and var seen))
+            // Even a short optional detour ties up the cast lane. Preserve short
+            // approaches to wanted drops, remembered gear and the final kill.
+            var shortWalk = away <= reach;
+            if (shortWalk && (kill.RoomFor is not null || WantedBy(kill) is not null ||
+                (owner._options.Want.Count > 0 && owner._options.WantCarriers.Count == 0) ||
+                (!owner._options.UnlimitedKillCount && owner._tally.Kills >= owner._options.Kills)))
             {
                 return false;
+            }
+
+            if (owner._route is null || owner.TargetInSight(session, clock, in own) is not (> 0 and var seen))
+            {
+                return false;
+            }
+
+            if (shortWalk)
+            {
+                why = string.Create(CultureInfo.InvariantCulture, $"{NameOf(session, seen)} 0x{seen:X8} is in range with a clear line before the {away:0.#} m loot walk (m6-loot-walk-waits)");
+                return true;
             }
 
             why = string.Create(CultureInfo.InvariantCulture, $"{NameOf(session, seen)} 0x{seen:X8} is in range of the mage with a clear line and the corpse is {away:0.#} m away, a walk longer than the aggro reach ({reach:0.#} m, --fight-loot-aggro-m): the fight has a target, so ACE's walk does not start (m6-loot-walk-waits)");

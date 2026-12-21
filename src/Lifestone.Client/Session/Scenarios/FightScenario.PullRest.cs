@@ -469,7 +469,8 @@ public sealed partial class FightScenario
 
     /// <summary>The ground's rest rule as it stands now: the ground's own, or for the climber under the policy its lines (<see cref="PolicyPullRule"/>).</summary>
     private GroundPullRest? PullRule(IGameSessionView session) =>
-        PolicyPullRule(session, _ground.PullRest);
+        // Road encounters share the mana loop but have no ground or pre-pull reserve.
+        PolicyPullRule(session, _route?.Ground.PullRest);
 
     /// <summary>
     /// M6 14: the stamina the rest before a pull begins under now (the rule as it stands, <see cref="PullRule"/>: the fullness bar's share, else the stamina's own), or 0 with no rule or no stamina line. The mana loop's press

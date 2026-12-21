@@ -747,6 +747,44 @@ public sealed class RatingPlayTests(DatSetFixture fixture, ITestOutputHelper out
     }
 
     [Fact]
+    public void An_empty_town_pick_is_rechecked_once_at_departure_before_waiting_at_home()
+    {
+        var gate = new FirstPickGate();
+        var rechecks = 0;
+        gate.Arm(new Sink([]), () => { }, () => rechecks++);
+        // RatingPlay publishes a completed empty plan. A null plan means no assessment yet.
+        var empty = GroundPickRule.Decide(RatingPlayMode.On, Burrow, [], settingOff: true, toldToSwitch: false) with
+        {
+            HuntKinds = new Dictionary<string, IReadOnlySet<uint>>(),
+        };
+        gate.Picked(empty);
+        Assert.True(gate.WaitAtHome(10));
+        Assert.Equal(1, rechecks);
+        Assert.True(gate.Holding);
+        Assert.True(gate.Unavailable(Burrow));
+        Assert.NotNull(gate.Hold(10, Burrow));
+
+        gate.Picked(empty);
+        Assert.True(gate.WaitAtHome(12));
+        Assert.True(gate.Unavailable(Burrow));
+        Assert.True(gate.Holding);
+        Assert.NotNull(gate.Hold(12 + FirstPickGate.BoundSeconds - 1, Burrow));
+        Assert.Equal(1, rechecks);
+        Assert.NotNull(gate.Hold(12 + FirstPickGate.BoundSeconds, Burrow));
+        Assert.Equal(2, rechecks);
+
+        gate.Picked(GroundPickRule.Decide(RatingPlayMode.On, Burrow, [Ground(Burrow, 100)], true, false) with
+        {
+            HuntKinds = new Dictionary<string, IReadOnlySet<uint>> { [Burrow] = new HashSet<uint> { 236 } },
+        });
+        Assert.False(gate.Holding);
+        Assert.False(gate.Unavailable(Burrow));
+        gate.Picked(empty);
+        Assert.True(gate.WaitAtHome(300));
+        Assert.Equal(3, rechecks);
+    }
+
+    [Fact]
     public void An_armed_gate_rejects_an_unrated_departure_at_the_bound_and_an_unarmed_gate_holds_nothing()
     {
         var lines = new List<string>();

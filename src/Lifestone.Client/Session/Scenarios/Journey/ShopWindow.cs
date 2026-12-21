@@ -39,6 +39,17 @@ internal sealed class ShopWindow(DatSet dats)
         }
     }
 
+    // The outdoor mesh follows terrain under roofs. For a short level approach on a roof
+    // the vendor Use can finish the walk on the actual surface. Sight is checked separately.
+    internal bool OnSharedPlatform(CellFrame customer, CellFrame vendor) =>
+        customer.IsOutdoor && customer.CellId == vendor.CellId &&
+        Math.Abs(customer.Origin.Z - vendor.Origin.Z) <= CellRoutePlanner.StepUpMetres &&
+        customer.Distance(vendor) <= QuestStepLeg.UseReachMetres &&
+        AboveTerrain(customer) && AboveTerrain(vendor);
+
+    private bool AboveTerrain(CellFrame at) =>
+        at.Origin.Z - HeadlessBody.TerrainZ(dats, at.CellId, at.Origin.X, at.Origin.Y) > CellRoutePlanner.StepUpMetres;
+
     /// <summary>For a hidden stop, look for a clear place on the vendor's level, including the room behind a balcony.</summary>
     internal CellFrame? Beside(CellFrame target, CellFrame? customer, double reach = double.MaxValue)
     {
