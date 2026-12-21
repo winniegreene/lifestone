@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Lifestone.ServerMod;
 using ACE.Database;
 using ACE.Database.Entity;
 using ACE.Database.Models.Shard;
@@ -79,6 +80,13 @@ internal static class Saves
     private static Rows FromSheet(string path, string name)
     {
         var root = Parse(path).RootElement;
+        if (root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String && format.GetString() == LiveCharacter.Version)
+        {
+            var live = root.Deserialize<LiveCharacter>(LiveCharacter.Json) ?? throw new ArgumentException("Empty snapshot");
+            var owner = live.Validate(name);
+            return new Rows(live.PlayerRow, new PossessedBiotas([.. live.Inventory], [.. live.Wielded]), owner, live.AccountName, LiveCharacter.Version);
+        }
+
         var lacks = SheetCheck.Lacks(root);
         if (lacks.Count > 0)
         {
@@ -119,6 +127,12 @@ internal static class Saves
     /// </summary>
     public static void CheckFigures(ACE.Server.WorldObjects.Player her, string path)
     {
+        if (Parse(path).RootElement.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String && format.GetString() == LiveCharacter.Version)
+        {
+            // This format is the unmodified server state, before any requested stand-ins.
+            return;
+        }
+
         var recorded = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         var built = JsonSerializer.SerializeToNode(Sheet.Figures(her))!.AsObject();
         var differ = new List<string>();

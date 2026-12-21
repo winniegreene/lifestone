@@ -2745,6 +2745,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     // ------------------------------------------------------------------------------------------------ the fight
 
+    internal AutopilotVitalsGuard? HistoryGuard => _guard;
+    internal RespawnSchedule? HistorySchedule => LootFight()?.HistorySchedule;
+
     private FightScenario? LootFight() => (_run as IStationInner)?.Scenario as FightScenario;
 
     private List<KillCorpse>? _resumeCorpses; // M6 6 F3: the checkpoint's kill/corpse pairs, handed to the first fight that runs

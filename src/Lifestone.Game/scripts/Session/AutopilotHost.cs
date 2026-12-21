@@ -366,6 +366,7 @@ public sealed partial class AutopilotHost : Node
             _handOff?.Tick(delta, _logic);
             _logic.Tick(session, PortalSpaceSetup.Now());
             TickRating(session); // --rating-in-play: after the dial; it reads her sheet at a new buff cycle and hands every sum to other threads
+            TickHistory(session);
             TellStartPending(); // M7 slice S4 (the review): what this frame left of an unattended start (pressed, waiting for the kit, run, refused or given up)
             _orders?.Tick(); // the command registry: after the dial, it reads what the dial did this frame (a safe point, a taken order, an end)
             if (_drill is { Finished: false } drill)
@@ -543,6 +544,7 @@ public sealed partial class AutopilotHost : Node
     /// <inheritdoc/>
     public override void _ExitTree()
     {
+        CloseHistory();
         CloseSteer();
         FlushBook(); // M7 slice S4: after the desk's last picture, before the dial is released
         CloseBook();

@@ -78,4 +78,7 @@
     </ItemGroup>
   </Target>
 
+  <ItemGroup>
+    <Compile Include="../../server/mod/Lifestone.ServerMod/LiveCharacter.cs" Link="LiveCharacter.cs" />
+  </ItemGroup>
 </Project>

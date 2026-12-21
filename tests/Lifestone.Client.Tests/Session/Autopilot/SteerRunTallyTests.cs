@@ -12,13 +12,40 @@ public sealed class SteerRunTallyTests
     private static readonly DateTimeOffset Start = new(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public void A_rung_restart_cannot_repeat_a_death_and_the_next_death_still_counts()
+    {
+        var tally = new SteerRunTally(Start);
+        tally.ObserveDeaths(this, 0, 3);
+        tally.ObserveDeaths(this, 1, 3);
+        Assert.Equal(1, tally.Deaths);
+        for (var i = 0; i < 4; i++)
+        {
+            var rung = new object();
+            tally.Tallies(rung, default);
+            tally.Tallies(rung, new SteerRunCounts(0, 4, 0, 0, 0));
+            tally.ObserveDeaths(this, 1, 4);
+            Assert.Equal(1, tally.Deaths);
+        }
+
+        var reconnect = new object();
+        tally.ObserveDeaths(reconnect, 0, null);
+        tally.ObserveDeaths(reconnect, 0, 4);
+        tally.ObserveDeaths(reconnect, 1, 5);
+        Assert.Equal(2, tally.Deaths);
+        tally.ObserveDeaths(reconnect, 1, 6); // no victim notice
+        Assert.Equal(3, tally.Deaths);
+    }
+
+    [Fact]
     public void A_rung_moves_reset_to_zero_loses_nothing_and_counts_nothing_negative()
     {
         var tally = new SteerRunTally(Start);
+        tally.ObserveDeaths(this, 0, 1);
         object first = new(), second = new(), third = new();
         tally.Tallies(first, new SteerRunCounts(Cycles: 2, Deaths: 1, Retreats: 3, Trips: 1, SpentXp: 500)); // seen first mid-run: a baseline, nothing counted
         tally.Tallies(first, new SteerRunCounts(3, 1, 4, 2, 900));
         tally.Tallies(first, new SteerRunCounts(4, 2, 4, 2, 900)); // the replaced scenario's last frame, read once more by the desk before the new one
+        tally.ObserveDeaths(this, 1, 2);
         tally.Tallies(second, default); // the rung move: a new scenario from 0
         tally.Tallies(second, new SteerRunCounts(1, 0, 1, 1, 200));
         tally.Tallies(third, new SteerRunCounts(1, 0, 1, 1, 200)); // a hand-back carries its tallies: a new baseline, not a rise
@@ -69,6 +96,7 @@ public sealed class SteerRunTallyTests
         var scenario = new object();
         tally.Tallies(scenario, default);
         tally.Tallies(scenario, new SteerRunCounts(1, 1, 2, 1, 300));
+        tally.ObserveDeaths(this, 1, 1);
         tally.Character(20, 10_000, 70, 0, null, null);
         tally.Character(20, 12_500, 70, 2, Start.AddSeconds(61), "You killed the Mosswart!");
         using var doc = JsonDocument.Parse(SteerJson.Text(w =>

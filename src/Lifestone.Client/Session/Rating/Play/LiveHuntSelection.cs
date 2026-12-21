@@ -11,6 +11,7 @@ public sealed class LiveHuntSelection
     private readonly AutopilotOptions _job;
     private readonly AutopilotHostLogic _logic;
     private readonly RatingPlay _rating;
+    public RatingPlay.Report? LatestReport => _rating.LatestReport;
     private readonly RatedSwitch _switch;
     private readonly bool _automatic;
     private string? _ratingOwn;

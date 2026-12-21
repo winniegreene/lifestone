@@ -238,6 +238,10 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
 
 ## Her sheet as a file
 
+`--her-sheet` also reads [live character saves from a sprint](sprint-history.md).
+These contain the server rows before FightSim applies its usual fight preparations.
+Use a numbered login, level or build JSON file. The companion client JSON is for analysis.
+
 `sheet --sheet-file FILE` writes her figures (what dungeon-fit keys its cache by) and then her save: the shard rows
 ACE's login restore took, which are her character row and its rows, her biota and its rows, and every item she carries
 or wields with its rows. It also records the order ACE read the items in and her account's name, which her casts'

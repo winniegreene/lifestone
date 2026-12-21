@@ -103,6 +103,7 @@ public sealed partial class OrderDesk
     private readonly Dictionary<string, string> _itemIds = new(StringComparer.Ordinal);
     private string? _overlayText;
     private SteerOverlay? _overlay;
+    public SteerOverlay? CurrentOverlay => _overlay;
     private int? _seatedOverlay;
     private AutopilotScenario? _seatedScenario;
     private readonly SteerEventStream _events;
@@ -334,8 +335,8 @@ public sealed partial class OrderDesk
         TickCapture(session, logic, utc);
         TickDoll(session, logic, utc);
         TickAppraise(session, logic, utc);
-        _events.Tick(session, logic, utc);
         ObserveRun(session, logic, utc);
+        _events.Tick(session, logic, utc);
         WriteStatusIfDue(session, logic, utc);
         TickSave(session, logic, utc);
     }
@@ -387,8 +388,8 @@ public sealed partial class OrderDesk
             }
 
             _events.Add(fault ? "fault" : "notice", "desk-closed: " + why);
-            _events.Tick(session, logic, utc);
             ObserveRun(session, logic, utc);
+            _events.Tick(session, logic, utc);
             PostStatus(session, logic, utc);
         }
 
@@ -2230,7 +2231,8 @@ public sealed class SteerEventStream(Action<string> write, long boot = 0, long s
     private bool _placeSeen;
     private string? _place;
     private AutopilotScenario? _scenario;
-    private (int Deaths, int Retreats, int Trips, int Reconnects, long Spent, int Learned) _tally;
+    private int? _runDeaths;
+    private (int Retreats, int Trips, int Reconnects, long Spent, int Learned) _tally;
     private AutopilotMode? _mode;
     private string _stage = string.Empty;
     private int _level = -1;
@@ -2283,6 +2285,16 @@ public sealed class SteerEventStream(Action<string> write, long boot = 0, long s
         }
 
         TickLines(logic, utc, level, ground, cycle);
+        if (logic.RunTally is { } run)
+        {
+            if (_runDeaths is { } before && run.Deaths > before)
+            {
+                Emit("death", string.Create(CultureInfo.InvariantCulture, $"{before} to {run.Deaths}"), utc, level, ground, cycle);
+            }
+
+            _runDeaths = run.Deaths;
+        }
+
         TickTallies(scenario, utc, level, ground, cycle);
         TickPlace(session, utc, level, ground, cycle);
     }
@@ -2333,7 +2345,7 @@ public sealed class SteerEventStream(Action<string> write, long boot = 0, long s
         }
 
         var (t, c) = (scenario.Totals, scenario.CycleTally);
-        var now = (scenario.DeathsNow, t.Retreats + c.Retreats, t.Trips + c.Trips, t.Reconnects + c.Reconnects, t.SpentXp + c.SpentXp, t.Learned + c.Learned);
+        var now = (t.Retreats + c.Retreats, t.Trips + c.Trips, t.Reconnects + c.Reconnects, t.SpentXp + c.SpentXp, t.Learned + c.Learned);
         if (!ReferenceEquals(scenario, _scenario))
         {
             _scenario = scenario;
@@ -2349,12 +2361,11 @@ public sealed class SteerEventStream(Action<string> write, long boot = 0, long s
             }
         }
 
-        Rise("death", _tally.Deaths, now.Item1);
-        Rise("retreat", _tally.Retreats, now.Item2);
-        Rise("trip", _tally.Trips, now.Item3);
-        Rise("reconnect", _tally.Reconnects, now.Item4);
-        Rise("spend", _tally.Spent, now.Item5);
-        Rise("learn", _tally.Learned, now.Item6);
+        Rise("retreat", _tally.Retreats, now.Item1);
+        Rise("trip", _tally.Trips, now.Item2);
+        Rise("reconnect", _tally.Reconnects, now.Item3);
+        Rise("spend", _tally.Spent, now.Item4);
+        Rise("learn", _tally.Learned, now.Item5);
         _tally = now;
     }
 

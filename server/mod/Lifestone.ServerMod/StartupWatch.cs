@@ -31,6 +31,7 @@ internal sealed class StartupWatch : IDisposable
 
     private readonly CancellationTokenSource stop = new();
     private readonly Thread thread;
+    private volatile SprintCapture? capture;
     private volatile ArrivalGuard? guard;
     private volatile ChessEndGuard? chessEnd;
 
@@ -51,6 +52,7 @@ internal sealed class StartupWatch : IDisposable
     public void Dispose()
     {
         stop.Cancel();
+        capture?.Dispose();
         guard?.Stop();
         chessEnd?.Stop();
         if (thread.IsAlive && Thread.CurrentThread != thread && !thread.Join(TimeSpan.FromSeconds(2)))
@@ -98,6 +100,7 @@ internal sealed class StartupWatch : IDisposable
             }
 
             AutoPromotion.Recheck("the world opened");
+            capture = new SprintCapture();
             guard = ArrivalGuard.Start(); // M6 7 AJ: ACE cannot unload a landblock from under a player who has just arrived
             chessEnd = ChessEndGuard.Start(); // ACE's chess ends no game on a player's mate and never leaves the game mode
             if (!CorpseCoin.Apply()) // M6 7 finish: a dead player's coin lies on the corpse, as in retail

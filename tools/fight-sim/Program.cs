@@ -39,6 +39,7 @@ internal static class Program
           elements                                       the bolt lines --element and --in-hand name: each element, its line's name and its spell ids (the client's SpellPlan.BoltLineNames, WarSpellData.BoltLineIds)
           sheet    [--her NAME] [--sheet-file FILE]      her sheet as JSON (level, attributes, vitals, skills, spells, what she wields, her enchantments without their time left): what dungeon-fit keys its cache by;
                                                          then her save, the rows she was restored from, so --her-sheet can fight on the file
+          sheet    --live-round-trip --her-sheet FILE --sheet-file SNAPSHOT --pack "A x N,..."   verify the sprint recorder against a saved build
           sheet    --round-trip --sheet-file FILE --pack "A x N,..." [--her NAME] [--save-dump FILE]
                                                          the proof: the sheet written, her built from it and written again (identical text), and the pack fought by both hers from one seed (identical report)
           grow     --build FILE [--build-level N] [--her NAME]
@@ -289,6 +290,7 @@ internal sealed record Options
 
     /// <summary>sheet: write the sheet, build her from it, and prove both her and a fight the same (<see cref="Sheet"/>).</summary>
     public bool RoundTrip { get; init; }
+    public bool LiveRoundTrip { get; init; }
 
     /// <summary>kills, sheet: quests to treat as held, separated by semicolons (<see cref="World.PortalQuests"/>).</summary>
     public string? Quests { get; init; }
@@ -435,6 +437,7 @@ internal sealed record Options
                 "--sheet-file" => o with { SheetFile = Path.GetFullPath(Next()) },
                 "--her-sheet" => o with { HerSheet = Path.GetFullPath(Next()) },
                 "--save-dump" => o with { SaveDump = Path.GetFullPath(Next()) },
+                "--live-round-trip" => o with { LiveRoundTrip = true },
                 "--round-trip" => o with { RoundTrip = true },
                 "--build" => o with { Build = Path.GetFullPath(Next()) },
                 "--build-level" => o with { BuildLevel = Int() },

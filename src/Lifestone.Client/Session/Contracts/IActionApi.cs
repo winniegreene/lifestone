@@ -549,6 +549,9 @@ public interface IActionApi
     /// </summary>
     string PendingText => BusyReason ?? "nothing";
 
+    /// <summary>Outstanding work by action kind, for incident diagnostics.</summary>
+    IReadOnlyList<PendingActions> PendingByKind() => [];
+
     /// <summary>
     /// M6 14 recall unblock (live 2026-11-14 17:27:27 to 17:27:39 UTC: the fight stopped its Harm Other try when the trip home was asked, but the cast stayed queued behind a held Use lane, went out 12 s later and was the busy
     /// reason the recall failed on): withdraws an action its caller no longer wants while it still waits its turn. It completes <see cref="ActionOutcomeKind.Cancelled"/> with <paramref name="why"/>, nothing sent. True when it was
@@ -1174,3 +1177,5 @@ public interface IActionApi
     {
     }
 }
+
+public readonly record struct PendingActions(string Kind, int Count, double OldestSeconds);

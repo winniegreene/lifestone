@@ -45,9 +45,10 @@ public sealed class SteerHistory
         _last = now;
         var scenario = logic.Scenario;
         var kills = logic.RunTally?.Kills ?? 0; // the server's kill notices, exact at once: the scenario's tallies get a fight's kills only when the fight ends
-        var (deaths, retreats, trips, fizzles, spent) = scenario is null
-            ? (0, 0, 0, 0, 0L)
-            : (scenario.DeathsNow, scenario.Totals.Retreats + scenario.CycleTally.Retreats, scenario.Totals.Trips + scenario.CycleTally.Trips, scenario.Totals.Fizzles + scenario.CycleTally.Fizzles, scenario.Totals.SpentXp + scenario.CycleTally.SpentXp);
+        var deaths = logic.RunTally?.Deaths ?? 0;
+        var (retreats, trips, fizzles, spent) = scenario is null
+            ? (0, 0, 0, 0L)
+            : (scenario.Totals.Retreats + scenario.CycleTally.Retreats, scenario.Totals.Trips + scenario.CycleTally.Trips, scenario.Totals.Fizzles + scenario.CycleTally.Fizzles, scenario.Totals.SpentXp + scenario.CycleTally.SpentXp);
         _samples.Enqueue(new Sample(now, utc, AutopilotHostLogic.LevelOf(session), q.TotalExperience, q.AvailableExperience, Vital(q, HealthMax), Vital(q, StaminaMax), Vital(q, ManaMax), Quartermaster.PurseView.CoinUnreadAsZero(session.State), kills, deaths, retreats, trips, fizzles, spent, scenario?.Cycle ?? 0, logic.Mode.ToString().ToLowerInvariant(), scenario?.Stage ?? string.Empty, scenario?.Ground.Key));
         while (_samples.Count > 0 && now - _samples.Peek().Now > WindowSeconds)
         {

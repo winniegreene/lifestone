@@ -100,10 +100,38 @@ public sealed class SteerRunTally(DateTimeOffset startedUtc)
         _held = scenario;
 
         var q = session.State.Self.Qualities;
+        ObserveDeaths(session.Events, session.Events.Count<PlayerDied>(),
+            q.IsKnown ? q.TryGetInt(Scenarios.DeathTally.NumDeathsProperty, out var lifetime) ? lifetime : 0 : null);
         var board = ThreatBoard.For(session);
         var now = session.Clock.Now;
         DateTimeOffset? lastKillUtc = double.IsFinite(board.LastKillAt) ? utc.AddSeconds(-(now - board.LastKillAt)) : null; // the board keeps session-clock seconds
         Character(q.IsKnown ? AutopilotHostLogic.LevelOf(session) : 0, q.TotalExperience, PurseView.Coin(session.State) is >= 0 and var coin ? coin : null, session.Events.Count<PlayerKilledSomething>(), lastKillUtc, board.LastKillText.Length == 0 ? null : board.LastKillText);
+    }
+
+    private object? _deathBus;
+    private long _notices;
+    private int? _lifetimeBaseline;
+    private int _noticeDeaths;
+
+    // The event precedes the property update. They are two views of the same
+    // deaths. Keep both high-water marks across scenario and session changes.
+    internal void ObserveDeaths(object bus, long notices, int? lifetime)
+    {
+        if (!ReferenceEquals(bus, _deathBus))
+        {
+            _deathBus = bus;
+            _notices = 0;
+        }
+
+        _noticeDeaths += (int)Math.Max(0, notices - _notices);
+        _notices = notices;
+        if (lifetime is { } total)
+        {
+            _lifetimeBaseline ??= Math.Max(0, total - _noticeDeaths);
+            Deaths = Math.Max(Deaths, total - _lifetimeBaseline.Value);
+        }
+
+        Deaths = Math.Max(Deaths, _noticeDeaths);
     }
 
     /// <summary>The scenario's counts: their rises are added while <paramref name="scenario"/> is the one seen last; a different one (or none) is a new baseline and adds nothing.</summary>
@@ -123,7 +151,6 @@ public sealed class SteerRunTally(DateTimeOffset startedUtc)
         }
 
         Cycles += Rise(_counts.Cycles, counts.Cycles);
-        Deaths += Rise(_counts.Deaths, counts.Deaths);
         Retreats += Rise(_counts.Retreats, counts.Retreats);
         Trips += Rise(_counts.Trips, counts.Trips);
         SpentXp += Math.Max(0, counts.SpentXp - _counts.SpentXp);

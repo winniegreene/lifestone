@@ -13,6 +13,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
+    internal RespawnSchedule? HistorySchedule => (_walk?.Tour as GroundTour)?.Schedule;
+
     private CellSet _keptOut = CellSet.Empty;
     private EmergencyDrinks? _drinks;
     public int EmergencyHealthDrinks => _drinks?.EmergencyHealthDrinks ?? 0;

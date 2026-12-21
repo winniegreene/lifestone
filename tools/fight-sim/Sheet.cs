@@ -20,6 +20,28 @@ internal static class Sheet
 
     public static int Run(Options options)
     {
+        if (options.LiveRoundTrip)
+        {
+            if (options.SheetFile is not { } output || options.Pack is null || options.HerSheet is null || File.Exists(output))
+            {
+                throw new ArgumentException("--live-round-trip needs --her-sheet FILE --sheet-file NEW_FILE --pack WCIDxN");
+            }
+
+            var player = World.RestoreHer(options);
+            var before = Fight(options);
+            var snapshot = ServerMod.LiveCharacter.Capture(player, AceOffline.SavedRowsOf(player.Name).AccountName, "test", 1, 0, "login");
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+            File.WriteAllText(output, JsonSerializer.Serialize(snapshot, ServerMod.LiveCharacter.Json));
+            Saves.SheetFile = output;
+            AceOffline.ForgetSavedRows();
+            var replay = options with { HerSheet = output };
+            var restored = World.RestoreHer(replay);
+            var same = JsonNode.DeepEquals(JsonSerializer.SerializeToNode(Figures(player)), JsonSerializer.SerializeToNode(Figures(restored)));
+            var identical = before == Fight(replay);
+            Console.WriteLine($"live snapshot: figures identical={same}, seeded fight identical={identical}");
+            return same && identical ? 0 : 1;
+        }
+
         if (options.RoundTrip)
         {
             return RoundTrip(options);

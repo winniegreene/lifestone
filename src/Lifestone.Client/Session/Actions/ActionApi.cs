@@ -227,6 +227,36 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
         }
     }
 
+    public IReadOnlyList<PendingActions> PendingByKind()
+    {
+        var groups = new Dictionary<ActionKind, (int Count, double First)>();
+        void Add(ActionTracker tracker)
+        {
+            var handle = tracker.Handle;
+            groups[handle.Kind] = groups.TryGetValue(handle.Kind, out var old)
+                ? (old.Count + 1, Math.Min(old.First, handle.QueuedAt)) : (1, handle.QueuedAt);
+        }
+
+        foreach (var tracker in _inFlight)
+        {
+            if (tracker.State == TrackerState.InFlight)
+            {
+                Add(tracker);
+            }
+        }
+
+        foreach (var tracker in _queued)
+        {
+            if (tracker.State == TrackerState.Queued)
+            {
+                Add(tracker);
+            }
+        }
+
+        var now = Clock.Now;
+        return [.. groups.Select(pair => new PendingActions(pair.Key.ToString(), pair.Value.Count, now - pair.Value.First))];
+    }
+
     /// <inheritdoc/>
     public string PendingText
     {

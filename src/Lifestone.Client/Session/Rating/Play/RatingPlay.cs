@@ -102,6 +102,11 @@ public sealed class RatingPlay
     public GroundPick? Last => _again || _pass is not null ? null : _last;
     private volatile GroundPick? _last;
 
+    // Freeze the inputs and result on the rating thread, before publication.
+    public sealed record Report(GroundPick Pick, IReadOnlyList<RatedGround> Grounds, string SheetJson, string PickJson);
+    public Report? LatestReport => _report;
+    private volatile Report? _report;
+
     public GroundExperience? Experience { get; init; }
     private readonly record struct Inputs(int Level, string Ground, long Spent, int Book, ImmutableArray<EnchantmentDesc> Buffs, ImmutableDictionary<string, GroundExperience.Sample>? Recent);
     private Inputs? _inputs;
@@ -329,6 +334,12 @@ public sealed class RatingPlay
             PassedOver = [.. pick.PassedOver, .. pass.Held.Select(pair => $"{pair.Key}: held: {pair.Value}")],
         };
         var ms = _clock.GetElapsedTime(started).TotalMilliseconds;
+        if (_steer is not null)
+        {
+            _report = new Report(pick, rated, HerSheetJson.Write(pass.Sheet),
+                PickJson(pick, rated, pass, _clock.GetUtcNow()).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+
         _last = pick;
         _log.Info(LogCategory, pick.Line(pass.Cycle) + string.Create(CultureInfo.InvariantCulture, $" at={pass.At} sums_ms={ms:0} sheet_ms={pass.SheetMilliseconds:0.0} grounds={rated.Count} rated_grounds={rated.Count(r => r.XpPerHour is not null)} kinds={her.Kills.Count} maps_built={Built.Maps} maps_built_ms={Built.Milliseconds:0}"));
         foreach (var row in rated.OrderByDescending(r => r.XpPerHour ?? -1).ThenBy(r => r.Key, StringComparer.Ordinal))
@@ -358,8 +369,11 @@ public sealed class RatingPlay
             }
         }
 
-        _steer?.Write(SheetFileName, HerSheetJson.Write(pass.Sheet));
-        _steer?.Write(PickFileName, PickJson(pick, rated, pass, _clock.GetUtcNow()).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        if (_report is { } report)
+        {
+            _steer?.Write(SheetFileName, report.SheetJson);
+            _steer?.Write(PickFileName, report.PickJson);
+        }
     }
 
     /// <summary>Her numbers on every kind the maps place, each ground rated, and the pick. Reads nothing live.</summary>

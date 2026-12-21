@@ -32,7 +32,7 @@
     The level the run stops at (default 80 for M6, optionally 126).
 
 .PARAMETER OutDir
-    Where Koji's log and pid and the climb's logs go. Default cache/sprint/<UTC time>. It must not exist yet.
+    Where the character JSON archive, Koji's log and pid and the climb's logs go. Default cache/sprint/<UTC time>. It must not exist yet.
 
 .PARAMETER Platform
     windows, macos or linux: print the plan for that system (for the tests). Default: this machine's.
@@ -121,7 +121,7 @@ Import-Module (Join-Path $serverRoot 'lib/LifestoneServer.psm1') -Force -Disable
 $cfg = Get-LsConfig
 if ($cfg.Runtime -ne $runtime) { Stop-Sprint 'Server configuration resolved a different runtime.' }
 if ((Get-SprintBackendAction (Get-LsBackendState $cfg)) -eq 'setup') {
-    Invoke-SprintCommand 'server setup' $pwshExe @('-NoProfile', '-File', $setup)
+    Invoke-SprintCommand 'server setup' $pwshExe @('-NoProfile', '-File', $setup, '-ModSource', (Join-Path $repoRoot 'server/mod'))
 } else { Write-Sprint 'Main backend is ready. Setup skipped.' }
 if ((Find-LifestoneServerRuntime -RepoRoot $repoRoot) -ne $runtime) { Stop-Sprint 'Client and server runtime paths disagree.' }
 
@@ -156,16 +156,25 @@ else {
 # --- 6 and 7. Koji ---
 Import-Module (Join-Path $PSScriptRoot 'lib/SprintKoji.psm1') -Force -DisableNameChecking
 New-Item -ItemType Directory -Path $OutDir | Out-Null
-$koji = Invoke-SprintKoji -RepoRoot $repoRoot -Desk $desk -OutDir $OutDir
-if ($koji.HasExited) { Stop-Sprint 'Koji exited before the climb.' }
-Write-Sprint "Koji verified on this build (pid $($koji.Id)). Qwinnie's bank is empty and his kit is stocked."
+Import-Module (Join-Path $PSScriptRoot 'lib/SprintArchive.psm1') -Force
+$archive = Start-SprintArchive $runtime $OutDir 'Qwinnie' $TargetLevel
+try {
+    $koji = Invoke-SprintKoji -RepoRoot $repoRoot -Desk $desk -OutDir $OutDir
+    if ($koji.HasExited) { Stop-Sprint 'Koji exited before the climb.' }
+    Write-Sprint "Koji verified on this build (pid $($koji.Id)). Qwinnie's bank is empty and his kit is stocked."
 
-# --- 8. climb ---
-$climbArguments = Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir
-$file = $pwshExe
-if ($Platform -eq 'macos') { $climbArguments = @('-dimsu', $pwshExe) + $climbArguments; $file = 'caffeinate' }
-$console = Join-Path $OutDir 'climb-console.txt'
-Write-Sprint "climb: started; its console is $console; to end it cleanly create cache/avatar/fresh/stop"
-& $file @climbArguments *> $console
-Write-Sprint "climb: ended with exit code $LASTEXITCODE; Koji is still running (pid in $(Join-Path $OutDir 'koji.pid')) until you stop him"
-exit $LASTEXITCODE
+    # --- 8. climb ---
+    $climbArguments = Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir
+    $file = $pwshExe
+    if ($Platform -eq 'macos') { $climbArguments = @('-dimsu', $pwshExe) + $climbArguments; $file = 'caffeinate' }
+    $console = Join-Path $OutDir 'climb-console.txt'
+    Write-Sprint "climb: started; its console is $console; to end it cleanly create cache/avatar/fresh/stop"
+    $env:LIFESTONE_SPRINT_ID = $archive.Id
+    $env:LIFESTONE_SPRINT_HISTORY = $archive.Root
+    & $file @climbArguments *> $console
+    $climbResult = $LASTEXITCODE
+} finally {
+    Stop-SprintArchive $archive
+}
+Write-Sprint "climb: ended with exit code $climbResult; Koji is still running (pid in $(Join-Path $OutDir 'koji.pid')) until you stop him"
+exit $climbResult

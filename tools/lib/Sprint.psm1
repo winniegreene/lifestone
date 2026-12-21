@@ -45,10 +45,10 @@ function Get-SprintPlan {
     if ($Platform -eq 'macos') { $climb = "caffeinate -dimsu $climb" }
     @(
         [pscustomobject]@{ Name = 'check'; Why = 'The machine has what the sprint needs.'; Commands = @('read-only: PowerShell 7, the .NET SDK, Godot 4.7.2 .NET, your dat files' + $(if ($Platform -ne 'windows') { ', MariaDB' } else { '' })) }
-        [pscustomobject]@{ Name = 'server setup'; Why = 'Reuse a ready backend. Run setup only when stopped.'; Commands = @("pwsh -NoProfile -File $ServerRoot/setup-server.ps1") }
+        [pscustomobject]@{ Name = 'server setup'; Why = 'Reuse a ready backend. Install the mod from this checkout when stopped.'; Commands = @("pwsh -NoProfile -File $ServerRoot/setup-server.ps1 -ModSource server/mod") }
         [pscustomobject]@{ Name = 'accounts'; Why = 'Add missing accounts on the same backend.'; Commands = @($script:Accounts | ForEach-Object { "pwsh -NoProfile -File $ServerRoot/setup-server.ps1 -AddAccount $_" }) }
         [pscustomobject]@{ Name = 'build'; Why = 'The game and the headless host are built from this checkout.'; Commands = @('dotnet build Lifestone.slnx --disable-build-servers') }
-        [pscustomobject]@{ Name = 'server'; Why = 'Start the main server if needed.'; Commands = @("pwsh -NoProfile -File $ServerRoot/start-server.ps1") }
+        [pscustomobject]@{ Name = 'server'; Why = 'Start the server if needed. Verify the save connection before resetting Koji.'; Commands = @("pwsh -NoProfile -File $ServerRoot/start-server.ps1") }
         [pscustomobject]@{ Name = 'koji kit'; Why = 'Clear only Qwinnie''s old bank with Koji online, stop the verified bot and replenish his kit.'; Commands = @('pwsh -NoProfile -File tools/koji-reset.ps1 -Giver Qwinnie', ('pwsh -NoProfile -File tools/koji-reset.ps1 -Kit (' + ($headless -f 'bot-create') + ')')) }
         [pscustomobject]@{ Name = 'koji run'; Why = 'Start this build and verify its process, empty Qwinnie bank, tapers and notes before creation.'; Commands = @(($headless -f 'bot-run') + ' (in the background; its log and pid are in the output folder)') }
         [pscustomobject]@{ Name = 'climb'; Why = "A fresh Qwinnie is created in the game window and climbs to level $TargetLevel on her own."; Commands = @($climb) }

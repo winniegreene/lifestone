@@ -1081,7 +1081,10 @@ public sealed partial class SteerDeskTests(ITestOutputHelper output)
         Assert.DoesNotContain(rig.Events, e => e.Contains("\"kind\":\"death\"", StringComparison.Ordinal));
         rig.Logic.Scenario!.CycleTally.Deaths = 3;
         rig.Turn();
-        Assert.Contains(rig.Events, e => e.Contains("\"kind\":\"death\"", StringComparison.Ordinal) && e.Contains("2 to 3", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Events, e => e.Contains("\"kind\":\"death\"", StringComparison.Ordinal));
+        ((EventBus)rig.View.Events).Publish(new PlayerDied("You died!", 0, DeathNoticeSource.VictimNotification));
+        rig.Turn();
+        Assert.Contains(rig.Events, e => e.Contains("\"kind\":\"death\"", StringComparison.Ordinal) && e.Contains("0 to 1", StringComparison.Ordinal));
     }
 
     [Fact]

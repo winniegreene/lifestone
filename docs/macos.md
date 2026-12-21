@@ -46,7 +46,7 @@ While it runs:
 - **End it cleanly** by creating the file `cache/avatar/fresh/stop`. She goes home and logs off.
 - Koji keeps running after she stops. The sprint folder holds his process ID in `koji.pid`.
 - The Mac is held awake with `caffeinate` while she climbs. Nothing in your settings changes.
-- Logs are in `cache/sprint/<time>/`.
+- Logs are in `cache/sprint/<time>/`. The [character archive](sprint-history.md) in `history/` includes per-level FightSim saves.
 
 ## What is not proved on a Mac
 
