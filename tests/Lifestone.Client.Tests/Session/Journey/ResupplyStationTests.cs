@@ -11,6 +11,8 @@ using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 using Lifestone.Data.Magic;
+using Lifestone.Data.World;
+using Lifestone.Data.World.Cells;
 using MageKeepAside = Lifestone.Client.Tests.Session.Mage.KeepAsideRuleTests;
 
 namespace Lifestone.Client.Tests.Session.Journey;
@@ -28,12 +30,20 @@ public sealed partial class ResupplyStationTests
     private const uint ClothingType = 0x4;
 
     /// <summary>A travel seam that records each request and puts the player at its destination at once (a run that arrived).</summary>
-    private sealed class WalkingTravel(VendorRig rig) : IJourneyTravel, IJourneyRunnerHost
+    private sealed class WalkingTravel(VendorRig rig) : IJourneyTravel, IJourneyRunnerHost, IJourneyWalks
     {
         public List<TravelRequest> Requests { get; } = [];
 
         /// <summary>M5 7: the reason a walk to the named place fails (the leg ends Failed with it and the player stays where he is), or null when it arrives; the place is the destination's name (a vendor's).</summary>
         public Func<string, string?>? FailFor { get; set; }
+
+        public CellFrame? Body { get; set; }
+
+        public IFightWalk? FightWalk(JourneyContext context, HuntingGround ground) => null;
+
+        public IHuntFollow? HuntFollow(JourneyContext context) => null;
+
+        public CellFrame? BodyPosition(JourneyContext context) => Body;
 
         public bool Busy => false;
 
@@ -384,7 +394,7 @@ public sealed partial class ResupplyStationTests
     private static void PlaceLifestone(Home home)
     {
         var at = new AcPosition(home.Ground.Home.LifestoneCell, home.Ground.Home.LifestonePoint, Quaternion.Identity);
-        var basis = ReducerHarness.Create(0x7A9B4999, ReducerHarness.Stamps(), at, name: "Lifestone");
+        var basis = ReducerHarness.Create(0x7A9B4999, ReducerHarness.Stamps(), at, name: "Lifestone", setup: J3bRig.HoltburgLifestoneSetup);
         home.Vendor.H.R.Reducer.OnCreateObject(home.Vendor.H.R.Context, basis with { Weenie = basis.Weenie with { ObjectDescriptionFlags = WorldObjectTable.LifestoneFlag } }, isUpdate: false);
     }
 

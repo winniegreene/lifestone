@@ -53,13 +53,7 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        if (S.State.Self.Position is { } standing && S.State.Objects.NearestWithFlags(WorldObjectTable.LifestoneFlag, in standing, RecallHomeStation.OnLifestoneMetres, out var lifestone))
-        {
-            Stage = "step-off";
-            SteppedOff = true;
-            Log(Text($"resupply: stands in lifestone {lifestone:X8} (within {RecallHomeStation.OnLifestoneMetres} m): stepping off it to the lifestone point before the first walk (m5-logistics-step-off)"));
-            foreach (var h in TravelTo(new TravelRequest(Destination("home-lifestone-point", ground.Home.LifestoneCell, ground.Home.LifestonePoint), TravelPurpose.Bind), "off the lifestone")) { yield return h; }
-        }
+        foreach (var h in StepOffLifestone(ground)) { yield return h; }
 
         foreach (var h in TownVisitLate(ground, buys, [], "the replace walk")) { yield return h; }
 

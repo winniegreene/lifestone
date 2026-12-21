@@ -1,4 +1,9 @@
+using System.Numerics;
 using DatReaderWriter.Enums;
+using Lifestone.Data.Animation;
+using Lifestone.Data.Dat;
+using Lifestone.Data.World;
+using Lifestone.Data.Tests;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -17,10 +22,10 @@ public sealed partial class ResupplyStationTests
     private const string FormulaAccount = "formula-test-account";
 
     /// <summary>The outskirts' climber of the V trip (War Magic 250: Flame Bolt V is sold at Dryreach) with Lifestone Recall in the book, and no Item Enchantment focus in the pack.</summary>
-    private static Home RecallHomeRig()
+    private static Home RecallHomeRig(DatSet? dats = null)
     {
         var climber = Climber(warRanks: 200);
-        return new Home(Outskirts, 2_000_000, description: climber with { Spells = climber.Spells.Add(RecallHome.LifestoneRecallSpell, 2f) });
+        return new Home(Outskirts, 2_000_000, description: climber with { Spells = climber.Spells.Add(RecallHome.LifestoneRecallSpell, 2f) }) { Dats = dats };
     }
 
     /// <summary>The spell table the trip is given: Lifestone Recall's row in the player-castable layout, Item Enchantment.</summary>
@@ -88,6 +93,38 @@ public sealed partial class ResupplyStationTests
         Assert.True(home.Logged("learn: town trip: check after the way home: at "), dump);
         Assert.Null(run.Failure);
         Assert.DoesNotContain(home.Lines, l => l.Contains("the way home from Dryreach by Lifestone Recall", StringComparison.Ordinal)); // the live failure's line
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(2.22f, false)]
+    [InlineData(0f, true)]
+    public void A_learn_trip_home_steps_off_only_if_the_arrived_body_is_still_in_the_lifestone(float metresNorth, bool stepsOff)
+    {
+        using var data = new DatSetFixture();
+        var home = RecallHomeRig(data.Dats);
+        var at = home.Ground.Home;
+        var arrivedBody = new CellFrame(at.LifestoneCell, new AcFrame(at.LifestonePoint + Vector3.UnitY * metresNorth, Quaternion.Identity));
+        const string homeRecall = "home-lifestone";
+        home.Travel.FailFor = name =>
+        {
+            if (name == homeRecall)
+            {
+                // The server position stays at the stone; the walker can be clear after portal placement.
+                PlaceLifestone(home);
+                home.Travel.Body = arrivedBody;
+            }
+
+            return null;
+        };
+        var run = home.Start(new ResupplyOptions(Memory: new SaleMemory()), RecallTable());
+        var status = home.Stations.Run(run, 600, pump: home.Shops.Pump);
+        var dump = TripDump(home);
+
+        Assert.True(status == ScenarioStatus.Succeeded, dump);
+        var recall = Assert.Single(home.Travel.Requests, r => r.Purpose == TravelPurpose.Home);
+        var afterRecall = home.Travel.Requests.Skip(home.Travel.Requests.IndexOf(recall) + 1);
+        Assert.Equal(stepsOff ? 1 : 0, afterRecall.Count(r => r.Purpose == TravelPurpose.Bind && r.Destination.Name == "home-lifestone-point"));
+        Assert.True(home.Logged(stepsOff ? "inside the stone's collision" : "no step-off"), dump);
     }
 
     [Fact]
