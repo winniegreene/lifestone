@@ -865,6 +865,50 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
+    public void Hunt_coin_uses_the_note_counter_already_open()
+    {
+        var home = new Home(Den, 616_518);
+        var seller = home.Ground.VendorSelling(20630)!;
+        var shop = home.Shops.Get(seller.Guid);
+        home.Vendor.StandAt(seller.Cell, seller.Point);
+        home.Vendor.Stock(shop.Vendor, shop.Mask, shop.Wire(), sell: 1.0f);
+        var run = home.Start(new ResupplyOptions(true));
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run));
+
+        Assert.Equal(0, home.Shops.Uses);
+        Assert.True(run.NotesBought > 0);
+        Assert.InRange(CoinFloat.Stacks(home.Vendor.State.Self.Qualities.CoinValue), 1, 9);
+    }
+
+    [Theory]
+    [InlineData(1, 616_518, true, false)]
+    [InlineData(3, 225_000, false, false)]
+    [InlineData(3, 225_001, false, true)]
+    public void Hunt_coin_retries_one_busy_open_and_warns_at_ten_stacks(int busyOpens, int coins, bool bought, bool warning)
+    {
+        var home = new Home(Den, coins);
+        home.ShopOf(20630).BusyOpensRemaining = busyOpens;
+        var run = home.Start(new ResupplyOptions(true));
+
+        Assert.Equal(ScenarioStatus.Succeeded, home.Run(run));
+
+        Assert.Equal(2, home.Shops.Uses);
+        Assert.Equal(bought, run.NotesBought > 0);
+        Assert.Equal(!bought, home.Logged("did not open for the notes"));
+        Assert.Equal(warning, home.Logged("the visit ends with 10 loose coin stacks"));
+        Assert.True(home.Logged("retry the counter once"));
+        if (bought)
+        {
+            Assert.InRange(CoinFloat.Stacks(home.Vendor.State.Self.Qualities.CoinValue), 1, 9);
+        }
+        else
+        {
+            Assert.Equal(coins, home.Vendor.State.Self.Qualities.CoinValue);
+        }
+    }
+
+    [Fact]
     public void M5_7_G1_a_sale_the_free_slots_cannot_hold_goes_in_batches_and_is_never_refused_whole_12b()
     {
         var home = new Home(Den, 1_000);

@@ -44,6 +44,7 @@ public sealed partial class ResupplyRun
 
             foreach (var h in WearAfterSale(ground)) { yield return h; }
 
+            CheckHuntCoin();
             Stage = "done";
             Log("town sale: done: " + VerdictFields());
             yield break;
@@ -68,6 +69,7 @@ public sealed partial class ResupplyRun
 
         foreach (var h in ConvertCoin(ground)) { yield return h; } // the notes after the wear, as the trip buys them: a sale's coin never rides out as stacks
 
+        CheckHuntCoin();
         TownVisitCheckAfter(route);
         Stage = "done";
         Log("town sale: done: " + VerdictFields());
