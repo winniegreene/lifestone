@@ -124,7 +124,7 @@
   },
   "timer_seconds": 72000,
   "level": {
-    "min": 77,
+    "min": 45,
     "max": null
   },
   "experience": {
@@ -139,7 +139,6 @@
     "timer_seconds 72000: KilltaskMosswartTownsfolkWait_0507 min_Delta (quest id 3583); the turn-in's StampQuest sets it, and while it runs he says 'Some warriors have helped drive the Mosswarts back for now...' (set 54501), with no time left in it",
     "The in-progress reply (set 54499, 'fourty' as the server spells it) carries no count: the next kill line reads it",
     "--daily-quests (AutopilotOptions.DailyQuests) runs this file as a kill task; it is not a ladder quest the settings file picks",
-    "level {min 77, max null}: no emote of Corporal Massein tests a level; the floor is the level of the sheet the simulator proved against Mosswart Townsfolk (not Deadly)",
-    "TODO(m6-daily-band-floor): the band's floor is the level of the one sheet the simulator was run on; a lower floor needs a matchup on a lower sheet"
+    "Level 45 follows the level 44 equipment upgrades. On 2026-12-21 fight-sim packs --healed --healed-fights 2000 against 35389x7 lost 5.45% at 43 and none on the upgraded 44 and 45 saves. See docs/autopilot-rules.md."
   ]
 }

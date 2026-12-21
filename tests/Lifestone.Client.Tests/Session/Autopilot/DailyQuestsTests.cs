@@ -32,7 +32,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 77)]
-    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 77)]
+    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 45)]
     [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege, 40)]
     [InlineData("oorjit-crystalline-wisp-kill-task", 40103u, "Oorjit", 100, 40127u, "Shivering Crystalline Wisp|Corroding Crystalline Wisp|Voltaic Crystalline Wisp|Crystalline Wisp|Incalescent Crystalline Wisp", "crystalline-crag", null, "crystalline-crag", 80)]
     public void Each_daily_file_loads_and_its_steps_resolve(string key, uint giver, string giverName, int count, uint target, string counted, string? place, long? fixedXp, string ground, int floor)
@@ -42,7 +42,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal((giver, giverName), (q.Giver!.Wcid!.Value, q.Giver.Name));
         Assert.Equal([QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Kill, QuestStepKind.Go, QuestStepKind.Talk], q.Steps.Select(s => s.Kind));
         Assert.Equal(72000, q.TimerSeconds);
-        Assert.Equal(new QuestLevel(floor, null), q.Level); // Zahir's and Massein's: the simulator's sheet at level 77, no counted kind Deadly; Rothe's: the owner's floor, over the 32 the matchup proved
+        Assert.Equal(new QuestLevel(floor, null), q.Level);
         Assert.Equal(fixedXp, q.Experience!.Amount);
 
         var arm = q.Steps[1];
@@ -57,7 +57,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(ground, kill.Ground);
         Assert.Null(kill.Todo);
         Assert.Equal(ground == Tabernacle ? GeneratedGrounds.AutoGroundFrom : null, kill.GroundFrom); // the Tabernacle is auto-ground's: a run reads it with --autopilot-grounds-dir
-        Assert.Equal(floor == 77, q.Todos.Any(t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal))); // Rothe's floor is proved on lower sheets; the other two still ask for the matchup
+        Assert.Equal(key == Zahir, q.Todos.Any(t => t.StartsWith("TODO(m6-daily-band-floor)", StringComparison.Ordinal)));
         Assert.Equal(ground, new LadderKillTask(q).Ground);
 
         foreach (var go in new[] { q.Steps[0], q.Steps[3] })
