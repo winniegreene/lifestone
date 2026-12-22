@@ -274,9 +274,13 @@ public sealed class CharPurgeRulesTests
     public void The_last_copy_of_a_journey_character_is_never_purged_D45()
     {
         // With no live copy on the account (the new one not created yet, or someone deleted it), a pending copy is graduated and stays restorable.
-        foreach (var rows in new[] { Account(Visible), Account(Expired), Account(Visible with { Name = "BSD Mage" }) })
+        foreach (var name in CharPurgeRules.Recreated)
         {
-            foreach (var name in new[] { "Holtburg Brawler", "BSD Mage", "Holtburg Archer" })
+            foreach (var rows in new[]
+            {
+                Account(Visible with { Name = name }), Account(Expired with { Name = name }),
+                Account(Visible), Account(Expired), Account(Visible with { Name = "BSD Mage" }), Account(),
+            })
             {
                 var decision = Check(name, rows);
                 Assert.Equal(ToolErrors.Graduated, decision.Refusal!.Code);
