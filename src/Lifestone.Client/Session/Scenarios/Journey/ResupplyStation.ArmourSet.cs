@@ -166,13 +166,26 @@ public sealed partial class ResupplyRun
         }
 
         _wornAtOutfit = [.. worn.Select(w => w.Guid)];
-        var standing = StandingLore.OwnOf(q, S.State.Self.Spellbook.Spells.Keys, out _);
-        var ceiling = ArmourSetRule.LoreCeiling(q, S.XpTable, standing, out _);
-        var reach = OutfitSearch.ReachLore(q, S.XpTable, standing, ceiling, out var reachWhy);
         var allAround = desk.AllAroundFor(ground);
         var nowName = allAround ? Text($"hunting outdoors at {ground.Name}") : ground.Name; // the player's sentences: an outdoor ground's outfit is the all-around one (docs/rating.md, "Outdoors: the all-around outfit")
         var profiles = new List<OutfitProfile> { new("now", ground.Key, nowName, nowTerms, null) };
-        var notReady = new List<string>();
+        AddFutureProfiles(S, ground, skills, profiles, out var notReady, out var reachWhy);
+        var owned = ArmourStore.ViewAll(S.State, out var unread);
+        var context = judge.Context(skills, worn);
+        var search = OutfitSearch.Begin(owned, worn, context, judge.Wear ?? WearTerms.Default, profiles, desk.Freeze(owned.Select(p => p.Guid)).WithBuffs(S.State, buffs), S.Clock.Time, desk.ArmourMode, OutfitWeighing.For(S.State));
+        Log(Text($"outfit: {profiles.Count} profile(s) ({string.Join(", ", profiles.Select(p => p.Name + " " + p.Ground))}){(notReady.Count == 0 ? string.Empty : $"; next ground(s) {string.Join(", ", notReady)} not ready (their reference pack is being made)")}; {owned.Count} piece(s) owned{(unread == 0 ? string.Empty : $", {unread} unread in her packs not counted")}; reach lore: {reachWhy}{(allAround ? $"; {ground.Key} has no map, so now is the all-around outfit: {nowTerms.Ground}, survival on each and the geometric mean of the rates (--outfit-outdoor={desk.OutdoorMode.ToString().ToLowerInvariant()})" : string.Empty)}; the search goes to the thinking thread ({search.BeginMilliseconds:0.#} ms here to freeze her state)"));
+        var task = desk.Plan(search, report);
+        return new OutfitStarted(ground, search, task, owned, worn, context, allAround, S.Clock.Now);
+    }
+
+    private static int? AddFutureProfiles(IGameSessionView session, HuntingGround ground, IGearSkills skills, List<OutfitProfile> profiles, out List<string> notReady, out string reachWhy)
+    {
+        var desk = OutfitScoreDesk.For(session.State);
+        var q = session.State.Self.Qualities;
+        var standing = StandingLore.OwnOf(q, session.State.Self.Spellbook.Spells.Keys, out _);
+        var ceiling = ArmourSetRule.LoreCeiling(q, session.XpTable, standing, out _);
+        var reach = OutfitSearch.ReachLore(q, session.XpTable, standing, ceiling, out reachWhy);
+        notReady = [];
         var nexts = desk.NextGrounds?.Invoke(ground) ?? [];
         for (var i = 0; i < nexts.Count; i++)
         {
@@ -188,15 +201,10 @@ public sealed partial class ResupplyRun
 
         if (reach is { } lore && lore > (skills.Current(MageTemplate.ArcaneLore) ?? 0))
         {
-            profiles.Add(new OutfitProfile("reach", ground.Key, nowName, nowTerms, lore));
+            profiles.Add(profiles[0] with { Name = "reach", Lore = lore });
         }
 
-        var owned = ArmourStore.ViewAll(S.State, out var unread);
-        var context = judge.Context(skills, worn);
-        var search = OutfitSearch.Begin(owned, worn, context, judge.Wear ?? WearTerms.Default, profiles, desk.Freeze(owned.Select(p => p.Guid)).WithBuffs(S.State, buffs), S.Clock.Time, desk.ArmourMode, OutfitWeighing.For(S.State));
-        Log(Text($"outfit: {profiles.Count} profile(s) ({string.Join(", ", profiles.Select(p => p.Name + " " + p.Ground))}){(notReady.Count == 0 ? string.Empty : $"; next ground(s) {string.Join(", ", notReady)} not ready (their reference pack is being made)")}; {owned.Count} piece(s) owned{(unread == 0 ? string.Empty : $", {unread} unread in her packs not counted")}; reach lore: {reachWhy}{(allAround ? $"; {ground.Key} has no map, so now is the all-around outfit: {nowTerms.Ground}, survival on each and the geometric mean of the rates (--outfit-outdoor={desk.OutdoorMode.ToString().ToLowerInvariant()})" : string.Empty)}; the search goes to the thinking thread ({search.BeginMilliseconds:0.#} ms here to freeze her state)"));
-        var task = desk.Plan(search, report);
-        return new OutfitStarted(ground, search, task, owned, worn, context, allAround, S.Clock.Now);
+        return reach;
     }
 
     /// <summary>
@@ -294,19 +302,7 @@ public sealed partial class ResupplyRun
         }
 
         var memory = GearKeepMemory.For(S.State);
-        var pins = Wardrobe.For(S.State);
-        var keeps = OrderKeeps.For(S.State);
-        var quest = QuestUseHolds.For(S.State).Over(QuestItemWcids);
-        string? HeldBack(OwnedArmour p)
-        {
-            var wcid = p.Place == ArmourPlace.Koji ? BankBook.Shared.Find(p.BankNumber)?.Wcid : S.State.Objects.TryGet(p.Guid, out var o) && o is not null ? o.Weenie.WeenieClassId : null;
-            return pins.IsPinned(p.Guid) ? Text($"pin 0x{p.Guid:X8}")
-                : wcid is { } w && keeps.ReasonOf(w) is { } keep ? "kept by an order (" + keep + ")"
-                : wcid is { } q && quest.Contains(q) ? "a quest uses it"
-                : null;
-        }
-
-        var plan = GearKeep.Build(outfit, owned, worn, context, HeldBack, memory.Jobs?.Invoke(), mode == GearJudgeMode.Report, SpareTerms(context));
+        var plan = GearKeep.Build(outfit, owned, worn, context, GearHolds(S.State), memory.Jobs?.Invoke(), mode == GearJudgeMode.Report, SpareTerms(S, context));
         if (plan is null)
         {
             Log(memory.Plan is null
@@ -332,23 +328,38 @@ public sealed partial class ResupplyRun
         }
     }
 
-    /// <summary>What the keep's spare rule reads of her now (<c>--gear-spares</c>): the lore she reaches within the horizon, the swap margin and which pieces the store may take. Null with the rule off.</summary>
-    private GearSpareTerms? SpareTerms(GearContext context)
+    private static Func<OwnedArmour, string?> GearHolds(GameState state)
     {
-        var mode = OutfitScoreDesk.For(S.State).SparesMode;
+        var pins = Wardrobe.For(state);
+        var keeps = OrderKeeps.For(state);
+        var quest = QuestUseHolds.For(state).Over(QuestItemWcids);
+        return p =>
+        {
+            var wcid = p.Place == ArmourPlace.Koji ? BankBook.Shared.Find(p.BankNumber)?.Wcid : state.Objects.TryGet(p.Guid, out var o) && o is not null ? o.Weenie.WeenieClassId : null;
+            return pins.IsPinned(p.Guid) ? Text($"pin 0x{p.Guid:X8}")
+                : wcid is { } w && keeps.ReasonOf(w) is { } keep ? "kept by an order (" + keep + ")"
+                : wcid is { } q && quest.Contains(q) ? "a quest uses it"
+                : null;
+        };
+    }
+
+    /// <summary>What the keep's spare rule reads of her now (<c>--gear-spares</c>): the lore she reaches within the horizon, the swap margin and which pieces the store may take. Null with the rule off.</summary>
+    private static GearSpareTerms? SpareTerms(IGameSessionView session, GearContext context)
+    {
+        var mode = OutfitScoreDesk.For(session.State).SparesMode;
         if (mode == GearJudgeMode.Off)
         {
             return null;
         }
 
-        var q = S.State.Self.Qualities;
-        var standing = StandingLore.OwnOf(q, S.State.Self.Spellbook.Spells.Keys, out _);
-        var horizon = GearKeep.HorizonLore(q, S.XpTable, standing, ArmourSetRule.LoreCeiling(q, S.XpTable, standing, out _), out var why);
+        var q = session.State.Self.Qualities;
+        var standing = StandingLore.OwnOf(q, session.State.Self.Spellbook.Spells.Keys, out _);
+        var horizon = GearKeep.HorizonLore(q, session.XpTable, standing, ArmourSetRule.LoreCeiling(q, session.XpTable, standing, out _), out var why);
         return new GearSpareTerms(
             horizon,
             why,
             (context.Wear ?? WearTerms.Default).Weights.SwapMargin,
-            p => p.Piece.Appraisal is { } a && CantripRoom.IsUsefulGreatPiece(S.State, p.Guid, a, context.SpellName),
+            p => p.Piece.Appraisal is { } a && CantripRoom.IsUsefulGreatPiece(session.State, p.Guid, a, context.SpellName),
             mode == GearJudgeMode.Report);
     }
 

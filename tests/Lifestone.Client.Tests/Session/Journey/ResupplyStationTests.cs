@@ -194,14 +194,14 @@ public sealed partial class ResupplyStationTests
         }
 
         /// <summary>M6 2 f: a clothing piece in the main pack with the wear locations and coverage the judge reads (the weenie header's ValidLocations and Priority).</summary>
-        public uint OwnPiece(string name, uint wcid, uint validLocations, uint coverage, uint value = 100)
+        public uint OwnPiece(string name, uint wcid, uint validLocations, uint coverage, uint value = 100, uint? material = null)
         {
             var guid = ++_item;
             var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: ClothingType);
             var header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Priority;
             Vendor.H.R.Reducer.OnCreateObject(
                 Vendor.H.R.Context,
-                basis with { Weenie = basis.Weenie with { Header = header, WeenieClassId = wcid, ContainerId = VendorRig.Player, Value = value, ValidLocations = validLocations, Priority = coverage } },
+                basis with { Weenie = basis.Weenie with { Header = header, WeenieClassId = wcid, ContainerId = VendorRig.Player, Value = value, ValidLocations = validLocations, Priority = coverage, MaterialType = material, Workmanship = material.HasValue ? 8f : null } },
                 isUpdate: false);
             Vendor.Put(guid);
             return guid;

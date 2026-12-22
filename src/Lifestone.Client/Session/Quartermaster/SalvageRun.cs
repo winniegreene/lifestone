@@ -98,13 +98,14 @@ public sealed class SalvageRun
     /// <param name="ground">The ground, for the sale's context.</param>
     public static IReadOnlyList<uint> Candidates(GameState state, HuntingGround ground) => Candidates(state, ground, null);
 
-    private static IReadOnlyList<uint> Candidates(GameState state, HuntingGround ground, Action<string>? audit)
+    internal static IReadOnlyList<uint> Candidates(GameState state, HuntingGround ground, Action<string>? audit, IReadOnlySet<uint>? fieldReleases = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(ground);
         var goals = SalvageGoals.For(state);
         var found = new List<uint>();
         SaleContext? book = null;
+        SaleContext? reviewed = null;
         foreach (var (guid, item, inSidePack) in SaleVerdict.Read(state))
         {
             if (!goals.TakesHeld(state, item))
@@ -113,6 +114,21 @@ public sealed class SalvageRun
             }
 
             var answer = SaleVerdict.Of(guid, item, inSidePack, book ??= SaleDesk.For(state).BookOn(ground));
+            if (goals.Acting && fieldReleases?.Contains(guid) == true
+                && answer.Rule is SaleVerdict.OutfitHeldRule or "gear-review" or "kept-aside-match" or "kept-aside-noted"
+                && book.GearKeep(guid) is null && book.OutfitHolds(guid) is null
+                && !book.Packs.Rotation.Contains(guid) && !book.LeatherKeeps(guid, item.Weenie.WeenieClassId))
+            {
+                // Only replace the provisional gear review. Re-run the whole verdict so a
+                // live quest, pin, order, vendor guard or other protection still wins.
+                reviewed ??= book with { GearKeep = static _ => new GearKeepAnswer(false, "the field outfit review released it") };
+                var checkedAnswer = SaleVerdict.Of(guid, item, inSidePack, reviewed);
+                if (checkedAnswer.Rule == SalvageGoals.HeldRow)
+                {
+                    audit?.Invoke(FormattableString.Invariant($"salvage: field outfit review released '{item.Name}' 0x{guid:X8} from {answer.Rule}"));
+                    answer = checkedAnswer;
+                }
+            }
             if (goals.Acting && audit is not null)
             {
                 goals.Ledger.Held(guid, item, answer.Rule, audit);
@@ -135,7 +151,10 @@ public sealed class SalvageRun
     /// <param name="clock">The session's clock.</param>
     /// <param name="log">The line, and true for a warning.</param>
     /// <param name="now">True to read the pack now, whatever <see cref="ReadSeconds"/> says.</param>
-    public static SalvageRun? Begin(GameState state, HuntingGround ground, double clock, Action<string, bool> log, bool now = false)
+    public static SalvageRun? Begin(GameState state, HuntingGround ground, double clock, Action<string, bool> log, bool now = false) =>
+        Begin(state, ground, clock, log, null, now);
+
+    internal static SalvageRun? Begin(GameState state, HuntingGround ground, double clock, Action<string, bool> log, IReadOnlySet<uint>? fieldReleases, bool now = false)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(log);
@@ -146,7 +165,7 @@ public sealed class SalvageRun
         }
 
         goals.ReadAt = clock;
-        var candidates = Candidates(state, ground, line => log(line, false));
+        var candidates = Candidates(state, ground, line => log(line, false), fieldReleases);
         if (candidates.Count == 0)
         {
             return null;

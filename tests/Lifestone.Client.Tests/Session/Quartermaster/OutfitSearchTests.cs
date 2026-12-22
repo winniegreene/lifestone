@@ -367,6 +367,27 @@ public sealed class OutfitSearchTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Field_salvage_releases_only_spare_loot_after_checking_next_ground_and_growth()
+    {
+        var robe = Robe();
+        var growth = Jewel("Dark War Necklace", Neck, difficulty: 300, spells: MajorWar);
+        var ward = Jewel("Frost Ward Ring", Fingers, spells: MajorFrostWard);
+        var extra = Jewel("Plain Necklace", Neck);
+        var distant = Jewel("Distant Necklace", Neck, difficulty: 400, spells: MajorWar);
+        var pinned = Jewel("Pinned Necklace", Neck);
+        OwnedArmour[] owned = [robe, growth, ward, extra, distant, pinned, Jewel("War Ring", Fingers, spells: MinorWar), Jewel("Life Ring", Fingers, spells: MajorLife)];
+        var result = Search(owned, [Profile("now", Melee), Profile("next 1", Caster), Profile("reach", Melee, lore: 320)]);
+        GearKeepPlan? Keep(OutfitSearchResult search, bool report = false) =>
+            GearKeep.Build(search, owned, [AsWorn(robe, robe.Piece.ValidLocations)], Context(), p => p.Guid == pinned.Guid ? "pin" : null, [], report);
+        var keep = Assert.IsType<GearKeepPlan>(Keep(result));
+        Assert.Equal(GearKeepReason.NextGround, keep.Of(ward.Guid)!.Reason);
+        Assert.Equal(GearKeepReason.Growth, keep.Of(growth.Guid)!.Reason);
+        Assert.Equal([extra.Guid], keep.SalvageReleases(result, 320));
+        Assert.Empty(Keep(result, report: true)!.SalvageReleases(result, 320));
+        Assert.Null(Keep(result with { Made = false }));
+    }
+
+    [Fact]
     public void A_dark_piece_makes_a_lore_plan_and_is_not_worn_for_its_cantrips()
     {
         var dark = Jewel("Dark War Necklace", Neck, difficulty: 300, spells: MajorWar);

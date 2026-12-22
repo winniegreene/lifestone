@@ -9,7 +9,9 @@ public sealed partial class ResupplyRun
 {
     // This run does not step the station, change mode, appraise, buff or touch the town keep
     // while the hunt is running. Only the frozen search crosses to the gear worker.
-    private sealed record FieldPlan(Task<OutfitSearchResult> Job, Func<bool> Current,
+    private sealed record FieldResult(OutfitSearchResult Outfit, IReadOnlySet<uint>? Releases);
+
+    private sealed record FieldPlan(Task<FieldResult> Job, Func<bool> Current,
         Func<IGameSessionView, double, string?> Unquiet, double Started);
 
     private FieldPlan? _fieldPlan;
@@ -41,10 +43,12 @@ public sealed partial class ResupplyRun
         var judge = Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _);
         // Anything taken off stays in her pack in the field. Never call into the live sale book on a worker.
         var wear = (judge.Wear ?? WearTerms.Default) with { StaysInPack = static _ => true };
-        var search = OutfitSearch.Begin(owned, worn, judge.Context(skills, worn), wear,
-            [new OutfitProfile("now", ground.Key, ground.Name, terms, null)],
+        var context = judge.Context(skills, worn);
+        var profiles = new List<OutfitProfile> { new("now", ground.Key, ground.Name, terms, null) };
+        var review = FieldSalvageReview(session, owned, worn, context, profiles);
+        var search = OutfitSearch.Begin(owned, worn, context, wear, profiles,
             desk.Freeze(owned.Select(p => p.Guid)).WithBuffs(state, projection), session.Clock.Time, desk.ArmourMode, OutfitWeighing.For(state));
-        _fieldPlan = new FieldPlan(desk.Plan(search, report: false), Current, unquiet, session.Clock.Now);
+        _fieldPlan = new FieldPlan(desk.Plan(search, report: false, result => new FieldResult(result, review?.Invoke(result))), Current, unquiet, session.Clock.Now);
         return true;
 
         List<OwnedArmour> Carried() => ArmourStore.ViewAll(state, [], new VillaArmourBook(), out _);
@@ -53,9 +57,48 @@ public sealed partial class ResupplyRun
             && worn.SequenceEqual(SelfEquipJudge.Worn(state)) && owned.SequenceEqual(Carried());
     }
 
+    // Only the local wear decision is used in the field. The other profiles and the keep
+    // are evidence for this hunt's salvage press, never a replacement for the town ledger.
+    private Func<OutfitSearchResult, IReadOnlySet<uint>?>? FieldSalvageReview(IGameSessionView session, List<OwnedArmour> owned,
+        IReadOnlyList<WornPiece> worn, GearContext context, List<OutfitProfile> profiles)
+    {
+        var state = session.State;
+        var goals = SalvageGoals.For(state);
+        var desk = OutfitScoreDesk.For(state);
+        if (!goals.Acting || desk.KeepMode != GearJudgeMode.On || _options.Kit is not null
+            || !owned.Any(p => p.Place == ArmourPlace.Pack && state.Objects.TryGet(p.Guid, out var item) && item is not null && goals.TakesHeld(state, item))
+            || GearKeepMemory.For(state).Jobs?.Invoke() is not { } jobs)
+        {
+            return null;
+        }
+
+        var reach = AddFutureProfiles(session, Context.Dungeon, context.Skills, profiles, out var missing, out _);
+        if (reach is null || missing.Count > 0)
+        {
+            return null;
+        }
+
+        // Freeze the callbacks that read the session before handing the keep to the gear worker.
+        var holds = owned.ToDictionary(p => p.Guid, GearHolds(state));
+        var spares = SpareTerms(session, context);
+        if (spares is not null)
+        {
+            var storable = owned.Where(spares.Storable).Select(p => p.Guid).ToHashSet();
+            spares = spares with { Storable = p => storable.Contains(p.Guid) };
+        }
+
+        return result =>
+        {
+            var plan = GearKeep.Build(result, owned, worn, context, p => holds[p.Guid], jobs, report: false, spares);
+            return plan?.SalvageReleases(result, reach.Value);
+        };
+    }
+
     internal bool FieldReady => _fieldPlan?.Job.IsCompleted == true;
 
     internal bool FieldCurrent => _fieldPlan?.Current() == true;
+
+    internal IReadOnlySet<uint>? FieldReleases => _fieldPlan?.Job is { IsCompletedSuccessfully: true } job ? job.Result.Releases : null;
 
     internal double? FieldRefreshAt { get; private set; }
 
@@ -70,7 +113,7 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        _outfit = OutfitPayback.Check(field.Job.Result, ArmourBuffLedger.For(S.State), Now, ArmourBanes.FieldMask(Context.Dungeon), Log, out var retryAt);
+        _outfit = OutfitPayback.Check(field.Job.Result.Outfit, ArmourBuffLedger.For(S.State), Now, ArmourBanes.FieldMask(Context.Dungeon), Log, out var retryAt);
         FieldRefreshAt = retryAt;
         var plan = _outfit.Plan;
         Log(Text($"outfit field: search overlapped the hunt for {Now - field.Started:0.0} s, no wait at equip: {plan}"));

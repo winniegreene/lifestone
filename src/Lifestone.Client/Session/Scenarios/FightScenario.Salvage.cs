@@ -16,12 +16,30 @@ public sealed partial class FightScenario
     /// <summary>At the choice: begins a press when one is due and the moment is safe. Null when none begins (the choice goes on).</summary>
     private ScenarioStatus? BeginSalvage(IGameSessionView session, double clock)
     {
-        if (!SalvageGoals.For(session.State).Due(clock) || LootBusy || SplashPending || _killPendingAt >= 0 || _stopRequest is not null || clock - _lootStepAt < CombineSettleSeconds || HealthUnderFloor(session, clock))
+        var goals = SalvageGoals.For(session.State);
+        var review = goals.Acting && _fieldPending is { Ready: true } pending ? pending : null;
+        var fresh = review is { SalvageChecked: false };
+        if ((!fresh && !goals.Due(clock)) || LootBusy || SplashPending || _killPendingAt >= 0 || _stopRequest is not null || clock - _lootStepAt < CombineSettleSeconds || HealthUnderFloor(session, clock))
         {
             return null;
         }
 
-        _salvage = SalvageRun.Begin(session.State, _ground, clock, SalvageLine);
+        // A gear change waits for quiet. A completed keep can free salvage during combat.
+        IReadOnlySet<uint>? releases = null;
+        if (review is not null)
+        {
+            if (!review.TryReviewSalvage(out releases))
+            {
+                _fieldPending = null;
+                PrepareFieldWear(session, clock);
+            }
+            else if (fresh && releases is { Count: > 0 })
+            {
+                goals.ReadAt = double.NegativeInfinity;
+            }
+        }
+
+        _salvage = SalvageRun.Begin(session.State, _ground, clock, SalvageLine, releases);
         if (_salvage is null)
         {
             return null;

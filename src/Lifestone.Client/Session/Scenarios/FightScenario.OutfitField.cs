@@ -90,12 +90,20 @@ public sealed partial class FightScenario
             var name = string.Create(CultureInfo.InvariantCulture, $"'{item.Name}' 0x{guid:X8}");
             if (!OutfitField.Weighs(piece, skills, out var why))
             {
-                if (GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery && (piece.ItemType & SelfEquipJudge.CasterType) == 0)
+                if (!ArmourStore.IsWeighed(piece) || (piece.ItemType & SelfEquipJudge.CasterType) != 0)
                 {
-                    _log.Info(OutfitField.LogCategory, $"outfit field: {name} looted marks nothing: {why}");
+                    continue;
                 }
 
-                continue;
+                var goals = SalvageGoals.For(state);
+                if (mode != GearJudgeMode.On || OutfitScoreDesk.For(state).KeepMode != GearJudgeMode.On || !goals.Acting
+                    || !goals.TakesHeld(state, item) || piece.Appraisal is not { IsNotFound: false })
+                {
+                    _log.Info(OutfitField.LogCategory, $"outfit field: {name} looted marks nothing: {why}");
+                    continue;
+                }
+
+                why = "check for future use before salvage, " + why;
             }
 
             if (mark.Mark(guid, item.Name ?? "piece"))

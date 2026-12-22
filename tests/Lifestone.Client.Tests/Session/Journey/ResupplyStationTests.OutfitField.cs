@@ -32,6 +32,68 @@ public sealed partial class ResupplyStationTests
     }
 
     [RequiresDatsFact]
+    public async Task Field_salvage_can_use_the_finished_search_in_combat_only_with_complete_future_profiles()
+    {
+        using var data = new DatSetFixture();
+        using var worker = new ThinkingThread(NullLogSink.Instance, "test-field-keep");
+        var (f, spells, _) = GearBuffHome();
+        var session = new LogisticsStationTests.TripView(f.Home.Vendor.R);
+        var state = session.State;
+        var desk = OutfitScoreDesk.For(state);
+        desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, search: GearJudgeMode.On, keep: GearJudgeMode.On, field: GearJudgeMode.On);
+        desk.Rating = new RatingDesk(data.Dats, null, string.Empty, NullLogSink.Instance, worker.Run, TimeProvider.System);
+        var next = Client.Session.Grounds.GroundCatalog.Get("tusker-barracks");
+        desk.NextGrounds = _ => [next];
+        var missing = true;
+        desk.SearchTermsFrom = g => g == next && missing ? null : new OutfitTerms(GearJudgeMode.On, g.Key, OutfitSearchTests.SheetOf, OutfitSearchTests.Melee);
+        var memory = GearKeepMemory.For(state);
+        memory.Jobs = static () => [];
+        foreach (var worn in state.Self.Inventory.Equipped)
+        {
+            Appraise(f.Home, worn.Guid, new() { [28] = 50, [107] = 1000, [108] = 1000 });
+        }
+
+        f.Home.Own("Ust", SalvageMaterials.UstWcid, SalvageRules.TinkeringToolType, 1);
+        var necklace = f.Home.OwnPiece("Plain Necklace", 2367, 0x8000, 0, material: 34);
+        var better = f.Home.OwnPiece("War Necklace", 2367, 0x8000, 0, material: 34);
+        Appraise(f.Home, necklace);
+        var appraisal = Mage.KeepAsideRuleTests.Answer(better, null, OutfitSearchTests.MajorWar);
+        state.Appraisals.Add(appraisal with { IntProperties = appraisal.IntProperties.Add(107, 1000).Add(108, 1000) }, 0);
+        SalvageGoals.For(state).State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [34] = new(1, 5) });
+        OutfitField.For(state).Mark(necklace, "Plain Necklace");
+        var sent = f.Home.Vendor.H.Net.Sends.Count;
+        async Task<OutfitFieldCheck> Review(IGameSessionView view)
+        {
+            var check = new OutfitFieldCheck(f.Home.Start(new ResupplyOptions(Wear: true), spells, character: MageTemplate.ClimberName),
+                f.Home.Ground.Name, f.Home.Vendor.H.Log, (_, _) => "under attack");
+            Assert.True(check.Prepare(view));
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (!check.Ready)
+            {
+                await Task.Delay(5, limit.Token);
+            }
+
+            return check;
+        }
+
+        Assert.True((await Review(session)).TryReviewSalvage(out var incomplete));
+        Assert.Null(incomplete);
+        missing = false;
+        Assert.True((await Review(f.Home.Stations.View)).TryReviewSalvage(out var noTable));
+        Assert.Null(noTable);
+        var complete = await Review(session);
+        Assert.True(complete.TryReviewSalvage(out var released));
+        Assert.Empty(SalvageRun.Candidates(state, f.Home.Ground));
+        Assert.Equal([necklace], SalvageRun.Candidates(state, f.Home.Ground, null, released));
+        Assert.Null(memory.Plan);
+        Assert.Empty(memory.Weighed);
+        Assert.Equal(sent, f.Home.Vendor.H.Net.Sends.Count);
+        f.Home.Vendor.R.PrivateInt(PlayerQualities.LevelProperty, 11);
+        Assert.False(complete.TryReviewSalvage(out var stale));
+        Assert.Null(stale);
+    }
+
+    [RequiresDatsFact]
     public async Task Field_search_runs_on_the_gear_worker_before_the_quiet_moment_and_rejects_a_stale_result()
     {
         using var data = new DatSetFixture();

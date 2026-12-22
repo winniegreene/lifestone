@@ -182,16 +182,19 @@ public sealed class OutfitScoreDesk
     public HerFrame Freeze(IEnumerable<uint> pieces) => HerFrame.Frozen(_state, _now(), pieces);
 
     /// <summary>Compute the plan and its report from the frozen inputs. Offline hosts can run inline.</summary>
-    internal async Task<OutfitSearchResult> Plan(OutfitSearchStart search, bool report)
+    internal Task<OutfitSearchResult> Plan(OutfitSearchStart search, bool report) =>
+        Plan(search, report, static result => result);
+
+    internal async Task<T> Plan<T>(OutfitSearchStart search, bool report, Func<OutfitSearchResult, T> finish) where T : class
     {
         ArgumentNullException.ThrowIfNull(search);
         if (Rating is not { } rating)
         {
-            return search.RunAndPick(report);
+            return finish(search.RunAndPick(report));
         }
 
-        OutfitSearchResult? result = null;
-        await rating.Think("outfit search", () => result = search.RunAndPick(report)).ConfigureAwait(false);
+        T? result = null;
+        await rating.Think("outfit search", () => result = finish(search.RunAndPick(report))).ConfigureAwait(false);
         return result!;
     }
 

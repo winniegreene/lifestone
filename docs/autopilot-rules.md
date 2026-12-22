@@ -480,6 +480,10 @@ section sets the minimum input workmanship and target full bags. [Wren’s salva
 sets Qwinnie’s targets for eight materials. Used bags reopen the corresponding collection goal.
 A pickup makes the next safe pack check due immediately. Healing, loot settlement, failure backoff and gear review still apply.
 Open salvage inputs are excluded from room swaps even during outfit review. Automated drops recheck the reservation.
+With field outfit checks and the gear keep enabled, she salvages eligible gear as soon as the completed review
+rules it out for her current and upcoming hunts, higher Arcane Lore, planned jobs and spares. Changing clothes
+waits for quiet. Salvaging can proceed in combat after the usual health and loot checks. A failed, incomplete
+or stale review releases nothing. Town keeps, pins, orders and quest items remain protected.
 Run python tools/salvage-accounting.py LOG [MORE_LOGS] in time order for one climb. The ledger covers items visible
 to corpse planning and qualifying pack inputs. A late pickup corrects a miss. Only a matching bag gain after a press
 credits consumed inputs. Unconfirmed removals need review. She stops collecting when the full bags in her packs and storage reach the target. With an Ust in her pack she picks up

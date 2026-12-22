@@ -68,6 +68,23 @@ public sealed class OutfitFieldCheck : IStationRun
 
     internal bool Current => _run is ResupplyRun { FieldCurrent: true };
 
+    internal bool SalvageChecked { get; private set; }
+
+    // Revalidate on each press. The field plan can be pending for more than one
+    // material and a new pickup or a level can change which pieces it needs.
+    internal bool TryReviewSalvage(out IReadOnlySet<uint>? releases)
+    {
+        SalvageChecked = true;
+        releases = null;
+        if (!Ready || !Current)
+        {
+            return false;
+        }
+
+        releases = (_run as ResupplyRun)?.FieldReleases;
+        return true;
+    }
+
     public string Stage => _run.Stage;
 
     public string? Failure { get; private set; }

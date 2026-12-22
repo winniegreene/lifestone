@@ -166,6 +166,26 @@ public sealed class GearKeepPlan
     /// <param name="guid">The item.</param>
     public bool Holds(uint guid) => Of(guid) is { Held: true };
 
+    // A missing vector means the search could not weigh the piece (for example, a
+    // level requirement). A drained piece or one beyond the forecast can still improve.
+    internal IReadOnlySet<uint> SalvageReleases(OutfitSearchResult search, int reach)
+    {
+        var released = new HashSet<uint>();
+        if (!Report && search.Made && search.Vectors is { } vectors)
+        {
+            foreach (var p in Pieces)
+            {
+                if (!p.Held && p.Piece.Place == ArmourPlace.Pack && vectors.TryGetValue(p.Guid, out var v)
+                    && (v.Light == OutfitLight.Now || (v.Light == OutfitLight.Lore && v.LoreAt <= reach)))
+                {
+                    released.Add(p.Guid);
+                }
+            }
+        }
+
+        return released;
+    }
+
     /// <summary>The piece's rank, 1 the last let go; 0 for a piece never let go or not judged.</summary>
     /// <param name="guid">The item.</param>
     public int RankOf(uint guid) => _ranks.GetValueOrDefault(guid);

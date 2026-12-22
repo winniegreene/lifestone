@@ -384,10 +384,23 @@ public static class CantripRoom
                 continue;
             }
 
-            // An unweighed outfit piece may also be a salvage input. Its outfit hold masks the salvage row.
+            // A wanted material is protected from drops even when gear review or a
+            // missing Ust prevents a press. Count the actual hold in the pack log.
             if (SalvageGoals.For(state).Protects(state, o))
             {
-                Count(census, "reserved for salvage");
+                if (census is not null)
+                {
+                    var held = SaleVerdict.Of(entry.Guid, o, false, book);
+                    Count(census, held.Rule switch
+                    {
+                        "salvage-ust" => "salvage tool",
+                        "salvage-bag" => "salvage bags",
+                        SalvageGoals.HeldRow => "ready for salvage",
+                        _ when held.Action == PackAction.Sell => "waiting for salvage tool",
+                        _ => "pack rule " + held.Rule + " (keep)",
+                    });
+                }
+
                 continue;
             }
 

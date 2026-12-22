@@ -144,6 +144,33 @@ public sealed class SalvageRuleTests
     }
 
     [Fact]
+    public void Field_salvage_uses_the_review_for_one_press_and_rechecks_live_holds()
+    {
+        using var rig = new CastRig(Visit());
+        _ = Spawn(rig, StandInWorld.UstWcid);
+        var rejected = Spawn(rig, HideLeggings);
+        var upgrade = Spawn(rig, HideLeggings);
+        var pinned = Spawn(rig, HideLeggings);
+        var state = rig.Session.State;
+        _ = Goals(rig, SalvageMode.On, ArmoredilloHide);
+        SaleDesk.For(state).Packs.WearReview.UnionWith([rejected, upgrade, pinned]);
+        Assert.Empty(SalvageRun.Candidates(state, Ground));
+        var releases = new HashSet<uint> { rejected, pinned };
+        Wardrobe.For(state).StatePins(new HashSet<uint> { pinned }, 1);
+        var lines = new List<string>();
+        var press = SalvageRun.Begin(state, Ground, rig.Session.Clock.Now, (line, _) => lines.Add(line), releases);
+        Assert.NotNull(press);
+        Assert.Equal(SalvageRunState.Done, Finish(rig, press));
+        Assert.False(state.Self.Inventory.Contains(rejected));
+        Assert.True(state.Self.Inventory.Contains(upgrade));
+        Assert.True(state.Self.Inventory.Contains(pinned));
+        Wardrobe.For(state).StatePins(new HashSet<uint>(), 2);
+        Assert.Empty(SalvageRun.Candidates(state, Ground));
+        Assert.Null(GearKeepMemory.For(state).Plan);
+        Assert.Empty(GearKeepMemory.For(state).Weighed);
+    }
+
+    [Fact]
     public void Without_an_Ust_or_with_salvage_off_the_sale_takes_the_item_as_before()
     {
         using var rig = new CastRig(Visit());

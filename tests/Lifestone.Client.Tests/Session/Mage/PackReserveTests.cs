@@ -76,7 +76,10 @@ public sealed class PackReserveTests
         var book = HeldBook(SaleContext.For(state, GroundCatalog.Get("tusker-barracks"), "Qwinnie", new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>()));
         var goals = SalvageGoals.For(state);
         goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [34] = new(1, 5) });
-        Assert.DoesNotContain(CantripRoom.SellLoot(state, book), item => item.Guid == RingCheap);
+        var census = new Dictionary<string, int>(StringComparer.Ordinal);
+        Assert.DoesNotContain(CantripRoom.SellLoot(state, book, census), item => item.Guid == RingCheap);
+        Assert.Equal(2, census["pack rule outfit-held (keep)"]);
+        Assert.DoesNotContain("ready for salvage", census.Keys);
         Assert.Contains(CantripRoom.SellLoot(state, book), item => item.Guid == RingDear);
         goals.State(SalvageMode.Report, goals.Wants);
         Assert.Contains(CantripRoom.SellLoot(state, book), item => item.Guid == RingCheap);
