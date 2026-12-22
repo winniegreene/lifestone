@@ -40,8 +40,8 @@ public sealed partial class AutopilotScenario
     /// <summary>The seconds between two reads of the bot's lines in a fight.</summary>
     public const double BotTripReadSeconds = 15;
 
-    /// <summary>The profile this run asks the bot for: the option's (<see cref="AutopilotOptions.BuffBotProfile"/>).</summary>
-    private BuffBotProfile BotProfile => _options.BuffBotProfile;
+    /// <summary>The requested hunting word with the lines for the character in the world.</summary>
+    private BuffBotProfile BotProfile => _context.Facts.BuffBotProfile;
 
     /// <summary>The trips home this run asked for the bot's buffs alone.</summary>
     public int BuffBotTrips { get; private set; }
@@ -264,8 +264,9 @@ public sealed partial class AutopilotScenario
         }
 
         _selfBuffReadAt = _clock + BotTripReadSeconds;
+        // Loyalty helps the allegiance. It is not a hunting spell she must replace to become self-sufficient.
         var verdict = _context.Spells is { Count: > 0 } spells
-            ? SelfBuffRule.Read(new SelfBuffInput(BotProfile, session.State, spells, BuffProfiles.Climber, LadderLoader.WarMage.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
+            ? SelfBuffRule.Read(new SelfBuffInput(_options.BuffBotProfile, session.State, spells, BuffProfiles.Climber, LadderLoader.WarMage.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
             : new SelfBuffVerdict([], "the run has no spell table");
         if (verdict.Doubt is { } doubt)
         {
@@ -396,6 +397,17 @@ public sealed partial class AutopilotScenario
             var least = BuffBotRule.MinRemaining(_botReads);
             if (BuffBotRule.Due(_botReads))
             {
+                // Check before choosing a station. The last quest may have supplied enough spells
+                // for her own pass since the previous cycle (Qwinnie after the Atlan Wand).
+                if (_options.SelfBuffCutover == SelfBuffCutover.On)
+                {
+                    CutOverAtBuffCycle();
+                    if (_selfBuffs)
+                    {
+                        return null;
+                    }
+                }
+
                 _botNotedWhy = null;
                 return string.Create(CultureInfo.InvariantCulture, $"home: the buff bot first: {up} of {_botReads.Count} lines of '{BotProfile.Key}' are up, the least {least:0} s left (under {BuffBotRule.RenewUnderSeconds:0})");
             }

@@ -821,10 +821,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     }
 
     /// <inheritdoc />
+    private readonly WrenOath _wrenOath = new();
+
     public ScenarioStatus Step(IGameSessionView session, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
         _session = session;
+        if (session.State.IsInWorld && !_wrenOath.Ready(session, _log)) return ScenarioStatus.Running;
         BindVitae(session); // M6 6 F2: the run's vitae ledger (the cycle and done lines' vitae= vitae_steps=)
         BindWardrobe(session); // M6 16 E5e1: the level up job states its gear keeps' cast chance, once a session (AutopilotScenario.Wardrobe.cs)
         Quartermaster.OutfitScoreDesk.For(session.State).Settle(_ground); // --outfit-score: the reference pack of the ground she is on or setting off for is worked out ahead of the visit's wear pick (nothing with it off)
@@ -1005,6 +1008,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _characterGuid = session.State.Self.Guid;
+        _context.Facts.BuffBotProfile = BuffBotWire.ForRecipient(_options.BuffBotProfile, session.State.Self.Name);
         _context.BindQuestTimers(_characterGuid); // before any quest rule reads them: a character re-created under the same name does not inherit the old one's records
         LoadCheckpoint();
         if (_minutesRefusal is { } refusal)

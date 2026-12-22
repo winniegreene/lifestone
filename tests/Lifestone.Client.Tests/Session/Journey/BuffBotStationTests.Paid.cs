@@ -84,6 +84,108 @@ public sealed partial class BuffBotStationTests
         Assert.Equal(("paid", "0", 0, "no"), (Fee(f), CreditsRead(f), Int(f, "gave"), f.Groups["ok"].Value));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_busy_give_is_retried_at_the_desk_and_counts_only_the_one_scarab_taken(bool receiverBusyAgain)
+    {
+        var bot = new Bot();
+        bot.Level(66);
+        bot.Scarabs(ScarabStack, 14);
+        bot.GiveResponses.Enqueue(bot.TooBusyToAccept);
+        bot.GiveResponses.Enqueue(receiverBusyAgain ? bot.TooBusyToAccept : bot.TooBusyToGive);
+        bot.GiveResponses.Enqueue(() =>
+        {
+            bot.ScarabsLeft(13);
+            bot.Tell(BuffBotWire.Credits(++bot.Credits));
+        });
+        var (run, status, f) = bot.Run();
+
+        Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure);
+        Assert.Equal([ScarabStack, ScarabStack, ScarabStack], bot.Given.Select(g => g.Item));
+        Assert.InRange(bot.Given[^1].At - bot.Given[0].At, 4, 6);
+        Assert.Equal([BuffBotWire.CreditWord, "tusker"], bot.Heard.Select(h => h.Text));
+        Assert.Equal(("1", 1, 0), (CreditsRead(f), Int(f, "gave"), bot.Credits));
+        Assert.Contains(bot.Log, l => l.Contains("check after: the give took one Platinum Scarab (14 -> 13 in the pack)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_stack_change_during_the_busy_wait_stops_the_retry_even_without_a_credit()
+    {
+        var bot = new Bot();
+        bot.Level(66);
+        bot.Scarabs(ScarabStack, 14);
+        bot.GiveResponses.Enqueue(() =>
+        {
+            bot.TooBusyToAccept();
+            bot.After(0.5, () => bot.ScarabsLeft(13));
+        });
+        var (run, status, f) = bot.Run();
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains("buff-bot: no-credit-after-give:", run.Failure, StringComparison.Ordinal);
+        Assert.Single(bot.Given);
+        Assert.Equal(1, Int(f, "gave"));
+        Assert.False(BuffBotRule.RetryStop(run.Failure, 1, 3));
+    }
+
+    [Fact]
+    public void A_bot_still_busy_after_four_tries_reports_a_refusal_and_zero_scarabs_given()
+    {
+        var bot = new Bot();
+        bot.Level(66);
+        bot.Scarabs(ScarabStack, 14);
+        for (var i = 0; i < 4; i++)
+        {
+            bot.GiveResponses.Enqueue(bot.TooBusyToAccept);
+        }
+
+        var (run, status, f) = bot.Run();
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains("buff-bot: give-refused:", run.Failure, StringComparison.Ordinal);
+        Assert.Equal(4, bot.Given.Count);
+        Assert.False(BuffBotRule.RetryStop(run.Failure, 1, 3));
+        Assert.Equal(0, Int(f, "gave"));
+        Assert.Equal([BuffBotWire.CreditWord], bot.Heard.Select(h => h.Text));
+        Assert.InRange(bot.Now - bot.Given[0].At, 6, 9);
+    }
+
+    [Fact]
+    public void A_credit_arriving_during_the_busy_wait_prevents_another_give()
+    {
+        var bot = new Bot();
+        bot.Level(66);
+        bot.Scarabs(ScarabStack, 14);
+        bot.GiveResponses.Enqueue(() =>
+        {
+            bot.TooBusyToAccept();
+            bot.After(0.5, () => bot.Tell(BuffBotWire.Credits(++bot.Credits)));
+        });
+        var (run, status, _) = bot.Run();
+
+        Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure);
+        Assert.Single(bot.Given);
+        Assert.Equal(0, bot.Credits);
+    }
+
+    [Fact]
+    public void A_silent_unconfirmed_give_is_neither_counted_nor_resent()
+    {
+        var bot = new Bot();
+        bot.Level(66);
+        bot.Scarabs(ScarabStack, 14);
+        bot.GiveResponses.Enqueue(() => { });
+        var (run, status, f) = bot.Run();
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.Contains("buff-bot: no-credit-after-give:", run.Failure, StringComparison.Ordinal);
+        Assert.Single(bot.Given);
+        Assert.False(BuffBotRule.RetryStop(run.Failure, 1, 3));
+        Assert.Equal(0, Int(f, "gave"));
+        Assert.Equal([BuffBotWire.CreditWord], bot.Heard.Select(h => h.Text));
+    }
+
     [Fact]
     public void A_give_the_bot_refuses_fails_give_refused_by_ACEs_line()
     {
@@ -108,6 +210,7 @@ public sealed partial class BuffBotStationTests
         Assert.Equal(ScenarioStatus.Failed, status);
         Assert.Contains("buff-bot: no-credit-after-give: the Platinum Scarab was given (You give Koji the Enchanter Platinum Scarab.) and the bot told no count within 10 s", run.Failure, StringComparison.Ordinal);
         Assert.Equal(1, Int(f, "gave"));
+        Assert.Single(bot.Given);
         Assert.DoesNotContain(bot.Heard, h => h.Text == "tusker");
     }
 

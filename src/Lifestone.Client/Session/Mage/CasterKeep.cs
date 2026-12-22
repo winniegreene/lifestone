@@ -138,7 +138,22 @@ public static class CasterKeep
             }
         }
 
-        return Choose(facts, elements, floorElement, Score, spend);
+        var verdicts = Choose(facts, elements, floorElement, Score, spend);
+        if (WrenCasters.Active(state))
+        {
+            // The wielded caster normally claims its element. Keep a better fire implement
+            // through the next equip review, including a freshly returned imbue.
+            var best = facts.Where(x => x.Read && x.Usable && (x.Element == WrenCasters.Fire ||
+                WarFactor.RendsFire(held.First(h => h.Item.Guid == x.Guid).Appraisal!)))
+                .OrderByDescending(x => Score(WrenCasters.Fire, x.Guid)).ThenByDescending(x => x.Wielded).ThenBy(x => x.Guid).FirstOrDefault();
+            var index = verdicts.FindIndex(v => v.Guid == best.Guid && v.KeptFor == null);
+            if (index >= 0)
+            {
+                const string reason = "best usable fire caster for review";
+                verdicts[index] = verdicts[index] with { KeptFor = reason, Line = $"'{best.Name}' 0x{best.Guid:X8}: {reason}" };
+            }
+        }
+        return verdicts;
     }
 
     /// <summary>

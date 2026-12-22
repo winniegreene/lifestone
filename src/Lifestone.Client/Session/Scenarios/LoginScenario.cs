@@ -108,6 +108,9 @@ public sealed class LoginScenario : IScenario
     /// </summary>
     public CharacterCreateIntent? CreateIntent { get; init; }
 
+    public bool RecreateWren { get; init; }
+    private uint _deletingWren;
+
     /// <summary>The character entered (its guid), or 0.</summary>
     public uint EnteredGuid { get; private set; }
 
@@ -158,6 +161,16 @@ public sealed class LoginScenario : IScenario
                     return login.Kind == ActionOutcomeKind.Confirmed ? Go("choosing") : Fail("login", login);
                 }
 
+                break;
+
+            case "deleting-wren":
+                if (!Settled(out var deleted)) break;
+                if (deleted.Kind != ActionOutcomeKind.Confirmed) return Fail("deleting Wren", deleted);
+                return Go("waiting-wren-list");
+
+            case "waiting-wren-list":
+                if (session.State.Characters.Entries.Any(c => c.Guid == _deletingWren && c.PendingDeletion))
+                    return Go("choosing");
                 break;
 
             case "choosing":
@@ -284,6 +297,16 @@ public sealed class LoginScenario : IScenario
             {
                 if (string.Equals(c.Name, wanted, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (wanted == Credentials.TestAccounts.WrenCharacter)
+                    {
+                        if (c.PendingDeletion) continue;
+                        if (RecreateWren && !_createTried && _deletingWren == 0 && CreateCharacter == wanted)
+                        {
+                            _deletingWren = c.Guid;
+                            _pending = session.Actions.DeleteCharacter(c.Guid, ActionSource.Host);
+                            return Go("deleting-wren");
+                        }
+                    }
                     return c.PendingDeletion ? Fail("choosing: the named character is pending deletion (restore it first)") : Enter(session, c.Guid);
                 }
             }

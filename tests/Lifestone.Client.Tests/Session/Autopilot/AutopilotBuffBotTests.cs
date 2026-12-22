@@ -71,7 +71,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     /// <summary>The bot's spell on her as ACE's 0x02C2 carries it (the Other spell of the line at level VII, an hour unless said).</summary>
     private static void Enchant(ApWorld w, BuffBotLine line, double duration = 3600)
     {
-        var category = (ushort)(1000 + BuffBotWire.All.Lines.ToList().IndexOf(line)); // a category a line: every profile begins with the tuskers' lines
+        var category = (ushort)(1000 + BuffBotWire.ForRecipient(BuffBotWire.All, "Qwinnie").Lines.ToList().IndexOf(line)); // a category a line: every profile begins with the tuskers' lines
         w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, duration, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
     }
 
@@ -808,6 +808,32 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         _ = new Home(off);
         Assert.Equal(ScenarioStatus.Running, ToTheFight(off, off.Autopilot(LevelUp with { BuffBot = false })));
         Assert.Empty(WordLines(off)); // the option off: no word is told, none is said
+    }
+
+    [Theory]
+    [InlineData("Qwinnie", true)]
+    [InlineData("Dora", false)]
+    public void The_same_hunting_buffs_need_a_stop_for_missing_Loyalty_only_on_Qwinnie(string name, bool needStop)
+    {
+        var w = AtHome(output);
+        w.Trip.Vendor.State.Self.Name = name;
+        foreach (var line in BuffBotWire.All.Lines)
+        {
+            Enchant(w, line);
+        }
+
+        var round = BuffBotWire.ForRecipient(BuffBotWire.All, name);
+        var home = new Home(w) { Casts = round };
+        var run = w.Autopilot(LevelUp);
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+        Assert.Equal(needStop ? 1 : 0, run.BuffBotStops);
+        Assert.Equal(0, run.BuffBotFailures);
+        Assert.Equal(needStop, home.Order.Contains("buff-bot"));
+        if (needStop)
+        {
+            Assert.Contains(w.Lines, l => l.Contains("28 of 29 lines of 'all' are up", StringComparison.Ordinal));
+            Assert.Contains(w.Trip.Vendor.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == 2232);
+        }
     }
 
     [Fact]

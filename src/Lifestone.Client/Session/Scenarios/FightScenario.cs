@@ -1683,14 +1683,14 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     return ScenarioStatus.Running; // M5 3 m2: the kill's corpse first (the walk, the open, the rule's pick-ups, the close), then the next target
                 }
 
-                if (BeginCombines(session, clock) is { } combining)
-                {
-                    return combining; // M6 14 combine: between kills, safe: the until's pairs are combined first
-                }
-
                 if (BeginSalvage(session, clock) is { } salvaging)
                 {
                     return salvaging; // between kills, safe: what the sale would sell and her settings want salvaged
+                }
+
+                if (BeginCombines(session, clock) is { } combining)
+                {
+                    return combining; // M6 14 combine: between kills, safe: the until's pairs are combined
                 }
 
                 if (BeginFieldWear(session, clock) is { } wearing)
@@ -5605,7 +5605,17 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             var items = rules.ReadCorpse(state, view, () => LootJudge(session), (item, appraised, cantrips) =>
             {
-                if (KeepAsideRule.NeedsAppraisal(item.ItemType) && cantrips.GreatOf(appraised, rules.SpellName) is { Count: > 0 } verdicts && CantripVerdictLog.Once(item.Guid, item.Name, verdicts, "the corpse") is { } line)
+                if ((item.ItemType & SelfEquipJudge.CasterType) != 0 && Scenarios.WrenCasters.Active(state))
+                {
+                    var candidate = Scenarios.WrenCasters.Read(state, item, appraised);
+                    log.Info(LogCategory, $"fire-reserve: 0x{item.Guid:X8} '{item.Name}' work={appraised?.Workmanship} {candidate?.ToString() ?? "ineligible"}");
+                }
+                if (appraised != null && WrenArmor.Wanted(state, item, appraised))
+                {
+                    var names = string.Join(", ", WrenArmor.Effects(appraised).Select(row => row.Name));
+                    log.Info(LogCategory, $"work-armor: '{item.Name}' 0x{item.Guid:X8} for Wren after Qwinnie's gear review ({names})");
+                }
+                else if (KeepAsideRule.NeedsAppraisal(item.ItemType) && cantrips.GreatOf(appraised, rules.SpellName) is { Count: > 0 } verdicts && CantripVerdictLog.Once(item.Guid, item.Name, verdicts, "the corpse") is { } line)
                 {
                     log.Write(CantripVerdictLog.HasUnread(verdicts) ? LogSeverity.Warning : LogSeverity.Info, LogCategory, line, []);
                 }
@@ -5625,6 +5635,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var planRules = PlanRules(state);
             _plan = planRules.Plan(_corpseName, state.Self.Name, items, context.Burden, context.Capacity, freeSlots, layout, _packRules, stonesWanted, sellLoot, loadLine, cantripOver, wantOver, drinksDitched, stoneBar, potionsOut); // M6 sprint (m6-want-over-line, section 157): a wanted item over the line too; M5 7 S2b: the kit's stones are kept under the floors; M6 sprint (m6-cantrip-over-line); M6 sprint (m6-loot-drinks-ditched): no drink while the dance covers her mana
 
+            SalvageGoals.For(state).Ledger.Plan(state, _corpse, items, _plan.Kept, line => log.Info(LogCategory, line));
             DrinksBeforeTake(state); // M6 sprint (m6-loot-drinks-ditched): the drinks held before the take, for the check after
             foreach (var line in _plan.DecisionLines())
             {

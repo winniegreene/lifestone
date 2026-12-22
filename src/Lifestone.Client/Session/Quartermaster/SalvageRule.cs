@@ -43,6 +43,11 @@ public sealed record SalvagePress(SalvageMaterial Material, IReadOnlyList<uint> 
 /// </summary>
 public sealed class SalvageGoals
 {
+    internal SalvageLedger Ledger { get; } = new();
+
+    internal bool Protects(GameState state, WorldObject item) =>
+        Acting && TakesHeld(state, item) || Keeps(state, item) is not null;
+
     private static readonly ConditionalWeakTable<GameState, SalvageGoals> PerSession = new();
     private static readonly IReadOnlyDictionary<uint, SalvageWant> Nothing = ImmutableDictionary<uint, SalvageWant>.Empty;
 
@@ -190,7 +195,11 @@ public sealed class SalvageGoals
             return 0;
         }
 
-        var held = HeldBags(state, material).Count(b => b.Units >= SalvageMaterials.BagUnits);
+        var bags = HeldBags(state, material).Where(b => b.Units >= SalvageMaterials.BagUnits);
+        if (Scenarios.WrenOffice.Paired(state))
+            return Scenarios.WrenOffice.CountBags(bags.Select(b => b.Guid), material, Scenarios.WrenOffice.Read("bags"));
+
+        var held = bags.Count();
         var banked = (bank ?? BankBook.Shared.Pieces).Count(p => p.Wcid == m.BagWcid && FullByName(p.Name));
         var villa = VillaChestMemory.For(state).Everything().Count(t => t.Wcid == m.BagWcid && FullByName(t.Name));
         return held + banked + villa;

@@ -785,6 +785,7 @@ public static class QuestCatalog
             var section = new Section(this, element, "$.level");
             var minElement = section.Take("min");
             var maxElement = section.Take("max");
+            var early = section.TakeOptional("early_hunt");
             section.End();
             if (minElement.ValueKind != JsonValueKind.Number || !minElement.TryGetInt32(out var min) || min < 1)
             {
@@ -802,7 +803,32 @@ public static class QuestCatalog
                 max = m;
             }
 
-            return new QuestLevel(min, max);
+            var band = new QuestLevel(min, max);
+            if (early is not { } rule)
+            {
+                return band;
+            }
+
+            var gate = new Section(this, rule, "$.level.early_hunt");
+            int Required(string key) => Count(gate.Take(key), gate.Path + "." + key)!.Value;
+            var hunt = new EarlyHunt(Required("before_level"), Required("health"), gate.Text("bolt_element"), Required("spell_level"), Required("protection_seconds"));
+            gate.End();
+            if (hunt.BeforeLevel <= min || !band.Fits(hunt.BeforeLevel))
+            {
+                throw Fail(gate.Path + ".before_level", "must be above the minimum and within the quest's band");
+            }
+
+            if (!Mage.WarSpellData.BoltLineIds.TryGetValue(hunt.BoltElement, out var bolts))
+            {
+                throw Fail(gate.Path + ".bolt_element", "is not a bolt element");
+            }
+
+            if (hunt.SpellLevel > Math.Min(bolts.Count, Vitals.VitalsMeans.HealSelf.Count))
+            {
+                throw Fail(gate.Path + ".spell_level", "is above the bolt or heal line");
+            }
+
+            return band with { EarlyHunt = hunt };
         }
 
         private QuestLadder? Ladder(JsonElement? e)

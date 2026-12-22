@@ -7,6 +7,30 @@ namespace Lifestone.Client.Tests.Session.BuffBot;
 public sealed class BuffBotWireTests
 {
     [Fact]
+    public void Qwinnie_gets_Fealty_once_per_hunting_round_without_changing_other_callers_or_Wrens_requests()
+    {
+        var loyalty = new BuffBotLine(2232, "Odif's Boon", "Fealty Self");
+        Assert.Single(BuffBotWire.AllSpells, spell => spell == loyalty.SpellId);
+        foreach (var basic in BuffBotWire.Profiles)
+        {
+            var round = BuffBotWire.ForRecipient(basic, "Qwinnie");
+            Assert.Equal(basic.Key, round.Key);
+            Assert.Equal(basic.Lines.Append(loyalty), round.Lines);
+            Assert.Same(round, BuffBotWire.ForRecipient(round, "Qwinnie"));
+            Assert.Same(round, BuffBotWire.ForRecipient(basic, "QWINNIE"));
+            Assert.Same(basic, BuffBotWire.ForRecipient(basic, "Dora"));
+            Assert.Same(basic, BuffBotWire.ForRecipient(basic, "Wren the Blurry"));
+            Assert.DoesNotContain(loyalty, basic.Lines);
+        }
+
+        foreach (var profile in BuffBotWire.WorkshopProfiles)
+        {
+            Assert.Same(profile, BuffBotWire.ForRecipient(profile, "Qwinnie"));
+            Assert.DoesNotContain(loyalty, profile.Lines);
+        }
+    }
+
+    [Fact]
     public void The_bots_post_is_in_the_cell_that_holds_it_and_clear_of_the_lifestone_and_Alcott()
     {
         Assert.Equal(BuffBotWire.Landblock, (ushort)(BuffBotWire.Cell >> 16));

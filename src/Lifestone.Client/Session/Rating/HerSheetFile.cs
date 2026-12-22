@@ -75,7 +75,10 @@ public static class HerSheetFile
             resistance.Add(FightLines.ResistanceMod(registry, FightLines.ResistanceKey(RatingElements.BitOf(e))));
         }
 
-        var (caster, mastered, defenceMod, manaMod) = save?.Caster(registry) ?? (default, false, 1.0, 1.0);
+        var baseWar = root.GetProperty("skills").EnumerateArray()
+            .Where(s => s.GetProperty("name").GetString() == "WarMagic")
+            .Select(s => s.TryGetProperty("base", out var raw) && raw.TryGetInt32(out var value) ? value : 0).FirstOrDefault();
+        var (caster, mastered, defenceMod, manaMod) = save?.Caster(registry, baseWar) ?? (default, false, 1.0, 1.0);
         return HerSheet.Build(
             new HerRead(root.GetProperty("character").GetString() ?? string.Empty, root.GetProperty("level").GetInt32())
             {
@@ -352,7 +355,7 @@ public static class HerSheetFile
         }
 
         /// <summary>The caster among what she wields on each element, and its melee defence modifier with her aura: the terms <see cref="WarFactor.Of"/> reads of a live appraisal, from the item's own rows.</summary>
-        public (ImmutableArray<WarFactor> Factors, bool Mastered, double DefenceMod, double ManaMod) Caster(ImmutableArray<EnchantmentDesc> registry)
+        public (ImmutableArray<WarFactor> Factors, bool Mastered, double DefenceMod, double ManaMod) Caster(ImmutableArray<EnchantmentDesc> registry, int baseWar)
         {
             foreach (var item in _wielded)
             {
@@ -369,7 +372,9 @@ public static class HerSheetFile
                     var bit = RatingElements.BitOf(e);
                     var onElement = item.Ints.TryGetValue(SelfEquipJudge.DamageTypeInt, out var type) && (uint)type == bit;
                     var cleaves = item.Ints.TryGetValue(AppraisalIds.ResistanceModifierType, out var cleaveType) && (uint)cleaveType == bit;
-                    factors.Add(new WarFactor(onElement, item.Floats.GetValueOrDefault(AppraisalIds.ElementalDamageMod, 1.0), elementalAdd, cleaves, cleaves ? 1.0 + item.Floats.GetValueOrDefault(AppraisalIds.ResistanceModifier, 1.0) : 1.0, tough));
+                    var cleave = cleaves ? 1.0 + item.Floats.GetValueOrDefault(AppraisalIds.ResistanceModifier, 1.0) : 1.0;
+                    factors.Add(WarFactor.WithRending(onElement, item.Floats.GetValueOrDefault(AppraisalIds.ElementalDamageMod, 1.0),
+                        elementalAdd, cleaves, cleave, tough, bit, item.Ints.GetValueOrDefault(179u), baseWar));
                 }
 
                 var defence = item.Floats.GetValueOrDefault(GearScore.WeaponDefenseFloat, 1.0) + TopSum(registry, FloatKind, CasterFold.DefenceKey) + TopSum(item.Enchantments, FloatKind, CasterFold.DefenceKey);

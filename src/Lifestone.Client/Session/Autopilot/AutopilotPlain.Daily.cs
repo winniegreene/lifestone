@@ -19,6 +19,7 @@ public static partial class AutopilotPlain
         return read.Call switch
         {
             DailyCall.Take => $"Taking {giver}'s daily task, {task}: it is ready again, and her settings say it is worth the trip at her level.",
+            DailyCall.NotReady => $"She'll check {giver}'s task again at home because {read.Why}.",
             DailyCall.Settings => $"Skipped {giver}'s daily task: her settings do not have her take it by herself at her level.",
             DailyCall.NotDue => read.DueAt is { } due && due > now
                 ? string.Create(c, $"{giver}'s daily task is not ready again for {Math.Ceiling((due - now).TotalHours):0} hours: she hunts meanwhile.")

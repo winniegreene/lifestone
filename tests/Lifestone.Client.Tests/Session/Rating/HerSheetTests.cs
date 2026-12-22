@@ -81,6 +81,17 @@ public sealed class HerSheetTests(DatSetFixture fixture) : IClassFixture<DatSetF
         }
         """;
 
+    [RequiresDatsFact]
+    public void A_saved_fire_rend_uses_base_war_and_never_substitutes_current_skill()
+    {
+        var tables = HerTables.FromDats(fixture.Dats, "synthetic");
+        var fire = RatingElements.IndexOf("fire");
+        var rend = Sheet.Replace("\"type\": 263, \"value\": 16", "\"type\": 179, \"value\": 512", StringComparison.Ordinal);
+        Assert.Equal(1, HerSheetFile.FromJson(rend, tables).Cleave[fire]);
+        var read = rend.Replace("\"WarMagic\",", "\"WarMagic\", \"base\": 288,", StringComparison.Ordinal);
+        Assert.Equal(2, HerSheetFile.FromJson(read, tables).Cleave[fire]);
+    }
+
     /// <summary>A saved sheet read: her figures, and from her save's rows an untrained defence, each worn layer's armour with the enchantments on it, and her caster's terms.</summary>
     [RequiresDatsFact]
     public void A_saved_sheet_is_read_with_its_save_s_rows()

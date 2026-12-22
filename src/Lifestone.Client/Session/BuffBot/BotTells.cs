@@ -68,7 +68,7 @@ public static class BotTells
             return true;
         }
 
-        if (BuffBotWire.ProfileOf(word) is { } profile)
+        if ((BuffBotWire.ProfileOf(word) ?? BuffBotWire.WorkshopProfiles.FirstOrDefault(p => string.Equals(p.Key, word, StringComparison.OrdinalIgnoreCase))) is { } profile)
         {
             hook = new BuffBotHook(BuffBotHookKind.Word, profile);
             return true;

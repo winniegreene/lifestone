@@ -622,6 +622,33 @@ public sealed class ArmourBanesTests(ITestOutputHelper output)
         [.. r.Caster.Answered.Select(a => BuffProfiles.Climber.BuffOrder.FirstOrDefault(l => l.Role == ProfileRole.ItemBuffArmor && l.Spells.Any(s => s.Id == a.Spell))?.Name).OfType<string>()];
 
     [Fact]
+    public void A_second_armour_change_just_after_the_recast_gets_its_own_protection_before_a_lapsed_line_can_call_a_trip()
+    {
+        var r = FightRig(armourLeft: 1500);
+        var scenario = r.Scenario();
+        scenario.RequestBuffRefresh(300, 20, "check the worn armour");
+        r.Run(scenario, 3, 0.1);
+        Assert.Empty(ArmourCasts(r));
+
+        var ledger = ArmourBuffLedger.For(r.R.H.State);
+        var equipped = r.R.H.State.Self.Inventory.Equipped;
+        for (var changes = 1; changes <= 2; changes++)
+        {
+            // A piece without the armour spells. The second arrives immediately after the first pair lands.
+            for (var i = 0; i < equipped.Count; i++)
+            {
+                ledger.Forget(equipped[i].Guid);
+            }
+
+            r.Run(scenario, BuffOptions.DefaultHardMarginSeconds, 0.1, () => scenario.BuffLinePasses == 2 * changes);
+            Assert.Equal(2 * changes, scenario.BuffLinePasses);
+            Assert.Null(scenario.LapsedDown(r.Now));
+        }
+
+        Assert.Equal(["Impenetrability", "Bludgeon Bane", "Impenetrability", "Bludgeon Bane"], ArmourCasts(r));
+    }
+
+    [Fact]
     public void Under_fire_the_fight_recasts_Impenetrability_and_Bludgeon_Bane_under_the_hard_floor_and_none_of_the_six()
     {
         // All eight were cast together at home and have 25 s left, under the 30 s hard floor, with a tusker in reach. The den's targets name no damage type; a tusker ground names bludgeon: either way the six are not the field's.

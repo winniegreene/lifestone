@@ -96,7 +96,7 @@ if (Test-KojiDeskOnline $desk) {
     Write-Sprint "Koji is online. A fresh sprint will clear $($snapshot.Pieces.Count) Qwinnie bank items and restart him."
 } else { Write-Sprint 'Koji is offline or his last report is stale. The sprint will check his bank after login.' }
 if ($problems -gt 0) { Stop-Sprint "$problems thing(s) missing (above); nothing was started" }
-if (-not $Go) { Write-Sprint 'Preflight complete. No changes made. -Go resets Koji and deletes and recreates Qwinnie.'; exit 0 }
+if (-not $Go) { Write-Sprint 'Preflight complete. No changes made. -Go resets Koji and deletes and recreates Wren and Qwinnie.'; exit 0 }
 if (Test-Path -LiteralPath $OutDir) { Stop-Sprint "$OutDir exists: a sprint writes a folder of its own" }
 
 # --- the environment of every dotnet process (CLAUDE.md, "Machine safety") ---
@@ -127,7 +127,7 @@ if ((Get-SprintBackendAction (Get-LsBackendState $cfg)) -eq 'setup') {
 if ((Find-LifestoneServerRuntime -RepoRoot $repoRoot) -ne $runtime) { Stop-Sprint 'Client and server runtime paths disagree.' }
 
 # --- 3. accounts (names only; no password is read out) ---
-foreach ($account in @('qwinnie', 'buffbot')) {
+foreach ($account in @('qwinnie', 'buffbot', 'wren')) {
     $keys = @(Get-LsSecretsAccounts (Get-LsSecrets $cfg) | ForEach-Object { $_.Key })
     if ($keys -contains $account) { Write-Sprint "account ${account}: already there"; continue }
     Invoke-SprintCommand "account $account" $pwshExe @('-NoProfile', '-File', $setup, '-AddAccount', $account)

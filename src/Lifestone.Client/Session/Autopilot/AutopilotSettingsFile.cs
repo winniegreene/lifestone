@@ -1050,6 +1050,16 @@ public static partial class AutopilotSettingsFile
         settings.EnduranceForCoordination = true; // the owner's ruling of 2026-11-18: Endurance 100 and Coordination 10 at creation
         settings.Look = Scenarios.ClimberLooks.AuburnPigtails; // the owner's choice of 2026-11-28
         settings.Loot = true;
+        // Qwinnie's replenishable stock for Wren. See docs/wren.md for the roll and pack budgets.
+        settings.SalvageWants.Clear();
+        settings.SalvageWants[SalvageMaterials.ByName("Peridot")!.Id] = new SalvageWant(6, 25);
+        settings.SalvageWants[SalvageMaterials.ByName("Steel")!.Id] = new SalvageWant(8, 16);
+        settings.SalvageWants[SalvageMaterials.ByName("Green Garnet")!.Id] = new SalvageWant(8, 6);
+        settings.SalvageWants[SalvageMaterials.ByName("Red Garnet")!.Id] = new SalvageWant(6, 20);
+        settings.SalvageWants[SalvageMaterials.ByName("Opal")!.Id] = new SalvageWant(8, 2);
+        settings.SalvageWants[SalvageMaterials.ByName("Zircon")!.Id] = new SalvageWant(6, 9);
+        settings.SalvageWants[SalvageMaterials.ByName("Linen")!.Id] = new SalvageWant(8, 2);
+        settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(6, 9);
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
         settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
@@ -1170,7 +1180,7 @@ public static partial class AutopilotSettingsFile
     /// The levels Qwinnie's file runs each repeatable kill task at, first and last (docs/autopilot-rules.md, "Repeats by level window", holds the numbers and their sources):
     /// the Male, Female and Crimsonback tusks to the last level her measured experience an hour is under what their turn-in pays an hour (39, 41, 60);
     /// the Tusker Guard kill task from the Barracks' gate (40) to the last level her own ground pays under the round's rate (57), because her hunting rate climbs to the Armory's after it;
-    /// Massein's daily and Zahir's entrance circuit from 45 to <see cref="SprintTopLevel"/>. Both pay fixed experience.
+    /// Massein from 35 with an early readiness check and Zahir from 45 to <see cref="SprintTopLevel"/>. Both pay fixed experience.
     /// Rothe's daily from level 40, the floor that section rules, to <see cref="SprintTopLevel"/>.
     /// </summary>
     public static readonly IReadOnlyList<(string Quest, int From, int To)> SprintWindows =
@@ -1179,7 +1189,7 @@ public static partial class AutopilotSettingsFile
         ("tusk-female", 1, 41),
         ("tusk-crimsonback", 12, 60),
         ("tusker-guard-kill-task", 40, 57),
-        ("massein-mosswart-kill-task", 45, SprintTopLevel),
+        ("massein-mosswart-kill-task", 35, SprintTopLevel),
         ("zahir-elemental-kill-task", 45, SprintTopLevel),
         ("rothe-tumerok-kill-task", 40, SprintTopLevel),
     ];

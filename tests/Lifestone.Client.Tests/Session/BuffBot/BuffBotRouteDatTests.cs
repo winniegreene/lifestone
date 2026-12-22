@@ -3,6 +3,7 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
@@ -21,8 +22,10 @@ namespace Lifestone.Client.Tests.Session.BuffBot;
 [Trait("Tier", "Exhaustive")]
 public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
-    [RequiresDatsFact]
-    public void The_planner_finds_the_bots_walk_to_Cindrue_from_its_post_and_back()
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_planner_finds_the_walk_to_the_shop_and_back(bool wren)
     {
         var planner = new JourneyLegPlanner(fixture.Dats);
         var builder = new LandblockCollisionBuilder(fixture.Dats);
@@ -35,9 +38,16 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
             }
         }
 
-        var post = new CellFrame(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
-        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(fixture.Dats, post));
-        Assert.NotEqual(BuffBotWire.ShopCell, shop.CellId);
+        var post = wren ? WrenScenario.Post : new CellFrame(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
+        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(fixture.Dats, post, wren ? WrenStorage.Shop : null));
+        if (wren)
+        {
+            var seller = WrenStorage.Shop;
+            var at = new CellFrame(seller.Cell, new AcFrame(seller.Point, Quaternion.Identity));
+            Assert.True(shop.IsOutdoor);
+            Assert.True(ShopWindow.For(fixture.Dats)!.Visible(shop, at));
+        }
+        else Assert.NotEqual(BuffBotWire.ShopCell, shop.CellId);
         var there = planner.SourceFor(post.CellId, shop.CellId, map).Plan(post, NavGoal.ToPoint(new NavPoint(shop.CellId & 0xFFFF0000u, shop.Frame.Origin), shop.CellId), new NavScars());
         output.WriteLine($"post -> shop: {there.Status} {there.Reason}, {there.Waypoints.Count} waypoints");
         Assert.Equal(NavPathStatus.Found, there.Status);
@@ -46,6 +56,8 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
         var home = planner.SourceFor(shop.CellId, post.CellId, map).Plan(shop, NavGoal.ToPoint(new NavPoint(BuffBotWire.Cell & 0xFFFF0000u, post.Frame.Origin), BuffBotWire.Cell & 0xFFFF0000u), new NavScars());
         output.WriteLine($"shop -> post: {home.Status} {home.Reason}, {home.Waypoints.Count} waypoints");
         Assert.Equal(NavPathStatus.Found, home.Status);
+
+        if (wren) return;
 
         // Measured position after closing the shop, upstairs beside the stairs.
         var start = new CellFrame(0xA9B4011B, new AcFrame(new Vector3(147.83f, 133.76f, 69.01f), Quaternion.Identity));

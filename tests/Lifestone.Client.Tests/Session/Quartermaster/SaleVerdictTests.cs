@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Net.Messages;
@@ -17,6 +18,41 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 /// </summary>
 public sealed class SaleVerdictTests
 {
+    [Fact]
+    public void A_fire_spare_survives_sale_and_immediate_salvage_and_a_gear_claim_wins_first()
+    {
+        var trip = new Trip();
+        var item = Item(2, 29262, "Fire Sceptre", Caster, 500);
+        var book = trip.Book with { FireReserve = o => o.Guid == 2 };
+        SaleAnswer Read(SaleContext context) => SaleVerdict.Of(2, item, false, context);
+        Assert.Equal(PackAction.Sell, Read(trip.Book).Action);
+        Assert.Equal("fire-reserve", Read(book).Rule);
+        trip.Salvage[2] = (SalvageGoals.HeldRow, "material");
+        Assert.Equal(SalvageGoals.HeldRow, Read(trip.Book).Rule);
+        Assert.Equal("fire-reserve", Read(book).Rule);
+        Assert.Equal(PackAction.Keep, Read(book).Action);
+        trip.CasterNeeds[2] = "next upgrade";
+        Assert.Equal("gear-caster-kept", Read(book).Rule);
+    }
+
+    [Fact]
+    public void An_armor_release_goes_to_Wren_before_the_vendor_or_Ust_but_never_overrides_Qwinnie()
+    {
+        var trip = new Trip();
+        var hat = Item(55, 9055, "Helmet", Armor, 500);
+        trip.WorkArmor.Add(55);
+        trip.Memory.KeptAside.Add(55);
+        trip.Salvage[55] = (SalvageGoals.HeldRow, "material");
+        var book = trip.Book with { GearKeep = _ => new GearKeepAnswer(false, "outclassed") };
+        Assert.Equal("work-armor", SaleVerdict.Of(55, hat, true, book).Rule);
+        Assert.True(WrenArmor.Spare(55, hat, book));
+        Assert.False(WrenArmor.Spare(55, hat, book with { GearKeep = _ => new GearKeepAnswer(true, "upgrade") }));
+        Assert.False(WrenArmor.Spare(55, hat, book with { OutfitUnweighed = _ => "review" }));
+        trip.Pins.Add(55);
+        Assert.False(WrenArmor.Spare(55, hat, book));
+        Assert.Equal("order-protected", SaleVerdict.Of(55, hat, false, book).Rule);
+    }
+
     private const uint Melee = 0x1, Armor = 0x2, Clothing = 0x4, Jewelry = 0x8, Money = 0x40, Misc = 0x80, Container = 0x200, Gem = 0x800, Writable = 0x2000, Caster = 0x8000, Note = 0x40000, Stone = 0x80000;
     private const uint MajorFocus = 2574;
     private const uint SilverPea = 8331, LeadScarab = 691, CopperScarab = 686, PinkTaper = 1649, LockpickLine = 515;
@@ -31,6 +67,10 @@ public sealed class SaleVerdictTests
     internal sealed class Trip
     {
         public Dictionary<uint, Appraisal> Appraisals { get; } = [];
+
+        public HashSet<uint> WorkArmor { get; } = [];
+
+        public HashSet<uint> FireSpares { get; } = [];
 
         public Dictionary<uint, string> CasterNeeds { get; } = [];
 
@@ -74,6 +114,8 @@ public sealed class SaleVerdictTests
             SpellName = id => id == MajorFocus ? "Major Focus" : null,
             Cantrips = UsefulCantripTests.Qwinnie,
             CasterNeed = g => CasterNeeds.GetValueOrDefault(g),
+            FireReserve = o => FireSpares.Contains(o.Guid),
+            WorkArmor = o => WorkArmor.Contains(o.Guid),
             StoneKept = StonesKept.Contains,
             FloorCaster = FloorCasters.Contains,
             QuestItems = ResupplyRun.QuestItemWcids,
@@ -134,6 +176,8 @@ public sealed class SaleVerdictTests
         new("order-protected", PackAction.Keep, SaleStep.OrderKept, t => { t.Keeps[2394] = "keep 2394 (3) by o1"; return Item(52, 2394, "Black Garnet", Gem, 373); }, Detail: "kept by an order: keep 2394 (3) by o1"), // the table would sell it as a trade good
         new("order-protected", PackAction.Keep, SaleStep.OrderKept, _ => Rare(Item(53, 30233, "Zefir's Crystal", Gem, 0)), Detail: "kept by an order: a rare find"), // no value: the table would drop it
         new("gear-caster-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.CasterNeeds[2] = "the floor's spare"; return Item(2, 2472, "Wand", Caster, 200); }, Detail: "her gear rules need it: the floor's spare"),
+        new("work-armor", PackAction.Keep, SaleStep.KeptAside, t => { t.WorkArmor.Add(55); return Item(55, 9055, "Helmet", Armor, 240); }),
+        new("fire-reserve", PackAction.Keep, SaleStep.KeptAside, t => { t.FireSpares.Add(54); return Item(54, 29262, "Fire Sceptre", Caster, 500); }),
         new("kept-aside-match", PackAction.Keep, SaleStep.KeptAside, t => { t.Appraisals[3] = Appraised(3, spells: MajorFocus); return Item(3, 9003, "Ring of Focus", Jewelry, 700); }),
         new("quest-item", PackAction.Keep, SaleStep.KeptAside, _ => Item(4, QuestWcid, "Quest Thing", Misc, 100), Detail: "quest item: a hunt-until, expected or done item of a quest file"),
         new("scrolls-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.Scrolls[5] = "her book can use it"; return Item(5, 9005, "Scroll of Infernae", Writable, 2000); }, Detail: "her book can use it"),

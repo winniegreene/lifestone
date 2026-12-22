@@ -435,6 +435,9 @@ if ($PlanOnly) {
     $levelText = if ((& $fileDecides 'stop_at_level') -and -not $PSBoundParameters.ContainsKey('TargetLevel')) { "the settings file ($($settingsFile.Settings['stop_at_level']))" } else { "$TargetLevel" }
     $minutesPlan = if ((& $fileDecides 'stop_after_minutes') -and -not $PSBoundParameters.ContainsKey('Minutes')) { "the settings file ($($settingsFile.Settings['stop_after_minutes']))" } else { $minutesText }
     $lootText = if ((& $fileDecides 'loot') -and -not $NoLoot) { "the settings file ($($settingsFile.Settings['loot']))" } elseif ($NoLoot) { 'off (-NoLoot)' } else { 'on' }
+    if ($Climber -eq 'Qwinnie') {
+        Write-Host "[climb] Wren the Blurry: --scenario=wren-run --account=wren $(if ($SkipCreate) { '(resume pair)' } else { '--fresh-character (reset both characters)' })"
+    }
     Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
     if (-not $NoBuild) { Write-Host '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo' }
     if ($refreshGrounds) { Write-Host "[climb] grounds: brought up to date first: tools\grounds-ready.ps1 -Her $Climber" }
@@ -604,6 +607,10 @@ $total = [Diagnostics.Stopwatch]::StartNew()
 $create = $null; $journey = $null; $levelUp = $null; $failed = $false
 $displayHold = $null
 $recording = $null
+$wren = $null
+$wrenLock = $null
+$oldWrenDirectory = $env:LIFESTONE_WREN_DIR
+$oldWrenRun = $env:LIFESTONE_WREN_RUN
 try {
     if (-not $NoBuild) {
         Write-Climb '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo'
@@ -612,7 +619,7 @@ try {
     }
     # Steps 1 and 2 run the headless host with --no-build and step 3 the game with -NoBuild: each build in place must be this checkout's (docs/development.md, "The build stamp").
     Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
-    foreach ($target in @(@($(if (-not $SkipCreate -and -not $OneWindow) { 'headless' }), 'game') | Where-Object { $_ })) {
+    foreach ($target in @(@($(if ($Climber -eq 'Qwinnie' -or (-not $SkipCreate -and -not $OneWindow)) { 'headless' }), 'game') | Where-Object { $_ })) {
         $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target $target
         Write-Climb "[climb] build stamp: $($stamp.Line)$(if (-not $stamp.Ok -and $AllowStaleBuild) { ' (run all the same: -AllowStaleBuild)' })"
         if (-not $stamp.Ok -and -not $AllowStaleBuild) { throw "$($stamp.Refusal) (or give -AllowStaleBuild)" }
@@ -627,6 +634,53 @@ try {
         }
         $g = Invoke-ClimbProcess $pwshExe $prepare (Join-Path $OutDir 'grounds-ready.log') 21600
         if ($g.ExitCode -ne 0) { throw "the grounds could not be brought up to date (exit code $($g.ExitCode)); see $(Join-Path $OutDir 'grounds-ready.log')" }
+    }
+
+    if ($Climber -eq 'Qwinnie') {
+        # A single work order survives a resumed climb. Fresh characters get a new directory.
+        $root = Join-Path $runtime 'wren'
+        [void][IO.Directory]::CreateDirectory($root)
+        $wrenLock = [IO.File]::Open((Join-Path $root 'active.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        $cfg = Get-LsConfig
+        $accounts = @(Get-LsSecretsAccounts (Get-LsSecrets $cfg))
+        if ('wren' -cnotin $accounts.Key) {
+            if ($SkipCreate) { throw 'Cannot resume Wren without her account. Start the pair on a fresh climb.' }
+            [void](Add-LsAccount -Cfg $cfg -Name 'wren')
+        }
+        $current = Join-Path $root 'current'
+        if ($SkipCreate) {
+            $run = [guid]::Parse([IO.File]::ReadAllText($current)).ToString('N')
+        } else {
+            $run = [guid]::NewGuid().ToString('N')
+        }
+        $office = Join-Path $root $run
+        [void][IO.Directory]::CreateDirectory($office)
+        $env:LIFESTONE_WREN_DIR = $office
+        $assembly = Get-LifestoneHeadlessAssembly $repoRoot
+        $arguments = @(('"' + $assembly + '"'), '--scenario=wren-run', '--account=wren')
+        if (-not $SkipCreate) { $arguments += '--fresh-character' }
+        $token = [guid]::NewGuid().ToString('N')
+        $env:LIFESTONE_WREN_RUN = $token
+        $wrenLog = Join-Path $OutDir 'wren.log'
+        Write-Climb "[climb] starting Wren the Blurry (resume=$([bool]$SkipCreate))"
+        $startWren = @{
+            FilePath = $dotnetExe
+            ArgumentList = $arguments
+            WorkingDirectory = $repoRoot
+            PassThru = $true
+            RedirectStandardOutput = $wrenLog
+            RedirectStandardError = "$wrenLog.err"
+        }
+        if ($IsWindows) { $startWren.WindowStyle = 'Hidden' }
+        $wren = Start-Process @startWren
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath (Join-Path $office "ready-$token"))) {
+            if ($wren.HasExited -or $wait.Elapsed.TotalSeconds -ge $HeadlessTimeoutSeconds) {
+                throw "Wren did not reach her workshop. See $wrenLog"
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        [IO.File]::WriteAllText($current, $run)
     }
 
     if ($OneWindow) {
@@ -724,6 +778,13 @@ catch {
     Write-Climb "[climb] ERROR $($_.Exception.Message)"
 }
 finally {
+    if ($wren -and -not $wren.HasExited) {
+        [IO.File]::WriteAllText((Join-Path $office "stop-$token"), 'logout')
+        if (-not $wren.WaitForExit(30000)) { Write-Climb '[climb] Wren has not confirmed logout. Check wren.log.' }
+    }
+    if ($wrenLock) { $wrenLock.Dispose() }
+    $env:LIFESTONE_WREN_DIR = $oldWrenDirectory
+    $env:LIFESTONE_WREN_RUN = $oldWrenRun
     if ($Record) { Stop-WindowRecording -Recording $recording -Label 'climb' } # the recording's module is loaded only with -Record: without it the call was an unknown command, the display hold below was skipped and a clean climb exited 1 (live 2026-11-18, the Redoubt tests)
     if ($Record) { $found = Get-WindowRecordingFiles -Folder $recordFolder; Write-Climb "[climb] recording=$recordFolder files=$($found.Count) bytes=$($found.Bytes)" }
     Stop-GateDisplayHold $displayHold

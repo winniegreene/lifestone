@@ -358,12 +358,22 @@ section of [session.md](session.md).
   `giveback` and words of a piece's inscription. Words that name exactly one of the teller's pieces give it; none or
   several are answered so, and nothing is given. His list and his notebook show each label. Pieces banked before stay
   unlabelled.
+- **Koji adds Loyalty for Qwinnie** (2026-12-21). His hunting rounds for her include Odif's Boon
+  (Fealty Other VII, +40 Loyalty) for the same fee. The extra spell does not raise the threshold for
+  switching to self-buffs. She checks that threshold again before starting a round.
+- **Paying Koji** (2026-12-21). When he reports zero credits, Koji waits eight seconds before starting
+  another buff on himself. He can serve a customer immediately. If the server says either player is busy,
+  she waits two seconds before trying again, up to four attempts in total. A response from Koji, a
+  receipt or a change to the scarab stack stops the retry. She never repeats a visit to resend an
+  unconfirmed payment. The count of scarabs given records confirmed transfers.
 - **She backs off after paying the bot** (2026-11-23; session.md section 201). Handing him the fee's Platinum Scarab
   brings her up to him. She then steps back to stand 4 to 5 m from him before his round, not 1 m away.
 - **Qwinnie buys planned spells only** (owner, 2026-12-21). Her sprint uses `every_spell = off`. She still
   buys gate scrolls and can combine planned purchases on a trip to a scrivener. The war mage skips purchases
   of Imperil Other and plain Vulnerability Other because they help physical attacks. Her element's vulnerability
-  and Magic Yield Other remain in the plan.
+  and Magic Yield Other remain in the plan. If she knows a higher rank of the same spell and can cast it
+  now at the plan's required success chance, she skips the lower scroll. A stronger spell she cannot yet
+  cast reliably still leaves room for a usable lower rank.
 - **With `every_spell = on`** (session.md section 194), she buys
   every castable spell of her trained schools, as her coin allows above a reserve, ordered by use. She does not buy
   the lines that only weaken a target or its armour, nor the buffs and heals aimed at another character (2026-12-18).
@@ -393,7 +403,12 @@ section of [session.md](session.md).
   holds, and casts at the plan's chance, stands in for the level the plan would buy: no trip and no scroll for the lower
   one. This holds for the dance's best level, a buff's level IV when she holds its V or VI, and the owner's first
   scrolls (a held Armor Self VI stands in for Armor Self IV). A level she cannot cast at the chance never stands in, so
-  the plan's own level is still bought. Each level of a drain or a heal is a tool of its own and is bought for itself.
+  the plan's own level is still bought. For buffs, the planner also checks the full spell line at her current skill.
+  This covers spells learned from loot and spells she can renew while buffed. When she loses the buffs, the
+  planner can ask for a lower level if she needs it to start again. At home she checks whether she can take
+  over her buffs before requesting another round from Koji. The level-66 Armory log on 2026-12-22 at
+  00:41:47 UTC showed the old plan recalling for Focus Self II with VI and VII in the book.
+  Each level of a drain or a heal is a tool of its own and is bought for itself.
 - **Combat scrolls before the villa** (2026-11-26; `EverySpellPlan.IsCombatLine`). A spell she casts in combat (a
   damage line, or a debuff her fight casts) has no limit but what she can pay: its scroll is paid from her coin and
   trade notes above her supply money, and the villa's savings do not hold it back. Every other scroll still waits for
@@ -458,13 +473,18 @@ held in the first slots of her last side pack, and anything else moved into that
 autopilot window names a new find at the right of its title line until it is clicked. A rare that is gear may still be
 put on by her gear picks. Rares are never removed, so they fill that pack's 24 slots over time.
 
+**Wren the Blurry.** A fresh Qwinnie climb starts Wren on her own headless account. Both characters begin at level 1. Qwinnie waits for the server to identify Wren as her direct patron and monarch before starting the Academy. A paired resume verifies the same relationship and keeps both characters. Qwinnie saves [armor with tinkering cantrips](wren.md#tinkering-armor) from the first useful drop, giving her own gear review first choice. See [Wren’s setup and checks](wren.md).
+
 **Salvage** (2026-12-14; `salvage = on` in her settings file; [session.md](session.md) section 223). She salvages from the level `salvage_from_level` names; under it nothing is picked up for salvage and nothing is salvaged. The sprint's file has `salvage = on` from level 40 (the owner, 2026-12-16). Her Ust is never sold or dropped, whether salvage is on or off. Her `[Salvage]`
-section names each material, the lowest workmanship worth salvaging and the full bags to gather; the first two are
-peridot at any workmanship with 5 bags and steel at 8 with 10. A material is open while her full bags, in her packs, the buff bot's
-bank and the villa together, are fewer than its number; at the number she stops. With an Ust in her pack she picks up
+section sets the minimum input workmanship and target full bags. [Wren’s salvage reserve](wren.md#salvage-reserve)
+sets Qwinnie’s targets for eight materials. Used bags reopen the corresponding collection goal.
+A pickup makes the next safe pack check due immediately. Healing, loot settlement, failure backoff and gear review still apply.
+Open salvage inputs are excluded from room swaps even during outfit review. Automated drops recheck the reservation.
+Run python tools/salvage-accounting.py LOG [MORE_LOGS] in time order for one climb. The ledger covers items visible
+to corpse planning and qualifying pack inputs. A late pickup corrects a miss. Only a matching bag gain after a press
+credits consumed inputs. Unconfirmed removals need review. She stops collecting when the full bags in her packs and storage reach the target. With an Ust in her pack she picks up
 an open material's item at or over its line, whatever the value floors say. She salvages only what the sale would sell:
-a pinned piece, an order's keep, a rare, a quest item and gear the keep or an outfit holds are never salvaged. A full
-bag goes to the buff bot's bank, or into the villa when the bot is off her way or has no room, and is never sold. A
+a pinned piece, an order's keep, a rare, a quest item and gear the keep or an outfit holds are never salvaged. On a paired Qwinnie climb, only Wren the Blurry receives full bags. Qwinnie holds overflow and counts each full bag once across both packs. Other runs send full bags to the buff bot or villa. Full bags are never sold. A
 part bag stays with her to be filled. She buys an Ust in town when she has none. In the field she salvages in a fight as
 well as between kills, so long as her health is over her heal line: a press is one window open, one press and one check
 (1.08 s in Dora's log of 2026-12-15 at 15:24:55 UTC) and ACE asks for no quiet (the owner, 2026-12-15). `salvage = off` is the code's default, and `report` only logs what she
@@ -1163,11 +1183,23 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     hour, 2.2 to 2.8 times her rate at levels 40 to 46. It equals her rate at about level 58, so the window ends at 57
     (level 57 earns 9.57M an hour, level 59 12.74M). This is the one window that ends below the run's top: her rate
     climbs to the Armory's after it.
-  - **Massein and Zahir can start at levels 45 through 126.** The simulator used the upgraded level-45
-    sheet for the Kryst Mosswarts, the journey to the Tabernacle and the upper elemental packs. The save
-    at the start of level 44 still had the earlier loadout.
+  - **Massein can start at 35 through 126.** At levels 35 through 44, after the home buff pass,
+    the daily check reads the early hunt requirements from `massein-mosswart-kill-task.json`.
+    She needs 170 current health, full appraised armour coverage and the configured chance to cast
+    Lightning Bolt and Heal Self at V or better. Armor Self, Bludgeon Protection Self, Impenetrability
+    and all seven banes must be at least V with 22 minutes left, including on the weakest piece.
+    If a check fails she says why and checks again at home. The usual timer and settings still apply.
+    From 45 the extra checks end. This changes eligibility and leaves the choice of errand to the ladder.
+    In the 2026-12-21 level-35 test, Dora selected Massein at 22:40:54 UTC, earned the last credit at
+    23:01:35 and reached level 43 at 23:06:25. The 22 minutes cover that observed time to the last
+    credit with just over a minute to spare. FightSim `packs --healed --healed-fights 2000` against
+    six Mosswart Townsfolk (35389, seed 412) had no losses with 170 health on the refreshed level-35
+    save from 08:23:13 UTC. The earlier 08:17:57 save with incomplete protections lost 690 trials.
+    These are simulated pack fights and one live run.
     Massein pays 15M base experience. With about 1.2M from 40 kills, the trip beats 20.52M per hour
     if it takes under 47 minutes. Dora's older level-80 trip took 24.1 minutes from home to reward.
+  - **Zahir's window remains 45 through 126.** The simulator used the upgraded level-45
+    sheet for the journey to the Tabernacle and the upper elemental packs.
     Zahir pays 30M base experience. With about 2M from 25 kills the corresponding limit is 94 minutes.
     These estimates exclude bonuses. The task's `hunt_depth` keeps her within 18 metres below the
     Malignant Tabernacle entrance. She repeats the first 11 tour stops, with 12 credited spawns

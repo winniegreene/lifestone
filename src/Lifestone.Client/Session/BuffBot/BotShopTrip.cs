@@ -14,9 +14,12 @@ using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.BuffBot;
 
+/// <summary>A single vendor stop. Recompute the order from the live inventory after walking there.</summary>
+internal sealed record BotShopOrder(GroundVendor Vendor, Func<GameState, VendorBuyRequest?> Request);
+
 /// <summary>
-/// The bot's trip for tapers (docs/session.md section 176): on foot to Archmage Cindrue's, one buy up to <see cref="BuffBotWire.RestockTo"/> through the vendor counter (a trade note changed when the coin is short), and on
-/// foot back to its post. Check, act, check: whatever fails, it still walks back, and the end names it (<see cref="ScriptLeg.Failure"/>).
+/// Walk from the post to a vendor, buy once and return even after a refusal. Koji buys tapers from Cindrue
+/// (docs/session.md section 176). Wren supplies a pack order for Renald.
 /// </summary>
 /// <param name="walk">The journey's walker.</param>
 /// <param name="post">Its post.</param>
@@ -33,11 +36,16 @@ internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, 
 
     private ITravelLeg? _leg;
 
-    /// <summary>The tapers the server confirmed bought.</summary>
+    // By default Koji restocks tapers. Wren uses the same round trip for her own packs.
+    internal BotShopOrder? Order { get; init; }
+
+    /// <summary>The number of items the server confirmed bought.</summary>
     public int Bought { get; private set; }
 
+    private string _ware = BuffBotWire.TaperName;
+
     /// <summary>The trip in one line, for the log and the desk.</summary>
-    public string Summary => Failure is null ? string.Create(CultureInfo.InvariantCulture, $"bought {Bought} {BuffBotWire.TaperName}") : Failure;
+    public string Summary => Failure ?? string.Create(CultureInfo.InvariantCulture, $"bought {Bought} {_ware}");
 
     /// <summary>Drops the walk in hand (the run ends with the trip unfinished).</summary>
     public void Cancel()
@@ -46,26 +54,31 @@ internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, 
         _leg = null;
     }
 
-    internal static CellFrame? ShopStand(DatSet? data, CellFrame? from)
+    internal static CellFrame? ShopStand(DatSet? data, CellFrame? from, GroundVendor? vendor = null)
     {
-        var shop = GroundCatalog.Get(FightOptions.DefaultGround).Vendors.Single(v => v.Wcid == BuffBotWire.CindrueWcid);
+        var shop = vendor ?? GroundCatalog.Get(FightOptions.DefaultGround).Vendors.Single(v => v.Wcid == BuffBotWire.CindrueWcid);
         var target = new CellFrame(shop.Cell, new AcFrame(shop.Point, Quaternion.Identity));
-        return ShopWindow.For(data)?.Beside(target, from);
+        var windows = ShopWindow.For(data);
+        // Renald stands behind a counter. Use the outside service window, as the town visit does.
+        if (vendor is not null && windows?.Find(shop) is { } outside) return outside;
+        return windows?.Beside(target, from);
     }
 
     /// <inheritdoc/>
     protected override IEnumerable<ActionHandle?> Script()
     {
         Stage = "to the shop";
-        var at = ShopStand(dats, S.Actions.Move.BodyPosition ?? S.State.Self.Position);
+        var shop = Order?.Vendor;
+        var name = shop?.Name ?? BuffBotWire.CindrueName;
+        var at = ShopStand(dats, S.Actions.Move.BodyPosition ?? S.State.Self.Position, shop);
         if (dats is not null && at is null)
         {
-            Fail("No visible stop for " + BuffBotWire.CindrueName);
+            Fail("No visible stop for " + name);
             yield break;
         }
 
-        var point = at?.Origin ?? new Vector3(BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ);
-        var there = new TravelRequest(Destination(BuffBotWire.CindrueName, at?.CellId ?? BuffBotWire.ShopCell, point), TravelPurpose.Vendor);
+        var point = at?.Origin ?? shop?.StopPoint ?? new Vector3(BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ);
+        var there = new TravelRequest(Destination(name, at?.CellId ?? shop?.StopCell ?? BuffBotWire.ShopCell, point), TravelPurpose.Vendor);
         foreach (var h in Walk(there, "the walk to the shop")) { yield return h; }
 
         if (Failure is null)
@@ -101,32 +114,41 @@ internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, 
     private IEnumerable<ActionHandle?> Buy()
     {
         Stage = "shop";
-        const uint Vendor = BuffBotWire.CindrueGuid;
-        foreach (var h in Until(() => S.State.Objects.TryGet(Vendor, out _), ShopSeconds)) { yield return h; }
+        var vendor = Order?.Vendor.Guid ?? BuffBotWire.CindrueGuid;
+        var name = Order?.Vendor.Name ?? BuffBotWire.CindrueName;
+        foreach (var h in Until(() => S.State.Objects.TryGet(vendor, out _), ShopSeconds)) { yield return h; }
 
-        if (!S.State.Objects.TryGet(Vendor, out _))
+        if (!S.State.Objects.TryGet(vendor, out _))
         {
-            Fail(BuffBotWire.CindrueName + " is not in view");
+            Fail(name + " is not in view");
             yield break;
         }
 
         var open = new VendorOpenResult();
-        foreach (var h in VendorCounter.Open(S, Vendor, open, Until, ShopSeconds)) { yield return h; }
+        foreach (var h in VendorCounter.Open(S, vendor, open, Until, ShopSeconds)) { yield return h; }
 
         if (!open.Opened)
         {
-            Fail($"{BuffBotWire.CindrueName}'s shop did not open: {open.Answer}");
+            Fail($"{name}'s shop did not open: {open.Answer}");
             yield break;
         }
 
-        var held = GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid);
-        var request = new VendorBuyRequest(Vendor, BuffBotWire.TaperWcid, Math.Max(1, BuffBotWire.RestockTo - held))
+        var request = Order is null
+            ? new VendorBuyRequest(vendor, BuffBotWire.TaperWcid, Math.Max(1, BuffBotWire.RestockTo - GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid)))
+            {
+                VendorName = name,
+                WareName = BuffBotWire.TaperName,
+                PartialAllowed = true,
+                MergeAfter = true,
+            }
+            : Order.Request(S.State);
+        if (request is null)
         {
-            VendorName = BuffBotWire.CindrueName,
-            WareName = BuffBotWire.TaperName,
-            PartialAllowed = true,
-            MergeAfter = true,
-        };
+            Log("no purchase needed after the walk");
+            yield break;
+        }
+
+        _ware = request.WareName ?? "items";
         var result = new VendorBuyResult();
         foreach (var h in VendorCounter.Buy(S, request, result, new VendorCounterHost("restock", Log, Until, () => PackView.MainPackFree(S.State)))) { yield return h; }
 

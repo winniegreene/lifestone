@@ -734,6 +734,7 @@ public static class ScrivenerLearnPlan
             return new LearnNeed(line, 0, null, LearnNeedKind.Untrained, string.Create(c, $"{MageTemplate.SkillName(needed)} is not trained: the line is not learned yet"), []);
         }
 
+        var currentSkill = skill;
         var read = "current";
         uint? standingSkill = null;
         if (stable is not null)
@@ -795,6 +796,24 @@ public static class ScrivenerLearnPlan
         }
 
         var towns = catalog.TownsSelling(spell);
+        // A shop's list ends before some spells learned from loot. After the switch from Koji, the
+        // unbuffed climb can also miss a higher spell she is already able to renew in the field.
+        // Use the live skill only to rule out a downgrade. A projected future skill cannot do that.
+        if (!alone && IsBuffLine(line.Kind))
+        {
+            var family = BuffProfiles.Climber.BuffOrder.FirstOrDefault(l => l.Spells.Count >= target && l.Spells[target - 1].Id == spell.SpellId);
+            if (family is not null)
+            {
+                foreach (var higher in family.Spells.Skip(target))
+                {
+                    if (book.Knows(higher.Id) && SpellPlan.Chance(currentSkill, higher.Power) >= chance)
+                    {
+                        return new LearnNeed(line, target, spell, LearnNeedKind.Known, why + string.Create(c, $": she knows {higher.Name} and can cast it at current skill {currentSkill}: no lower level is bought"), []);
+                    }
+                }
+            }
+        }
+
         var canRead = standingSkill is { } stood ? Scenarios.Journey.ResupplyRun.CanRead(stood, line.School, spell.Power, out var readable) : Scenarios.Journey.ResupplyRun.CanRead(q, line.School, spell.Power, out readable);
         if (canRead != Scenarios.Journey.LearnReason.None)
         {

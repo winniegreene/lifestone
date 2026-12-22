@@ -978,6 +978,11 @@ public sealed partial class FightScenario : IBuffRefreshFight
             if (cast > 0)
             {
                 BuffLinePasses++; // M5 7 F29: a line recast counts toward the buff cycles the sell-trip schedule counts
+
+                // The field outfit can change before the next decision. Read coverage now so a new piece
+                // cannot inherit the old outfit's lapse time. A cast alone does not prove coverage.
+                _refreshCycle.ReadLines(clock, _refreshStates);
+                CountExpired(clock, _refreshCycle.SeedPending);
             }
 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff refresh: done ({_refreshLine}: {cast} casts, {result?.Active ?? 0} of {result?.Wanted ?? 0} lines active); the fight goes on"));
@@ -1118,6 +1123,13 @@ public sealed partial class FightScenario : IBuffRefreshFight
             }
             else if (_refreshSeen.Remove(name))
             {
+                // Losing confirmed armour coverage is a new need, even just after a successful cast.
+                // Keep the retry wait for a failed, aborted or empty pass.
+                if (state.Line.Role == ProfileRole.ItemBuffArmor && _refreshLastTry.TryGetValue(name, out var last) && last.Outcome == PassCastIt)
+                {
+                    _refreshBlockedUntil.Remove(name);
+                }
+
                 BuffsExpired++;
                 _lapsedAt[name] = clock;
                 _log.Error(LogCategory, "buff refresh: " + name + " EXPIRED under fire: " + ExpiredWhy(name, clock));

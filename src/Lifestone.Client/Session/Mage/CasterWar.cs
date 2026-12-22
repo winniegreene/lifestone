@@ -11,6 +11,7 @@ namespace Lifestone.Client.Session.Mage;
 /// WorldObject_Weapon.cs:382-401 @95ef426d);</item>
 /// <item>a quest weapon's resistance cleaving on its ResistanceModifierType: the bolt strikes as if the target had a vulnerability of 1 + ResistanceModifier (an absent modifier is ACE's 1), a factor on the target's own
 /// resistance (<c>GetWeaponResistanceModifier</c>, WorldObject_Weapon.cs:461-486; <c>Creature.GetResistanceMod</c>, Creature_Properties.cs:132-135, 185-205);</item>
+/// <item>Fire Rending on fire spells uses base War Magic divided by 144, capped at 2.5. The stronger of fixed cleaving and rending wins (WorldObject_Weapon.cs:461-486, 717-739, 812-823).</item>
 /// <item>the mastery bonus x1.05 on every spell, which a caster that is tough to master lacks (SpellProjectile.cs:735, WorldObject_Weapon.cs:1012-1023): the same on every line, so it moves no choice.</item>
 /// </list>
 /// A plain caster (no element, no cleaving, masterable) is x1 on every line: the fight's choice with one in hand is the choice of before.
@@ -23,6 +24,9 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Tough">The caster is tough to master: no mastery bonus.</param>
 public readonly record struct WarFactor(bool OnElement, double Elemental, double ElementalAdd, bool Cleaves, double Cleave, bool Tough)
 {
+    private const int FireRending = 0x0200;
+    internal static bool RendsFire(Appraisal a) => ((a.Int(179) ?? 0) & FireRending) != 0;
+
     /// <summary>The whole factor against a plain caster she has mastered.</summary>
     public double Value => (OnElement ? 1.0 + (Elemental - 1.0 + ElementalAdd) : 1.0) * Cleave * (Tough ? 1.0 / GearScore.MasteryBonus : 1.0);
 
@@ -31,14 +35,29 @@ public readonly record struct WarFactor(bool OnElement, double Elemental, double
     /// <param name="element">The bolt's element bits.</param>
     /// <param name="ownElemental">The caster's own ElementalDamageMod, unfolded of enchantments (<see cref="CasterIntrinsic"/>), or null when absent.</param>
     /// <param name="elementalAdd">The enchantments on it and her aura, added to it on its element.</param>
-    public static WarFactor Of(Appraisal a, uint element, double? ownElemental, double elementalAdd)
+    /// <param name="baseWar">Base War Magic, before buffs. Unknown skill earns no assumed rend bonus.</param>
+    public static WarFactor Of(Appraisal a, uint element, double? ownElemental, double elementalAdd, int baseWar)
     {
         ArgumentNullException.ThrowIfNull(a);
         var type = a.Int(SelfEquipJudge.DamageTypeInt);
         var onElement = element != 0 && type is { } t && (uint)t == element;
         var cleaves = element != 0 && a.Int(AppraisalIds.ResistanceModifierType) is { } cleaveType && (uint)cleaveType == element;
         var cleave = cleaves ? 1.0 + (a.Float(AppraisalIds.ResistanceModifier) ?? 1.0) : 1.0;
-        return new WarFactor(onElement, ownElemental ?? 1.0, elementalAdd, cleaves, cleave, CasterWar.IsTough(a));
+        return WithRending(onElement, ownElemental ?? 1.0, elementalAdd, cleaves, cleave, CasterWar.IsTough(a),
+            element, a.Int(179) ?? 0, baseWar);
+    }
+
+    internal static WarFactor WithRending(bool onElement, double elemental, double elementalAdd, bool cleaves, double cleave,
+        bool tough, uint element, int imbue, int baseWar)
+    {
+        // ACE 95ef426d WorldObject_Weapon.GetWeaponResistanceModifier / GetRendingMod.
+        // Compare to fixed cleaving, never multiply the two. ImbuedEffectType.FireRending is 0x0200.
+        if (element == 16 && (imbue & FireRending) != 0)
+        {
+            cleave = Math.Max(cleave, Math.Clamp(baseWar / 144.0, 1.0, 2.5));
+            cleaves |= cleave > 1;
+        }
+        return new WarFactor(onElement, elemental, elementalAdd, cleaves, cleave, tough);
     }
 }
 
@@ -124,7 +143,7 @@ public sealed class CasterWar
             return new CasterWar(fold.WieldedCaster, name, Ones(), false, false, $"'{name}' 0x{fold.WieldedCaster:X8} is not appraised yet: every line x1 (TODO(m6-bolt-element-caster-unread))");
         }
 
-        return Of(fold.WieldedCaster, name, a, fold);
+        return Of(fold.WieldedCaster, name, a, fold, new QualitiesSkills(state.Self.Qualities).Base(MageTemplate.WarMagic) ?? 0);
     }
 
     /// <summary>The caster <paramref name="guid"/> appraised as <paramref name="a"/> in her hands, with her fold <paramref name="fold"/>.</summary>
@@ -132,7 +151,8 @@ public sealed class CasterWar
     /// <param name="name">Its name, or null.</param>
     /// <param name="a">Its appraisal.</param>
     /// <param name="fold">Her live auras and the caster she wields.</param>
-    public static CasterWar Of(uint guid, string? name, Appraisal a, CasterFold fold)
+    /// <param name="baseWar">Base War Magic for Fire Rending.</param>
+    public static CasterWar Of(uint guid, string? name, Appraisal a, CasterFold fold, int baseWar = 0)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(fold);
@@ -143,7 +163,7 @@ public sealed class CasterWar
         var parts = new List<string>();
         for (var i = 0; i < Elements.Length; i++)
         {
-            factors[i] = WarFactor.Of(a, SelfEquipJudge.ElementBits[Elements[i]], intrinsic.Elemental, add).Value;
+            factors[i] = WarFactor.Of(a, SelfEquipJudge.ElementBits[Elements[i]], intrinsic.Elemental, add, baseWar).Value;
             if (factors[i] != 1.0)
             {
                 parts.Add(string.Create(CultureInfo.InvariantCulture, $"{Elements[i]} x{factors[i]:0.###}"));

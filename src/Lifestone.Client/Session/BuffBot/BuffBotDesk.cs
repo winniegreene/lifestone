@@ -153,6 +153,14 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
     /// <summary>The phase.</summary>
     public BuffBotPhase Phase { get; private set; }
 
+    // ACE refuses gifts while he casts. Allow time for the give and the customer's
+    // short busy retries after reporting a zero balance. Service can start at once.
+    private const double PaymentSeconds = 8;
+    private double _paymentUntil;
+
+    /// <summary>Whether he can start a spell on himself without interrupting service or a payment.</summary>
+    public bool CanStartUpkeep(double now) => Phase == BuffBotPhase.Idle && now >= _paymentUntil;
+
     /// <summary>The round in hand, or null.</summary>
     public BuffBotRound? Round { get; private set; }
 
@@ -216,7 +224,7 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         if (hook.Kind == BuffBotHookKind.Credits)
         {
             acts.Add(new(BuffBotActKind.Turn, caller.Guid));
-            acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Credits(ledger.CreditsOf(caller.Guid))));
+            AnswerCredits(acts, caller, now);
             return acts;
         }
 
@@ -298,7 +306,7 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         acts.Add(new(BuffBotActKind.Save));
         Round = null;
         Phase = BuffBotPhase.Idle;
-        Serve(acts);
+        Serve(acts, now);
         acts.AddRange(Tick(now));
         return acts;
     }
@@ -315,7 +323,7 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
 
         Phase = BuffBotPhase.Idle;
         acts.Add(Log("portal: done; the bot is free"));
-        Serve(acts);
+        Serve(acts, now);
         acts.AddRange(Tick(now));
         return acts;
     }
@@ -363,7 +371,7 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         acts.Add(Log(string.Create(CultureInfo.InvariantCulture, $"restock: back ({(ok ? "ok" : "failed")}: {why}); the pack {ledger.Summary()}{(ok ? string.Empty : $"; no trip for {BuffBotWire.RetryTripSeconds:0} s")}")));
         acts.Add(new(BuffBotActKind.Save));
         acts.Add(new(BuffBotActKind.Say, Text: BuffBotWire.BackAnnouncement));
-        Serve(acts);
+        Serve(acts, now);
         return acts;
     }
 
@@ -373,10 +381,22 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         Phase = BuffBotPhase.Idle;
         Round = null;
         LeaveAt = double.NaN;
+        _paymentUntil = 0;
         _waiting.Clear();
     }
 
-    private void Serve(List<BuffBotAct> acts)
+    private void AnswerCredits(List<BuffBotAct> acts, BuffBotCaller caller, double now)
+    {
+        var credits = ledger.CreditsOf(caller.Guid);
+        if (credits == 0)
+        {
+            _paymentUntil = now + PaymentSeconds;
+        }
+
+        acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Credits(credits)));
+    }
+
+    private void Serve(List<BuffBotAct> acts, double now)
     {
         while (Phase == BuffBotPhase.Idle && _waiting.Count > 0)
         {
@@ -384,7 +404,7 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
             _waiting.RemoveAt(0);
             if (hook.Kind == BuffBotHookKind.Credits)
             {
-                acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Credits(ledger.CreditsOf(caller.Guid))));
+                AnswerCredits(acts, caller, now);
                 continue;
             }
 
@@ -410,7 +430,9 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         var c = CultureInfo.InvariantCulture;
         acts.Add(new(BuffBotActKind.Turn, caller.Guid));
         var charged = false;
-        if (caller.Level >= BuffBotWire.FeeLevel)
+        var workshop = caller.Name == Credentials.TestAccounts.WrenCharacter &&
+            BuffBotWire.WorkshopProfiles.Contains(profile);
+        if (!workshop && caller.Level >= BuffBotWire.FeeLevel)
         {
             if (!ledger.TakeCredit(caller.Guid, caller.Name, out var left))
             {
@@ -424,9 +446,10 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
             acts.Add(new(BuffBotActKind.Save));
         }
 
+        profile = BuffBotWire.ForRecipient(profile, caller.Name);
         Round = new BuffBotRound(caller, profile, charged);
         Phase = BuffBotPhase.Round;
-        acts.Add(Log(string.Create(c, $"round: '{profile.Key}' ({profile.Lines.Count} lines) for {caller.Name} (level {caller.Level}): {(charged ? $"one credit, {ledger.CreditsOf(caller.Guid)} left" : $"free under level {BuffBotWire.FeeLevel}")}")));
+        acts.Add(Log(string.Create(c, $"round: '{profile.Key}' ({profile.Lines.Count} lines) for {caller.Name} (level {caller.Level}): {(charged ? $"one credit, {ledger.CreditsOf(caller.Guid)} left" : workshop ? "Wren workshop" : $"free under level {BuffBotWire.FeeLevel}")}")));
         acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Begins(profile)));
         acts.Add(new(BuffBotActKind.Round, caller.Guid, Profile: profile));
     }

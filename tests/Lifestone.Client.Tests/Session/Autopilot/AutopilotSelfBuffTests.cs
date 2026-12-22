@@ -61,6 +61,35 @@ public sealed class AutopilotSelfBuffTests(ITestOutputHelper output)
     private static ScenarioStatus ToTheFight(ApWorld w, AutopilotScenario run) => w.Run(run, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(w));
 
     [Fact]
+    public void Crossing_the_threshold_between_the_first_read_and_the_home_pass_skips_the_bot_round()
+    {
+        var six = BuffBotWire.All.Lines.Take(8).Select(l => l.Line).ToHashSet();
+        var (w, botOn) = AtHome(atSix: six);
+        var book = w.Trip.Vendor.State.Self.Spellbook;
+        foreach (var spell in Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default.Spells)
+        {
+            book.Learn(spell.SpellId);
+        }
+
+        var run = w.Autopilot(LevelUp with { SelfBuffCutover = SelfBuffCutover.On });
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => w.Lines.Any(l => l.Contains("the gate recast's pass ended", StringComparison.Ordinal)), 400, _ => AnswerWieldsAndModes(w)));
+        Assert.Contains(w.Lines, l => l.Contains("the gate recast's pass ended", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains("20 of the bot's 28 lines", StringComparison.Ordinal));
+        Assert.False(run.SelfBuffsOn);
+        foreach (var name in six.Take(6))
+        {
+            w.Trip.Vendor.State.Self.Spellbook.Learn(BuffProfiles.Climber.LineNamed(name)!.Spells[6].Id);
+        }
+
+        Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
+        Assert.True(run.SelfBuffsOn);
+        Assert.False(botOn());
+        Assert.Equal(0, run.BuffBotStops);
+        Assert.DoesNotContain(w.Lines, l => l.Contains("home: the buff bot first", StringComparison.Ordinal));
+        Assert.Contains(w.Factory.Made, m => m.Kind == StationKinds.Buff);
+    }
+
+    [Fact]
     public void With_every_spell_of_the_bots_hers_no_stop_is_planned_and_the_switch_is_said_once()
     {
         var (w, botOn) = AtHome();

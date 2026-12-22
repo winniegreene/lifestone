@@ -6,7 +6,7 @@
 Set-StrictMode -Version Latest
 
 $script:Climber = 'Qwinnie'
-$script:Accounts = @('qwinnie', 'buffbot')
+$script:Accounts = @('qwinnie', 'buffbot', 'wren')
 
 function Get-SprintPlatform {
     if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { return 'windows' }
@@ -52,7 +52,7 @@ function Get-SprintPlan {
         [pscustomobject]@{ Name = 'server'; Why = 'Start the server if needed. Verify the save connection before resetting Koji.'; Commands = @("pwsh -NoProfile -File $ServerRoot/start-server.ps1") }
         [pscustomobject]@{ Name = 'koji kit'; Why = 'Clear only Qwinnie''s old bank with Koji online, stop the verified bot and replenish his kit.'; Commands = @('pwsh -NoProfile -File tools/koji-reset.ps1 -Giver Qwinnie', ('pwsh -NoProfile -File tools/koji-reset.ps1 -Kit (' + ($headless -f 'bot-create') + ')')) }
         [pscustomobject]@{ Name = 'koji run'; Why = 'Start this build and verify its process, empty Qwinnie bank, tapers and notes before creation.'; Commands = @(($headless -f 'bot-run') + ' (in the background; its log and pid are in the output folder)') }
-        [pscustomobject]@{ Name = 'climb'; Why = "A fresh Qwinnie is created in the game window and climbs to level $TargetLevel on her own.$clock"; Commands = @($climb) }
+        [pscustomobject]@{ Name = 'climb'; Why = "Wren starts headless. A fresh Qwinnie swears to her and climbs to level $TargetLevel on her own.$clock"; Commands = @($climb) }
     )
 }
 

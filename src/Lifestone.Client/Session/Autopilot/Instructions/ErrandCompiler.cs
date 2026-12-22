@@ -107,6 +107,17 @@ public static class ErrandCompiler
                 w.WriteStartObject("level");
                 w.WriteNumber("min", level.Min);
                 Number(w, "max", level.Max);
+                if (level.EarlyHunt is { } early)
+                {
+                    w.WriteStartObject("early_hunt");
+                    w.WriteNumber("before_level", early.BeforeLevel);
+                    w.WriteNumber("health", early.Health);
+                    w.WriteString("bolt_element", early.BoltElement);
+                    w.WriteNumber("spell_level", early.SpellLevel);
+                    w.WriteNumber("protection_seconds", early.ProtectionSeconds);
+                    w.WriteEndObject();
+                }
+
                 w.WriteEndObject();
             }
 
@@ -349,6 +360,7 @@ public static class ErrandCompiler
             w.WriteString("ground_from", from);
         }
 
+        Optional(w, "hunt_depth", step.HuntDepth);
         Optional(w, "spell", step.Spell);
         if (step.Answer is { } answer)
         {

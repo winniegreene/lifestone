@@ -414,6 +414,18 @@ public sealed class AutopilotGroundRulesTests
         Assert.Equal((AutopilotGates.Check, AutopilotRestock.Trip), (s.Gates, s.Restock));
         Assert.Equal(AutopilotComponentDrops.Names.Order(StringComparer.Ordinal), s.Items.Where(i => i.Value == AutopilotItemKeep.Drop).Select(i => i.Key).Order(StringComparer.Ordinal));
         Assert.Equal(s.Items.Count, AutopilotComponentDrops.Names.Count);
+        Assert.Equal(8, s.SalvageWants.Count);
+        foreach (var (id, work, bags) in new (uint, int, int)[]
+        {
+            (34, 6, 25), (64, 8, 16), (23, 8, 6), (35, 6, 20),
+            (33, 8, 2), (50, 6, 9), (4, 8, 2), (49, 6, 9),
+        })
+        {
+            Assert.Equal((work, bags), (s.SalvageWants[id]!.MinWorkmanship, s.SalvageWants[id]!.FullBags));
+        }
+
+        Assert.Equal(13, GearKit.PackCapacity - s.SalvageWants.Values.Sum(want => want!.FullBags));
+
         var first = AutopilotSettingsFile.First();
         Assert.Equal(AutopilotPick.Rating, s.Pick);
         Assert.Equal(first.Ladder.Take(2).Select(b => (b.From, b.To, string.Join(",", b.Grounds))),

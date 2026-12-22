@@ -124,8 +124,15 @@
   },
   "timer_seconds": 72000,
   "level": {
-    "min": 45,
-    "max": null
+    "min": 35,
+    "max": null,
+    "early_hunt": {
+      "before_level": 45,
+      "health": 170,
+      "bolt_element": "electric",
+      "spell_level": 5,
+      "protection_seconds": 1320
+    }
   },
   "experience": {
     "amount": 15000000,
@@ -139,6 +146,6 @@
     "timer_seconds 72000: KilltaskMosswartTownsfolkWait_0507 min_Delta (quest id 3583); the turn-in's StampQuest sets it, and while it runs he says 'Some warriors have helped drive the Mosswarts back for now...' (set 54501), with no time left in it",
     "The in-progress reply (set 54499, 'fourty' as the server spells it) carries no count: the next kill line reads it",
     "--daily-quests (AutopilotOptions.DailyQuests) runs this file as a kill task; it is not a ladder quest the settings file picks",
-    "Level 45 follows the level 44 equipment upgrades. On 2026-12-21 fight-sim packs --healed --healed-fights 2000 against 35389x7 lost 5.45% at 43 and none on the upgraded 44 and 45 saves. See docs/autopilot-rules.md."
+    "Dora at 35 on 2026-12-21 used Lightning Bolt V, Heal Self V and full armour protections. The last credit took 20m41s from selection. Allow 22 minutes of protection. FightSim packs --healed --healed-fights 2000 --start-health 170 against 35389x6 on the refreshed 35 save lost none. Before level 45 check the live build at home. See docs/autopilot-rules.md."
   ]
 }

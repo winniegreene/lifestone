@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -11,6 +12,106 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// </summary>
 public sealed class GearScoreTests
 {
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(143, 1)]
+    [InlineData(288, 2)]
+    [InlineData(360, 2.5)]
+    [InlineData(410, 2.5)]
+    public void Fire_rending_uses_base_War_on_both_the_gear_and_spell_lines(int skill, double rend)
+    {
+        var item = Caster(2, "Fire Baton", Fire, 1.03, ints: new() { [179] = 0x201 });
+        var lines = CasterWar.Of(2, item.Name, item.Appraisal!, CasterFold.None, skill);
+        Assert.Equal(1.03 * rend, lines.On("fire"), 6);
+        Assert.Equal(1, lines.On("acid"));
+        var score = GearScore.Of(item, Ground(new Climber(warBase: skill)));
+        Assert.Equal((1.03 * rend - 1) * 100, score.WarPercent, 6);
+        if (rend > 1) Assert.Contains("Fire Rending", score.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rending_works_on_plain_casters_and_takes_the_stronger_of_rend_and_fixed_cleave()
+    {
+        var plain = Appraised(2, new() { [179] = 512 });
+        Assert.Equal(2, WarFactor.Of(plain, Fire, null, 0, 288).Value);
+        var quest = Appraised(3, new() { [179] = 512, [263] = 16 });
+        Assert.Equal(2, WarFactor.Of(quest, Fire, null, 0, 200).Value);
+        Assert.Equal(2.5, WarFactor.Of(quest, Fire, null, 0, 360).Value);
+        Assert.Equal(1, WarFactor.Of(Appraised(4, new() { [179] = 256 }), Fire, null, 0, 360).Value);
+    }
+
+    [Fact]
+    public void Wren_reads_the_retired_sceptre_and_rejects_already_modified_or_bound_gear()
+    {
+        var rig = new VendorRig();
+        var id = rig.NextGuid();
+        rig.Arrive(id, "Fire Sceptre", 29262, 32768, 5);
+        rig.Tick();
+        Assert.True(rig.State.Objects.TryGet(id, out var item));
+        var ints = new Dictionary<uint, int> { [45] = 16, [105] = 7, [158] = 2, [159] = 34, [160] = 290 };
+        var floats = new Dictionary<uint, double> { [152] = 1.03, [29] = 1.07, [144] = .05 };
+        var expected = WrenCasters.Rate(id, 29262, 16, 7, 3, 7, 5, 0);
+        Assert.NotNull(expected);
+        Assert.Equal(expected, WrenCasters.Read(rig.State, item, Appraised(id, ints, floats)));
+        foreach (var key in new uint[] { 33, 114, 171, 179, 263 })
+            Assert.Null(WrenCasters.Read(rig.State, item, Appraised(id, new(ints) { [key] = 1 }, floats)));
+        Assert.Null(WrenCasters.Read(rig.State, item, null));
+    }
+
+    [Fact]
+    public void Wren_recognizes_only_the_tinkering_skills_and_the_attributes_in_their_formulas()
+    {
+        var a = Appraised(1, new(), null, null, 2503, 2517, 2523, 2535, 2572, 2573, 2574, 2576,
+            2581, 6105, 2581, 6105, 2501, 2575, 2577, 6076, 6078, 0);
+        var lines = WrenArmor.Effects(a);
+        Assert.Equal(new uint[] { 1, 2, 4, 5, 18, 28, 29, 30 }, lines.Select(c => c.Key).Order());
+        Assert.Equal(35, lines.Single(c => c.Key == 5).Value);
+        Assert.Empty(WrenArmor.Effects(Appraised(2, new(), null, null, 2501, 2575, 6076, 6078)));
+    }
+
+    [Theory]
+    [InlineData(2538, false)]
+    [InlineData(2535, true)]
+    [InlineData(4703, true)]
+    [InlineData(6057, true)]
+    public void Workshop_armor_clears_the_loot_floors_even_if_Qwinnie_does_not_train_its_skill(int spell, bool great)
+    {
+        var rig = new VendorRig();
+        var id = rig.NextGuid();
+        rig.Arrive(id, "Helmet", 9055, 2, 1, validLocations: 1, priority: 1);
+        rig.Tick();
+        Assert.True(rig.State.Objects.TryGet(id, out var item));
+        var a = Appraised(id, new(), null, null, (uint)spell);
+        Assert.NotNull(WrenArmor.Read(item, a));
+        var rules = new MageLootRules(new MageLootThresholds { MaxItemBurden = 10, MinPayout = 5000 });
+        var loot = WrenArmor.Mark(new MageLootItem(id, "Helmet", 2, 1, 100), a);
+        Assert.Equal(great, loot.GreatCantrip);
+        Assert.Equal(MageLootVerdict.KeepAside, rules.Plan("Corpse of Tusker Slave", "Qwinnie", [loot], 0, 1500, 20).VerdictOf(id));
+        Assert.Null(WrenArmor.Read(item, Appraised(id, new() { [114] = 1 }, null, null, (uint)spell)));
+        Assert.Null(WrenArmor.Read(item, Appraised(id, new() { [158] = 2, [159] = 6, [160] = 150 }, null, null, (uint)spell)));
+        Assert.Null(WrenArmor.Read(item, Appraised(id, new(), null, null, 2501)));
+        Assert.Null(WrenArmor.Read(item, null));
+    }
+
+    [Fact]
+    public void A_work_piece_can_be_saved_before_Wren_has_the_lore_to_use_it()
+    {
+        var rig = new VendorRig();
+        var id = rig.NextGuid();
+        rig.Arrive(id, "Yoroi Girth", 64, 2, 18502, validLocations: 0x400, priority: 0x400);
+        rig.Tick();
+        Assert.True(rig.State.Objects.TryGet(id, out var item));
+        Appraisal Girth(int difficulty, int mana) =>
+            Appraised(id, new() { [109] = difficulty, [107] = mana, [108] = 100 }, null, null, 2503);
+        var wearer = new Climber();
+        Assert.NotNull(WrenArmor.Read(item, Girth(51, 100)));
+        Assert.Null(WrenArmor.Wearable(item, Girth(51, 100), wearer));
+        Assert.Null(WrenArmor.Wearable(item, Girth(50, 0), wearer));
+        Assert.Equal(15, WrenArmor.Wearable(item, Girth(50, 100), wearer)!.Bonuses[WrenScenario.Armor]);
+        Assert.Null(WrenArmor.Read(item, Appraised(id, new() { [176] = 7, [115] = 178 }, null, null, 2523)));
+        Assert.False(WrenArmor.Wanted(rig.State, item, Girth(50, 100)));
+    }
+
     private const uint Fire = 0x10, Acid = 0x20, Bludgeon = 0x4;
     private const uint MajorWar = 4001, MajorFocus = 4004, Useless = 4009;
     private const uint Me = 0x50000001;

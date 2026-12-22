@@ -22,7 +22,7 @@ public sealed class BuffBotSpellsDatTests(DatSetFixture fixture) : IClassFixture
     /// </summary>
     private static readonly HashSet<string> NotHers = new(StringComparer.Ordinal)
     {
-        "Sprint Self", "Jumping Mastery Self",
+        "Sprint Self", "Jumping Mastery Self", "Fealty Self", "Leadership Mastery Self", "Armor Tinkering Expertise Self", "Weapon Tinkering Expertise Self",
         "Blade Protection Self", "Piercing Protection Self", "Fire Protection Self", "Cold Protection Self", "Acid Protection Self", "Lightning Protection Self",
     };
 
@@ -30,7 +30,7 @@ public sealed class BuffBotSpellsDatTests(DatSetFixture fixture) : IClassFixture
     public void Every_line_is_the_dats_Other_spell_at_level_VII_in_its_Self_lines_category()
     {
         var table = SpellTableData.Load(fixture.Dats).Spells;
-        foreach (var profile in BuffBotWire.Profiles)
+        foreach (var profile in BuffBotWire.Profiles.Concat(BuffBotWire.WorkshopProfiles).Append(BuffBotWire.ForRecipient(BuffBotWire.All, "Qwinnie")))
         {
             foreach (var line in profile.Lines)
             {

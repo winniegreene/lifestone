@@ -412,7 +412,7 @@ internal static class Program
         {
             Session = options.Session with { Account = options.Session.Account ?? DefaultAccount },
             // M6 item 17: the bot's day ends itself, with success, at --quit-after (BotBrainScenario), so the runner's own limit never fails it.
-            QuitAfterSeconds = options.Scenario == HeadlessScenario.BotRun ? HeadlessRunOptions.Unlimited : options.QuitAfter ?? options.Scenario switch
+            QuitAfterSeconds = options.Scenario is HeadlessScenario.BotRun or HeadlessScenario.WrenRun ? HeadlessRunOptions.Unlimited : options.QuitAfter ?? options.Scenario switch
             {
                 HeadlessScenario.AcademyExit => AcademyExitQuitAfterSeconds,
                 HeadlessScenario.MageBuild => MageBuildQuitAfterSeconds,
@@ -527,6 +527,18 @@ internal static class Program
                     // With no --settings-file she is built as her first file has her (AutopilotSettingsFile.FirstTestClimber): the policy her build, her grants and her raises read from the state.
                     filePolicy ??= Lifestone.Client.Session.Mage.CharacterPolicy.Of(Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.FirstTestClimber());
                     scenario = DoraBuildOf(options, root, runtime, dats, log, filePolicy);
+                }
+                else if (options.Scenario == HeadlessScenario.WrenRun)
+                {
+                    var intent = WrenScenario.Build(HeadlessCharacter.RetailSkillClasses(dats));
+                    scenario = new LoginScenario(character: TestAccounts.WrenCharacter,
+                        createCharacter: options.FreshCharacter ? TestAccounts.WrenCharacter : null,
+                        skillClasses: intent.SkillAdvancementClasses,
+                        play: new WrenScenario(log, XpTableData.Load(dats), new HeadlessJourneyRunnerHost(dats, log), options.FreshCharacter, options.QuitAfter))
+                    {
+                        CreateIntent = intent,
+                        RecreateWren = options.FreshCharacter,
+                    };
                 }
                 else if (options.Scenario == HeadlessScenario.BotRun)
                 {

@@ -101,7 +101,7 @@ public static class BuffBotWire
     /// the dat's name of its Self line; the three skill lines are lines of her own profile (<c>ArenaProfile</c>), by its names, which no scrivener of the catalog sells her. Arcane Enlightenment is in because a rule
     /// of hers reads Arcane Lore (<c>SelfEquip</c>: an item's spells need it to light). <c>BuffBotSpellsDatTests</c> proves each from the dat.</para>
     /// <para><b>Left out, by name.</b> Mana Conversion Mastery is not left out: it is the tuskers' <c>Mana Mastery Self</c> line (2286). Deception Mastery (2226 Ketnan's Boon): no rule of hers reads Deception, which
-    /// only hides her from another's assessment. Healing, Leadership, Fealty, the two assessment skills, the weapon and the trade skills: not a mage's. Impenetrability and the banes: only a shield takes them from
+    /// only hides her from another's assessment. Fealty is added for Qwinnie by ForRecipient. Leadership is a separate request for Wren. Impenetrability and the banes: only a shield takes them from
     /// another's hand (D127), so her armour lines stay her own.</para>
     /// </remarks>
     public static BuffBotProfile All { get; } = new(
@@ -141,8 +141,33 @@ public static class BuffBotWire
             new(2194, "Aliester's Boon", "Arcane Enlightenment Self"),
         ]);
 
-    /// <summary>Every profile, in the order the bot's answers are matched. A profile chosen by ground and by element is <c>TODO(m6-buffbot-profiles)</c>: the client still says <see cref="Default"/>.</summary>
+    /// <summary>Private workshop tells use separate profiles so the hunting menu stays unchanged.</summary>
+    public static BuffBotProfile Leadership { get; } = new("leadership", ["leadership"], "Leadership",
+        [new(2262, "Ar-Pei's Boon", "Leadership Mastery Self")]);
+
+    public static BuffBotProfile ArmorTinkering { get; } = new("armor-tinkering", ["armor-tinkering"], "Armor Tinkering",
+        [.. Tusker.Lines.Where(l => l.Line is "Focus Self" or "Endurance Self"),
+            new(2196, "Jibril's Boon", "Armor Tinkering Expertise Self")]);
+
     public static IReadOnlyList<BuffBotProfile> Profiles { get; } = [Tusker, All, Wasp];
+    /// <summary>Weapon Tinkering uses Focus and Strength. Koga's Boon is the level VII Other spell.</summary>
+    public static BuffBotProfile WeaponTinkering { get; } = new("weapon-tinkering", ["weapon-tinkering"], "Weapon Tinkering",
+        [.. Tusker.Lines.Where(l => l.Line is "Focus Self" or "Strength Self"),
+            new(2324, "Koga's Boon", "Weapon Tinkering Expertise Self")]);
+
+    /// <summary>Wren's private buff profiles.</summary>
+    public static IReadOnlyList<BuffBotProfile> WorkshopProfiles { get; } = [Leadership, ArmorTinkering, WeaponTinkering];
+
+    // ACE world spell 2232 is Fealty Other VII, +40 to Loyalty (skill 36). Its Self spell is 2233.
+    private static readonly BuffBotLine Loyalty = new(2232, "Odif's Boon", "Fealty Self");
+    private static readonly Dictionary<BuffBotProfile, BuffBotProfile> WithLoyalty =
+        Profiles.ToDictionary(p => p, p => p with { Lines = [.. p.Lines, Loyalty] });
+
+    /// <summary>Koji and the receiver use the same lines for the same name and hunting word.
+    /// Qwinnie's Loyalty is part of the round, including when a request has waited in the queue.</summary>
+    public static BuffBotProfile ForRecipient(BuffBotProfile profile, string? character) =>
+        string.Equals(character, "Qwinnie", StringComparison.OrdinalIgnoreCase) && WithLoyalty.TryGetValue(profile, out var extended)
+            ? extended : profile;
 
     /// <summary>The profile the client asks for when no word is named (the owner, 2026-11-12: she says <c>all</c>): <see cref="All"/>.</summary>
     public static BuffBotProfile Default => All;
@@ -454,7 +479,7 @@ public static class BuffBotWire
     public static IReadOnlyList<uint> SelfBook { get; } = [.. SelfLines.Select(l => l.SpellId), StaminaToManaSpell, RevitalizeSpell];
 
     /// <summary>Every spell the bot casts: each profile's lines (the Other spells it casts on a teller), then its own book; each once, in that order.</summary>
-    public static IReadOnlyList<uint> AllSpells { get; } = [.. Profiles.SelectMany(p => p.Lines).Select(l => l.SpellId).Concat(SelfBook).Distinct()];
+    public static IReadOnlyList<uint> AllSpells { get; } = [.. Profiles.Concat(WorkshopProfiles).SelectMany(p => p.Lines).Select(l => l.SpellId).Append(Loyalty.SpellId).Concat(SelfBook).Distinct()];
 }
 
 /// <summary>A school of magic the bot casts in (ACE's <c>MagicSchool</c>, by name, so the shared facts need nothing from ACE).</summary>

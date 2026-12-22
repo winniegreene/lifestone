@@ -60,6 +60,13 @@ public static class AutomatedAccountRule
     public static bool TryCharacters(string? account, string? enter, string? create, out string? refusal)
     {
         refusal = null;
+        if (account != TestAccounts.Wren &&
+            (string.Equals(enter, TestAccounts.WrenCharacter, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(create, TestAccounts.WrenCharacter, StringComparison.OrdinalIgnoreCase)))
+        {
+            refusal = "Wren the Blurry belongs to the wren account";
+            return false;
+        }
         if (string.IsNullOrWhiteSpace(account) || string.Equals(account, TestAccounts.Test, StringComparison.Ordinal))
         {
             // M4 D39: Lifestone Throwaway lives on test-tools (its name is unique server-wide), so the main test account neither enters nor creates it.
@@ -92,7 +99,7 @@ public static class AutomatedAccountRule
         }
 
         // M6 D142: the real buff bot's account holds its one character, which its own creation scenario makes; nothing else enters or is made there.
-        var bot = string.Equals(account, TestAccounts.BuffBot, StringComparison.Ordinal);
+        var bot = account is TestAccounts.BuffBot or TestAccounts.Wren;
         if (bot && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
         {
             refusal = "an automated run on the buff bot's account enters and creates only the bot's own character (TestAccounts.Characters)";

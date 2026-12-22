@@ -32,6 +32,9 @@ public enum DailyCall
     /// <summary>Her settings file says she does not take it by herself: <c>off</c>, <c>command</c>, levels she is not at, or <c>once</c> after one round.</summary>
     Settings,
 
+    /// <summary>Check the early hunt again after a later home pass.</summary>
+    NotReady,
+
     /// <summary>Due, in its band and her file's levels, its hunt built: taken.</summary>
     Take,
 }
@@ -53,6 +56,7 @@ public sealed record DailyRead(Quest Quest, DailyCall Call, string Why, DateTime
         DailyCall.OutOfBand => "out-of-band",
         DailyCall.NoGround => "no-ground",
         DailyCall.Settings => "settings",
+        DailyCall.NotReady => "not-ready",
         _ => "take",
     };
 
@@ -116,7 +120,8 @@ public static partial class DailyQuests
     /// <param name="level">Her level.</param>
     /// <param name="timers">Her quest timers.</param>
     /// <param name="now">The time (UTC).</param>
-    public static DailyRead Judge(Quest quest, int level, QuestTimers timers, DateTimeOffset now)
+    /// <param name="earlyRefusal">The live check after the home pass. A missing read cannot authorize an early start.</param>
+    public static DailyRead Judge(Quest quest, int level, QuestTimers timers, DateTimeOffset now, Func<EarlyHunt, string?>? earlyRefusal = null)
     {
         ArgumentNullException.ThrowIfNull(quest);
         ArgumentNullException.ThrowIfNull(timers);
@@ -147,6 +152,15 @@ public static partial class DailyQuests
         if (kill.HuntDepth is { } depth && Grounds.GroundCatalog.Get(kill.Ground).EntranceCircuit(depth) is null)
         {
             return new DailyRead(quest, DailyCall.NoGround, $"no entrance circuit within {depth} metres on {kill.Ground}", null);
+        }
+
+        if (quest.Level?.EarlyHunt is { } early && level < early.BeforeLevel)
+        {
+            var reason = earlyRefusal is null ? "her equipment and spells have not been checked" : earlyRefusal(early);
+            if (reason is not null)
+            {
+                return new DailyRead(quest, DailyCall.NotReady, reason, null);
+            }
         }
 
         return new DailyRead(quest, DailyCall.Take, string.Create(c, $"due, level {level} in its band {quest.Level}, the hunt on {kill.Ground}"), null);

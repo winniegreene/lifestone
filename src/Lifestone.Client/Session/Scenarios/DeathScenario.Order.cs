@@ -301,7 +301,7 @@ public sealed partial class DeathScenario
             }
 
             var reads = new List<BuffBotLineRead>();
-            var profile = journey.Facts.BuffBotProfile; // the run's profile (the option's word, 'all' by default): the stop is due by its lines and tells its key
+            var profile = BuffBotWire.ForRecipient(journey.Facts.BuffBotProfile, session.State.Self.Name); // the run's profile (the option's word, 'all' by default): the stop is due by its lines and tells its key
             BuffBotRule.Read(profile, session.State.Self.Qualities, session.Clock.Now, reads);
             var least = BuffBotRule.MinRemaining(reads);
             if (!BuffBotRule.Due(reads))

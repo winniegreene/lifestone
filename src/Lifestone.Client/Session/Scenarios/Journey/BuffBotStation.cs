@@ -148,10 +148,9 @@ public static class BuffBotRule
     /// <param name="failure">The stop's failure, or null.</param>
     public static bool NoScarab(string? failure) => string.Equals(FailureToken(failure), NoScarabToken, StringComparison.Ordinal);
 
-    /// <summary>Retry transient failures within the visit budget. Another identical
-    /// search or fee request cannot fix confirmed absence or an empty pack.</summary>
+    /// <summary>Busy payments already retry at the desk. Never repeat the whole visit to resend an uncertain payment.</summary>
     public static bool RetryStop(string? failure, int attempt, int limit) =>
-        attempt < limit && FailureToken(failure) is not ("absent" or NoScarabToken);
+        attempt < limit && FailureToken(failure) is not ("absent" or NoScarabToken or "give-refused" or "no-credit-after-give");
 
     /// <summary>D138: true when a character of <paramref name="level"/> pays the bot's fee (a credit a round from <see cref="BuffBotWire.FeeLevel"/>); under it a round is free and no credit is asked for.</summary>
     /// <param name="level">Her level.</param>
@@ -479,9 +478,10 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         protected override IEnumerable<ActionHandle?> Body()
         {
             _started = S.Clock.Now;
-            var profile = BuffBotWire.ProfileOf(word);
-            Require(profile is not null, $"buff-bot: no-profile: the bot knows no word '{word}' (its words: {string.Join(", ", BuffBotWire.Profiles.SelectMany(p => p.Words))}; a profile by ground is TODO(m6-buffbot-profiles))");
-            _lines = profile!.Lines.Count;
+            var requested = BuffBotWire.ProfileOf(word);
+            Require(requested is not null, $"buff-bot: no-profile: the bot knows no word '{word}' (its words: {string.Join(", ", BuffBotWire.Profiles.SelectMany(p => p.Words))}; a profile by ground is TODO(m6-buffbot-profiles))");
+            var profile = BuffBotWire.ForRecipient(requested!, S.State.Self.Name);
+            _lines = profile.Lines.Count;
 
             Stage = "find";
             foreach (var h in Until(() => BotAt() is not null, BuffBotStation.FindSeconds))
@@ -529,6 +529,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             foreach (var h in FaceTheBot())
             {
                 yield return h;
+            }
+
+            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon))
+            {
+                yield return action;
             }
 
             if (bankOnly)
@@ -1322,25 +1327,53 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             var scarab = ScarabInPack();
             Require(scarab != 0, $"buff-bot: no-scarab: level {S.State.Self.Qualities.Level} pays a credit a round from {BuffBotWire.FeeLevel}, the bot holds none of hers and the pack holds no {BuffBotWire.FeeName} ({BuffBotWire.FeeWcid}); {FeeStopWords()}: the stop fails, and her own pass casts the bot's lines she knows before the trip goes on (m6-bot-fail-own-pass)");
             var given = S.State.Chat.Total;
-            var give = S.Actions.Give(_bot, scarab, 1, ActionSource.Automation);
-            yield return give;
-            Log(string.Create(c, $"give: one {BuffBotWire.FeeName} (0x{scarab:X8}, {held} held) to {BuffBotWire.Name}: {Describe(give)}"));
-            foreach (var h in Until(() => QuestReads.Give(S.State.Chat, given, BuffBotWire.Name) is not null || BuffBotRule.CreditsSince(S.State.Chat, given) is not null, BuffBotStation.TellSeconds))
+            // Only a definite busy refusal permits another send. Keep the original chat mark
+            // across retries so a late receipt, credit or pack update can stop the next one.
+            bool Reply() => BuffBotRule.CreditsSince(S.State.Chat, given) is not null || QuestReads.Give(S.State.Chat, given, BuffBotWire.Name) is not null;
+            bool Changed() => Reply() || Held() != held || ScarabInPack() != scarab;
+            ActionHandle give;
+            for (var attempt = 1; ; attempt++)
+            {
+                give = S.Actions.Give(_bot, scarab, 1, ActionSource.Automation);
+                yield return give;
+                Log(string.Create(c, $"give: one {BuffBotWire.FeeName} (0x{scarab:X8}, {held} held) to {BuffBotWire.Name}: {Describe(give)}"));
+                if (Changed() || give.Outcome is not { Kind: ActionOutcomeKind.ServerError or ActionOutcomeKind.Refused } error)
+                {
+                    break;
+                }
+
+                Require(error is { Kind: ActionOutcomeKind.ServerError, Code: TooBusyToAcceptGifts or YoureTooBusy } && attempt < BusyTries,
+                    $"buff-bot: give-refused: {BuffBotWire.Name} did not take the {BuffBotWire.FeeName} on try {attempt}: {Describe(give)}");
+                Log(string.Create(c, $"give: busy on try {attempt} of {BusyTries}, checking again in {BusyRetrySeconds:0} s"));
+                foreach (var h in Until(Changed, BusyRetrySeconds))
+                {
+                    yield return h;
+                }
+
+                if (Changed())
+                {
+                    break;
+                }
+            }
+
+            foreach (var h in Until(() => BuffBotRule.CreditsSince(S.State.Chat, given) is not null || QuestReads.Give(S.State.Chat, given, BuffBotWire.Name) is { Accepted: false }, BuffBotStation.TellSeconds))
             {
                 yield return h;
             }
 
             var line = QuestReads.Give(S.State.Chat, given, BuffBotWire.Name);
             Require(line is null || line.Accepted, $"buff-bot: give-refused: {BuffBotWire.Name} did not take the {BuffBotWire.FeeName}: {line?.Outcome} ({line?.Text})");
-            foreach (var h in Until(() => BuffBotRule.CreditsSince(S.State.Chat, given) is not null, BuffBotStation.TellSeconds))
-            {
-                yield return h;
-            }
-
             _credits = BuffBotRule.CreditsSince(S.State.Chat, given);
-            _gave++;
-            Require(_credits is >= 1, $"buff-bot: no-credit-after-give: the {BuffBotWire.FeeName} was given ({(line is null ? "no give line" : line.Text)}) and {(_credits is null ? $"the bot told no count within {BuffBotStation.TellSeconds:0} s" : $"the count told is {_credits}")}");
             var after = Held();
+            if (give.Outcome is { Kind: ActionOutcomeKind.Confirmed } || line is { Accepted: true } || after == held - 1)
+            {
+                _gave++;
+            }
+            else
+            {
+                Require(_credits is >= 1, $"buff-bot: no-credit-after-give: no confirmed transfer of {BuffBotWire.FeeName} or credit from {BuffBotWire.Name} ({Describe(give)})");
+            }
+            Require(_credits is >= 1, $"buff-bot: no-credit-after-give: the {BuffBotWire.FeeName} was given ({(line is null ? "no give line" : line.Text)}) and {(_credits is null ? $"the bot told no count within {BuffBotStation.TellSeconds:0} s" : $"the count told is {_credits}")}");
             if (after == held - 1)
             {
                 Log(string.Create(c, $"check after: the give took one {BuffBotWire.FeeName} ({held} -> {after} in the pack); the bot tells {_credits} credit(s)"));

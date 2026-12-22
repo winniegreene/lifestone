@@ -65,6 +65,7 @@ public sealed class CorpseLooter
     private readonly ILogSink _log;
     private readonly string _category;
     private readonly uint _container;
+    private SalvageLedger? _ledger;
     private readonly LootRules _rules;
     private readonly double _unresolvedCap;
     private readonly HashSet<uint> _handled = new(32);
@@ -177,6 +178,7 @@ public sealed class CorpseLooter
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(actions);
+        _ledger = SalvageGoals.For(state).Ledger;
         if (IsDone)
         {
             // M4 2.2 fix R3: an abandoned loop with a pick-up in flight only settles it (the count); it sends nothing new.
@@ -486,6 +488,7 @@ public sealed class CorpseLooter
                     }
                 }
 
+                SalvageGoals.For(state).Ledger.PickedUp(state, guid, line => _log.Info(_category, line));
                 _log.Info(_category, string.Create(CultureInfo.InvariantCulture, $"loot: took '{name}' 0x{guid:X8} ({Looted} so far{(late ? "; it settled after the loop was abandoned" : string.Empty)})"));
                 break;
             case ActionOutcomeKind.TimedOut:
@@ -682,6 +685,7 @@ public sealed class CorpseLooter
 
     private void Finish(string why)
     {
+        _ledger?.Close(_container, why, line => _log.Info(_category, line));
         IsDone = true;
         StoppedBy = why;
         _log.Info(_category, "loot: done " + Summary + " (rule: " + _rules.Describe() + ")");

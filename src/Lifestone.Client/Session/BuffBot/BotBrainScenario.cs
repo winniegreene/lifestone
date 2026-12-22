@@ -366,7 +366,7 @@ public sealed partial class BotBrainScenario : IScenario
             return ScenarioStatus.Running;
         }
 
-        if (_desk.Phase == BuffBotPhase.Idle && now >= _upkeepAt && now >= _restUntil)
+        if (_desk.CanStartUpkeep(now) && now >= _upkeepAt && now >= _restUntil)
         {
             _upkeepAt = now + UpkeepSeconds;
             if (SelfDue(session, now, BuffBotSelf.RenewAheadSeconds) is { } due)

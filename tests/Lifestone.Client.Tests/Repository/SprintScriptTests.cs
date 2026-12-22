@@ -29,7 +29,7 @@ public sealed class SprintScriptTests
 
         foreach (var wanted in new[]
         {
-            "setup-server.ps1 -AddAccount qwinnie", "setup-server.ps1 -AddAccount buffbot", "dotnet build Lifestone.slnx --disable-build-servers",
+            "setup-server.ps1 -AddAccount qwinnie", "setup-server.ps1 -AddAccount buffbot", "setup-server.ps1 -AddAccount wren", "dotnet build Lifestone.slnx --disable-build-servers",
             "--scenario=bot-create --account=buffbot", "--scenario=bot-run --account=buffbot", "caffeinate -dimsu pwsh", "-Climber Qwinnie -OneWindow -NoBuild",
             "-TargetLevel 126 -Finish wand,villa -SteerRun fresh", "clock freezes at level 80", "-NoDisplayHold", "-PlanOnly: nothing was started",
         })

@@ -1,0 +1,243 @@
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Net.Types;
+
+namespace Lifestone.Client.Tests.Session;
+
+public sealed class WrenStorageTests
+{
+    [Fact]
+    public void Caster_reserve_opens_at_twenty_only_on_paired_climbs()
+    {
+        Assert.False(WrenCasters.Active(true, 19));
+        Assert.False(WrenCasters.Active(false, 65));
+        Assert.True(WrenCasters.Active(true, 20));
+    }
+
+    [Theory]
+    [InlineData(31823, 16, 6, 1, 0, 0, 0, true)]
+    [InlineData(29262, 16, 1, 0, 8, 6, 1, false)]
+    [InlineData(29262, 16, 7, 3, 7, 5, 0, true)]
+    [InlineData(31823, 16, 7, 2, 7, 6, 0, false)]
+    [InlineData(31823, 16, 8, 2, 8, 6, 0, true)]
+    [InlineData(31823, 16, 8, 2, 7, 6, 1, true)]
+    [InlineData(31823, 16, 9, 6, 10, 8, 1, false)]
+    [InlineData(37220, 16, 10, 7, 8, 6, 0, true)]
+    [InlineData(37220, 16, 1, 6, 10, 8, 1, false)]
+    [InlineData(2472, 0, 5, 0, 10, 8, 0, true)]
+    [InlineData(2472, 0, 6, 0, 10, 8, 0, false)]
+    [InlineData(2472, 32, 2, 0, 10, 8, 0, false)]
+    [InlineData(12748, 0, 2, 0, 10, 8, 0, false)]
+    public void Only_qualifying_bases_enter_the_reserve(int wcid, int element, int work, int bonus, int defence, int mana, int useful, bool keep)
+    {
+        Assert.Equal(keep, WrenCasters.Rate(1, (uint)wcid, element, work, bonus, defence, mana, useful) != null);
+    }
+
+    [Theory]
+    [InlineData(6, 6, 329)]
+    [InlineData(7, 6, 393)]
+    [InlineData(7, 7, 361)]
+    [InlineData(7, 8, 353)]
+    public void Fire_rolls_use_the_unrounded_quarter_chance_threshold(int work, int bag, int minimum)
+    {
+        Assert.True(WrenCasters.Chance(minimum - 1, work, bag) < 0.25);
+        Assert.True(WrenCasters.Chance(minimum, work, bag) >= 0.25);
+        Assert.Equal(0, WrenCasters.Chance(500, work, 0));
+    }
+
+    [Fact]
+    public void Only_the_best_ten_distinct_casters_go_into_the_sixth_pack_in_score_order()
+    {
+        var rig = new VendorRig();
+        for (var i = 0; i < 5; i++) Pack(rig);
+        var roster = new List<WrenCasters.Candidate>();
+        for (var i = 1; i <= 12; i++)
+        {
+            var id = rig.NextGuid();
+            rig.Arrive(id, "Fire Baton", 31823, 32768, 1);
+            rig.Put(id);
+            roster.Add(WrenCasters.Rate(id, 31823, 16, 5, i, 8, 6, 0)!);
+        }
+        rig.Tick();
+        var state = rig.State;
+        Assert.Null(WrenCasters.File(state, roster));
+        Pack(rig);
+        var sixth = PackLayout.SidePacks(state)[5].Guid;
+        var expected = roster.Skip(2).Reverse().Select(c => c.Id).ToList();
+        roster.Add(roster[^1]);
+        Assert.Equal(expected, WrenCasters.Best(roster).Select(c => c.Id));
+        var inv = state.Self.Inventory;
+        var moves = 0;
+        while (WrenCasters.File(state, roster) is { } move)
+        {
+            Assert.True(++moves <= 10);
+            Assert.Equal(sixth, move.Container);
+            inv.PutInContainer(move.Item, 0, move.Container, (int)move.Slot);
+        }
+        Assert.Equal(expected, inv.ItemsIn(sixth).Select(e => e.Guid));
+        Assert.Null(WrenCasters.File(state, roster));
+    }
+
+    private static WrenArmor.Piece WorkPiece(uint id, uint location, uint line, int points, int lore = 0) =>
+        new(id, 100 + id, location, location, lore, 0, 100, new() { [line] = points });
+
+    [Fact]
+    public void Wren_saves_a_lower_lore_alternative_without_stockpiling_duplicate_cantrips()
+    {
+        var easy = WorkPiece(1, 1, WrenScenario.Weapon, 5, 20);
+        var stronger = WorkPiece(2, 2, WrenScenario.Weapon, 25, 160);
+        var duplicate = WorkPiece(3, 2, WrenScenario.Weapon, 25, 180);
+        var pair = WorkPiece(4, 4, WrenArmor.Focus, 15);
+        pair.Bonuses.Add(WrenArmor.Strength, 15);
+        var list = WrenArmor.Best([easy, stronger, duplicate, pair, easy]);
+        Assert.Equal([1u, 2u, 4u], list.Select(p => p.Id));
+        var replacement = WorkPiece(5, 2, WrenScenario.Weapon, 35, 10);
+        Assert.Equal([4u, 5u], WrenArmor.Best(list.Append(replacement)).Select(p => p.Id));
+    }
+
+    [Theory]
+    [InlineData(WrenScenario.Weapon, WrenArmor.Strength)]
+    [InlineData(WrenScenario.Armor, WrenArmor.Endurance)]
+    [InlineData(WrenScenario.Item, WrenArmor.Coordination)]
+    [InlineData(WrenScenario.MagicItem, WrenArmor.Focus)]
+    public void Wren_chooses_only_the_cantrips_used_by_the_recipe(uint skill, uint other)
+    {
+        WrenArmor.Piece[] clothes =
+        [
+            WorkPiece(1, 1, skill, 5), WorkPiece(2, 2, WrenArmor.Focus, 15), WorkPiece(3, 4, WrenArmor.Strength, 25),
+            WorkPiece(4, 8, WrenArmor.Endurance, 25), WorkPiece(5, 16, WrenArmor.Coordination, 25),
+            WorkPiece(6, 32, WrenArmor.Focus, 5),
+        ];
+        var outfit = WrenArmor.Outfit(clothes, skill, 0, 0);
+        Assert.Equal(new[] { skill, WrenArmor.Focus, other }.Distinct().Order(), outfit.SelectMany(p => p.Bonuses.Keys).Order());
+        Assert.Contains(clothes[1], outfit);
+        Assert.DoesNotContain(clothes[5], outfit);
+    }
+
+    [Fact]
+    public void Outfit_uses_a_compatible_combination_and_leaves_other_worn_pieces_alone()
+    {
+        var skill = WrenScenario.Armor;
+        var direct = WorkPiece(1, 1, skill, 15);
+        var focus = WorkPiece(2, 1, WrenArmor.Focus, 25);
+        var alternative = WorkPiece(3, 2, WrenArmor.Focus, 15);
+        var boots = WorkPiece(4, 4, WrenArmor.Endurance, 5);
+        var pieces = WrenArmor.Best([direct, focus, alternative, boots]);
+        Assert.Equal([1u, 3u, 4u], WrenArmor.Outfit(pieces, skill, 0, 0).Select(p => p.Id));
+        Assert.Equal([3u], WrenArmor.Outfit(pieces, skill, 1, 4).Select(p => p.Id));
+    }
+
+    private static uint Pack(VendorRig rig, byte capacity = 24, uint type = 1)
+    {
+        var guid = rig.NextGuid();
+        rig.Arrive(guid, "Pack", 136, 0x200, 65, itemsCapacity: capacity);
+        rig.Put(guid, containerType: type);
+        rig.Tick();
+        return guid;
+    }
+
+    private static uint Bag(VendorRig rig, string name, uint container, int workmanship = 8, ushort units = 100)
+    {
+        var guid = rig.NextGuid();
+        var material = SalvageMaterials.ByName(name)!;
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: SalvageRules.TinkeringMaterialType);
+        rig.H.R.Reducer.OnCreateObject(rig.H.R.Context, basis with
+        {
+            Weenie = basis.Weenie with
+            {
+                Header = WeenieHeaderFlags.Container, WeenieClassId = material.BagWcid,
+                ContainerId = container, Structure = units, Workmanship = workmanship, MaterialType = material.Id,
+            },
+        }, isUpdate: false);
+        rig.Put(guid, container);
+        return guid;
+    }
+
+    private static int Sort(GameState state)
+    {
+        var inv = state.Self.Inventory;
+        var stock = WrenWorkshop.Stock(state);
+        var before = WrenWorkshop.Manifest(stock);
+        var moves = 0;
+        while (WrenStorage.Next(state, stock) is { } move)
+        {
+            Assert.True(++moves < 300, "sort did not converge");
+            if (move.Container != inv.Owner && inv.Find(move.Item).Container != move.Container)
+                Assert.True(PackLayout.SidePacks(state).Single(p => p.Guid == move.Container).Free > 0);
+            inv.PutInContainer(move.Item, 0, move.Container, (int)move.Slot);
+            stock = WrenWorkshop.Stock(state);
+            Assert.Equal(before, WrenWorkshop.Manifest(stock));
+        }
+        return moves;
+    }
+
+    [Fact]
+    public void All_89_bags_fit_and_a_restart_has_nothing_to_move()
+    {
+        var rig = new VendorRig();
+        for (var i = 0; i < 6; i++) Pack(rig);
+        var focus = Pack(rig, type: 2);
+        var state = rig.State;
+        var partial = Bag(rig, "Steel", VendorRig.Player, units: 99);
+        foreach (var (id, want) in AutopilotSettingsFile.Sprint().SalvageWants)
+            for (var i = 0; i < want!.FullBags; i++)
+                Bag(rig, SalvageMaterials.ById(id)!.Name, VendorRig.Player, 10 - i % 3);
+        rig.Tick();
+
+        Assert.Null(WrenStorage.Order(state));
+        Assert.Equal(89, WrenWorkshop.Stock(state).Count);
+        Assert.Equal(89, Sort(state));
+        Assert.Equal(0, Sort(state));
+        var inv = state.Self.Inventory;
+        Assert.Empty(inv.ItemsIn(focus));
+        Assert.Equal(InventoryPlaceKind.MainPack, inv.Find(partial).Kind);
+        var stock = WrenWorkshop.Stock(state).ToDictionary(b => b.Guid);
+        var packs = PackLayout.SidePacks(state);
+        Assert.Equal([24, 19, 20, 8, 18, 0], packs.Select(p => p.Count));
+        string[] Names(int index) => [.. inv.ItemsIn(packs[index].Guid).Select(e => stock[e.Guid].Material.Name).Distinct()];
+        Assert.Equal(["Peridot"], Names(0));
+        Assert.Equal(["Peridot", "Yellow Topaz", "Zircon"], Names(1));
+        Assert.Equal(["Red Garnet"], Names(2));
+        Assert.Equal(["Green Garnet", "Opal"], Names(3));
+        Assert.Equal(["Linen", "Steel"], Names(4));
+        foreach (var pack in packs)
+            foreach (var group in inv.ItemsIn(pack.Guid).Select(e => stock[e.Guid]).GroupBy(b => b.Material))
+                Assert.Equal(group.OrderByDescending(b => b.Workmanship), group);
+    }
+
+    [Fact]
+    public void A_full_pack_swap_uses_the_main_pack_and_leaves_unrelated_items_alone()
+    {
+        var rig = new VendorRig();
+        var second = Pack(rig, 1);
+        var first = Pack(rig, 2);
+        var other = rig.NextGuid();
+        rig.Arrive(other, "Other", 1, 0x80, 10);
+        rig.Put(other, first);
+        var zircon = Bag(rig, "Zircon", first);
+        var peridot = Bag(rig, "Peridot", second);
+        rig.Tick();
+        Assert.Equal(3, Sort(rig.State));
+        var inv = rig.State.Self.Inventory;
+        Assert.Equal(first, inv.Find(other).Container);
+        Assert.Equal(first, inv.Find(peridot).Container);
+        Assert.Equal(second, inv.Find(zircon).Container);
+    }
+
+    [Fact]
+    public void No_room_leaves_overflow_in_the_main_pack_and_no_money_blocks_the_order()
+    {
+        var rig = new VendorRig(0);
+        var pack = Pack(rig, 1);
+        Bag(rig, "Red Garnet", VendorRig.Player);
+        Bag(rig, "Steel", VendorRig.Player);
+        rig.Tick();
+        Assert.Null(WrenStorage.Order(rig.State));
+        Assert.Equal(1, Sort(rig.State));
+        Assert.Single(rig.State.Self.Inventory.ItemsIn(pack));
+        Assert.Equal(2, WrenWorkshop.Stock(rig.State).Count);
+    }
+}

@@ -264,7 +264,8 @@ public static class CantripRoom
         }
 
         var verdicts = CantripJudge.Of(state, plan).GreatOf(appraisal, spellName);
-        if (log is not null && CantripVerdictLog.Once(guid, state.Objects.TryGet(guid, out var o) ? o.Name : "?", verdicts, where) is { } line)
+        if (log is not null && (!state.Objects.TryGet(guid, out var o) || !Scenarios.WrenArmor.Wanted(state, o, appraisal)) &&
+            CantripVerdictLog.Once(guid, o?.Name ?? "?", verdicts, where) is { } line)
         {
             log(line);
         }
@@ -380,6 +381,13 @@ public static class CantripRoom
         {
             if (entry.ContainerType != 0 || !state.Objects.TryGet(entry.Guid, out var o) || o.Weenie.WielderId is { } wielder && wielder != 0)
             {
+                continue;
+            }
+
+            // An unweighed outfit piece may also be a salvage input. Its outfit hold masks the salvage row.
+            if (SalvageGoals.For(state).Protects(state, o))
+            {
+                Count(census, "reserved for salvage");
                 continue;
             }
 

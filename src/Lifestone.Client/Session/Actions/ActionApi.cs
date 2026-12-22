@@ -1083,6 +1083,14 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
     {
         CheckThread("IActionApi.Drop");
         var handle = NewHandle(ActionKind.Drop, source, "Drop item=" + ActionText.Hex(item));
+        // Recheck all automated discards, including town and stale pack plans.
+        if (source == ActionSource.Automation && State.Objects.TryGet(item, out var carried)
+            && (Quartermaster.SalvageGoals.For(State).Protects(State, carried) || Scenarios.WrenCasters.Held(State, carried)
+                || Scenarios.WrenArmor.Held(State, carried)))
+        {
+            return Accept(new DropTracker(handle, item), Refused("reserved for salvage or tinkering"));
+        }
+
         return Accept(new DropTracker(handle, item), item == 0 ? Refused("no item to drop") : TradeLock(item, TradeLockText.DropFormat, anyState: true));
     }
 
@@ -2843,6 +2851,24 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
 
     private void OnInventory(in InventoryChanged e)
     {
+        if (e.Kind is InventoryChangeKind.Dropped or InventoryChangeKind.Removed or InventoryChangeKind.Added)
+        {
+            var ledger = Quartermaster.SalvageGoals.For(State).Ledger;
+            if (ledger.Tracking(e.Guid))
+            {
+                void Audit(string line) => Log.Info(SessionLog.Category, line);
+                if (e.Kind == InventoryChangeKind.Added)
+                {
+                    ledger.PickedUp(State, e.Guid, Audit);
+                }
+                else
+                {
+                    // Removal alone does not prove a successful press. Finish checks for new bag units.
+                    ledger.Record(e.Guid, e.Kind == InventoryChangeKind.Dropped ? "dropped" : "unconfirmed", "inventory", Audit);
+                }
+            }
+        }
+
         PlayerRules.Touch(); // M6 15: a drink that is now held gets its shortcut
         for (var i = 0; i < _inFlight.Count; i++)
         {

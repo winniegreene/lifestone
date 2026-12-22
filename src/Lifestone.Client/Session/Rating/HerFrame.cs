@@ -112,10 +112,11 @@ internal sealed record HerCaster(ImmutableArray<WarFactor> Factors, bool Mastere
         var enchantments = a.ItemEnchantments.IsDefaultOrEmpty ? [] : a.ItemEnchantments.ToArray();
         var add = CasterSpells.Top(enchantments, CasterFold.ElementalKey, aura: true, 0) + CasterSpells.Top(enchantments, CasterFold.ElementalKey, aura: false, 0) + fold.Elemental;
         var defenceAdd = CasterSpells.Top(enchantments, CasterFold.DefenceKey, aura: true, 0) + CasterSpells.Top(enchantments, CasterFold.DefenceKey, aura: false, 0) + fold.Defence;
+        var baseWar = new QualitiesSkills(projected ?? state.Self.Qualities).Base(MageTemplate.WarMagic) ?? 0;
         var factors = ImmutableArray.CreateBuilder<WarFactor>(RatingElements.Count);
         for (var e = 0; e < RatingElements.Count; e++)
         {
-            factors.Add(WarFactor.Of(a, RatingElements.BitOf(e), intrinsic.Elemental, add));
+            factors.Add(WarFactor.Of(a, RatingElements.BitOf(e), intrinsic.Elemental, add, baseWar));
         }
 
         var manaFactor = CasterSpells.Top(enchantments, CasterFold.ManaKey, aura: true, 1.0) * CasterSpells.Top(enchantments, CasterFold.ManaKey, aura: false, 1.0) * fold.ManaFactor;

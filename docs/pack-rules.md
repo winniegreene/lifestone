@@ -22,14 +22,16 @@ memory and the pack layout's memory.
 
 ### 1. The sale's rows
 
-These were the trip's own filters before the table was asked. A caster asks `gear-caster-kept` and then goes straight to
+These were the trip's own filters before the table was asked. A caster checks `gear-caster-kept` and `fire-reserve` before
 `mana-stones`.
 
 | Class | Rule | Does | Buyer or place | Reason |
 |---|---|---|---|---|
 | Containers | `side-pack-held` | keep | | Inside a side pack and not a component, a healing kit or an essence. The sale reads the main pack and, in the side packs, those three kinds alone, so the kit pack's and the review pack's pieces stay where the layout put them. |
 | Quest | `order-protected` | keep | | A rare find (`docs/autopilot-rules.md`, "Rare finds"), or a weenie a standing keep protects: an order fetched or bought it, or the owner keeps it (`docs/instructions.md` section 4, "Pins and keeps"). Every stack is kept while the keep stands. A pinned piece she does not wear is kept too, by its guid, while the pin stands. So is a weenie an errand order names (its wear, give or use item, a ware it buys) from when the run accepts the order until it is taken (`OrderSaleHolds`), so no sale or drop before its safe point takes what it will use. |
-| Gear | `gear-caster-kept` | keep | | A caster her gear rules need (`CasterKeep`: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one). Any other caster goes on as loot. A caster asks none of the next five rows. |
+| Gear | `gear-caster-kept` | keep | | A caster her gear rules need (`CasterKeep`: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one). |
+| Gear | `work-armor` | keep | Wren | Spare armor with cantrips that improve tinkering. Qwinnie keeps first choice. |
+| Gear | `fire-reserve` | keep | Wren, side pack 6 | From level 20, a qualifying [Fire Rending spare](wren.md#fire-rending) for the paired climb. Takes precedence over salvage. |
 | Kept aside | `kept-aside-match` | keep | | The keep-aside rule matches its appraisal (`KeepAsideRule`: a useful great cantrip, or the bonus the rule names). Worth a look; never offered. |
 | Quest | `quest-item` | keep | | An item a quest file names: a hunt-until, expected or done item, kept whether quests are on or off, so a quest that comes due finds it. Or a quest material (`QuestUseHolds`): an item a step of a quest she may still run picks up, gives, wears or makes, such as an errand's Cove Apple Baking Pan. The autopilot publishes those quests at each run's start (every quest file not done for good on her); before it does, every quest file's materials are kept. |
 | Scrolls | `scrolls-kept` | keep | | A scroll the scroll rule keeps (`ScrollKeepRule`: her book can use it at her rung), or one the every-spell rule bought, was refused or wants. |
@@ -82,7 +84,7 @@ would sell the item (docs/session.md, "Salvage").
 | Essences | `essences` | sell | Shopkeeper Renald the Elder (Misc 0x80) | A summoning essence, and she has no Summoning. |
 | Mana stones | `mana-stones-shed` | sell | Archmage Cindrue (ManaStone 0x80000) | An empty stone beyond the keep. |
 | Tinkering | `salvage-ust` | keep | | Her Ust (weenie 20646), the tool a salvage needs: kept whether salvage is on or off and at any level, so it is never sold or dropped. A town visit buys one from Shopkeeper Renald the Elder when salvage is on and she has none. |
-| Tinkering | `salvage-bag` | keep | | A bag of a material `[Salvage]` names. A full one is banked with the buff bot or stored in the villa; a part bag stays with her to be filled. |
+| Tinkering | `salvage-bag` | keep | | A bag of a material `[Salvage]` names. On a paired climb Qwinnie gives full bags only to Wren. Otherwise they go to the buff bot or villa. Partial bags stay with the climber. |
 | Tinkering | `salvage-held` | keep | | With the Ust held: an item of a material she is short of bags of, at or over its workmanship, that another row would sell. It is salvaged instead. |
 | Tinkering | `tinkering-tool` | drop at the home | the ground | Ust (TinkeringTool 0x20000000) with salvage off or on report. No Holtburg vendor's mask takes the type (SELECT 1 below). |
 | Tinkering | `tinkering-salvage` | sell | Shopkeeper Renald the Elder (TinkeringMaterial 0x40000000) | A bag no salvage line names: she does not tinker. |

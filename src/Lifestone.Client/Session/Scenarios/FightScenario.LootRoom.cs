@@ -256,6 +256,12 @@ public sealed partial class FightScenario
                 return true;
             }
 
+            if (!state.Objects.TryGet(loot.Guid, out var item) || Quartermaster.SalvageGoals.For(state).Protects(state, item))
+            {
+                log.Info(LogCategory, $"loot: room: 0x{loot.Guid:X8} unreadable or reserved for salvage, skipping drop");
+                return true;
+            }
+
             _roomBurdenBefore = LootContext.Of(state).Burden;
             _roomSlotsBefore = Quartermaster.PackView.MainPackFree(state);
             if (!again)

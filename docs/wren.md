@@ -1,0 +1,139 @@
+# Wren the Blurry
+
+Wren is Qwinnie's monarch and tinkerer. Koji remains the caster. The paired run uses three separate Player accounts.
+
+Koji includes Odif's Boon (Fealty Other VII) in each of Qwinnie's hunting buff rounds. It adds 40 Loyalty for an hour at the usual round price. The default `all` round checks all 29 spells, including Loyalty. Other hunters keep the ordinary 28. Wren asks separately for Leadership. The switch to self-buffing still counts the ordinary hunting spells. The spell and bonus come from ACE world spell 2232, skill 36. The client spell table gives its duration.
+
+## Startup
+
+Use the normal sprint or a Qwinnie climb. Preview either script with `-PlanOnly`. A fresh run replaces Wren and Qwinnie. The server mod must include Wren in `CharPurgeRules` for resets. Koji needs a kit built with the Leadership, Loyalty, Armor Tinkering and Weapon Tinkering spells. The sprint prepares Koji. A direct climb expects him to be ready.
+
+The climb runs the headless host with `--scenario=wren-run --account=wren` and adds `--fresh-character` only for a fresh start. A paired `-SkipCreate` reads the existing run from `server/runtime/wren/current`. It cannot reconstruct a pair from an older solo run. A lock prevents two climbs from operating Wren concurrently. The climb's output includes `wren.log` and `wren.log.err`.
+
+Wren begins as an Aluvian woman with specialized Leadership and all four tinkering skills trained. She raises Leadership, Armor Tinkering and Focus first, with smaller shares for the remaining skills and supporting attributes. She receives no kit or XP grants. Augmentation gems remain a future task through normal gameplay.
+
+Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach Koji's post. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
+
+## Workshop
+
+Wren stays at Koji's post and checks his actual distance before whispering. She requests `leadership` on arrival and hourly, retrying a missed cast. Before an armor job she whispers `armor-tinkering` and checks for Focus, Endurance and Armor Tinkering Expertise. For a caster she whispers `weapon-tinkering` and checks for Focus, Strength and Weapon Tinkering Expertise (Koga's Boon). Koji waives his fee for these three requests from Wren alone. The spell identities and durations are checked against the retail spell table in BuffBotSpellsDatTests.
+
+At Koji's stop, Qwinnie gives Wren full bags. She keeps overflow and partial bags. Bag IDs count once across both characters. Other banking is unchanged. The pair records an outstanding transfer before unequipping an item and records the attempt before applying salvage. On an interrupted attempt, inspect the item before returning it and never repeat the roll.
+
+Only a spare selected by GearKeep may receive ordinary peridot. A worn piece needs foolproof peridot in Wren's inventory. Ordinary steel stays in storage. ACE's RecipeManager.GetTinkerChance uses SkillCheck.GetSkillChance and ShowDialog rounds the percentage. A rounded display cannot guarantee success. The allowlist comes from RecipeManager.foolproofTinkers and the world weenie for rare foolproof peridot (30101). World recipes 4435 and 8016 have zero difficulty, so RecipeManager.HandleRecipe bypasses Proficiency.OnSuccessUse.
+
+## Tinkering armor
+
+On a paired climb Qwinnie saves useful armor and clothing with armor coverage from her first qualifying drop. The level 20 cutoff applies only to casters. Her own gear review has first choice. An equipped piece, a pin, a planned outfit or an unreviewed upgrade stays with Qwinnie. The ordinary restrictions on bound, retained, rare and defense-gated gear still apply. Jewelry is outside this reserve.
+
+All tiers from Minor through Legendary count. The client reads the spell's stat and magnitude from the pinned ACE cantrip table. It uses the same attribute formulas checked against the SkillTable in StandInSalvageTests.
+
+| Skill | Direct cantrip | Contributing attributes |
+| --- | --- | --- |
+| Armor Tinkering | Armor Tinkering Expertise | (Focus + Endurance) / 2 |
+| Weapon Tinkering | Weapon Tinkering Expertise | (Focus + Strength) / 2 |
+| Item Tinkering | Item Tinkering Expertise | (Focus + Coordination) / 2 |
+| Magic Item Tinkering | Magic Item Tinkering Expertise | Focus |
+
+Wren keeps the strongest piece per stat and up to one alternative with lower activation requirements or different coverage, at most 16 distinct pieces. Qwinnie gives her released pieces at Koji's post. Replacements arrive before Wren returns displaced pieces. Wren keeps the armor in her main pack, separate from salvage and spare casters.
+
+After buffs land for an armor or weapon job, Wren checks her own wield and activation requirements and item mana. She wears a compatible combination of the registered pieces, counting each stat's strongest bonus once. She leaves unrelated equipment in place and puts her work clothes away between jobs to conserve mana. Only live skill counts toward the Fire Rending chance. Workshop armor is never a recipe target while held by Wren.
+
+## Fire Rending
+
+From **Qwinnie's level 20** on a paired climb, qualifying casters bypass vendor value floors. The usual space and burden limits still apply. Qwinnie checks intrinsic bonuses after removing enchantments. She skips bound, retained, rare, fixed-cleaving, previously tinkered and imbued items.
+
+| Loot base | Minimum to consider |
+| --- | --- |
+| Fire Baton or Fire Sceptre | +1% fire damage |
+| Fire Staff | +7% fire damage |
+| Plain Wand, Orb, Staff or Sceptre | Workmanship 1 to 5, +10% melee defense and +8% mana conversion |
+
+At workmanship 7 or 8 a fire caster also needs +3% fire, a useful cantrip, or both +8% melee defense and +6% mana conversion. At 9 or 10 require +7% fire, +8% melee defense and +6% mana conversion together. Native fire sorts first. Each point of fire earns 6 points, each point of melee defense 2 and each point of mana conversion 1. Add 4 for reaching each of the 8/6 defense and mana thresholds and 8 per useful cantrip. Subtract 5 per workmanship and another 10 per level above 6. Lower item ID breaks ties.
+
+Qwinnie keeps her wielded caster, her best usable fire caster, planned upgrades and gear protected by her ordinary sale rules. At Koji's post she passes other eligible spares to Wren once the sixth pack is present. Wren files up to ten by score. She returns a displaced spare before accepting its replacement. Qwinnie's reserve protects them from sale, dropping, banking and immediate salvage. The climb log records candidate stats at appraisal.
+
+Wren needs a full Red Garnet bag, a verified spare and all three buffs. Qwinnie must still have a usable fire caster. Wren attempts the imbue first, only when the unrounded chance reaches 25%. Otherwise she keeps the spare for a later visit. A surviving caster returns to Qwinnie for appraisal. No automatic green garnet or opal follows. With the level-36 sceptre's workmanship of 7, a bag of workmanship 6 requires 393 Weapon Tinkering, a 7 requires 361 and an 8 requires 353.
+
+Fire Rending applies to fire spells even on a plain caster. The resistance multiplier is base War Magic divided by 144, bounded between 1 and 2.5. The highest of rending, fixed cleaving and target vulnerability wins. The target-independent gear score assumes no existing vulnerability. At 288 base War Magic a +3% Fire Sceptre with Fire Rending therefore gives 2.06 times a plain caster's fire damage against an otherwise identical unvulned target.
+
+## Salvage reserve
+
+Qwinnie's [sprint profile](../tools/templates/Autopilot-Qwinnie.ini) sets a replenishment target across her and Wren's full bags. Workmanship is the minimum on **new salvage inputs**. Existing bags still count. Part bags stay with Qwinnie. The workshop uses ordinary peridot on spare armor and red garnet on eligible spare casters.
+
+| Material | Min. workmanship | Full bags | Purpose | ACE recipe |
+| --- | ---: | ---: | --- | ---: |
+| Peridot | 6 | 25 | Four melee defense imbues | 4435 |
+| Red garnet | 6 | 20 | Three Fire Rending successes on spare casters | 4452 |
+| Zircon | 6 | 9 | One magic defense imbue | 4433 |
+| Yellow topaz | 6 | 9 | One missile defense imbue | 4434 |
+| Steel | 8 | 16 | Two +20 armor level attempts per armor position | 3860 |
+| Green garnet | 8 | 6 | Three elemental damage increases per caster on two survivors | 5202 |
+| Opal | 8 | 2 | One mana conversion increase on each of those casters | 3979 |
+| Linen | 8 | 2 | One 25% burden reduction attempt on each of two heavy pieces | 3854 |
+
+### Why these numbers
+
+Each ordinary attempt consumes one full 100-unit bag. A failure also destroys the item. Each successful imbue or ordinary improvement uses one of the ten tinkers on a piece. Only one imbue is allowed. Plan the imbue first on an expendable replacement. A weapon needs **Weapon Tinkering** for red garnet and **Magic Item Tinkering** for the green garnet and opal follow-ups. The three armor imbues and steel use Armor Tinkering. Linen uses Item Tinkering. A later failed improvement can still destroy an imbued piece.
+
+The reserve assumes independent rolls at **25% per imbue** with sufficient spare items. This is a planning assumption. Wren's actual chance varies with the item, bag and buffed skill. For each desired number of successes `k`, take the smallest bag count `n` for which `1 - sum(comb(n,i) * 0.25**i * 0.75**(n-i) for i in range(k)) >= 0.90`. This gives 25 for four (90.4%), 20 for three (90.9%) and 9 for one (92.5%). The probabilities apply to each material separately. The ordinary improvements are budgets for a first pass, with replenishment after use. They do not assume ten successful tinkers.
+
+The 89 bags weigh 8,900 burden out of 15,000 at 100 Strength before other possessions. They fit in Wren's first five side packs. Moving them changes their location and leaves their burden unchanged.
+
+### Side packs
+
+After the oath and initial Leadership request, Wren walks from Koji to Renald the Elder in Holtburg and returns to her post. She buys only the missing packs with her own pyreals. With her starter sack and five packs at 88 pyreals each, the trip costs 440 pyreals. She checks the shortfall again at the counter. If she is short of coin or container slots she uses the packs she has. A failed trip can retry after an hour.
+
+| Side pack | Contents at the target | Slots used |
+| --- | --- | ---: |
+| 1 | Peridot | 24 |
+| 2 | One more peridot, yellow topaz and zircon | 19 |
+| 3 | Red garnet | 20 |
+| 4 | Green garnet and opal | 8 |
+| 5 | Linen and steel | 18 |
+| 6 | Fire Rending candidates, best first | Up to 10 |
+
+Wren counts real containers in side slot order and skips foci. She groups full salvage bags by material and puts higher workmanship first within each material. She reserves space for other inventory and uses free slots in the first five packs for salvage overflow. Excess stays in her main pack. Sorting yields to buffs and workshop jobs. The saved bag list uses item IDs so a move between packs does not change Qwinnie's stock count.
+
+The starting sack and pyreals come from ACE's `starterGear.json` for Jump, applied by `PlayerFactory.Create`. The Pack price and seller are in `Grounds/profiles/black-spawn-den-aluvian.json`, vendor 718, ware 136. The sack and pack each have 24 slots per `SELECT object_Id, value FROM ace_world.weenie_properties_int WHERE type = 6 AND object_Id IN (136,166)`.
+
+### Workmanship and skill
+
+ACE calculates difficulty as `floor(M × (5 + 2 × itemWM − bagWM × B / 5) × attemptMultiplier)`. B is 2 when the bag matches or exceeds the item, otherwise 1. M is 20 for these imbues, 12 for steel and green garnet, and 11 for linen and opal. Attempt multipliers run from 1 to 4.5. An unaugmented ordinary imbue has chance `1 / (3 × (1 + exp(0.03 × (difficulty − skill))))`. The 25% planning chance takes at least 37 skill above difficulty.
+
+On a fresh workmanship-6 item, a workmanship-6 imbue bag gives difficulty 292 and needs skill 329 for that planning chance. On a workmanship-8 item the same bag gives difficulty 396, falling to 356 with a matching bag. Favor low-workmanship spares. Qwinnie's saved level-65 outfit had five workmanship-6 armor pieces, three workmanship-8 pieces and a workmanship-6 fire baton. Keeping inputs at 6 for imbues admits 79% of tier-4 workmanship rolls and 91% of tier-5 rolls. A floor of 8 admits 20% of either tier. Save that stricter floor for repeated improvements where difficulty rises each time. A bag averages contributors by item count, so older part bags can dilute the first batch.
+
+### Evidence
+
+- Pinned ACE 95ef426d in Factories/Tables/Wcids/Weapons/CasterWcids.cs, Entity/Mutations/Casters, Entity/Mutations/Recipes/3800003E, WorldObjects/WorldObject_Weapon.cs (GetWeaponResistanceModifier, GetRendingMod and GetBaseSkillImbued) and WorldObjects/Creature_Properties.cs (GetResistanceMod). The reserve thresholds and ranking weights are local policy.
+
+- Pinned ACE `95ef426d`, `Managers/RecipeManager.cs` (`GetTinkerChance`, `GetMaterialMod`, `TinkeringDifficulty`, `HandleRecipe`), `Managers/RecipeManager_New.cs` (`GetNewRecipe`), `WorldObjects/SkillCheck.cs` (`GetSkillChance`) and `Entity/Mutations/Recipes/380000{11,19,2E,37,38,39,3E,4B}*.txt` for the effects and tinker count.
+- `Factories/Tables/WorkmanshipChance.cs` (`Roll`), `WorldObjects/Player_Crafting.cs` (`TryAddSalvage`), `WorldObjects/WorldObject_Properties.cs` (`Workmanship`), `WorldObjects/Player_Inventory.cs` (`GetEncumbranceCapacity`).
+- Read-only checks against the pinned world and Qwinnie's saved equipment on 2026-12-21. The equipment query shows the current outfit if run again.
+
+```sql
+SELECT id, skill, salvage_Type, success_Destroy_Source_Chance, success_Destroy_Source_Amount,
+       fail_Destroy_Source_Chance, fail_Destroy_Source_Amount, fail_Destroy_Target_Chance, fail_Destroy_Target_Amount
+FROM ace_world.recipe WHERE id IN (3854,3860,3979,4433,4434,4435,4452,5202);
+SELECT recipe_Id, stat, value, message FROM ace_world.recipe_requirements_int
+WHERE recipe_Id IN (3854,3860,3979,4433,4434,4435,4452,5202) AND stat IN (92,171,179);
+SELECT object_Id, type, value FROM ace_world.weenie_properties_int
+WHERE (object_Id = 1 AND type = 6)
+   OR (object_Id IN (20987,20993,21050,21065,21066,21069,21088,21089) AND type = 5);
+SELECT w.class_Name, p.type, p.value FROM ace_shard.character c
+JOIN ace_shard.biota_properties_i_i_d t ON t.value = c.id AND t.type = 3
+JOIN ace_shard.biota b ON b.id = t.object_Id
+JOIN ace_world.weenie w ON w.class_Id = b.weenie_Class_Id
+JOIN ace_shard.biota_properties_int p ON p.object_Id = b.id AND p.type IN (28,105)
+WHERE c.name = 'Qwinnie' AND c.is_Deleted = 0;
+```
+
+## Live checks for the next fresh run
+
+1. Check the new Wren's zero XP and starting skills in the log. Delay the oath response and confirm Qwinnie stays at level 1 until the profile matches.
+2. Check Wren's first XP gain against allegiance pass-up. Confirm she reaches Koji, receives Leadership, and requests it again an hour later.
+3. Fill her pack and verify Qwinnie retains a full bag. Free space, hand over the bag and verify the collection count stays constant.
+4. Use disposable armor. Verify all three workshop buffs land before the roll. Confirm a lost spare clears the job, a surviving piece comes back and a reconnect never repeats an attempt.
+5. At level 20 check a low-value spare against the appraisal log, the sale and the Ust. Verify a better eleventh spare displaces the lowest-ranked caster in pack six. Check that a low chance defers the job with both item and bag intact.
+6. Check a low-value tinkering cantrip on armor, first as a protected upgrade for Qwinnie and then as a released spare. Verify Wren wears the spare only if she meets its requirements and puts it away after the job.
+7. Resume the pair and verify both character IDs and their relationship are unchanged.

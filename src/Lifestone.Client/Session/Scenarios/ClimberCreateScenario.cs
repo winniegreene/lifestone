@@ -316,6 +316,9 @@ public sealed class ClimberCreateScenario : IScenario
             case "checking":
                 return Checking(session);
 
+            case "oath":
+                return _oath.Ready(session, _log) ? Finished(session) : ScenarioStatus.Running;
+
             case "purging":
                 return Purging(session);
 
@@ -471,8 +474,13 @@ public sealed class ClimberCreateScenario : IScenario
     }
 
     /// <summary>The creation is done: the Action API's run logs off and quits; the on-screen run stays in the world (the journey follows in the same session) and says its verdict now.</summary>
+    private readonly WrenOath _oath = new();
+
     private ScenarioStatus Finished(IGameSessionView session)
     {
+        if (_name == "Qwinnie" && WrenOffice.Folder != null && Stage != "oath")
+            return Go(session, "oath");
+
         if (_screens is null)
         {
             _pending = session.Actions.LogOff(ActionSource.Host);

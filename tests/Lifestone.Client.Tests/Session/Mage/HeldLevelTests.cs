@@ -137,6 +137,56 @@ public sealed class HeldLevelTests
     }
 
     [Fact]
+    public void Leaving_Koji_with_renewable_VII_buffs_does_not_call_her_home_to_buy_lower_scrolls()
+    {
+        // Qwinnie's level 66 save 0000726 and the 00:42 UTC shopping plan on 2026-12-22.
+        // All three bootstrap lines held VI and VII. Armor held I, III and VII. Creature was 248 cold.
+        var q = Qwinnie();
+        q.Ints[PlayerQualities.LevelProperty] = 66;
+        q.Skills[MageTemplate.CreatureEnchantment] = new SkillDesc(MageTemplate.CreatureEnchantment, 139, 1, 2u, 0, 0u, 0, 0);
+        var book = new Spellbook { IsKnown = true };
+        string[] lines = [.. BuffReach.Bootstrap, "Armor Self", "Life Magic Mastery Self", "Quickness Self", "Invulnerability Self"];
+        foreach (var name in lines)
+        {
+            book.Learn(BuffProfiles.Climber.LineNamed(name)!.Spells[6].Id);
+        }
+
+        foreach (var name in BuffReach.Bootstrap)
+        {
+            book.Learn(Id(name, 6));
+        }
+
+        book.Learn(Id("Life Magic Mastery Self", 6));
+        book.Learn(Id("Bludgeoning Protection Self", 6));
+        book.Learn(Id("Mana Renewal Self", 4));
+        book.Learn(Id("Armor Self", 1));
+        book.Learn(Id("Armor Self", 3));
+        // Her level VII spells plus the cantrips on her equipment. Self and Other versions share a family.
+        static EnchantmentDesc Buff(ushort id, ushort category, uint kind, uint stat, float boost) =>
+            new(id, 1, category, 0, 300, 0, 3600, 1, 0, 0, 0, kind, stat, boost, 0, EnchantmentBucket.Additive);
+        q.Enchantments = [
+            Buff(2066, 9, 33591297, MageTemplate.Focus, 40),
+            Buff(2090, 11, 33591297, MageTemplate.Self, 40),
+            Buff(2577, 271, 33591297, MageTemplate.Self, 15),
+            Buff(2214, 43, 33591312, MageTemplate.CreatureEnchantment, 40),
+            Buff(2507, 251, 33591312, MageTemplate.CreatureEnchantment, 15),
+            Buff(2266, 47, 33591312, MageTemplate.LifeMagic, 40),
+            Buff(2052, 115, 33595520, 0, 225),
+        ];
+
+        IReadOnlyList<LearnNeed> Read() => ScrivenerLearnPlan.Needs(GroundCatalog.Get(Barracks), ScrivenerLearnPlan.RungOf(L, Barracks, 66, climber: true)!, L.PlanCastChance, q, book, C, L);
+        var needs = Read();
+        Assert.Contains(needs, n => n.Line.Name == "Armor Self" && n.Kind == LearnNeedKind.Known);
+        Assert.Contains(needs, n => n is { Kind: LearnNeedKind.OffHome, Spell.Name: "Mana Renewal Self VI" });
+        Assert.DoesNotContain(needs, n => lines.Contains(n.Line.Name) && n.Kind is LearnNeedKind.Due or LearnNeedKind.OffHome or LearnNeedKind.Saving);
+        Assert.DoesNotContain(needs, n => n.Kind == LearnNeedKind.Saving);
+
+        // If the buffs drop, a lower level can be necessary for a cold start.
+        q.Enchantments = [];
+        Assert.Contains(Read(), n => n is { Kind: LearnNeedKind.Due, Spell.Name: "Focus Self II" });
+    }
+
+    [Fact]
     public void A_held_level_her_pass_does_not_reach_or_cast_at_the_bar_never_hides_the_plans_own_level()
     {
         // A lone Focus Self VI: on her raw Creature Enchantment 252 it is under the bar 0.75 and nothing lifts the skill, so the pass never casts it; the plan's skill (304 with the catalog's V and VI it would buy) casts it, so the bootstrap's top

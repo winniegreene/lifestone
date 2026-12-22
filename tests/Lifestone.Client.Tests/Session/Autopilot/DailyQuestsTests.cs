@@ -1,10 +1,14 @@
+using System.Text.Json.Nodes;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -32,7 +36,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 45)]
-    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 45)]
+    [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 35)]
     [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege, 40)]
     [InlineData("oorjit-crystalline-wisp-kill-task", 40103u, "Oorjit", 100, 40127u, "Shivering Crystalline Wisp|Corroding Crystalline Wisp|Voltaic Crystalline Wisp|Crystalline Wisp|Incalescent Crystalline Wisp", "crystalline-crag", null, "crystalline-crag", 80)]
     public void Each_daily_file_loads_and_its_steps_resolve(string key, uint giver, string giverName, int count, uint target, string counted, string? place, long? fixedXp, string ground, int floor)
@@ -42,7 +46,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal((giver, giverName), (q.Giver!.Wcid!.Value, q.Giver.Name));
         Assert.Equal([QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Kill, QuestStepKind.Go, QuestStepKind.Talk], q.Steps.Select(s => s.Kind));
         Assert.Equal(72000, q.TimerSeconds);
-        Assert.Equal(new QuestLevel(floor, null), q.Level);
+        Assert.Equal(new QuestLevel(floor, null) { EarlyHunt = key == Massein ? new EarlyHunt(45, 170, "electric", 5, 1320) : null }, q.Level);
         Assert.Equal(fixedXp, q.Experience!.Amount);
 
         var arm = q.Steps[1];
@@ -180,12 +184,111 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void The_two_early_dailies_open_at_45_and_still_require_their_ground()
+    public void The_early_hunt_survives_compilation_and_bad_thresholds_are_refused()
+    {
+        var quest = QuestCatalog.Get(Massein);
+        var file = Massein + ".json";
+        var json = ErrandCompiler.Json(quest);
+        Assert.Equal(quest.Level, QuestCatalog.Parse(file, json).Level);
+        void Refuse(string field, JsonNode value)
+        {
+            var bad = JsonNode.Parse(json)!;
+            bad["level"]!["early_hunt"]![field] = value;
+            Assert.Contains("early_hunt." + field, Assert.Throws<QuestFileException>(() => QuestCatalog.Parse(file, bad.ToJsonString())).Message, StringComparison.Ordinal);
+        }
+
+        Refuse("before_level", 35);
+        Refuse("bolt_element", "unknown");
+        Refuse("spell_level", 99);
+        Refuse("health", 0);
+        Refuse("protection_seconds", 0);
+    }
+
+    [Fact]
+    public void Early_hunting_checks_the_mage_and_every_piece_after_the_home_pass()
+    {
+        var hunt = QuestCatalog.Get(Massein).Level!.EarlyHunt!;
+        var r = new WorldActionRig();
+        var bolt = WarSpellData.BoltLineIds["electric"][4];
+        var heal = ScriptedCaster.HealLine.Spells[4].Id;
+        string[] names = ["Armor Self", "Bludgeon Protection Self", "Impenetrability", "Bludgeon Bane", .. ArmourBanes.Names];
+        uint[] known = [bolt, heal, .. names.Select(n => BuffProfiles.Climber.LineNamed(n)!.Spells[4].Id)];
+        var caster = new ScriptedCaster(r, 400, 200, lines: [.. ArenaProfile.Lines, .. ArmourBanes.Lines, ScriptedCaster.HealLine], known: known, lifeMagicRanks: 200) { ManaRegenPerSecond = 40 };
+        caster.Table[bolt] = caster.Table[heal] with { Id = bolt, Name = "Lightning Bolt V" };
+        var ledger = new ArmourBuffLedger();
+        ledger.MarkSeeded();
+        var cycle = new BuffCycle(r.Api, r.H.State, caster.Table, new BuffOptions(), r.H.Log, ledger, null, BuffProfiles.Climber);
+        double Now() => r.H.R.Clock.Now;
+        string? Refusal() => DailyHuntReadiness.Refusal(hunt, r.H.State, cycle, Now(), caster.Table, 0.90);
+
+        Assert.Contains("armour", Refusal(), StringComparison.Ordinal);
+        foreach (var piece in caster.PieceGuids)
+        {
+            r.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, piece, new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [28] = 100 } }));
+        }
+
+        r.Tick();
+        Assert.Contains("Armor Self", Refusal(), StringComparison.Ordinal);
+        Assert.True(cycle.Start(Now()));
+        var status = BuffStatus.Running;
+        while (status == BuffStatus.Running && Now() < 600)
+        {
+            r.Tick(0.25);
+            caster.Pump();
+            r.Tick();
+            status = cycle.Step(Now());
+        }
+
+        Assert.Equal(BuffStatus.Done, status);
+        Assert.Null(Refusal());
+        caster.SetHealth(169);
+        r.Tick();
+        Assert.Contains("health", Refusal(), StringComparison.Ordinal);
+        caster.SetHealth(170);
+        r.Tick();
+        foreach (var spell in new[] { bolt, heal })
+        {
+            var info = caster.Table[spell];
+            caster.Table[spell] = info with { Power = 1000 };
+            Assert.Contains(spell == bolt ? "Lightning Bolt" : "Heal Self", Refusal(), StringComparison.Ordinal);
+            caster.Table[spell] = info;
+        }
+
+        const string bane = "Flame Bane";
+        var spells = BuffProfiles.Climber.LineNamed(bane)!.Spells;
+        var boot = caster.PieceGuids[^1];
+        ledger.Forget(boot, bane);
+        Assert.Contains(bane, Refusal(), StringComparison.Ordinal);
+        ledger.RecordRemaining(boot, bane, spells[3].Id, 1500, Now());
+        Assert.Contains(bane, Refusal(), StringComparison.Ordinal);
+        ledger.RecordRemaining(boot, bane, spells[4].Id, 1319, Now());
+        Assert.Contains(bane, Refusal(), StringComparison.Ordinal);
+        ledger.RecordRemaining(boot, bane, spells[4].Id, 1320, Now());
+        Assert.Null(Refusal());
+    }
+
+    [Fact]
+    public void Massein_rechecks_readiness_from_35_before_the_usual_window_and_Zahir_still_waits_for_45()
     {
         var timers = new QuestTimers("Test");
         var massein = QuestCatalog.Get(Massein);
         var zahir = QuestCatalog.Get(Zahir);
-        Assert.Equal(DailyCall.OutOfBand, DailyQuests.Judge(massein, 44, timers, Now).Call);
+        Assert.Equal(DailyCall.OutOfBand, DailyQuests.Judge(massein, 34, timers, Now, _ => throw new InvalidOperationException()).Call);
+        Assert.Null(RungOwner.KillTaskRefusal(LadderLoader.WarMage, Holding, 35, out _, dailyArmed: true));
+        Assert.Equal(DailyCall.NotReady, DailyQuests.Judge(massein, 35, timers, Now).Call);
+        foreach (var level in new[] { 35, 39, 44 })
+        {
+            var hold = DailyQuests.Judge(massein, level, timers, Now, _ => "she needs Flame Bane V in effect");
+            Assert.Equal(DailyCall.NotReady, hold.Call);
+            Assert.Contains("call=not-ready would=skip", hold.Line(DailyQuestMode.Report, level), StringComparison.Ordinal);
+            Assert.Contains("Flame Bane", AutopilotPlain.Daily(hold, level, Now), StringComparison.Ordinal);
+            Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.Daily(hold, level, Now)));
+            Assert.True(DailyQuests.Judge(massein, level, timers, Now, _ => null).Takes);
+        }
+
+        timers.Complete(massein, Now.AddHours(-1), QuestTimers.HowReply);
+        Assert.Equal(DailyCall.NotDue, DailyQuests.Judge(massein, 35, timers, Now, _ => throw new InvalidOperationException()).Call);
+        timers = new QuestTimers("Test");
         Assert.Equal(DailyCall.OutOfBand, DailyQuests.Judge(zahir, 44, timers, Now).Call);
         Assert.Equal(DailyCall.Take, DailyQuests.Judge(massein, 45, timers, Now).Call);
         Assert.Null(RungOwner.KillTaskRefusal(LadderLoader.WarMage, Holding, 45, out _, dailyArmed: true));

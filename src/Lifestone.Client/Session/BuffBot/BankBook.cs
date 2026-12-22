@@ -297,6 +297,11 @@ public sealed class BankBook
             var wielded = state.Self.Inventory.Find(g).Kind == InventoryPlaceKind.Equipped || o.Weenie.WielderId is > 0;
             if (salvage.StoresBag(o))
             {
+                if (Scenarios.WrenOffice.Paired(state))
+                {
+                    Kept(g, o.Name, "reserved for Wren");
+                    continue;
+                }
                 if (heldBack is { } held_)
                 {
                     Kept(g, o.Name, held_);
@@ -312,6 +317,8 @@ public sealed class BankBook
             var great = a is not null && CantripRoom.IsUsefulGreatPiece(state, g, spellName);
             if ((o.ItemType & SelfEquipJudge.CasterType) != 0)
             {
+                if (Scenarios.WrenCasters.Held(state, o) || (Scenarios.WrenCasters.Active(state) && a != null && WarFactor.RendsFire(a)))
+                    heldBack ??= "reserved for Fire Rending review";
                 casters.Add((g, o.Name, wielded, a is not null && SelfEquipJudge.WieldUnmet(a, skills) is null, great, (uint)Math.Max(0, a?.Int(SelfEquipJudge.DamageTypeInt) ?? 0), heldBack));
                 continue;
             }

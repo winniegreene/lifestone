@@ -93,6 +93,12 @@ public sealed record SaleContext
     /// <summary>Why her gear rules need a caster (<see cref="CasterKeep"/>, by guid), or null when they do not.</summary>
     public required Func<uint, string?> CasterNeed { get; init; }
 
+    /// <summary>A Fire Rending spare for Wren. The handoff checks all other sale rules independently.</summary>
+    public Func<WorldObject, bool> FireReserve { get; init; } = static _ => false;
+
+    /// <summary>Armor for Wren to wear while tinkering, after Qwinnie's own wardrobe has first choice.</summary>
+    public Func<WorldObject, bool> WorkArmor { get; init; } = static _ => false;
+
     /// <summary>True for a mana stone the kit keeps (<see cref="ItemManaKeeper.Kept"/>, by guid).</summary>
     public required Func<uint, bool> StoneKept { get; init; }
 
@@ -239,6 +245,8 @@ public sealed record SaleContext
             SpellName = id => spells.TryGetValue(id, out var info) ? info.Name : null,
             Cantrips = CantripJudge.Of(state),
             CasterNeed = guid => keeps.Value.Casters(guid),
+            FireReserve = item => Scenarios.WrenCasters.Held(state, item),
+            WorkArmor = item => Scenarios.WrenArmor.Held(state, item),
             StoneKept = guid => keeps.Value.Stones(guid),
             FloorCaster = guid => keeps.Value.Kept.Contains(guid),
             QuestItems = QuestUseHolds.For(state).Over(ResupplyRun.QuestItemWcids), // and the materials of the quests she may still run
@@ -346,7 +354,7 @@ public sealed record SaleContext
 /// <list type="number">
 /// <item><c>side-pack-held</c>: inside a side pack and not a component, a healing kit, an essence or a piece the gear keep lets go (<see cref="SaleContext.GearKeep"/> answers "not held").</item>
 /// <item><c>order-protected</c>: a pinned piece (<see cref="SaleContext.OrderPinned"/>), or a weenie a standing keep names (<see cref="SaleContext.OrderKept"/>), whatever it is.</item>
-/// <item>Kept aside. A caster: <c>gear-caster-kept</c> when her gear rules need it, and no other row of this step. Any other item: <c>kept-aside-match</c>, <c>quest-item</c>, <c>scrolls-kept</c>, <c>gear-review</c>,
+/// <item>Kept aside. A caster: <c>gear-caster-kept</c> when her gear rules need it, then <c>fire-reserve</c> for a qualifying spare on a paired climb. Any other item: <c>kept-aside-match</c>, <c>quest-item</c>, <c>scrolls-kept</c>, <c>gear-review</c>,
 /// <c>kept-aside-noted</c>.</item>
 /// <item><c>mana-stones</c>: a stone the keep keeps. A stone it does not keep goes on as shed.</item>
 /// <item><c>gear-rotation</c> (never a caster), then <c>gear-leather-set</c>.</item>
@@ -506,10 +514,14 @@ public static class SaleVerdict
 
         if (caster)
         {
-            // a caster is kept aside only when her gear rules need it (CasterKeep, over the keep-aside's war bonus and the loot step's note); any other goes on as loot
+            // CasterKeep takes priority over the workshop. Remaining casters go on as loot.
             if (book.CasterNeed(guid) is { } need)
             {
                 return Row("gear-caster-kept", SaleStep.KeptAside, "her gear rules need it: " + need);
+            }
+            if (book.FireReserve(item))
+            {
+                return Row("fire-reserve", SaleStep.KeptAside, "Fire Rending spare for Wren");
             }
         }
         else
@@ -555,6 +567,9 @@ public static class SaleVerdict
                     return Row(OutfitHeldRule, SaleStep.KeptAside, unweighed);
                 }
             }
+
+            if (book.WorkArmor(item))
+                return Row("work-armor", SaleStep.KeptAside, "Wren's tinkering armor");
         }
 
         var shed = book.Packs.Shed.Contains(guid);

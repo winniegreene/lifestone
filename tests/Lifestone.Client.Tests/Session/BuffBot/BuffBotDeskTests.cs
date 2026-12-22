@@ -10,11 +10,34 @@ public sealed class BuffBotDeskTests
 
     private static BuffBotCaller At(int level, uint guid = Qwinnie) => new(guid, guid == Qwinnie ? "Qwinnie" : "Other", level);
 
+    private static BuffBotProfile QwinnieAll => BuffBotWire.ForRecipient(BuffBotWire.All, "Qwinnie");
+
     private static BuffBotHook Word(BuffBotProfile? profile = null) => new(BuffBotHookKind.Word, profile ?? BuffBotWire.All);
 
     private static string[] Tells(IEnumerable<BuffBotAct> acts) => [.. acts.Where(a => a.Kind == BuffBotActKind.Tell).Select(a => a.Text!)];
 
     // ------------------------------------------------------------------------------------------------ credits and the fee
+
+    [Fact]
+    public void A_zero_balance_leaves_time_to_pay_before_the_next_self_cast_and_never_delays_service()
+    {
+        var desk = new BuffBotDesk(BuffBotLedger.Outfit());
+        var ask = new BuffBotHook(BuffBotHookKind.Credits);
+        Assert.True(desk.CanStartUpkeep(12));
+        desk.Hear(At(66), ask, 12);
+        Assert.False(desk.CanStartUpkeep(13.25));
+        Assert.False(desk.CanStartUpkeep(19));
+        Assert.True(desk.CanStartUpkeep(20));
+
+        desk.Hear(At(66), new BuffBotHook(BuffBotHookKind.Give), 21);
+        desk.Hear(At(66), ask, 22);
+        Assert.True(desk.CanStartUpkeep(22));
+        desk.Hear(At(66, Other), ask, 23);
+        desk.Hear(At(66, Other), new BuffBotHook(BuffBotHookKind.Give), 24);
+        desk.Hear(At(66, Other), Word(), 25);
+        Assert.Equal(BuffBotPhase.Round, desk.Phase);
+        Assert.Equal(0, desk.Ledger.CreditsOf(Other));
+    }
 
     [Fact]
     public void A_scarab_given_is_one_credit_and_one_scarab_in_the_pack_and_the_bot_tells_the_count_which_the_wire_reads_back()
@@ -56,10 +79,10 @@ public sealed class BuffBotDeskTests
         Assert.Equal(BuffBotPhase.Round, desk.Phase);
         Assert.Equal(paid, desk.Round!.Charged);
         Assert.Equal(paid ? 1 : 2, desk.Ledger.CreditsOf(Qwinnie)); // one credit a round, from the fee's level
-        Assert.Equal(paid ? ["One credit spent, 1 left.", BuffBotWire.Begins(BuffBotWire.All)] : [BuffBotWire.Begins(BuffBotWire.All)], Tells(acts));
+        Assert.Equal(paid ? ["One credit spent, 1 left.", BuffBotWire.Begins(QwinnieAll)] : [BuffBotWire.Begins(QwinnieAll)], Tells(acts));
         Assert.Equal(BuffBotActKind.Turn, acts[0].Kind);
         Assert.Equal(BuffBotActKind.Round, acts[^1].Kind);
-        Assert.Same(BuffBotWire.All, acts[^1].Profile);
+        Assert.Same(QwinnieAll, acts[^1].Profile);
         Assert.Equal(60, BuffBotWire.FeeLevel);
     }
 
@@ -82,7 +105,7 @@ public sealed class BuffBotDeskTests
         desk.Hear(At(64), new BuffBotHook(BuffBotHookKind.Give), 0);
         desk.Hear(At(64), Word(), 1);
         var done = desk.RoundEnded(BuffBotRoundEnd.Completed, null, 40);
-        Assert.Equal([BuffBotWire.Done(BuffBotWire.All)], Tells(done));
+        Assert.Equal([BuffBotWire.Done(QwinnieAll)], Tells(done));
         Assert.Equal(1, desk.Ledger.CreditsOf(Qwinnie)); // a whole round keeps its credit
 
         desk.Hear(At(64), Word(BuffBotWire.Tusker), 50);
@@ -106,7 +129,7 @@ public sealed class BuffBotDeskTests
         Assert.Single(desk.Waiting);
 
         var after = desk.RoundEnded(BuffBotRoundEnd.Completed, null, 40);
-        Assert.Equal([BuffBotWire.Done(BuffBotWire.All), BuffBotWire.Begins(BuffBotWire.Tusker)], Tells(after)); // the next teller's round at once
+        Assert.Equal([BuffBotWire.Done(QwinnieAll), BuffBotWire.Begins(BuffBotWire.Tusker)], Tells(after)); // the next teller's round at once
         Assert.Equal(Other, desk.Round!.Caller.Guid);
         Assert.Empty(desk.Waiting);
     }
@@ -122,7 +145,7 @@ public sealed class BuffBotDeskTests
 
         // 1. The round finishes: its done line, and no leaving yet.
         var ended = desk.RoundEnded(BuffBotRoundEnd.Completed, null, 100);
-        Assert.Equal([BuffBotWire.Done(BuffBotWire.All)], Tells(ended));
+        Assert.Equal([BuffBotWire.Done(QwinnieAll)], Tells(ended));
         Assert.DoesNotContain(ended, a => a.Kind is BuffBotActKind.Say or BuffBotActKind.Leave);
         Assert.Equal((BuffBotPhase.Leaving, 135.0), (desk.Phase, desk.LeaveAt));
 
@@ -199,7 +222,7 @@ public sealed class BuffBotDeskTests
         var said = back.FindIndex(a => a.Kind == BuffBotActKind.Say);
         Assert.Equal("I am back. Tell me your word.", back[said].Text);
         Assert.True(said < back.FindIndex(a => a.Kind == BuffBotActKind.Tell)); // the back line first, then the kept asks
-        Assert.Equal(["You have 2 credits.", "One credit spent, 1 left.", BuffBotWire.Begins(BuffBotWire.All)], Tells(back)); // in the order asked
+        Assert.Equal(["You have 2 credits.", "One credit spent, 1 left.", BuffBotWire.Begins(QwinnieAll)], Tells(back)); // in the order asked
         Assert.Equal(BuffBotPhase.Round, desk.Phase);
         Assert.Empty(desk.Waiting);
     }

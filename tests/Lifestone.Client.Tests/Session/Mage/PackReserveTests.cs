@@ -28,7 +28,7 @@ public sealed class PackReserveTests
         foreach (var i in items)
         {
             var o = LootRulesTests.Item(i.Type, i.Value, i.Burden, i.Guid, i.Name, i.Wcid);
-            r.H.R.Reducer.OnCreateObject(r.H.R.Context, o.Created with { Weenie = o.Created.Weenie with { Header = o.Created.Weenie.Header | WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player } }, isUpdate: false);
+            r.H.R.Reducer.OnCreateObject(r.H.R.Context, o.Created with { Weenie = o.Created.Weenie with { Header = o.Created.Weenie.Header | WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player, MaterialType = i.Guid == RingCheap ? 34u : null, Workmanship = i.Guid == RingCheap ? 6f : null } }, isUpdate: false);
         }
 
         r.H.Describe(new PlayerDescriptionMsg { Inventory = [.. items.Select(i => new ContentDesc(i.Guid, 0))] });
@@ -67,6 +67,19 @@ public sealed class PackReserveTests
         Assert.Equal(CantripRoom.UnweighedRule, loot.Single(l => l.Guid == RingCheap).Rule);
         Assert.Equal(2, census["sell loot, an outfit piece no search has weighed"]);
         Assert.Equal(1, census["pack rule outfit-held (keep)"]); // the planned ring
+    }
+
+    [Fact]
+    public void An_unweighed_peridot_is_protected_even_while_waiting_for_an_Ust()
+    {
+        var state = PackAtTheReserve();
+        var book = HeldBook(SaleContext.For(state, GroundCatalog.Get("tusker-barracks"), "Qwinnie", new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>()));
+        var goals = SalvageGoals.For(state);
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [34] = new(1, 5) });
+        Assert.DoesNotContain(CantripRoom.SellLoot(state, book), item => item.Guid == RingCheap);
+        Assert.Contains(CantripRoom.SellLoot(state, book), item => item.Guid == RingDear);
+        goals.State(SalvageMode.Report, goals.Wants);
+        Assert.Contains(CantripRoom.SellLoot(state, book), item => item.Guid == RingCheap);
     }
 
     [Fact]

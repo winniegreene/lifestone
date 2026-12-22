@@ -491,6 +491,9 @@ public sealed record QuestCarry(int LinePercent, int ReserveBurden, IReadOnlyLis
 /// <param name="Max">The highest level, or null for none.</param>
 public sealed record QuestLevel(int Min, int? Max)
 {
+    /// <summary>Extra checks for starting a daily before its usual level. Never applies to a round already accepted.</summary>
+    public EarlyHunt? EarlyHunt { get; init; }
+
     /// <summary>True when <paramref name="level"/> is in the range.</summary>
     /// <param name="level">The character's level.</param>
     public bool Fits(int level) => level >= Min && (Max is not { } max || level <= max);
@@ -498,6 +501,9 @@ public sealed record QuestLevel(int Min, int? Max)
     /// <summary>The range as the logs print it: <c>1-40</c>, or <c>40+</c>.</summary>
     public override string ToString() => Max is { } max ? string.Create(CultureInfo.InvariantCulture, $"{Min}-{max}") : string.Create(CultureInfo.InvariantCulture, $"{Min}+");
 }
+
+/// <summary>The tested conditions for a mage to start a daily early, checked after her home pass.</summary>
+public sealed record EarlyHunt(int BeforeLevel, int Health, string BoltElement, int SpellLevel, int ProtectionSeconds);
 
 /// <summary>
 /// Item 8 (D118): when the ladder sends the climber on a quest, unprompted (the file's <c>ladder</c>): at <paramref name="FromLevel"/> or above and below <paramref name="BeforeLevel"/>. The limits are quest-file data, never constants (D26): the band is what keeps

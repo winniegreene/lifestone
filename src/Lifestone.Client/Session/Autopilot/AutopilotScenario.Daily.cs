@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -54,7 +55,8 @@ public sealed partial class AutopilotScenario
 
             var read = _options.QuestsByFile && Picks(level).Refusal(key) is { } word
                 ? new DailyRead(quest, DailyCall.Settings, word, null) // her file's word for the daily (off, command, or once and done) comes before the rule's own reads
-                : DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now);
+                : DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now,
+                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= LadderLoader.WarMage).PlanCastChance));
             _log.Info(LogCategory, $"{read.Line(mode, level)} ({why}; her ground {_ground.Key})");
             if (mode != DailyQuestMode.On)
             {

@@ -108,6 +108,7 @@ public sealed class SalvageRuleTests
         Assert.NotNull(run);
         Assert.Equal(SalvageRunState.Done, Finish(rig, run));
         Assert.False(rig.Session.State.Self.Inventory.Contains(mace));
+        Assert.Single(lines, line => line.Contains("status=salvaged", StringComparison.Ordinal) && line.Contains($"item=0x{mace:X8}", StringComparison.Ordinal));
         var bag = rig.World.Pack.Single(e => e.Wcid == OakBag);
         Assert.Equal(bag.Guid, Assert.Single(SalvageGoals.HeldBags(rig.Session.State, Oak)).Guid); // done only once the new bag is read, though ACE sends it last
 
@@ -118,6 +119,28 @@ public sealed class SalvageRuleTests
         Assert.Equal([axe], press.Items);
         Assert.Equal([bag.Guid, axe], press.Listed);
         Assert.Equal(ust, SalvageGoals.HeldUst(rig.Session.State));
+    }
+
+    [Fact]
+    public void A_late_take_corrects_the_miss_and_makes_the_pack_due_immediately()
+    {
+        using var rig = new CastRig(Visit());
+        _ = Spawn(rig, StandInWorld.UstWcid);
+        var mace = Spawn(rig, Mace);
+        var state = rig.Session.State;
+        var goals = Goals(rig, SalvageMode.On);
+        var lines = new List<string>();
+        MageLootItem[] items = [new(mace, "Mace", 1, 10, 1, Salvage: SalvageMode.On)];
+        goals.Ledger.Plan(state, 1, items, [mace], lines.Add);
+        goals.Ledger.Plan(state, 1, items, [mace], lines.Add);
+        goals.Ledger.Close(1, "closed", lines.Add);
+        goals.ReadAt = 10;
+        Assert.False(goals.Due(11));
+        goals.Ledger.PickedUp(state, mace, lines.Add);
+        Assert.True(goals.Due(11));
+        Assert.Equal(["eligible", "planned", "missed", "collected"], lines.Select(line => line.Split("status=")[1].Split(' ')[0]));
+        Assert.True(rig.Session.Actions.Drop(mace, ActionSource.Automation).IsCompleted);
+        Assert.True(state.Self.Inventory.Contains(mace));
     }
 
     [Fact]

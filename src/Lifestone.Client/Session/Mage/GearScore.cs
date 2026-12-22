@@ -431,7 +431,7 @@ public static class GearScore
 
         var type = a.Int(SelfEquipJudge.DamageTypeInt);
         var mod = intrinsic.Elemental;
-        var factor = WarFactor.Of(a, context.Element, mod, elementalAdd); // M6 16 Q4: the one factor, which the fight's line for a target reads of the caster in her hands (CasterWar)
+        var factor = WarFactor.Of(a, context.Element, mod, elementalAdd, context.Skills.Base(MageTemplate.WarMagic) ?? 0); // M6 16 Q4: the one factor, which the fight's line for a target reads of the caster in her hands (CasterWar)
         var onElement = factor.OnElement;
         var war = onElement ? ((mod ?? 1.0) - 1.0 + elementalAdd) * 100.0 : 0.0;
         var spirit = elementalAdd > 0 ? string.Create(CultureInfo.InvariantCulture, $" + Spirit Drinker {elementalAdd:0.##}") : string.Empty;
@@ -454,7 +454,8 @@ public static class GearScore
         if (cleaves || tough)
         {
             war = (((1.0 + (war / 100.0)) * cleave * (tough ? 1.0 / MasteryBonus : 1.0)) - 1.0) * 100.0;
-            warNote += (cleaves ? string.Create(CultureInfo.InvariantCulture, $"; resistance cleaving x{cleave:0.###} on it (a target under a larger vulnerability takes that instead: not read, TODO(m6-caster-cleave-under-vuln))") : string.Empty)
+            var effect = context.Element == 16 && WarFactor.RendsFire(a) ? "Fire Rending" : "resistance cleaving";
+            warNote += (cleaves ? string.Create(CultureInfo.InvariantCulture, $"; {effect} x{cleave:0.###} on it (a target under a larger vulnerability takes that instead: not read, TODO(m6-caster-cleave-under-vuln))") : string.Empty)
                 + (tough ? string.Create(CultureInfo.InvariantCulture, $"; tough to master: no x{MasteryBonus:0.##} mastery bonus, which every other caster has") : string.Empty);
         }
         var own = intrinsic.ManaConversion;

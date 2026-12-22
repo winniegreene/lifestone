@@ -30,13 +30,16 @@ public static class TestAccounts
     public const string BuffBotCharacter = "Koji the Enchanter";
 
     /// <summary>The live test character's account (docs/session.md section 219): Dora, whose build is granted, and nothing else logs in there.</summary>
+    public const string Wren = "wren";
+    public const string WrenCharacter = "Wren the Blurry";
+
     public const string Dora = "dora";
 
     /// <summary>The live test character.</summary>
     public const string DoraCharacter = "Dora";
 
     /// <summary>The account keys, in lane order, then the model's own, the bot's and the live test character's.</summary>
-    public static IReadOnlyList<string> Keys { get; } = [Test, Melee, Archer, Tools, Qwinnie, BuffBot, Dora];
+    public static IReadOnlyList<string> Keys { get; } = [Test, Melee, Archer, Tools, Qwinnie, BuffBot, Dora, Wren];
 
     /// <summary>Per account key, its characters.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> Characters { get; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
@@ -47,6 +50,7 @@ public static class TestAccounts
         [Tools] = ["Lifestone Throwaway", "Lifestone Tools"],
         [Qwinnie] = ["Qwinnie"],
         [BuffBot] = [BuffBotCharacter],
+        [Wren] = [WrenCharacter],
         [Dora] = [DoraCharacter],
     };
 

@@ -69,6 +69,7 @@ public sealed class SalvageRun
     private double _until;
     private ActionHandle? _handle;
     private int _tries;
+    private readonly HashSet<uint> _sent = [];
 
     private SalvageRun(SalvageGoals goals, SalvagePress press, uint tool, int unitsBefore, Action<string, bool> log)
     {
@@ -95,7 +96,9 @@ public sealed class SalvageRun
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="ground">The ground, for the sale's context.</param>
-    public static IReadOnlyList<uint> Candidates(GameState state, HuntingGround ground)
+    public static IReadOnlyList<uint> Candidates(GameState state, HuntingGround ground) => Candidates(state, ground, null);
+
+    private static IReadOnlyList<uint> Candidates(GameState state, HuntingGround ground, Action<string>? audit)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(ground);
@@ -110,6 +113,11 @@ public sealed class SalvageRun
             }
 
             var answer = SaleVerdict.Of(guid, item, inSidePack, book ??= SaleDesk.For(state).BookOn(ground));
+            if (goals.Acting && audit is not null)
+            {
+                goals.Ledger.Held(guid, item, answer.Rule, audit);
+            }
+
             if (goals.Acting ? answer.Rule == SalvageGoals.HeldRow : answer.Action == PackAction.Sell)
             {
                 found.Add(guid);
@@ -138,7 +146,7 @@ public sealed class SalvageRun
         }
 
         goals.ReadAt = clock;
-        var candidates = Candidates(state, ground);
+        var candidates = Candidates(state, ground, line => log(line, false));
         if (candidates.Count == 0)
         {
             return null;
@@ -238,6 +246,10 @@ public sealed class SalvageRun
                 }
 
                 _handle = _goals.Window?.Press();
+                if (_handle is not null)
+                {
+                    _sent.UnionWith(_listed);
+                }
                 if (_handle is null)
                 {
                     _log("salvage: the salvage window had nothing to press: the salvage is sent without it", true);
@@ -306,6 +318,7 @@ public sealed class SalvageRun
 
     private void Send(IGameSessionView session, double clock)
     {
+        _sent.UnionWith(_listed);
         _handle = session.Actions.Salvage(_tool, [.. _listed], ActionSource.Automation);
         _stage = Stage.Waiting;
         _until = clock + AnswerSeconds;
@@ -316,12 +329,29 @@ public sealed class SalvageRun
         _goals.Window?.Close();
         _goals.ReadAt = double.NegativeInfinity; // another material may be waiting
         var material = _press.Material;
+        var gained = BagUnitsHeld(state, material) > _unitsBefore;
+        var confirmed = 0;
+        foreach (var guid in _press.Items)
+        {
+            var ok = gained && _sent.Contains(guid);
+            _goals.Ledger.Record(guid, ok ? "salvaged" : "unconfirmed", ok ? "bag-gain" : "no-proof", line => _log(line, false));
+            if (ok)
+            {
+                confirmed++;
+            }
+        }
+
+        if (confirmed == 0)
+        {
+            return State = SalvageRunState.Done;
+        }
+
         var bags = SalvageGoals.HeldBags(state, material.Id);
         var full = SalvageGoals.FullBags(state, material.Id);
         var part = bags.Where(b => b.Units < SalvageMaterials.BagUnits).Sum(b => b.Units);
         var want = _goals.Wants.TryGetValue(material.Id, out var w) ? w.FullBags : 0;
         _log(string.Create(CultureInfo.InvariantCulture, $"salvage: check after: the {_press.Items.Count} item(s) are gone; {material.Name}: {full} of {want} full bags held, banked or stored, {part} units in part bags (bags in her packs: {string.Join(", ", bags.Select(b => b.Units))})"), false);
-        ArmourSetMemory.For(state).Say(AutopilotPlain.Salvaged(material.Name, _press.Items.Count, full, want, part));
+        ArmourSetMemory.For(state).Say(AutopilotPlain.Salvaged(material.Name, confirmed, full, want, part));
         return State = SalvageRunState.Done;
     }
 }

@@ -64,6 +64,7 @@ internal enum HeadlessScenario
     /// deposits), and hands back what it banked, until <c>--quit-after</c> (none: it runs until it is stopped). Its ledger and its bank's notebook are files in the backend's runtime folder (<c>buffbot</c>).
     /// </summary>
     BotRun,
+    WrenRun,
 
     /// <summary>The villa track's live proof on Lifestone Throwaway (account test-tools only; M6 villa): grants by the mod's verbs, then buys apartment 4051 through the guardian window, pays its rent, recalls home and moves an item through the storage chest (<c>VillaProofScenario</c>); changes the character.</summary>
     VillaProof,
@@ -245,6 +246,7 @@ internal sealed record HeadlessOptions
                             ("climber-create", HeadlessScenario.ClimberCreate),
                             ("bot-create", HeadlessScenario.BotCreate),
                             ("bot-run", HeadlessScenario.BotRun),
+                            ("wren-run", HeadlessScenario.WrenRun),
                             ("villa-proof", HeadlessScenario.VillaProof),
                             ("dora-build", HeadlessScenario.DoraBuild)),
                     };
@@ -362,6 +364,12 @@ internal sealed record HeadlessOptions
             // M4 P4 (D31): the fighter-build and hunt scenarios also run on the account of a fighter template (test-melee, test-archer); every other scenario stays on test.
             // M4 P5a C4: so does the buff scenario, on the account of a fighter with a caster (the Brawler's and the Archer's; the Hunter has none and buffs nobody).
             errors.Add($"--account: --scenario={(o.Scenario switch { HeadlessScenario.Gear => "gear", HeadlessScenario.Buff => "buff", HeadlessScenario.Fight => "fight", HeadlessScenario.DeathAndRegear => "death-and-regear", HeadlessScenario.Hunt => "hunt", HeadlessScenario.Wayfind => "wayfind", HeadlessScenario.FighterBuild => "fighter-build", HeadlessScenario.ClimberCreate => "climber-create", _ => "mage-build" })} runs on {(fighterScenario ? "the account of a fighter template (" + string.Join(", ", FighterTemplate.All.Select(t => t.AccountKey)) + ")" : buffScenario ? "the default test account '" + Program.DefaultAccount + "' or the account of a fighter with a caster (" + string.Join(", ", FighterTemplate.All.Where(t => t.Kit.HasCaster).Select(t => t.AccountKey)) + ")" : "the default test account '" + Program.DefaultAccount + "'")} only; the value is not shown");
+        }
+
+        if (o.Scenario == HeadlessScenario.WrenRun &&
+            (session.Account != Lifestone.Client.Session.Credentials.TestAccounts.Wren || session.Character is not null || o.CreateCharacter is not null))
+        {
+            errors.Add("--scenario=wren-run requires --account=wren and a fixed character");
         }
 
         if (o.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotRun)
@@ -506,7 +514,7 @@ internal sealed record HeadlessOptions
             errors.Add("--fresh-character: it excludes --fighter-recreate (the first deletes the live character whatever it is, the second only when its attributes differ)");
             fresh = false;
         }
-        else if (fresh && !(o.Scenario is HeadlessScenario.MageBuild or HeadlessScenario.ClimberCreate or HeadlessScenario.DoraBuild || (o.Scenario == HeadlessScenario.FighterBuild && fighter is not null && fighter.Key != FighterTemplate.Hunter.Key)))
+        else if (fresh && !(o.Scenario is HeadlessScenario.MageBuild or HeadlessScenario.ClimberCreate or HeadlessScenario.DoraBuild or HeadlessScenario.WrenRun || (o.Scenario == HeadlessScenario.FighterBuild && fighter is not null && fighter.Key != FighterTemplate.Hunter.Key)))
         {
             errors.Add("--fresh-character: only --scenario=fighter-build on the Brawler (test-melee) or the Archer (test-archer) and --scenario=mage-build on the default account takes it; the Hunter, any other account and every other scenario refuse it");
             fresh = false;

@@ -133,7 +133,7 @@ public sealed partial class ResupplyRun
         foreach (var (guid, o, inSidePack) in PackItems().Select(p => (p.Guid, p.Object, false)).Concat(SidePackSales().Select(p => (p.Guid, p.Object, true)))) // the components in the side packs too, and a piece the gear keep lets go where it lies
         {
             var caster = (o.ItemType & SelfEquipJudge.CasterType) != 0;
-            if (!caster && S.TryGetAppraisal(guid, out var appraisal) && KeepAsideRule.NeedsAppraisal(o.ItemType) && book.Cantrips.GreatOf(appraisal, SpellNameOf) is { Count: > 0 } verdicts
+            if (!caster && !book.WorkArmor(o) && S.TryGetAppraisal(guid, out var appraisal) && KeepAsideRule.NeedsAppraisal(o.ItemType) && book.Cantrips.GreatOf(appraisal, SpellNameOf) is { Count: > 0 } verdicts
                 && CantripVerdictLog.Once(guid, o.Name, verdicts, "the sale") is { } line)
             {
                 Log(line); // M6 14 useful cantrips (the owner, 2026-11-16): only a useful great cantrip keeps a piece from the sale, her skills read live

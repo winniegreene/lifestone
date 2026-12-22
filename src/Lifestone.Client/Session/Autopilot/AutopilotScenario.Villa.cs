@@ -392,13 +392,16 @@ public sealed partial class AutopilotScenario
             if (SalvageGoals.For(state).StoresBag(o))
             {
                 // a full bag of salvage goes to the bank first: into the chests when the bot is off this trip's way, or its room rule sent it here
-                if (!bankOnWay || keep.ToVilla.Contains(guid))
+                if (!Scenarios.WrenOffice.Paired(state) && (!bankOnWay || keep.ToVilla.Contains(guid)))
                 {
                     rows.Add((guid, worn, false, true, heldBack));
                 }
 
                 continue;
             }
+
+            if (Scenarios.WrenArmor.Held(state, o) && (!keepActs || keep.Answer(guid) is not { Held: true }))
+                continue;
 
             if (keepActs && keep.Answer(guid) is { } answer)
             {

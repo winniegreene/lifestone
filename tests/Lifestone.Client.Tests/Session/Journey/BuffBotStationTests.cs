@@ -100,6 +100,25 @@ public sealed partial class BuffBotStationTests
         /// <summary>D138: the gives heard: the session clock and the item's id.</summary>
         public List<(double At, uint Item)> Given { get; } = [];
 
+        /// <summary>Scripted responses to individual attempts, before the normal exchange.</summary>
+        public Queue<Action> GiveResponses { get; } = new();
+
+        public void ScarabsLeft(uint count) => T.R.Raw(AceM3Writers.SetStackSize(1, Given[^1].Item, count, count));
+
+        public void TooBusyToAccept()
+        {
+            T.R.Server((p, s) => AceWireWriters.WeenieErrorWithString(p, s, 0x001E, BuffBotWire.Name));
+            GiveFailed();
+        }
+
+        public void TooBusyToGive()
+        {
+            T.R.WeenieError(0x001D);
+            GiveFailed();
+        }
+
+        private void GiveFailed() => T.R.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, Given[^1].Item, 0));
+
         /// <summary>D138: the give is examined and handed back (ACE's Refuse emote line) in place of taken.</summary>
         public bool RefuseGive { get; set; }
 
@@ -206,6 +225,12 @@ public sealed partial class BuffBotStationTests
             {
                 var item = gives[Given.Count].Guid;
                 Given.Add((Now, item));
+                if (GiveResponses.TryDequeue(out var response))
+                {
+                    After(0.2, response);
+                    continue;
+                }
+
                 if (RefuseGive)
                 {
                     After(0.7, () => T.R.H.ServerMessage($"You allow {BuffBotWire.Name} to examine your {BuffBotWire.FeeName}."));

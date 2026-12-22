@@ -335,6 +335,7 @@ public abstract partial class QuestStepLeg
         }
 
         var plan = judge.Plan(corpseName, state.Self.Name, items, load.Burden, limit, Quartermaster.PackView.MainPackFree(state), stonesWanted: ItemManaKeeper.StonesWanted(state), stoneBar: ItemManaKeeper.StoneBar(state));
+        Quartermaster.SalvageGoals.For(state).Ledger.Plan(state, corpse, items, plan.Kept, line => Log(line));
         Log($"loot: plan for 0x{corpse:X8} by the hunt's rule (burden {load.Burden} of {load.Capacity}{(LootLoadPercent == 100 ? string.Empty : $", the line {LootLoadPercent}%")}): {plan.Summary()}");
         return plan;
     }

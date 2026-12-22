@@ -375,7 +375,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
             }
 
             var reads = new List<BuffBotLineRead>();
-            var profile = Context.Facts.BuffBotProfile; // the run's profile (the option's word, 'all' by default): the stop is due by its lines and tells its key
+            var profile = BuffBotWire.ForRecipient(Context.Facts.BuffBotProfile, S.State.Self.Name); // the run's profile (the option's word, 'all' by default): the stop is due by its lines and tells its key
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, reads);
             var least = BuffBotRule.MinRemaining(reads);
             if (!BuffBotRule.Due(reads))

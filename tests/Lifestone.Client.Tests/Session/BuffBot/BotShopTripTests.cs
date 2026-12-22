@@ -116,6 +116,55 @@ public sealed class BotShopTripTests
         }
     }
 
+    [Fact]
+    public void Wren_rechecks_the_pack_shortfall_at_Renald_and_returns_to_her_post()
+    {
+        var rig = new VendorRig();
+        var vendor = WrenStorage.Shop;
+        rig.Place(vendor.Guid, vendor.Name, x: 8, y: 20);
+        var shops = new ScriptedShop(rig);
+        var shop = shops.Add(vendor.Guid, VendorRig.RenaldMask);
+        var ware = vendor.Sells.Single(w => w.Wcid == BotKit.PackWcid);
+        shop.Rows.Add((-1, TaperRow, ware.Name, ware.Wcid, 0x200, ware.Price));
+        shop.ContainerTypes[ware.Wcid] = 1;
+        rig.Arrive(Pack, "Sack", 166, 0x200, 65);
+        rig.Put(Pack, containerType: 1);
+        rig.Tick();
+        Assert.Equal(5, WrenStorage.Order(rig.State)!.Count);
+
+        var walks = new List<TravelRequest>();
+        var post = BotBrainScenario.PostDestination(WrenScenario.Post);
+        var trip = new BotShopTrip((_, request, _) =>
+        {
+            walks.Add(request);
+            return new Leg(null);
+        }, post, 1, _ => { }) { Order = new(WrenStorage.Shop, WrenStorage.Order) };
+
+        for (var i = 0; i < 4; i++)
+        {
+            var pack = rig.NextGuid();
+            rig.Arrive(pack, ware.Name, ware.Wcid, 0x200, 65);
+            rig.Put(pack, containerType: 1);
+        }
+        rig.Tick();
+        var view = new J3aView(rig.R);
+        var result = ScenarioStatus.Running;
+        for (var i = 0; i < 400 && result == ScenarioStatus.Running; i++)
+        {
+            result = trip.Step(view, view.Clock.Now);
+            rig.Tick(0.25);
+            shops.Pump();
+            rig.Tick();
+        }
+
+        Assert.Equal(ScenarioStatus.Succeeded, result);
+        Assert.Equal(2, walks.Count);
+        Assert.Equal(post, walks[1].Destination);
+        Assert.Equal(1, trip.Bought);
+        Assert.Equal(10_000 - ware.Price, rig.State.Self.Qualities.CoinValue);
+        Assert.Null(WrenStorage.Order(rig.State));
+    }
+
     private static void AssertThereAndBack(Bot bot)
     {
         Assert.Equal(2, bot.Walks.Count);
