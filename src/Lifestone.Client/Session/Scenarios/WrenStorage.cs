@@ -66,6 +66,7 @@ internal sealed class WrenStorage(ILogSink log)
         if (now < _retryAt || !inventory.ListsComplete) return null;
         var caster = WrenCasters.File(state, WrenCasters.Roster());
         if ((caster ?? (bags.Count == 0 ? null : Next(state, bags))) is not { } move) return null;
+        if (inventory.Find(move.Item).Kind is not (InventoryPlaceKind.MainPack or InventoryPlaceKind.InSidePack)) return null;
         _pending = move;
         log.Info("wren", $"filing 0x{move.Item:X8} in 0x{move.Container:X8} slot {move.Slot}");
         return session.Actions.MoveToPack(move.Item, move.Container, move.Slot, ActionSource.Automation);
