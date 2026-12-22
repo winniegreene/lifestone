@@ -27,6 +27,8 @@
     Resume from the existing climber: steps 1 and 2 are skipped, with a WARN that their counts are not in the sum, and her settings file is kept. Without it she is re-created, and a settings file of hers that
     is not her template's is renamed aside (Autopilot-<climber>.ini.before-<UTC time>) and the template copied in its place.
 
+.PARAMETER SoloResume
+    Resume an existing Qwinnie from before Wren pairing. Requires -SkipCreate and refuses a paired run.
 .PARAMETER OutDir
     Where the step logs and the verdict go. Default cache\m6\climb\<UTC time>.
 
@@ -177,6 +179,7 @@ param(
     [ValidateRange(1, 275)]
     [int] $TargetLevel = 10,
     [switch] $SkipCreate,
+    [switch] $SoloResume,
     [string] $OutDir = '',
     [switch] $NoBuild,
     [switch] $AllowStaleBuild,
@@ -235,6 +238,9 @@ Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -Dis
 Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
 if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinnie' -or $TargetLevel -lt 80 -or $Finish -ne 'wand,villa')) {
     throw 'M6 requires -OneWindow -NoOrders -Climber Qwinnie -TargetLevel 80 (or higher) -Finish wand,villa'
+}
+if ($SoloResume -and (!$SkipCreate -or $Climber -ne 'Qwinnie' -or $OneWindow)) {
+    throw '-SoloResume requires -Climber Qwinnie -SkipCreate and the existing character.'
 }
 if ($Climber -eq 'Qwinnie' -and -not $SteerRun) {
     # Publish the gear and career sheets on both creation and resume. Only explicit desks can take orders.
@@ -435,7 +441,9 @@ if ($PlanOnly) {
     $levelText = if ((& $fileDecides 'stop_at_level') -and -not $PSBoundParameters.ContainsKey('TargetLevel')) { "the settings file ($($settingsFile.Settings['stop_at_level']))" } else { "$TargetLevel" }
     $minutesPlan = if ((& $fileDecides 'stop_after_minutes') -and -not $PSBoundParameters.ContainsKey('Minutes')) { "the settings file ($($settingsFile.Settings['stop_after_minutes']))" } else { $minutesText }
     $lootText = if ((& $fileDecides 'loot') -and -not $NoLoot) { "the settings file ($($settingsFile.Settings['loot']))" } elseif ($NoLoot) { 'off (-NoLoot)' } else { 'on' }
-    if ($Climber -eq 'Qwinnie') {
+    if ($SoloResume) {
+        Write-Host '[climb] solo resume of an existing Qwinnie without a Wren pairing'
+    } elseif ($Climber -eq 'Qwinnie') {
         Write-Host "[climb] Wren the Blurry: --scenario=wren-run --account=wren $(if ($SkipCreate) { '(resume pair)' } else { '--fresh-character (reset both characters)' })"
     }
     Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
@@ -636,7 +644,14 @@ try {
         if ($g.ExitCode -ne 0) { throw "the grounds could not be brought up to date (exit code $($g.ExitCode)); see $(Join-Path $OutDir 'grounds-ready.log')" }
     }
 
-    if ($Climber -eq 'Qwinnie') {
+    if ($SoloResume) {
+        if (Test-Path -LiteralPath (Join-Path $runtime 'wren/current')) {
+            throw 'A Wren pairing exists. Resume the pair without -SoloResume.'
+        }
+        $env:LIFESTONE_WREN_DIR = $null
+        $env:LIFESTONE_WREN_RUN = $null
+        Write-Climb '[climb] solo resume of an existing Qwinnie without a Wren pairing'
+    } elseif ($Climber -eq 'Qwinnie') {
         # A single work order survives a resumed climb. Fresh characters get a new directory.
         $root = Join-Path $runtime 'wren'
         [void][IO.Directory]::CreateDirectory($root)

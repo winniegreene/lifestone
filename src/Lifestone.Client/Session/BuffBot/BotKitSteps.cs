@@ -104,6 +104,17 @@ public static class BotKitSteps
     /// <summary>The first character option word's allow-gives bit (retail's option table, <c>PlayerOptionTable</c>: AllowGive, word 1, 0x40).</summary>
     public const uint AllowGiveOption = 0x40;
 
+    /// <summary>Only missing kit spells. An existing bot can learn a new line without changing its pack, stats or ties.</summary>
+    public static BotKitStep SpellsOnly(BotKitPlan plan, BotKitSnapshot bot)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(bot);
+        var unknown = plan.Spells.Where(id => !bot.Known.Contains(id)).Take(PlayerTools.MaxSpellIds).ToArray();
+        return unknown.Length == 0
+            ? new(BotKitStepKind.Done, "all kit spells known")
+            : new(BotKitStepKind.Learn, string.Create(CultureInfo.InvariantCulture, $"learn {unknown.Length} spell(s) of {plan.Spells.Count} ({plan.Spells.Count(bot.Known.Contains)} known)"), Spells: unknown);
+    }
+
     /// <summary>The step to send now.</summary>
     /// <param name="plan">The kit.</param>
     /// <param name="xp">The dat's XpTable.</param>
@@ -174,10 +185,10 @@ public static class BotKitSteps
             return raise;
         }
 
-        var unknown = plan.Spells.Where(id => !bot.Known.Contains(id)).Take(PlayerTools.MaxSpellIds).ToArray();
-        if (unknown.Length > 0)
+        var spells = SpellsOnly(plan, bot);
+        if (spells.Kind == BotKitStepKind.Learn)
         {
-            return new(BotKitStepKind.Learn, string.Create(c, $"learn {unknown.Length} spell(s) of {plan.Spells.Count} ({plan.Spells.Count(bot.Known.Contains)} known)"), Spells: unknown);
+            return spells;
         }
 
         foreach (var grant in plan.Items)

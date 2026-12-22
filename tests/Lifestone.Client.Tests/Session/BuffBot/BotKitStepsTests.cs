@@ -37,6 +37,17 @@ public sealed class BotKitStepsTests
     private static BotKitSnapshot Raised(BotKitPlan plan, params BotHeld[] held) => new(Bot, 0, Stats(plan, top: true), plan.Spells.ToHashSet(), held, 0);
 
     [Fact]
+    public void Spells_only_leaves_XP_supplies_and_equipment_unchanged_even_on_a_bare_bot()
+    {
+        var plan = Plan();
+        var before = Bare(plan) with { Known = plan.Spells.Skip(1).ToHashSet() };
+        var step = BotKitSteps.SpellsOnly(plan, before);
+        Assert.Equal(BotKitStepKind.Learn, step.Kind);
+        Assert.Equal([plan.Spells[0]], step.Spells);
+        Assert.Equal(BotKitStepKind.Done, BotKitSteps.SpellsOnly(plan, before with { Known = plan.Spells.ToHashSet() }).Kind);
+    }
+
+    [Fact]
     public void A_bare_bot_first_asks_the_whole_experience_its_raises_cost()
     {
         var plan = Plan();

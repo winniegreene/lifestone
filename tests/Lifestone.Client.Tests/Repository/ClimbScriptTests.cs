@@ -101,6 +101,22 @@ public sealed class ClimbScriptTests
     }
 
     [Fact]
+    public void Solo_resume_is_only_for_an_existing_unpaired_Qwinnie()
+    {
+        var script = RepositoryFiles.PathOf("tools", "climb.ps1");
+        var solo = Pwsh("-File", script, "-PlanOnly", "-Climber", "Qwinnie", "-SkipCreate", "-SoloResume", "-TargetLevel", "126");
+        Assert.Equal(0, solo.ExitCode);
+        Assert.Contains("solo resume", solo.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("--scenario=wren-run", solo.Output, StringComparison.Ordinal);
+        Assert.Contains("--autopilot-level=126", solo.Output, StringComparison.Ordinal);
+        Assert.NotEqual(0, Pwsh("-File", script, "-PlanOnly", "-Climber", "Qwinnie", "-SoloResume").ExitCode);
+        Assert.NotEqual(0, Pwsh("-File", script, "-PlanOnly", "-SkipCreate", "-SoloResume").ExitCode);
+        var paired = Pwsh("-File", script, "-PlanOnly", "-Climber", "Qwinnie", "-SkipCreate");
+        Assert.Equal(0, paired.ExitCode);
+        Assert.Contains("--scenario=wren-run --account=wren (resume pair)", paired.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void With_no_minutes_the_level_up_job_has_no_time_rule_and_the_game_a_weeks_timeout()
     {
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-TargetLevel", "80");

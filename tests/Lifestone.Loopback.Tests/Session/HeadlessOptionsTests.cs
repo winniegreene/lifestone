@@ -58,7 +58,7 @@ public sealed class HeadlessOptionsTests
     }
 
     [Theory]
-    [InlineData("--scenario=walk", "--scenario: 'walk' is not one of login, holtburg-laps, academy-exit, mage-build, fighter-build, gear, buff, fight, death-and-regear, hunt, wayfind, journey, autopilot, climber-create, bot-create, bot-run, wren-run, villa-proof, dora-build")]
+    [InlineData("--scenario=walk", "--scenario: 'walk' is not one of login, holtburg-laps, academy-exit, mage-build, fighter-build, gear, buff, fight, death-and-regear, hunt, wayfind, journey, autopilot, climber-create, bot-create, bot-spells, bot-run, wren-run, villa-proof, dora-build")]
     [InlineData("--laps=0", "--laps: '0' is not 1 to 1000")]
     [InlineData("--laps=many", "--laps: 'many' is not an integer")]
     [InlineData("--quit-after=-5", "--quit-after: '-5' is not a positive number of seconds")]
@@ -108,6 +108,18 @@ public sealed class HeadlessOptionsTests
         Assert.Equal(("auto-some-dungeon-0abc", "cache/auto-ground/x"), (generated.DoraHop, generated.DoraGroundsDir));
         Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=89", "--dora-hop=../x", "--dora-grounds-dir=cache/auto-ground/x"]).Errors, e => e.StartsWith("--dora-hop: '../x' is not a hunting ground's key", StringComparison.Ordinal));
         Assert.Contains(HeadlessOptions.Parse(["--scenario=dora-build", "--account=dora", "--dora-level=89", "--dora-grounds-dir=cache/auto-ground/x"]).Errors, e => e.StartsWith("--dora-grounds-dir: it names the folder --dora-hop's ground is read from", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Bot_spells_requires_the_bot_account_and_refuses_creation_and_other_names()
+    {
+        var ok = HeadlessOptions.Parse(["--scenario=bot-spells", "--account=buffbot"]);
+        Assert.Empty(ok.Errors);
+        Assert.Equal(HeadlessScenario.BotSpells, ok.Scenario);
+        Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=bot-spells", "--account=qwinnie"]).Errors);
+        Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=bot-spells", "--account=buffbot", "--create-character=Koji"]).Errors);
+        Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=bot-spells", "--account=buffbot", "--character=Dora"]).Errors);
+        Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=bot-spells", "--account=buffbot", "--fresh-character"]).Errors);
     }
 
     /// <summary>M6 item 17 R3c: bot-run, the real bot's day, has bot-create's account and name rules.</summary>

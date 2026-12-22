@@ -8,6 +8,8 @@ Koji includes Odif's Boon (Fealty Other VII) in each of Qwinnie's hunting buff r
 
 Use the normal sprint or a Qwinnie climb. Preview either script with `-PlanOnly`. A fresh run replaces Wren and Qwinnie. The server mod must include Wren in `CharPurgeRules` for resets. Koji needs a kit built with the Leadership, Loyalty, Armor Tinkering and Weapon Tinkering spells. The sprint prepares Koji. A direct climb expects him to be ready.
 
+For an existing solo Qwinnie whose climb predates Wren, use `-Climber Qwinnie -SkipCreate -SoloResume`. This leaves the character and her progress intact. An existing pairing blocks this option. To bring an offline Koji up to date before starting him, use `--scenario=bot-spells --account=buffbot` on the headless host. It teaches only missing kit spells and preserves his bank, stock, stats and portal ties.
+
 The climb runs the headless host with `--scenario=wren-run --account=wren` and adds `--fresh-character` only for a fresh start. A paired `-SkipCreate` reads the existing run from `server/runtime/wren/current`. It cannot reconstruct a pair from an older solo run. A lock prevents two climbs from operating Wren concurrently. The climb's output includes `wren.log` and `wren.log.err`.
 
 Wren begins as an Aluvian woman with specialized Leadership and all four tinkering skills trained. She raises Leadership, Armor Tinkering and Focus first, with smaller shares for the remaining skills and supporting attributes. She receives no kit or XP grants. Augmentation gems remain a future task through normal gameplay.

@@ -54,6 +54,9 @@ public sealed class BotKitScenario : IScenario
     /// <inheritdoc/>
     public string Name => ScenarioName;
 
+    /// <summary>Teach missing kit spells to an existing bot and leave all other kit steps alone.</summary>
+    public bool SpellsOnly { get; init; }
+
     /// <inheritdoc/>
     public string Stage { get; private set; } = "start";
 
@@ -78,7 +81,7 @@ public sealed class BotKitScenario : IScenario
         if (Stage == "start")
         {
             _log.Info(LogCategory, _plan.Describe());
-            if (_banked is null)
+            if (!SpellsOnly && _banked is null)
             {
                 _log.Warn(LogCategory, "no bank notebook was handed to the kit: every item in the main pack counts as the bot's own and goes to its side pack (the headless host hands it the notebook's items: Program.BankedItems)");
             }
@@ -138,7 +141,8 @@ public sealed class BotKitScenario : IScenario
             return Waiting(session, "the player description or the inventory has not arrived");
         }
 
-        var next = BotKitSteps.Next(_plan, _xp, Read(session.State));
+        var snapshot = Read(session.State);
+        var next = SpellsOnly ? BotKitSteps.SpellsOnly(_plan, snapshot) : BotKitSteps.Next(_plan, _xp, snapshot);
         switch (next.Kind)
         {
             case BotKitStepKind.Done:

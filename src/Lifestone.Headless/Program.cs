@@ -417,7 +417,7 @@ internal static class Program
                 HeadlessScenario.AcademyExit => AcademyExitQuitAfterSeconds,
                 HeadlessScenario.MageBuild => MageBuildQuitAfterSeconds,
                 HeadlessScenario.ClimberCreate => ClimberCreateQuitAfterSeconds,
-                HeadlessScenario.BotCreate => BotCreateQuitAfterSeconds,
+                HeadlessScenario.BotCreate or HeadlessScenario.BotSpells => BotCreateQuitAfterSeconds,
                 HeadlessScenario.DoraBuild => DoraBuildQuitAfterSeconds,
                 HeadlessScenario.VillaProof => VillaProofQuitAfterSeconds,
                 HeadlessScenario.FighterBuild => FighterBuildQuitAfterSeconds,
@@ -505,7 +505,7 @@ internal static class Program
                     var creationPolicy = filePolicy ?? throw new ArgumentException("--scenario=climber-create reads her creation (endurance_for_coordination, look) from her settings file: give --settings-file");
                     scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, options.Autopilot.BuffBot), log, climber: JourneyPlans.ClimberOn(options.Session.Account).Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.ClimberOrderLine(options.Autopilot.BuffBot));
                 }
-                else if (options.Scenario == HeadlessScenario.BotCreate)
+                else if (options.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotSpells)
                 {
                     // M6 item 17 R2 (D142, D143): the real buff bot, found or created as the Sho of BotKit's intent, then its kit; every number from the dats.
                     var xp = XpTableData.Load(dats);
@@ -517,10 +517,14 @@ internal static class Program
                     }
 
                     kit = kit with { Ties = [.. settings.Set] };
-                    scenario = new LoginScenario(character: TestAccounts.BuffBotCharacter, createCharacter: TestAccounts.BuffBotCharacter, skillClasses: kit.Intent.SkillAdvancementClasses, play: new Lifestone.Client.Session.BuffBot.BotKitScenario(kit, xp, log, BankedItems(runtime, log)))
-                    {
-                        CreateIntent = kit.Intent,
-                    };
+                    var spellsOnly = options.Scenario == HeadlessScenario.BotSpells;
+                    var setup = new Lifestone.Client.Session.BuffBot.BotKitScenario(kit, xp, log, spellsOnly ? null : BankedItems(runtime, log)) { SpellsOnly = spellsOnly };
+                    scenario = spellsOnly
+                        ? new LoginScenario(character: TestAccounts.BuffBotCharacter, createCharacter: null, skillClasses: null, play: setup)
+                        : new LoginScenario(character: TestAccounts.BuffBotCharacter, createCharacter: TestAccounts.BuffBotCharacter, skillClasses: kit.Intent.SkillAdvancementClasses, play: setup)
+                        {
+                            CreateIntent = kit.Intent,
+                        };
                 }
                 else if (options.Scenario == HeadlessScenario.DoraBuild)
                 {

@@ -59,6 +59,9 @@ internal enum HeadlessScenario
     /// </summary>
     BotCreate,
 
+    /// <summary>Teach missing kit spells to the existing Koji on buffbot without creating or restocking him.</summary>
+    BotSpells,
+
     /// <summary>
     /// M6 item 17 R3c and R4b: the real buff bot's day on the account buffbot (<c>BotBrainScenario</c>): it logs Koji in, takes its post, answers tells (the profiles' rounds, the credits, the bank's words) and gives (credits,
     /// deposits), and hands back what it banked, until <c>--quit-after</c> (none: it runs until it is stopped). Its ledger and its bank's notebook are files in the backend's runtime folder (<c>buffbot</c>).
@@ -245,6 +248,7 @@ internal sealed record HeadlessOptions
                             ("autopilot", HeadlessScenario.Autopilot),
                             ("climber-create", HeadlessScenario.ClimberCreate),
                             ("bot-create", HeadlessScenario.BotCreate),
+                            ("bot-spells", HeadlessScenario.BotSpells),
                             ("bot-run", HeadlessScenario.BotRun),
                             ("wren-run", HeadlessScenario.WrenRun),
                             ("villa-proof", HeadlessScenario.VillaProof),
@@ -372,10 +376,15 @@ internal sealed record HeadlessOptions
             errors.Add("--scenario=wren-run requires --account=wren and a fixed character");
         }
 
-        if (o.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotRun)
+        if (o.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotSpells or HeadlessScenario.BotRun)
         {
             // M6 D142: the bot lives on its own account, and its name is fixed.
-            var token = o.Scenario == HeadlessScenario.BotCreate ? "bot-create" : "bot-run";
+            var token = o.Scenario switch
+            {
+                HeadlessScenario.BotCreate => "bot-create",
+                HeadlessScenario.BotSpells => "bot-spells",
+                _ => "bot-run",
+            };
             if (!string.Equals(session.Account, Lifestone.Client.Session.Credentials.TestAccounts.BuffBot, StringComparison.Ordinal))
             {
                 errors.Add("--account: --scenario=" + token + " runs on the buff bot's account '" + Lifestone.Client.Session.Credentials.TestAccounts.BuffBot + "' only; the value is not shown");
