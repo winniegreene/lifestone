@@ -11,6 +11,10 @@ using DatReaderWriter.Enums;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
+/// <summary>One school's spellbook and supplies at a decision. Range uses initial skill plus ranks, casting uses buffed skill.</summary>
+internal readonly record struct AttackSpells(IReadOnlyDictionary<uint, SpellInfo> Table, Func<uint, bool> Knows,
+    uint InitPlusRanks, double Chance, Func<SpellInfo, string?>? ShortOf, IReadOnlySet<uint>? Refused = null);
+
 /// <summary>
 /// The one pick of a War Magic bolt in a fight: the ground fight's castable level (<c>FightScenario.CastableLevelUnder</c>) and every fight-back off a mapped ground (the walk's <see cref="Skirmish"/>, the quest steps' kills, the
 /// heal station's pre-check). Of the War Magic projectiles the book knows and the SpellTable holds, the highest power whose cast chance on the current War Magic skill (<see cref="GearCasts.Chance"/>, ACE's pre-check logistic) is at
@@ -87,7 +91,7 @@ public static class WarBoltPick
         for (var i = 0; i < current.Level - 1; i++)
         {
             var id = ids[i];
-            if (shortStock?.Contains(id) == true || book.Available(id, war, distance) is not { } info
+            if (shortStock?.Contains(id) == true || FinisherSpell(in book, id, war, distance) is not { } info
                 || !WarSpellData.TryGet(id, out var row) || Cost(info) >= cost)
             {
                 continue;
@@ -104,6 +108,15 @@ public static class WarBoltPick
 
         return best;
     }
+
+    private static SpellInfo? FinisherSpell(in AttackSpells book, uint id, uint skill, double distance) =>
+        book.Knows(id) && book.Refused?.Contains(id) != true && book.Table.TryGetValue(id, out var info)
+        && Reaches(skill, info.Power, book.Chance) && FightScenario.CastRange(info, book.InitPlusRanks) >= distance
+        && book.ShortOf?.Invoke(info) is null ? info : null;
+
+    internal static IEnumerable<(string Name, WarSpellRow Spell)> FireOptions(int cap, Func<uint, SpellInfo?> spell,
+        Func<uint, bool> knows, uint skill, double chance) =>
+        BoltElement.FireOptions(cap, id => knows(id) && spell(id) is { } info && Reaches(skill, info.Power, chance));
 
     /// <summary>The cap that lets every level of a line count, level VIII included.</summary>
     public const int NoCap = int.MaxValue;

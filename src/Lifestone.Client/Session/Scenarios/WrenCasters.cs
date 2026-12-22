@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -80,7 +81,7 @@ internal static class WrenCasters
     {
         if (work is < 1 or > 10 || bag is not (>= 1 and <= 10)) return 0;
         var difficulty = (int)Math.Floor(100f + work * 40f - bag * (bag >= work ? 2f : 1f) * 20f / 5f);
-        return (1 - 1 / (1 + Math.Exp(0.03f * (skill - difficulty)))) / 3;
+        return ManaConversionModel.SkillChance(skill, difficulty) / 3;
     }
 
     internal static int Skill(PlayerQualities q)

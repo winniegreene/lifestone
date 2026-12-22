@@ -270,7 +270,6 @@ public sealed partial class FightScenario
         s.DrainOffWhy = _live.DrainOff(guid, out var offWhy) ? offWhy : null;
         s.TargetHealthDrainResistance = DrainResistOf(target.Weenie.WeenieClassId, target.Name); // M6 14 drain resistance: the drains' and Harm Other's share (FightDebuffs), and no drain offered at 0
         s.TargetStamina = StaminaOf(session, guid, target.Weenie.WeenieClassId, target.Name, out _snapStaminaSource) ?? 0; // M6 sprint (f10-target-stamina closed, docs/session.md section 190): the one stamina read (its appraisal, else its kind's full stamina less her drains); only Drain Stamina Other reads it
-        FightPicker.FillTargetStats(ref s, target.Weenie.WeenieClassId, GroundTargetOf(target.Weenie.WeenieClassId));
         var cap = LevelCapFor(q);
         s.DebuffLevel = Math.Clamp(cap, 1, 7); // M6 1 f: the bolt's cap at this moment (slice a sets it from the ladder; the fight only reads it)
         s.AllowedDebuffs = _options.ArenaHere ? 0 : CastableDebuffs;
@@ -280,7 +279,8 @@ public sealed partial class FightScenario
             (_knowsBook, _knows) = (book, book is null ? null : book.Knows); // one delegate a book: the snapshot stays allocation-free
         }
 
-        FillDebuffBook(ref s, Picker.Rows, _knows, creatureTrained);
+        FillAttackTarget(ref s, target.Weenie.WeenieClassId, GroundTargetOf(target.Weenie.WeenieClassId),
+            Picker.Rows, _knows, creatureTrained);
         CombatAttack.OfferDrains(ref s, Picker, q, clock, _drain, _drainFloors, _heals, _options.Mana, _manaReserve, _buffOptions.CastChance, _droppedSpells);
         if (planAttack && maxHealth > 0)
         {
@@ -324,8 +324,9 @@ public sealed partial class FightScenario
         var supply = new CombatAttack.Supply(session.State, _spells, _buffOptions.AccountName, _buffOptions.CastChance, _droppedSpells, FloorFor);
         var group = walk?.Group ?? _group;
         var count = picks.Options.Count > 1 ? walk?.Group.Count ?? WarGather(session, in here) : 0;
-        var index = CombatAttack.Price(ref s, Picker, in supply, target.Weenie.WeenieClassId, bolt, picks, group.Targets[..count],
-            clock, castSeconds, planAttack);
+        var (rating, levels) = CombatAttack.ReadLivePricing(ref s, Picker, in supply, target.Weenie.WeenieClassId, bolt, planAttack);
+        var index = CombatAttack.Price(ref s, Picker, bolt, picks.Picker, picks.Options, group.Targets[..count],
+            clock, castSeconds, rating, levels);
         if (index > 0)
         {
             var o = picks.Options[index];
@@ -334,6 +335,34 @@ public sealed partial class FightScenario
         }
 
         return true;
+    }
+
+    private static readonly WarSpellPicker ForecastModel = new(new WarPickSettings());
+
+    internal static FightPicker PriceForecast(ref FightSnapshot s, in ForecastAttack forecast, uint wcid, WarOption bolt,
+        string element, CasterWar? caster, double damageRating, IReadOnlyList<WarOption> options, bool creatureTrained,
+        FightPicker? picker = null, bool opens = true)
+    {
+        picker ??= new FightPicker(NullLogSink.Instance, "forecast") { Rows = forecast.Rows };
+        s.DebuffLevel = Math.Clamp(forecast.Cap, 1, Levels);
+        s.AllowedDebuffs = opens ? CastableDebuffs : 0;
+        FillAttackTarget(ref s, wcid, null, forecast.Rows, forecast.Knows, creatureTrained);
+        s.BoltElement = element;
+        var rating = ForecastAttack.Rating(caster, wcid, element, damageRating);
+        var levels = opens ? CombatAttack.VulnerabilityLevels(in s, picker, in forecast, forecast.LifeInitPlusRanks, forecast.Chance) : 0;
+        var measured = double.IsFinite(forecast.BoltCycle) && forecast.BoltCycle > 0;
+        var cast = measured ? forecast.BoltCycle : bolt.EffectSeconds + ForecastModel.Settings.CastOverheadSeconds;
+        s.DebuffCastSeconds = DebuffCastOnBoltFooting(forecast.OpenerCycle, measured, ForecastModel.Settings);
+        Span<WarTarget> targets = stackalloc WarTarget[1];
+        CombatAttack.Price(ref s, picker, bolt, ForecastModel, options, targets, 0, cast, rating, levels);
+        return picker;
+    }
+
+    private static void FillAttackTarget(ref FightSnapshot s, uint wcid, GroundTarget? ground, DebuffRows rows,
+        Func<uint, bool>? knows, bool creatureTrained)
+    {
+        FightPicker.FillTargetStats(ref s, wcid, ground);
+        FillDebuffBook(ref s, rows, knows, creatureTrained);
     }
 
     /// <summary>M6 1 f: the bolt's numbers when no war option was built (F9's estimates: the gesture, the overhead, the crit and the rating).</summary>
