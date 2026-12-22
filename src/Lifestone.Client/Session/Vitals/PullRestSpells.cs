@@ -99,8 +99,8 @@ public static class PullRestSpells
     /// <summary>No press lands now or at the share: the rest regenerates the mana.</summary>
     public const string NoPress = "no press of Stamina to Mana Self lands now (none known or payable, the dance set aside, or the mana short of a landing): the rest";
 
-    /// <summary>No Revitalize Self: the stamina a press takes comes back only by the rest.</summary>
-    public const string NoRefill = "no Revitalize Self is payable (none known, the refill off or set aside, or the mana short of it with the bolt in hand): the stamina comes back only by the rest";
+    /// <summary>No refill is available to fund a round or start a press below the usual share.</summary>
+    public const string NoRefill = "no Revitalize Self is available for a round (the roll may not fit, the spell may be unavailable, or the mana short)";
 
     /// <summary>Revitalize Self's seconds are not known (<c>TODO(m6-rest-dance-seconds)</c>).</summary>
     public const string SecondsUnknown = "TODO(m6-rest-dance-seconds): Revitalize Self's seconds are not known (no cast measured, the ladder's cast_seconds_self empty): the rest as before";
@@ -110,6 +110,8 @@ public static class PullRestSpells
 
     /// <summary>Revitalize Self costs more mana than its stamina presses for.</summary>
     public const string RefillDoesNotPay = "a Revitalize Self costs more mana than the stamina it gives presses for";
+
+    public const string ReadyPress = "the stamina is already at the press share and one press covers the need without a refill";
 
     /// <summary>The press now covers the need.</summary>
     public const string PressCovers = "the press now covers the need, and Revitalize Self gives back the stamina it takes faster than the standing wait";
@@ -142,6 +144,14 @@ public static class PullRestSpells
             return None(NoPress);
         }
 
+        // The standing rest would already press at this share for a mana deficit.
+        // A health-only rest never does, even when a single press pays for the heal.
+        var pressKeeps = f.Now.Net > 0 && f.Now.Taken <= f.Stamina && f.Stamina - f.Now.Taken >= f.StaminaFloor;
+        if (waitFor == 0 && pressKeeps && f.Now.Net >= missing && f.ManaNeed <= f.ManaMax)
+        {
+            return new(PullRestSpellMove.Press, f.Now.Seconds, rest, regen, waitFor, ReadyPress);
+        }
+
         var r = f.Refill;
         if (r.Mean <= 0)
         {
@@ -166,7 +176,6 @@ public static class PullRestSpells
             return new(PullRestSpellMove.None, bySpell + f.Now.Seconds, rest, regen, waitFor, RefillDoesNotPay);
         }
 
-        var pressKeeps = f.Now.Net > 0 && f.Now.Taken <= f.Stamina && f.Stamina - f.Now.Taken >= f.StaminaFloor;
         if (pressKeeps && f.Now.Net >= missing)
         {
             return new(PullRestSpellMove.Press, f.Now.Seconds + bySpell, rest, regen, waitFor, PressCovers);

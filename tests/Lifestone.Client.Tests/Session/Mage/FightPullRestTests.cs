@@ -675,13 +675,15 @@ public sealed class FightPullRestTests
         Assert.Equal(1, Lines(r, "rest: by spells: none: " + PullRestSpells.NoRefill));
     }
 
-    [Fact]
-    public void M6_rest_dance_a_health_rest_whose_mana_does_not_pay_the_heal_presses_then_heals()
+    [Theory]
+    [InlineData(318u, FightOptions.DefaultStaminaFullPercent)]
+    [InlineData(400u, 0)]
+    public void M6_rest_dance_a_health_rest_whose_mana_does_not_pay_the_heal_presses_then_heals(uint stamina, int refill)
     {
         // 12:59:24 UTC: mana 158 of 417 did not pay Adja's Intervention over the pull's 138, and the rest would have lain for the health.
-        var (r, spy) = HighBook(mana: 100_000, stamina: 318, knowsHeal: true);
+        var (r, spy) = HighBook(mana: 100_000, stamina: stamina, knowsHeal: true, staminaFull: refill);
         var keep = (uint)Math.Ceiling(MaxMana(r) * 33 / 100.0);
-        r.Caster.SetVitals(keep + 5, 318); // over the pull's line, short of any Heal Self over it
+        r.Caster.SetVitals(keep + 5, stamina); // over the pull's line, short of any Heal Self over it
         r.Caster.SetHealth(108); // of 170: under the 66% line (112), over the emergency's 60% (102)
         r.R.Tick();
         r.AddTusker(y: 48);

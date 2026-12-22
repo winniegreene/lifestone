@@ -103,6 +103,28 @@ public sealed class PullRestSpellsTests
     };
 
     [Fact]
+    public void One_ready_conversion_pays_for_the_heal_even_when_a_refill_would_overflow()
+    {
+        // Tusker Armory, step3-levelup.log, 2026-12-22 09:43:51 UTC. The heal costs 70 over a reserve of 94.
+        var f = new PullRestSpellInput
+        {
+            Mana = 155, ManaMax = 407, ManaNeed = 164,
+            Stamina = 402, StaminaMax = 402, PressShare = PullRestRule.PressStaminaShare,
+            Now = new(234.3, 144, 4.13), AtShare = new(234.3, 144, 4.13),
+            RestStaminaPerSecond = 1.29, RestManaPerSecond = 0.25,
+        };
+
+        var d = PullRestSpells.Decide(f);
+        Assert.Equal(PullRestSpellMove.Press, d.Move);
+        Assert.Equal(f.Now.Seconds, d.SpellSeconds);
+        Assert.Equal(36, d.RegenSeconds);
+        Assert.Equal(PullRestSpellMove.Press, PullRestSpells.Decide(f with { StaminaFloor = 258 }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { StaminaFloor = 259 }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Now = new(8, 144, 4.13) }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Stamina = 330 }).Move);
+    }
+
+    [Fact]
     public void A_low_book_with_no_Revitalize_Self_rests_as_before()
     {
         var d = PullRestSpells.Decide(LowBook());

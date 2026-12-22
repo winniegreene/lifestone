@@ -8579,7 +8579,10 @@ pure, `PullRestSpells.Decide`, and every number is read live:
   (`LadderVitalsPolicy.SelfSeconds`). Unknown seconds are `TODO(m6-rest-dance-seconds)`, a WARN, and the rest stands. The stamina rate of the wait is
   the rest's own stretches (`NoteRestStaminaRate`: standing in peace, at least one 5 s heartbeat, under the maximum), else ACE's regeneration
   on her (`VitalsPolicy.Regen` with the stance factor 1 of standing in peace and her enchantments). The mana at rest is the rest's measure, else its seed.
-- **The gates:** a press lands now or at the share; Revitalize Self is payable; it gives stamina faster than the wait (its mean over its seconds,
+- **One conversion.** At or above the usual stamina share, a single conversion that covers the need while preserving
+  the ground's stamina floor goes first. Revitalize Self may have no room for its full roll. After the conversion,
+  she checks actual mana against the heal cost and pull reserve again.
+- **For a longer recovery or an early conversion**, a press lands now or at the share; Revitalize Self is payable; it gives stamina faster than the wait (its mean over its seconds,
   against the standing rate); and it pays (the stamina it gives, pressed at the share press's mana a point, is worth more than it costs). With
   any gate shut, one line, `rest: by spells: none: <why>; <numbers>`, is said once for a run of the same reason, and the rest stands. That is
   the standing wait, kept where no spell beats it (it was M6 7 AN's lying recharge until the owner's ruling of 2026-11-23).
