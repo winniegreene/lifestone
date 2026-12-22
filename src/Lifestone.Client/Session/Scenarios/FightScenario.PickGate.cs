@@ -11,16 +11,6 @@ using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios;
 
-/// <summary>One school's spellbook and supplies at a decision. Range uses initial skill plus ranks, casting uses buffed skill.</summary>
-internal readonly record struct AttackSpells(IReadOnlyDictionary<uint, SpellInfo> Table, Func<uint, bool> Knows,
-    uint InitPlusRanks, double Chance, Func<SpellInfo, string?>? ShortOf, IReadOnlySet<uint>? Refused = null)
-{
-    internal SpellInfo? Available(uint id, uint skill, double distance) =>
-        Knows(id) && Refused?.Contains(id) != true && Table.TryGetValue(id, out var info)
-        && WarBoltPick.Reaches(skill, info.Power, Chance) && FightScenario.CastRange(info, InitPlusRanks) >= distance
-        && ShortOf?.Invoke(info) is null ? info : null;
-}
-
 /// <summary>Attack decisions for a selected creature. The host supplies legal targets, resources and observations.</summary>
 internal static class CombatAttack
 {
@@ -81,8 +71,8 @@ internal static class CombatAttack
     internal readonly record struct Supply(GameState State, IReadOnlyDictionary<uint, SpellInfo> Spells,
         string? Account, double Chance, IReadOnlySet<uint> Refused, Func<SpellInfo, uint> Floor);
 
-    internal static int Price(ref FightSnapshot s, FightPicker picker, in Supply supply, uint wcid, WarOption bolt,
-        WarPicks picks, Span<WarTarget> targets, double clock, double castSeconds, bool planAttack)
+    internal static (double Rating, int? Levels) ReadLivePricing(ref FightSnapshot s, FightPicker picker,
+        in Supply supply, uint wcid, WarOption bolt, bool planAttack)
     {
         var state = supply.State;
         s.BoltElement = BoltElement.OfBolt(bolt.Row.Id);
@@ -94,7 +84,7 @@ internal static class CombatAttack
             levels = VulnerabilityLevels(in s, picker, in book, skill.Init + skill.Ranks, supply.Chance);
         }
 
-        return Price(ref s, picker, bolt, picks.Picker, picks.Options, targets, clock, castSeconds, rating, levels);
+        return (rating, levels);
     }
 
     // A null mask is the unplanned arena path. Zero means an attack with no usable vulnerability.

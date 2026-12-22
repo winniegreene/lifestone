@@ -6,6 +6,7 @@ using System.Globalization;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.FightSim;
@@ -99,7 +100,7 @@ internal static class WarCap
             return new LiveWar(line, spells, leftOut, lines);
         }
 
-        foreach (var (name, row) in BoltElement.FireOptions(cap, id => spell(id) is { } info && usable(id) && GearCasts.Chance(warSkill, info.Power) >= PlanChance))
+        foreach (var (name, row) in WarBoltPick.FireOptions(cap, spell, usable, warSkill, PlanChance))
         {
             if (row.Kind == WarKind.Arc)
             {

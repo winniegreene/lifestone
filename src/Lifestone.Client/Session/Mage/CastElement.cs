@@ -104,6 +104,18 @@ public sealed class CastElement
     public static IReadOnlyList<BoltPick> LinesOn(uint wcid, Func<uint, SpellInfo?> spell, Func<uint, bool> usable, uint skill, double chance, int cap, string? current = null, CasterWar? caster = null) =>
         BoltElement.Lines(wcid, spell, usable, skill, chance, cap, current, caster);
 
+    internal static (BoltPick Pick, SpellInfo Info, WarSpellRow Row)? BestSpellOn(uint wcid,
+        Func<uint, SpellInfo?> spell, Func<uint, bool> knows, uint skill, double chance, int cap, CasterWar? caster)
+    {
+        if (BestOn(wcid, spell, knows, skill, chance, cap, caster: caster) is not { } pick
+            || spell(pick.SpellId) is not { } info || !WarSpellData.TryGet(pick.SpellId, out var row))
+        {
+            return null;
+        }
+
+        return (pick, info, row);
+    }
+
     /// <summary>Every line on <paramref name="wcid"/>, the hardest first (<see cref="BestOn(GameState, uint, Func{uint, SpellInfo?}, double, int, Func{uint, bool}?, string?, CasterWar?)"/>'s first), or empty: no War Magic read, or no castable level of any line.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="wcid">The creature's weenie class.</param>

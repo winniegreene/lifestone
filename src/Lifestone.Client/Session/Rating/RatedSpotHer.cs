@@ -9,6 +9,7 @@ using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
@@ -307,18 +308,19 @@ public static class RatedSpotHer
             var i = RatingElements.IndexOf(element);
             return her.Elemental[i] * her.Cleave[i] * her.DamageRating;
         }, her.DamageRating > 1, "rated caster");
-        var pick = BoltElement.Lines(wcid, tables.Spell, book.Contains, her.WarMagic, tables.FightCastChance, cap, caster: caster).FirstOrDefault();
-        if (pick is null || tables.Spell(pick.SpellId) is not { } info || !WarSpellData.TryGet(pick.SpellId, out var boltRow))
+        if (CastElement.BestSpellOn(wcid, tables.Spell, book.Contains, her.WarMagic, tables.FightCastChance, cap, caster)
+            is not { } selectedBolt)
         {
             return default;
         }
 
+        var (pick, info, boltRow) = selectedBolt;
         var war = body.WarInitPlusRanks ?? 0;
         var bolt = FightScenario.WarOptionOf(info, pick.LineName, boltRow, war);
         var options = new List<WarOption> { bolt };
         if (pick.Element == "fire")
         {
-            foreach (var (_, row) in BoltElement.FireOptions(cap, id => book.Contains(id) && tables.Spell(id) is { } spell && GearCasts.Chance(her.WarMagic, spell.Power) >= tables.FightCastChance))
+            foreach (var (_, row) in WarBoltPick.FireOptions(cap, tables.Spell, book.Contains, her.WarMagic, tables.FightCastChance))
             {
                 if (row.Kind != WarKind.Arc && row.Projectiles == 1 && tables.Spell(row.Id) is { } shape)
                 {
@@ -341,7 +343,7 @@ public static class RatedSpotHer
             BoltCycle = her.CastCycles.GetValueOrDefault(info.Id, double.NaN),
             OpenerCycle = her.CastCycles.GetValueOrDefault(opener.SpellId, double.NaN),
         };
-        var picker = attack.Price(ref snapshot, wcid, bolt, pick.Element, caster, her.DamageRating, options, creatureTrained: false);
+        var picker = FightScenario.PriceForecast(ref snapshot, in attack, wcid, bolt, pick.Element, caster, her.DamageRating, options, creatureTrained: false);
         var move = picker.Decide(in snapshot, 0);
         var id = move.Kind == FightMoveKind.War ? options.First(o => o.Name == move.Spell).Row.Id : info.Id;
         var selected = her.Bolts.First(b => b.SpellId == id);

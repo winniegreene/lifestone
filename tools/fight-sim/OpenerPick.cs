@@ -174,7 +174,7 @@ internal static class OpenerPick
             }
         }
 
-        attack.Price(ref s, f.Wcid, bolt, elementName, f.Caster, f.DamageRating, f.WarOptions, f.CreatureTrained,
+        FightScenario.PriceForecast(ref s, in attack, f.Wcid, bolt, elementName, f.Caster, f.DamageRating, f.WarOptions, f.CreatureTrained,
             picker, opens && landed == 0);
         return s;
     }

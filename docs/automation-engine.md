@@ -32,6 +32,8 @@ A ground or nested quest fight runs through `FightScenario`. Travel, quest walks
 enter `Skirmish`. A skirmish uses a `FightScenario` for decisions without starting a second scenario.
 Both controllers build the attack with `FillSnapshot` and `ScoreAttack`. They submit casts through
 `CastAttempt`, including retries. A host cannot supply its own cast implementation.
+The ground rating and fight simulator use `FightScenario.PriceForecast` to build a single-target
+snapshot, then share the live fight's `CombatAttack.Price`.
 
 | Decision | Shared code |
 | --- | --- |
