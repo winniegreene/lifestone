@@ -12,8 +12,13 @@ public sealed partial class AutopilotScenario
     internal GroundPick? EarlierTrip { get; set; }
     private static readonly FightStopReason CollectTrophy = new("collect-trophy");
     private int _earlierVisitLevel;
-    private sealed record Collection(string Ground, uint Item, int Count, double Until);
+    private sealed record Collection(string Ground, uint Item, int Count, double Until, long StartXp, long Award, double NextRate);
     private Collection? _collection;
+
+    // Convert XP to seconds at the next hunt's rate. A cap of one award keeps
+    // respawns from extending an unlucky pursuit indefinitely.
+    internal static double ApproachCredit(long earned, long award, double nextRate) =>
+        Math.Clamp(earned, 0, award) * 3600.0 / nextRate;
 
     // Only the time of the ordinary logistics trip changes. A fresh check at home
     // decides which ground wins, even if the award changed the character's level.
@@ -26,11 +31,15 @@ public sealed partial class AutopilotScenario
 
         if (_collection is { } collecting && collecting.Ground == _ground.Key)
         {
-            if (_clock < collecting.Until && TrophyInput() is { } input && input.Held(collecting.Item) < collecting.Count)
+            var earned = session.State.Self.Qualities.TotalExperience - collecting.StartXp;
+            var deadline = collecting.Until + ApproachCredit(earned, collecting.Award, collecting.NextRate);
+            if (_clock < deadline && TrophyInput() is { } input && input.Held(collecting.Item) < collecting.Count)
             {
                 return null;
             }
 
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture,
+                $"rating-switch: trophy pursuit ended, earned={earned} deadline_reached={_clock >= deadline}"));
             ClearCollection();
         }
         else
@@ -66,7 +75,8 @@ public sealed partial class AutopilotScenario
 
     private Collection? BeforeLeaving(IGameSessionView session, double nextRate)
     {
-        if (!_options.TrophyDescent || !_options.LadderQuests || _trophyTripTried || _ground.TrophyRoute is not { } lower
+        if (!double.IsFinite(nextRate) || nextRate <= 0 || !_options.TrophyDescent || !_options.LadderQuests
+            || _trophyTripTried || _ground.TrophyRoute is not { } lower
             || TrophyInput() is not { KnowsLifestoneRecall: true } input || input.GroundKey != _ground.Key
             || !UrgentRecallRead(session).Payable)
         {
@@ -83,14 +93,15 @@ public sealed partial class AutopilotScenario
             }
 
             var carriers = AutopilotQuestRule.Carriers(input.GroundKey, input.Quests, [item]);
-            // Charge one whole trip for the hand-in. Credit no bonus XP or approach kills.
+            // Charge one whole trip for the hand-in. Start with the base reward alone.
             var seconds = (award.Amount.Value * 3600.0 / nextRate) - TripMeanSeconds;
             if (seconds > 0 && carriers.Any(c => lower.Respawn.Slots.Any(slot =>
                 slot.Wcid == c.Creature && !_ground.IsWalkable(slot.Cell) && lower.IsWalkable(slot.Cell))))
             {
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture,
-                    $"rating-switch: collecting {quest.Key} before departure, up to {seconds:0}s including the descent"));
-                return new Collection(_ground.Key, item, hunt.Count ?? 1, _clock + seconds);
+                    $"rating-switch: collecting {quest.Key} before departure, {seconds:0}s plus time earned on the approach"));
+                return new Collection(_ground.Key, item, hunt.Count ?? 1, _clock + seconds,
+                    session.State.Self.Qualities.TotalExperience, award.Amount.Value, nextRate);
             }
         }
 

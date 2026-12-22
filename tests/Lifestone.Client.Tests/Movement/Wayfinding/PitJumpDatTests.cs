@@ -33,6 +33,19 @@ namespace Lifestone.Client.Tests.Movement.Wayfinding;
 [Trait("Tier", "Exhaustive")]
 public sealed class PitJumpDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
+    [Fact]
+    public void A_pause_before_the_bridge_take_off_is_not_a_hold_at_a_pit_lip()
+    {
+        var ground = GroundCatalog.Get("tusker-abode").TrophyRoute!;
+        var jump = Assert.Single(Assert.Single(ground.Jumps, j => j.Drop).Directions);
+        // Paused position updates on the approach used to release a full bar on the upper floor.
+        Assert.False(NavRunner.AtReleasePoint(jump, 3.60f, NavRunner.JumpStallFrames));
+        Assert.True(NavRunner.AtReleasePoint(jump, 0.30f, 0));
+        var crossing = Assert.Single(ground.Jumps, j => !j.Drop).Directions[0];
+        Assert.False(NavRunner.AtReleasePoint(crossing, 0.4f, NavRunner.JumpStallFrames - 1));
+        Assert.True(NavRunner.AtReleasePoint(crossing, 0.4f, NavRunner.JumpStallFrames));
+    }
+
     [RequiresDatsFact]
     public void Abode_descent_reaches_a_carrier_without_opening_the_exit_or_an_uphill_jump()
     {

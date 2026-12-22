@@ -981,7 +981,8 @@ uses the [live rating](rating.md#11-in-play). File order gives no scoring advant
   in town. Orders, report mode and ignored gates cannot start this trip.
 - With `trophy_descent = on`, before that trip she may pursue a due, selected trophy on
   a separate floor when she can recall. The time allowance is the fixed award at the
-  winning hunt's rate less one average trip. The usual supply and safety checks still run.
+  winning hunt's rate less one average trip. XP actually earned on the approach adds
+  time at that rate, capped at one more award. The usual supply and safety checks still run.
   Explicit hunt-until quests use the carrier route independently. The Abode route uses
   the east approach to the bridge and keeps the exit portal cell off limits.
 - With `visit_scrolls = on`, a fully funded town trip can include an `on_visit_tier`
