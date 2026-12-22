@@ -138,6 +138,16 @@ public sealed partial class GearApi
             state["policy"] = picture["queue"]?["policy"]?.DeepClone();
             state["offline"] = picture["offline"]?.DeepClone();
             state["at_utc"] = picture["at_utc"]?.DeepClone();
+            if (picture["workshop"] is JsonObject workshop)
+            {
+                state["workshop"] = workshop.DeepClone();
+            }
+            else if (picture["character"]?["guid"] is not null)
+            {
+                // A running game from before the workshop report still knows the contents of her packs.
+                var inventory = await CallAsync("sheet", new JsonObject { ["section"] = "inventory" }, cancel).ConfigureAwait(false);
+                state["workshop"] = GearWorkshop.FromBags(Sheet(inventory) as JsonObject, storageList);
+            }
         }
         else
         {

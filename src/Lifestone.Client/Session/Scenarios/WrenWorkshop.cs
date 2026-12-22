@@ -41,6 +41,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             WrenCasters.Chance(WrenCasters.Skill(state.Self.Qualities), work, o.Weenie.Workmanship ?? 0) >= 0.25;
     }
     private string? _activeJob;
+    internal string? ActiveJob => _activeJob;
     private bool _checked;
     private readonly HashSet<uint> _inspectedArmor = [], _triedArmor = [];
     private double _wearAfter;

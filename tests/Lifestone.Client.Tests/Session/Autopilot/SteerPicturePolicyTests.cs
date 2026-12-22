@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Commands;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.Quartermaster;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -36,6 +37,25 @@ public sealed class SteerPicturePolicyTests(ITestOutputHelper output)
         public JsonElement Status() => JsonDocument.Parse(Text()).RootElement.Clone();
 
         public JsonElement Gear() => JsonDocument.Parse(SteerPicture.Sheet("gear", Climb.World.Trip.View, null, new SteerSheetArgs(Orders))).RootElement.Clone();
+    }
+
+    [Fact]
+    public void The_workshop_shows_the_live_material_goals_and_no_invented_companion()
+    {
+        var rig = new Rig(output);
+        var goals = SalvageGoals.For(rig.Climb.World.Trip.View.State);
+        var steel = SalvageMaterials.ByName("steel")!;
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [steel.Id] = new(8, 16) });
+        var workshop = rig.Status().GetProperty("workshop");
+        Assert.Equal("on", workshop.GetProperty("mode").GetString());
+        Assert.False(workshop.GetProperty("paired").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, workshop.GetProperty("wren").ValueKind);
+        var row = Assert.Single(workshop.GetProperty("materials").EnumerateArray());
+        Assert.Equal("Steel", row.GetProperty("name").GetString());
+        Assert.Equal(8, row.GetProperty("min_workmanship").GetInt32());
+        Assert.Equal(16, row.GetProperty("target").GetInt32());
+        Assert.Equal(0, row.GetProperty("salvaged").GetInt32());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("wren").ValueKind);
     }
 
     [Fact]

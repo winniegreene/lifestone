@@ -202,6 +202,14 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 .thing .more dl { margin: 2px 0; display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 2px 10px; }
 .thing .more dt { color: var(--muted); } .thing .more dd { margin: 0; }
 .heat, .stats-table { overflow-x: auto; }
+.workshop { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 16px 0; padding: 0 16px; }
+.workshop > summary { padding: 12px 0; margin: 0; }
+.workshop > summary span { color: var(--muted); font-weight: 400; margin-left: 12px; }
+.workshop .stats-table { margin-bottom: 12px; }
+.workshop .stats-table table { margin: 0; width: 100%; }
+.workshop progress { width: 60px; accent-color: var(--accent); vertical-align: middle; margin-right: 8px; }
+.workshop p { margin: 0 0 12px; }
+.workshop .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .heat td, .heat th { text-align: right; font-variant-numeric: tabular-nums; }
 .heat td:first-child, .heat th:first-child { text-align: left; }
 @media (max-width: 760px) {
@@ -264,6 +272,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
  <div id="gearview" role="tabpanel" aria-labelledby="tabgear">
   <div class="sectionhead"><h2>Active cantrips</h2><a href="#pieces">Browse pieces ↓</a></div>
   <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
+  <details id="gearworkshop" class="workshop hidden">
+    <summary>Salvage &amp; Wren<span></span></summary><div></div>
+  </details>
   <div class="dollview">
     <section>
       <h2>What she wears</h2>
@@ -322,6 +333,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     </div>
    </div>
   </section>
+  <details id="statsworkshop" class="workshop hidden" open>
+    <summary>Salvage &amp; Wren<span></span></summary><div></div>
+  </details>
   <div id="stats"></div>
  </div>
 </main>
@@ -905,6 +919,7 @@ function render() {
   if (state.offline) notes.push({ bad: true, text: "The game is not running: these are her last saved values, and no order can be sent." });
   if (state.status_missing) { const p = plainRefusal(state.status_missing); notes.push({ bad: true, text: "Her picture could not be read. " + p.text, detail: p.detail }); }
   banners(notes);
+  renderWorkshop();
   renderCantrips();
   renderDoll();
   renderArmour();
@@ -1566,6 +1581,70 @@ function table(heads, rows, empty) {
   return el("div", { class: "stats-table" }, el("table", {},
     el("tr", {}, heads.map(h => el("th", { class: h.n ? "n" : null }, h.t))),
     rows.map(r => el("tr", {}, r.map((c, i) => el("td", { class: heads[i].n ? "n" : null }, c))))));
+}
+
+// This is a live reading. Career totals have a separate history and may span many sessions.
+function renderWorkshop() {
+  const w = state.workshop;
+  for (const id of ["gearworkshop", "statsworkshop"]) {
+    const panel = document.getElementById(id);
+    panel.classList.toggle("hidden", !w);
+    if (!w) continue;
+    const materials = Array.isArray(w.materials) ? w.materials : [];
+    const other = w.paired ? "wren" : "stored";
+    const holder = w.paired ? "Wren" : "Stored";
+    const total = key => materials.length && materials.every(m => Number.isFinite(m[key]))
+      ? materials.reduce((n, m) => n + m[key], 0) : null;
+    const count = n => Number.isFinite(n) ? num(n) : "—";
+    const person = w.paired && w.wren;
+    const who = person ? (person.name || "Wren") + (person.level ? " · Level " + num(person.level) : "")
+      : w.paired ? "Waiting for Wren" : w.paired === false ? "Solo run" : "Wren status unavailable";
+    const info = [count(total("held")) + " full bags carried", count(total(other)) + (w.paired ? " with Wren" : " stored"), who];
+    if (state.offline) info.unshift("Last reading");
+    panel.querySelector("summary span").textContent = info.join(" · ");
+    const contents = panel.querySelector("div");
+    const scroll = contents.querySelector(".stats-table")?.scrollLeft || 0;
+    const note = text => el("p", { class: "muted" }, text);
+    const body = [];
+    if (w.inventory_only) {
+      body.push(note("Bags from inventory and storage. This game build does not report salvage targets, session counts or Wren’s activity."));
+    } else {
+      body.push(el("div", { class: "facts" },
+        fact("Items salvaged this session", count(w.salvaged), el("div", { class: "muted" }, "Salvage " + (w.mode === "report" ? "preview only" : w.mode || "unknown"))),
+        fact("Queued for salvage", count(w.queued), el("div", { class: "muted" }, count(w.retained) + " kept · " + count(w.missed) + " missed")),
+        fact("Partial bags", count(total("partial")) + " units", el("div", { class: "muted" }, "100 units per full bag"))));
+    }
+    const heads = ["Material", "Carried", holder, "Loose units"];
+    if (!w.inventory_only) heads.push("Full bags / goal", "Min. work", "Salvaged");
+    const rows = materials.map(m => {
+      const row = [m.name, count(m.held), count(m[other]), count(m.partial)];
+      if (!w.inventory_only) {
+        const full = Number.isFinite(m.held) && Number.isFinite(m[other]) ? m.held + m[other] : null;
+        const meter = full !== null && m.target > 0
+          ? el("progress", { value: Math.min(full, m.target), max: m.target, "aria-label": m.name + " bags" }) : null;
+        row.push(el("span", {}, meter, count(full) + " / " + count(m.target)), count(m.min_workmanship), count(m.salvaged));
+      }
+      return row;
+    });
+    body.push(table(heads.map((t, i) => ({ t, n: i > 0 })), rows, w.inventory_only ? "No salvage bags reported." : "No material goals set."));
+    if (materials.length) body.push(note("Carried and " + (w.paired ? "Wren" : "stored") + " count full bags. Loose units are in her partial bags." +
+      (w.paired ? "" : " Storage includes Koji and known villa chests.") + " A dash means unavailable."));
+    if (person) {
+      const job = person.job === "fire" ? "Tinkering a fire caster" : person.job === "spare" ? "Tinkering spare armor"
+        : person.job === "return" ? "Returning a caster" : person.job === "armor-return" ? "Returning armor"
+        : person.job ? "Tinkering worn armor" : person.stage === "workshop" ? "At the workshop" : person.stage || "Standing by";
+      body.push(el("p", {}, el("strong", {}, who), " · ", job, " · ", when(person.at_utc)),
+        el("div", { class: "facts" }, fact("Leadership", count(person.leadership)),
+          fact("Casters held", count(person.casters)), fact("Work armor held", count(person.work_armor))),
+        el("p", {}, el("strong", {}, "Tinkering"), " · Armor " + count(person.armor_tinkering) +
+          " · Weapon " + count(person.weapon_tinkering) + " · Item " + count(person.item_tinkering) +
+          " · Magic item " + count(person.magic_item_tinkering)));
+    } else if (!w.inventory_only) {
+      body.push(note(w.paired ? "Wren is paired. Waiting for a current report from her workshop." : "Wren is not paired with this character."));
+    }
+    contents.replaceChildren(...body);
+    if (scroll) contents.querySelector(".stats-table")?.scrollTo(scroll, 0);
+  }
 }
 
 function renderStats() {

@@ -38,6 +38,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
     private double _shopAfter = double.NaN;
     private double _walkAfter;
     private double _profileAfter;
+    private double _snapshotAfter;
     private ActionHandle? _pending;
     private double _next;
     private readonly HashSet<uint> _answered = [];
@@ -106,6 +107,12 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
             WrenOffice.Publish("ready", state.Self.Guid.ToString(System.Globalization.CultureInfo.InvariantCulture));
             _ready = true;
             log.Info("wren", $"ready level={q.Level} xp={q.TotalExperience}");
+        }
+
+        if (now >= _snapshotAfter)
+        {
+            _snapshotAfter = now + WrenOffice.SnapshotIntervalSeconds;
+            WrenOffice.PublishWorkshop(session, Stage, _workshop.ActiveJob);
         }
 
         runner.Tick(session, now);

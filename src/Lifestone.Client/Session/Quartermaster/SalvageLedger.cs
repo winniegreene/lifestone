@@ -10,6 +10,27 @@ internal sealed class SalvageLedger
     private readonly Dictionary<uint, Entry> _items = [];
     private readonly Dictionary<uint, HashSet<uint>> _pending = [];
 
+    internal (int Missed, int Retained, int Queued, Dictionary<uint, int> SalvagedByMaterial) Counts()
+    {
+        var missed = 0;
+        var retained = 0;
+        var queued = 0;
+        var salvaged = new Dictionary<uint, int>();
+        foreach (var entry in _items.Values)
+        {
+            switch (entry.Status)
+            {
+                case "missed": missed++; break;
+                case "retained": retained++; break;
+                case "collected":
+                case "queued": queued++; break;
+                case "salvaged": salvaged[entry.Material] = salvaged.GetValueOrDefault(entry.Material) + 1; break;
+            }
+        }
+
+        return (missed, retained, queued, salvaged);
+    }
+
     internal bool Tracking(uint guid) => _items.ContainsKey(guid);
 
     internal void Plan(GameState state, uint corpse, IReadOnlyList<MageLootItem> items, IReadOnlyList<uint> kept, Action<string> log)

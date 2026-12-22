@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
@@ -9,7 +10,7 @@ internal static class WrenOffice
 {
     internal static readonly string? Folder = Environment.GetEnvironmentVariable("LIFESTONE_WREN_DIR");
     private static readonly string? Run = Environment.GetEnvironmentVariable("LIFESTONE_WREN_RUN");
-    private static string FileName(string key) => key is "ready" or "stop" or "caster-pack" or "fire-next" ? $"{key}-{Run}" : key;
+    private static string FileName(string key) => key is "ready" or "stop" or "caster-pack" or "fire-next" or "workshop-status" ? $"{key}-{Run}" : key;
     internal static bool StopRequested => Folder != null && File.Exists(Path.Combine(Folder, FileName("stop")));
     internal static bool Paired(GameState state) => Folder != null && state.Self.Name == "Qwinnie";
 
@@ -32,6 +33,73 @@ internal static class WrenOffice
         }
         catch (IOException) { return null; }
     }
+
+    internal const double SnapshotIntervalSeconds = 5;
+    private static readonly TimeSpan SnapshotMaxAge = TimeSpan.FromSeconds(3 * SnapshotIntervalSeconds);
+
+    internal sealed record WorkshopSnapshot(uint Owner, DateTimeOffset AtUtc, int? Level, string Stage,
+        int? Leadership, int? ArmorTinkering, int? WeaponTinkering, int? ItemTinkering, int? MagicItemTinkering,
+        int? Casters, int? WorkArmor, string? Job, string? Bags);
+
+    internal static void PublishWorkshop(IGameSessionView session, string stage, string? job)
+    {
+        if (Folder is null || string.IsNullOrEmpty(Run)) return;
+
+        var state = session.State;
+        var self = state.Self;
+        if (self.Name != TestAccounts.WrenCharacter || self.Guid == 0) return;
+
+        int? Skill(uint id)
+        {
+            var entry = session.SkillTable?.Skills.FirstOrDefault(s => s.Id == id);
+            return entry is not null && SkillRules.TryCurrent(self.Qualities, id, entry.Formula, entry.MinLevel, out var value)
+                ? (int)value : null;
+        }
+
+        try
+        {
+            var complete = self.Inventory.IsKnown && self.Inventory.ListsComplete;
+            // Work armor stays in the count while worn. Check its class too, since ACE can reuse a lost item's id.
+            bool Held(uint guid, uint wcid) => self.Inventory.Contains(guid) &&
+                state.Objects.TryGet(guid, out var item) && item.Weenie.WeenieClassId == wcid;
+            var snapshot = new WorkshopSnapshot(self.Guid, session.Clock.Time.GetUtcNow(), self.Qualities.Level is > 0 ? self.Qualities.Level : null, stage,
+                Skill(WrenScenario.Leadership), Skill(WrenScenario.Armor), Skill(WrenScenario.Weapon),
+                Skill(WrenScenario.Item), Skill(WrenScenario.MagicItem),
+                complete ? WrenCasters.Roster().Where(c => Held(c.Id, c.Wcid)).DistinctBy(c => c.Id).Count() : null,
+                complete ? WrenArmor.Roster().Where(p => Held(p.Id, p.Wcid)).DistinctBy(p => p.Id).Count() : null,
+                job, complete ? WrenWorkshop.Manifest(WrenWorkshop.Stock(state)) : null);
+            Publish("workshop-status", JsonSerializer.Serialize(snapshot));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // The optional display ages out if its next snapshot cannot be published.
+        }
+    }
+
+    internal static WorkshopSnapshot? ReadWorkshop(GameState state, DateTimeOffset utc)
+    {
+        if (!Paired(state) || string.IsNullOrEmpty(Run)) return null;
+        try
+        {
+            if (!uint.TryParse(Read("ready"), out var ready) || !Verified(state, ready) ||
+                Read("workshop-status") is not { } text)
+                return null;
+
+            var snapshot = JsonSerializer.Deserialize<WorkshopSnapshot>(text);
+            return snapshot is not null && IsCurrent(snapshot, ready, utc) ? snapshot : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool IsCurrent(WorkshopSnapshot snapshot, uint ready, DateTimeOffset utc) =>
+        ready != 0 && snapshot.Owner == ready && snapshot.AtUtc <= utc && utc - snapshot.AtUtc <= SnapshotMaxAge;
+
+    internal static string? JobFor(string? job, uint owner) =>
+        job?.Split(' ') is [var player, var target, var mode] && uint.TryParse(player, out var guid) && guid != 0 &&
+        guid == owner && uint.TryParse(target, out var item) && item != 0 ? mode : null;
 
     internal static int CountBags(IEnumerable<uint> held, uint material, string? inventory)
     {

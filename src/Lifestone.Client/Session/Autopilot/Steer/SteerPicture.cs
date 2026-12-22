@@ -114,6 +114,8 @@ public static partial class SteerPicture
             w.WriteString("guid", self.Guid == 0 ? null : SteerJson.Guid(self.Guid));
             w.WriteEndObject();
 
+            WriteWorkshop(w, state, utc);
+
             w.WriteStartObject("session");
             w.WriteString("phase", state.Phase.ToString());
             w.WriteEndObject();

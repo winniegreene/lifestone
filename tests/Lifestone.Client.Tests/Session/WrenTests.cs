@@ -39,6 +39,20 @@ public sealed class WrenTests
     }
 
     [Fact]
+    public void Workshop_snapshots_expire_and_belong_to_the_ready_character()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var snapshot = new WrenOffice.WorkshopSnapshot(MonarchId, now, 1, "workshop",
+            null, null, null, null, null, 0, 0, null, "");
+        Assert.True(WrenOffice.IsCurrent(snapshot, MonarchId, now.AddSeconds(14)));
+        Assert.False(WrenOffice.IsCurrent(snapshot, MonarchId, now.AddSeconds(16)));
+        Assert.False(WrenOffice.IsCurrent(snapshot, MonarchId, now.AddSeconds(-1)));
+        Assert.False(WrenOffice.IsCurrent(snapshot, Stranger, now));
+        Assert.Equal("fire", WrenOffice.JobFor(FormattableString.Invariant($"{Player} 1 fire"), Player));
+        Assert.Null(WrenOffice.JobFor(FormattableString.Invariant($"{Player} 1 fire"), Stranger));
+    }
+
+    [Fact]
     public void Workshop_rounds_are_free_only_for_Wren_and_only_for_workshop_words()
     {
         var wren = new BuffBotCaller(MonarchId, TestAccounts.WrenCharacter, BuffBotWire.FeeLevel);

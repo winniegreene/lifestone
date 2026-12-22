@@ -181,12 +181,25 @@ Each order is sent in the owner's role, with the fixed `why` text `the owner's g
 While another MCP server holds the run folder's writer lock, every order answers `not-writer` and the page says it can
 only look.
 
+## Salvage and Wren
+
+The Gear tab has a collapsible **Salvage & Wren** section. Stats opens it above the career history.
+Both read the same workshop report from the selected game. The counts are for this session and follow the
+latest outcome for each item. A pickup can correct a miss. A salvage counts only after a bag gain is confirmed.
+The progress bars compare full bags against each material's goal. Units in partial bags are shown separately.
+
+On a solo run, stored bags include Koji and known villa chests. On a paired run, the other column shows
+Wren's full bags, counting each bag once across the two inventories. Her report includes level, leadership,
+tinkering skills, job and the casters and work armor she holds. The game accepts only the current run's
+verified patron and drops reports over 15 seconds old. Missing values display as a dash. Offline readings
+are labeled. Games predating the report show physical bag counts from inventory and storage only.
+
 ## Endpoints
 
 | Request | Tool calls |
 |---|---|
 | `GET /` | The page, with this process's token |
-| `GET /api/state` | `sheet section=armour`, `sheet section=equipped`, `sheet section=skills` (at most once a minute), `sheet section=buffs` (only when the armour sheet lists no `cantrips_in_effect`), `sheet section=away` (only with pieces in Koji's bank, at most once a minute), `status` (character, `queue.policy` pins and discards, offline), `storage where=all` (every page), the doll's slot table, and `cantrips` (the sorted table) |
+| `GET /api/state` | `sheet section=armour`, `sheet section=equipped`, `sheet section=skills` (at most once a minute), `sheet section=buffs` (only when the armour sheet lists no `cantrips_in_effect`), `sheet section=away` (only with pieces in Koji's bank, at most once a minute), `status` (character, `queue.policy` pins and discards, `workshop`, offline), `sheet section=inventory` (only for older games without `workshop`), `storage where=all` (every page), the doll's slot table, and `cantrips` (the sorted table) |
 | `POST /api/wear` `{guid, pin?:{}\|{level}\|{hours}}` | `instruct items=[{do:equip, guid, pin:yes?, until_level?\|until_hours?}]` |
 | `POST /api/pin` `{guid, level?\|hours?}` | `policy set=pin value=<guid> until_level?\|until_hours?` |
 | `POST /api/unpin` `{guid}` | `policy set=unpin value=<guid>` |

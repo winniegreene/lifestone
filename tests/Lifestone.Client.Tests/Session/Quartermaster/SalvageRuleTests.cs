@@ -109,6 +109,7 @@ public sealed class SalvageRuleTests
         Assert.Equal(SalvageRunState.Done, Finish(rig, run));
         Assert.False(rig.Session.State.Self.Inventory.Contains(mace));
         Assert.Single(lines, line => line.Contains("status=salvaged", StringComparison.Ordinal) && line.Contains($"item=0x{mace:X8}", StringComparison.Ordinal));
+        Assert.Equal(1, goals.Ledger.Counts().SalvagedByMaterial[Oak]);
         var bag = rig.World.Pack.Single(e => e.Wcid == OakBag);
         Assert.Equal(bag.Guid, Assert.Single(SalvageGoals.HeldBags(rig.Session.State, Oak)).Guid); // done only once the new bag is read, though ACE sends it last
 
@@ -134,9 +135,12 @@ public sealed class SalvageRuleTests
         goals.Ledger.Plan(state, 1, items, [mace], lines.Add);
         goals.Ledger.Plan(state, 1, items, [mace], lines.Add);
         goals.Ledger.Close(1, "closed", lines.Add);
+        Assert.Equal(1, goals.Ledger.Counts().Missed);
         goals.ReadAt = 10;
         Assert.False(goals.Due(11));
         goals.Ledger.PickedUp(state, mace, lines.Add);
+        Assert.Equal(0, goals.Ledger.Counts().Missed);
+        Assert.Equal(1, goals.Ledger.Counts().Queued);
         Assert.True(goals.Due(11));
         Assert.Equal(["eligible", "planned", "missed", "collected"], lines.Select(line => line.Split("status=")[1].Split(' ')[0]));
         Assert.True(rig.Session.Actions.Drop(mace, ActionSource.Automation).IsCompleted);
