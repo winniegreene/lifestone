@@ -18,6 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\WrenOfficeFiles.cs" Link="Shared\WrenOfficeFiles.cs" />
     <ProjectReference Include="..\Lifestone.Data\Lifestone.Data.csproj" />
     <ProjectReference Include="..\Lifestone.Client\Lifestone.Client.csproj" />
   </ItemGroup>

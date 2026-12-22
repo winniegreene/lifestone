@@ -5,34 +5,29 @@ using Lifestone.Client.Session.Credentials;
 
 namespace Lifestone.Client.Session.Scenarios;
 
-/// <summary>Only paired climbs inherit this directory. Game actions still go through the two clients.</summary>
-internal static class WrenOffice
+/// <summary>The host's shared records for a paired climb.</summary>
+public interface IWrenOfficeStorage
 {
-    internal static readonly string? Folder = Environment.GetEnvironmentVariable("LIFESTONE_WREN_DIR");
-    private static readonly string? Run = Environment.GetEnvironmentVariable("LIFESTONE_WREN_RUN");
-    private static string FileName(string key) => key is "ready" or "stop" or "caster-pack" or "fire-next" or "workshop-status" ? $"{key}-{Run}" : key;
-    internal static bool StopRequested => Folder != null && File.Exists(Path.Combine(Folder, FileName("stop")));
-    internal static bool Paired(GameState state) => Folder != null && state.Self.Name == "Qwinnie";
+    bool HasRun { get; }
+    bool Exists(string key);
+    string? Read(string key);
+    void Publish(string key, string value);
+}
 
-    internal static void Publish(string key, string value)
-    {
-        if (Folder is null) return;
-        var path = Path.Combine(Folder, FileName(key));
-        File.WriteAllText(path + ".tmp", value);
-        File.Move(path + ".tmp", path, true);
-    }
+/// <summary>Coordinates a paired climb through records supplied by its hosts.</summary>
+public static class WrenOffice
+{
+    private static IWrenOfficeStorage? _storage;
 
-    internal static string? Read(string key)
-    {
-        if (Folder is null) return null;
-        try
-        {
-            using var stream = File.Open(Path.Combine(Folder, FileName(key)), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
-        }
-        catch (IOException) { return null; }
-    }
+    /// <summary>Supplies the paired climb's storage at host startup.</summary>
+    public static void Supply(IWrenOfficeStorage storage) => _storage = storage;
+
+    internal static bool Enabled => _storage is not null;
+    internal static bool StopRequested => _storage?.Exists("stop") == true;
+    internal static bool Paired(GameState state) => Enabled && state.Self.Name == "Qwinnie";
+
+    internal static void Publish(string key, string value) => _storage?.Publish(key, value);
+    internal static string? Read(string key) => _storage?.Read(key);
 
     internal const double SnapshotIntervalSeconds = 5;
     private static readonly TimeSpan SnapshotMaxAge = TimeSpan.FromSeconds(3 * SnapshotIntervalSeconds);
@@ -43,7 +38,7 @@ internal static class WrenOffice
 
     internal static void PublishWorkshop(IGameSessionView session, string stage, string? job)
     {
-        if (Folder is null || string.IsNullOrEmpty(Run)) return;
+        if (_storage?.HasRun != true) return;
 
         var state = session.State;
         var self = state.Self;
@@ -78,7 +73,7 @@ internal static class WrenOffice
 
     internal static WorkshopSnapshot? ReadWorkshop(GameState state, DateTimeOffset utc)
     {
-        if (!Paired(state) || string.IsNullOrEmpty(Run)) return null;
+        if (!Paired(state) || _storage?.HasRun != true) return null;
         try
         {
             if (!uint.TryParse(Read("ready"), out var ready) || !Verified(state, ready) ||

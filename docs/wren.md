@@ -12,6 +12,8 @@ For an existing solo Qwinnie whose climb predates Wren, use `-Climber Qwinnie -S
 
 The climb runs the headless host with `--scenario=wren-run --account=wren` and adds `--fresh-character` only for a fresh start. A paired `-SkipCreate` reads the existing run from `server/runtime/wren/current`. It cannot reconstruct a pair from an older solo run. A lock prevents two climbs from operating Wren concurrently. The climb's output includes `wren.log` and `wren.log.err`.
 
+The headless and game hosts share a file adapter for the workshop records. The climb gives both hosts the same directory and launch token. Work orders survive a resume, while the readiness, stop, caster pack, next caster and workshop status records use the current launch token.
+
 Wren begins as an Aluvian woman with specialized Leadership and all four tinkering skills trained. She raises Leadership, Armor Tinkering and Focus first, with smaller shares for the remaining skills and supporting attributes. She receives no kit or XP grants. Augmentation gems remain a future task through normal gameplay.
 
 Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach Koji's post. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
