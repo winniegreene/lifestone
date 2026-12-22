@@ -142,7 +142,7 @@ public sealed partial class FightScenario
         var plan = PullRestRule.Decide(in input);
         if (PullHealBegins(session, clock, rule, mana, manaMax, health, healthMax))
         {
-            return true; // M6 14: Heal Self first, while the mana pays it over the pull's own; the next Choose asks again
+            return true; // Recheck the pull floor against the actual mana left after the heal.
         }
 
         if ((rule.ToFloors || (ManaPotionRule.Carries(session.State) && ManaDrinks.Fits(session.State, _scratch))) && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
@@ -403,12 +403,12 @@ public sealed partial class FightScenario
     /// <summary>
     /// M6 14 (the Cave's run of 2026-11-12: 37 of her 46 rests before a pull were for "health under 70%", about 39 s each lain down, with the mana at 246 of 290 and a bolt at 5: a fifth of the cycle's time): before a rest
     /// for health she heals herself, as a player with a full mana bar does. A heal-up begins with the health under the rule's floor (<see cref="GroundPullRest.HealthPercent"/>) and goes on to the rest's own reach
-    /// (<see cref="GroundPullRest.UntilPercent"/>), one Heal Self a pick (the level the drain rule holds: the highest the book has, her skill casts and the pack pays), while the mana pays it over the pull's own
-    /// mana (<see cref="GroundPullRest.ManaPercent"/>), at most <see cref="MaxPullHeals"/> casts. With no heal, the mana short of that, or the bound spent, the rest as before, said once. True when a cast began.
+    /// (<see cref="GroundPullRest.UntilPercent"/>), one affordable Heal Self a pick, at most <see cref="MaxPullHeals"/> casts.
+    /// The mana floor gates the next pull only. True when a cast began.
     /// </summary>
     private bool PullHealBegins(IGameSessionView session, double clock, GroundPullRest rule, uint mana, uint manaMax, uint health, uint healthMax)
     {
-        _pullHealPrice = 0; // M6 rest dance: set below while the mana does not pay the heal over the pull's reserve
+        _pullHealPrice = 0;
         if (rule.HealthPercent <= 0 || healthMax == 0 || !_drain.HasHeal)
         {
             _pullHealUp = false;
@@ -432,13 +432,12 @@ public sealed partial class FightScenario
             return false;
         }
 
-        var keep = (uint)Math.Ceiling(manaMax * Math.Max(rule.ManaPercent, 0) / 100.0);
-        var unpaid = mana < keep + _drain.HealCeiling;
+        var unpaid = mana < _drain.HealCeiling && _pullHealCasts < MaxPullHeals;
         if (unpaid || _pullHealCasts >= MaxPullHeals)
         {
             if (unpaid)
             {
-                _pullHealPrice = keep + _drain.HealCeiling; // M6 rest dance (docs/session.md section 211): the rest point's need: a press pays the heal before any rest (FightScenario.RestDance.cs)
+                _pullHealPrice = _drain.HealCeiling;
             }
 
             if (!_pullHealShortNoted)
@@ -446,7 +445,7 @@ public sealed partial class FightScenario
                 _pullHealShortNoted = true;
                 if (unpaid)
                 {
-                    _pullHealShortWhy = string.Create(CultureInfo.InvariantCulture, $"mana {mana} of {manaMax} does not pay it ({_drain.HealCeiling}) over the pull's {keep}"); // said by the rest point with what follows it (SayHealShort)
+                    _pullHealShortWhy = string.Create(CultureInfo.InvariantCulture, $"mana {mana} of {manaMax} does not pay it ({_drain.HealCeiling})");
                 }
                 else
                 {
@@ -460,7 +459,7 @@ public sealed partial class FightScenario
 
         _pullHealCasts++;
         PullHeals++;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: {_drain.HealName} in place of a rest: health {health} of {healthMax} is under {(_pullHealCasts == 1 ? rule.HealthPercent : rule.UntilPercent)}%, mana {mana} of {manaMax} pays it over the pull's {keep} (cast {_pullHealCasts} of at most {MaxPullHeals}; m6-pull-heal)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: {_drain.HealName} in place of a rest: health {health} of {healthMax} is under {(_pullHealCasts == 1 ? rule.HealthPercent : rule.UntilPercent)}%, mana {mana} of {manaMax} pays it ({_drain.HealCeiling} before conversion, cast {_pullHealCasts} of at most {MaxPullHeals}, m6-pull-heal)"));
         _drain.StartHeal(session, clock);
         NoteDrainStart(session, clock);
         _phase = Phase.Drain;

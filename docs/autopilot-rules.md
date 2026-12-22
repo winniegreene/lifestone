@@ -204,6 +204,10 @@ section of [session.md](session.md).
   was tried once more), the second retreat from one ground in a cycle (2026-11-25), the trip out "tried once more"
   (2026-11-26) and the settings key `leave_after_retreats`.
 - **No looting under fire** (2026-11-22). Corpses she put off wait until the fight is over.
+- **The next fight's mana check** (2026-12-22, session.md section 211). Between fights she can spend
+  her mana on recovery. If she needs a heal and can pay its cost, she heals first. A stamina refill
+  for a conversion only needs to leave enough to try that conversion. She checks the mana left after
+  recovery against the next fight's starting threshold before engaging.
 - **The way out has no mana reserve** (2026-11-24; session.md section 112; `ManaWayOut`). No fight path refuses a bolt,
   a heal or a buff for the way out's mana, and none leaves a fight on a mana line: she spends her mana freely. This
   The one leave outside a fight (attacked, no heal payable, health under its line) is to drop its mana condition too (the

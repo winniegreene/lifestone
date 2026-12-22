@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>
 /// M6 rest dance (<c>m6-rest-dance</c>, docs/session.md section 211; run 15, <c>cache/m6/sprint/run15/step3-levelup.log</c> 12:59:24 to 13:00:24 UTC: Qwinnie at level 73 lay down between pulls on the Armored Tusker ground though her spells
 /// refill her far faster): at the rest point before a pull, with no attacker, after Heal Self and before the rest, the mana short of the need is restored by spells when they beat the rest in seconds (<see cref="PullRestSpells"/>, pure, every
-/// number read from her book and vitals now). The need is the rest's own mana target, or Heal Self's price over the pull's reserve when a rest for health found the mana short of it (the heal follows at the next rest point). The press is the
+/// number read from her book and vitals now). When a heal is due, the need is its price alone. Otherwise the need is the rest's own mana target. The press is the
 /// fight's own (<see cref="StartDance"/>, its busy and fizzle rules), Revitalize Self the refill's (<see cref="StartRevitalize"/>); each logs one line before with the seconds of every means, and one line after with what it moved. With no spell
 /// that beats it, one line says why, once, and the rest stands (a wait on her feet in peace).
 /// </summary>
@@ -20,7 +20,7 @@ public sealed partial class FightScenario
     /// <summary>A stretch of the wait that measures the standing stamina rate lasts at least this long, in seconds: one of ACE's vital heartbeats (<c>Creature_Vitals.cs</c> @95ef426d: a vital gains its rate each 5 s).</summary>
     private const double RestRateMeasureSeconds = 5;
 
-    private uint _pullHealPrice; // Heal Self's mana over the pull's reserve, while a rest for health found the mana short of it (PullHealBegins); 0 otherwise
+    private uint _pullHealPrice; // Cost of an unaffordable heal, or zero when no heal is pending.
     private string? _pullHealShortWhy; // PullHealBegins' line for that, said by the rest point with what follows it
     private string? _pullSpellsNoted; // the last reason no spell was cast, said once a run
     private PullRestSpellMove _pullSpellAct; // the act in flight, for its check after
@@ -43,7 +43,7 @@ public sealed partial class FightScenario
     private bool PullSpellsBegin(IGameSessionView session, double clock, GroundPullRest rule, in PullRestPlan plan, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
         var planNeed = plan.Wanted ? plan.ManaTargetNow(manaMax) : 0u;
-        var need = Math.Max(planNeed > mana ? planNeed : 0u, _pullHealPrice);
+        var need = _pullHealPrice > 0 ? _pullHealPrice : planNeed;
         if (need <= mana || !_options.Mana.On || manaMax == 0 || staminaMax == 0)
         {
             _pullSpellsNoted = null;
@@ -121,7 +121,7 @@ public sealed partial class FightScenario
         // The decision's numbers, built only when a line is written (the rest point is asked at every choice with no attacker).
         string Line() => string.Create(
             CultureInfo.InvariantCulture,
-            $"mana {mana} of {manaMax}, the need {need} ({(_pullHealPrice > 0 && _pullHealPrice >= planNeed ? $"{_drain.HealName} over the pull's reserve" : "the rest's target")}), stamina {stamina} of {staminaMax}{(facts.StaminaFloor > 0 ? $" (the ground's line {facts.StaminaFloor})" : string.Empty)}; " +
+            $"mana {mana} of {manaMax}, the need {need} ({(_pullHealPrice > 0 ? _drain.HealName : "the rest's target")}), stamina {stamina} of {staminaMax}{(facts.StaminaFloor > 0 ? $" (the ground's line {facts.StaminaFloor})" : string.Empty)}; " +
             $"the press now {(now.Net > 0 ? $"nets {now.Net:0.#} for {now.Taken} stamina in {now.Seconds:0.##} s" : "nets nothing")}, at the share {atShare.Net:0.#} for {atShare.Taken}; " +
             $"Revitalize Self after the press {Refill(refill)}, now {Refill(refillNow)}; " +
             $"the rest {restRate:0.##} stamina a second ({restSource}), {_pullRestManaRate:0.##} mana a second (the rest's measure, else its seed); " +
@@ -208,19 +208,21 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// Revitalize Self as the fight's refill casts it (<see cref="VitalsPolicy.DanceRevitalize"/> at <paramref name="mana"/> and <paramref name="stamina"/> with the bolt's target in hand, as <c>BoltNeedsMana</c>'s hook asks it:
-    /// none while its whole roll does not fit what she is missing over D88's floor), its mean and top rolls (<see cref="BuffStatMods.BoostOf"/>), its expected mana and its seconds; none while the refill is off or set aside.
+    /// Between fights, Revitalize Self needs to leave enough for a conversion to mana.
+    /// Its whole roll still has to fit the missing stamina above D88's floor.
     /// </summary>
     private RefillMeans RefillAt(double clock, uint mana, uint stamina, uint staminaMax, out int index)
     {
         index = -1;
-        if (_refill.PercentAt(clock) <= 0)
+        if (_refill.PercentAt(clock) <= 0 || _danceCount == 0 || clock < _danceAsideUntil)
         {
             return default;
         }
 
         var levels = _refill.Levels;
-        var at = VitalsPolicy.DanceRevitalize(levels, new RevitalizeAsk(mana, ManaOrder.TargetOf(new ManaNeed(_manaNeeded, _manaFloor), _triesSpent), stamina, staminaMax, _staminaFloor), out _);
+        var first = _danceLevels[0]; // lowest known and usable Stamina to Mana
+        var forConversion = ManaOrder.FloorOf(first.BaseMana, first.Power, first.BaseMana, _manaConversion, _options.Mana);
+        var at = VitalsPolicy.DanceRevitalize(levels, new RevitalizeAsk(mana, forConversion, stamina, staminaMax, _staminaFloor), out _);
         if (at < 0)
         {
             return default;

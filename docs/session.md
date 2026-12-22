@@ -8564,24 +8564,26 @@ stamina, when her spells refill her far faster. The live log `cache/m6/sprint/ru
 
 ### 211.4 The rule
 
-**At the rest point** (`PullRestBegins`, a choice with no attacker), the order is: Heal Self first while the mana pays it over the pull's reserve
-(as before); then the potion grounds' press at the share (as before); then the new step, `PullSpellsBegin`, before any rest. Its decision is
-pure, `PullRestSpells.Decide`, and every number is read live:
+**At the rest point** (`PullRestBegins`, with no attacker), she casts an affordable Heal Self first.
+She rechecks the pull floor with the mana actually left. The next steps are the potion grounds' press at the share,
+then `PullSpellsBegin` before any rest. `PullRestSpells.Decide` reads live values.
 
-- **The need:** the rest's own mana target, or, for a rest for health whose heal the mana did not pay, Heal Self's ceiling over the pull's reserve
-  (`_pullHealPrice`, set by `PullHealBegins`).
+- **The need** is the pending heal's cost alone (`_pullHealPrice`), otherwise the rest's own mana target.
+  At 155/407 mana, she can spend 70 on Adja's Intervention immediately. If she has 85 left and the next pull requires 94,
+  she recovers before starting that fight. A lower actual cost may leave enough to pull immediately.
 - **The press now:** the level that nets the most at the stamina and mana held (`ManaOrder.BestNetLevel`, the rest's own pick). Its give is ACE's
   transfer cut at the missing mana, less its expected cost (`ManaConversionModel.ExpectedCost`). The press at the share (the same at 90% of her
   stamina) prices the standing rest and the stamina's worth in mana.
-- **Revitalize Self:** the level the fight's refill would cast (`VitalsPolicy.DanceRevitalize`: the best level payable with the bolt's target in
-  hand whose whole roll fits what she is missing, as the hook asks it), both after the press (her stamina less its take) and at the bars held. Its mean and top rolls come from its boost row; its cost is expected.
+- **Revitalize Self** between fights leaves enough mana to cast the lowest available Stamina to Mana.
+  `VitalsPolicy.DanceRevitalize` still checks that the whole roll fits. The planner checks the current bars and
+  the bars after a conversion. Its mean and top rolls come from its boost row.
 - **Seconds:** a cast's seconds are the fight's own first-try landing once one is measured, else the ladder's `cast_seconds_self` row
   (`LadderVitalsPolicy.SelfSeconds`). Unknown seconds are `TODO(m6-rest-dance-seconds)`, a WARN, and the rest stands. The stamina rate of the wait is
   the rest's own stretches (`NoteRestStaminaRate`: standing in peace, at least one 5 s heartbeat, under the maximum), else ACE's regeneration
   on her (`VitalsPolicy.Regen` with the stance factor 1 of standing in peace and her enchantments). The mana at rest is the rest's measure, else its seed.
 - **One conversion.** At or above the usual stamina share, a single conversion that covers the need while preserving
   the ground's stamina floor goes first. Revitalize Self may have no room for its full roll. After the conversion,
-  she checks actual mana against the heal cost and pull reserve again.
+  she checks affordability again, then checks the pull floor once healed.
 - **For a longer recovery or an early conversion**, a press lands now or at the share; Revitalize Self is payable; it gives stamina faster than the wait (its mean over its seconds,
   against the standing rate); and it pays (the stamina it gives, pressed at the share press's mana a point, is worth more than it costs). With
   any gate shut, one line, `rest: by spells: none: <why>; <numbers>`, is said once for a run of the same reason, and the rest stands. That is

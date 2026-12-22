@@ -67,10 +67,9 @@ public sealed class PullRestSpellsTests
     }
 
     [Fact]
-    public void The_live_health_rest_whose_mana_did_not_pay_the_heal_presses_for_its_price()
+    public void A_health_rest_short_of_the_heal_itself_presses_for_its_price()
     {
-        // 12:59:24.507 UTC: mana 158 of 417 did not pay Adja's Intervention (70) over the pull's 138: the need is 208.
-        var d = PullRestSpells.Decide(Live(mana: 158, stamina: 318, need: 138 + 70));
+        var d = PullRestSpells.Decide(Live(mana: 61, stamina: 318, need: 70));
 
         Assert.Equal(PullRestSpellMove.Press, d.Move);
         Assert.Equal(PullRestSpells.PressCovers, d.Why);
@@ -103,12 +102,12 @@ public sealed class PullRestSpellsTests
     };
 
     [Fact]
-    public void One_ready_conversion_pays_for_the_heal_even_when_a_refill_would_overflow()
+    public void One_ready_conversion_restores_the_pull_floor_even_when_a_refill_would_overflow()
     {
-        // Tusker Armory, step3-levelup.log, 2026-12-22 09:43:51 UTC. The heal costs 70 over a reserve of 94.
+        // Tusker Armory, 09:43:51 UTC. A full-price heal would leave 85. Reuse the measured conversion as a lower bound.
         var f = new PullRestSpellInput
         {
-            Mana = 155, ManaMax = 407, ManaNeed = 164,
+            Mana = 85, ManaMax = 407, ManaNeed = 94,
             Stamina = 402, StaminaMax = 402, PressShare = PullRestRule.PressStaminaShare,
             Now = new(234.3, 144, 4.13), AtShare = new(234.3, 144, 4.13),
             RestStaminaPerSecond = 1.29, RestManaPerSecond = 0.25,

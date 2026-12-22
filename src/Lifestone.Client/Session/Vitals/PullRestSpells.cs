@@ -28,7 +28,7 @@ public readonly record struct PullRestSpellInput
     /// <summary>Her maximum stamina.</summary>
     public uint StaminaMax { get; init; }
 
-    /// <summary>The mana the rest point needs now: the rest's own target for a rest for mana, Heal Self's price over the pull's reserve for a rest for health whose heal the mana did not pay (the larger).</summary>
+    /// <summary>The price of the pending heal, otherwise the rest's own mana target.</summary>
     public uint ManaNeed { get; init; }
 
     /// <summary>The ground's stamina line in points (0: none): a press that took her under it would only start a rest for stamina.</summary>

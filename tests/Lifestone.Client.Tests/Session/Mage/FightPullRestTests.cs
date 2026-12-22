@@ -133,9 +133,9 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
-    public void M6_14_with_the_mana_short_of_the_heal_over_the_pulls_own_the_rest_stands_as_before_and_says_why_once()
+    public void With_too_little_mana_for_the_heal_itself_she_rests_and_says_why_once()
     {
-        var (r, spy) = Rig(mana: 50, knowsHeal: true);
+        var (r, spy) = Rig(mana: 1, knowsHeal: true);
         r.Caster.SetHealth(110);
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
@@ -608,9 +608,9 @@ public sealed class FightPullRestTests
     /// Run 15's case on the rig: a level 73 book (every level of Stamina to Mana Self and Revitalize Self, Meditative Trance and Robustification in it; Heal Self to Adja's Intervention with <paramref name="knowsHeal"/>), the fight's refill
     /// on (<see cref="FightOptions.DefaultStaminaFullPercent"/>), no potions; the stamina's maximum raised to her 400 (the vital's ranks), the rig's regeneration at the live rest's (4.25 stamina and 0.5 mana a second lying).
     /// </summary>
-    private static (FightManaTests.Rig Rig, C2VitalsRig.PostureSpy Spy) HighBook(uint mana, uint stamina, bool knowsHeal = false, int staminaFull = FightOptions.DefaultStaminaFullPercent)
+    private static (FightManaTests.Rig Rig, C2VitalsRig.PostureSpy Spy) HighBook(uint mana, uint stamina, bool knowsHeal = false, int staminaFull = FightOptions.DefaultStaminaFullPercent, int manaPercent = 33)
     {
-        var (r, spy) = Rig(mana: mana, knowsDance: true, knowsHeal: knowsHeal, staminaFull: staminaFull, pullRule: PolicyRule());
+        var (r, spy) = Rig(mana: mana, knowsDance: true, knowsHeal: knowsHeal, staminaFull: staminaFull, pullRule: PolicyRule() with { ManaPercent = manaPercent });
         var q = r.R.H.State.Self.Qualities;
         q.Ints[PlayerQualities.LevelProperty] = 73;
         Assert.True(GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _));
@@ -675,15 +675,64 @@ public sealed class FightPullRestTests
         Assert.Equal(1, Lines(r, "rest: by spells: none: " + PullRestSpells.NoRefill));
     }
 
+    [Fact]
+    public void Between_pulls_a_stamina_refill_only_needs_to_leave_enough_for_the_conversion()
+    {
+        var (r, spy) = HighBook(mana: 50, stamina: 1, knowsHeal: true);
+        r.Caster.SetHealth(108);
+        r.Caster.ManaRegenPerSecond = 0;
+        r.Caster.StaminaRegenPerSecond = 1;
+        r.R.Tick();
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 60, 0.1, () => r.BoltAnswers.Any() || scenario.PullRestWaiting);
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest:", StringComparison.Ordinal)));
+        Assert.True(r.RevitalizeAnswers.Any() && r.DanceAnswers.Any() && r.BoltAnswers.Any(), said);
+        // Revitalize IV costs 40. Even at full cost the remaining 10 pays Stamina to Mana I.
+        Assert.True(r.RevitalizeAnswers.First().Spell == VitalsMeans.RevitalizeSelf[3], said);
+        Assert.True(r.RevitalizeAnswers.First().At < r.DanceAnswers.First().At, said);
+        Assert.True(scenario.PullHeals > 0, said);
+        Assert.Equal(0, scenario.PullRests);
+        NoPosture(spy);
+    }
+
+    [Fact]
+    public void Armory_level_78_heals_first_then_restores_the_pull_floor_if_the_heal_costs_full_mana()
+    {
+        // 09:43:51 UTC. Adja's Intervention costs 70. The next pull requires 94 of 407.
+        var (r, spy) = HighBook(155, 400, knowsHeal: true, staminaFull: 0, manaPercent: 23);
+        r.R.H.State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 78;
+        r.Caster.CeilingCost = true;
+        r.Caster.ManaRegenPerSecond = 0;
+        var ranks = (uint)MageTemplate.TargetOf(MageStatKind.Vital, MageTemplate.MaxMana)!.Ranks;
+        r.R.Raw(AceWireWriters.PrivateUpdateVital(2, MageTemplate.MaxMana, ranks + 407 - MaxMana(r), 0, 0, 155));
+        r.R.Raw(AceWireWriters.PrivateUpdateVital(2, MageTemplate.MaxHealth, 197, 0, 0, 167));
+        r.R.Raw(AceWireWriters.PrivateUpdateVital(2, MageTemplate.MaxStamina, r.R.H.State.Self.Qualities.Vitals[MageTemplate.MaxStamina].Ranks + 2, 0, 0, 402));
+        r.Caster.SetVitals(155, 402);
+        r.Caster.SetHealth(167);
+        r.R.Tick();
+        Assert.Equal(407u, MaxMana(r));
+        Assert.Equal(402u, MaxStamina(r));
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 90, 0.1, () => r.BoltAnswers.Any());
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest:", StringComparison.Ordinal)));
+        Assert.True(Lines(r, "Adja's Intervention in place of a rest: health 167 of 267") == 1, said);
+        Assert.True(r.BoltAnswers.Any() && r.DanceAnswers.Any(), said);
+        Assert.Contains(r.Caster.Answered.First().Spell, VitalsMeans.HealSelf);
+        Assert.True(r.DanceAnswers.First().At < r.BoltAnswers.First().At, said);
+        Assert.Equal(0, scenario.PullRests);
+        NoPosture(spy);
+    }
+
     [Theory]
     [InlineData(318u, FightOptions.DefaultStaminaFullPercent)]
     [InlineData(400u, 0)]
     public void M6_rest_dance_a_health_rest_whose_mana_does_not_pay_the_heal_presses_then_heals(uint stamina, int refill)
     {
-        // 12:59:24 UTC: mana 158 of 417 did not pay Adja's Intervention over the pull's 138, and the rest would have lain for the health.
-        var (r, spy) = HighBook(mana: 100_000, stamina: stamina, knowsHeal: true, staminaFull: refill);
-        var keep = (uint)Math.Ceiling(MaxMana(r) * 33 / 100.0);
-        r.Caster.SetVitals(keep + 5, stamina); // over the pull's line, short of any Heal Self over it
+        var (r, spy) = HighBook(mana: 61, stamina: stamina, knowsHeal: true, staminaFull: refill);
         r.Caster.SetHealth(108); // of 170: under the 66% line (112), over the emergency's 60% (102)
         r.R.Tick();
         r.AddTusker(y: 48);
@@ -693,7 +742,7 @@ public sealed class FightPullRestTests
         var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest", StringComparison.Ordinal) || l.Contains("heal", StringComparison.OrdinalIgnoreCase)).Select(l => l.Length > 400 ? l[..400] : l));
         Assert.True(r.BoltAnswers.Any(), said);
         Assert.True(Lines(r, " does not pay it (") == 1 && Lines(r, "the mana first by spells, then the heal") == 1, said);
-        Assert.Equal(1, Lines(r, "rest: by spells: check before: the press: "));
+        Assert.Contains(r.Caster.Answered.First().Spell, VitalsMeans.StaminaToManaSelf);
         Assert.True(scenario.PullHeals >= 1, said);
         var pressAt = r.DanceAnswers.First().At;
         Assert.True(r.Caster.Answered.Any(a => VitalsMeans.HealSelf.Contains(a.Spell) && a.At > pressAt), said); // the press, then the heal
