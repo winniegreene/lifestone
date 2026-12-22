@@ -8,6 +8,7 @@ using Lifestone.Game.Player;
 using Lifestone.Game.Render;
 using Lifestone.Game.Sessions;
 using Lifestone.Game.World;
+using Lifestone.Hosting;
 
 namespace Lifestone.Game;
 
@@ -50,6 +51,7 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
+        WrenOfficeFiles.SupplyFromEnvironment();
         Sessions.LandGraphHost.Supply(OS.GetCmdlineUserArgs()); // first: a generated ground's proof reads whether the land graph it was walked by is loaded
         Sessions.GeneratedGroundsHost.Supply(OS.GetCmdlineUserArgs()); // the grounds and the travel routes are read once
 

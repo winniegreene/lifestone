@@ -478,7 +478,7 @@ public sealed class ClimberCreateScenario : IScenario
 
     private ScenarioStatus Finished(IGameSessionView session)
     {
-        if (_name == "Qwinnie" && WrenOffice.Folder != null && Stage != "oath")
+        if (_name == "Qwinnie" && WrenOffice.Enabled && Stage != "oath")
             return Go(session, "oath");
 
         if (_screens is null)

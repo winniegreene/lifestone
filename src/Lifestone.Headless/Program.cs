@@ -17,6 +17,7 @@ using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Checkout;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
+using Lifestone.Hosting;
 
 namespace Lifestone.Headless;
 
@@ -161,7 +162,11 @@ internal static class Program
     /// <summary>Where the run's log file goes, from the checkout's root.</summary>
     internal const string LogDirectory = "cache/headless";
 
-    private static int Main(string[] args) => Run(args, Console.Out, Console.Error, HeadlessEnvironment.FromProcess());
+    private static int Main(string[] args)
+    {
+        WrenOfficeFiles.SupplyFromEnvironment();
+        return Run(args, Console.Out, Console.Error, HeadlessEnvironment.FromProcess());
+    }
 
     /// <summary>Runs the host on <paramref name="args"/> with the given console streams and returns the exit code.</summary>
     internal static int Run(IEnumerable<string> args, TextWriter output, TextWriter error) =>
