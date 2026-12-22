@@ -87,6 +87,11 @@ public sealed class PinTakeOffSitesTests
         ("Quartermaster/ArmourSetSwap.cs", "var move = session.Actions.MoveToPack(w.Guid,", Reads), // armour-set-pinned: a pinned piece in the set's way stops the swap before anything comes off
         ("Quartermaster/ArmourSetSwap.cs", "var undo = session.Actions.MoveToPack(guid,", OffAndOn), // the undo of the pieces it put on
         ("Scenarios/VillaProofScenario.cs", "MoveToPack(_kit, Chest,", PackMove),
+        ("Scenarios/WrenStorage.cs", "MoveToPack(move.Item, move.Container, move.Slot,", PackMove),
+        ("Scenarios/WrenWorkshop.cs", "MoveToPack(own.Id, source:", Reads),
+        ("Scenarios/WrenWorkshop.cs", "MoveToPack(item, source:", Reads),
+        ("Scenarios/WrenWorkshop.cs", "MoveToPack(piece.Id, source:", Reads),
+        ("Scenarios/WrenWorkshop.cs", "if (slot != 0) yield return session.Actions.MoveToPack(item)", Reads),
     ];
 
     /// <summary>Each line that drops an item on the ground: its file under the session layer, a fragment that names its line, and its answer.</summary>

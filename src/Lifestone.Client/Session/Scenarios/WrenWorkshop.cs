@@ -77,6 +77,7 @@ internal sealed class WrenWorkshop(ILogSink log)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
+        var wardrobe = Wardrobe.For(state);
         var stock = Stock(state);
         var packReady = inv.ListsComplete && PackLayout.SidePacks(state).Count >= WrenStorage.PackCount;
         if (_packReady != packReady)
@@ -131,7 +132,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             _recipe = null;
             if (_putAway && inv.ListsComplete && now >= _wearAfter)
             {
-                var own = WrenArmor.Roster().FirstOrDefault(p => inv.TryGetEquipped(p.Id, out _) &&
+                var own = WrenArmor.Roster().FirstOrDefault(p => !wardrobe.IsPinned(p.Id) && inv.TryGetEquipped(p.Id, out _) &&
                     state.Objects.TryGet(p.Id, out var o) && o.Weenie.WeenieClassId == p.Wcid);
                 if (own != null)
                 {
@@ -174,7 +175,11 @@ internal sealed class WrenWorkshop(ILogSink log)
         {
             if (!state.Objects.TryGet(item, out var piece) ||
                 !WrenArmor.Roster().Any(p => p.Id == item && p.Wcid == piece.Weenie.WeenieClassId)) return null;
-            if (inv.TryGetEquipped(item, out _)) return session.Actions.MoveToPack(item, source: ActionSource.Automation);
+            if (inv.TryGetEquipped(item, out _))
+            {
+                if (wardrobe.IsPinned(item)) return null;
+                return session.Actions.MoveToPack(item, source: ActionSource.Automation);
+            }
             _checked = true;
         }
         else if (risk == "return") _checked = true;
@@ -211,7 +216,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                     if (now - _jobStarted < 80)
                     {
                         if (now < _wearAfter) return null;
-                        if (Dress(session, now, _fireJob ? WrenScenario.Weapon : WrenScenario.Armor) is { } change)
+                        if (Dress(session, now, _fireJob ? WrenScenario.Weapon : WrenScenario.Armor, WrenArmor.Roster()) is { } change)
                             return change;
                     }
                     if (_fireJob)
@@ -244,17 +249,17 @@ internal sealed class WrenWorkshop(ILogSink log)
 
     // Equip only Wren's registered work clothes. Her live skill, including effects
     // that actually activated, remains the only input to the Red Garnet safety check.
-    private ActionHandle? Dress(IGameSessionView session, double now, uint skill)
+    internal ActionHandle? Dress(IGameSessionView session, double now, uint skill, IReadOnlyList<WrenArmor.Piece> roster)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
+        var wardrobe = Wardrobe.For(state);
         var skills = new QualitiesSkills(state.Self.Qualities);
         uint slots = 0, coverage = 0;
-        var roster = WrenArmor.Roster();
         var available = new List<WrenArmor.Piece>();
         foreach (var worn in SelfEquipJudge.Worn(state))
         {
-            if (roster.Any(p => p.Id == worn.Guid)) continue;
+            if (!wardrobe.IsPinned(worn.Guid) && roster.Any(p => p.Id == worn.Guid)) continue;
             slots |= worn.Location;
             coverage |= worn.Coverage;
         }
@@ -273,7 +278,7 @@ internal sealed class WrenWorkshop(ILogSink log)
         var outfit = WrenArmor.Outfit(available, skill, slots, coverage);
         foreach (var piece in roster)
         {
-            if (!inv.TryGetEquipped(piece.Id, out _) || outfit.Any(p => p.Id == piece.Id) ||
+            if (wardrobe.IsPinned(piece.Id) || !inv.TryGetEquipped(piece.Id, out _) || outfit.Any(p => p.Id == piece.Id) ||
                 !state.Objects.TryGet(piece.Id, out var item) || item.Weenie.WeenieClassId != piece.Wcid || !_triedArmor.Add(piece.Id)) continue;
             _wearAfter = now + 1;
             return session.Actions.MoveToPack(piece.Id, source: ActionSource.Automation);
@@ -284,7 +289,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             _putAway = true;
             _wearAfter = now + 1;
             log.Info("wren", $"wearing 0x{piece.Id:X8} for tinkering skill {skill}");
-            return session.Actions.Wield(piece.Id, (EquipMask)piece.Location, ActionSource.Automation);
+            return Wardrobe.Send(session, new WieldRequest(piece.Id) { Location = piece.Location }, new WieldResult());
         }
         return null;
     }
@@ -320,6 +325,7 @@ internal sealed class WrenWorkshop(ILogSink log)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
+        var wardrobe = Wardrobe.For(state);
         var offer = WrenOffice.Read("offer");
         var job = WrenOffice.Read("job");
         uint item = 0, slot = 0;
@@ -341,7 +347,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             {
                 foreach (var worn in inv.Equipped)
                 {
-                    if (!session.TryGetAppraisal(worn.Guid, out var a) || !Eligible(a)) continue;
+                    if (wardrobe.IsPinned(worn.Guid) || !session.TryGetAppraisal(worn.Guid, out var a) || !Eligible(a)) continue;
                     item = worn.Guid;
                     slot = worn.Location;
                     break;
@@ -350,7 +356,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             else if (offer == "spare" && GearKeepMemory.For(state).Plan is { Report: false } plan)
             {
                 item = plan.Pieces.Where(p => p.Reason == GearKeepReason.Spare && p.Held &&
-                    inv.Contains(p.Guid) && !inv.TryGetEquipped(p.Guid, out _) &&
+                    inv.Contains(p.Guid) && !inv.TryGetEquipped(p.Guid, out _) && !wardrobe.IsPinned(p.Guid) &&
                     state.Objects.TryGet(p.Guid, out var piece) && !WrenArmor.Held(state, piece) &&
                     session.TryGetAppraisal(p.Guid, out var a) && Eligible(a))
                     .OrderByDescending(p => p.Worth).Select(p => p.Guid).FirstOrDefault();
@@ -359,7 +365,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             var mode = slot == 0 ? "spare" : slot.ToString(CultureInfo.InvariantCulture);
             WrenOffice.Publish("job", FormattableString.Invariant($"{state.Self.Guid} {item} {mode}"));
             if (slot != 0) yield return session.Actions.MoveToPack(item);
-            if (inv.Contains(item) && !inv.TryGetEquipped(item, out _))
+            if (inv.Contains(item) && !inv.TryGetEquipped(item, out _) && !wardrobe.IsPinned(item))
                 yield return session.Actions.Give(wren, item, 1, ActionSource.Automation);
         }
 
@@ -393,7 +399,8 @@ internal sealed class WrenWorkshop(ILogSink log)
             WrenArmor.Remove(item);
             yield return session.Actions.Identify(item);
             if (slot != 0 && !inv.TryGetEquipped(item, out _))
-                yield return session.Actions.Wield(item, (EquipMask)slot, ActionSource.Automation);
+                foreach (var action in Wardrobe.PutOn(session, new WieldRequest(item) { Location = slot }, new WieldResult()))
+                    yield return action;
             WrenOffice.Publish("job", "");
         }
     }
