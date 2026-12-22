@@ -236,6 +236,11 @@ public sealed partial class NavRunner
         return along >= 0f && along <= length && aside <= JumpTriggerMetres;
     }
 
+    // A level crossing can release against the edge slide. A descent launches
+    // from solid floor, where a pause in the position updates proves no such thing.
+    internal static bool AtReleasePoint(DirectedJump jump, float toBrink, int stalled) =>
+        toBrink <= JumpReleaseMetres || (!jump.Crossing.Drop && stalled >= JumpStallFrames);
+
     private void StepJumpRun(JumpRun run, double now, in CellFrame position, NavPoint here)
     {
         _lastProgressTime = now; // the stuck ladder is not the jump's: it has its own bounds
@@ -470,7 +475,7 @@ public sealed partial class NavRunner
                     break;
                 }
 
-                if (full && (toBrink <= JumpReleaseMetres || run.Stalled >= JumpStallFrames))
+                if (full && AtReleasePoint(jump, toBrink, run.Stalled))
                 {
                     Send(_move.Jump(ActionSource.Automation));
                     JumpsTaken++;

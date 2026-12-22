@@ -82,6 +82,16 @@ public sealed class RatedSwitchTests
         GroundPickRule.Decide(RatingPlayMode.On, today, [Ground(today, 100), Ground(To, to, generated)], settingOff, toldToSwitch: false) with { Cycle = pass, Pass = pass, Level = level };
 
     [Fact]
+    public void Approach_kills_extend_the_trophy_window_by_their_value_at_the_next_hunt_up_to_one_award()
+    {
+        const double Rate = 7200; // Two XP per second.
+        Assert.Equal(0, AutopilotScenario.ApproachCredit(-1, 600, Rate));
+        Assert.Equal(90, AutopilotScenario.ApproachCredit(180, 600, Rate));
+        Assert.Equal(300, AutopilotScenario.ApproachCredit(600, 600, Rate));
+        Assert.Equal(300, AutopilotScenario.ApproachCredit(1200, 600, Rate));
+    }
+
+    [Fact]
     public void A_newly_opened_winner_advances_the_visit_but_the_order_still_waits_for_home()
     {
         var run = new Run();
