@@ -216,7 +216,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                     if (now - _jobStarted < 80)
                     {
                         if (now < _wearAfter) return null;
-                        if (Dress(session, now, _fireJob ? WrenScenario.Weapon : WrenScenario.Armor) is { } change)
+                        if (Dress(session, now, _fireJob ? WrenScenario.Weapon : WrenScenario.Armor, WrenArmor.Roster()) is { } change)
                             return change;
                     }
                     if (_fireJob)
@@ -249,14 +249,13 @@ internal sealed class WrenWorkshop(ILogSink log)
 
     // Equip only Wren's registered work clothes. Her live skill, including effects
     // that actually activated, remains the only input to the Red Garnet safety check.
-    private ActionHandle? Dress(IGameSessionView session, double now, uint skill)
+    internal ActionHandle? Dress(IGameSessionView session, double now, uint skill, IReadOnlyList<WrenArmor.Piece> roster)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
         var wardrobe = Wardrobe.For(state);
         var skills = new QualitiesSkills(state.Self.Qualities);
         uint slots = 0, coverage = 0;
-        var roster = WrenArmor.Roster();
         var available = new List<WrenArmor.Piece>();
         foreach (var worn in SelfEquipJudge.Worn(state))
         {

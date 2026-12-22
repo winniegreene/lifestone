@@ -1,9 +1,12 @@
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session;
 
@@ -128,6 +131,53 @@ public sealed class WrenStorageTests
         var pieces = WrenArmor.Best([direct, focus, alternative, boots]);
         Assert.Equal([1u, 3u, 4u], WrenArmor.Outfit(pieces, skill, 0, 0).Select(p => p.Id));
         Assert.Equal([3u], WrenArmor.Outfit(pieces, skill, 1, 4).Select(p => p.Id));
+    }
+
+    [Fact]
+    public void Workshop_leaves_pinned_work_clothes_on_and_changes_outfit_after_unpinning()
+    {
+        const uint head = 1;
+        const uint majorMagicItemTinkering = 2523, majorArmorTinkering = 2503;
+        var rig = new VendorRig();
+        var session = new J3aView(rig.R);
+        var worn = Piece("Magic item tinkering helm", WrenScenario.MagicItem, majorMagicItemTinkering);
+        var replacement = Piece("Armor tinkering helm", WrenScenario.Armor, majorArmorTinkering);
+        var roster = new[] { worn, replacement };
+        rig.R.Server((p, s) => AceM3Writers.WieldObject(p, s, worn.Id, (int)head));
+        rig.Tick();
+        Assert.True(rig.State.Objects.TryGet(replacement.Id, out var helm));
+        Assert.True(rig.State.Appraisals.TryGet(replacement.Id, out var appraisal));
+        Assert.NotNull(WrenArmor.Wearable(helm, appraisal, new QualitiesSkills(rig.State.Self.Qualities)));
+        var wardrobe = Wardrobe.For(rig.State);
+        var workshop = new WrenWorkshop(NullLogSink.Instance);
+
+        wardrobe.StatePins(new HashSet<uint> { worn.Id }, 1);
+        Assert.Null(workshop.Dress(session, session.Clock.Now, WrenScenario.Armor, roster));
+        Assert.True(rig.State.Self.Inventory.TryGetEquipped(worn.Id, out _));
+
+        wardrobe.StatePins(new HashSet<uint>(), 2);
+        var off = workshop.Dress(session, session.Clock.Now, WrenScenario.Armor, roster);
+        Assert.NotNull(off);
+        Assert.Equal((ActionKind.MoveToPack, ActionSource.Automation), (off.Kind, off.Source));
+        Assert.Contains($"item=0x{worn.Id:X8}", off.Summary, StringComparison.OrdinalIgnoreCase);
+        rig.Put(worn.Id);
+        rig.Tick();
+        Assert.False(rig.State.Self.Inventory.TryGetEquipped(worn.Id, out _));
+
+        var on = workshop.Dress(session, session.Clock.Now, WrenScenario.Armor, roster);
+        Assert.NotNull(on);
+        Assert.Equal((ActionKind.Wield, ActionSource.Automation), (on.Kind, on.Source));
+        Assert.Contains($"item=0x{replacement.Id:X8}", on.Summary, StringComparison.OrdinalIgnoreCase);
+
+        WrenArmor.Piece Piece(string name, uint skill, uint spell)
+        {
+            var piece = WorkPiece(rig.NextGuid(), head, skill, 15) with { Wcid = 9301 };
+            rig.Arrive(piece.Id, name, piece.Wcid, VendorRig.ArmorType, 100, validLocations: head, priority: head);
+            rig.Put(piece.Id);
+            rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, piece.Id,
+                new AceAppraisal { Success = true, SpellBook = [spell] }));
+            return piece;
+        }
     }
 
     private static uint Pack(VendorRig rig, byte capacity = 24, uint type = 1)
