@@ -35,9 +35,12 @@ public sealed class SwingRunTests
         return _rig.Asks == 2;
     });
 
-    [Fact]
-    public void A_target_is_killed_by_a_blow_that_sends_no_hit_message()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_target_is_turned_to_or_charged_and_killed_by_a_blow_that_sends_no_hit_message(bool charges)
     {
+        _rig.Ways.Enqueue(charges ? Way.Charge : Way.Turn);
         _rig.Blows.Enqueue(Blow.Hit);
         _rig.Blows.Enqueue(Blow.Evaded);
         _rig.Blows.Enqueue(Blow.Kill);
@@ -58,6 +61,7 @@ public sealed class SwingRunTests
             30);
 
         Assert.Equal([SwingState.Asked, SwingState.Approaching, SwingState.Swinging, SwingState.Ended], seen);
+        Assert.Equal(0, _rig.Me.Taps); // a body that arrived by itself is left alone
         Assert.Equal(new SwingReport(SwingEnd.Killed, Sends: 1, Swings: 3, Hits: 1, Evades: 1, Damage: 12, ChargeCuts: 0, BusyRetries: 0, Code: 0, "dead by his blow"), UntilEnded(SwingEnd.Killed, asks: 1, cancels: 0));
     }
 
