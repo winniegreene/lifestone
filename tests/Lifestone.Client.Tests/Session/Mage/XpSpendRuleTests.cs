@@ -48,7 +48,7 @@ public sealed class XpSpendRuleTests
         private readonly Dictionary<(MageStatKind Kind, uint Id), (uint Ranks, uint Spent, uint Class)> _stats = [];
         private int _seen;
 
-        public Server(ActionHarness h, ulong total, long available, Func<StatTarget, (int Ranks, bool Untrained)>? start = null, uint strengthStart = 100, IReadOnlyDictionary<uint, int>? ints = null, XpTableData? table = null, Func<StatTarget, uint?>? classOf = null, Func<uint, uint>? attributeStart = null, IReadOnlyList<uint>? untrainedSkills = null, IReadOnlyList<uint>? trainedSkills = null)
+        public Server(ActionHarness h, ulong total, long available, Func<StatTarget, (int Ranks, bool Untrained)>? start = null, uint strengthStart = 100, IReadOnlyDictionary<uint, int>? ints = null, XpTableData? table = null, Func<StatTarget, uint?>? classOf = null, Func<uint, uint>? attributeStart = null, IReadOnlyList<uint>? untrainedSkills = null, IReadOnlyList<uint>? trainedSkills = null, IReadOnlyList<SkillDesc>? sheet = null)
         {
             _h = h;
             _table = table ?? Table;
@@ -95,6 +95,22 @@ public sealed class XpSpendRuleTests
             {
                 skills.Add(new SkillDesc(id, 0, 1, 2, 0, 0, 0, 0.0));
                 _stats[(MageStatKind.Skill, id)] = (0, 0, 2);
+            }
+
+            // A character's own skills, as its creation leaves them, in place of all of the above.
+            if (sheet is not null)
+            {
+                skills = [.. sheet];
+                foreach (var key in _stats.Keys.Where(k => k.Kind == MageStatKind.Skill).ToList())
+                {
+                    _stats.Remove(key);
+                }
+
+                foreach (var s in sheet)
+                {
+                    _stats[(MageStatKind.Skill, s.Id)] = (s.Ranks, s.Experience, s.AdvancementClass);
+                    _init[s.Id] = s.Init;
+                }
             }
 
             h.R.Reducer.OnPlayerDescription(
@@ -200,10 +216,24 @@ public sealed class XpSpendRuleTests
                         Update(PrivateUpdateKind.Vital, id, vital: new VitalDesc(id, ranks, 0, spent, 100));
                         break;
                     default:
-                        Update(PrivateUpdateKind.Skill, id, skill: new SkillDesc(id, (ushort)ranks, 1, cls, spent, 0, 0, 0.0));
+                        Update(PrivateUpdateKind.Skill, id, skill: new SkillDesc(id, (ushort)ranks, 1, cls, spent, _init.GetValueOrDefault(id), 0, 0.0));
                         break;
                 }
             }
+        }
+
+        /// <summary>A level gained: the experience earned since goes to the pool and the level's skill credits are granted, as ACE does.</summary>
+        /// <param name="level">The level reached.</param>
+        /// <param name="earned">The experience earned since the last level.</param>
+        /// <param name="credits">The level's skill credits.</param>
+        public void LevelUp(int level, long earned, int credits)
+        {
+            Available += earned;
+            Credits += credits;
+            Update(PrivateUpdateKind.PropertyInt, PlayerQualities.LevelProperty, level);
+            Update(PrivateUpdateKind.PropertyInt64, PlayerQualities.TotalExperienceProperty, _h.State.Self.Qualities.TotalExperience + earned);
+            Update(PrivateUpdateKind.PropertyInt64, PlayerQualities.AvailableExperienceProperty, Available);
+            Update(PrivateUpdateKind.PropertyInt, PlayerQualities.AvailableSkillCreditsProperty, Credits);
         }
 
         /// <summary>ACE's <c>HandleActionTrainSkill</c> as the tests need it: the cost must be the SkillTable's (<see cref="ScriptedMage.AceTrainedCost"/>) and held, else dropped without a word; a refusal is told; a train is the skill's update, then the credits'.</summary>
@@ -247,6 +277,7 @@ public sealed class XpSpendRuleTests
         }
 
         private readonly Dictionary<(PrivateUpdateKind Kind, uint Key), byte> _sequences = [];
+        private readonly Dictionary<uint, uint> _init = [];
     }
 
     private sealed class Rig

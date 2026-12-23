@@ -1,4 +1,7 @@
+using Lifestone.Client.Session.BuffBot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Data.CharacterCreation;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -6,6 +9,42 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="PerThousand">Its part of what the floors leave, in thousandths.</param>
 /// <param name="Stats">The stats it buys, the cheapest next rank first.</param>
 public sealed record SpendGroup(int PerThousand, IReadOnlyList<StatTarget> Stats);
+
+/// <summary>The ranks a role's own buffs need, bought before its shares (<see cref="BuffReach.OwnLines"/>).</summary>
+/// <param name="Lines">The line that speaks for its school, one a school: every line of a school has the same power at the same level.</param>
+/// <param name="FirstPercent">The most, in percent of the experience earned, that a school's ranks may have cost for level II.</param>
+/// <param name="NextPercent">The same for each level after it.</param>
+public sealed record OwnBuffRanks(IReadOnlyList<string> Lines, int FirstPercent, int NextPercent)
+{
+    /// <summary>The ranks asked of a character now, one push a skill, each within its part of the experience earned.</summary>
+    /// <param name="table">The XpTable.</param>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="buffs">The role's lines (<see cref="CharacterRole.Buffs"/>).</param>
+    /// <param name="bar">The chance a level is used at (<see cref="Grounds.Ladder.PlanBuffChance"/>).</param>
+    /// <param name="knows">Whether the book holds a line's level.</param>
+    /// <param name="bot">The buff bot's profile that covers its lines, or null.</param>
+    public IReadOnlyList<SkillPush> Asked(XpTableData table, PlayerQualities q, IBuffProfile buffs, double bar, Func<string, int, bool> knows, BuffBotProfile? bot)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(buffs);
+        return BuffReach.OwnLines(q, bar, Lines.Select(name => buffs.LineNamed(name) ?? throw new InvalidOperationException($"the profile '{buffs.CharacterName}' has no line '{name}'")), knows, bot, Pays);
+        bool Pays(uint skill, int ranks, int level)
+        {
+            var list = TargetOf(q, new SkillPush(skill, ranks, string.Empty)).XpList(table);
+            return ranks < list.Count && list[ranks] * 100UL <= (ulong)Math.Max(0, q.TotalExperience) * (ulong)(level <= 2 ? FirstPercent : NextPercent);
+        }
+    }
+
+    /// <summary>A push as the target the planner buys before the shares.</summary>
+    /// <param name="q">The player's qualities, for the skill's class.</param>
+    /// <param name="push">The push.</param>
+    public static StatTarget TargetOf(PlayerQualities q, SkillPush push)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        ArgumentNullException.ThrowIfNull(push);
+        return new(MageStatKind.Skill, push.Skill, MageTemplate.SkillName(push.Skill), q.TryGetSkill(push.Skill, out var skill) && skill.AdvancementClass >= SkillRules.SpecializedClass, push.Ranks);
+    }
+}
 
 /// <summary>
 /// Where a role's experience goes, as data (<see cref="CharacterRole.Split"/>): the shares <see cref="MageSpendingPlanner"/> makes and the stats <see cref="XpSpendRule"/> may raise. The floors, the caps and the walk are the
@@ -36,6 +75,15 @@ public sealed record SpendSplit
 
     /// <summary>The skills the credits train after creation: each is out of the plan while it is untrained.</summary>
     public required IReadOnlyList<uint> TrainedLater { get; init; }
+
+    /// <summary>The own buffs whose ranks are bought before the shares. Null: the next buff level is bought inside the share that holds its skill (<see cref="BuffReach.Push"/>).</summary>
+    public OwnBuffRanks? OwnBuffs { get; init; }
+
+    /// <summary>
+    /// True: the plan splits what stands on the character and what is in hand. ACE's creation gives a trained skill 5 ranks, 526 experience, for nothing (<c>Player.TrainSkill</c>, Player_Skills.cs:182-186 @95ef426d), so the two pass the
+    /// experience earned. False: the plan splits the experience earned, and as much as those ranks are worth is never spent.
+    /// </summary>
+    public bool CountsFreeRanks { get; init; }
 
     /// <summary>The mage's shares this was read from, or null when it is written out.</summary>
     public MageShares? Shares { get; init; }
@@ -97,11 +145,23 @@ public sealed record SpendSplit
         };
     }
 
+    /// <summary>The split a character of <paramref name="role"/> spends by: the role's where it is written out, else a mage's by her level's shares (<see cref="MageTemplate.SharesFor"/>).</summary>
+    /// <param name="role">The character's role.</param>
+    /// <param name="level">Its level.</param>
+    /// <param name="capped">True for a ladder's character, whose ladder has a <see cref="StatCap"/>.</param>
+    /// <param name="build">The mage planned.</param>
+    public static SpendSplit At(CharacterRole role, int level, bool capped, MageBuild build)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return role.Split.Shares is null ? role.Split : Of(MageTemplate.SharesFor(level, capped), build);
+    }
+
     /// <summary>The war mage's on the ladder: <see cref="MageShares.Climber"/> for the traditional build.</summary>
     public static SpendSplit Climber { get; } = Of(MageShares.Climber, MageBuild.Traditional);
 
     /// <summary>
-    /// The swordsman's, one stat a share. <c>TODO(fighter-spend-figures)</c>: the parts come from an offline model of his fights, and the simulator's sword figures are to replace them.
+    /// The swordsman's, one stat a share. <c>TODO(fighter-spend-figures)</c>: the parts come from an offline model of his fights and the limits of his own buffs from the price of their ranks (docs/hazzard.md, "How he spends
+    /// experience"), and the simulator's sword figures are to replace them.
     /// </summary>
     public static SpendSplit Swordsman { get; } = WrittenOut(
         [
@@ -119,10 +179,11 @@ public sealed record SpendSplit
             new(5, [Skill(FighterTemplate.Shield, specialized: false)]),
         ],
         rest: [FighterTemplate.HeavyWeapons, FighterTemplate.MeleeDefense],
-        trainedLater: [FighterTemplate.LifeMagic, FighterTemplate.CreatureEnchantment]);
+        trainedLater: [FighterTemplate.LifeMagic, FighterTemplate.CreatureEnchantment],
+        ownBuffs: new(["Impenetrability", "Heavy Weapon Mastery Self", "Armor Self"], FirstPercent: 30, NextPercent: 10));
 
     /// <summary>A split whose shares name every stat the experience may go to.</summary>
-    private static SpendSplit WrittenOut(IReadOnlyList<SpendGroup> groups, IReadOnlyList<uint> rest, IReadOnlyList<uint> trainedLater)
+    private static SpendSplit WrittenOut(IReadOnlyList<SpendGroup> groups, IReadOnlyList<uint> rest, IReadOnlyList<uint> trainedLater, OwnBuffRanks ownBuffs)
     {
         var stats = groups.SelectMany(g => g.Stats).ToArray();
         return new SpendSplit
@@ -133,6 +194,8 @@ public sealed record SpendSplit
             Skills = [.. stats.Where(s => s.Kind == MageStatKind.Skill).Select(s => s.Id)],
             MayRaise = (kind, id) => stats.Any(s => s.Kind == kind && s.Id == id),
             TrainedLater = trainedLater,
+            OwnBuffs = ownBuffs,
+            CountsFreeRanks = true,
         };
     }
 

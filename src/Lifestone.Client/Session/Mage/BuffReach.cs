@@ -3,6 +3,7 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Net.Messages;
 using DatReaderWriter.Enums;
 
 namespace Lifestone.Client.Session.Mage;
@@ -193,15 +194,10 @@ public static class BuffReach
                 var lift = Formula(focus.Start + focus.Ranks + BuffBotCover.Boost, self.Start + self.Ranks + BuffBotCover.Boost) - raw;
                 var rest = Rest(q, MageTemplate.ItemEnchantment, raw) - (int)item.Ranks;
                 var scale = q.TryGetVitae(out var botVitae) ? botVitae.Enchantment.StatModValue : 1.0;
-                var over = 0;
-                while (SpellPlan.Chance(100 + (uint)over, 100) < bar)
-                {
-                    over++;
-                }
-
+                var over = Margin(bar);
                 foreach (var goal in new[] { 3, PushTop })
                 {
-                    var want = (int)Math.Ceiling(((int)Powers[goal] + over - BuffBotCover.Boost) / scale) - lift - raw - rest;
+                    var want = RanksFor(goal, over, BuffBotCover.Boost, scale, lift + raw + rest);
                     if (want > (int)item.Ranks)
                     {
                         pushes.Add(new SkillPush(MageTemplate.ItemEnchantment, want, string.Create(CultureInfo.InvariantCulture, $"Item Enchantment base {raw + rest + want} brings level {ScrivenerLearnPlan.Numeral(goal)} under the bar {bar:0.00} with the buff bot's level VII lines up")));
@@ -213,11 +209,7 @@ public static class BuffReach
         }
 
         var formula = Formula(focus.Start + focus.Ranks, self.Start + self.Ranks);
-        var margin = 0;
-        while (SpellPlan.Chance(100 + (uint)margin, 100) < bar)
-        {
-            margin++;
-        }
+        var margin = Margin(bar);
 
         // The bootstrap level the book holds whole: what a step counts on.
         var trio = PushTop;
@@ -241,8 +233,8 @@ public static class BuffReach
             }
 
             var rest = Rest(q, id, formula) - (int)skill.Ranks;
-            var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0; // the vitae scales the base, never the mastery
-            var want = (int)Math.Ceiling(((int)Powers[goal] + margin - Boost[mastery]) / vitae) - Attribute(level) - formula - rest;
+            var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0;
+            var want = RanksFor(goal, margin, Boost[mastery], vitae, Attribute(level) + formula + rest);
             if (want > (int)skill.Ranks)
             {
                 pushes.Add(new SkillPush(id, want, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(id)} base {formula + rest + want} brings level {ScrivenerLearnPlan.Numeral(goal)} under the bar {bar:0.00} with the buffs at {ScrivenerLearnPlan.Numeral(level)}")));
@@ -259,6 +251,88 @@ public static class BuffReach
 
         return pushes;
     }
+
+    /// <summary>
+    /// The same rule for a role that buys its buffs' ranks before its shares (<see cref="SpendSplit.OwnBuffs"/>): for the school of each line, the ranks that bring its next levels under the bar, up to <see cref="PushTop"/>, with what
+    /// stands on the character: the bot's line where its profile casts it, else its own (<see cref="StandingBoost"/>), and ACE's innate points on every skill (<see cref="SkillRules.AugBonusCurrent"/>). A line the bot casts asks
+    /// nothing, nor does a school not trained. A level is asked only while <paramref name="pays"/> takes its whole price, and none after one it refuses.
+    /// </summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="bar">The bar.</param>
+    /// <param name="lines">The lines, one a school.</param>
+    /// <param name="knows">Whether the book holds a line's level.</param>
+    /// <param name="bot">The bot's profile that covers its lines (<see cref="BuffBotCover.Covering"/>), or null while none does.</param>
+    /// <param name="pays">Whether a skill may have a number of ranks for a level (the skill, the ranks, the level).</param>
+    /// <returns>One push a skill, to the highest level asked.</returns>
+    public static IReadOnlyList<SkillPush> OwnLines(PlayerQualities q, double bar, IEnumerable<ProfileLine> lines, Func<string, int, bool> knows, BuffBotProfile? bot, Func<uint, int, int, bool> pays)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(knows);
+        ArgumentNullException.ThrowIfNull(pays);
+        var pushes = new List<SkillPush>();
+        if (!q.TryGetAttribute(MageTemplate.Focus, out var focus) || !q.TryGetAttribute(MageTemplate.Self, out var self))
+        {
+            return pushes;
+        }
+
+        bool Trained(uint id, out SkillDesc skill) => q.TryGetSkill(id, out skill) && skill.AdvancementClass >= SkillRules.TrainedClass;
+        var standing = Trained(MageTemplate.CreatureEnchantment, out _) ? Walk(q, bar, knows) : null; // untrained, it casts no line of its own
+        int Stands(string line) => StandingBoost(standing, bar, line, knows, bot);
+        var formula = Formula(focus.Start + focus.Ranks, self.Start + self.Ranks);
+        var lifted = Formula(focus.Start + focus.Ranks + Stands(Bootstrap[0]), self.Start + self.Ranks + Stands(Bootstrap[1]));
+        var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0;
+        var margin = Margin(bar);
+        foreach (var line in lines)
+        {
+            var id = GearCasts.SkillOf(line.School);
+            if ((bot is not null && BuffBotCover.Covers(bot, line.Name)) || !Trained(id, out var skill))
+            {
+                continue;
+            }
+
+            var added = Stands(MasteryOf(line.School)) + (int)SkillRules.AugBonusCurrent(q, skill.AdvancementClass); // ACE adds both after the vitae
+            var rest = Rest(q, id, formula) - (int)skill.Ranks;
+            SkillPush? asked = null;
+            for (var goal = 2; goal <= PushTop; goal++)
+            {
+                var want = RanksFor(goal, margin, added, vitae, lifted + rest);
+                if (want <= (int)skill.Ranks)
+                {
+                    continue;
+                }
+
+                if (!pays(id, want, goal))
+                {
+                    break;
+                }
+
+                asked = new SkillPush(id, want, string.Create(CultureInfo.InvariantCulture, $"{MageTemplate.SkillName(id)} base {formula + rest + want} brings {line.Name} {ScrivenerLearnPlan.Numeral(goal)} under the bar {bar:0.00} with what stands on the character"));
+            }
+
+            if (asked is not null)
+            {
+                pushes.Add(asked);
+            }
+        }
+
+        return pushes;
+    }
+
+    /// <summary>The points over a spell's power at which its cast chance reaches the bar.</summary>
+    private static int Margin(double bar)
+    {
+        var margin = 0;
+        while (SpellPlan.Chance(100 + (uint)margin, 100) < bar)
+        {
+            margin++;
+        }
+
+        return margin;
+    }
+
+    /// <summary>The ranks that bring a level under the bar: the vitae scales the formula's part and the ranks (<paramref name="without"/> is that base without them), never what is added after it.</summary>
+    private static int RanksFor(int level, int margin, int added, double vitae, int without) => (int)Math.Ceiling(((int)Powers[level] + margin - added) / vitae) - without;
 
     /// <summary>
     /// M6 14 T: the points a creature self line she keeps standing adds to its attribute (Endurance Self to the Endurance under her stamina), read as <see cref="Walk"/> reads the bootstrap: never from the enchantments on her now. While the buff

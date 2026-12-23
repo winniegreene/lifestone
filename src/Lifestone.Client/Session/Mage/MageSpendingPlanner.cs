@@ -306,13 +306,14 @@ public static class MageSpendingPlanner
     /// <see cref="SkillFloor.Order"/>, as far as the total pays (<see cref="SpendingPlan.SkillFloors"/>). Null (the default): none.</param>
     /// <param name="loyaltyShare">Budget up to 2% of lifetime XP for trained Loyalty in the skill pass.</param>
     /// <param name="split">Another role's split (<see cref="CharacterRole.Split"/>), in place of <paramref name="shares"/> and <paramref name="build"/>. Null (the default): theirs (<see cref="SpendSplit.Of"/>).</param>
-    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null, bool loyaltyShare = false, SpendSplit? split = null)
+    /// <param name="earned">The experience earned, of which the caps and the floors are parts, where <paramref name="totalXp"/> is not that (<see cref="SpendSplit.CountsFreeRanks"/>). Null (the default): <paramref name="totalXp"/>.</param>
+    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null, bool loyaltyShare = false, SpendSplit? split = null, ulong? earned = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegative(strengthFloorRanks);
         ArgumentOutOfRangeException.ThrowIfNegative(strengthCureRanks);
-        var earned = totalXp; // M6 7 finish: the caps are shares of all the experience earned, whatever the floors take off the top
-        var capMax = cap?.Max(totalXp) ?? ulong.MaxValue; // the most Strength (as every attribute but Endurance) may have cost
+        var whole = earned ?? totalXp; // the caps are parts of all the experience earned, whatever the floors take off the top
+        var capMax = cap?.Max(whole) ?? ulong.MaxValue; // the most Strength (as every attribute but Endurance) may have cost
         var attributes = table.AttributeXpList;
         var floorRanks = Math.Min(strengthFloorRanks, attributes.Count - 1);
         var cureRanks = Math.Min(strengthCureRanks, floorRanks);
@@ -371,11 +372,11 @@ public static class MageSpendingPlanner
         ulong attributeFloorXp = 0, floorEach = 0;
         if (everyAttribute && cap is not null)
         {
-            floorEach = AttributeFloor.FloorXp(cap, earned);
+            floorEach = AttributeFloor.FloorXp(cap, whole);
             foreach (var (id, name) in AttributeFloor.Attributes)
             {
                 var from = Math.Min(Before(MageStatKind.Attribute, id), attributes.Count - 1);
-                var want = Math.Min(floorEach, cap.Limit(MageStatKind.Attribute, id, earned));
+                var want = Math.Min(floorEach, cap.Limit(MageStatKind.Attribute, id, whole));
                 var r = from;
                 while (r + 1 < attributes.Count && attributes[r + 1] <= want && attributes[r + 1] - (ulong)attributes[from] <= totalXp - attributeFloorXp)
                 {
@@ -394,10 +395,10 @@ public static class MageSpendingPlanner
 
         var skillFloors = new List<StatTarget>();
         ulong skillFloorXp = 0, skillEach = 0;
-        ulong? loyaltyBudget = loyaltyShare && skillFloor is not null ? earned / 50 : null;
+        ulong? loyaltyBudget = loyaltyShare && skillFloor is not null ? whole / 50 : null;
         if (skillFloor is not null)
         {
-            skillEach = SkillFloor.FloorXp(earned);
+            skillEach = SkillFloor.FloorXp(whole);
             ulong SpentOn(uint id) => spentByStat?.GetValueOrDefault((MageStatKind.Skill, id)) ?? 0;
             foreach (var s in SkillFloor.Order(skillFloor.Where(s => s.Kind == MageStatKind.Skill), SpentOn))
             {
@@ -534,7 +535,7 @@ public static class MageSpendingPlanner
                 for (var i = 0; i < stats.Length; i++)
                 {
                     var list = stats[i].XpList(table);
-                    if (ranks[i] + 1 >= list.Count || (runCap is { } runRanks && IsRun(stats[i]) && ranks[i] >= runRanks) || (cap is not null && list[ranks[i] + 1] > cap.Limit(stats[i].Kind, stats[i].Id, earned)))
+                    if (ranks[i] + 1 >= list.Count || (runCap is { } runRanks && IsRun(stats[i]) && ranks[i] >= runRanks) || (cap is not null && list[ranks[i] + 1] > cap.Limit(stats[i].Kind, stats[i].Id, whole)))
                     {
                         continue;
                     }

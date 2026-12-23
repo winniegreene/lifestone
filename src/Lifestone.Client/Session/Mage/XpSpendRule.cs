@@ -35,14 +35,14 @@ public enum XpSpendEnd
 }
 
 /// <summary>
-/// The mage's experience spending (M5 item 3 m4; spec section 2 DoD 6, section 5.5): whenever the unassigned experience covers the next rank of a stat <see cref="MageSpendingPlanner"/>'s order still raises, raise it (the first
+/// A character's experience spending: whenever the unassigned experience covers the next rank of a stat <see cref="MageSpendingPlanner"/>'s order still raises, raise it (the first
 /// stat of the order that the pool covers) through ACE's raise actions (<see cref="IActionApi.RaiseSkill"/>, <see cref="IActionApi.RaiseAttribute"/>, <see cref="IActionApi.RaiseVital"/>), one rank and one action at a time,
 /// waiting for the server's answer (the stat's private update, or ACE's told refusal, or the action's timeout) before the next. A small runner a station or a loop calls: <see cref="Begin(IGameSessionView, IActionApi)"/>, <see cref="Tick"/> until <see cref="Done"/>, then
 /// <see cref="Fields"/> (<c>spent_xp=&lt;sum&gt; raises=&lt;n&gt;</c>).
 /// </summary>
 /// <remarks>
-/// <para><b>The order.</b> The planner (<see cref="MageSpendingPlanner.Compute"/>) turns an amount of experience into target ranks, listed in its order: the four magic skills, Focus and Self, Mana Conversion, Max Mana, then the
-/// pool of the rest. The rule computes the plan for <i>all</i> the experience the character has earned (<c>TotalExperience</c>: what is spent on stats plus the unassigned pool; ACE spends only the available part), so the
+/// <para><b>The order.</b> The planner (<see cref="MageSpendingPlanner.Compute"/>) turns an amount of experience into target ranks, listed in the order of the character's split (<see cref="SpendSplit"/>): a mage's is the four magic skills,
+/// Focus and Self, Mana Conversion, Max Mana, then the pool of the rest; the swordsman's is on his role. The rule computes the plan for <i>all</i> the experience the character has earned (<c>TotalExperience</c>: what is spent on stats plus the unassigned pool; ACE spends only the available part), so the
 /// plan is the character as the planner would have built it from nothing. Walking the plan in its order, the first stat whose ranks are under its target is the one raised next, by one rank, for exactly that rank's
 /// cost (the rank's cumulative XpTable entry less the experience already spent on it). The price list is the stat's own class (a specialised skill's list prices a specialised skill). A stat whose next rank the pool does not
 /// cover is passed over, named once (<see cref="Unaffordable"/>, <see cref="FirstUnaffordable"/>), and the walk goes on down the order to the first stat the pool does cover (M5 item 3 fix F3, review 3-R7: the spec's "whenever
@@ -57,19 +57,21 @@ public enum XpSpendEnd
 /// the XpTable's cumulative difference, ACE takes any amount up to the maximum rank (one rank at a time is this rule's choice), and the ranks follow the experience spent, not the number of raises.</para>
 /// <para><b>Never off the plan.</b> Only a stat the plan lists with ranks above the character's is raised. A stat the planner does not raise is never touched. A skill the plan lists but the character holds untrained
 /// (or does not have), and a stat at its rank cap, are skipped and counted (<see cref="Skipped"/>, <see cref="FirstSkip"/>): ACE tells no refusal for an untrained skill's raise, so it is not sent.</para>
-/// <para><b>The account (M6 item 14; the owner's standing rule, D112).</b> For the ladder's character the owner's caps are hard rules of the spend, not only of the plan: Max Health and Endurance about 5% of the experience earned each, no attribute over 10%, the rest to
-/// the magic skills of the named list (<see cref="MageTemplate.OnClimberList"/>: a stat off it is never raised, whatever a plan lists). Every raise of a bound stat is checked twice (<see cref="Account"/>): against its running share of all the experience earned, and
+/// <para><b>The account (M6 item 14; the owner's standing rule, D112).</b> For the ladder's character the owner's caps are hard rules of the spend, not only of the plan: Max Health and Endurance about 5% of the experience earned each (the ladder's <c>aim_percent</c>), no attribute over 10%, the rest to
+/// the stats of the split's <see cref="SpendSplit.Rest"/> (a stat its <see cref="SpendSplit.MayRaise"/> does not name is never raised, whatever a plan lists). Every raise of a bound stat is checked twice (<see cref="Account"/>): against its running share of all the experience earned, and
 /// against the same percent of this allocation (the unassigned experience the first call found; a call that follows a raise-cap end goes on with the same allocation), so no allocation catches a stat up to its cap in one go. <b>Floors against caps:</b> the cap wins.
-/// The Strength floor is cut to the 10% line and the health floor to 5% a stat, a floor the account holds does not make the pool wait, and a floor that wants more than its cap allows is said once by name (<c>xp: cap:</c>, <see cref="CapConflicts"/>). The one
+/// The Strength floor is cut to the 10% line and the health floor to the aim a stat, a floor the account holds does not make the pool wait, and a floor that wants more than its cap allows is said once by name (<c>xp: cap:</c>, <see cref="CapConflicts"/>). The one
 /// exception is a load she cannot run under (<see cref="StrengthFloor.CannotRun"/>): the least Strength that cures it (<see cref="StrengthFloor.CureWant"/>) is bought over both checks and named at every call (<c>xp: cure:</c>). What no rule's next rank takes stays
 /// unassigned (banked) and the summary line says so (<see cref="SharesNote"/>, <c>xp: shares:</c>).</para>
-/// <para><b>The caster's points (M6 14, <c>m6-caster-spend</c>; the owner's ruling, 2026-11-14: she should definitely use the fire wand she has).</b> For the ladder's character, given the casters she holds (<c>casterFacts</c>): when one short of a skill-base
+/// <para><b>His own buffs' ranks</b> (docs/hazzard.md, "How he spends experience"). For a role whose split names them (<see cref="SpendSplit.OwnBuffs"/>): the ranks that bring the next level of a line he casts himself under the ladder's
+/// buff bar are bought after the floors and before every share. A mage's are pushed inside her magic share (<see cref="BuffReach.Push"/>). Each is logged (<c>xp: push:</c>) and each raise names the rule.</para>
+/// <para><b>The caster's points (M6 14, <c>m6-caster-spend</c>; the owner's ruling, 2026-11-14: she should definitely use the fire wand she has).</b> For a ladder's character that fights with a caster, given the casters she holds (<c>casterFacts</c>): when one short of a skill-base
 /// wield requirement beats her held caster by the swap margin as if wielded, and its points can be bought from this allocation and the next one or two, the best of them by its gain for the experience has its ranks pushed in the magic skills'
 /// share (<see cref="CasterSpend"/>): after the floors and before every share, each raise named (<c>xp: raise ... (the caster's points ...)</c>), the decision and every other caster on their lines (<c>xp: caster:</c>). The caps stand (no skill is bound
 /// by them) and the rest of the allocation is spent as before. One out of reach is logged with its numbers and changes nothing.</para>
 /// <para><b>Arcane Lore (M6 14, <c>m6-lore-spend</c>; the owner, 2026-11-14: Arcane Lore is trained and rises with experience, the spend raises it when gear she holds needs it).</b> For the ladder's character, given the pieces she holds whose spells her
 /// Arcane Lore alone keeps off (<c>loreFacts</c>): the lore toward the lowest ItemDifficulty whose piece the wear pick would wear with it there, when that gain beats what the same experience brings her magic skills and the ranks are in reach, is
-/// bought after the floors and before every share (<see cref="LoreSpend"/>; the planner's <c>beforeShares</c>). The one skill off the named list her spend may raise, and only so. The target is the lore ACE reads at the wield, the CURRENT one
+/// bought after the floors and before every share (<see cref="LoreSpend"/>; the planner's <c>beforeShares</c>). A skill off the split's list that the spend may raise only so. The target is the lore ACE reads at the wield, the CURRENT one
 /// (<see cref="StandingLore"/>: buffed, the bot's lines and the worn pieces' lasting spells counted, her own buffs not). Each call logs every piece's reading (<c>xp: lore:</c>) and each raise names the piece (<c>xp: raise Arcane Lore ... (the Arcane Lore rule ...)</c>).</para>
 /// <para><b>Run and Quickness</b> (docs/autopilot-rules.md, "Run speed is weighed by walking time"). For the ladder's character, given her measured walking share, her rate and the wear pick's terms (<c>runFacts</c>): a rank of Run, or of Quickness through Run, is
 /// bought while the share of her hour it saves (her standing run rate before and after, under her live burden) beats what the same experience brings her magic skills, and its price fits this allocation after the floors, the lore, the caster
@@ -131,13 +133,13 @@ public sealed class XpSpendRule
     /// <param name="log">The log, or null.</param>
     /// <param name="maxRaises">The raises one call may send (default <see cref="MaxRaisesPerCall"/>).</param>
     /// <param name="maxSeconds">The time bound of one call (default <see cref="MaxSecondsPerCall"/>).</param>
-    /// <param name="followLevel">M5 7 F3 (D87): plan with the shares of the character's level (<see cref="MageTemplate.SharesAt"/>) and leave out the skills of <see cref="MageTemplate.TrainedLater"/> it has not trained (the soak mage at level 80 has no Item Enchantment); false (the default): the D19 split over every skill.</param>
+    /// <param name="followLevel">Plan by the character's own split (<see cref="SpendSplit.At"/>) and leave out the later skills it has not trained (<see cref="SpendSplit.TrainedLater"/>); false (the default): the D19 split over every skill.</param>
     /// <param name="burdenTripPercent">M6 1 b (<c>m6-climber-strength</c>): the ground's <c>burden_trip_percent</c> (<see cref="Grounds.GroundSupplies.BurdenTripPercent"/>, data): the plan raises Strength first until the capacity carries the measured
     /// burden under <see cref="StrengthFloor.LinePercent"/> of it (<see cref="StrengthFloor"/>), logged on its own line (<c>xp: strength: burden= capacity= want=</c>); null (the default): no floor.</param>
-    /// <param name="healthLadder">M6 7 R: the ladder whose health floor the plan raises first (<see cref="ClimberHealthRule"/>); null (the default): the war mage's ladder for the ladder's character (<see cref="MageTemplate.ClimberName"/>, every spend she makes: the level-up's, the trip's), no floor for any other (a test passes its own).</param>
+    /// <param name="healthLadder">M6 7 R: the ladder whose health floor the plan raises first (<see cref="ClimberHealthRule"/>); null (the default): the ladder of its role for a character that plays one (<see cref="Grounds.LadderLoader.For(GameState)"/>, every spend it makes: the level-up's, the trip's), no floor for any other (a test passes its own).</param>
     /// <param name="standingBot">M6 item 14 (armour instead of the robe): null (the default): the Strength floor reads the base Strength alone, as before. Given: the floor also counts the Strength that stands beside the ranks
     /// (<see cref="StandingStrength"/>: a worn piece's own lasting line, and the buff bot's line while this answers true, the stop at the bot applying to the run), so the armour set's burden is not paid in ranks before every share.</param>
-    /// <param name="casterFacts">M6 14 (<c>m6-caster-spend</c>): the casters she holds short of a wield requirement, scored as if wielded, and her measured rate (<see cref="CasterSpendFacts"/>), read at each call's plan for the ladder's character:
+    /// <param name="casterFacts">M6 14 (<c>m6-caster-spend</c>): the casters she holds short of a wield requirement, scored as if wielded, and her measured rate (<see cref="CasterSpendFacts"/>), read at each call's plan for a ladder's character that fights with a caster:
     /// the points of the best one worth it and in reach are bought first (<see cref="CasterSpend"/>, the remarks' "The caster's points"). Null (the default): no caster is read, the plan of before.</param>
     /// <param name="loreFacts">M6 14 (<c>m6-lore-spend</c>): the pieces she holds whose spells her Arcane Lore alone keeps off, with the wear pick's verdict at their ItemDifficulty, her standing lore and the pick's terms (<see cref="LoreSpendFacts"/>), read at each
     /// call's plan for the ladder's character: the Arcane Lore toward the lowest difficulty whose piece pays is bought after the floors and before every share (<see cref="LoreSpend"/>, the remarks' "Arcane Lore"). Null (the default): no lore is read.</param>
@@ -153,7 +155,7 @@ public sealed class XpSpendRule
     /// (<c>xp: attributes:</c>). False (the default): no floor.</param>
     /// <param name="everySkill">For the ladder's character: every skill she holds trained or specialised is raised to the every-skill floor before the shares (<see cref="SkillFloor"/>, the remarks' "Every skill"), each call logging its decision
     /// (<c>xp: skills:</c>). False (the default): no floor.</param>
-    /// <param name="wieldFacts">A ladder errand's wield rule (<see cref="WieldSpendFacts"/>), read at each call's plan for the ladder's character: base War Magic follows its path to the item's base by the errand's first level, War Magic ranks
+    /// <param name="wieldFacts">A ladder errand's wield rule (<see cref="WieldSpendFacts"/>), read at each call's plan for a ladder's character that fights with a caster: base War Magic follows its path to the item's base by the errand's first level, War Magic ranks
     /// bought after the floors, the lore and the roll and before every share where the shares fall short (<see cref="WieldSpend"/>). Null (the default): none.</param>
     public XpSpendRule(XpTableData table, ILogSink? log = null, int maxRaises = MaxRaisesPerCall, double maxSeconds = MaxSecondsPerCall, bool followLevel = false, int? burdenTripPercent = null, Grounds.Ladder? healthLadder = null, Func<bool>? standingBot = null, Func<CasterSpendFacts?>? casterFacts = null, Func<LoreSpendFacts?>? loreFacts = null, Func<GameState, long>? sellLootBurden = null, Func<RecipeSpendFacts?>? recipeFacts = null, Func<Grounds.LadderRung?>? huntedRung = null, Func<RunSpendFacts?>? runFacts = null, bool everyAttribute = false, bool everySkill = false, Func<WieldSpendFacts?>? wieldFacts = null)
     {
@@ -448,19 +450,21 @@ public sealed class XpSpendRule
         var reach = Math.Max(now, buy.Health + (int)health.Start);
         if (buy.Limited && reach < need.Want && ladder.StatCap is { } cap)
         {
-            SayOnce("health", string.Create(CultureInfo.InvariantCulture, $"cap: health: the floor wants base health {need.Want} on the rung {need.Rung} and the cap allows {reach} ({need.Want - reach} short): Max Health and Endurance are each held to {cap.AimPercent}% of the experience earned ({cap.Aim((ulong)Math.Max(0, q.TotalExperience)):N0} of {q.TotalExperience:N0}); the cap wins (the owner's rule, D112): what the floor cannot buy goes to her magic"));
+            SayOnce("health", string.Create(CultureInfo.InvariantCulture, $"cap: health: the floor wants base health {need.Want} on the rung {need.Rung} and the cap allows {reach} ({need.Want - reach} short): Max Health and Endurance are each held to {cap.AimPercent}% of the experience earned ({cap.Aim((ulong)Math.Max(0, q.TotalExperience)):N0} of {q.TotalExperience:N0}); the cap wins (the owner's rule, D112): what the floor cannot buy goes to {_split.RestWords}"));
         }
 
         return buy;
     }
 
     /// <summary>
-    /// The plan for the character's experience (M5 7 F3, D87): the shares of its level (<see cref="MageTemplate.SharesAt"/>) over a plan that leaves out the skills of <see cref="MageTemplate.TrainedLater"/> the character has not trained, so
-    /// the share of a skill the build's credits could not pay for goes to the stats that can be raised instead of being skipped.
+    /// The plan for the character's experience: its split (<see cref="SpendSplit.At"/>) over a plan that leaves out the later skills (<see cref="SpendSplit.TrainedLater"/>) the character has not trained, so the share of a skill the
+    /// build's credits could not pay for goes to the stats that can be raised instead of being skipped.
     /// </summary>
     private SpendingPlan PlanFor(PlayerQualities q)
     {
-        _ladder = _healthLadder ?? (_followLevel && _view?.State.Policy.WarLadder == true ? Grounds.LadderLoader.WarMage : null);
+        _ladder = _healthLadder ?? (_followLevel && _view?.State is { Policy.PlaysLadder: true } state ? Grounds.LadderLoader.For(state) : null);
+        var role = _view?.State.Policy.Role ?? CharacterRole.WarMage;
+        _split = SpendSplit.At(role, q.Level, _ladder?.StatCap is not null, q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= HeadlessCharacter.TrainedSkill ? MageBuild.Gate126 : MageBuild.Traditional);
         if (_allocation < 0)
         {
             _allocation = Math.Max(0, q.AvailableExperience); // M6 item 14: the allocation is the unassigned experience its first call found
@@ -475,33 +479,49 @@ public sealed class XpSpendRule
         var cap = _ladder?.StatCap;
         var health = HealthFloorBuy(q);
         var pushes = PushOf(q);
-        IReadOnlyList<StatTarget>? first = null;
+        _buffTargets = _split.OwnBuffs is null ? [] : [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))];
+        if (_buffTargets.Count > 0)
+        {
+            pushes = []; // bought before the shares, not inside one
+        }
+
+        IReadOnlyList<StatTarget>? first = _buffTargets.Count > 0 ? _buffTargets : null;
         var spentByStat = SpentByStat(q);
         var skillFloor = _everySkill && cap is not null ? TrainedSkills(q) : null;
+        var earned = (ulong)Math.Max(0, q.TotalExperience);
+        var held = _split.CountsFreeRanks ? spentByStat.Values.Aggregate((ulong)Math.Max(0, q.AvailableExperience), static (sum, xp) => sum + xp) : earned;
         SpendingPlan Compute(IReadOnlyList<SkillPush> push) => MageSpendingPlanner.Compute(
             _table,
-            (ulong)Math.Max(0, q.TotalExperience),
-            [.. MageTemplate.TrainedLater.Where(id => !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < HeadlessCharacter.TrainedSkill)],
-            MageTemplate.SharesFor(q.Level, cap is not null), // M6 item 14: the ladder's character spends by her own split (MageShares.Climber: the named list), every other mage as before
-            q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= HeadlessCharacter.TrainedSkill ? MageBuild.Gate126 : MageBuild.Traditional,
-            floor,
-            health,
-            push,
-            cap,
-            _cureRanks,
-            first,
-            cap is not null ? spentByStat : null, // the ladder's character: what she spent on the stats no share splits is off the shares' total
-            _everyAttribute && cap is not null,
-            skillFloor,
-            loyaltyShare: _view?.State.OwnerFigures.LoyaltyFromLevel is { } from && q.Level >= from);
+            held,
+            [.. _split.TrainedLater.Where(id => !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < HeadlessCharacter.TrainedSkill)],
+            strengthFloorRanks: floor,
+            healthFloor: health,
+            push: push,
+            cap: cap,
+            strengthCureRanks: _cureRanks,
+            beforeShares: first,
+            spentByStat: cap is not null ? spentByStat : null, // a ladder's character: what it spent on the stats no share splits is off the shares' total
+            everyAttribute: _everyAttribute && cap is not null,
+            skillFloor: skillFloor,
+            loyaltyShare: _view?.State.OwnerFigures.LoyaltyFromLevel is { } from && q.Level >= from,
+            split: _split,
+            earned: earned);
 
         var plan = Compute(pushes);
         if (_ladder is not null && _loreFacts?.Invoke() is { } lore)
         {
             // M6 14 (m6-lore-spend): the Arcane Lore toward a held piece's ItemDifficulty, after the floors (their owed experience comes off this allocation first) and before every share; the caster's points after it.
-            var decision = LoreSpend.Decide(_table, q, lore, q.AvailableExperience, FloorsOwed(q, plan));
+            var decision = LoreSpend.Decide(_table, q, lore, q.AvailableExperience, FloorsOwed(q, plan), _split.Skills);
             LoreDecision = decision;
-            _log?.Info(LogCategory, "xp: lore: " + decision.Line);
+            if (decision.Loud)
+            {
+                _log?.Warn(LogCategory, "xp: lore: " + decision.Line);
+            }
+            else
+            {
+                _log?.Info(LogCategory, "xp: lore: " + decision.Line);
+            }
+
             foreach (var other in decision.Others)
             {
                 _log?.Info(LogCategory, "xp: lore: " + other);
@@ -509,15 +529,16 @@ public sealed class XpSpendRule
 
             if (decision.Target is { } target)
             {
-                first = [target];
+                first = [.. first ?? [], target];
                 plan = Compute(pushes);
             }
         }
 
-        if (_ladder is not null && _casterFacts?.Invoke() is { } facts)
+        var casts = _ladder is not null && role.Attack == RoleAttack.WarBolt;
+        if (casts && _casterFacts?.Invoke() is { } facts)
         {
             // M6 14 (m6-caster-spend): the caster's points before every share, after the floors (the floors' owed experience comes off this allocation first, and the Arcane Lore rule's); the buff pushes after them in the same share.
-            var decision = CasterSpend.Decide(_table, q, facts, q.AvailableExperience, FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0), MageTemplate.OnClimberList);
+            var decision = CasterSpend.Decide(_table, q, facts, q.AvailableExperience, FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0), _split.MayRaise);
             CasterDecision = decision;
             _log?.Info(LogCategory, "xp: caster: " + decision.Line);
             foreach (var other in decision.Others)
@@ -548,7 +569,8 @@ public sealed class XpSpendRule
             }
         }
 
-        if (_ladder is not null && _wieldFacts?.Invoke() is { } wield)
+        // TODO(fighter-wield-spend): a sword asks for its own skill (the Atlan Sword 325 base Heavy Weapons). Its points are bought here, as a wand's are, once a rule reads the swords he holds.
+        if (casts && _wieldFacts?.Invoke() is { } wield)
         {
             // the owner's ruling of 2026-11-25: base War Magic follows the wield path to the errand's item by its first level; after the floors, the lore and the roll, before every share, on the Focus and Self the plan gives
             var before = first;
@@ -587,7 +609,7 @@ public sealed class XpSpendRule
             // Run and Quickness by the walking minutes an hour a rank saves, against the same experience on her magic skills; after the floors, the lore, the caster and the roll, before every share.
             var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0) + (WieldDecision?.Targets?.Sum(t => Owed(q, t)) ?? 0);
             var capacity = _view is { } seen ? Fighter.LootContext.CapacityOf(seen.State, buffed: true) : 0; // her live load, as the client's run reads it
-            var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)));
+            var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)), _split.Skills);
             RunDecision = decision;
             _allocationRun = decision.Loud ? null : decision; // a decision that measured nothing is made again at the next call
             if (decision.Loud)
@@ -635,8 +657,8 @@ public sealed class XpSpendRule
     }
 
     /// <summary>
-    /// M6 14 (<c>m6-caster-spend</c>): the experience the floors' targets of <paramref name="plan"/> still want over what she has spent on them (the Strength floor, the health floor's two): what the walk takes from the pool before any share, so the
-    /// caster's points are priced against the rest.
+    /// The experience the floors' targets of <paramref name="plan"/> (the Strength floor, the health floor's two) and the own buffs' ranks still want over what is spent on them: what the walk takes from the pool before any other rule's
+    /// target, so each is priced against the rest.
     /// </summary>
     private long FloorsOwed(PlayerQualities q, SpendingPlan plan)
     {
@@ -649,7 +671,7 @@ public sealed class XpSpendRule
             }
         }
 
-        return owed;
+        return owed + _buffTargets.Sum(t => Owed(q, t));
     }
 
     /// <summary>The experience she has spent on each attribute, vital and skill, as the server's records hold it.</summary>
@@ -844,8 +866,8 @@ public sealed class XpSpendRule
     private (int Burden, int Capacity, int Current, int Want)? _floorBurden;
 
     /// <summary>
-    /// M6 7 AK (the owner: a mage keeps pushing for stronger buffs): the ranks that bring the next buff level under the ladder's buff bar with the buffs the book holds (<see cref="BuffReach.Push"/>), for the ladder's character only; each logged on its line (<c>xp: push:</c>). The health floor comes
-    /// first and stands as it was: the push is paid out of the magic skills' share.
+    /// The owner's rule that a character keeps pushing for stronger buffs: the ranks that bring the next buff level under the ladder's buff bar, for a ladder's character only, each logged on its line (<c>xp: push:</c>). A mage's
+    /// (<see cref="BuffReach.Push"/>) are paid out of her magic skills' share; a role's with <see cref="SpendSplit.OwnBuffs"/> are bought before the shares. The health floor comes first and stands as it was.
     /// </summary>
     private IReadOnlyList<SkillPush> PushOf(PlayerQualities q)
     {
@@ -857,7 +879,11 @@ public sealed class XpSpendRule
 
         var book = _view.State.Self.Spellbook;
         var catalog = Grounds.ScrivenerCatalog.Default;
-        var pushes = BuffReach.Push(q, ladder.PlanBuffChance, (line, level) => catalog.LineSpells(line).FirstOrDefault(s => s.Level == level) is { } spell && book.Knows(spell.SpellId), BuffBotCover.For(_view.State).On); // M6 item 14 S3: the bot's lines in the bootstrap's place
+        bool Knows(string line, int level) => catalog.LineSpells(line).FirstOrDefault(s => s.Level == level) is { } spell && book.Knows(spell.SpellId);
+        var cover = BuffBotCover.For(_view.State);
+        var pushes = _split.OwnBuffs is { } own
+            ? own.Asked(_table, q, _view.State.Policy.Role.Buffs, ladder.PlanBuffChance, Knows, cover.Covering)
+            : BuffReach.Push(q, ladder.PlanBuffChance, Knows, cover.On); // the bot's lines in the bootstrap's place
         foreach (var push in pushes)
         {
             _log?.Info(LogCategory, "xp: push: " + push.Why + string.Create(CultureInfo.InvariantCulture, $" (ranks {push.Ranks})"));
@@ -865,6 +891,13 @@ public sealed class XpSpendRule
 
         return pushes;
     }
+
+    private SpendSplit _split = SpendSplit.Climber; // the split this call plans and walks by
+    private IReadOnlyList<StatTarget> _buffTargets = []; // the own buffs' ranks this call buys before the shares
+
+    /// <summary>The raise line's note for a rank the own buffs ask, else empty.</summary>
+    private string BuffRaiseNote(StatTarget t, int ranks) =>
+        _buffTargets.Any(b => b.Kind == t.Kind && b.Id == t.Id && ranks < b.Ranks) ? " (the own buffs' ranks, before the shares)" : string.Empty;
 
     private readonly bool _followLevel;
     private readonly int? _burdenTripPercent;
@@ -932,7 +965,7 @@ public sealed class XpSpendRule
                 return Finish(XpSpendEnd.PoolCoversNothing, null);
         }
 
-        _log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"xp: raise {next.Name} {ranks} -> {ranks + 1} for {cost:N0} of {q.AvailableExperience:N0} unassigned{(next.Floor ? (next.Id == MageTemplate.Strength && next.Kind == MageStatKind.Attribute ? (_cureOverCap ? " (the Strength floor's run-line cure, over the cap: she cannot run under this load)" : " (the Strength floor, before the shares)") : " (the health floor, before the shares)") : CasterRaiseNote(next, ranks) + LoreRaiseNote(next, ranks) + RollRaiseNote(next, ranks) + WieldRaiseNote(next, ranks) + RunRaiseNote(next, ranks) + AttributeFloorRaiseNote(next) + SkillFloorRaiseNote(next))}"));
+        _log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"xp: raise {next.Name} {ranks} -> {ranks + 1} for {cost:N0} of {q.AvailableExperience:N0} unassigned{(next.Floor ? (next.Id == MageTemplate.Strength && next.Kind == MageStatKind.Attribute ? (_cureOverCap ? " (the Strength floor's run-line cure, over the cap: she cannot run under this load)" : " (the Strength floor, before the shares)") : " (the health floor, before the shares)") : BuffRaiseNote(next, ranks) + CasterRaiseNote(next, ranks) + LoreRaiseNote(next, ranks) + RollRaiseNote(next, ranks) + WieldRaiseNote(next, ranks) + RunRaiseNote(next, ranks) + AttributeFloorRaiseNote(next) + SkillFloorRaiseNote(next))}"));
         _pendingTarget = next;
         _pendingCost = cost;
         _pending = next.Kind switch
@@ -983,7 +1016,7 @@ public sealed class XpSpendRule
                 continue;
             }
 
-            if (_ladder is not null && !MageTemplate.OnClimberList(t.Kind, t.Id) && !IsLoreTarget(t) && !IsRollTarget(t) && !IsRunTarget(t) && !IsAttributeFloor(t) && !IsSkillFloor(t))
+            if (_ladder is not null && !_split.MayRaise(t.Kind, t.Id) && !IsLoreTarget(t) && !IsRollTarget(t) && !IsRunTarget(t) && !IsAttributeFloor(t) && !IsSkillFloor(t))
             {
                 OffList(t); // M6 item 14: the named list is a rule of the spend, whatever a plan lists; the exceptions are the Arcane Lore rule's target, the roll's skill, the run-speed rule's Run and Quickness and the two floors' targets
                 continue;
@@ -1084,14 +1117,14 @@ public sealed class XpSpendRule
 
     private readonly HashSet<(MageStatKind Kind, uint Id)> _offList = [];
 
-    /// <summary>The stats a plan listed that are not on the ladder's character's named list (<see cref="MageTemplate.OnClimberList"/>): never raised, each named once.</summary>
+    /// <summary>The stats a plan listed that the ladder's character's split does not raise (<see cref="SpendSplit.MayRaise"/>): never raised, each named once.</summary>
     public int OffListed => _offList.Count;
 
     private void OffList(StatTarget t)
     {
         if (_offList.Add((t.Kind, t.Id)))
         {
-            _log?.Warn(LogCategory, $"xp: not on the list: {t.Name}: the plan lists it, and the ladder's character's experience goes only to the named stats (MageTemplate.OnClimberList): never raised");
+            _log?.Warn(LogCategory, $"xp: not on the list: {t.Name}: the plan lists it, and the ladder's character's experience goes only to the stats its split names (SpendSplit.MayRaise): never raised");
         }
     }
 
@@ -1222,7 +1255,7 @@ public sealed class XpSpendRule
             }
         }
 
-        var listed = _ladder is not null ? MageTemplate.ClimberSpendSkills : [.. _plan?.Targets.Where(t => t.Kind == MageStatKind.Skill).Select(t => t.Id).Distinct() ?? []];
+        var listed = _ladder is not null ? _split.Skills : [.. _plan?.Targets.Where(t => t.Kind == MageStatKind.Skill).Select(t => t.Id).Distinct() ?? []];
         long listedHere = 0, listedRun = 0, otherHere = 0, otherRun = 0;
         foreach (var id in listed)
         {
@@ -1262,9 +1295,9 @@ public sealed class XpSpendRule
             $"shares: allocation={_allocation} spent={_allocationSpent} banked={Banked} earned={total} caps={(cap is null ? "none" : string.Create(c, $"health<={cap.AimPercent}%,attribute<={cap.MaxPercent}%"))} | {string.Join(" | ", parts)} | other skills{(others.Count > 0 ? " (" + string.Join(", ", others) + ")" : string.Empty)} {Pair(otherHere, otherRun)} | groups: attributes {Pair(attributesHere, attributesRun)}; listed skills {Pair(listedHere, listedRun)} | banked {Banked}: {why}");
     }
 
-    private static string SkillLabel(uint id) =>
+    private string SkillLabel(uint id) =>
         id is MageTemplate.MeleeDefense or MageTemplate.ArcaneLore or MageTemplate.MagicDefense or MageTemplate.ManaConversion or MageTemplate.Jump or MageTemplate.Run or MageTemplate.CreatureEnchantment or MageTemplate.ItemEnchantment
-            or MageTemplate.LifeMagic or MageTemplate.WarMagic or MageTemplate.Loyalty or MageTemplate.Salvaging or MageTemplate.Alchemy
+            or MageTemplate.LifeMagic or MageTemplate.WarMagic or MageTemplate.Loyalty or MageTemplate.Salvaging or MageTemplate.Alchemy || _split.Skills.Contains(id)
             ? MageTemplate.SkillName(id)
             : string.Create(CultureInfo.InvariantCulture, $"skill {id}");
 }

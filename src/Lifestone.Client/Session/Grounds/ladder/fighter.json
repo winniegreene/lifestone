@@ -15,7 +15,7 @@
     "rung_gate": "none: a gate asks for a caster's lines. What holds him is the portal's level and his fight's own lines.",
     "health_hits": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "health_pay_percent": "war-mage.json's value and its source: the rule reads the same facts for either role.",
-    "stat_cap": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "stat_cap": "max_percent and grace_xp are war-mage.json's. aim_percent 10, against her 5: the owner's limit for him, that neither Max Health nor any attribute may have cost more than 10% of the experience earned.",
     "survival": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "vitals_policy": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "caster_score": "war-mage.json's value and its source: the rule reads the same facts for either role.",
@@ -128,7 +128,7 @@
   "health_hits": 2,
   "health_pay_percent": 5,
   "stat_cap": {
-    "aim_percent": 5,
+    "aim_percent": 10,
     "max_percent": 10,
     "grace_xp": 277
   },

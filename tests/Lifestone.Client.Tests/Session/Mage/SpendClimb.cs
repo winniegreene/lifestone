@@ -1,0 +1,81 @@
+using Lifestone.Client.Session.BuffBot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Dat;
+using Lifestone.Net.Messages;
+
+namespace Lifestone.Client.Tests.Session.Mage;
+
+/// <summary>
+/// A ladder's character that has spent by the live rules since its creation: <see cref="LevelUpSpend"/> run at every level over the scripted ACE, on the retail tables, from the stats and the credits its creation leaves.
+/// The harness reads no burden and no worn armour, so there is no Strength floor and the health floor asks the rung's unarmoured want.
+/// </summary>
+internal sealed class SpendClimb
+{
+    private readonly XpSpendRuleTests.Server _server;
+    private readonly XpSpendRuleTests.View _view;
+
+    /// <param name="dats">The dats.</param>
+    /// <param name="policy">How the character plays.</param>
+    /// <param name="bot">The buff bot's profile that covers its lines, or null for none.</param>
+    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot)
+    {
+        Table = XpTableData.Load(dats);
+        Creation = ClimberCreateScenario.PlanOf(policy.Role, dats, bot is not null);
+        var intent = MageTemplate.ClimberCreationIntent("Climber", HeadlessCharacter.RetailSkillClasses(dats), Creation, policy);
+        var start = new Dictionary<uint, uint>
+        {
+            [MageTemplate.Strength] = intent.Strength, [MageTemplate.Endurance] = intent.Endurance, [MageTemplate.Coordination] = intent.Coordination,
+            [MageTemplate.Quickness] = intent.Quickness, [MageTemplate.Focus] = intent.Focus, [MageTemplate.Self] = intent.Self,
+        };
+        H = new ActionHarness();
+        H.Present();
+        H.State.Policy = policy;
+        BuffBotCover.For(H.State).Set(bot is not null, "the test's", bot);
+        _server = new XpSpendRuleTests.Server(
+            H, 0, 0, table: Table, attributeStart: id => start[id],
+            ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = 1, [PlayerQualities.AvailableSkillCreditsProperty] = Creation.Left },
+            sheet: [.. intent.SkillAdvancementClasses.Select((c, id) => Created((uint)id, c)).Where(s => s.AdvancementClass > 0)]);
+        _view = new XpSpendRuleTests.View(H);
+    }
+
+    public ActionHarness H { get; }
+
+    public XpTableData Table { get; }
+
+    public MageTemplate.ClimberCreationPlan Creation { get; }
+
+    public PlayerQualities Qualities => H.State.Self.Qualities;
+
+    public XpSpendRuleTests.Server Server => _server;
+
+    /// <summary>The level each skill was trained at.</summary>
+    public Dictionary<uint, int> TrainedAt { get; } = [];
+
+    /// <summary>Gains the levels up to <paramref name="level"/>, spending at each as the level up job does.</summary>
+    public void To(int level)
+    {
+        for (var next = Qualities.Level + 1; next <= level; next++)
+        {
+            _server.LevelUp(next, (long)(Table.XpForLevel(next) - Table.XpForLevel(next - 1)), SkillCreditPlan.GrantedAt(Table, next));
+            var spend = new LevelUpSpend(Table, SkillCreditPlan.OrderOf(Creation), burdenTripPercent: null, H.R.Log);
+            spend.Begin(_view);
+            XpSpendRuleTests.Frames(H, _server, spend.Tick);
+            Assert.True(spend.Done && spend.Failure is null, spend.Failure ?? "the spend did not end");
+            foreach (var skill in spend.Trained)
+            {
+                TrainedAt[skill] = next;
+            }
+        }
+    }
+
+    /// <summary>A skill as ACE's creation leaves it: five ranks when trained, ten points over its formula when specialised (Player_Skills.cs 171-232 @95ef426d).</summary>
+    private static SkillDesc Created(uint id, uint advancementClass) => advancementClass switch
+    {
+        HeadlessCharacter.SpecializedSkill => new SkillDesc(id, 0, 1, advancementClass, 0, 10, 0, 0.0),
+        HeadlessCharacter.TrainedSkill => new SkillDesc(id, 5, 1, advancementClass, 526, 0, 0, 0.0),
+        _ => new SkillDesc(id, 0, 1, advancementClass, 0, 0, 0, 0.0),
+    };
+}
