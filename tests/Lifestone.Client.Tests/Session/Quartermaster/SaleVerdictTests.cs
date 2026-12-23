@@ -107,6 +107,8 @@ public sealed class SaleVerdictTests
         /// <summary>Every focus held and a book that burns the Lead Scarab: a pea, a Copper Scarab and a Pink Taper are sold.</summary>
         public bool AllFoci { get; set; } = true;
 
+        public bool KitsInUse { get; set; }
+
         public SaleContext Book => new()
         {
             Ground = Den,
@@ -125,6 +127,7 @@ public sealed class SaleVerdictTests
             Packs = Packs,
             LeatherKeeps = (_, wcid) => Leather.Contains(wcid),
             DrinkSurplus = Surplus.Contains,
+            KitsInUse = KitsInUse,
             ArmourSetSaves = g => ArmourSaved.GetValueOrDefault(g),
             OutfitHolds = g => OutfitHeld.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),
@@ -214,6 +217,7 @@ public sealed class SaleVerdictTests
         new("value-zero-gear", PackAction.Keep, SaleStep.Unsellable, _ => Item(31, 9031, "Pathwarden Sash", Clothing, 0), Detail: "value 0"),
         new("value-zero-drop", PackAction.Drop, SaleStep.Unsellable, _ => Item(32, 9032, "Broken Trinket", Misc, 0), Detail: "value 0"),
         new("academy-oil", PackAction.Keep, SaleStep.Unsellable, _ => Item(50, 12711, "Oil of Rendering", Misc, 0), Detail: "value 0"), // M6 sprint (m6-drop-refused): kept aside for the Training Wand; ACE refuses its drop
+        new("healing-kits-in-use", PackAction.Keep, SaleStep.Table, t => { t.KitsInUse = true; return Item(73, 628, "Handy Healing Kit", Misc, 10); }),
         new("healing-kits", PackAction.Sell, SaleStep.Table, _ => Item(33, 630, "Gifted Healing Kit", Misc, 120)),
         new("healing-kits", PackAction.Sell, SaleStep.Table, _ => Item(34, 629, "Adept Healing Kit", Misc, 50), InSidePack: true), // one of the three kinds the sale reads in a side pack
         new("essences", PackAction.Sell, SaleStep.Table, _ => Item(35, 49422, "Acid Spectre Essence (80)", Misc, 5000)),

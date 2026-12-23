@@ -34,6 +34,10 @@ public sealed partial class ResupplyStationTests
         Assert.Equal(["wield:Training Dirk", "wield:Round Shield"], hands.Ops.Where(o => !o.StartsWith("read:", StringComparison.Ordinal)));
         Assert.True(home.Logged("casters=1 refused=0 (none)"));
 
+        // His Healing is trained, so the kit of his starter pack is not sold (a mage's is: SaleVerdictTests)
+        Assert.True(home.Logged("pack rule healing-kits-in-use (HealingKits): keep 'Handy Healing Kit' x1"));
+        Assert.Contains("Handy Healing Kit", hands.Held, StringComparison.Ordinal);
+
         // The one wand stays in the pack, the plate on him, and nothing that only a cast burns is bought
         Assert.Contains("Training Wand", hands.Held, StringComparison.Ordinal);
         Assert.True(home.Logged("gear floor: level 5 (floor 5), casters=1, chest 'Pathwarden Plate Hauberk', purse 1000: nothing to buy"));
