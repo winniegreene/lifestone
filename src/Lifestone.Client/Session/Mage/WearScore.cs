@@ -508,7 +508,7 @@ public static class WearScore
 
         // A piece whose spells can never light for her (a skill she neither trains nor plans, another heritage; GreatOnBody.NeverActivates) has nothing for a later visit to find: a review would hold it at every visit
         // and keep the sale from ever releasing it. A keeper (a useful great cantrip) keeps its review: the owner's keeper rule is not touched here
-        if (spellsOff is not null && cantripsAsIf > terms.Weights.SwapMargin + Eps && context.UsefulGreat?.Invoke(candidate.Guid) != true && GreatOnBody.NeverActivates(a, context.Skills) is { } neverWhy)
+        if (spellsOff is not null && cantripsAsIf > terms.Weights.SwapMargin + Eps && context.UsefulGreat?.Invoke(candidate.Guid) != true && GreatOnBody.NeverActivates(a, context.Skills, context.GreatJudge?.Plan) is { } neverWhy)
         {
             return Pick(SelfEquipKind.None, "its spells can never light for her (" + neverWhy + "): no review, no credit for them");
         }

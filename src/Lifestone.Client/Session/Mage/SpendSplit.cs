@@ -79,9 +79,12 @@ public sealed record SpendSplit
     /// <summary>The own buffs whose ranks are bought before the shares. Null: the next buff level is bought inside the share that holds its skill (<see cref="BuffReach.Push"/>).</summary>
     public OwnBuffRanks? OwnBuffs { get; init; }
 
+    /// <summary>The ranks ACE's creation gives a skill it trains, for nothing (<c>Player.TrainSkill</c>, Player_Skills.cs:182-186 @95ef426d); a skill trained later starts at 0.</summary>
+    public const int CreationRanks = 5;
+
     /// <summary>
-    /// True: the plan splits what stands on the character and what is in hand. ACE's creation gives a trained skill 5 ranks, 526 experience, for nothing (<c>Player.TrainSkill</c>, Player_Skills.cs:182-186 @95ef426d), so the two pass the
-    /// experience earned. False: the plan splits the experience earned, and as much as those ranks are worth is never spent.
+    /// True: the plan splits what stands on the character and what is in hand, which pass the experience earned by the price of the creation's free ranks (<see cref="CreationRanks"/>: 526 a skill). False: the plan splits the experience
+    /// earned, and as much as those ranks are worth is never spent.
     /// </summary>
     public bool CountsFreeRanks { get; init; }
 

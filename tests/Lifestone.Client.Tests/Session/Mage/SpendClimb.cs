@@ -36,7 +36,12 @@ internal sealed class SpendClimb
         BuffBotCover.For(H.State).Set(bot is not null, "the test's", bot);
         _server = new XpSpendRuleTests.Server(
             H, 0, 0, table: Table, attributeStart: id => start[id],
-            ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = 1, [PlayerQualities.AvailableSkillCreditsProperty] = Creation.Left },
+            ints: new Dictionary<uint, int>
+            {
+                [PlayerQualities.LevelProperty] = 1,
+                [PlayerQualities.AvailableSkillCreditsProperty] = Creation.Left,
+                [SkillRules.JackOfAllTradesProperty] = 1, // an Aluvian is born with it (SetInnateAugmentations, PlayerFactory.cs @95ef426d)
+            },
             sheet: [.. intent.SkillAdvancementClasses.Select((c, id) => Created((uint)id, c)).Where(s => s.AdvancementClass > 0)]);
         _view = new XpSpendRuleTests.View(H);
     }
@@ -60,7 +65,7 @@ internal sealed class SpendClimb
         for (var next = Qualities.Level + 1; next <= level; next++)
         {
             _server.LevelUp(next, (long)(Table.XpForLevel(next) - Table.XpForLevel(next - 1)), SkillCreditPlan.GrantedAt(Table, next));
-            var spend = new LevelUpSpend(Table, SkillCreditPlan.OrderOf(Creation), burdenTripPercent: null, H.R.Log);
+            var spend = new LevelUpSpend(Table, SkillCreditPlan.OrderOf(Creation, needed: null, H.State.Policy.Role), burdenTripPercent: null, H.R.Log);
             spend.Begin(_view);
             XpSpendRuleTests.Frames(H, _server, spend.Tick);
             Assert.True(spend.Done && spend.Failure is null, spend.Failure ?? "the spend did not end");
