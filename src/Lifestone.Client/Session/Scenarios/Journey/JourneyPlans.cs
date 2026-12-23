@@ -189,6 +189,15 @@ public sealed record JourneyPlan(string Name, string Character, string Account, 
 
     /// <summary>A climber's start keeps a character that lives, and deletes it only when told to. False: each start deletes the living one and makes a new one.</summary>
     public bool KeepsLiving { get; init; }
+
+    /// <summary>
+    /// The game's window plays the first journey under what the character's settings file says, its cheat-free guard with it (<see cref="ClimberStartRule.FirstJourneyPolicy"/>). False: under no policy, so the level up job is the first to
+    /// ask the buff bot for its bank, whatever the file says.
+    /// </summary>
+    public bool FirstJourneyUnderPolicy { get; init; }
+
+    /// <summary>Wren the Blurry runs beside the character, and its creation ends when it has sworn to her (<see cref="WrenOffice"/>).</summary>
+    public bool Wren { get; init; }
 }
 
 /// <summary>
@@ -482,7 +491,7 @@ public static class JourneyPlans
     public const double PathwardenSeconds = 300;
 
     /// <summary>The climber's plans (M6): not part of the gate's three, run by <c>--journey=climber</c>.</summary>
-    public static JourneyPlan ModelClimber { get; } = Climber with { Name = "qwinnie", Character = MageTemplate.ModelClimberName, Account = TestAccounts.Qwinnie };
+    public static JourneyPlan ModelClimber { get; } = Climber with { Name = "qwinnie", Character = MageTemplate.ModelClimberName, Account = TestAccounts.Qwinnie, Wren = true };
 
     /// <summary>The live test character's plan (docs/session.md section 219): the climber's stations on her own account. Her grants are her build scenario's, in another process; the game's run of her grants nothing.</summary>
     public static JourneyPlan TestClimber { get; } = Climber with { Name = "dora", Character = TestAccounts.DoraCharacter, Account = TestAccounts.Dora };
@@ -490,7 +499,7 @@ public static class JourneyPlans
     /// <summary>The swordsman's plan (docs/hazzard.md): the climber's stations on his own account. A start keeps him while he lives.</summary>
     public static JourneyPlan Swordsman { get; } = Climber with
     {
-        Name = "hazzard", Character = TestAccounts.HazzardCharacter, Account = TestAccounts.Hazzard, PlaysAs = AutopilotPlaysAs.Fighter, KeepsLiving = true,
+        Name = "hazzard", Character = TestAccounts.HazzardCharacter, Account = TestAccounts.Hazzard, PlaysAs = AutopilotPlaysAs.Fighter, KeepsLiving = true, FirstJourneyUnderPolicy = true,
     };
 
     /// <summary>The climbers a start makes, one to an account, and their first journeys (<c>--journey=climber</c>, <c>--journey=qwinnie</c>, <c>--journey=hazzard</c>).</summary>

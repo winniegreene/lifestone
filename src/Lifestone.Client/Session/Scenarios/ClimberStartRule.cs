@@ -43,6 +43,22 @@ public static class ClimberStartRule
             : $"the settings file read for {plan.Character} does not say {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(plan.PlaysAs)}: {plan.Character} is neither deleted, made nor entered under it. Set that file aside, and tools/climb.ps1 writes it from tools/templates/{AutopilotSettingsFile.FileName(plan.Character)}, which says it";
     }
 
+    /// <summary><see cref="Refusal"/> over the character's settings file as it stands, for a host that has not signed in yet. No file reads as a file that names no role.</summary>
+    /// <param name="plan">The climber's row.</param>
+    /// <param name="settingsFile">The file's text, or null when there is none.</param>
+    /// <param name="start">What was asked.</param>
+    public static string? RefusalBeforeSignIn(JourneyPlan plan, string? settingsFile, ClimberStartKind start) =>
+        Refusal(plan, settingsFile is null ? CharacterPolicy.Other : CharacterPolicy.Of(AutopilotSettingsFile.Parse(settingsFile).Settings), start);
+
+    /// <summary>What the game's window plays the first journey under: the character's own policy where its row says so (<see cref="JourneyPlan.FirstJourneyUnderPolicy"/>), else none.</summary>
+    /// <param name="plan">The climber's row, or what is left of its journey.</param>
+    /// <param name="policy">What the character's settings file says.</param>
+    public static CharacterPolicy FirstJourneyPolicy(JourneyPlan plan, CharacterPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return plan.FirstJourneyUnderPolicy ? policy : CharacterPolicy.Other;
+    }
+
     /// <summary>Why the start is refused once the character list is known, before anything is selected, deleted, made or entered, or null.</summary>
     /// <param name="plan">The climber's row.</param>
     /// <param name="lives">The list has the character, and not as pending deletion.</param>

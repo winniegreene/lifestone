@@ -8,6 +8,7 @@ using Lifestone.Client.Session.Hosting;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Repository;
 using Lifestone.Net.Messages;
 using Lifestone.ServerTools;
 using Lifestone.Tests.Shared;
@@ -166,6 +167,60 @@ public sealed partial class SwordsmanStartTests
         Assert.Null(ClimberStartRule.Refusal(JourneyPlans.Climber, policy, ClimberStartKind.Create));
         Assert.Null(ClimberStartRule.Refusal(JourneyPlans.ModelClimber, policy, ClimberStartKind.Create));
     }
+
+    /// <summary>
+    /// A sign-in alone throws another session of the account off the server, so the window reads the settings file and refuses a start that cannot be made before it has a session. With no file the game would write its own first one, which names no role.
+    /// </summary>
+    [Fact]
+    public void The_window_refuses_a_wrong_settings_file_before_it_signs_in()
+    {
+        foreach (var file in new[] { null, "[Settings]\nloot = on\n", "[Settings]\nplays_as = climber\n", AutopilotSettingsFile.FirstClimberText() })
+        {
+            Assert.All(Enum.GetValues<ClimberStartKind>(), start => Assert.Contains("does not say plays_as = fighter", ClimberStartRule.RefusalBeforeSignIn(JourneyPlans.Swordsman, file, start), StringComparison.Ordinal));
+            Assert.Null(ClimberStartRule.RefusalBeforeSignIn(JourneyPlans.ModelClimber, file, ClimberStartKind.Create));
+        }
+
+        Assert.All(Enum.GetValues<ClimberStartKind>(), start => Assert.Null(ClimberStartRule.RefusalBeforeSignIn(JourneyPlans.Swordsman, AutopilotSettingsFile.FirstSwordsmanText(), start)));
+        Assert.NotNull(ClimberStartRule.RefusalBeforeSignIn(JourneyPlans.ModelClimber, AutopilotSettingsFile.FirstSwordsmanText(), ClimberStartKind.Create));
+        Assert.StartsWith("-Resume is not for Qwinnie", ClimberStartRule.RefusalBeforeSignIn(JourneyPlans.ModelClimber, AutopilotSettingsFile.FirstClimberText(), ClimberStartKind.Resume), StringComparison.Ordinal);
+
+        // The Godot nodes cannot be built here: the order is pinned in the source. The one other sign-in, a reconnection, needs the session this makes.
+        var source = CheckoutFiles.ReadCSharpCode("src/Lifestone.Game/scripts/Session/SessionHost.cs");
+        var host = source[source.IndexOf("private void Start(GameServices services)", StringComparison.Ordinal)..];
+        var asked = host.IndexOf("LoginCheck == LoginCheckKind.ClimberStart && ClimberStartRunner.RefusalBeforeSignIn(services, sessionOptions.Account) is { } startRefusal", StringComparison.Ordinal);
+        Assert.InRange(asked, 1, host.IndexOf("SessionBootstrap.CreateLive(", StringComparison.Ordinal));
+        Assert.InRange(asked, 1, host.IndexOf(".Actions.Login()", StringComparison.Ordinal));
+        Assert.Contains("ClimberStartRule.RefusalBeforeSignIn(plan, RetailUiSetup.LayoutStoreBeforeUi(services).Read(file), services.Options.Play.ClimberStart)", CheckoutFiles.ReadCSharpCode(WindowFile), StringComparison.Ordinal);
+    }
+
+    /// <summary>In the window his first journey is played under his own file, its cheat-free guard with it, whatever the file says of the buff bot's bank. Hers is played under none, so nothing of hers is banked before the level up job.</summary>
+    [Theory]
+    [InlineData("on")]
+    [InlineData("off")]
+    public void The_window_plays_his_first_journey_under_his_file_and_hers_under_none(string bank)
+    {
+        var his = Policies.Of("plays_as = fighter", "banks_with_buff_bot = " + bank);
+        Assert.Same(his, ClimberStartRule.FirstJourneyPolicy(JourneyPlans.Swordsman, his));
+        Assert.Same(his, ClimberStartRule.FirstJourneyPolicy(JourneyPlans.Swordsman with { Stations = [] }, his)); // what a resume has left
+        var hers = Policies.Of("plays_as = climber", "banks_with_buff_bot = " + bank);
+        Assert.All(new[] { JourneyPlans.Climber, JourneyPlans.ModelClimber }, plan => Assert.Same(new GameState().Policy, ClimberStartRule.FirstJourneyPolicy(plan, hers)));
+
+        var window = CheckoutFiles.ReadCSharpCode(WindowFile);
+        Assert.Equal(2, window.Split("session.State.Policy = ").Length);
+        Assert.Contains("session.State.Policy = ClimberStartRule.FirstJourneyPolicy(_plan, _policy);", window, StringComparison.Ordinal);
+    }
+
+    /// <summary>Whose creation waits for Wren's oath is said by the climber's row, never by a name in the scenario.</summary>
+    [Fact]
+    public void Only_a_climber_whose_row_has_Wren_waits_for_her_oath()
+    {
+        Assert.Equal([JourneyPlans.ModelClimber], JourneyPlans.Climbers.Where(p => p.Wren));
+        var scenario = CheckoutFiles.ReadCSharpCode("src/Lifestone.Client/Session/Scenarios/ClimberCreateScenario.cs");
+        Assert.Contains("if (_row.Wren && WrenOffice.Enabled && Stage != ", scenario, StringComparison.Ordinal);
+        Assert.DoesNotContain("_name == ", scenario, StringComparison.Ordinal);
+    }
+
+    private const string WindowFile = "src/Lifestone.Game/scripts/Session/ClimberStartRunner.cs";
 
     [Fact]
     public void His_file_starts_him_and_makes_none_of_the_others()

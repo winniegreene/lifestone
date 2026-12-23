@@ -30,7 +30,8 @@ namespace Lifestone.Game.Sessions;
 /// <item><b>The gate, then the level up job</b>: <see cref="ClimberStartGate"/> over those lines (<c>climber start: gate level_up=allowed|refused ...</c>); only when it allows does the play host's autopilot get installed here
 /// (<see cref="AutopilotHost.Install"/>, with the command line's <c>--autopilot-*</c> options; with <c>--autopilot-start</c> the level up job starts at once and ends the process as any unattended run does).</item>
 /// </list>
-/// Any failure, a time limit or a refused gate logs off (when in the world) and quits with exit code 1, after <c>climber start: done ok=false stage= why=</c>.
+/// Any failure, a time limit or a refused gate logs off (when in the world) and quits with exit code 1, after <c>climber start: done ok=false stage= why=</c>. A start its row or its character's settings file does not allow says the same line and
+/// never signs in (<see cref="RefusalBeforeSignIn"/>).
 /// </summary>
 public sealed partial class ClimberStartRunner : Node
 {
@@ -98,6 +99,39 @@ public sealed partial class ClimberStartRunner : Node
     private ActionHandle? _endLogOff;
     private double _quitAt = double.NaN;
     private bool _finished;
+
+    /// <summary>
+    /// Why the run may not sign in, or null: <see cref="ClimberStartRule.RefusalBeforeSignIn"/> over the settings file <see cref="Install"/> reads once the screens are up. The sign-in alone throws another session of the account off the server
+    /// (AuthenticationHandler.AccountSelectCallback), so a start that cannot be made does not make one.
+    /// </summary>
+    /// <param name="services">The run's services, for its options.</param>
+    /// <param name="account">The account the run would sign in to.</param>
+    public static string? RefusalBeforeSignIn(GameServices services, string? account)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (JourneyPlans.ClimberAt(account) is not { } plan)
+        {
+            return null; // the account rule names the climbers' accounts
+        }
+
+        var file = AutopilotSettingsFile.FileName(AutopilotSettingsFile.NameFor(plan.Character, CommandLineArgument.ParseAll(OS.GetCmdlineUserArgs())));
+        string? refusal;
+        try
+        {
+            refusal = ClimberStartRule.RefusalBeforeSignIn(plan, RetailUiSetup.LayoutStoreBeforeUi(services).Read(file), services.Options.Play.ClimberStart);
+        }
+        catch (IOException e)
+        {
+            refusal = $"the settings file {file} cannot be read: {e.Message}";
+        }
+
+        if (refusal is not null)
+        {
+            Log.Info(LogCategory, LinePrefix + "done ok=false stage=before-sign-in why=" + refusal);
+        }
+
+        return refusal;
+    }
 
     /// <summary>Adds the run to the scene; it starts with the scene's first frame.</summary>
     public static void Install(Main main, GameServices services, SessionHost host, PlayMode mode, RetailUiLayer? ui)
@@ -384,12 +418,7 @@ public sealed partial class ClimberStartRunner : Node
     private void BeginJourney(IGameSessionView session)
     {
         _plan = _creation!.Journey; // a resume plays what is left of the journey
-        // A climber that banks with the buff bot has its policy laid by the level up job alone: laid here, the journey's stop at the bot would ask for its bank too (BuffBotStation).
-        if (!_policy.BanksWithBuffBot)
-        {
-            session.State.Policy = _policy;
-        }
-
+        session.State.Policy = ClimberStartRule.FirstJourneyPolicy(_plan, _policy);
         var (factory, context, runners) = JourneyLegRunner.BuildParts(_plan, session, _spells!.Result, _arguments, _dats, _host.Options.Account, _mode, _services, _den, _ground, observer: null, windows: null);
         _runners = runners;
         JourneyBotFacts.ApplyRound(context.Facts, _plan, _arguments, _policy);

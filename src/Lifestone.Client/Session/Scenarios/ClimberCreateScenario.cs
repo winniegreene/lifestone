@@ -406,18 +406,8 @@ public sealed class ClimberCreateScenario : IScenario
     private ScenarioStatus Choose(IGameSessionView session)
     {
         var characters = session.State.Characters;
-        foreach (var c in characters.Entries)
+        if (characters.Named(_name) is { PendingDeletion: false } c) // a pending row of the name is an old copy; the new copy purges it
         {
-            if (!string.Equals(c.Name, _name, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (c.PendingDeletion)
-            {
-                continue; // a pending row of the name is an old copy; the new copy purges it
-            }
-
             if (!_decided)
             {
                 if (ClimberStartRule.RefusalAtTheList(_row, lives: true, _start) is { } keeps)
@@ -587,7 +577,7 @@ public sealed class ClimberCreateScenario : IScenario
 
     private ScenarioStatus Finished(IGameSessionView session)
     {
-        if (_name == "Qwinnie" && WrenOffice.Enabled && Stage != "oath")
+        if (_row.Wren && WrenOffice.Enabled && Stage != "oath")
             return Go(session, "oath");
 
         if (_screens is null)
