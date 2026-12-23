@@ -160,11 +160,10 @@ public static class AutomatedAccountRule
 
         if (kind == Lifestone.Client.Play.LoginCheckKind.ClimberStart)
         {
-            // M6 onscreen start: the climber start deletes and re-creates the account's own climber (the climbers' journey plans name both: Winnie on test, Qwinnie on qwinnie), and nobody else, on no other account.
-            var climber = Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.Climbers.FirstOrDefault(p => string.Equals(p.Account, string.IsNullOrWhiteSpace(account) ? TestAccounts.Test : account, StringComparison.Ordinal));
-            if (climber is null)
+            // The climber start makes the account's own climber, and nobody else, on no other account.
+            if (Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAt(account) is not { } climber)
             {
-                refusal = "the climber start re-creates a climber, who lives on the main test account or on the model's own account only: give one of them";
+                refusal = $"the climber start makes a climber on that climber's own account only: give one of them ({Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAccounts})";
                 return false;
             }
 

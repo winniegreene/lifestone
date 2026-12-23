@@ -2,8 +2,10 @@ using System.Text.RegularExpressions;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Tests;
 using Lifestone.Client.Options;
+using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Headless;
 
 namespace Lifestone.Loopback.Tests.Session;
@@ -63,6 +65,27 @@ public sealed class FreshClimberOptionsTests
         Assert.Contains(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--character=BSD Mage"]).Errors, e => e.Contains("--scenario=climber-create creates the climber only", StringComparison.Ordinal));
         Assert.Contains(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--create-character=BSD Mage"]).Errors, e => e.Contains("--scenario=climber-create creates the climber only", StringComparison.Ordinal));
         Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--mage-level=80"]).Errors);
+    }
+
+    [Fact]
+    public void Climber_create_runs_on_each_climbers_own_account_and_on_no_other()
+    {
+        foreach (var account in TestAccounts.Keys.Append("play"))
+        {
+            var errors = HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", $"--account={account}"]).Errors;
+            if (JourneyPlans.ClimberAt(account) is not null)
+            {
+                Assert.Empty(errors);
+            }
+            else
+            {
+                Assert.Contains(errors, e => e.Contains(JourneyPlans.ClimberAccounts, StringComparison.Ordinal));
+            }
+        }
+
+        var journey = HeadlessOptions.Parse(["--scenario=journey", "--journey=hazzard"]);
+        Assert.Empty(journey.Errors);
+        Assert.Equal(("Hazzard", "hazzard"), (journey.Journey!.Character, journey.Session.Account));
     }
 
     [Fact]

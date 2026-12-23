@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
@@ -179,6 +180,12 @@ public sealed record JourneyPlan(string Name, string Character, string Account, 
     /// failure (<c>skill 32 is not trained</c>, 0x03FC).
     /// </summary>
     public IBuffProfile? BuffProfile { get; init; }
+
+    /// <summary>What the character's settings file must say (<c>plays_as</c>) before a creation run makes it; <see cref="AutopilotPlaysAs.Other"/> for a plan that is no climber's.</summary>
+    public AutopilotPlaysAs PlaysAs { get; init; }
+
+    /// <summary>A climber's start keeps a character that lives, and deletes it only when told to. False: each start deletes the living one and makes a new one.</summary>
+    public bool KeepsLiving { get; init; }
 }
 
 /// <summary>
@@ -459,6 +466,7 @@ public static class JourneyPlans
         ])
     {
         CheatFree = true,
+        PlaysAs = AutopilotPlaysAs.Climber,
     };
 
     /// <summary>The skip's expected seconds (Lifestone's own, M6 0 F7): five walks between the start rooms of about 10 s each, the greeter's give, the three pick-ups and wears, Jonathan's talk and give with their settles about 60 s, the server's teleport, and the margin.</summary>
@@ -476,24 +484,47 @@ public static class JourneyPlans
     /// <summary>The live test character's plan (docs/session.md section 219): the climber's stations on her own account. Her grants are her build scenario's, in another process; the game's run of her grants nothing.</summary>
     public static JourneyPlan TestClimber { get; } = Climber with { Name = "dora", Character = TestAccounts.DoraCharacter, Account = TestAccounts.Dora };
 
-    /// <summary>The climbers' journeys (<c>--journey=climber</c>, <c>--journey=qwinnie</c>).</summary>
-    public static IReadOnlyList<JourneyPlan> Climbers { get; } = [Climber, ModelClimber];
+    /// <summary>The swordsman's plan (docs/hazzard.md): the climber's stations on his own account. A start keeps him while he lives.</summary>
+    public static JourneyPlan Swordsman { get; } = Climber with
+    {
+        Name = "hazzard", Character = TestAccounts.HazzardCharacter, Account = TestAccounts.Hazzard, PlaysAs = AutopilotPlaysAs.Fighter, KeepsLiving = true,
+    };
 
-    // Every plan of a climber: the journeys' two and the live test character's.
-    private static readonly JourneyPlan[] PlaysAsClimber = [Climber, ModelClimber, TestClimber];
+    /// <summary>The climbers a start makes, one to an account, and their first journeys (<c>--journey=climber</c>, <c>--journey=qwinnie</c>, <c>--journey=hazzard</c>).</summary>
+    public static IReadOnlyList<JourneyPlan> Climbers { get; } = [Climber, ModelClimber, Swordsman];
+
+    /// <summary>The accounts of <see cref="Climbers"/>, for a refusal's text.</summary>
+    public static string ClimberAccounts { get; } = string.Join(" or ", Climbers.Select(p => p.Account));
+
+    // Every plan of a climber: the starts' own and the live test character's, whom her build scenario makes.
+    private static readonly JourneyPlan[] PlaysAsClimber = [.. Climbers, TestClimber];
 
     /// <summary>
-    /// The journey plan of a climber (<see cref="Climber"/>, <see cref="ModelClimber"/> or <see cref="TestClimber"/>): the plan whose own character is <paramref name="climber"/> (any case); for any other name the ladder's plan made for that character
-    /// (its own checkpoint, quest timers and order book are named for it), and the ladder's for none.
+    /// The climber who lives on <paramref name="account"/> (ordinal; none named is the test account), or null when none does. A run that makes or deletes a character asks this and is refused by name on null: no account it does not know
+    /// becomes another climber's.
+    /// </summary>
+    /// <param name="account">The account's key, or null.</param>
+    public static JourneyPlan? ClimberAt(string? account)
+    {
+        var key = string.IsNullOrWhiteSpace(account) ? TestAccounts.Test : account;
+        return Climbers.FirstOrDefault(p => string.Equals(p.Account, key, StringComparison.Ordinal));
+    }
+
+    /// <summary>The climber a start makes under the name <paramref name="character"/> (any case), or null when the table has none.</summary>
+    /// <param name="character">The character's name, or null.</param>
+    public static JourneyPlan? ClimberByName(string? character) => Climbers.FirstOrDefault(p => string.Equals(p.Character, character, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The plan a climber plays by: the plan whose own character is <paramref name="climber"/> (any case, the live test character's among them); for any other name the ladder's plan made for that character
+    /// (its own checkpoint, quest timers and order book are named for it), and the ladder's for none. For playing only: a run that makes or deletes a character asks <see cref="ClimberAt"/> or <see cref="ClimberByName"/>.
     /// </summary>
     /// <param name="climber">The climber's name.</param>
     public static JourneyPlan ClimberFor(string climber) =>
         PlaysAsClimber.FirstOrDefault(p => string.Equals(p.Character, climber, StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrWhiteSpace(climber) ? Climber : Climber with { Character = climber.Trim() });
 
-    /// <summary>The climber whose journey runs on the account <paramref name="account"/> (ordinal): the model's on <c>qwinnie</c>, the ladder's on <c>test</c> and on any account that holds no climber's journey.</summary>
+    /// <summary><see cref="ClimberAt"/>, with the ladder's climber for an account that holds none. Never for a run that makes or deletes a character.</summary>
     /// <param name="account">The test account's key, or null.</param>
-    public static JourneyPlan ClimberOn(string? account) =>
-        Climbers.FirstOrDefault(p => string.Equals(p.Account, account, StringComparison.Ordinal)) ?? Climber;
+    public static JourneyPlan ClimberOn(string? account) => ClimberAt(account) ?? Climber;
 
     /// <summary>The plan named <paramref name="name"/> (<c>mage</c>, <c>melee</c>, <c>archer</c>, a hero plan or <c>climber</c>; case-insensitive), or null.</summary>
     /// <param name="name">The plan's name (<c>--journey=</c>).</param>

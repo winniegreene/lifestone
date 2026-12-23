@@ -756,7 +756,7 @@ public sealed record PlayOptions
     }
 
     /// <summary>
-    /// <c>--login-check=climber-start</c>'s rules (M6 onscreen start): the run is on a climber's account (<c>qwinnie</c> or <c>test</c>; no <c>--account</c> is the test account) and <c>--climber-start-wait-file</c> is read by it alone.
+    /// <c>--login-check=climber-start</c>'s rules: the run is on a climber's account (<see cref="Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAt"/>) and <c>--climber-start-wait-file</c> is read by it alone.
     /// </summary>
     private static PlayOptions ClimberStartChecked(PlayOptions options, IEnumerable<CommandLineArgument> args, List<string> errors)
     {
@@ -788,10 +788,9 @@ public sealed record PlayOptions
             return options;
         }
 
-        var effective = string.IsNullOrWhiteSpace(account) ? "test" : account;
-        if (Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.Climbers.All(p => !string.Equals(p.Account, effective, StringComparison.Ordinal)))
+        if (Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAt(account) is null)
         {
-            errors.Add($"--login-check=climber-start: the climber start runs on a climber's account ({string.Join(" or ", Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.Climbers.Select(p => p.Account))}); '{effective}' is refused");
+            errors.Add($"--login-check=climber-start: the climber start runs on a climber's account ({Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAccounts}); '{account}' is refused");
         }
 
         return options with { ClimberStartWaitFile = waitFile };

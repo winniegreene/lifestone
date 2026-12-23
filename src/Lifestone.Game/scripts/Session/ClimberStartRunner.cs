@@ -115,14 +115,13 @@ public sealed partial class ClimberStartRunner : Node
         var dats = services.Dats ?? throw new InvalidOperationException("the climber start needs the dats (Main checks for them first)");
         var arguments = OS.GetCmdlineUserArgs();
         var parsed = CommandLineArgument.ParseAll(arguments);
-        var account = string.IsNullOrWhiteSpace(host.Options.Account) ? Lifestone.Client.Session.Credentials.TestAccounts.Test : host.Options.Account;
-        var plan = JourneyPlans.Climbers.FirstOrDefault(p => string.Equals(p.Account, account, StringComparison.Ordinal));
+        var plan = JourneyPlans.ClimberAt(host.Options.Account);
         var errors = new List<string>(services.Options.Play.Errors);
         var autopilot = AutopilotOptions.FromArguments(parsed);
         errors.AddRange(autopilot.Errors);
         if (plan is null)
         {
-            errors.Add("--login-check=climber-start: the account is not a climber's (the climbers' plans name test and qwinnie)");
+            errors.Add($"--login-check=climber-start: the account is not a climber's ({JourneyPlans.ClimberAccounts})");
         }
 
         string? waitFile = null;

@@ -61,7 +61,7 @@ public sealed class ClimberCreateScenario : IScenario
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
     /// <param name="plan">What the creation credits pay for (<see cref="PlanFromDats"/>).</param>
     /// <param name="log">Where the scenario logs.</param>
-    /// <param name="climber">Which climber to create: the character the caller was asked for (its journey plan's, <see cref="Journey.JourneyPlans.ClimberOn"/>).</param>
+    /// <param name="climber">Which climber to create: the character the caller was asked for (its journey plan's, <see cref="Journey.JourneyPlans.ClimberAt"/>).</param>
     /// <param name="policy">How the character plays, from its settings file (<see cref="CharacterPolicy.Of"/>): the creation's attributes (<c>endurance_for_coordination</c>) and look.</param>
     /// <param name="arrivalSeconds">The limit on the arrival.</param>
     /// <param name="orderLine">M6 item 14 S3: the line that says which skill order the plan was made in and why (<see cref="MageTemplate.ClimberOrderLine"/>), logged once at the start; null: none is logged.</param>
