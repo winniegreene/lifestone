@@ -15,6 +15,7 @@
       [climb] verdict level_start= level_end= rung= kills= deaths= granted= place= recovery_place= minutes= (then casters= and health_by_level=<level>:<health>,... when the log gives them)
     The backend is the lead's: this script never starts or stops it, never runs server\*.ps1, and refuses unless the backend is up with the Lifestone mod ready. It holds the display on during step 3
     the way the gate does (tools\lib\GateHost.psm1: one child process holding SetThreadExecutionState, ended in the finally; no setting is changed). A run touches the climber's own account and character only.
+    One run at a time plays on an account: a start beside a run this script began there is refused by name before anything signs in, since the sign-in alone would throw that run off the server.
 
 .PARAMETER Climber
     Who climbs: Winnie (the default), Qwinnie or Hazzard. The table in tools\lib\Climb.psm1 has a row for each: the account, the first journey, the desk, whether the settings file decides the run's switches, and whether a start keeps a living character.
@@ -95,7 +96,8 @@
     Armory is the rung from level 50: holding tusker-armory keeps her on the Barracks from 50 on; tusker-holding is the Armory's alternate (docs\session.md section 125).
 
 .PARAMETER Settings
-    Which of the climber's settings files the level up job reads (--settings=<name>: Autopilot-<name>.ini in her user data; default her own, Autopilot-<climber>.ini). A file of that name must be there already.
+    Which of the climber's settings files the level up job reads (--settings=<name>: Autopilot-<name>.ini in her user data; default her own, Autopilot-<climber>.ini). A file of that name must be there already, and its plays_as must be
+    the climber's own.
 
 .PARAMETER Resolution
     The game window's size, WxH: overrides the settings file's pc_window or mac_window, logged. Not with -FullScreen.
@@ -254,6 +256,7 @@ Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChec
 Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
 try { $who = Get-ClimbClimber -Name $Climber } catch { Write-Host "[climb] REFUSED: -Climber $($_.Exception.Message)"; exit 1 }
+$Climber = $who.Name # as the row spells it, whatever case was typed: the level up job plays only the exact name (AutopilotHostLogic.StartRefusal)
 $startRefusal = Get-ClimbStartRefusal -Who $who -SkipCreate:$SkipCreate -Recreate:$Recreate -Resume:$Resume -OneWindow:$OneWindow
 if ($startRefusal) { Write-Host "[climb] REFUSED: $startRefusal"; exit 1 }
 $fresh = Test-ClimbFresh -Who $who -SkipCreate:$SkipCreate -Recreate:$Recreate
@@ -298,6 +301,8 @@ if ($who.FileDecides -or $Settings) {
     elseif (-not $Settings -and (Test-Path -LiteralPath $settingsTemplate)) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsTemplate; $settingsFile.Path = $settingsPath; $settingsFromTemplate = $true }
     elseif ($Settings) { Write-Host "[climb] REFUSED: -Settings $Settings`: no file $settingsPath (the game would write a first file in its place)"; exit 1 }
 }
+$roleRefusal = Get-ClimbRoleRefusal -Who $who -File $settingsFile
+if ($roleRefusal) { Write-Host "[climb] REFUSED: $roleRefusal"; exit 1 }
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 $given = @(foreach ($name in 'TargetLevel', 'Minutes', 'NoLoot', 'NoBuffBot') { if ($PSBoundParameters.ContainsKey($name)) { $name } })
 # The headless steps (the creation, the journey) have no store for her settings file: they read the one the game plays her by (--settings-file), written from the template before they run (Set-ClimbSettingsFile below), by its repository-relative path.
@@ -632,8 +637,9 @@ function Read-ClimbLog {
     return $text
 }
 
-# The climber's settings file from her template, on a fresh run or when she has none (docs/session.md section 220); the game writes the first file of a climber with no template.
-Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:$fresh)"
+# One start at a time on the account, until this one has ended.
+$hold = Lock-ClimbAccount -Who $who -Folder (Join-Path $runtime 'climbers') -Run "logs in $OutDir, begun $((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')), process $PID$(if ($SteerRun) { ", ended cleanly by the file $stopFile" })"
+if ($hold.Refusal) { Stop-Climb $hold.Refusal }
 
 $total = [Diagnostics.Stopwatch]::StartNew()
 $create = $null; $journey = $null; $levelUp = $null; $failed = $false
@@ -721,6 +727,10 @@ try {
         }
         [IO.File]::WriteAllText($current, $run)
     }
+
+    # The climber's settings file from her template, on a fresh run or when she has none (docs/session.md section 220); the game writes the first file of a climber with no template. After every refusal of this script's own, so that a start
+    # which makes nobody leaves the file as it was.
+    Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:$fresh)"
 
     if ($OneWindow) {
         # M6 onscreen start: the three steps in one process and one window; the verdict lines are read from its one log.
@@ -822,6 +832,7 @@ catch {
     Write-Climb "[climb] ERROR $($_.Exception.Message)"
 }
 finally {
+    $hold.Lock.Dispose()
     if ($wren -and -not $wren.HasExited) {
         [IO.File]::WriteAllText((Join-Path $office "stop-$token"), 'logout')
         if (-not $wren.WaitForExit(30000)) { Write-Climb '[climb] Wren has not confirmed logout. Check wren.log.' }

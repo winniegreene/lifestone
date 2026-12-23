@@ -86,6 +86,151 @@ public sealed class ClimbScriptTests
         Assert.All(JourneyPlans.Climbers, plan => Assert.Equal(plan.PlaysAs, AutopilotSettingsFile.Parse(File.ReadAllText(RepositoryFiles.PathOf("tools", "templates", $"Autopilot-{plan.Character}.ini"))).Settings.PlaysAs));
     }
 
+    /// <summary>What both tables also say of a climber: the word its settings file must say, and whether Wren runs beside it.</summary>
+    [Fact]
+    public void The_launchers_climbers_play_the_games_roles_and_have_its_company()
+    {
+        var rows = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; Get-ClimbClimber | ForEach-Object {{ $_.Name, $_.PlaysAs, $_.Wren -join ' ' }}");
+        Assert.Equal(0, rows.ExitCode);
+        Assert.Equal(JourneyPlans.Climbers.Select(p => $"{p.Character} {AutopilotSettingsFile.Word(p.PlaysAs)} {p.Wren}"), Lines(rows.Output));
+    }
+
+    /// <summary>A name typed in any case is the row's in every command. The level up job plays the exact name alone (<see cref="AutopilotHostLogic.StartRefusal"/>), so the name as typed would make the character and then stop beside it.</summary>
+    [Theory]
+    [InlineData("Hazzard", "-OneWindow")]
+    [InlineData("Hazzard", "-SkipCreate")]
+    [InlineData("Qwinnie", "-OneWindow")]
+    [InlineData("Winnie", "-SkipCreate")]
+    public void A_name_typed_in_lower_case_gives_the_same_plan_and_commands(string name, string mode)
+    {
+        (int ExitCode, string Output) Plan(string typed) => Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-System", "pc", "-Climber", typed, mode);
+
+        var exact = Plan(name);
+        Assert.Equal(0, exact.ExitCode);
+        Assert.Contains($"[climb] plan: character {name}, ", exact.Output, StringComparison.Ordinal);
+        Assert.Equal(exact, Plan(name.ToLowerInvariant()));
+
+        var commands = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; (Get-ClimbCommands -Minutes 0 -TargetLevel 10 -PlayTimeoutSeconds 100 -Climber {name.ToLowerInvariant()}).LevelUp -join ' '");
+        Assert.Contains($" -Character {name} ", commands.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("--autopilot-climber=" + name.ToLowerInvariant(), commands.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// One start at a time on an account. The server ends the session that has the account when another signs in, so the second start is refused by name, with what the first one said of itself, and another climber's account is free meanwhile. The lock
+    /// goes with the process that holds it.
+    /// </summary>
+    [Fact]
+    public void A_start_beside_a_run_on_the_same_account_is_refused_by_name()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-lock-" + Guid.NewGuid().ToString("N"));
+        IReadOnlyList<string> Starts(string run)
+        {
+            var started = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; foreach ($name in 'Hazzard', 'Qwinnie') {{ $hold = Lock-ClimbAccount -Who (Get-ClimbClimber -Name $name) -Folder '{dir}' -Run '{run}'; \"$name $([bool]$hold.Lock) [$($hold.Refusal)]\" }}");
+            Assert.Equal(0, started.ExitCode);
+            return Lines(started.Output);
+        }
+
+        try
+        {
+            string[] free = ["Hazzard True []", "Qwinnie True []"];
+            Assert.Equal(free, Starts("logs in A"));
+            using (File.Open(Path.Combine(dir, "hazzard.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Equal(
+                    ["Hazzard False [a run of Hazzard that this launcher started has not ended (logs in A). A second sign-in to the account hazzard would throw it off the server, so nothing was started]", "Qwinnie True []"],
+                    Starts("logs in B"));
+            }
+
+            Assert.Equal(free, Starts("logs in C"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>The script takes the account before anything it starts and gives it up when the run has ended, however it ended. The folder is the backend's, so a start from another checkout finds the same lock.</summary>
+    [Fact]
+    public void The_run_holds_its_account_from_before_its_first_process_to_its_end()
+    {
+        var script = File.ReadAllText(RepositoryFiles.PathOf("tools", "climb.ps1"));
+        var taken = At(script, "$hold = Lock-ClimbAccount -Who $who -Folder (Join-Path $runtime 'climbers') ");
+        Assert.InRange(At(script, "$runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot"), 0, taken);
+        foreach (var later in new[] { "Invoke-ClimbProcess $dotnetExe @('build', ", "$wren = Start-Process ", "Invoke-ClimbProcess $pwshExe $commands.OneWindow ", "Invoke-ClimbProcess $dotnetExe $commands.Create ", "Invoke-ClimbProcess $dotnetExe $commands.Journey ", "Invoke-ClimbProcess $pwshExe $commands.LevelUp " })
+        {
+            Assert.InRange(At(script, later), taken, script.Length);
+        }
+
+        Assert.InRange(At(script, "if ($hold.Refusal) { Stop-Climb $hold.Refusal }"), taken, At(script, "$total = [Diagnostics.Stopwatch]::StartNew()\n"));
+        Assert.Contains("\nfinally {\n    $hold.Lock.Dispose()\n", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A start reads <c>plays_as</c> in the settings file it would play by and refuses the other kind's before it starts anything. The file is the character's own, or the one <c>-Settings</c> names. A file with no such line is a mage's to the game too.
+    /// </summary>
+    [Fact]
+    public void A_settings_file_of_the_other_kind_of_climber_is_refused_before_anything_starts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lifestone-climb-role-" + Guid.NewGuid().ToString("N"));
+        var userData = Lines(Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; Get-ClimbUserDataFolder -RepoRoot '{root}'").Output)[0];
+        (int ExitCode, string Output) Plan(params string[] switches) => Pwsh(["-File", Path.Combine(root, "tools", "climb.ps1"), "-PlanOnly", "-System", "pc", .. switches]);
+        string Write(string name, string settings)
+        {
+            var file = Path.Combine(userData, $"Autopilot-{name}.ini");
+            File.WriteAllText(file, "[Settings]\n" + settings + "\n");
+            return file;
+        }
+
+        void Refused(string why, params string[] switches)
+        {
+            var plan = Plan(switches);
+            Assert.Equal(1, plan.ExitCode);
+            Assert.Contains("[climb] REFUSED: " + why, plan.Output, StringComparison.Ordinal);
+            Assert.DoesNotContain("--account", plan.Output, StringComparison.Ordinal);
+        }
+
+        try
+        {
+            Directory.CreateDirectory(userData);
+            foreach (var folder in new[] { "lib", "templates" })
+            {
+                Directory.CreateDirectory(Path.Combine(root, "tools", folder));
+                foreach (var file in Directory.GetFiles(RepositoryFiles.PathOf("tools", folder)))
+                {
+                    File.Copy(file, Path.Combine(root, "tools", folder, Path.GetFileName(file)));
+                }
+            }
+
+            File.Copy(RepositoryFiles.PathOf("tools", "climb.ps1"), Path.Combine(root, "tools", "climb.ps1"));
+
+            const string aside = ". Set that file aside, and a start writes it from tools/templates/Autopilot-Hazzard.ini, which says it";
+            var his = Write("Hazzard", "plays_as = climber");
+            foreach (var mode in new[] { "-OneWindow", "-SkipCreate" })
+            {
+                Refused($"Hazzard's settings file must say plays_as = fighter, and {his} says plays_as = climber{aside}", "-Climber", "Hazzard", mode);
+            }
+
+            Write("Hazzard", "loot = on");
+            Refused($"Hazzard's settings file must say plays_as = fighter, and {his} has no such line{aside}", "-Climber", "Hazzard", "-OneWindow", "-Resume");
+            Assert.Equal(0, Plan("-Climber", "Hazzard", "-OneWindow", "-Recreate").ExitCode); // his template takes its place
+
+            Write("Hazzard", "plays_as = fighter");
+            Assert.Equal(0, Plan("-Climber", "Hazzard", "-SkipCreate").ExitCode);
+            var other = Write("other", "plays_as = climber");
+            Refused($"Hazzard's settings file must say plays_as = fighter, and {other} says plays_as = climber. Without -Settings the start plays by Autopilot-Hazzard.ini", "-Climber", "Hazzard", "-SkipCreate", "-Settings", "other");
+            Assert.Equal(0, Plan("-Climber", "Winnie", "-SkipCreate", "-Settings", "other").ExitCode);
+
+            var hers = Write("Qwinnie", "plays_as = fighter");
+            Refused($"Qwinnie's settings file must say plays_as = climber, and {hers} says plays_as = fighter. Set that file aside, ", "-Climber", "Qwinnie", "-SkipCreate");
+            Write("other", "loot = on");
+            Assert.Equal(0, Plan("-Climber", "Winnie", "-SkipCreate", "-Settings", "other").ExitCode); // the level up job refuses it, as before
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>A name the table does not hold is refused with the names it does, by the script and by the function that builds the commands: no account and no journey of another climber's is ever its.</summary>
     [Fact]
     public void A_climber_the_table_does_not_know_is_refused_by_name()
@@ -202,6 +347,49 @@ public sealed class ClimbScriptTests
         var script = File.ReadAllText(RepositoryFiles.PathOf("tools", "climb.ps1"));
         Assert.Equal((2, 2), (script.Split(" -Fresh:").Length - 1, script.Split(" -Fresh:$fresh").Length - 1)); // the plan's line and the run's
         Assert.Contains("-and (-not $fresh -or $Settings ", script, StringComparison.Ordinal); // the file the run's switches are read from
+    }
+
+    /// <summary>The template takes the settings file's place after the script's last refusal of its own and before the first process that signs the character in, so a start which makes nobody leaves the file as it was.</summary>
+    [Fact]
+    public void The_settings_file_is_replaced_after_every_refusal_of_the_scripts_own()
+    {
+        var script = File.ReadAllText(RepositoryFiles.PathOf("tools", "climb.ps1"));
+        var swap = At(script, "Write-Climb \"[climb] $(Set-ClimbSettingsFile ");
+        Assert.InRange(At(script, "$wren = Start-Process "), 0, swap);
+        foreach (var first in new[] { "Invoke-ClimbProcess $pwshExe $commands.OneWindow ", "Invoke-ClimbProcess $dotnetExe $commands.Create " })
+        {
+            var between = script[swap..At(script, first)];
+            Assert.DoesNotContain("throw ", between, StringComparison.Ordinal);
+            Assert.DoesNotContain("Stop-Climb", between, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>What is done with a settings file is said in the climber's own words: the row's Whose.</summary>
+    [Theory]
+    [InlineData("Qwinnie", "she", "her", "hers")]
+    [InlineData("Hazzard", "he", "his", "his")]
+    public void The_lines_about_a_settings_file_say_he_of_the_swordsman(string name, string subject, string whose, string own)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-words-" + Guid.NewGuid().ToString("N"));
+        var template = RepositoryFiles.PathOf("tools", "templates", $"Autopilot-{name}.ini");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, $"Autopilot-{name}.ini"), File.ReadAllText(template).Replace("\nloot = on", "\nloot = off", StringComparison.Ordinal));
+            var call = $"(Set-ClimbSettingsFile -UserData '{dir}' -Climber {name} -Template '{template}'";
+            var said = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; {call}); {call} -Fresh -PlanOnly); {call} -Fresh); {call})");
+            Assert.Equal(0, said.ExitCode);
+            Assert.Collection(
+                Lines(said.Output),
+                kept => Assert.Contains($".ini is {own} already; it is not the template's, and {subject} plays by {whose} file: ", kept, StringComparison.Ordinal),
+                plan => Assert.Contains($"(a fresh run; {whose} file is not the template's: ", plan, StringComparison.Ordinal),
+                fresh => Assert.Contains($"(a fresh run); {whose} old file is ", fresh, StringComparison.Ordinal),
+                again => Assert.Contains($".ini is {own} already; it says what the template says", again, StringComparison.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     /// <summary>A start that the game refuses is told at the console in the game's words, which name the ways on: the window's last line, or the headless host's first error.</summary>
@@ -901,6 +1089,15 @@ public sealed class ClimbScriptTests
             """);
         Assert.Equal(0, read.ExitCode);
         Assert.Equal(["auto-first-00ff", "auto-next-1234"], read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static IReadOnlyList<string> Lines(string output) => output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    private static int At(string script, string text)
+    {
+        var at = script.IndexOf(text, StringComparison.Ordinal);
+        Assert.True(at >= 0, "not in the script: " + text);
+        return at;
     }
 
     private static readonly string SettingsModule = RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1");

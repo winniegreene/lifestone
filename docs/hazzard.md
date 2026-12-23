@@ -114,30 +114,47 @@ without it his settings file decides, and that names none.
 - **His window** stands off the desktop at 800x600, so he can play beside another game.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
-  copies the template again.
+  copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
+  included (`JourneyPlan.FirstJourneyUnderPolicy`).
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
-  swing (`KindRating`), so an order (`hunt`) sends him to a hunting ground. No quest starts without an order either
-  (`TODO(swing-quest-fights)`).
+  swing (`KindRating`), so an order (`hunt`) sends him to a hunting ground. No quest starts without an order either: a
+  quest's fight does not swing yet, and each run's log says so once (`TODO(swing-quest-fights)`).
 
 ### What a start refuses
 
-A climber's row says whether a start keeps the living character (`JourneyPlan.KeepsLiving`). His does, and Winnie's and
-Qwinnie's do not. `ClimberStartRule` holds the refusals of the game and of the headless host.
+A climber's row says which word its settings file must say (`JourneyPlan.PlaysAs`) and whether a start keeps the living
+character (`JourneyPlan.KeepsLiving`). His is kept, and Winnie's and Qwinnie's are not. `ClimberStartRule` holds the
+refusals of the game and of the headless host.
 
 | Start | Refused when |
 |---|---|
-| the first one, `-Resume` or `-Recreate` | his settings file does not say `plays_as = fighter`: any other file would make a mage |
+| any | a run of his that `climb.ps1` started has not ended ("One run at a time", below) |
+| any | the settings file he would play by, his own or the one `-Settings` names, does not say `plays_as = fighter`: any other makes and plays a mage |
 | the first one | he lives. The text names the three ways on |
 | the first one or `-Recreate` | the account has no free character slot. He is not deleted then, since nobody could be made |
 | `-Resume` | nobody lives, he stands in a state it cannot go on from (below), or `-OneWindow` is not given |
 | two of `-SkipCreate`, `-Resume` and `-Recreate` | always |
 | `-Resume` or `-Recreate` for Winnie or Qwinnie | always: every start makes them again |
 
-The settings file is read first. The headless host refuses it before there is a session; the window refuses it before the
-run acts, though the game has begun its own sign-in by then. Whether he lives is read from the character list, so that
-refusal comes after the login and before anybody is selected, deleted, made or entered. `-SkipCreate` asks less: the
-level up job plays any file that names a climber's role (`AutopilotHostLogic.PolicyRefusal`).
+The settings file is read before anything signs in: by `climb.ps1`, by the window
+(`ClimberStartRunner.RefusalBeforeSignIn`) and by the headless host. The level up job asks the same of the file it plays
+by (`AutopilotHostLogic.PolicyRefusal`). Whether he lives is read from the character list, so that refusal comes after
+the login and before anybody is selected, deleted, made or entered.
+
+### One run at a time
+
+The server keeps one session an account (`account_login_boots_in_use`, `AuthenticationHandler.AccountSelectCallback`). A
+second sign-in ends the session that is there and is itself sent away. So a start beside his live run would throw that
+run off, even a start the game then refuses because he lives.
+
+`climb.ps1` holds a lock for the account from before its first process to its own end: `climbers/hazzard.lock` in the
+backend's runtime folder, which every checkout shares. A second start is refused by name before anything signs in, and
+the text says where the first one logs, its process and the file that ends it. The system frees the lock with the
+process. Winnie's and Qwinnie's starts hold theirs the same way.
+
+Two things hold no lock, and a start beside them throws them off: a game that outlives a killed launcher, and a session
+started with `tools\play.ps1`.
 
 ### Finishing a first journey
 
@@ -180,6 +197,7 @@ is not one: it answers `own-character`, and the start goes on with a warning. Th
 - `CharacterHandler.CharacterDelete` stamps it with now plus `char_delete_time`, 3600 s;
 - `Session.CheckCharactersForDeletion` removes it at the account's first login or log off after that time;
 - until then it holds one of the account's 11 character slots (`max_chars_per_account`), since `GameMessageCharacterList`
-  lists it. His name is free at once (`ShardDatabase.IsCharacterNameAvailable`).
+  lists it. His name is free at once (`ShardDatabase.IsCharacterNameAvailable`). Of the two on the list, the living one is
+  entered, clicked and gone on with (`CharacterListState.Named`).
 
 Both figures are SELECTs of `ace_shard.config_properties_long`.
