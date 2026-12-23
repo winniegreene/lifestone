@@ -876,7 +876,7 @@ public sealed class XpSpendRule
     private (int Burden, int Capacity, int Current, int Want)? _floorBurden;
 
     /// <summary>
-    /// The owner's rule that a character keeps pushing for stronger buffs: the ranks that bring the next buff level under the ladder's buff bar, for a ladder's character only, each logged on its line (<c>xp: push:</c>). A mage's
+    /// The push for stronger buffs: the ranks that bring the next buff level under the ladder's buff bar, for a ladder's character only, each logged on its line (<c>xp: push:</c>). A mage's
     /// (<see cref="BuffReach.Push"/>) are paid out of her magic skills' share; a role's with <see cref="SpendSplit.OwnBuffs"/> are bought before the shares. The health floor comes first and stands as it was.
     /// </summary>
     private IReadOnlyList<SkillPush> PushOf(PlayerQualities q)

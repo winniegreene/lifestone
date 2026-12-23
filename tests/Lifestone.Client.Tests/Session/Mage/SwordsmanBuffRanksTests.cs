@@ -47,6 +47,17 @@ public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixtu
         Assert.Contains("brings Impenetrability IV under the bar", Pushed(climb)[^1], StringComparison.Ordinal);
     }
 
+    /// <summary>A rank bought is never taken back and the pieces a death leaves on the corpse are fetched, so a level is priced on the whole set. By the five pieces left IV would cost 80 mana, which his 103 hold.</summary>
+    [RequiresDatsFact]
+    public void Pieces_on_a_corpse_make_no_level_cheaper()
+    {
+        var climb = Climbed(30, BuffBotWire.Sword);
+        climb.Lose(3);
+        Assert.Equal(SpendClimb.Pieces(30) - 3, ArmourBuffLedger.For(climb.H.State).PiecesCharged(climb.H.State));
+        climb.To(31);
+        Assert.EndsWith("Impenetrability IV waits: a cast costs up to 104 mana and the maximum with the buffs up is 103", Pushed(climb)[^1], StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// A stop at the bot that fails turns its cover off until the next one lands. A rank bought is never taken back, so the spend goes on as if the round stood; once a whole buff cycle has passed without it, the round's lines are his own.
     /// </summary>
