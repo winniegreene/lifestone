@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Motion;
 
@@ -46,7 +47,7 @@ internal enum SwingEnd
     /// <summary>The target died or went, and not by his blow.</summary>
     TargetGone,
 
-    /// <summary>The server ended it with the target alive, and he may not swing again now: he is busy with a kit or a drink, in the air, out of melee stance or walking.</summary>
+    /// <summary>It ended with the target alive, and he may not swing again now: he is busy with a kit or a drink, in the air, out of melee stance, walking, dead, or out of the world.</summary>
     Interrupted,
 
     /// <summary><see cref="SwingRun.Stop"/> ended it.</summary>
@@ -110,6 +111,7 @@ internal sealed class SwingRun : IDisposable
     private readonly ILogSink _log;
     private readonly SwingHold _hold;
     private readonly List<IDisposable> _subscriptions = [];
+    private SwingAsk? _ask;
     private SwingRequest _request;
     private string _name = string.Empty;
     private Stage _stage;
@@ -157,14 +159,18 @@ internal sealed class SwingRun : IDisposable
     {
         Stage.None => _report.End == SwingEnd.None ? SwingState.Idle : SwingState.Ended,
         Stage.Waiting => SwingState.Asked,
-        Stage.Server when _verdict == SwingEnd.None && _hold.Phase == SwingPhase.Asked => SwingState.Asked,
-        Stage.Server when _verdict == SwingEnd.None && _hold.Phase is SwingPhase.Turning or SwingPhase.Charging => SwingState.Approaching,
-        Stage.Server when _verdict == SwingEnd.None && _hold.Phase is SwingPhase.Swinging or SwingPhase.Refill => SwingState.Swinging,
+        Stage.Server when _verdict == SwingEnd.None => _ask?.Phase switch
+        {
+            SwingPhase.Asked => SwingState.Asked,
+            SwingPhase.Turning or SwingPhase.Charging => SwingState.Approaching,
+            SwingPhase.Swinging or SwingPhase.Refill => SwingState.Swinging,
+            _ => SwingState.Ending,
+        },
         _ => SwingState.Ending,
     };
 
     /// <summary>What the run did so far.</summary>
-    public SwingReport Report => _stage == Stage.Server ? _report with { Swings = _report.Swings + _hold.Swings } : _report;
+    public SwingReport Report => _stage == Stage.Server && _ask is { } ask ? _report with { Swings = _report.Swings + ask.Swings } : _report;
 
     /// <summary>
     /// Begins a run. The height and the power stay for all of it: a second request to the target the server holds would change them too, but one that crosses the end message on the wire begins a run nobody knows of, so a change waits for
@@ -261,14 +267,17 @@ internal sealed class SwingRun : IDisposable
 
         if (_stage != Stage.None)
         {
-            if (_stage == Stage.Server)
+            if (_stage != Stage.Waiting && !OthersHold)
             {
-                _hold.Cancel();
-            }
+                if (_ask is { } ask)
+                {
+                    _hold.Cancel(ask);
+                }
 
-            if (_session.Actions.Move.ServerMoving == true)
-            {
-                _ = _session.Actions.Move.EndServerMove(HuntScenario.CancelSource(_session));
+                if (_session.Actions.Move.ServerMoving == true)
+                {
+                    _ = _session.Actions.Move.EndServerMove(HuntScenario.CancelSource(_session));
+                }
             }
 
             _report = Report;
@@ -277,6 +286,26 @@ internal sealed class SwingRun : IDisposable
     }
 
     private bool Alive => _session.State.Objects.TryGet(_request.Target, out var o) && o.Health is not <= 0f && o.Motion is not { Forward: WorldObjectTable.DeadMotionLowWord };
+
+    /// <summary>True when the server holds the target of another run of this session: the cancel, the body it moves and the blows are that run's.</summary>
+    private bool OthersHold => _hold.Held && _ask is not { Held: true };
+
+    /// <summary>What ends every fight of his, or null. ACE leaves a dead player in melee stance until he stands at his lifestone (<c>Player.Die</c>, Player_Death.cs:150-242).</summary>
+    private string? Down
+    {
+        get
+        {
+            var self = _session.State.Self;
+            if (self.Guid == 0)
+            {
+                return "he is not in the world";
+            }
+
+            var dead = (self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) && max > 0 && health == 0)
+                || (_session.State.Objects.TryGet(self.Guid, out var body) && body.Motion is { Forward: WorldObjectTable.DeadMotionLowWord });
+            return dead ? "he is dead" : null;
+        }
+    }
 
     /// <summary>Sends the attack when it may go: not before its time, never while the server holds a target, and only from where the server swings without a charge.</summary>
     private void Ask(double now)
@@ -318,7 +347,7 @@ internal sealed class SwingRun : IDisposable
         _askedMetres = SwingReach.Metres(_session, _request.Target);
         _stuckEnds = _session.Actions.Move.ServerMoveToStuckEnds;
         _stage = Stage.Server;
-        _hold.Ask(_session.Actions.Attack(_request.Target, _request.Height, _request.Power, ActionSource.Automation), _request.Target, _request.Power);
+        _ask = _hold.Ask(_session.Actions.Attack(_request.Target, _request.Height, _request.Power, ActionSource.Automation), _request.Target, _request.Power);
         _report = _report with { Sends = _report.Sends + 1 };
         Say(string.Create(CultureInfo.InvariantCulture, $"asks for swings, {_request.Height}, power {_request.Power:0.00}"));
     }
@@ -328,7 +357,12 @@ internal sealed class SwingRun : IDisposable
         var actions = _session.Actions;
         if (_hold.Held)
         {
-            return new Hindrance(SwingEnd.Interrupted, "held", string.Create(CultureInfo.InvariantCulture, $"the server still holds 0x{_hold.Target:X8} for a run that was dropped"));
+            return new Hindrance(SwingEnd.Interrupted, "held", string.Create(CultureInfo.InvariantCulture, $"the server still holds 0x{_hold.Target:X8} for another run"));
+        }
+
+        if (Down is { } down)
+        {
+            return new Hindrance(SwingEnd.Interrupted, "down", down);
         }
 
         if (!Alive)
@@ -368,18 +402,18 @@ internal sealed class SwingRun : IDisposable
     /// <summary>The server holds the target. The run waits for its end message and stops what can not end well by itself.</summary>
     private void Watch(double now)
     {
-        if (!_hold.Held)
+        if (_ask is not { Held: true } ask)
         {
             _stage = Stage.Standing;
             _tap = null;
-            _report = _report with { Swings = _report.Swings + _hold.Swings, Code = _hold.Error };
+            _report = _report with { Swings = _report.Swings + (_ask?.Swings ?? 0), Code = _ask?.Error ?? 0 };
             Stand(now);
             return;
         }
 
-        if (_hold.Signs != _signs)
+        if (ask.Signs != _signs)
         {
-            (_signs, _signAt) = (_hold.Signs, now);
+            (_signs, _signAt) = (ask.Signs, now);
         }
 
         if (_verdict != SwingEnd.None)
@@ -387,10 +421,16 @@ internal sealed class SwingRun : IDisposable
             return;
         }
 
+        if (Down is { } down)
+        {
+            Cancel(SwingEnd.Interrupted, down);
+            return;
+        }
+
         if (!Alive)
         {
             _deadAt = double.IsNaN(_deadAt) ? now : _deadAt;
-            var swinging = _hold.Phase is SwingPhase.Swinging or SwingPhase.Refill;
+            var swinging = ask.Phase is SwingPhase.Swinging or SwingPhase.Refill;
             if (!swinging || now - _deadAt >= HuntScenario.KillDoneSeconds)
             {
                 Cancel(SwingEnd.TargetGone, swinging ? "it is dead or gone, and the server does not end the swings" : "it died or went before he reached it");
@@ -399,7 +439,7 @@ internal sealed class SwingRun : IDisposable
             return;
         }
 
-        if (_hold.Phase == SwingPhase.Charging && _session.Actions.Move.ServerMoveToStuckEnds > _stuckEnds)
+        if (ask.Phase == SwingPhase.Charging && _session.Actions.Move.ServerMoveToStuckEnds > _stuckEnds)
         {
             Cancel(SwingEnd.OutOfReach, "his way to it is blocked: " + (_session.Actions.Move.LastServerMoveToEnd ?? "his body gave up the charge"));
         }
@@ -412,10 +452,10 @@ internal sealed class SwingRun : IDisposable
     private void Cancel(SwingEnd verdict, string why)
     {
         (_verdict, _verdictWhy) = (verdict, why);
-        if (_hold.Held)
+        if (_ask is { Held: true } ask)
         {
             Say("asks the server to stop and waits for its answer: " + why);
-            _hold.Cancel();
+            _hold.Cancel(ask);
         }
     }
 
@@ -426,7 +466,7 @@ internal sealed class SwingRun : IDisposable
     private void Stand(double now)
     {
         var move = _session.Actions.Move;
-        if (_tap is null && move.ServerMoving == true)
+        if (_tap is null && move.ServerMoving == true && !OthersHold)
         {
             _standBy = now + StandSeconds;
             Say("the server let go; stops his body and waits until it stands");
@@ -442,17 +482,21 @@ internal sealed class SwingRun : IDisposable
     /// <summary>What the end of an attack makes of the run: its end, or another attack.</summary>
     private void Decide(double now)
     {
+        if (_ask is not { } ask)
+        {
+            return;
+        }
+
+        if (ask.Unsent is not null)
+        {
+            _report = _report with { Sends = _report.Sends - 1 };
+        }
+
         if (_killNotice && !Alive)
         {
             End(SwingEnd.Killed, "dead by his blow");
         }
-        else if (_hold.Unsent is { } unsent)
-        {
-            _report = _report with { Sends = _report.Sends - 1 };
-            var first = _report.Sends == 0 ? SwingEnd.NotCarriedOut : SwingEnd.Interrupted;
-            End(_verdict != SwingEnd.None ? _verdict : first, _verdict != SwingEnd.None ? _verdictWhy : "the attack was not sent: " + unsent);
-        }
-        else if (!_hold.Answered)
+        else if (ask is { Answered: false, Unsent: null, LeftWorld: false })
         {
             End(SwingEnd.Stalled, "the server did not answer the stop: " + _verdictWhy);
         }
@@ -460,16 +504,28 @@ internal sealed class SwingRun : IDisposable
         {
             End(_verdict, _verdictWhy);
         }
+        else if (ask.Unsent is { } unsent)
+        {
+            End(_report.Sends == 0 ? SwingEnd.NotCarriedOut : SwingEnd.Interrupted, "the attack was not sent: " + unsent);
+        }
+        else if (ask.LeftWorld)
+        {
+            End(SwingEnd.Interrupted, "he left the world");
+        }
+        else if (Down is { } down)
+        {
+            End(SwingEnd.Interrupted, down);
+        }
         else if (!Alive)
         {
             End(SwingEnd.TargetGone, "it is dead or gone, and no kill of his");
         }
-        else if (_hold.Swings > 0)
+        else if (ask.Swings > 0)
         {
             _emptyAsks = 0;
             Again(now);
         }
-        else if (_hold.Error == WeenieErrorText.YoureTooBusy)
+        else if (ask.Error == WeenieErrorText.YoureTooBusy)
         {
             var retries = _report.BusyRetries + 1;
             if (retries > HuntScenario.MaxAttackBusyRetries)
@@ -482,7 +538,7 @@ internal sealed class SwingRun : IDisposable
             Say(string.Create(CultureInfo.InvariantCulture, $"the server says he is too busy; waits {HuntScenario.AttackBusyRetrySeconds:0} s and asks again ({retries} of {HuntScenario.MaxAttackBusyRetries})"));
             Again(now, HuntScenario.AttackBusyRetrySeconds);
         }
-        else if (_hold.Error == (uint)WeenieError.YouChargedTooFar)
+        else if (ask.Error == (uint)WeenieError.YouChargedTooFar)
         {
             var gained = _askedMetres - SwingReach.Metres(_session, _request.Target);
             var cuts = _report.ChargeCuts + 1;
@@ -503,6 +559,7 @@ internal sealed class SwingRun : IDisposable
         }
         else
         {
+            Say("the server ended the attack without a swing; asks again");
             Again(now);
         }
     }
@@ -518,6 +575,11 @@ internal sealed class SwingRun : IDisposable
     {
         _stage = Stage.None;
         _report = _report with { End = end, Why = why };
+        if (end == SwingEnd.OutOfReach)
+        {
+            SwingReach.NoteStuck(_session, _request.Target);
+        }
+
         if (quiet)
         {
             return;
@@ -553,7 +615,7 @@ internal sealed class SwingRun : IDisposable
 
     private void OnCombat(in CombatEvent e)
     {
-        if (_stage != Stage.Server || !string.Equals(e.Who, _name, StringComparison.Ordinal))
+        if (_ask is not { Held: true } || !string.Equals(e.Who, _name, StringComparison.Ordinal))
         {
             return;
         }
@@ -568,5 +630,5 @@ internal sealed class SwingRun : IDisposable
         }
     }
 
-    private void OnKill(in PlayerKilledSomething e) => _killNotice |= _stage == Stage.Server && FightScenario.NoticeNames(e.Text, _name);
+    private void OnKill(in PlayerKilledSomething e) => _killNotice |= _ask is { Held: true } && FightScenario.NoticeNames(e.Text, _name);
 }

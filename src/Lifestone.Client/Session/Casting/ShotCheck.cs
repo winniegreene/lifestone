@@ -374,7 +374,8 @@ public sealed class PhysicsShotCheck : IShotCheck
 
     private ShotBody? PlayerBody(IGameSessionView session) => session.State.Objects.TryGet(session.State.Self.Guid, out var self) ? BodyOf(self) : null;
 
-    private static float SweptRadius(in ShotBody body) => body.PhysicsRadius > 0f ? body.PhysicsRadius : body.Radius;
+    /// <summary>The radius a body collides with: its first sphere's, or its Setup's when it has none.</summary>
+    internal static float SweptRadius(in ShotBody body) => body.PhysicsRadius > 0f ? body.PhysicsRadius : body.Radius;
 
     private ShotBody? BodyOf(WorldObject o)
     {
