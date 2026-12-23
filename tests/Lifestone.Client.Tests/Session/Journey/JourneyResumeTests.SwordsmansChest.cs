@@ -17,17 +17,11 @@ public sealed partial class JourneyResumeTests
     private const uint Oil = 0x80000D40, OilTwo = 0x80000D41, Boots = 0x80000D42, Coat = 0x80000D43, RobeGuid = 0x80000D56;
     private const uint StrengthSelfTwo = 1328, StrengthOtherSeven = 2086;
 
-    /// <summary>
-    /// The plate of the chest and its trinket: type 9, 4 and 5 of <c>weenie_properties_int</c> for the six (<c>quests/pathwarden.json</c>, <c>armour_plate_off</c>).
-    /// </summary>
+    /// <summary>The plate of the chest (<see cref="SwordsmanSheet.Plate"/>) and its trinket.</summary>
     private static readonly (uint Guid, uint Wcid, string Name, uint Coverage, uint Locations, ushort Burden)[] Plate =
     [
-        (0x80000D50, 33597, "Pathwarden Plate Hauberk", 0x3C00, 0x1E00, 2500),
-        (0x80000D51, 33601, "Pathwarden Plate Leggings", 0x300, 0x6000, 2000),
-        (0x80000D52, 33607, "Pathwarden Helm", 0x4000, 0x1, 600),
-        (0x80000D53, 33606, "Pathwarden Gauntlets", 0x8000, 0x20, 900),
-        (0x80000D54, 33605, "Pathwarden Sollerets", 0x10000, 0x100, 540),
-        (0x80000D55, 41513, "Pathwarden Trinket", 0, 0x4000000, 60),
+        .. SwordsmanSheet.Plate.Select((p, i) => (0x80000D50 + (uint)i, p.Wcid, p.Name, p.Coverage, (uint)p.Valid, (ushort)p.Burden)),
+        (0x80000D55, Trinket, "Pathwarden Trinket", 0, 0x4000000, 60),
     ];
 
     /// <summary>ACE's side of his visit: the chest's pieces, the burden it writes, the hauberk's own Strength line, the oils' recipes.</summary>

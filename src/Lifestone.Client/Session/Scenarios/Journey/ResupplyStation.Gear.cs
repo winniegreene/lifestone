@@ -357,6 +357,12 @@ public sealed partial class ResupplyRun
 
     private IEnumerable<ActionHandle?> SwapBestCaster(HuntingGround ground, SelfEquipJudge judge, IGearSkills skills)
     {
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            foreach (var h in FillHands("the weapon pick")) { yield return h; }
+            yield break;
+        }
+
         var casters = HeldCandidates().Where(c => (c.ItemType & SelfEquipJudge.CasterType) != 0 && S.State.Self.Inventory.Find(c.Guid).Kind != InventoryPlaceKind.Equipped).ToList();
         var choice = judge.BestCaster(casters, SelfEquipJudge.Worn(S.State), skills, out var why);
         Log(why);
@@ -463,6 +469,12 @@ public sealed partial class ResupplyRun
     /// </summary>
     private IEnumerable<ActionHandle?> RearmHands(SelfEquipJudge judge, string after)
     {
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            foreach (var h in FillHands(after)) { yield return h; }
+            yield break;
+        }
+
         if (HeldCaster.Held(S.State))
         {
             yield break;
@@ -492,6 +504,26 @@ public sealed partial class ResupplyRun
             _noCaster = Text($"the hands hold no caster after {after}: the wield of '{pick.Name}' 0x{pick.Guid:X8} was refused ({on.Outcome(Describe)})");
             Log($"gear: STOP {GearFloor.NoCaster}: {_noCaster}");
         }
+    }
+
+    /// <summary>The weapon and the shield of a role that swings (<see cref="HandsRun"/>). Empty hands fail no trip: the refusal is counted and named, and the start audit and the fight's recovery fill them again.</summary>
+    private IEnumerable<ActionHandle?> FillHands(string at)
+    {
+        var run = new HandsRun();
+        var status = run.Step(S, S.Clock.Now);
+        while (status == HandsStatus.Running)
+        {
+            yield return null;
+            status = run.Step(S, S.Clock.Now);
+        }
+
+        SelfEquips += run.PutOnCount;
+        if ((status == HandsStatus.Failed ? run.Why : run.Gap) is { } missing)
+        {
+            _equipRefused.Add($"hands ({missing})");
+        }
+
+        Log($"gear: hands ({at}): {run.Why}{(run.Gap is { } gap ? "; gap: " + gap : string.Empty)}");
     }
 
     private string? _noCaster;
