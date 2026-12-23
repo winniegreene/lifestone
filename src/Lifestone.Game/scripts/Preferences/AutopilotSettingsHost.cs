@@ -126,12 +126,12 @@ public static class AutopilotSettingsHost
         read ??= Load(store, name);
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var file = AutopilotSettingsFile.FileName(name);
-        if (catalog.Any(k => !read.Settings.Grounds.ContainsKey(k)) || AutopilotSettingsFile.QuestDefaults().Any(q => !read.Settings.Quests.ContainsKey(q.Key)) || AutopilotSettingsFile.LacksSalvage(store.Read(file)))
+        var policy = CharacterPolicy.Of(read.Settings); // read once, at the start: a line changed in play acts at her next start
+        if (catalog.Any(k => !read.Settings.Grounds.ContainsKey(k)) || AutopilotSettingsFile.QuestDefaults(policy.Role).Any(q => !read.Settings.Quests.ContainsKey(q.Key)) || AutopilotSettingsFile.LacksSalvage(store.Read(file)))
         {
             Save(store, name, read.Settings);
         }
 
-        var policy = CharacterPolicy.Of(read.Settings); // read once, at the start: a line changed in play acts at her next start
         var questOverride = options.QuestsGiven ? options.Quests.Text : null;
         var rules = AutopilotGroundRules.Of(file, read.Settings, options.HoldGrounds, policy, questOverride);
         foreach (var note in rules.Notes)
@@ -157,7 +157,7 @@ public static class AutopilotSettingsHost
         var name = AutopilotSettingsFile.FileName(character);
         var text = store.Read(name);
         var (grounds, quests) = (settings.Grounds.Count, settings.Quests.Count);
-        store.Write(name, AutopilotSettingsFile.WithCatalog(text, settings, GroundCatalog.All.Select(g => g.Key), AutopilotSettingsFile.QuestDefaults()) ?? AutopilotSettingsFile.Write(text, settings));
+        store.Write(name, AutopilotSettingsFile.WithCatalog(text, settings, GroundCatalog.All.Select(g => g.Key), AutopilotSettingsFile.QuestDefaults(CharacterPolicy.Of(settings).Role)) ?? AutopilotSettingsFile.Write(text, settings));
         Log.Info("autopilot", "autopilot settings saved", ("file", name), ("grounds_added", settings.Grounds.Count - grounds), ("quests_added", settings.Quests.Count - quests));
     }
 }
