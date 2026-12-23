@@ -718,7 +718,8 @@ internal static class SwingReport
 
             text.AppendLine(Line($"THE RACE   {best.Height} at {best.Power:0.00}, {Num(kill.Seconds)} s a kill"));
             var opening = blows.Race.MeanDamageWithin(kill.Seconds);
-            text.AppendLine(Line($"  in the {Num(kill.Seconds)} s a kill takes, a fresh one takes {opening:0.0} health from him on average ({opening / on.Fighter.Health:P0} of his {on.Fighter.Health})"));
+            var sampled = kill.Seconds > blows.Race.FightSeconds ? Line($"first {blows.Race.FightSeconds:0} s of the ") : string.Empty; // its attacks are sampled no longer than that
+            text.AppendLine(Line($"  in the {sampled}{Num(kill.Seconds)} s a kill takes, a fresh one takes {opening:0.0} health from him on average ({opening / on.Fighter.Health:P0} of his {on.Fighter.Health})"));
             text.AppendLine(Line($"  several on him at once from full health and stamina ({on.Fighter.Health} and {on.Fighter.Stamina}), killed one after another, with no healing at all ({SwingFights.Fights:N0} simulated fights each):"));
             foreach (var n in Enumerable.Range(1, 6).Concat(options.AtOnce > 6 ? [options.AtOnce] : []))
             {
@@ -785,6 +786,9 @@ internal static class SwingReport
 
     /// <summary>His weapon and his shield, by name.</summary>
     public static string Held(Player him) => him.GetEquippedMeleeWeapon(true).Name + (him.GetEquippedShield() is { } shield ? " and " + shield.Name : string.Empty);
+
+    /// <summary>What his best swing at a creature is chosen from, for a file's source line.</summary>
+    public static string Tried(Options options) => Line($"the most damage a second of high, medium and low at power {string.Join(", ", Swings.PowersWith(options.Power).Select(p => Line($"{p:0.00}")))}, each sampled with {options.Casts} strikes");
 
     /// <summary>The gap that stands for his heals, wherever a command would play the fight with them.</summary>
     public const string NoHeals = "TODO(fight-sim-swing-heals): no heal of his is played. The fights with heals are the client's casting rules (InFight.cs), and it has none for a swordsman: every death chance of his is with no heals";

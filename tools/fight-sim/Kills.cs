@@ -27,8 +27,10 @@ internal static class Kills
     /// <summary>With <c>--healed</c>: the fights with her heals at each of one to six on her (<c>--healed-fights</c>); 200 resolve the 1-in-100 bar to two fights.</summary>
     public const int DefaultHealedFights = 200;
 
-    /// <summary>Why a swordsman's rows hold null in the fields only a bolt or a heal fills.</summary>
-    private static readonly Dictionary<string, string> NoBolt = new(StringComparer.Ordinal)
+    private static readonly string NeverKilled = Line($"null for a creature he does not kill: no swing of his hurts it, or it still stands after {SwingFights.MostSwings:N0} swings");
+
+    /// <summary>Why a field of a swordsman's row holds null.</summary>
+    private static readonly Dictionary<string, string> SwingNulls = new(StringComparer.Ordinal)
     {
         ["spell"] = "he swings, he casts no bolt: swing names the height, the power and the animation",
         ["land"] = "the chance a bolt is not resisted: swing_lands is the chance a strike lands, against melee_defense",
@@ -42,6 +44,10 @@ internal static class Kills
         ["health_per_s"] = "TODO(fight-sim-swing-heals): how he heals between kills is not known, so a reader counts no rest for him",
         ["mana_per_health"] = "TODO(fight-sim-swing-heals)",
         ["mana_per_s"] = "a swing costs no mana",
+        ["seconds_per_kill"] = NeverKilled,
+        ["loss_per_kill"] = NeverKilled,
+        ["swings_per_kill"] = NeverKilled,
+        ["stamina_per_kill"] = NeverKilled,
     };
 
     public static int Run(Options options)
@@ -161,10 +167,10 @@ internal static class Kills
             }
         }
 
-        var stand = string.Join(string.Empty, new[] { ("--set", options.Set), ("--bars", options.Bars), ("--wield", options.Wield), ("--wear", options.Wear), ("--with", options.With), ("--quests", options.Quests), ("--in-hand", options.InHand) }.Where(o => o.Item2 is not null).Select(o => Line($" {o.Item1} \"{o.Item2}\"")))
+        var stand = string.Join(string.Empty, new[] { ("--set", options.Set), ("--bars", options.Bars), ("--wield", options.Wield), ("--wear", options.Wear), ("--enchant", options.Enchant), ("--with", options.With), ("--quests", options.Quests), ("--in-hand", options.InHand) }.Where(o => o.Item2 is not null).Select(o => Line($" {o.Item1} \"{o.Item2}\"")))
             + string.Join(string.Empty, new[] { ("--distance", options.Distance), ("--hands-wait", options.HandsWait), ("--send-wait", options.SendWait), ("--turn-degrees", options.TurnDegrees) }.Where(o => o.Item2 > 0).Select(o => Line($" {o.Item1} {o.Item2}")));
         var healed = !options.Healed ? string.Empty : fighter is null ? Line($" --healed ({options.HealedFights} fights with her heals at one to six on her, InFight.cs)") : " --healed (no heal is played: TODO(fight-sim-swing-heals))";
-        var evaluated = fighter is null ? Line($"Ranking.Evaluate; War Magic init+ranks {initPlusRanks}") : Line($"Ranking.EvaluateSwing; {SwingReport.Held(her)} in his hands, each swing sampled with {options.Casts} strikes");
+        var evaluated = fighter is null ? Line($"Ranking.Evaluate; War Magic init+ranks {initPlusRanks}") : Line($"Ranking.EvaluateSwing; {SwingReport.Held(her)} in his hands, {SwingReport.Tried(options)}");
         var file = JsonSerializer.SerializeToNode(new
         {
             character = her.Name,
@@ -186,7 +192,7 @@ internal static class Kills
             file["swings"] = JsonSerializer.SerializeToNode(new
             {
                 reach_m = Line($"within {Player.StickyDistance:0.0} m of the creature, body to body (GetCylinderDistance), and with nothing between them ACE starts his swing with no walk (Player_Melee.cs StickyDistance; under {Player.MeleeDistance:0.0} m, MeleeDistance, whatever stands between); farther, the server walks him to it first"),
-                null_fields = NoBolt,
+                null_fields = SwingNulls,
                 not_played = SwingReport.Gaps(her, options),
             });
             Console.WriteLine(SwingReport.NoHeals);
@@ -203,7 +209,7 @@ internal static class Kills
         return 0;
     }
 
-    /// <summary>A swordsman's row: a bolt row's fields, null where only a bolt or a heal fills one (<see cref="NoBolt"/>), and his swing's own after them.</summary>
+    /// <summary>A swordsman's row: a bolt row's fields, null where only a bolt or a heal fills one (<see cref="SwingNulls"/>), and his swing's own after them.</summary>
     private static object SwingRow(Verdict v, float? deathSeconds)
     {
         static double? Finite(double value) => double.IsFinite(value) ? value : null;

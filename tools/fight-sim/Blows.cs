@@ -201,7 +201,8 @@ internal static class Blows
         if (wields.Distinct(StringComparer.Ordinal).Count() > 1)
         {
             var held = string.Join(", ", wields.GroupBy(w => w, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key} x{g.Count()}")));
-            notes.Add(string.Create(CultureInfo.InvariantCulture, $"its attacks are sampled over {spawns} spawns, each wielding what ACE rolled for it ({held}); her bolts, its health and its defences are the first spawn's (it wields {wields[0]})"));
+            var met = Swings.Wields(her) ? "his strikes meet the same spawns, and its health is the first one's" : $"her bolts, its health and its defences are the first spawn's (it wields {wields[0]})";
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"its attacks are sampled over {spawns} spawns, each wielding what ACE rolled for it ({held}); {met}"));
         }
 
         return new BlowReport(fightSeconds, fights, blows, [.. notes.Distinct(StringComparer.Ordinal)]);

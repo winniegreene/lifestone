@@ -22,11 +22,11 @@ internal static class Program
     private const string Usage = """
         fight-sim: ACE's own combat code, offline. Every number is the server's.
 
-          her      [--her NAME]                          her sheet as last saved: skills, vitals, enchantments, what she wields, her attack spells
+          her      [--her NAME] [--power P]              her sheet as last saved: skills, vitals, enchantments, what she wields, her attack spells; for one who swings, the weapon, the shield and every swing
           cast     SPELL|ID [--her NAME]                 one of her spells: its cast as the server times it, piece by piece, and its chance to succeed
           creature NAME|WCID                             a creature as the server builds it: health, defences, resistances, attacks, spells, experience
-          matchup  NAME|WCID [--her NAME] [--casts N] [--seconds S] [--cast-overhead S] [--at-once N] [--healed-fights N]
-                                                         her spells on it, its attacks on her, the race between them, the fight with her heals
+          matchup  NAME|WCID [--her NAME] [--casts N] [--seconds S] [--cast-overhead S] [--at-once N] [--healed-fights N] [--power P]
+                                                         her spells on it (or his swings, by height and power), its attacks on her, the race between them, the fight with her heals
           matchup  --pack "WCID x N,WCID x N,..." [--her NAME] [--healed-fights N]
                                                          a mixed pack on her at once, with her heals and with bolts only
           rank     [--her NAME] [--min-level A] [--max-level B] [--top N] [--casts N] [--seconds S] [--cast-overhead S] [--out FILE]
@@ -51,6 +51,9 @@ internal static class Program
           climb-check [--climb-logs FILE,FILE] [--sheets DIR,FILE] [--report FILE]
                                                          L4: the climbs' hunting-ground kills by kind and ground beside the rating and the simulator's kills.json on the sheet nearest her level (docs/rating.md, "Accuracy")
 
+          Holding a melee weapon and no caster, a character swings: her, matchup, rank, kills and packs then give the swings and no bolts, with no option to ask for it (docs/fight-sim.md, "The swing"). A swordsman's fights
+          have no heals in them (TODO(fight-sim-swing-heals)): his death chances are those of a man who never heals.
+
           --build FILE        every command: fight as the build of FILE grown to --build-level (default: the base's level) on the base character, in memory (docs/dungeon-fit.md, "A build at any level")
           --build-buffs self|base
                               with --build: her buffs as she casts them herself at the build's skills (self, the default), or the base's as saved (base, the buff bot's included)
@@ -58,12 +61,15 @@ internal static class Program
           --her NAME          the character (default: the character that logged in last)
           --her-sheet FILE    every command: her built from a sheet file's save (fight-sim sheet wrote it) instead of the shard: her rows through ACE's own restore, checked against the figures the file records
           --save-dump FILE    every command: her read from a shard backup (mariadb-dump, server\runtime\backups\*.sql) instead of the shard; the file is read, never run
-          --casts N           sampled casts of each of her spells (default 20000)
+          --casts N           sampled casts of each of her spells, or strikes that land of each swing (default 20000)
           --seconds S         simulated seconds of the creature attacking her, split into separate fights over 20 spawns, each its own roll of wielded treasure (default 60000: 1000 fights)
           --fight-seconds S   how long each of those fights runs; each starts with the creature fresh, its mana full (default 60)
           --seed N            another draw of every sample (ACE's rolls on each creature and in each run of fights are seeded, so one seed gives the same figures in every run; default 0)
           --with "A;B"        matchup, rank: also try these spells as if she knew them (named exactly, separated by semicolons): what a scroll would buy; a bolt joins the bolt table, and a Stamina to Mana Self, Drain Health Other, Heal Self or Drain Stamina Other level joins the fight with her heals (marked *)
-          --wield NAME|0xID   her, cast, matchup, rank: as if she held this caster of her packs in place of the one in her hands (in memory only; its spells cast by ACE, the old one's taken off)
+          --wield "A;0xID;wcid:N"
+                              every command: as if she held these (a caster, a melee weapon, a shield), in order: one of her items by name or 0x id, or wcid:N made fresh from the world weenie; what ACE refuses it beside
+                              comes off first; the option may be given more than once (in memory only; its spells cast by ACE, the old one's taken off)
+          --power P           a character who swings: a swing at this power too, 0 to 1, beside 0.32, 0.65 and 1.00 (docs/fight-sim.md, "The swing")
           --wear "A;0xID;wcid:N"
                               every command: as if she wore these pieces (armour, clothing, jewellery), in order: one of her items by name or 0x id, or wcid:N made fresh from the world weenie; each worn piece ACE refuses
                               it over comes off first, its spells are cast when it has mana and she meets its activation requirement; one line a piece says what went on and came off (in memory only)
@@ -74,11 +80,11 @@ internal static class Program
                               every command: her attributes, skills (ACE's names, spaces allowed), vitals and level set to these, by her ranks in memory (a skill she lacks is trained in memory);
                               a figure is the one ACE reads now, her enchantments in, and Name.base=N the one before them: a what-if sheet for "what could she run with these" (docs/dungeon-fit.md)
           --healed            kills, packs: the death figure the spot ranking reads is the share of fights not won with her heals (dead, out of mana or stalled; InFight.cs, the client's own rules), not the bolts-only race;
-                              the bolts-only figure is kept beside it, and the file's death_bar is rank's healed bar (1 in 100)
+                              the bolts-only figure is kept beside it, and the file's death_bar is rank's healed bar (1 in 100); for one who swings it changes nothing, and the file says so
           --packs-reuse       packs: keep the rows an existing --packs-file holds and fight only the packs it lacks (dungeon-fit's rounds)
           --quests "A;B"      kills, sheet: treat these quests as held, so a portal they gate lets her through (beside the ones she holds and cannot solve again: ACE's Portal.cs check)
           --sheet-file FILE   sheet: the JSON file to write
-          --explain           show ACE's working for the creature's attacks, and their spread by body part
+          --explain           show ACE's working for the creature's attacks, and their spread by body part; for one who swings, his strikes' too, and how many landed at each size
           --cast-overhead S   seconds the client's fight loop adds to each cast, measured from a live log (default 0: the server's own minimum)
           --distance M        matchup, rank, kills: the target's distance at her first cast at it, metres (default 0: contact): her last bolt's flight and the opener decider's distance (docs/fight-sim.md, "The kill")
           --hands-wait S      matchup, rank, kills: the client's wait for her hands before her first cast at a creature, seconds (default 0)
@@ -225,7 +231,7 @@ internal sealed record Options
     /// <summary>matchup: her vitals at the start of each fight with her heals in turn (<see cref="HerFight.Starts"/>); empty: every fight from the three above.</summary>
     public IReadOnlyList<(uint Health, uint Stamina, uint Mana)> Starts { get; init; } = [];
 
-    /// <summary>her, matchup: a power to swing at beside the three every report has (<see cref="Swings.Powers"/>), 0 to 1.</summary>
+    /// <summary>A power to swing at beside the three always tried (<see cref="Swings.Powers"/>), 0 to 1.</summary>
     public float? Power { get; init; }
 
     /// <summary>The kill's ends and the fight's turns.</summary>
