@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Autopilot;
 internal static class DailyHuntReadiness
 {
     private static readonly string[] Protections =
-        ["Armor Self", "Bludgeon Protection Self", "Impenetrability", "Bludgeon Bane", .. ArmourBanes.Names];
+        ["Armor Self", "Bludgeon Protection Self", .. ArmourBanes.AllArmourLines];
 
     // Shopping can prepare for an early hunt. Only the home pass can authorize it.
     private static IEnumerable<(string Name, uint School, IReadOnlyList<uint> Ids)> Required(EarlyHunt hunt)
@@ -64,6 +64,17 @@ internal static class DailyHuntReadiness
             foreach (var line in Missing(hunt, state, spells, chance))
             {
                 needs.Add(new DailySpell(task.Key, line, hunt.SpellLevel, opens));
+            }
+
+            // The pass checks active effects, including buffs supplied by others. Ask the
+            // shop about the same lines by their scroll names. It checks cover and usable upgrades.
+            foreach (var name in Protections)
+            {
+                var line = RungGateRule.LineOf(BuffProfiles.Climber, name);
+                if (!state.Self.Spellbook.Knows(line.Spells[hunt.SpellLevel - 1].Id))
+                {
+                    needs.Add(new DailySpell(task.Key, line.DatRoot, hunt.SpellLevel, opens));
+                }
             }
         }
 

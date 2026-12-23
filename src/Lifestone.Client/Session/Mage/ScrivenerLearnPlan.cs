@@ -347,18 +347,23 @@ public static class ScrivenerLearnPlan
             needs.Add(line.Kind == ScrivenerLineKind.CasterAura && casters is not null ? need with { Why = need.Why + "; it adds to her caster: " + casters.On(line.Name) } : need);
         }
 
+        List<LearnNeed> dailyRemote = [];
         if (dailySpells is { Count: > 0 })
         {
-            // Only one remote town is visited per trip. Put newly due daily spells
-            // before optional remote upgrades, preserving the home gate order.
-            var nextRemote = needs.FindIndex(n => n.Kind == LearnNeedKind.OffHome);
-            if (nextRemote < 0) nextRemote = needs.Count;
-            foreach (var daily in dailySpells.OrderBy(d => d.Opens))
+            foreach (var daily in dailySpells.OrderBy(d => d.Opens).ThenByDescending(d => d.Level))
             {
                 if (catalog.Line(daily.Line) is not { } line ||
+                    dailyRemote.Any(n => n.Line == line && n.Target >= daily.Level) ||
                     catalog.LineSpells(daily.Line).FirstOrDefault(s => s.Level == daily.Level) is not { } spell ||
-                    !GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(line.School), out var skill, out _) ||
-                    SpellPlan.Chance(standing?.SkillOf(line.School) ?? skill, spell.Power) < chance)
+                    (botCovers is not null && BuffBotCover.Covers(botCovers, line.Name)) ||
+                    !GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(line.School), out var skill, out _))
+                {
+                    continue;
+                }
+
+                var (planSkill, planChance) = CastPlan(line, standing?.SkillOf(line.School) ?? skill, chance, ladder, reach);
+                if (SpellPlan.Chance(planSkill, spell.Power) < planChance ||
+                    (line.Kind == ScrivenerLineKind.ItemArmor && ArmorLevelInReach(ground, daily.Level, out _) is var cap and > 0 && cap < daily.Level))
                 {
                     continue;
                 }
@@ -368,8 +373,16 @@ public static class ScrivenerLearnPlan
                     (n.VisitTier is not null || n.Kind is LearnNeedKind.Due or LearnNeedKind.OffHome or LearnNeedKind.Known));
                 if (existing >= 0)
                 {
-                    var planned = needs[existing];
-                    needs[existing] = planned with { Why = $"{why}. {planned.Why}" };
+                    var planned = needs[existing] with { Why = $"{why}. {needs[existing].Why}" };
+                    if (planned.Kind == LearnNeedKind.OffHome && daily.Opens <= q.Level + 1)
+                    {
+                        needs.RemoveAt(existing);
+                        dailyRemote.Add(planned);
+                    }
+                    else
+                    {
+                        needs[existing] = planned;
+                    }
                     continue;
                 }
 
@@ -382,11 +395,27 @@ public static class ScrivenerLearnPlan
                     need = need with { Kind = LearnNeedKind.Later, VisitTier = daily.Level };
                 }
 
-                needs.Insert(need.Kind == LearnNeedKind.OffHome ? nextRemote++ : needs.Count, need with { Why = $"{why}. {need.Why}" });
+                // Item armour has one target. Replace the home substitute (or the
+                // not-yet-planned line) instead of buying it alongside the required rank.
+                if (line.Kind == ScrivenerLineKind.ItemArmor)
+                {
+                    needs.RemoveAll(n => n.Line == line && n.Target < daily.Level && n.Kind is LearnNeedKind.Due or LearnNeedKind.Later);
+                }
+
+                var destination = need.Kind == LearnNeedKind.OffHome ? dailyRemote : needs;
+                destination.Add(need with { Why = $"{why}. {need.Why}" });
             }
         }
 
         var sorted = ByValue(needs, ground, book, catalog);
+        // Only one remote town is visited per trip. Include ordinary upgrades
+        // that also satisfy a daily, without disturbing the order of home gates.
+        if (dailyRemote.Count > 0)
+        {
+            var first = sorted.FindIndex(n => n.Kind == LearnNeedKind.OffHome);
+            sorted.InsertRange(first < 0 ? sorted.Count : first, dailyRemote);
+        }
+
         return ladder is null || reach is null ? sorted : SavedFor(sorted, ground, rung, chance, q, book, catalog, ladder, reach, botCovers, stable);
     }
 
@@ -765,6 +794,11 @@ public static class ScrivenerLearnPlan
         return stand with { Why = string.Create(CultureInfo.InvariantCulture, $"{stand.Why}; the plan's level {Numeral(far.Level)} is sold only at {string.Join(", ", own.Towns)}: the highest level {ground.Home.Town} sells is bought first") };
     }
 
+    private static (uint Skill, double Chance) CastPlan(ScrivenerLine line, uint skill, double chance, Ladder? ladder, BuffReachResult? reach) =>
+        ladder is not null && reach is not null && IsBuffLine(line.Kind)
+            ? (Math.Max(skill, reach.SkillOf(line.School)), ladder.PlanBuffChance)
+            : (skill, chance);
+
     /// <summary>One line's need. <paramref name="forced"/> above 0 asks for that level (a bootstrap step, a sustain level, a first scroll, a gate's or the home's level); <paramref name="alone"/> marks a level that is a tool of its own, which no other level serves.</summary>
     private static LearnNeed Need(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, ScrivenerLine line, Ladder? ladder = null, BuffReachResult? reach = null, int forced = 0, StableRead? stable = null, bool alone = false)
     {
@@ -789,11 +823,7 @@ public static class ScrivenerLearnPlan
             read = "standing";
         }
 
-        if (ladder is not null && reach is not null && IsBuffLine(line.Kind))
-        {
-            skill = Math.Max(skill, reach.SkillOf(line.School)); // M6 7 AK: the skill the pass reaches, not what stands now; the bar is the buff's
-            chance = ladder.PlanBuffChance;
-        }
+        (skill, chance) = CastPlan(line, skill, chance, ladder, reach);
 
         var spells = catalog.LineSpells(line.Name);
         var level = SpellPlan.LevelAt(skill, chance, [.. spells.Select(s => s.Power)]);

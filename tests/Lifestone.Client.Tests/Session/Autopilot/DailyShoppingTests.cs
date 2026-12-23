@@ -23,12 +23,12 @@ public sealed class DailyShoppingTests
     private readonly Dictionary<uint, SpellInfo> _spells = [];
     private readonly ITestOutputHelper _output;
 
-    private static AutopilotOptions Options(string selection = "35-126") =>
+    private static AutopilotOptions Options(string selection = "35-126", string key = Key) =>
         AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(["--daily-quests=on", "--autopilot-job=level-up"])) with
         {
             EverySpell = false,
             GroundRules = AutopilotGroundRules.Of("Autopilot-Test.ini",
-                AutopilotSettingsFile.Parse($"[Settings]\nplays_as = climber\n[Quests]\n{Key} = {selection}\n").Settings),
+                AutopilotSettingsFile.Parse($"[Settings]\nplays_as = climber\n[Quests]\n{key} = {selection}\n").Settings),
         };
 
     public DailyShoppingTests(ITestOutputHelper output)
@@ -45,7 +45,7 @@ public sealed class DailyShoppingTests
         q.Ints[PlayerQualities.LevelProperty] = 34;
         q.Attributes[MageTemplate.Focus] = new AttributeDesc(MageTemplate.Focus, 0, 100, 0);
         q.Attributes[MageTemplate.Self] = new AttributeDesc(MageTemplate.Self, 0, 100, 0);
-        foreach (var school in new[] { MageTemplate.WarMagic, MageTemplate.LifeMagic })
+        foreach (var school in new[] { MageTemplate.WarMagic, MageTemplate.LifeMagic, MageTemplate.ItemEnchantment })
         {
             q.Skills[school] = new SkillDesc(school, 200, 1, 2u, 0, 0u, 0, 0);
         }
@@ -82,6 +82,104 @@ public sealed class DailyShoppingTests
         Assert.Contains(Key, bolt.Why, StringComparison.Ordinal);
         Assert.Single(needs, n => n.Line.Name == "Heal Self" && n.Target == 5);
         Assert.False(DailyQuests.Judge(QuestCatalog.Get(Key), level, _timers, Now).Takes);
+    }
+
+    [Fact]
+    public void Another_daily_can_require_its_own_element_and_rank_without_changing_the_planner()
+    {
+        // Give a second daily a different early requirement in this fixture only.
+        var quest = QuestCatalog.Get("zahir-elemental-kill-task");
+        var hunt = QuestCatalog.Get(Key).Level!.EarlyHunt! with { BeforeLevel = 55, BoltElement = "fire", SpellLevel = 6 };
+        var task = new LadderKillTask(quest with
+        {
+            Level = quest.Level! with { EarlyHunt = hunt },
+            // The test catalog has no generated Tabernacle route. Use a built-in hunting ground.
+            Steps = [.. quest.Steps.Select(s => s.Kind == QuestStepKind.Kill ? s with { Ground = "kryst-mosswart-holding", HuntDepth = null } : s)],
+        });
+        var options = Options("45-126", quest.Key) with { KillTasks = [task] };
+        _state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 44;
+        _state.Self.Qualities.Skills[MageTemplate.ItemEnchantment] = new SkillDesc(MageTemplate.ItemEnchantment, 300, 1, 2u, 0, 0u, 0, 0);
+        var shopping = Shopping(options);
+        Assert.Contains(shopping, d => d.Line == "Flame Bolt");
+        Assert.DoesNotContain(shopping, d => d.Line == Bolt);
+        Assert.All(shopping, d => Assert.Equal((quest.Key, 6, 45), (d.Quest, d.Level, d.Opens)));
+
+        var ground = GroundCatalog.Get("tusker-quarters");
+        var rung = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, _state)!;
+        var plan = EverySpellKeep.PlanNeeds(_state, ground, rung, [], shopping);
+        var bane = Assert.Single(plan, n => n.Line.Name == "Piercing Bane");
+        Assert.Equal((6, LearnNeedKind.OffHome), (bane.Target, bane.Kind));
+    }
+
+    [Fact]
+    public void The_daily_uses_the_catalog_names_of_every_protection_checked_at_home()
+    {
+        var shopping = Shopping(Options());
+        string[] required = [Bolt, "Heal Self", "Armor Self", "Bludgeoning Protection Self", "Impenetrability",
+            "Bludgeon Bane", "Piercing Bane", "Blade Bane", "Lightning Bane", "Flame Bane", "Frost Bane", "Acid Bane"];
+        Assert.Equal(required, shopping.Select(s => s.Line));
+        var plan = Plan(34);
+        foreach (var daily in shopping)
+        {
+            var need = Assert.Single(plan, n => n.Line.Name == daily.Line && n.Target >= daily.Level);
+            Assert.Equal(LearnNeedKind.OffHome, need.Kind);
+            Assert.Contains(Key, need.Why, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(34)]
+    [InlineData(35)]
+    public void A_missing_bane_goes_straight_to_the_master_scrivener_even_without_the_local_rank(int level)
+    {
+        foreach (var line in new[] { "Impenetrability", "Bludgeon Bane", "Frost Bane" })
+        {
+            _state.Self.Spellbook.Learn(Catalog.LineSpells(line).Single(s => s.Level == 5).SpellId);
+        }
+
+        var ordinary = Plan(level, "off");
+        var plan = Plan(level);
+        foreach (var line in new[] { "Piercing Bane", "Blade Bane", "Lightning Bane", "Flame Bane", "Acid Bane" })
+        {
+            var home = Assert.Single(ordinary, n => n.Line.Name == line);
+            Assert.Equal((4, LearnNeedKind.Due), (home.Target, home.Kind));
+            var daily = Assert.Single(plan, n => n.Line.Name == line);
+            Assert.Equal((5, LearnNeedKind.OffHome), (daily.Target, daily.Kind));
+            var candidates = TownScrollChoice.Candidates(Catalog, daily.Spell!.Sellers.Select(s => s.VendorWcid));
+            Assert.Contains(candidates, c => c.Town == "Dryreach" && c.Name == "Master Scrivener of Item Magic");
+            Assert.DoesNotContain(candidates, c => c.Town == "Holtburg");
+        }
+    }
+
+    [Fact]
+    public void A_bane_already_planned_off_home_joins_the_daily_before_optional_upgrades()
+    {
+        _state.Self.Spellbook.Learn(Catalog.LineSpells("Piercing Bane").Single(s => s.Level == 4).SpellId);
+        var remote = Plan(35).Where(n => n.Kind == LearnNeedKind.OffHome).ToList();
+        var bane = Assert.Single(remote, n => n.Line.Name == "Piercing Bane");
+        Assert.Equal(5, bane.Target);
+        Assert.All(remote.TakeWhile(n => n != bane), n => Assert.Contains(Key, n.Why, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_early_bane_waits_for_a_funded_visit_and_does_not_buy_the_home_substitute()
+    {
+        var need = Assert.Single(Plan(32), n => n.Line.Name == "Piercing Bane");
+        Assert.Equal((5, LearnNeedKind.Later), (need.Target, need.Kind));
+        var seller = need.Spell!.Sellers.First().VendorWcid;
+        Assert.Equal(need.Spell, Assert.Single(ResupplyRun.VisitUpgrades(Catalog, [need], seller, new HashSet<int> { 5 }, _ => false)));
+        Assert.Empty(ResupplyRun.VisitUpgrades(Catalog, [need], seller, new HashSet<int> { 4 }, _ => false));
+    }
+
+    [Fact]
+    public void Protections_supplied_by_the_buff_bot_do_not_generate_an_extra_purchase()
+    {
+        BuffBotCover.For(_state).Set(true, "test");
+        var plan = Plan(35);
+        foreach (var line in new[] { "Armor Self", "Bludgeoning Protection Self" })
+        {
+            Assert.Equal(LearnNeedKind.BotCovers, Assert.Single(plan, n => n.Line.Name == line).Kind);
+        }
     }
 
     [Fact]
@@ -136,9 +234,9 @@ public sealed class DailyShoppingTests
     [Fact]
     public void Learning_the_required_rank_removes_it_from_future_shopping_lists()
     {
-        foreach (var need in Plan(34).Where(n => n.Line.Name is Bolt or "Heal Self" && n.Target == 5))
+        foreach (var daily in Shopping(Options()))
         {
-            _state.Self.Spellbook.Learn(need.Spell!.SpellId);
+            _state.Self.Spellbook.Learn(Catalog.LineSpells(daily.Line).Single(s => s.Level == daily.Level).SpellId);
         }
 
         Assert.Empty(Shopping(Options()));

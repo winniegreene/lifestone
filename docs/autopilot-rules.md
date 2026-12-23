@@ -1205,10 +1205,12 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     and all seven banes must be at least V with 22 minutes left, including on the weakest piece.
     If a check fails she says why and checks again at home. The usual timer and settings still apply.
     From 45 the extra checks end. This changes eligibility and leaves the choice of errand to the ladder.
-    With automatic dailies on, normal shopping looks ahead to the early hunt even with `every_spell = off`.
-    Starting one level before the first allowed level (normally 34), she plans any missing Lightning
-    Bolt V and Heal Self V she can reliably cast. An already learned, reliable higher rank counts.
-    Earlier, `visit_scrolls = on` lets her add a scroll to a funded visit at the same seller and tier.
+    With automatic dailies on, normal shopping checks every enabled early hunt even with `every_spell = off`.
+    One level before each hunt opens (normally 34 for Massein), she plans the required bolt, Heal Self
+    and all ten protections at the rank the hunt requires. She uses the usual cast and component checks.
+    A reliable higher rank or a protection supplied by the buff bot counts. When the hunt needs V
+    and Holtburg only sells IV, she goes straight to a seller of V on her next shopping trip.
+    Earlier, `visit_scrolls = on` lets her add the required rank to a funded visit at the same seller and tier.
     The daily alone never calls her home. Disabled quests and quests on cooldown add no purchases.
     In the 2026-12-21 level-35 test, Dora selected Massein at 22:40:54 UTC, earned the last credit at
     23:01:35 and reached level 43 at 23:06:25. The 22 minutes cover that observed time to the last
