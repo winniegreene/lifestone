@@ -18,7 +18,7 @@ public enum RoleAttack
 }
 
 /// <summary>
-/// The kind of climber a character is, as data: its ladder, what its credits buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
+/// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
 /// (docs/hazzard.md). The settings word <c>plays_as</c> picks the role. Nothing here follows the character's gender or name.
 /// </summary>
 public sealed record CharacterRole
@@ -51,6 +51,7 @@ public sealed record CharacterRole
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
+        Split = SpendSplit.Climber,
     };
 
     /// <summary>The swordsman (<c>plays_as = fighter</c>): Melee Defense and Heavy Weapons, a shield, and Item, Life and Creature magic for his own buffs.</summary>
@@ -77,6 +78,7 @@ public sealed record CharacterRole
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
+        Split = SpendSplit.Swordsman,
     };
 
     private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
@@ -123,11 +125,24 @@ public sealed record CharacterRole
     /// <summary>The great cantrips and weapon bonus it keeps aside on a ground with no <c>keep_aside</c> of its own.</summary>
     public required GroundKeepAside KeepAside { get; init; }
 
+    /// <summary>Where its experience goes: the shares, and the stats it may be raised in.</summary>
+    public required SpendSplit Split { get; init; }
+
     /// <summary>The lines it casts on itself, each learned by play.</summary>
     public IBuffProfile Buffs => _buffs();
 
     /// <summary>The round it asks the buff bot for. Its settings file may name another (<see cref="CharacterPolicy.BuffBotRound"/>).</summary>
     public required BuffBotProfile BuffBotRound { get; init; }
+
+    /// <summary>
+    /// True when the plans count ACE's innate points on every skill (<see cref="Contracts.SkillRules.AugBonusCurrent"/>) where they read what its buffs land, as a cast rolls them. So it is for a role that buys its buffs' ranks first
+    /// (<see cref="SpendSplit.OwnBuffs"/>): the scroll of a level is bought when its ranks are. The war mage's plans leave them out.
+    /// </summary>
+    public bool PlansCountInnate => Split.OwnBuffs is not null;
+
+    /// <summary>True when <see cref="Buffs"/> holds one of <paramref name="spells"/>. Asked by the spells, since a few lines have another name in the shops ("Mana Conversion Mastery Self" for the profile's "Mana Mastery Self").</summary>
+    /// <param name="spells">The levels of a line, by spell id.</param>
+    public bool Casts(IEnumerable<uint> spells) => spells.Any(id => Buffs.Spell(id) is not null);
 
     /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
     internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));

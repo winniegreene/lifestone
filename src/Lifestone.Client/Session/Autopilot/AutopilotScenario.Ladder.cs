@@ -703,7 +703,7 @@ public sealed partial class AutopilotScenario
             }
             else if (decision.Kind == LadderStepKind.Moved && decision.Reason == AheadReason)
             {
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level}, ahead of the band (D135: {RungOwner.AheadLine(ladder, level, session.State.Self.Qualities, PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), session.Clock.Now)}): {decision.Why}; the after-check is the next run's first check"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level}, ahead of the band (D135: {RungOwner.AheadLine(ladder, level, session.State.Self.Qualities, PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable, session.State.Policy.Role), session.Clock.Now)}): {decision.Why}; the after-check is the next run's first check"));
             }
             else if (decision.Kind == LadderStepKind.Moved && before is not null && level < before.MoveOn.Level)
             {
@@ -721,7 +721,7 @@ public sealed partial class AutopilotScenario
         var rung = _rung!;
         _log.Info(LogCategory, string.Create(
             CultureInfo.InvariantCulture,
-            $"ladder: check after (cycle {_cycle}): level={level} rung={rung.Key} band={rung.Band.From}-{rung.Band.To} ground={_ground.Key} move_on_level={rung.MoveOn.Level} ({rung.MoveOn.Level - level} to go){(first ? ": the run's ground is the rung's" : before is not null && before.Key != rung.Key ? ": the rung changed on the same ground" : string.Empty)}; the kills-an-hour floor {rung.MoveOn.KillsAnHourFloor?.ToString(CultureInfo.InvariantCulture) ?? "n/a"} and the casts-a-kill ceiling {rung.MoveOn.CastsAKillCeiling?.ToString("0.0", CultureInfo.InvariantCulture) ?? "n/a"} are only logged (D27, TODO(m6-ladder-move-on)); ahead of the band (D135): {(decision.Reason == AheadReason ? "on it, " : string.Empty)}{RungOwner.AheadLine(ladder, level, session.State.Self.Qualities, PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), session.Clock.Now)}"));
+            $"ladder: check after (cycle {_cycle}): level={level} rung={rung.Key} band={rung.Band.From}-{rung.Band.To} ground={_ground.Key} move_on_level={rung.MoveOn.Level} ({rung.MoveOn.Level - level} to go){(first ? ": the run's ground is the rung's" : before is not null && before.Key != rung.Key ? ": the rung changed on the same ground" : string.Empty)}; the kills-an-hour floor {rung.MoveOn.KillsAnHourFloor?.ToString(CultureInfo.InvariantCulture) ?? "n/a"} and the casts-a-kill ceiling {rung.MoveOn.CastsAKillCeiling?.ToString("0.0", CultureInfo.InvariantCulture) ?? "n/a"} are only logged (D27, TODO(m6-ladder-move-on)); ahead of the band (D135): {(decision.Reason == AheadReason ? "on it, " : string.Empty)}{RungOwner.AheadLine(ladder, level, session.State.Self.Qualities, PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable, session.State.Policy.Role), session.Clock.Now)}"));
         return LadderNotes(session, ladder, rung, level);
     }
 
@@ -1040,7 +1040,7 @@ public sealed partial class AutopilotScenario
     /// <summary>
     /// M6 1 b: the level-up spend at the cycle's start (between fights: the previous station has ended, no cast is in flight). It runs at the run's first check, at each level-up the mid-run spend did not take (<see cref="LadderMidRunSpend"/>) and
     /// when a mid-run spend was left owed, before the rung is decided, so a climber that stands at a pending or a quest rung still trains and spends. Train, then spend (<see cref="LevelUpSpend"/>): the credit order from the creation's plan read
-    /// from the dats (<see cref="ClimberCreateScenario.PlanFromDats"/>, <see cref="SkillCreditPlan.OrderOf"/>), the experience by <see cref="XpSpendRule"/> with the ground's <c>burden_trip_percent</c> as the Strength floor's line. The spend's
+    /// from the dats for its role (<see cref="ClimberCreateScenario.PlanOf"/>, <see cref="SkillCreditPlan.OrderOf"/>), the experience by <see cref="XpSpendRule"/> with the ground's <c>burden_trip_percent</c> as the Strength floor's line. The spend's
     /// experience joins the cycle's tally (<c>spent_xp=</c>) and its skills the <c>[ladder]</c> line's <c>trained=</c>. A failed train (<see cref="TrainStop"/>) or a refused raise (<see cref="SpendStop"/>) never stops the run:
     /// the spend is set aside for one buff cycle and owed again (<see cref="LevelUpSpendRefused"/>; the hold's own spend for the wand's roll, <see cref="FinishRollSpendRefused"/>).
     /// Running while the spend runs; null when there is nothing to do or it is done.
@@ -1103,7 +1103,7 @@ public sealed partial class AutopilotScenario
             {
                 var creation = ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot); // M6 item 14 S3: the order is the buff bot's option's (a character keeps what she trained: the plan skips it)
                 _ladderCreation = creation;
-                _ladderCreditOrder = SkillCreditPlan.OrderOf(creation, JobNeedsSkill);
+                _ladderCreditOrder = SkillCreditPlan.OrderOf(creation, JobNeedsSkill, session.State.Policy.Role);
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))}"));
                 foreach (var line in _ladderCreditOrder.Where(l => session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
                 {
@@ -1118,7 +1118,7 @@ public sealed partial class AutopilotScenario
 
         if (_ladderCreation is { } plan)
         {
-            var order = SkillCreditPlan.OrderOf(plan, JobNeedsSkill); // M6 14 D136: a job's need joins the order at each spend (the jobs are read at the cycle's start, LadderJobNeeds)
+            var order = SkillCreditPlan.OrderOf(plan, JobNeedsSkill, session.State.Policy.Role); // a job's need joins the order at each spend (the jobs are read at the cycle's start, LadderJobNeeds)
             if (_ladderCreditOrder is null || !order.SequenceEqual(_ladderCreditOrder))
             {
                 _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
@@ -1448,7 +1448,7 @@ public sealed partial class AutopilotScenario
     }
 
     private RungAsk RungInputs(IGameSessionView session, int level, RungBuffRead? buffs, bool leaving, bool probe) =>
-        new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, MinutesOnGround = (session.Clock.Now - _staySince) / 60.0, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, Now = session.Clock.Now, Solo = !_options.BuffBot || _botUnavailable || _botStationKnown == false, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, SetAsideOf = _options.ApproachHolds.GivenUpOf, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, GateFirst = _options.GateFirst, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
+        new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, MinutesOnGround = (session.Clock.Now - _staySince) / 60.0, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, Now = session.Clock.Now, Solo = !_options.BuffBot || _botUnavailable || _botStationKnown == false, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable, session.State.Policy.Role), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, SetAsideOf = _options.ApproachHolds.GivenUpOf, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, GateFirst = _options.GateFirst, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
 
     /// <summary>
     /// M6 7 AW: every rung read of a run asks <see cref="RungOwner"/> here, with its live buffs (M6 7 AK: each gate's conditions are logged by name, met or not, once and at every change).

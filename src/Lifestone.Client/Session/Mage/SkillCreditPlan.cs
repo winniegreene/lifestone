@@ -40,39 +40,44 @@ public sealed record CreditStep(CreditStepKind Kind, uint? Skill, int Cost, int 
 public sealed record CreditLine(uint Skill, int Cost);
 
 /// <summary>
-/// M6 item 1 b: the climber's skill credits from level 1 (closes <c>m6-climber-creation-credits</c>). Pure. The credits ACE grants at a level-up are the XpTable's <c>CharacterLevelSkillCreditList</c> entry of the new level
+/// A climber's skill credits from level 1, in its role's order. Pure. The credits ACE grants at a level-up are the XpTable's <c>CharacterLevelSkillCreditList</c> entry of the new level
 /// (<see cref="XpTableData.CharacterLevelSkillCreditList"/>; ACE adds it at each level a gain crosses, @95ef426d <c>WorldObjects/Player_Xp.cs:295-296</c>); the character starts with what the creation left
-/// (<see cref="MageTemplate.ClimberCreationPlan.Left"/>: 4 of the Aluvian 52). The order is the creation's unpaid lines (<see cref="MageTemplate.ClimberCreationPlan.Unpaid"/>, <see cref="MageTemplate.ClimberCreationOrder"/> after War
-/// Magic and Life Magic specialised: Creature Enchantment, Item Enchantment, Mana Conversion, M6 D43) with the costs the creation read from the dats, never restated here.
+/// (<see cref="MageTemplate.ClimberCreationPlan.Left"/>: 4 of the Aluvian 52). The order is the creation's unpaid lines (<see cref="MageTemplate.ClimberCreationPlan.Unpaid"/>: the war mage's <see cref="MageTemplate.ClimberCreationOrder"/> after War
+/// Magic and Life Magic specialised is Creature Enchantment, Item Enchantment, Mana Conversion, M6 D43; the swordsman's is Life Magic, Creature Enchantment) with the costs the creation read from the dats, never restated here.
 /// M6 item 14 S3: a creation planned for the buff bot (<see cref="MageTemplate.ClimberCreationOrderWithBot"/>, the option on) gives the order Item Enchantment, Mana Conversion, Creature Enchantment; a character keeps what she trained (<see cref="Next"/> skips it), so the order only decides what is trained next.
 /// </summary>
 /// <remarks>
 /// <para><b>The rule.</b> The order's first skill the character holds untrained is the next; it is trained when the credits cover its cost, else the plan waits for the difference (a later, cheaper skill is not trained first:
 /// the order is the template's). A skill the order names that the character already holds trained or specialised is skipped. Only a trained class is bought: specialising after creation is not part of the plan (an unpaid
 /// specialisation is left out of the order).</para>
-/// <para><b>Never.</b> Melee Defense (D5: the traditional mage soaks the damage) is never in the order, whatever the creation's lines say.</para>
+/// <para><b>Never.</b> A skill the role is created without (<see cref="CharacterRole.UntrainedAtCreation"/>) is never in the order, whatever the creation's lines say: Melee Defense for the war mage (D5: she soaks the damage), none for the
+/// swordsman, whose creation specialises it.</para>
 /// <para><b>On a need.</b> M6 14 D136 (the owner's ruling, 2026-11-13, amending D132's rule of Alchemy as soon as the credits reach its cost): Alchemy (<see cref="MageTemplate.ClimberCreditsOnNeed"/>) joins the order, last, at the SkillTable's
-/// trained cost the creation read, only when a job needs it (<see cref="OrderOf"/>'s <c>needed</c>); until then the credits bank. Never before the creation's lines, whatever they say; never raised with experience (it is not on
-/// <see cref="MageTemplate.ClimberSpendSkills"/>: the raises are the wand chain's).</para>
+/// trained cost the creation read, only when a job needs it (<see cref="OrderOf"/>'s <c>needed</c>); until then the credits bank. Never before the creation's lines, whatever they say; never raised with experience (no split's
+/// <see cref="SpendSplit.Skills"/> names it: the raises are the wand chain's).</para>
 /// </remarks>
 public static class SkillCreditPlan
 {
-    /// <summary>The skills the climber never trains from its credits: Melee Defense (D5). M6 14: Alchemy left this list (D34 reversed for the climber): it is trained on a need (<see cref="MageTemplate.ClimberCreditsOnNeed"/>, D136).</summary>
-    public static IReadOnlyList<uint> Never { get; } = [MageTemplate.MeleeDefense];
+    /// <summary>The skills the war mage never trains from her credits: Melee Defense. Another role's are its own <see cref="CharacterRole.UntrainedAtCreation"/>.</summary>
+    public static IReadOnlyList<uint> Never => NeverOf(null);
+
+    private static IReadOnlyList<uint> NeverOf(CharacterRole? role) => (role ?? CharacterRole.WarMage).UntrainedAtCreation;
 
     /// <summary>
-    /// The credit order: the creation's unpaid trained lines, in the creation's order, without <see cref="Never"/>'s skills; then (M6 14 D136) those of the creation's <see cref="MageTemplate.ClimberCreationPlan.Last"/> lines (Alchemy)
+    /// The credit order: the creation's unpaid trained lines, in the creation's order, without the skills the role never trains; then those of the creation's <see cref="MageTemplate.ClimberCreationPlan.Last"/> lines (Alchemy)
     /// that a job needs, last. With no need named the order ends with the creation's lines and the credits bank.
     /// </summary>
-    /// <param name="creation">The climber's creation plan (<see cref="MageTemplate.PlanClimberCreation"/>, its costs read from the dats).</param>
+    /// <param name="creation">The climber's creation plan (<see cref="MageTemplate.PlanCreation"/>, its costs read from the dats).</param>
     /// <param name="needed">Whether a job needs a held skill now (D136); null: none does.</param>
-    public static IReadOnlyList<CreditLine> OrderOf(MageTemplate.ClimberCreationPlan creation, Func<uint, bool>? needed = null)
+    /// <param name="role">The role the creation is planned for. Null (the default): the war mage's.</param>
+    public static IReadOnlyList<CreditLine> OrderOf(MageTemplate.ClimberCreationPlan creation, Func<uint, bool>? needed = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(creation);
+        var never = NeverOf(role);
         return [.. creation.Unpaid
-            .Where(u => u.WantedClass == HeadlessCharacter.TrainedSkill && !Never.Contains(u.Skill) && !MageTemplate.ClimberCreditsOnNeed.Contains(u.Skill) && !MageTemplate.OrderedQuestOnly.Contains(u.Skill) && creation.ClassOf(u.Skill) is null)
+            .Where(u => u.WantedClass == HeadlessCharacter.TrainedSkill && !never.Contains(u.Skill) && !MageTemplate.ClimberCreditsOnNeed.Contains(u.Skill) && !MageTemplate.OrderedQuestOnly.Contains(u.Skill) && creation.ClassOf(u.Skill) is null)
             .Select(u => new CreditLine(u.Skill, u.Cost)),
-            .. (creation.Last ?? []).Where(l => !Never.Contains(l.Skill) && !MageTemplate.OrderedQuestOnly.Contains(l.Skill) && creation.ClassOf(l.Skill) is null && needed?.Invoke(l.Skill) == true)];
+            .. (creation.Last ?? []).Where(l => !never.Contains(l.Skill) && !MageTemplate.OrderedQuestOnly.Contains(l.Skill) && creation.ClassOf(l.Skill) is null && needed?.Invoke(l.Skill) == true)];
     }
 
     /// <summary>The credits ACE grants on reaching <paramref name="level"/> (the XpTable's entry; level 1's is never granted: the creation is level 1).</summary>
@@ -100,13 +105,15 @@ public static class SkillCreditPlan
     /// <param name="order">The credit order (<see cref="OrderOf"/>).</param>
     /// <param name="credits">The character's available skill credits.</param>
     /// <param name="trained">Whether the character holds a skill trained or specialised.</param>
-    public static CreditStep Next(IReadOnlyList<CreditLine> order, int credits, Func<uint, bool> trained)
+    /// <param name="role">The character's role. Null (the default): the war mage's.</param>
+    public static CreditStep Next(IReadOnlyList<CreditLine> order, int credits, Func<uint, bool> trained, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(trained);
+        var never = NeverOf(role);
         foreach (var line in order)
         {
-            if (Never.Contains(line.Skill) || trained(line.Skill))
+            if (never.Contains(line.Skill) || trained(line.Skill))
             {
                 continue;
             }
@@ -127,7 +134,8 @@ public static class SkillCreditPlan
     /// <param name="order">The credit order.</param>
     /// <param name="creationLeft">The credits the creation left.</param>
     /// <param name="toLevel">The last level walked.</param>
-    public static IReadOnlyList<(uint Skill, int Level, int CreditsLeft)> Schedule(XpTableData table, IReadOnlyList<CreditLine> order, int creationLeft, int toLevel)
+    /// <param name="role">The climber's role. Null (the default): the war mage's.</param>
+    public static IReadOnlyList<(uint Skill, int Level, int CreditsLeft)> Schedule(XpTableData table, IReadOnlyList<CreditLine> order, int creationLeft, int toLevel, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(order);
@@ -137,7 +145,7 @@ public static class SkillCreditPlan
         for (var level = 1; level <= toLevel; level++)
         {
             credits += level >= 2 ? GrantedAt(table, level) : 0;
-            while (Next(order, credits, done.Contains) is { Kind: CreditStepKind.Train } step)
+            while (Next(order, credits, done.Contains, role) is { Kind: CreditStepKind.Train } step)
             {
                 credits -= step.Cost;
                 done.Add(step.Skill!.Value);

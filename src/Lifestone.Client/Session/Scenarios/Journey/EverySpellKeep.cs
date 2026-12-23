@@ -34,8 +34,8 @@ internal static class EverySpellKeep
         var ladder = LadderLoader.For(state);
         var catalog = ScrivenerCatalog.Default;
         var cover = BuffBotCover.For(state).Covering;
-        var standing = ScrivenerLearnPlan.Standing(q, book, catalog, ladder, cover is not null);
-        var own = cover is null ? standing : ScrivenerLearnPlan.Standing(q, book, catalog, ladder); // M6 14 own buffs: her bootstrap with no bot about (she relies on her self-buffs)
+        var standing = ScrivenerLearnPlan.Standing(q, book, catalog, ladder, cover, state.Policy.Role);
+        var own = cover is null ? standing : ScrivenerLearnPlan.Standing(q, book, catalog, ladder, role: state.Policy.Role); // the skills its own buffs leave it with no bot about
         var memo = EverySpellMemory.For(memory);
         var refused = memory.LearnRefused;
         var held = new HashSet<uint>();
@@ -74,6 +74,7 @@ internal static class EverySpellKeep
             OwnSkill = school => GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(school), out var current, out _) ? own?.SkillOf(school) ?? current : null,
             BootstrapLines = EverySpellPlan.BootstrapLines(catalog, id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass, gearNeedsLore), // M6 14 own buffs: right after the gates, covered or not; M6 14 own lore: Arcane Enlightenment when her gear needs it
             Catalog = catalog,
+            Role = state.Policy.Role,
             AtHome = wcid => ground.VendorOf(wcid) is not null,
             CastChance = ladder.PlanCastChance,
             BuffChance = ladder.PlanBuffChance,
@@ -127,7 +128,7 @@ internal static class EverySpellKeep
     public static IReadOnlyList<LearnNeed> PlanNeeds(GameState state, HuntingGround ground, LadderRung rung, IReadOnlyList<string> travelLines, IReadOnlyList<DailySpell>? dailySpells = null)
     {
         var casters = CasterGain.Of(state, rung.Element is { } rungElement && SelfEquipJudge.ElementBits.TryGetValue(rungElement, out var bits) ? bits : 0);
-        return LadderLoader.For(state).LearnNeeds(ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, BuffBotCover.For(state).Covering, travelLines, casters, dailySpells);
+        return LadderLoader.For(state).LearnNeeds(ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, BuffBotCover.For(state).Covering, travelLines, casters, dailySpells, state.Policy.Role);
     }
 
     // The trip and its previews share upcoming daily needs. Field counters use PlanNeeds

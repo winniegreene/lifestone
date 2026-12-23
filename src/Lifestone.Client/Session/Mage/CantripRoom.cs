@@ -224,7 +224,7 @@ public static class CantripRoom
     /// <param name="state">The session's read model (its appraisals, her skills, the item's name for the log).</param>
     /// <param name="guid">The item.</param>
     /// <param name="spellName">The name of a spell id (the SpellTable's), or null for an id it does not know.</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The skills her plan trains; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     /// <param name="log">Writes the decision line (<see cref="CantripVerdictLog.Once"/>: each piece's verdicts once), or null for none.</param>
     /// <param name="where">Where the decision is made, for the line.</param>
     public static bool IsUsefulGreatPiece(GameState state, uint guid, Func<uint, string?> spellName, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")
@@ -247,7 +247,7 @@ public static class CantripRoom
     /// <param name="guid">The item.</param>
     /// <param name="appraisal">The item's appraisal.</param>
     /// <param name="spellName">The name of a spell id (the SpellTable's), or null for an id it does not know.</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The skills her plan trains; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     /// <param name="log">Writes the decision line, or null for none.</param>
     /// <param name="where">Where the decision is made, for the line.</param>
     public static bool IsUsefulGreatPiece(GameState state, uint guid, Appraisal appraisal, Func<uint, string?> spellName, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")
@@ -277,7 +277,7 @@ public static class CantripRoom
     /// <param name="state">The session's read model.</param>
     /// <param name="guid">The item.</param>
     /// <param name="spells">The SpellTable's spells (their names).</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The skills her plan trains; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     /// <param name="log">Writes the decision line, or null for none.</param>
     /// <param name="where">Where the decision is made, for the line.</param>
     public static bool IsUsefulGreatPiece(GameState state, uint guid, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells, CantripPlan? plan = null, Action<string>? log = null, string where = "the packs")

@@ -141,7 +141,11 @@ public sealed record LoreSpendFacts(IReadOnlyList<LoreWant> Wants, int? Standing
 /// <param name="Cost">The experience those ranks cost from what she has spent on Arcane Lore, 0 with none chosen.</param>
 /// <param name="Line">The decision's line.</param>
 /// <param name="Others">Every other piece's line, each with its numbers and reason.</param>
-public sealed record LoreSpendDecision(LoreWant? Chosen, StatTarget? Target, long Cost, string Line, IReadOnlyList<string> Others);
+public sealed record LoreSpendDecision(LoreWant? Chosen, StatTarget? Target, long Cost, string Line, IReadOnlyList<string> Others)
+{
+    /// <summary>True when the line names a TODO: the spend logs it as a warning.</summary>
+    public bool Loud { get; init; }
+}
 
 /// <summary>
 /// M6 14 (<c>m6-lore-spend</c>; the owner, 2026-11-14: Arcane Lore is trained and rises with experience; the climber's spend raises it when gear she holds needs it). Live: Qwinnie at level 66, Arcane Lore 222, looted pieces of ItemDifficulty 225 to 291 whose
@@ -353,7 +357,8 @@ public static class LoreSpend
     /// <param name="facts">The pieces, her lore, the pick's terms and her rate.</param>
     /// <param name="pool">The unassigned experience now.</param>
     /// <param name="floorsOwed">The experience the floors take first from the pool.</param>
-    public static LoreSpendDecision Decide(XpTableData table, PlayerQualities q, LoreSpendFacts facts, long pool, long floorsOwed)
+    /// <param name="skills">The skills the spend raises (<see cref="SpendSplit.Skills"/>). Null (the default): the war mage's.</param>
+    public static LoreSpendDecision Decide(XpTableData table, PlayerQualities q, LoreSpendFacts facts, long pool, long floorsOwed, IReadOnlyList<uint>? skills = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(q);
@@ -377,6 +382,11 @@ public static class LoreSpend
         if (facts.Context is not { } context || facts.Terms is not { } terms)
         {
             return new LoreSpendDecision(null, null, 0, string.Create(c, $"{facts.Wants.Count} piece(s) wait on her Arcane Lore, but no wear pick's terms are held to weigh the same experience on her magic skills: no rank is bought"), []);
+        }
+
+        if (Unweighed(q, skills) is { } unweighed && !facts.Wants.Any(w => w.Ruled))
+        {
+            return new LoreSpendDecision(null, null, 0, string.Create(c, $"{facts.Wants.Count} piece(s) wait on the character's Arcane Lore, but {unweighed}: no rank is bought"), []) { Loud = true };
         }
 
         var specialized = skill.AdvancementClass >= SkillRules.SpecializedClass;
@@ -410,8 +420,8 @@ public static class LoreSpend
             }
 
             var cost = Math.Max(0, (long)list[to] - spent);
-            var (alternative, alternativeWhy) = Alternative(table, q, cost, context, terms);
-            if (want.EquipmentPoints)
+            var (alternative, alternativeWhy) = Alternative(table, q, cost, context, terms, skills);
+            if (want.EquipmentPoints && double.IsFinite(alternative))
             {
                 alternative = Quartermaster.OutfitScore.PointsForRateGain(alternative);
                 alternativeWhy += string.Create(c, $" ({alternative:0.###} equipment points)");
@@ -454,11 +464,24 @@ public static class LoreSpend
         return new LoreSpendDecision(best.Want, target, best.Cost, string.Create(c, $"buy first: {best.Line}; {facts.Lore}; the spend buys them after the floors and before every share, and the next visit's gear pick wears it"), others);
     }
 
-    private static (double Gain, string Why) Alternative(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms) => MagicSkillsWorth(table, q, xp, context, terms, wholeRanks: true);
+    private static (double Gain, string Why) Alternative(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms, IReadOnlyList<uint>? skills) => MagicSkillsWorth(table, q, xp, context, terms, wholeRanks: true, skills);
 
     /// <summary>
-    /// What <paramref name="xp"/> experience brings her on her magic skills by the pick's terms (<see cref="WearScore.SkillPoints"/>): for each of the skills her spend raises (<see cref="MageTemplate.ClimberSpendSkills"/>) she has trained, the ranks it buys
-    /// from where she stands; the best of them, named. With <paramref name="wholeRanks"/> false the part of the next rank it pays for counts pro rata (<see cref="RunSpend"/>: a rank of Run costs a small part of a magic rank).
+    /// Why the same experience on the skills the spend raises cannot be weighed, or null when it can: the pick has a term for the five magic skills alone (<see cref="WearScore.SkillPoints"/>), so what a rank of any other trained one
+    /// is worth is not known.
+    /// </summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="skills">The skills the spend raises. Null: the war mage's.</param>
+    public static string? Unweighed(PlayerQualities q, IReadOnlyList<uint>? skills)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        var names = (skills ?? MageTemplate.ClimberSpendSkills).Where(id => !MageTemplate.IsMagicPlanSkill(id) && q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass).Select(MageTemplate.SkillName).ToArray();
+        return names.Length == 0 ? null : $"TODO(fighter-spend-worth): no term of the wear pick weighs {string.Join(", ", names)}, so what the same experience is worth on them is not known";
+    }
+
+    /// <summary>
+    /// What <paramref name="xp"/> experience brings her on her magic skills by the pick's terms (<see cref="WearScore.SkillPoints"/>): for each of the skills her spend raises (<paramref name="skills"/>) she has trained, the ranks it buys
+    /// from where she stands; the best of them, named. Infinite, so that nothing is bought against it, while a skill of them has no term (<see cref="Unweighed"/>). With <paramref name="wholeRanks"/> false the part of the next rank it pays for counts pro rata (<see cref="RunSpend"/>: a rank of Run costs a small part of a magic rank).
     /// </summary>
     /// <param name="table">The XpTable.</param>
     /// <param name="q">Her qualities.</param>
@@ -466,13 +489,19 @@ public static class LoreSpend
     /// <param name="context">The pick's context of her.</param>
     /// <param name="terms">The pick's terms.</param>
     /// <param name="wholeRanks">True: only the whole ranks it buys count (the Arcane Lore rule).</param>
-    public static (double Gain, string Why) MagicSkillsWorth(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms, bool wholeRanks)
+    /// <param name="skills">The skills the spend raises (<see cref="SpendSplit.Skills"/>). Null (the default): the war mage's.</param>
+    public static (double Gain, string Why) MagicSkillsWorth(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms, bool wholeRanks, IReadOnlyList<uint>? skills = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(q);
         var c = CultureInfo.InvariantCulture;
+        if (Unweighed(q, skills) is { } unweighed)
+        {
+            return (double.PositiveInfinity, unweighed);
+        }
+
         var best = (Gain: 0.0, Why: string.Create(c, $"{xp:N0} buys no rank of a magic skill she has trained that the pick weighs: 0% of her hour"));
-        foreach (var id in MageTemplate.ClimberSpendSkills)
+        foreach (var id in skills ?? MageTemplate.ClimberSpendSkills)
         {
             if (!q.TryGetSkill(id, out var s) || s.AdvancementClass < SkillRules.TrainedClass)
             {

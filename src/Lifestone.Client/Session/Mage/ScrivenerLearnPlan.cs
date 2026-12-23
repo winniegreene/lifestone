@@ -142,7 +142,7 @@ public static class ScrivenerLearnPlan
     /// <summary>
     /// The rung the spell plan plans for on <paramref name="groundKey"/> at <paramref name="level"/>: the one answer the trip's plan, the counters' learn trigger, the held scrolls, the every-spell step and the scroll keep all read
     /// (docs/session.md section 68). A rung that names the ground first: the ground it plays (<see cref="PlayedGround"/>) or, M6 redoubt, its outdoor fallback (<see cref="RungFallback"/>), the one whose band holds the level when
-    /// several do. A ground no rung names (an alternate, a trial's or a job's ground) is, for a character the ladder builds (<paramref name="climber"/>, <see cref="CharacterPolicy.WarLadder"/>), the rung of her level, the rung
+    /// several do. A ground no rung names (an alternate, a trial's or a job's ground) is, for a character the ladder builds (<paramref name="climber"/>, <see cref="CharacterPolicy.PlaysLadder"/>), the rung of her level, the rung
     /// owner's (<see cref="Autopilot.RungOwner.LevelRung"/>): she hunts it on her way up, so that rung's lines are hers there. For any other character, or an unread level, it is null, and the ground's own list stands (BSD Mage's den).
     /// </summary>
     /// <param name="ladder">The ladder.</param>
@@ -164,7 +164,7 @@ public static class ScrivenerLearnPlan
     public static LadderRung? RungOf(Ladder ladder, string groundKey, GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return RungOf(ladder, groundKey, state.Self.Qualities.Level, state.Policy.WarLadder);
+        return RungOf(ladder, groundKey, state.Self.Qualities.Level, state.Policy.PlaysLadder);
     }
 
     /// <summary>
@@ -206,7 +206,8 @@ public static class ScrivenerLearnPlan
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="ground">The rung's ground, or null to read it from the catalog of grounds (<see cref="PlayedGround"/>).</param>
     /// <param name="orderLines">M6 item 14: the travel lines an order adds (<see cref="DenRunLines"/>), first in the list, or null: none. M6 14 the element line: also the bolt lines a job needs (<see cref="JobBolt.Needs"/>), learned by the same rule as the rung's.</param>
-    public static IReadOnlyList<ScrivenerLine> LinesFor(LadderRung rung, ScrivenerCatalog catalog, HuntingGround? ground = null, IReadOnlyList<string>? orderLines = null)
+    /// <param name="role">The role that learns them: a buff line it does not cast on itself (<see cref="CharacterRole.Casts"/>) is left out. Null (the default): the war mage's, whose profile casts every one the catalog lists.</param>
+    public static IReadOnlyList<ScrivenerLine> LinesFor(LadderRung rung, ScrivenerCatalog catalog, HuntingGround? ground = null, IReadOnlyList<string>? orderLines = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(rung);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -236,7 +237,7 @@ public static class ScrivenerLearnPlan
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Sustain)); // M6 7 AN: the brief's coin order: Drain Health I and II, Drain Stamina I, Heal Self II
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Attack)); // M6 14 (m6-life-through): Harm Other, with the drains she fights with
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Recovery)); // M6 7 AN (the owner): right after the two Life IVs and the bootstrap, before more Item scrolls
-        lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.SelfBuff && !BuffReach.Bootstrap.Contains(l.Name, StringComparer.Ordinal))); // M6 7 AK: the file's order: the masteries, the attributes, Invulnerability
+        lines.AddRange(catalog.RoleLines.Concat(catalog.Lines).Where(l => l.Kind == ScrivenerLineKind.SelfBuff && !BuffReach.Bootstrap.Contains(l.Name, StringComparer.Ordinal))); // the mastery a role attacks with, then the file's order: the masteries, the attributes, Invulnerability
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.ItemArmor));
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.CasterAura)); // M6 14 (m6-caster): after every line that keeps her alive, before the debuffs; the file's order: Spirit Drinker, Hermetic Link, Defender (by what each adds to her hour)
 
@@ -253,7 +254,9 @@ public static class ScrivenerLearnPlan
             }
         }
 
-        return [.. lines.Distinct()]; // M6 14: a job's bolt line that is also the rung's is one line
+        role ??= CharacterRole.WarMage;
+        bool OfItsOwn(ScrivenerLine line) => !IsBuffLine(line.Kind) || line.Kind == ScrivenerLineKind.Travel || role.Casts(catalog.LineSpells(line.Name).Select(s => s.SpellId));
+        return [.. lines.Distinct().Where(OfItsOwn)]; // a job's bolt line that is also the rung's is one line
     }
 
     /// <summary>The elements of <see cref="IncomingElements"/> the catalog holds no protection line for, which the plan cannot learn (logged by the trip). The catalog sells all seven elements' lines, so this is empty unless the catalog loses one.</summary>
@@ -275,22 +278,24 @@ public static class ScrivenerLearnPlan
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="ladder">M6 7 AK: the ladder whose buff bar (<see cref="Ladder.PlanBuffChance"/>) reads the buff lines on the skill the bootstrap reaches (<see cref="BuffReach"/>) and whose <see cref="Ladder.FirstScrolls"/> the coin is saved for; null: the plan of before.</param>
     /// <param name="botCovers">
-    /// M6 item 14 S3: the bot's profile that covers her lines for the run (<see cref="BuffBotCover.Covering"/>: the profile the run asks the bot for, while the cover is on): each line it casts answers <see cref="LearnNeedKind.BotCovers"/> (never due, so never bought or read), the first scrolls it casts are no
-    /// goal the coin is saved for, and her own buff lines (the item lines, the travel lines) are read on the skill the bot's lines give (<see cref="BuffReach.Walk"/>). Null (the default): the plan of before.
+    /// The bot's profile that covers her lines for the run (<see cref="BuffBotCover.Covering"/>: the profile the run asks the bot for, while the cover is on): each line it casts answers <see cref="LearnNeedKind.BotCovers"/> (never due, so never bought or read), the first scrolls it casts are no
+    /// goal the coin is saved for, and her own buff lines (the item lines, the travel lines) are read on the skill that profile's lines give (<see cref="BuffReach.WalkUnder"/>). Null (the default): no line is the bot's.
     /// </param>
     /// <param name="orderLines">M6 item 14: the travel lines an order adds, read first (<see cref="DenRunLines"/>), or null: none.</param>
     /// <param name="casters">M6 14 (<c>m6-caster</c>): what the caster auras add to the casters she holds (<see cref="CasterGain.Of"/>), or null: not read, so none of the three is bought (named).</param>
     /// <param name="dailySpells">Missing prerequisites read on this town visit. They never call a recall from the field.</param>
-    public static IReadOnlyList<LearnNeed> Needs(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder? ladder = null, BuffBotProfile? botCovers = null, IReadOnlyList<string>? orderLines = null, CasterGain? casters = null, IReadOnlyList<DailySpell>? dailySpells = null)
+    /// <param name="role">The role that learns them (<see cref="LinesFor"/>). Null (the default): the war mage's.</param>
+    public static IReadOnlyList<LearnNeed> Needs(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder? ladder = null, BuffBotProfile? botCovers = null, IReadOnlyList<string>? orderLines = null, CasterGain? casters = null, IReadOnlyList<DailySpell>? dailySpells = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(book);
+        role ??= CharacterRole.WarMage;
         var needs = new List<LearnNeed>();
-        var reach = ladder is null ? null : BuffReach.Walk(q, ladder.PlanBuffChance, (line, level) => catalog.LineSpells(line).Any(s => s.Level == level), botCovers is not null);
-        var standing = ladder is null ? null : Standing(q, book, catalog, ladder, botCovers is not null); // M6 14 T: the stable inputs, one read for every line
-        var stable = standing is null || ladder is null ? null : new StableRead(standing, BuffReach.StandingBoost(standing, ladder.PlanBuffChance, EnduranceLine, (l, level) => BookHolds(book, catalog, l, level), botCovers));
-        foreach (var line in LinesFor(rung, catalog, ground, orderLines))
+        var reach = ladder is null ? null : BuffReach.WalkUnder(q, ladder.PlanBuffChance, (line, level) => catalog.LineSpells(line).Any(s => s.Level == level), botCovers, role.PlansCountInnate);
+        var standing = ladder is null ? null : Standing(q, book, catalog, ladder, botCovers, role); // the stable inputs, one read for every line
+        var stable = standing is null || ladder is null ? null : new StableRead(standing, BuffReach.StandingBoost(standing, ladder.PlanBuffChance, EnduranceLine, (l, level) => BookHolds(book, catalog, l, level), botCovers), role.Buffs);
+        foreach (var line in LinesFor(rung, catalog, ground, orderLines, role))
         {
             if (botCovers is not null && BuffBotCover.Covers(botCovers, line.Name))
             {
@@ -506,28 +511,29 @@ public static class ScrivenerLearnPlan
         return best;
     }
 
-    /// <summary>The stable inputs of one plan read: the standing skills and the standing Endurance line's points.</summary>
-    private sealed record StableRead(BuffReachResult Skills, int EnduranceBoost);
+    /// <summary>The stable inputs of one plan read: the standing skills, the standing Endurance line's points and the role's own buff lines.</summary>
+    private sealed record StableRead(BuffReachResult Skills, int EnduranceBoost, IBuffProfile Buffs);
 
     /// <summary>
     /// M6 14 T (live, 2026-11-12 05:23 UTC: the visit's plan read Stamina to Mana Self II as the target, at Life Magic 206 and a stamina of 89; the visit then spent 69,280 experience, and 80 s later the counters read level III, at 210 and 92, and
     /// called a trip the visit had just not served): what the plan reads a line's level on. Never the enchantments on her at the moment of the read (a buff that lapsed, one not yet cast, a creature's debuff), which differ between the
-    /// counters' read in the field and the trip's read in town: her raw attributes, ranks and vitae with the lines she keeps standing (<see cref="BuffReach.Walk"/> over the levels her own book holds, or the buff bot's lines while its stop
-    /// applies). The counters and the trip both come here through <see cref="Needs"/>, so the same character gives the same answer; what still moves it is hers and lasting: a rank, a level, a scroll read, the vitae.
+    /// counters' read in the field and the trip's read in town: her raw attributes, ranks and vitae with the lines she keeps standing (<see cref="BuffReach.WalkUnder"/>: the buff bot's where it covers her and its round casts them, else the levels
+    /// her own book holds). The counters and the trip both come here through <see cref="Needs"/>, so the same character gives the same answer; what still moves it is hers and lasting: a rank, a level, a scroll read, the vitae.
     /// </summary>
     /// <param name="q">The player's qualities.</param>
     /// <param name="book">The spellbook.</param>
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="ladder">The ladder (its buff bar).</param>
-    /// <param name="botCovers">True while the buff bot covers its lines.</param>
+    /// <param name="bot">The buff bot's profile that covers its lines (<see cref="BuffBotCover.Covering"/>), or null (the default) while none does.</param>
+    /// <param name="role">The character's role (<see cref="CharacterRole.PlansCountInnate"/>). Null (the default): the war mage's.</param>
     /// <returns>The standing skills, or null when Focus or Self is not read (the caller then reads the current skill, as before).</returns>
-    public static BuffReachResult? Standing(PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder ladder, bool botCovers = false)
+    public static BuffReachResult? Standing(PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder ladder, BuffBotProfile? bot = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(ladder);
-        return BuffReach.Walk(q, ladder.PlanBuffChance, (line, level) => BookHolds(book, catalog, line, level), botCovers);
+        return BuffReach.WalkUnder(q, ladder.PlanBuffChance, (line, level) => BookHolds(book, catalog, line, level), bot, (role ?? CharacterRole.WarMage).PlansCountInnate);
     }
 
     /// <summary>The walk's probe of one level (<see cref="BuffReach.Walk"/> takes the highest it casts at the bar itself), so the level alone is asked.</summary>
@@ -537,26 +543,13 @@ public static class ScrivenerLearnPlan
     public const string EnduranceLine = "Endurance Self";
 
     /// <summary>
-    /// M6 14 T: the stamina's maximum the dance line's level is read on: the vital's start and ranks and the raw Endurance, with the Endurance line she keeps standing (<see cref="BuffReach.StandingBoost"/>) and the vitae, as ACE sums a secondary
-    /// attribute; never the maximum with whatever enchantments are on her now, and never the stamina she holds. False when the vital is not read.
+    /// The stamina's maximum the dance line's level is read on (<see cref="BuffReach.TryStandingMaximum"/>): with the Endurance line she keeps standing (<see cref="BuffReach.StandingBoost"/>), never the stamina she holds. False when the
+    /// vital is not read.
     /// </summary>
     /// <param name="q">The player's qualities.</param>
     /// <param name="enduranceBoost">The standing Endurance line's points.</param>
     /// <param name="max">The standing maximum.</param>
-    public static bool TryStandingStamina(PlayerQualities q, int enduranceBoost, out uint max)
-    {
-        ArgumentNullException.ThrowIfNull(q);
-        max = 0;
-        if (!q.IsKnown || !q.TryGetVital(MageTemplate.MaxStamina, out var vital))
-        {
-            return false;
-        }
-
-        var endurance = q.TryGetAttribute(MageTemplate.Endurance, out var raw) ? raw.Start + raw.Ranks : 0; // an Endurance the description lacks adds nothing, as the vital's own maximum reads it (PlayerQualities.TryGetVitalLevels)
-        var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0;
-        max = (uint)Math.Max(0, Math.Round((vital.Start + vital.Ranks + endurance + Math.Max(0, enduranceBoost)) * vitae, MidpointRounding.AwayFromZero));
-        return true;
-    }
+    public static bool TryStandingStamina(PlayerQualities q, int enduranceBoost, out uint max) => BuffReach.TryStandingMaximum(q, MageTemplate.MaxStamina, MageTemplate.Endurance, enduranceBoost, out max);
 
     /// <summary>True for a line read on the bootstrap's skill at the buff bar.</summary>
     /// <param name="kind">The line's kind.</param>
@@ -888,7 +881,7 @@ public static class ScrivenerLearnPlan
         // Use the live skill only to rule out a downgrade. A projected future skill cannot do that.
         if (!alone && IsBuffLine(line.Kind))
         {
-            var family = BuffProfiles.Climber.BuffOrder.FirstOrDefault(l => l.Spells.Count >= target && l.Spells[target - 1].Id == spell.SpellId);
+            var family = (stable?.Buffs ?? BuffProfiles.Climber).BuffOrder.FirstOrDefault(l => l.Spells.Count >= target && l.Spells[target - 1].Id == spell.SpellId);
             if (family is not null)
             {
                 foreach (var higher in family.Spells.Skip(target))

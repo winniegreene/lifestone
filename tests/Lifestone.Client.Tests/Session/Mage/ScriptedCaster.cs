@@ -247,6 +247,9 @@ internal sealed class ScriptedCaster
     /// <summary>The next <paramref name="count"/> casts of the spell with this id fizzle.</summary>
     public void FizzleNext(uint spellId, int count) => FizzleNext(s => s.Id == spellId, count);
 
+    /// <summary>Armour the test's own description put on beside <see cref="PieceNames"/>, by name: an armour line is charged for each and names each, as for those.</summary>
+    public List<string> MorePieces { get; } = [];
+
     /// <summary>ACE leaves this piece out of the armour cast's chat lines (a piece that is not enchantable, or a server that does not name it).</summary>
     public void SilencePiece(string name) => _silentPieces.Add(name);
 
@@ -640,7 +643,7 @@ internal sealed class ScriptedCaster
         }
 
         Answered.Add((spellId, now, false));
-        var worn = PieceNames.Length;
+        var worn = PieceNames.Length + MorePieces.Count;
         var ceiling = GearCasts.ManaCeiling(info, worn); // ACE: the base mana plus the ManaMod of each worn clothing piece for the armour lines (Creature_Magic.cs 14-60)
         var cost = CeilingCost ? ceiling : CalculateManaUsage(info, ceiling);
         if (Mana < cost)
@@ -656,11 +659,11 @@ internal sealed class ScriptedCaster
         {
             case SpellType.Enchantment when info.School == MagicSchool.ItemEnchantment && (info.Flags & SpellFlags.SelfTargeted) == 0:
                 Assert.Equal(WorldActionRig.Player, target); // the armour lines are cast at the caster (D23)
-                for (var i = 0; i < PieceNames.Length; i++)
+                foreach (var piece in PieceNames.Concat(MorePieces))
                 {
-                    if (!_silentPieces.Contains(PieceNames[i]))
+                    if (!_silentPieces.Contains(piece))
                     {
-                        Chat("You cast " + info.Name + " on " + PieceNames[i] + (_surpassedPieces.Contains(PieceNames[i]) ? ", but it is surpassed by " + info.Name + " VII" : string.Empty));
+                        Chat("You cast " + info.Name + " on " + piece + (_surpassedPieces.Contains(piece) ? ", but it is surpassed by " + info.Name + " VII" : string.Empty));
                     }
                 }
 

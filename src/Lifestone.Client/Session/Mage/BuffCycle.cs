@@ -178,7 +178,8 @@ public sealed record BuffResult
 /// is surpassed, its mana spent. A creature or life line whose category's entry in effect is no spell of her profile reads as standing at the level of the line's spell of that power, for that entry's time
 /// (or her own entry's underneath when it lasts longer): the pass skips it and the re-buff comes due on that clock. The item lines are untouched.</para>
 /// <para><b>The level floor</b> (M5 item 3 w1): a pack that holds a school's focus casts that school on the foci formula, so a level whose components the pack does not hold (a school short of level VI would need a Gold Scarab no stock line carries) is never chosen
-/// and never stepped down onto: it is skipped, logged once by name, and the line is reported down with the reason (miss <c>down</c> when the level below it that the pack can pay for is cast, <c>no-level</c> when there is none).</para>
+/// and never stepped down onto: it is skipped, logged once by name, and the line is reported down with the reason (miss <c>down</c> when the level below it that the pack can pay for is cast, <c>no-level</c> when there is none). A level priced over the maximum mana (<see cref="PriceOf"/>) is passed over
+/// the same way: no wait brings that mana.</para>
 /// <para><b>The mana loop</b> (D24, retail's way): before a cast whose cost (<see cref="GearCasts.ManaCeiling"/>: the base mana and ACE's armour surcharge, <c>Creature_Magic.cs</c> 14-60) is above the current mana,
 /// the cycle casts Stamina to Mana Self at the highest level whose chance reaches the threshold and whose own cost is affordable, tried again until one fires (a try is a separate cast; <see cref="BuffOptions.TransferTries"/>
 /// fizzles in a row fail the cycle); when the stamina is too low for a transfer to cover the shortfall (<see cref="BuffStatMods.Transfer"/> gives the yield) it casts Revitalize Self first by the same rule; when neither can
@@ -522,6 +523,8 @@ public sealed class BuffCycle
     private int _expectedCount;
     private bool _noArmourLogged;
     private uint _lifeSkill;
+    private int _pricedPieces; // the pieces the line's price counts (PriceOf): its cast's retries are priced on the same
+    private readonly HashSet<uint> _dearLogged = []; // the spells whose price over the maximum mana was logged
 
     /// <summary>The buff cycle over a session's Action API and read model.</summary>
     /// <param name="session">The session (its <see cref="IGameSessionView.Actions"/> and <see cref="IGameSessionView.State"/>).</param>
@@ -743,13 +746,6 @@ public sealed class BuffCycle
         _onlyNext = -1;
         return started;
     }
-
-    /// <summary>
-    /// M6 sprint (<c>m6-armour-recast</c>): the pieces ACE charges an armour line's surcharge for, as this cycle reads them: the worn pieces whose ItemType is Armor or Clothing and that are not learned unenchantable (the pieces the
-    /// line lands on). ACE counts the equipped objects that are Clothing or a shield and enchantable (<c>Creature.CalculateManaUsage</c>, <c>Creature_Magic.cs</c> 23-30 @95ef426d), the set its self cast enchants
-    /// (<c>WorldObject_Magic.cs</c> 2114); every Clothing weenie and every shield of ace_world has the ItemType Armor or Clothing (a read-only SELECT, 2026-11-21: 0 of 2,036 and 0), so this count is never under ACE's.
-    /// </summary>
-    public int ArmourPieces() => CollectExpected();
 
     /// <summary>One wanted line as <see cref="ReadLines"/> reads it: the profile line, whether a buff of it is active, and the seconds left on it (0 when none is).</summary>
     /// <param name="Line">The profile line.</param>
@@ -1587,12 +1583,27 @@ public sealed class BuffCycle
         // pay for is the next candidate, and the caller reports the line down with the reason (`why` is then the first skip's text and the index is >= 0). No level the pack can pay for: -1 with that reason.
         var held = LevelFloor.HeldForAccount(_state, w.Line.School, _options.AccountName); // M6 1 h1: a school without its focus is read on the account's full formula (TODO(m6-account-formula-callers) closed here)
         _floorOn = held is not null;
+        var manaRead = _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max); // unread, no level is passed over for it: the mana step names it
         string? skipped = null;
+        var forMana = false; // whether the first level passed over was too dear for the maximum mana, not for the pack
         for (var i = w.Line.Spells.Count - 1; i >= 0; i--)
         {
             if (GearCasts.Chance(skill, w.Line.Spells[i].Power) < _buffBar || (w.Line.ByPlay && !_state.Self.Spellbook.Knows(w.Line.Spells[i].Id)))
             {
                 continue; // M5 7 P7j: of a line learned by play only the levels the spellbook holds are cast
+            }
+
+            if (manaRead && w.Infos[i] is { } priced && PriceOf(priced, max, out _) is var price && price > max)
+            {
+                // no wait and no press brings the mana to a price over its maximum: the level below is the next candidate, and no component is asked for this one
+                var text = string.Create(CultureInfo.InvariantCulture, $"{priced.Name} costs up to {price} mana and the maximum is {max}");
+                (skipped, forMana) = skipped is null ? (text, true) : (skipped, forMana);
+                if (_dearLogged.Add(priced.Id))
+                {
+                    _log.Warn(LogCategory, w.Line.Name + ": " + text);
+                }
+
+                continue;
             }
 
             if (held is not null && w.Infos[i] is { } info && LevelFloor.ShortComponent(held, info, out var need, out var shortWeenie, out var perCast, _options.AccountName))
@@ -1613,7 +1624,7 @@ public sealed class BuffCycle
         }
 
         why = skipped is not null
-            ? "no level the pack can pay for (" + skipped + ")"
+            ? (forMana ? "no level the maximum mana can pay for (" : "no level the pack can pay for (") + skipped + ")"
             : string.Create(CultureInfo.InvariantCulture, $"no level reaches a chance of {_buffBar} at {w.Line.School} skill {skill}");
         return -1;
     }
@@ -1649,6 +1660,26 @@ public sealed class BuffCycle
 
     // ------------------------------------------------------------------------------------------------ the mana loop
 
+    /// <summary>
+    /// The most a cast of <paramref name="info"/> is priced at: on everything worn, which is never under what ACE charges for, or, where <paramref name="max"/> does not hold that price, on the pieces ACE does charge an armour line for
+    /// (<see cref="ArmourBuffLedger.PiecesCharged"/>). So a line that can be paid for is not given up for a weapon, a ring or a necklace.
+    /// </summary>
+    /// <param name="info">The spell.</param>
+    /// <param name="max">The maximum mana.</param>
+    /// <param name="pieces">The pieces the price counts.</param>
+    private uint PriceOf(SpellInfo info, uint max, out int pieces)
+    {
+        pieces = _state.Self.Inventory.Equipped.Count;
+        var price = GearCasts.ManaCeiling(info, pieces);
+        if (price <= max)
+        {
+            return price;
+        }
+
+        pieces = _ledger.PiecesCharged(_state);
+        return GearCasts.ManaCeiling(info, pieces);
+    }
+
     /// <summary>The mana step: cast the buff when the mana is there, else cast a transfer or a boost, else wait for regeneration.</summary>
     private bool ManaStep(double now)
     {
@@ -1680,7 +1711,7 @@ public sealed class BuffCycle
             }
         }
 
-        var need = GearCasts.ManaCeiling(info, _state.Self.Inventory.Equipped.Count);
+        var need = PriceOf(info, max, out _pricedPieces);
         if (_options.Mana.On)
         {
             return ManaOrderStep(now, w, info, mana, max, need); // M5 1 K5: the mana order (D15, D27); --cast-mana-tries 0 keeps the loop below, exactly as before
@@ -1849,12 +1880,18 @@ public sealed class BuffCycle
 
         if (max < need)
         {
+            // the maximum fell after the level was chosen (Choose passes over a level it does not hold): a bot's Willpower that ended, a vitae
             if (_climbing)
             {
+                if (_awayFromMagic)
+                {
+                    return BeginMode(CombatMode.Magic, Phase.ModeBack); // the next line is cast, or the pass ends, in the magic mode
+                }
+
+                _waitStart = double.NaN;
                 _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {info.Name} costs up to {need} mana and the maximum is {max}: the line is passed over, missing, by name"));
-                Miss(w, "mana-max", string.Create(CultureInfo.InvariantCulture, $"costs up to {need} of a maximum {max}"));
-                _line++;
-                return false; // M6 7 AN: never a fail on mana
+                Miss(w, "mana-max", string.Create(CultureInfo.InvariantCulture, $"{info.Name} costs up to {need} mana and the maximum is {max}"));
+                return NextLine();
             }
 
             return Fail(now, string.Create(CultureInfo.InvariantCulture, $"{info.Name} costs up to {need} mana and the maximum is {max} (current {mana})"));
@@ -1906,6 +1943,10 @@ public sealed class BuffCycle
         {
             _lifeSkill = skill;
         }
+        else if (_state.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var life) && life.AdvancementClass < SkillRules.TrainedClass)
+        {
+            _lifeSkill = skill = 0; // no dance without Life Magic: the mana comes back by itself, inside the wait's own bound
+        }
         else
         {
             return Fail(now, "the mana lines need Life Magic: " + why);
@@ -1913,7 +1954,7 @@ public sealed class BuffCycle
 
         var q = _state.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
-        var count = _danceOff ? 0 : FillDanceLevels(skill);
+        var count = _danceOff || skill == 0 ? 0 : FillDanceLevels(skill);
         uint potion = 0;
         var potionCount = 0;
         var potions = !_potionsOff && VitalsMeansFind(out potion, out potionCount) ? potionCount : 0;
@@ -2729,7 +2770,7 @@ public sealed class BuffCycle
                 Target = atCaster ? _state.Self.Guid : 0,
                 Rules = _upgrading ? _upgradeTriesRules : _lineTriesRules, // M5 1 K5: with the tries (D15) unless --cast-mana-tries 0, where these are Once and BuffLineD14 exactly
                 Purpose = w.Purpose,
-                WornItems = _state.Self.Inventory.Equipped.Count,
+                WornItems = _pricedPieces,
                 FizzlesSpent = _spentFizzles,
                 LevelsDownSpent = _spentDown,
                 ManaTryFloor = tryFloor,
@@ -3182,31 +3223,6 @@ public sealed class BuffCycle
     }
 
     /// <summary>
-    /// True when the worn piece's appraisal names ResistMagic 9999 or more: ACE gives a self-cast armour line only to equipped Clothing and shields that are enchantable (<c>IsEnchantable</c>: ResistMagic under 9999,
-    /// WorldObjects/WorldObject_Weapon.cs:532; WorldObject_Magic.cs 2096-2122 @95ef426d), so such a piece (every cloak in the world data: the Chevron Cloak 44849-44852 is 9999) never holds one and is not counted.
-    /// Live 2026-11-15 23:01:43 UTC: the gear restore wore a Chevron Cloak, every bane then read "level 0 of 3" over it, every rung gate from the Holding down shut, and the ladder sent her to Holtburg's outskirts
-    /// for 47 minutes. A piece not yet appraised is counted, as before.
-    /// </summary>
-    private bool Unenchantable(uint guid)
-    {
-        if (_ledger.NotEnchanted.Contains(guid))
-        {
-            return true;
-        }
-
-        if (_state.Appraisals.TryGet(guid, out var appraisal) && appraisal.Int(AppraisalIds.ResistMagic) is >= 9999)
-        {
-            // M6 14 (live ladder42 19:51:19 UTC): learned once into the session's ledger, so the fact outlives the appraisal (ACE's IsEnchantable: ResistMagic 9999 is never enchanted, WorldObject_Weapon.cs:532 @95ef426d)
-            _ledger.NotEnchanted.Add(guid);
-            return true;
-        }
-
-        return false;
-    }
-
-
-
-    /// <summary>
     /// The casts that must pass over a piece, naming others, before it is learned not enchantable: two (Lifestone's own: one cast's lines could in principle arrive after its end, so one silence stays a named miss;
     /// the home pass casts Impenetrability and Bludgeon Bane back to back, so a cloak is learned within the pass, before the way out reads the gates).
     /// </summary>
@@ -3227,7 +3243,7 @@ public sealed class BuffCycle
 
         for (var i = 0; i < equipped.Count && count < MaxPieces; i++)
         {
-            if (_state.Objects.TryGet(equipped[i].Guid, out var item) && (item.ItemType & ArmourOrClothing) != 0 && !Unenchantable(equipped[i].Guid))
+            if (_ledger.Takes(_state, equipped[i].Guid, out var item))
             {
                 _expectedGuid[count] = equipped[i].Guid;
                 _expectedName[count] = item.Name;
@@ -3243,8 +3259,6 @@ public sealed class BuffCycle
 
         return count;
     }
-
-    private const uint ArmourOrClothing = 0x2 | 0x4; // ItemType Armor | Clothing
 
     /// <summary>
     /// M6 7 AN (the owner: the pass never fails on mana): the wait of a climber's pass, in peace. It lies her down only where the rest policy says so (<see cref="Vitals.RestPolicy"/>, <see cref="Vitals.RestPose"/>), and she stands before the pass's next action.

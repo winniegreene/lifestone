@@ -184,7 +184,7 @@ public sealed record GearContext(IGearSkills Skills, uint Element, IReadOnlyList
     /// </summary>
     /// <param name="guid">The piece.</param>
     /// <param name="appraisal">Its appraisal, or null.</param>
-    public GreatOnBody GreatOn(uint guid, Appraisal? appraisal) => GreatOnBody.Of(UsefulGreat?.Invoke(guid) == true, LitBy?.Invoke(guid) == true, appraisal, Skills);
+    public GreatOnBody GreatOn(uint guid, Appraisal? appraisal) => GreatOnBody.Of(UsefulGreat?.Invoke(guid) == true, LitBy?.Invoke(guid) == true, appraisal, Skills, GreatJudge?.Plan);
 
     /// <summary>
     /// M6 14 capacity (the owner's ruling, 2026-11-17: in her major strength shoes she would have a lot more capacity): her live load the capacity term reads (<see cref="GearScore.CapacityPart"/>), or null (a Strength cantrip
