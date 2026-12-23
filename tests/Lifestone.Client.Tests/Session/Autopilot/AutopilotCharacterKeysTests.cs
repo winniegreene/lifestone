@@ -166,6 +166,38 @@ public sealed class AutopilotCharacterKeysTests
         Assert.Null(AutopilotHostLogic.PolicyRefusal(new AutopilotOptions()));
     }
 
+    /// <summary>
+    /// A climber of the game's table plays its row's role and no other, whichever file its run was given and in whatever case its name was typed. The refusal says the word the file has and the word it must have. A character outside the table plays what
+    /// its file says.
+    /// </summary>
+    [Fact]
+    public void A_climber_of_the_table_is_refused_under_the_other_roles_file()
+    {
+        AutopilotOptions Job(string climber, string word, string file) =>
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = climber }.WithSettings(AutopilotLive(AutopilotSettingsFile.Parse($"[Settings]\nplays_as = {word}\n").Settings, file));
+
+        Assert.Equal(
+            "the level-up job plays the swordsman's ladder for Hazzard, and Autopilot-other.ini says plays_as = climber, which is the war mage's: Hazzard's file must say plays_as = fighter (a first file from tools/templates has it)",
+            AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "climber", "Autopilot-other.ini")));
+        foreach (var her in new[] { "Winnie", "Qwinnie", "qwinnie" })
+        {
+            Assert.Equal(
+                $"the level-up job plays the war mage's ladder for {her}, and Autopilot-Hazzard.ini says plays_as = fighter, which is the swordsman's: {her}'s file must say plays_as = climber (a first file from tools/templates has it)",
+                AutopilotHostLogic.PolicyRefusal(Job(her, "fighter", "Autopilot-Hazzard.ini")));
+            Assert.Null(AutopilotHostLogic.PolicyRefusal(Job(her, "climber", "Autopilot-Qwinnie.ini")));
+        }
+
+        Assert.Null(AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "fighter", "Autopilot-Hazzard.ini")));
+        Assert.Null(AutopilotHostLogic.PolicyRefusal(Job("Dora", "fighter", "Autopilot-Dora.ini")));
+
+        // With no role in the file, and with no file, the word asked for is the row's.
+        Assert.Contains("the swordsman's ladder, and Autopilot-Hazzard.ini does not say plays_as = fighter: ", AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "other", "Autopilot-Hazzard.ini")), StringComparison.Ordinal);
+        var bare = new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = "Hazzard" };
+        Assert.Contains("no settings file was read for Hazzard (Autopilot-Hazzard.ini)", AutopilotHostLogic.PolicyRefusal(bare), StringComparison.Ordinal);
+        Assert.Contains("plays_as = fighter in that file", AutopilotHostLogic.PolicyRefusal(bare), StringComparison.Ordinal);
+        Assert.Contains("the settings file given says plays_as = climber", AutopilotHostLogic.PolicyRefusal(bare with { CharacterPolicy = Policies.Climber() }), StringComparison.Ordinal); // a host with no store (--settings-file)
+    }
+
     [Fact]
     public void The_rules_of_a_file_carry_its_policy_from_the_start_and_a_line_changed_in_play_does_not_move_it()
     {
@@ -288,6 +320,19 @@ public sealed class AutopilotCharacterKeysTests
 
         Assert.Equal(AutopilotSettingsFile.QuestDefaults(), AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage));
         Assert.Contains(AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage), q => q.Value == AutopilotQuestUse.Auto);
+    }
+
+    /// <summary>The start says once, at WARN, why no quest of a character that swings runs by itself. One that casts has no such line.</summary>
+    [Fact]
+    public void The_start_of_a_swordsman_names_the_quest_fights_that_do_not_swing_yet()
+    {
+        Assert.Equal(
+            "TODO(swing-quest-fights): a quest's fight does not swing yet, so every quest starts out as command for the swordsman: none runs by itself unless Autopilot-Hazzard.ini says so, and an order runs any",
+            AutopilotGroundRules.Of("Autopilot-Hazzard.ini", AutopilotSettingsFile.FirstSwordsman()).SwingQuestsTodo);
+        Assert.All(new[] { AutopilotSettingsFile.First(), AutopilotSettingsFile.FirstClimber(), AutopilotSettingsFile.Sprint(), AutopilotSettingsFile.FirstTestClimber() }, hers => Assert.Null(AutopilotGroundRules.Of("hers", hers).SwingQuestsTodo));
+
+        var host = System.IO.File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Preferences", "AutopilotSettingsHost.cs"));
+        Assert.Contains("if (rules.SwingQuestsTodo is { } todo)\n        {\n            Log.Warn(\"autopilot\", todo, ", host, StringComparison.Ordinal);
     }
 
     /// <summary>A file's quest keys are checked before it has said its role, so every role's ladder leaves the same quests out.</summary>

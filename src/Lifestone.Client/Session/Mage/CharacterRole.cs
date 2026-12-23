@@ -30,6 +30,7 @@ public sealed record CharacterRole
     /// <summary>The war mage (<c>plays_as = climber</c>). Also what a character that climbs no ladder carries, since the engine's plans were written for it.</summary>
     public static CharacterRole WarMage { get; } = new(static () => BuffProfiles.Climber)
     {
+        Title = "the war mage",
         LadderKey = LadderLoader.WarMageKey,
         Attack = RoleAttack.WarBolt,
         CreationAttributes = new FighterCreation(
@@ -55,6 +56,7 @@ public sealed record CharacterRole
     /// <summary>The swordsman (<c>plays_as = fighter</c>): Melee Defense and Heavy Weapons, a shield, and Item, Life and Creature magic for his own buffs.</summary>
     public static CharacterRole Fighter { get; } = new(static () => BuffProfiles.Swordsman)
     {
+        Title = "the swordsman",
         LadderKey = LadderLoader.FighterKey,
         Attack = RoleAttack.Swing,
         CreationAttributes = new FighterCreation(
@@ -78,6 +80,9 @@ public sealed record CharacterRole
     };
 
     private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
+
+    /// <summary>What a sentence calls the role.</summary>
+    public required string Title { get; init; }
 
     /// <summary>The embedded ladder the character climbs (<see cref="LadderLoader.For(CharacterRole)"/>). The key, never the ladder: <see cref="CharacterPolicy.Other"/> is static, and a ladder held here would load every ground with the first session's state.</summary>
     public required string LadderKey { get; init; }

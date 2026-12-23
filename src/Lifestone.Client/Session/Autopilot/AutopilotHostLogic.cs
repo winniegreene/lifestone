@@ -118,21 +118,31 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
     /// <summary>
     /// Why the level up job may not start under <paramref name="options"/>, naming the file and the key, or null when it may (the other jobs have no such rule): the job plays a role's ladder, and only a character whose own settings file names a
-    /// role (<c>plays_as</c>) climbs one. A host with no store (no file read), a missing file and a file written before the key (a line absent reads <c>other</c>) refuse at once: no policy is guessed for a character that plays the ladder.
+    /// role (<c>plays_as</c>) climbs one. A climber of <see cref="JourneyPlans.Climbers"/> plays only the role its row names, whichever file the run was given; any other character plays the role its file names. A host with no store (no file
+    /// read), a missing file and a file written before the key (a line absent reads <c>other</c>) refuse at once: no policy is guessed for a character that plays the ladder.
     /// </summary>
     /// <param name="options">The parsed options, with the character's settings file's rules when the host read it.</param>
     public static string? PolicyRefusal(AutopilotOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.Job != AutopilotJob.LevelUp || options.CharacterPolicy is { PlaysLadder: true })
+        var row = JourneyPlans.ClimberByName(options.Climber);
+        var policy = options.CharacterPolicy ?? CharacterPolicy.Other;
+        if (options.Job != AutopilotJob.LevelUp || (policy.PlaysLadder && (row is null || policy.Role == CharacterRole.Of(row.PlaysAs))))
         {
             return null;
         }
 
-        var key = AutopilotSettingsFile.PlaysAsKey + " = " + AutopilotSettingsFile.Word(AutopilotPlaysAs.Climber);
+        var asked = row?.PlaysAs ?? AutopilotPlaysAs.Climber;
+        var key = AutopilotSettingsFile.PlaysAsKey + " = " + AutopilotSettingsFile.Word(asked);
+        var plays = $"the level-up job plays {CharacterRole.Of(asked).Title}'s ladder";
+        if (policy.PlaysLadder)
+        {
+            return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} (a first file from tools/templates has it)";
+        }
+
         return options.GroundRules?.File is { } file
-            ? $"the level-up job plays the war mage's ladder, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); add {key} to it (a first file from tools/templates has it)"
-            : $"the level-up job plays the war mage's ladder, and no settings file was read for {options.Climber} ({AutopilotSettingsFile.FileName(options.Climber)}): this host has no store for it, or it was not given one; {key} in that file is what makes a character a climber";
+            ? $"{plays}, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); add {key} to it (a first file from tools/templates has it)"
+            : $"{plays}, and no settings file was read for {options.Climber} ({AutopilotSettingsFile.FileName(options.Climber)}): this host has no store for it, or it was not given one; {key} in that file is what makes a character a climber";
     }
 
     /// <summary>

@@ -750,7 +750,7 @@ public sealed partial class AutopilotHost : Node
                 session.State.Policy = policy; // the character is the file's: its policy is laid before anything is decided
             }
 
-            refusal = AutopilotHostLogic.PolicyRefusal(own); // the level up job plays only a file that says plays_as = climber, and stops by name when it does not
+            refusal = AutopilotHostLogic.PolicyRefusal(own); // the level up job plays only a file that says the character's own plays_as, and stops by name when it does not
             policyRefused = refusal is not null;
         }
 

@@ -16,6 +16,7 @@ public sealed class CharacterPolicy
     {
         var ladder = playsAs != AutopilotPlaysAs.Other;
         var mage = playsAs == AutopilotPlaysAs.Climber;
+        PlaysAs = playsAs;
         Role = CharacterRole.Of(playsAs);
         BuffBotRound = buffBotWord ?? Role.BuffBotRound;
         LootFloors = lootFloors;
@@ -44,6 +45,9 @@ public sealed class CharacterPolicy
         ArgumentNullException.ThrowIfNull(settings);
         return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord);
     }
+
+    /// <summary>The file's word the policy was made from, for a line that quotes the file. A decision asks the policy it means.</summary>
+    public AutopilotPlaysAs PlaysAs { get; }
 
     /// <summary>What kind of climber the character is (<see cref="CharacterRole"/>); the war mage for a character that climbs no ladder.</summary>
     public CharacterRole Role { get; }

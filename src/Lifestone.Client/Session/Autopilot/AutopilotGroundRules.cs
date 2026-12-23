@@ -121,6 +121,11 @@ public sealed class AutopilotGroundRules
     /// <summary>What the file asks that is not done, and what overrides it: each logged at WARN once at the start.</summary>
     public IReadOnlyList<string> Notes { get; }
 
+    /// <summary>The start's line, logged at WARN once, for a character that swings: its quests are left to an order (<see cref="AutopilotSettingsFile.QuestDefaults(Mage.CharacterRole)"/>). Null for one that casts.</summary>
+    public string? SwingQuestsTodo => Policy.Role.Attack == Mage.RoleAttack.Swing
+        ? $"TODO(swing-quest-fights): a quest's fight does not swing yet, so every quest starts out as command for {Policy.Role.Title}: none runs by itself unless {File} says so, and an order runs any"
+        : null;
+
     /// <summary>The grounds the committed or ranged ladder names (a rung's own ground or a live alternate) that the ladder may not take: held for the process (<see cref="NoteHolds"/>).</summary>
     public IReadOnlyList<string> LadderHeld { get; }
 

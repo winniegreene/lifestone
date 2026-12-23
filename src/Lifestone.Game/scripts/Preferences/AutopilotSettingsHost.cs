@@ -139,6 +139,11 @@ public static class AutopilotSettingsHost
             Log.Warn("autopilot", "autopilot settings: " + note, ("file", rules.File));
         }
 
+        if (rules.SwingQuestsTodo is { } todo)
+        {
+            Log.Warn("autopilot", todo, ("file", rules.File));
+        }
+
         var noted = rules.NoteHolds(options.ApproachHolds);
         Log.Info("autopilot", "autopilot settings: where she may hunt", ("file", rules.File), ("ladder_held", noted.Count == 0 ? "none" : string.Join(",", noted)),
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
