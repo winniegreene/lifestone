@@ -179,11 +179,39 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
         var state = climb.H.State;
         climb.H.R.Reducer.OnPrivateUpdate(climb.H.R.Context, new PrivateUpdateMsg(PrivateUpdateKind.PropertyInt, 1, PlayerQualities.CoinValueProperty, 10_000_000, default, default, default));
         var ladder = LadderLoader.For(state);
-        var ground = GroundCatalog.All.First(g => g.Scriveners.Count > 0 && ladder.Rungs.All(r => ScrivenerLearnPlan.RungOf(ladder, g.Key, r.Band.From) is null));
+        var ground = Unnamed(ladder);
         var rung = ScrivenerLearnPlan.RungOf(ladder, ground.Key, state);
         Assert.Same(ladder.RungFor(Level), rung);
         var due = new LogisticsCounters(ground, learnHolds: new LearnHolds()).LearnDue(state);
         Assert.Contains(due!.Spell!.SpellId, EverySpellKeep.PlanNeeds(state, ground, rung!, []).Where(n => n.Kind == LearnNeedKind.Due).Select(n => n.Spell!.SpellId));
+    }
+
+    /// <summary>
+    /// The scroll rule plans such a ground the same way, for the sale and for the loot of a fight: what it keeps on a rung's ground it keeps there. A level VII has no other keeper, since no scrivener sells it
+    /// (<see cref="CarriedScrolls"/>). A character that climbs no ladder keeps none there.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void On_a_ground_no_rung_names_a_looted_level_VII_is_kept_to_be_read(bool mage)
+    {
+        const int Level = 32;
+        var climb = new SpendClimb(fixture.Dats, mage ? Policies.Climber() : Policies.Swordsman(), bot: null);
+        climb.To(Level);
+        var state = climb.H.State;
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        var seventh = state.Policy.Role.Buffs.LineNamed("Armor Self")!.Spells[6];
+        var scroll = ScrollKeepRuleTests.Scroll(1, seventh.Name, seventh.Id);
+        Assert.Null(CarriedScrolls.KeepReason(scroll, state.Self.Spellbook, state.Self.Qualities, spells));
+        var (rungs, unnamed) = (GroundOf(state.Policy.Role, Level)!.Value.Ground, Unnamed(LadderLoader.For(state)));
+
+        string? Sale(HuntingGround ground) => SaleContext.For(state, ground, null, spells).ScrollKeep(scroll);
+        string? Loot(HuntingGround ground) => ScrollKeepRule.HookFor(() => state, ground.Key, spells)(scroll);
+        Assert.NotNull(Sale(rungs));
+        Assert.Equal((Sale(rungs), Sale(rungs), Sale(rungs)), (Sale(unnamed), Loot(rungs), Loot(unnamed)));
+
+        state.Policy = CharacterPolicy.Other;
+        Assert.Equal((null, null), (Sale(unnamed), Loot(unnamed)));
     }
 
     /// <summary>A level over the shops' last that he read from loot and lands is no reason to buy a lower one: the line is his own profile's, which hers does not hold.</summary>
@@ -220,6 +248,9 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
             Assert.Equal(EverySpellTier.Bootstrap, Tier("Focus Self"));
         }
     }
+
+    /// <summary>A ground with scriveners at home that no rung of the ladder names.</summary>
+    private static HuntingGround Unnamed(Ladder ladder) => GroundCatalog.All.First(g => g.Scriveners.Count > 0 && ladder.Rungs.All(r => ScrivenerLearnPlan.RungOf(ladder, g.Key, r.Band.From) is null));
 
     private static (LadderRung Rung, HuntingGround Ground)? GroundOf(CharacterRole role, int level) =>
         LadderLoader.For(role).Rungs.FirstOrDefault(r => r.Band.Holds(level)) is { } rung && ScrivenerLearnPlan.PlayedGround(rung) is { } key && GroundCatalog.TryGet(key) is { } ground ? (rung, ground) : null;
