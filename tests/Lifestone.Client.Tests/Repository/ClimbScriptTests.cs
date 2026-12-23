@@ -116,32 +116,30 @@ public sealed class ClimbScriptTests
     }
 
     /// <summary>
-    /// One start at a time on an account. The server ends the session that has the account when another signs in, so the second start is refused by name, with what the first one said of itself, and another climber's account is free meanwhile. The lock
-    /// goes with the process that holds it.
+    /// One start at a time on an account. The server ends the session that has the account when another signs in, so a start beside a run is refused by name, with what that run said of itself, and another climber's account is free meanwhile. The
+    /// lock goes with the process that holds it. Two processes take it here as two launchers do.
     /// </summary>
     [Fact]
     public void A_start_beside_a_run_on_the_same_account_is_refused_by_name()
     {
         var dir = Path.Combine(Path.GetTempPath(), "lifestone-climb-lock-" + Guid.NewGuid().ToString("N"));
-        IReadOnlyList<string> Starts(string run)
-        {
-            var started = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; foreach ($name in 'Hazzard', 'Qwinnie') {{ $hold = Lock-ClimbAccount -Who (Get-ClimbClimber -Name $name) -Folder '{dir}' -Run '{run}'; \"$name $([bool]$hold.Lock) [$($hold.Refusal)]\" }}");
-            Assert.Equal(0, started.ExitCode);
-            return Lines(started.Output);
-        }
-
+        Directory.CreateDirectory(dir);
         try
         {
-            string[] free = ["Hazzard True []", "Qwinnie True []"];
-            Assert.Equal(free, Starts("logs in A"));
-            using (File.Open(Path.Combine(dir, "hazzard.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            {
-                Assert.Equal(
-                    ["Hazzard False [a run of Hazzard that this launcher started has not ended (logs in A). A second sign-in to the account hazzard would throw it off the server, so nothing was started]", "Qwinnie True []"],
-                    Starts("logs in B"));
-            }
+            var start = Path.Combine(dir, "start.ps1");
+            File.WriteAllText(start, $$"""
+                param([string] $Run, [string] $Names, [string] $Beside = '')
+                Import-Module '{{Module}}' -Force -DisableNameChecking
+                foreach ($name in $Names -split ',') {
+                    $hold = Lock-ClimbAccount -Who (Get-ClimbClimber -Name $name) -Folder '{{dir}}' -Run $Run
+                    "$Run $name $([bool]$hold.Lock) [$($hold.Refusal)]"
+                    if ($Beside) { & (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -Run $Beside -Names 'Hazzard,Hazzard,Qwinnie' }
+                }
+                """);
+            const string Refused = "second Hazzard False [a run of Hazzard that this launcher started has not ended (first). A second sign-in to the account hazzard would throw it off the server, so nothing was started]";
 
-            Assert.Equal(free, Starts("logs in C"));
+            Assert.Equal(["first Hazzard True []", Refused, Refused, "second Qwinnie True []"], Lines(Pwsh("-File", start, "-Run", "first", "-Names", "Hazzard", "-Beside", "second").Output));
+            Assert.Equal(["third Hazzard True []", "third Qwinnie True []"], Lines(Pwsh("-File", start, "-Run", "third", "-Names", "Hazzard,Qwinnie").Output));
         }
         finally
         {
