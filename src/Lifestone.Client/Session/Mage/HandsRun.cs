@@ -55,6 +55,9 @@ public sealed class HandsRun
     /// <summary>True once something was put on or put away.</summary>
     public bool Changed => _did.Count > 0;
 
+    /// <summary>The weapons and shields put on.</summary>
+    public int PutOnCount { get; private set; }
+
     /// <summary>One step at the session clock's <paramref name="now"/>.</summary>
     /// <param name="session">The session.</param>
     /// <param name="now">The session clock's seconds.</param>
@@ -142,6 +145,7 @@ public sealed class HandsRun
             if (!_reads)
             {
                 _did.Add(What);
+                PutOnCount += piece == 0 ? 0 : 1;
             }
 
             return true;

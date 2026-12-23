@@ -72,6 +72,12 @@ public static class RoleHands
 
     internal static bool InHand(GameState state, uint guid) => state.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped;
 
+    /// <summary>True when the hands or the packs hold a one-handed weapon of the role's skill, or one that is not read yet.</summary>
+    /// <param name="state">The read model.</param>
+    internal static bool HoldsWeapon(GameState state) => Candidates(state).Any(c => IsWeapon(c) && MayBeOf(c, state.Policy.Role.WeaponSkill));
+
+    private static bool MayBeOf(GearCandidate c, uint? skill) => c.Appraisal is not { IsNotFound: false } a || (uint?)a.WeaponSkill == skill;
+
     /// <summary>
     /// The best weapon of the role's skill it may wield (<see cref="WeaponJudge"/>) and the best shield (the highest armour level, then the lighter). A pinned one in the hand stays. One with no appraisal is named and in no choice.
     /// ACE folds the wielder's auras into the weapon in the hand alone, so its appraisal must be read there (<see cref="HandsRun"/> does).
@@ -91,7 +97,7 @@ public static class RoleHands
         var auras = WeaponAuras.Of(state);
         var candidates = Candidates(state);
         var weapon = Best(
-            [.. candidates.Where(c => IsWeapon(c) && (c.Appraisal is not { IsNotFound: false } a || (uint?)a.WeaponSkill == skill))],
+            [.. candidates.Where(c => IsWeapon(c) && MayBeOf(c, skill))],
             string.Create(CultureInfo.InvariantCulture, $"no one-handed weapon of skill {skill} is held"),
             c => WeaponJudge.Of(c.Appraisal!, InHand(state, c.Guid), auras, quickness) is { } w ? (w.Score, w.ToString()) : null);
         var shield = Best(

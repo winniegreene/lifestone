@@ -95,7 +95,19 @@ internal sealed class HandsServer
         return guid;
     }
 
-    /// <summary>The guid leaves the character (a drop at a death).</summary>
+    /// <summary>True for an item this server answers for.</summary>
+    public bool Owns(uint guid) => _items.ContainsKey(guid);
+
+    /// <summary>A death moved the item to the corpse: it is in no hand, and it may come back.</summary>
+    public void Dropped(uint guid)
+    {
+        if (_items.TryGetValue(guid, out var i))
+        {
+            _items[guid] = (i.Item, 0);
+        }
+    }
+
+    /// <summary>The guid leaves the character for good.</summary>
     public void Lose(uint guid)
     {
         _items.Remove(guid);
