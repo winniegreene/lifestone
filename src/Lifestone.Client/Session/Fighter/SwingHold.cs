@@ -37,7 +37,7 @@ internal sealed class SwingHold
     /// <summary>The refill after a swing at full power, in seconds: ACE's wait is the power itself (Player_Melee.cs:367-371).</summary>
     public const double FullRefillSeconds = 1.0;
 
-    /// <summary>The longest turn ACE waits for before a swing, in seconds: half a circle at the human turn speed (<c>Creature.GetRotateDelay</c>, Creature_Navigation.cs:186; the speed is the motion table's, read in SwingHoldDatTests).</summary>
+    /// <summary>The longest turn ACE waits for before a swing, in seconds: half a circle at the human turn speed (<c>Creature.GetRotateDelay</c>, Creature_Navigation.cs:186; the speed is the motion table's, 1.5 radians a second, read in SwingReachDatTests).</summary>
     public const double HalfTurnSeconds = 2.1;
 
     /// <summary>What a second end message may be late by beyond the server's own wait, in seconds: its tick and the link. Lifestone's own.</summary>

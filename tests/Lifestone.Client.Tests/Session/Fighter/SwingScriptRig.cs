@@ -154,7 +154,13 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     public bool LineClear
     {
-        set => _shots.Clear = value;
+        set => _shots.Passes = (_, _) => value;
+    }
+
+    /// <summary>Whether his body passes between two places.</summary>
+    public Func<Vector3, Vector3, bool> Passes
+    {
+        set => _shots.Passes = value;
     }
 
     public bool BodiesKnown
@@ -174,9 +180,11 @@ internal sealed class SwingScriptRig : IGameSessionView
     }
 
     /// <summary>Moves a creature to <paramref name="gap"/> metres from his body.</summary>
-    public void Step(uint guid, float gap) => A.W.H.R.Reducer.OnUpdatePosition(
-        A.W.H.R.Context,
-        new UpdatePositionMsg(guid, PositionFlags.Grounded, ReducerHarness.Position(Cell, 10, _body.Y + gap + (2 * BodyRadius)), null, null, 1, ++_stamp, 1, 1));
+    public void Step(uint guid, float gap) => Put(guid, ReducerHarness.Position(Cell, 10, _body.Y + gap + (2 * BodyRadius)));
+
+    /// <summary>Moves a creature to a place.</summary>
+    public void Put(uint guid, AcPosition at) =>
+        A.W.H.R.Reducer.OnUpdatePosition(A.W.H.R.Context, new UpdatePositionMsg(guid, PositionFlags.Grounded, at, null, null, 1, ++_stamp, 1, 1));
 
     /// <summary>A creature dies by something else than his swing.</summary>
     public void Dies(uint guid)
@@ -492,7 +500,10 @@ internal sealed class SwingScriptRig : IGameSessionView
         /// <summary>The taps that ended a walk of the server's.</summary>
         public int Taps { get; private set; }
 
-        public CellFrame Position => new(Cell, new AcFrame(new Vector3(10, Y, 30), Quaternion.Identity));
+        /// <summary>A place of its own, instead of <see cref="Y"/>.</summary>
+        public CellFrame? At { get; set; }
+
+        public CellFrame Position => At ?? new(Cell, new AcFrame(new Vector3(10, Y, 30), Quaternion.Identity));
 
         public bool OnGround => !Airborne;
 
@@ -534,7 +545,7 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     private sealed class Shots : IShotCheck
     {
-        public bool Clear { get; set; } = true;
+        public Func<Vector3, Vector3, bool> Passes { get; set; } = (_, _) => true;
 
         public bool Known { get; set; } = true;
 
@@ -542,7 +553,8 @@ internal sealed class SwingScriptRig : IGameSessionView
 
         public ShotBody? Body(WorldObject o) => Known ? new ShotBody(1.8f, BodyRadius, BodyRadius) : null;
 
-        public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) => new BoltSweepResult(Clear ? BoltLine.Clear : BoltLine.Blocked, Clear ? to : from);
+        public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) =>
+            Passes(from.Origin, to.Origin) ? new BoltSweepResult(BoltLine.Clear, to) : new BoltSweepResult(BoltLine.Blocked, from);
 
         public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => at;
     }
