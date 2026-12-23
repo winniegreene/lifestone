@@ -158,7 +158,10 @@ public sealed class StartupAudit
     /// <summary>D145: the wait on the caster's wield (the recovery table's <see cref="RecoveryFix.WieldCaster"/> fix).</summary>
     public const string WaitCaster = "caster";
 
-    /// <summary>D145: the wait on the magic mode asked of the server.</summary>
+    /// <summary>The wait on the weapon and the shield of a role that swings (<see cref="HandsRun"/>).</summary>
+    public const string WaitHands = "hands";
+
+    /// <summary>D145: the wait on the fight mode asked of the server.</summary>
     public const string WaitStance = "stance";
 
     /// <summary>D145: the seconds the audit waits for the session's queued and in-flight actions to end before it reads the state (Lifestone's own: the Action API's longest timeout is a pick-up's 25 s); past it the audit goes on, named.</summary>
@@ -185,7 +188,10 @@ public sealed class StartupAudit
     /// <summary>The caster check's finding: <c>pick</c> (held, the gear plan's pick), <c>held</c> (held, another would beat it), <c>rewielded</c>, <c>none</c> (no caster anywhere) or <c>gap</c>.</summary>
     public string Caster { get; set; } = "unread";
 
-    /// <summary>The stance check's finding: <c>magic</c>, <c>magic-set</c>, <c>left</c> (the next station sets its own) or <c>gap</c>.</summary>
+    /// <summary>The caster check's finding for a role that swings, in its place in the summary: <c>right</c> (nothing to do), <c>set</c> (weapon or shield put on) or <c>gap</c>; null for a role that fights with a caster.</summary>
+    public string? Hands { get; set; }
+
+    /// <summary>The stance check's finding: the role's fight mode (<c>magic</c>, <c>melee</c>), the mode with <c>-set</c>, <c>left</c> (the next station sets its own) or <c>gap</c>.</summary>
     public string Stance { get; set; } = "unread";
 
     /// <summary>The buff lines due under the re-buff margin when the buff check read them (0 when none, or when the armour memory was not seeded).</summary>
@@ -277,7 +283,7 @@ public sealed class StartupAudit
 
     /// <summary>The summary line.</summary>
     public string Summary() => $"{LinePrefix}: place={Place} bind={Bind} portal_tie={PortalTie} kit={Kit} corpse={Corpse} buffs={Buffs} packs={(Packs == "pending" ? "unread" : Packs)} worn_restored={(WornRestored < 0 ? "unread" : WornRestored.ToString(System.Globalization.CultureInfo.InvariantCulture))}"
-        + string.Create(CultureInfo.InvariantCulture, $" alive={Alive} travel={Travel} hostiles={Hostiles} windows={Windows} caster={Caster} stance={Stance} buffs_due={BuffsDue} spirit={Spirit} vitals={Vitals} corpses_in_view={(CorpsesInView < 0 ? "unread" : CorpsesInView.ToString(CultureInfo.InvariantCulture))} why={Why}");
+        + string.Create(CultureInfo.InvariantCulture, $" alive={Alive} travel={Travel} hostiles={Hostiles} windows={Windows} {(Hands is null ? "caster=" + Caster : "hands=" + Hands)} stance={Stance} buffs_due={BuffsDue} spirit={Spirit} vitals={Vitals} corpses_in_view={(CorpsesInView < 0 ? "unread" : CorpsesInView.ToString(CultureInfo.InvariantCulture))} why={Why}");
 
     /// <summary>One check's line: <c>autopilot audit &lt;check&gt;: &lt;finding&gt;; fix=&lt;fix&gt;</c>.</summary>
     /// <param name="check">The check's name.</param>

@@ -25,7 +25,8 @@ public sealed partial class AutopilotScenario
 
     private readonly List<BuffCycle.LineState> _auditLines = [];
     private RecoveryFixRun? _auditFix; // the caster's wield of the audit in progress (the recovery table's fix)
-    private ActionHandle? _auditAction; // the close of a corpse or the magic mode the audit asked, in flight
+    private HandsRun? _auditHands; // the hands of a role that swings, in the audit in progress
+    private ActionHandle? _auditAction; // the close of a corpse or the fight mode the audit asked, in flight
     private uint _auditCloseGuid;
     private ActionHandle? _auditTradeClose; // the close of an open secure trade the audit asked, in flight
     private uint _auditTradePartner;
@@ -326,6 +327,11 @@ public sealed partial class AutopilotScenario
     private ScenarioStatus? CasterStep(IGameSessionView session, StartupAudit audit)
     {
         var state = session.State;
+        if (state.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            return HandsStep(session, audit);
+        }
+
         if (_auditFix is null)
         {
             var casters = PackCasters(state);
@@ -379,6 +385,53 @@ public sealed partial class AutopilotScenario
         var now = CombatModeGuard.Read(state).Caster;
         audit.Note(now is null ? "caster re-wielded" : $"caster re-wielded ('{now.Name}')");
         _log.Info(LogCategory, StartupAudit.Line("caster", "the hands held no caster", string.Create(CultureInfo.InvariantCulture, $"wield-caster: {why}{(now is null ? string.Empty : $" ('{now.Name}' 0x{now.Guid:X8} wcid {now.Weenie.WeenieClassId})")}")));
+        return null;
+    }
+
+    /// <summary>
+    /// The caster step of a role that swings: the weapon and the shield in its hands (<see cref="HandsRun"/>, which checks each after). Hands it cannot fight with are a named gap and no stop: the fight's own refusal goes to the recovery table.
+    /// </summary>
+    private ScenarioStatus? HandsStep(IGameSessionView session, StartupAudit audit)
+    {
+        _auditHands ??= new HandsRun();
+        var status = _auditHands.Step(session, _clock);
+        if (status == HandsStatus.Running)
+        {
+            if (audit.BeginWait(StartupAudit.WaitHands, _clock))
+            {
+                _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitHands, $"the hands hold {RoleHands.Names(session.State)}: the weapons and shields held are read and the best put on (checked after)"));
+            }
+
+            return ScenarioStatus.Running;
+        }
+
+        var run = _auditHands;
+        _auditHands = null;
+        audit.EndWait();
+        audit.CasterDone = true;
+        if (status == HandsStatus.Failed)
+        {
+            audit.Hands = "gap";
+            audit.Note("no weapon in the hands");
+            _log.Error(LogCategory, StartupAudit.Line("hands", run.Why, "failed: no stop here: the fight's own refusal goes to the recovery table, which tries the hands again"));
+            return null;
+        }
+
+        audit.Hands = run.Gap is not null ? "gap" : run.Changed ? "set" : "right";
+        if (run.Changed)
+        {
+            audit.Note($"{RoleHands.Names(session.State)} in the hands");
+        }
+
+        if (run.Gap is { } gap)
+        {
+            _log.Warn(LogCategory, StartupAudit.Line("hands", run.Why, "gap: " + gap));
+        }
+        else
+        {
+            _log.Info(LogCategory, StartupAudit.Line("hands", run.Why, run.Changed ? "put on, checked after" : "none"));
+        }
+
         return null;
     }
 
@@ -536,20 +589,24 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// 5e (D145): the combat stance. On the ground with a caster held the fight's magic mode is asked and checked after (the mode reads magic, D141); a contrary answer is a named gap (the fight's own mode step asks again and its typed
-    /// failure goes to the recovery table). Elsewhere the next station sets its own mode.
+    /// 5e (D145): the combat stance. On the ground, with what it needs in the hands (<see cref="RoleHands.Armed"/>), the role's fight mode is asked and checked after (D141); a contrary answer is a named gap (the fight's own mode step asks
+    /// again and its typed failure goes to the recovery table). Elsewhere the next station sets its own mode.
     /// </summary>
     private ScenarioStatus? StanceStep(IGameSessionView session, StartupAudit audit)
     {
         var state = session.State;
+        var wanted = RoleHands.FightMode(state.Policy.Role);
+        var wantedName = ModeName((int)wanted);
         if (_auditAction is null)
         {
             var mode = state.Self.Qualities.CombatMode;
-            if (audit.Place != "ground" || !HeldCaster.Held(state) || mode == CombatModes.Magic)
+            var swings = state.Policy.Role.Attack == RoleAttack.Swing;
+            if (audit.Place != "ground" || !RoleHands.Armed(state) || mode == (int)wanted)
             {
-                audit.Stance = mode == CombatModes.Magic ? "magic" : "left";
-                var fix = mode == CombatModes.Magic ? "none"
-                    : audit.Place != "ground" ? "none: not on the ground: the next station sets its own mode (the buff and the travels enter magic, a vendor peace)"
+                audit.Stance = mode == (int)wanted ? wantedName : "left";
+                var fix = mode == (int)wanted ? "none"
+                    : audit.Place != "ground" ? "none: not on the ground: the next station sets its own mode " + (swings ? "(a fight enters melee, a vendor peace)" : "(the buff and the travels enter magic, a vendor peace)")
+                    : swings ? "none: no weapon is in the hands (the hands check names it)"
                     : "none: no caster is held, and the magic mode needs one (the caster check names it)";
                 _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(mode), fix));
                 audit.StanceDone = true;
@@ -557,10 +614,10 @@ public sealed partial class AutopilotScenario
             }
 
             _auditModeBefore = mode;
-            _auditAction = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+            _auditAction = session.Actions.SetCombatMode(wanted, ActionSource.Automation);
             if (audit.BeginWait(StartupAudit.WaitStance, _clock))
             {
-                _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitStance, $"the magic mode is asked (the stance was {ModeName(mode)})"));
+                _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitStance, $"the {wantedName} mode is asked (the stance was {ModeName(mode)})"));
             }
 
             return ScenarioStatus.Running;
@@ -574,16 +631,16 @@ public sealed partial class AutopilotScenario
         var after = state.Self.Qualities.CombatMode;
 
         var answer = _auditAction.Outcome is { } o ? o.Kind + (o.Detail is null ? string.Empty : " (" + o.Detail + ")") : string.Create(CultureInfo.InvariantCulture, $"no answer within {StartupAudit.FixActionSeconds:0} s");
-        if (after == CombatModes.Magic)
+        if (after == (int)wanted)
         {
-            audit.Stance = "magic-set";
-            audit.Note("magic stance set");
-            _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the magic mode asked: {answer}; after: magic"));
+            audit.Stance = wantedName + "-set";
+            audit.Note(wantedName + " stance set");
+            _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the {wantedName} mode asked: {answer}; after: {wantedName}"));
         }
         else
         {
             audit.Stance = "gap";
-            _log.Warn(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the magic mode asked: {answer}; after: {ModeName(after)}: gap: the fight's own mode step asks again, and its typed failure goes to the recovery table"));
+            _log.Warn(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the {wantedName} mode asked: {answer}; after: {ModeName(after)}: gap: the fight's own mode step asks again, and its typed failure goes to the recovery table"));
         }
 
         _auditAction = null;

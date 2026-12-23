@@ -1995,6 +1995,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _packSorter = null;
         _wornRestorer = null;
         _auditFix = null; // M5 7 P7n: nothing of an earlier audit's fixes is carried
+        _auditHands = null;
         _auditAction = null;
         _auditTradeClose = null;
         _auditTradeChecked = false;
@@ -2036,7 +2037,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         // M6 6 MF (m6-climber-start-weapon): a caster in the hands before the bind and the portal tie. The bind station's Lifestone Tie is a cast, and item 2's live window had it refused once with a weapon wielded (the NoCasterHeld
         // recovery then wielded the Training Wand); now the caster check acts first, checked after, and the bind casts with a caster held. Its wait resumes here; the bind and the tie run once the caster is in.
-        if (resume is null or StartupAudit.WaitCaster)
+        if (resume is null or StartupAudit.WaitCaster or StartupAudit.WaitHands)
         {
             if (!audit.CasterDone && CasterStep(session, audit) is { } caster)
             {

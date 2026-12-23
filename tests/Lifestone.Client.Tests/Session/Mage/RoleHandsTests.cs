@@ -1,6 +1,5 @@
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Net.Diagnostics;
@@ -265,11 +264,7 @@ public sealed class RoleHandsTests
         public World(CharacterPolicy? policy = null)
         {
             Hands = new HandsServer(R);
-            R.H.Describe(new PlayerDescriptionMsg
-            {
-                Attributes = [.. new uint[] { 1, 2, 3, 4, 5, 6 }.Select(id => new AttributeDesc(id, 0, id is FighterTemplate.Strength or FighterTemplate.Coordination ? 100u : 10u, 0))],
-                Skills = [.. new uint[] { FighterTemplate.HeavyWeapons, FighterTemplate.Shield }.Select(id => new SkillDesc(id, 0, 1, SkillRules.TrainedClass, 0, 5, 0, 0))],
-            });
+            R.H.Describe(SwordsmanSheet.Description());
             State.Policy = policy ?? Policies.Swordsman();
         }
 

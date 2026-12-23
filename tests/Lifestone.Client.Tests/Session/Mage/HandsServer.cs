@@ -20,6 +20,9 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
 
     /// <summary>More PropertyInts of its appraisal (a wield requirement).</summary>
     public IReadOnlyDictionary<uint, int> Ints { get; init; } = new Dictionary<uint, int>();
+
+    /// <summary>The stack's size; <see cref="Burden"/> is the whole stack's.</summary>
+    public ushort Stack { get; init; } = 1;
 }
 
 /// <summary>
@@ -70,11 +73,12 @@ internal sealed class HandsServer
             {
                 Weenie = basis.Weenie with
                 {
-                    Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Burden,
+                    Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize,
                     WeenieClassId = item.Wcid,
                     ContainerId = container ?? WorldActionRig.Player,
                     ValidLocations = (uint)item.Valid,
                     Burden = (ushort)item.Burden,
+                    StackSize = item.Stack,
                 },
             },
             isUpdate: false);
