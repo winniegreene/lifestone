@@ -9,10 +9,12 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
+using Lifestone.Net.Messages;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -200,6 +202,39 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         CreditLine[] defence = [new(MageTemplate.MeleeDefense, 1)];
         Assert.Equal(CreditStepKind.Done, SkillCreditPlan.Next(defence, 1, static _ => false, CharacterRole.WarMage).Kind);
         Assert.Equal(CreditStepKind.Train, SkillCreditPlan.Next(defence, 1, static _ => false, His).Kind);
+    }
+
+    /// <summary>
+    /// The level up job over the scripted ACE, from the file's word to the send: the creation planned for the character's role from the dats, that role's order, and the next skill of it trained for exactly the credits it holds.
+    /// The mage at 26 with Life Magic trained goes on to Item Enchantment.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false, 9, 12, FighterTemplate.LifeMagic, "Life Magic 12, Creature Enchantment 8")]
+    [InlineData(false, 26, 8, FighterTemplate.CreatureEnchantment, "Life Magic 12, Creature Enchantment 8")]
+    [InlineData(true, 26, 8, FighterTemplate.ItemEnchantment, "Item Enchantment 8, Mana Conversion 6, Creature Enchantment 8")]
+    public void The_level_up_job_trains_the_next_skill_of_the_roles_order(bool mage, int level, int credits, uint next, string order)
+    {
+        var policy = mage ? Policies.Climber() : Policies.Swordsman();
+        var world = new AutopilotRig.ApWorld(LadderLoader.For(policy.Role).RungFor(level).GroundKey!, output, atHome: false);
+        var h = world.Trip.Vendor.H;
+        void Tell(PrivateUpdateKind kind, uint key, long value, SkillDesc skill = default) => h.R.Reducer.OnPrivateUpdate(h.R.Context, new PrivateUpdateMsg(kind, 1, key, value, default, default, skill));
+        world.Level(level);
+        Tell(PrivateUpdateKind.PropertyInt, PlayerQualities.AvailableSkillCreditsProperty, credits);
+        foreach (var later in policy.Role.CreditOrderWithBot.SkipWhile(id => id != next))
+        {
+            Tell(PrivateUpdateKind.Skill, later, 0, new SkillDesc(later, 0, 1, HeadlessCharacter.UntrainedSkill, 0, 0, 0, 0.0));
+        }
+
+        var c = world.Context();
+        var job = new AutopilotScenario(
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = false, CharacterPolicy = policy },
+            world.Factory,
+            new JourneyContext { Character = c.Character, Account = c.Account, Log = c.Log, Travel = c.Travel, Spells = c.Spells, Dungeon = c.Dungeon, Dats = fixture.Dats });
+        world.Run(job, until: _ => h.Net.Of(FakeSendKind.TrainSkill).Any());
+
+        var sent = Assert.Single(h.Net.Of(FakeSendKind.TrainSkill));
+        Assert.Equal((next, credits), (sent.Guid, sent.Index));
+        Assert.Contains(world.Lines, l => l.Contains("ladder: credits: the creation left ", StringComparison.Ordinal) && l.EndsWith(": " + order, StringComparison.Ordinal));
     }
 
     /// <summary>Every level's total and odd amounts beside it.</summary>
