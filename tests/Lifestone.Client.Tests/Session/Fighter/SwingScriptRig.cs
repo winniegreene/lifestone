@@ -122,8 +122,8 @@ internal sealed class SwingScriptRig : IGameSessionView
     /// <summary>The server says nothing at all.</summary>
     public bool Deaf { get; set; }
 
-    /// <summary>The server refuses his target with a line of text ("You cannot attack ...").</summary>
-    public bool Untouchable { get; set; }
+    /// <summary>How many attacks the server refuses with a line of text ("You cannot attack ...") before it takes one.</summary>
+    public int Refusals { get; set; }
 
     /// <summary>The client gets a second end message this many seconds after the server sent it.</summary>
     public double LateEndDelay { get; set; }
@@ -303,13 +303,13 @@ internal sealed class SwingScriptRig : IGameSessionView
             return;
         }
 
-        if (Untouchable)
+        if (Refusals > 0 || !Lives(target))
         {
-            A.Transient("You cannot attack " + TargetName);
-        }
+            if (Refusals-- > 0)
+            {
+                A.Transient("You cannot attack " + TargetName);
+            }
 
-        if (Untouchable || !Lives(target))
-        {
             AttackDone();
             return;
         }

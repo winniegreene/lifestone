@@ -133,9 +133,25 @@ public sealed class SwingRunTests
     [Fact]
     public void A_target_the_server_will_not_swing_at_is_refused_after_two_asks()
     {
-        _rig.Untouchable = true;
+        _rig.Refusals = 2;
         Assert.True(Start());
         Assert.Equal(0, UntilEnded(SwingEnd.Refused, asks: 2, cancels: 0).Swings);
+    }
+
+    [Fact]
+    public void Asks_without_a_swing_count_only_in_a_row()
+    {
+        _rig.Refusals = 1;
+        Assert.True(Start());
+        for (var swings = 1; swings <= 2; swings++)
+        {
+            Until(() => _run.Report.Swings == swings);
+            (_rig.StepsOff, _rig.Refusals) = (true, 1);
+        }
+
+        _rig.Blows.Enqueue(Blow.Hit);
+        _rig.Blows.Enqueue(Blow.Kill);
+        Assert.Equal((6, 3), (UntilEnded(SwingEnd.Killed, asks: 6, cancels: 0).Sends, _run.Report.Swings));
     }
 
     [Fact]
@@ -409,6 +425,31 @@ public sealed class SwingRunTests
         _rig.A.Api.KillSwitch = true;
         _run.Stop("the switch is on", _rig.Now);
         UntilEnded(SwingEnd.Stopped, asks: 1, cancels: 1);
+    }
+
+    [Fact]
+    public void A_stop_the_kill_switch_threw_away_goes_out_as_the_hosts()
+    {
+        _rig.Silent = true;
+        Assert.True(Start());
+        _rig.Run(_run, 0.3);
+        _run.Stop("he flees", _rig.Now); // waits behind the attack, which has no answer yet
+        Assert.Equal((1, 0), (_rig.Asks, _rig.Cancels));
+        _rig.A.Api.KillSwitch = true;
+        _rig.Run(_run, 0.3);
+        _rig.Silent = false;
+        UntilEnded(SwingEnd.Stopped, asks: 1, cancels: 1, seconds: 2);
+    }
+
+    [Fact]
+    public void A_run_dropped_after_its_stop_sends_no_second_cancel()
+    {
+        Assert.True(Start());
+        Until(() => _run.Report.Swings == 1);
+        _run.Stop("he flees", _rig.Now);
+        _run.Dispose();
+        _rig.Run(null, 3);
+        Assert.Equal((1, 0u), (_rig.Cancels, _rig.Held));
     }
 
     [Fact]
