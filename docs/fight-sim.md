@@ -644,6 +644,10 @@ A character who holds a melee weapon and no caster swings it (`tools/fight-sim/S
 - **The sample.** ACE's evade chance is read off one strike at each of the creature's 20 spawns. The rest are made
   with Overpower, which passes ACE's evade roll by and changes nothing else, so all `--casts` strikes land. Every
   height and power meets the same rolls: two swings differ by what they do and not by their draws.
+- **The attacks on him** are sampled as those on a caster are, with his stamina full and again at 0. With Recklessness
+  trained they are sampled a third time, with a power it counts at on his bar: ACE adds it to the hits on him as it
+  does to his own (`Player_Combat.cs` `GetRecklessnessMod`). A fight reads the sample that fits the swing he is using
+  and the stamina he has.
 - **His stamina** pays for each swing as it starts, 1 for each hit on him and 1 for each evade that his Endurance does
   not spare (`Player_Combat.cs` `TakeDamage`, `OnEvade`). His heartbeat gives some back at the rate of a combat mode.
   At 0 ACE reads his power and his Melee and Missile Defense as 0, and the fight goes on with samples taken that way.

@@ -54,11 +54,25 @@ internal sealed record SwingHits(DamageType Element, IReadOnlyList<(double Lands
     public int Draw(int spawn, Random random) => Spawns[spawn] is var (lands, hits) && random.NextDouble() < lands && hits.Length > 0 ? hits[random.Next(hits.Length)] : 0;
 }
 
+/// <summary>What ACE reads of him for an attack on him, beyond his sheet.</summary>
+internal enum Guard
+{
+    /// <summary>He has stamina, and Recklessness adds nothing to a hit on him.</summary>
+    Plain,
+
+    /// <summary>Recklessness adds to a hit on him as it does to his own: he has it trained, and the power on his bar is one it counts at (Player_Combat.cs GetRecklessnessMod).</summary>
+    Reckless,
+
+    /// <summary>He is out of stamina: his power and his Melee and Missile Defense read as 0 (Player_Melee.cs PowerLevel, Creature_Combat.cs GetEffectiveDefenseSkill).</summary>
+    Spent,
+}
+
 /// <summary>One swing he can choose against a creature: a height and a power.</summary>
 internal sealed class Swing(SwingsOn on, AttackHeight height, float power)
 {
     private readonly SwingMotion?[] _motions = new SwingMotion?[2];
     private readonly SwingHits?[] _hits = new SwingHits?[4];
+    private Guard? _guard;
     private SwingVerdict? _kill;
 
     public AttackHeight Height { get; } = height;
@@ -72,6 +86,9 @@ internal sealed class Swing(SwingsOn on, AttackHeight height, float power)
 
     /// <summary>What a strike of it does, by his stamina at the swing's start (its motion and attack type) and at the strike (its power modifier).</summary>
     public SwingHits Hits(bool spentAtStart, bool spentAtStrike) => _hits[(spentAtStart ? 2 : 0) + (spentAtStrike ? 1 : 0)] ??= on.Strike(this, spentAtStart, spentAtStrike);
+
+    /// <summary>What the attacks on him meet while he fights with it: its power stays on his bar from one swing to the next.</summary>
+    public Guard GuardAt(bool spent) => spent ? Guard.Spent : _guard ??= on.GuardWith(this);
 
     /// <summary>The power bar's refill after the animation, on the passes: the power in seconds, a fifth less with two weapons (Player_Melee.cs Attack). None when he is out of stamina at the animation's end.</summary>
     public double Refill => Swings.OnPass(Power * Swings.RefillShare(on.Him));
@@ -94,8 +111,7 @@ internal sealed class SwingsOn : IDisposable
     private readonly Options _options;
     private readonly int _strikes;
     private readonly IReadOnlyList<Creature> _spawns;
-    private readonly (BlowReport Plain, BlowReport Race)?[] _blows = new (BlowReport, BlowReport)?[2];
-    private readonly BlowLog?[] _logs = new BlowLog?[2];
+    private readonly (BlowReport Plain, BlowReport Race, BlowLog Log)?[] _blows = new (BlowReport, BlowReport, BlowLog)?[3];
 
     /// <param name="him">The player, a melee weapon in his hand (<see cref="Swings.Wields"/>).</param>
     /// <param name="monster">The creature.</param>
@@ -118,6 +134,7 @@ internal sealed class SwingsOn : IDisposable
         Best = All.Where(s => s.Damage > 0).MaxBy(s => s.DamagePerSecond);
         Cheaper = Best is null ? null : All.Where(s => s.Motion(false).Stamina < Best.Motion(false).Stamina && Best.DamagePerSecond < Swings.CheaperWithin * s.DamagePerSecond)
             .OrderBy(s => s.Motion(false).Stamina).ThenByDescending(s => s.DamagePerSecond).FirstOrDefault();
+        With = Best ?? All.FirstOrDefault() ?? new Swing(this, AttackHeight.Medium, 1.0f);
     }
 
     public Player Him { get; }
@@ -139,6 +156,9 @@ internal sealed class SwingsOn : IDisposable
 
     /// <summary>The swing with the most damage a second, or null when none hurts it.</summary>
     public Swing? Best { get; }
+
+    /// <summary>The swing he fights it with: the best one, or another when none hurts it.</summary>
+    public Swing With { get; }
 
     /// <summary>The swing that costs the least stamina of those the best one beats by less than <see cref="Swings.CheaperWithin"/>; null when none costs less than the best.</summary>
     public Swing? Cheaper { get; }
@@ -208,42 +228,52 @@ internal sealed class SwingsOn : IDisposable
         return new SwingHits(element, strikes, passes / Math.Max(1, landed.Values.Sum()), landed, working);
     }
 
-    /// <summary>
-    /// Its attacks on him (<see cref="Blows.Sample"/>), with his stamina full or, <paramref name="spent"/>, at 0, where ACE reads his Melee and Missile Defense as 0 (Creature_Combat.cs GetEffectiveDefenseSkill): each
-    /// attack against him as he is, and as a fight goes, with its debuffs staying on him when it casts any.
-    /// </summary>
-    public (BlowReport Plain, BlowReport Race) ItsBlows(bool spent)
+    /// <summary>What an attack on him meets with the power of <paramref name="swing"/> on his bar and stamina to spare.</summary>
+    internal Guard GuardWith(Swing swing)
     {
-        if (_blows[spent ? 1 : 0] is { } known)
+        _ = Start(swing, spent: false);
+        return Him.GetRecklessnessMod() == 1.0f ? Guard.Plain : Guard.Reckless;
+    }
+
+    /// <summary>
+    /// Its attacks on him (<see cref="Blows.Sample"/>) while he fights with <paramref name="with"/>, a swing at it or at another creature, with his stamina full or, <paramref name="spent"/>, at 0: each attack against him as
+    /// he is, and as a fight goes, with its debuffs staying on him when it casts any. A swing matters to them by its <see cref="Guard"/> alone.
+    /// </summary>
+    public (BlowReport Plain, BlowReport Race, BlowLog Log) ItsBlows(Swing with, bool spent)
+    {
+        ref var blows = ref _blows[(int)with.GuardAt(spent)];
+        if (blows is { } known)
         {
             return known;
         }
 
+        _ = Start(with, spent); // leaves its power on his bar
         var stamina = Him.Stamina.Current;
         Him.UpdateVital(Him.Stamina, spent ? 0 : Him.Stamina.MaxValue);
         AceRandom.Seed(spent ? ~(long)Monster.WeenieClassId : Monster.WeenieClassId);
         var plain = Blows.Sample(Monster, Him, _options.Fights, _options.FightSeconds, applyDebuffs: false);
         var race = plain.Blows.Any(b => b.Kind == BlowKind.SpellDebuff) ? Blows.Sample(Monster, Him, _options.Fights, _options.FightSeconds, applyDebuffs: true) : plain;
         Him.UpdateVital(Him.Stamina, stamina);
-        _blows[spent ? 1 : 0] = (plain, race);
-        return (plain, race);
+        var read = (plain, race, BlowLog.Of(race));
+        blows = read;
+        return read;
     }
 
-    /// <summary><see cref="ItsBlows"/> as the fights read them.</summary>
-    public BlowLog Log(bool spent) => _logs[spent ? 1 : 0] ??= BlowLog.Of(ItsBlows(spent).Race);
-
-    /// <summary>It with <paramref name="swing"/>, all that a fight asks of ACE read now: neither the spawns nor a later change in him matters to it any more.</summary>
-    public SwingFoe Read(Swing swing)
+    /// <summary>It with the swing he fights it with, all that a fight asks of ACE read now, beside any other creature: neither the spawns nor a later change in him matters to it any more.</summary>
+    public SwingFoe Read()
     {
         foreach (var spent in new[] { false, true })
         {
-            _ = swing.Motion(spent);
-            _ = swing.Hits(spent, false);
-            _ = swing.Hits(spent, true);
-            _ = Log(spent);
+            _ = With.Motion(spent);
+            _ = With.Hits(spent, false);
+            _ = With.Hits(spent, true);
+            foreach (var swing in All)
+            {
+                _ = ItsBlows(swing, spent);
+            }
         }
 
-        return new SwingFoe(this, swing);
+        return new SwingFoe(this, With);
     }
 
     public void Dispose()
@@ -422,17 +452,18 @@ internal static class SwingFights
     public static SwingVerdict Race(IReadOnlyList<SwingFoe> pack) => Play(pack[0].On.Fighter, pack, attacked: true, Fights, 20261115 + pack.Count);
 
     /// <summary>The order he kills a mixed pack in: first the creature whose attacks cost him most for each second its kill takes, the caster's own order (<see cref="Commands.MixedDeathChance"/>).</summary>
-    public static IReadOnlyList<SwingFoe> Order(IEnumerable<SwingFoe> pack) => [.. pack.OrderByDescending(f => f.On.ItsBlows(false).Race.DamagePerSecond / Math.Max(f.Swing.Kill.Seconds, 1e-6))];
+    public static IReadOnlyList<SwingFoe> Order(IEnumerable<SwingFoe> pack) => [.. pack.OrderByDescending(f => f.On.ItsBlows(f.Swing, false).Race.DamagePerSecond / Math.Max(f.Swing.Kill.Seconds, 1e-6))];
 
     /// <summary>One fight on his clock.</summary>
     private sealed class Fight(SwingFighter him, IReadOnlyList<SwingFoe> foes, bool attacked, Random random)
     {
-        private readonly BlowCursor?[] _attacks = new BlowCursor?[foes.Count * 2];
+        private readonly BlowCursor?[] _attacks = new BlowCursor?[foes.Count * 3];
         private readonly bool[] _standing = [.. foes.Select(_ => attacked)];
         private double _now;
         private double _heartbeat = random.NextDouble() * Commands.DefaultHeartbeat;
         private double _partial;
         private int _stamina = him.Stamina;
+        private Swing _with = foes[0].Swing;
 
         /// <summary>The health he lost before the last creature fell.</summary>
         public double Taken { get; private set; }
@@ -456,6 +487,7 @@ internal static class SwingFights
             for (var i = 0; i < foes.Count; i++)
             {
                 var (on, swing) = foes[i];
+                _with = swing;
                 To(_now + (i == 0 ? on.Ends.FirstSeconds : on.Ends.SwitchSeconds));
                 var spawn = random.Next(Blows.Spawns);
                 var beats = Commands.HeartbeatOf(on.Monster);
@@ -537,8 +569,12 @@ internal static class SwingFights
             }
         }
 
-        /// <summary>The creature's attacks on him as his stamina is now: two samples run side by side, and the one his stamina does not call for is passed over.</summary>
-        private BlowCursor Attacks(int foe) => _attacks[(foe * 2) + (_stamina == 0 ? 1 : 0)] ??= new BlowCursor(foes[foe].On.Log(_stamina == 0), random);
+        /// <summary>The creature's attacks on him as he stands now: a sample for each <see cref="Guard"/> runs beside the others, and those he does not stand in are passed over.</summary>
+        private BlowCursor Attacks(int foe)
+        {
+            var spent = _stamina == 0;
+            return _attacks[(foe * 3) + (int)_with.GuardAt(spent)] ??= new BlowCursor(foes[foe].On.ItsBlows(_with, spent).Log, random);
+        }
 
         private double NextAttack(int foe, double until)
         {
@@ -686,7 +722,7 @@ internal static class SwingReport
         }
 
         // Its attacks on him.
-        var blows = on.ItsBlows(false);
+        var blows = on.ItsBlows(on.With, false);
         text.AppendLine();
         text.AppendLine(Line($"ITS ATTACKS ON HIM   his health {on.Fighter.Health}, Melee Defense {him.GetEffectiveDefenseSkill(CombatType.Melee)}, Missile Defense {him.GetEffectiveDefenseSkill(CombatType.Missile)}, Magic Defense {him.GetEffectiveMagicDefense()} (his weapon's modifiers in)"));
         if (him.GetEquippedShield() is { } shield)
@@ -702,7 +738,7 @@ internal static class SwingReport
             text.AppendLine(Line($"  with its debuffs staying on him for the rest of the fight as they land: {blows.Race.DamagePerSecond:0.00} health a second, biggest single loss {blows.Race.Blows.Select(x => x.Damage).DefaultIfEmpty(0).Max()}"));
         }
 
-        text.AppendLine(Line($"  at 0 stamina, his Melee and Missile Defense read as 0: {on.ItsBlows(true).Race.DamagePerSecond:0.00} health a second"));
+        text.AppendLine(Line($"  at 0 stamina, his Melee and Missile Defense read as 0: {on.ItsBlows(on.With, true).Race.DamagePerSecond:0.00} health a second"));
         foreach (var note in blows.Plain.Notes)
         {
             text.AppendLine("  NOTE " + note);
@@ -762,8 +798,8 @@ internal static class SwingReport
                 kinds.Add(on);
                 var best = on.Best ?? throw new ArgumentException($"no swing of {him.Name}'s hurts {on.Monster.Name}: no fight to play");
                 pack.AddRange(Enumerable.Repeat(new SwingFoe(on, best), count));
-                text.AppendLine(Line($"  {Commands.Clip(on.Monster.Name, 28),-28} {on.Monster.WeenieClassId,6} {on.Monster.Level ?? 0,4} {count,5} {on.Health,6} {Line($"{best.Height} {best.Power:0.00}"),-12} {Num(best.Kill.Seconds),8} {on.ItsBlows(false).Race.DamagePerSecond,15:0.00}"));
-                foreach (var note in on.ItsBlows(false).Plain.Notes)
+                text.AppendLine(Line($"  {Commands.Clip(on.Monster.Name, 28),-28} {on.Monster.WeenieClassId,6} {on.Monster.Level ?? 0,4} {count,5} {on.Health,6} {Line($"{best.Height} {best.Power:0.00}"),-12} {Num(best.Kill.Seconds),8} {on.ItsBlows(best, false).Race.DamagePerSecond,15:0.00}"));
+                foreach (var note in on.ItsBlows(best, false).Plain.Notes)
                 {
                     text.AppendLine("    NOTE " + note);
                 }

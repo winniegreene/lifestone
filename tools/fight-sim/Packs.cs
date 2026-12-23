@@ -199,7 +199,7 @@ internal static class Packs
             }
 
             using var on = new SwingsOn(him, monster, options, options.Casts, fighter);
-            var foe = (on.Best ?? on.All.FirstOrDefault()) is { } swing ? on.Read(swing) : null;
+            var foe = on.Read();
             monster.Destroy(false);
             return foe;
         }

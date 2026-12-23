@@ -246,7 +246,7 @@ internal static partial class Ranking
         var best = on.Best;
         var kill = best?.Kill ?? SwingVerdict.Never;
         var races = Enumerable.Range(1, 6).Select(n => best is null ? SwingVerdict.Never : SwingFights.Race([.. Enumerable.Repeat(new SwingFoe(on, best), n)])).ToList();
-        var blows = on.ItsBlows(false).Race;
+        var blows = on.ItsBlows(on.With, false).Race;
         return new Verdict(
             monster.WeenieClassId, monster.Name, monster.Level ?? 0, on.Health, monster.GetEffectiveMagicDefense(), (monster.XpOverride ?? 0) * xpModifier, string.Empty, double.NaN, double.NaN, kill.Seconds, double.NaN,
             blows.DamagePerSecond, races[0].Loss, blows.Blows.Select(b => b.Damage).DefaultIfEmpty(0).Max(), monster.Biota.PropertiesSpellBook is { Count: > 0 }, [.. races.Select(r => r.Dies)], blows.Notes)
