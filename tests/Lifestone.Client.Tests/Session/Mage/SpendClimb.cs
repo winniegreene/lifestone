@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
@@ -20,7 +21,8 @@ internal sealed class SpendClimb
     /// <param name="dats">The dats.</param>
     /// <param name="policy">How the character plays.</param>
     /// <param name="bot">The buff bot's profile that covers its lines, or null for none.</param>
-    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot)
+    /// <param name="book">True: its spellbook holds every scroll of the scrivener catalog from the start. False (the default): an empty one.</param>
+    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false)
     {
         Table = XpTableData.Load(dats);
         Creation = ClimberCreateScenario.PlanOf(policy.Role, dats, bot is not null);
@@ -44,6 +46,10 @@ internal sealed class SpendClimb
             },
             sheet: [.. intent.SkillAdvancementClasses.Select((c, id) => Created((uint)id, c)).Where(s => s.AdvancementClass > 0)]);
         _view = new XpSpendRuleTests.View(H);
+        foreach (var spell in book ? ScrivenerCatalog.Default.Spells : [])
+        {
+            H.State.Self.Spellbook.Learn(spell.SpellId);
+        }
     }
 
     public ActionHarness H { get; }

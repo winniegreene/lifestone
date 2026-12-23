@@ -569,7 +569,8 @@ public sealed class XpSpendRule
             }
         }
 
-        // TODO(fighter-wield-spend): a sword asks for its own skill (the Atlan Sword 325 base Heavy Weapons). Its points are bought here, as a wand's are, once a rule reads the swords he holds.
+        // TODO(fighter-wield-spend): a sword asks for its own skill (the Minor Atlan Swords, 46091 the first: 325 base Heavy Weapons, SELECT weenie_properties_int types 158 to 160). Its points are bought here, as a wand's are, once a
+        // rule reads the swords he holds.
         if (casts && _wieldFacts?.Invoke() is { } wield)
         {
             // the owner's ruling of 2026-11-25: base War Magic follows the wield path to the errand's item by its first level; after the floors, the lore and the roll, before every share, on the Focus and Self the plan gives

@@ -112,7 +112,8 @@ public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int
 /// <item>the experience is the XpTable's total for the level;</item>
 /// <item>the credits are what the creation left and the levels' (<see cref="SkillCreditPlan"/>), spent on the climber's order (<see cref="SkillCreditPlan.OrderOf"/>), each skill trained once the credits cover it;</item>
 /// <item>the spend is <see cref="MageSpendingPlanner.Compute"/> with the climber's split (<see cref="SpendSplit.At"/>: the traditional build's for a mage), the ladder's caps, the Strength floor, the health floor bought on the way to the
-/// level (<see cref="ClimberHealthRule"/>, from the build's own Endurance start), and the buff pushes of the skills the plan reaches with no buff bot (<see cref="BuffReach.Push"/>, or the split's <see cref="SpendSplit.OwnBuffs"/>).</item>
+/// level (<see cref="ClimberHealthRule"/>, from the build's own Endurance start), and the buff pushes of the skills the plan reaches with no buff bot (<see cref="BuffReach.Push"/>, or the split's <see cref="SpendSplit.OwnBuffs"/>);</item>
+/// <item>for a split that counts the creation's free ranks (<see cref="SpendSplit.CountsFreeRanks"/>), those ranks and the live spend's every-attribute and every-skill floors too.</item>
 /// </list>
 /// The live spend (<see cref="XpSpendRule"/>) chases that plan one rank at a time. What it adds and this does not: the running caps of each allocation (a stat is not caught up to its cap in one go), and the Arcane Lore, caster and
 /// recipe rules that read what she holds (<c>TODO(dungeon-fit-build-held-rules)</c>): their experience stays in the shares here.
@@ -157,19 +158,45 @@ public static class BuildGrowth
 
         var untrained = split.TrainedLater.Where(id => creation.ClassOf(id) is null && !trained.Contains(id)).ToArray();
         var total = table.XpForLevel(level);
-        var free = split.CountsFreeRanks ? (ulong)creation.Paid.Count(p => p.Class == HeadlessCharacter.TrainedSkill) * table.TrainedSkillXpList[SpendSplit.CreationRanks] : 0;
         var health = HealthOnTheWay(table, ladder, build.Start[MageTemplate.Endurance], level);
         var floor = StrengthFloor.Ranks(strengthWant, build.Start[MageTemplate.Strength]);
-        SpendingPlan Plan(IReadOnlyList<SkillPush>? push, IReadOnlyList<StatTarget>? first) => MageSpendingPlanner.Compute(
-            table, total + free, untrained, strengthFloorRanks: floor, healthFloor: health, push: push, cap: ladder.StatCap, beforeShares: first, split: split, earned: total);
+
+        // What the creation gives for nothing stands before anything is bought, and the live spend's every-attribute and every-skill floors alone raise what no share names: a swordsman's Focus and Self are among it.
+        // TODO(dungeon-fit-build-floors): a mage's recorded builds rest on a plan without the free ranks and the two floors.
+        var floors = split.CountsFreeRanks;
+        static StatTarget Held(uint skill, bool specialised, int ranks) => new(MageStatKind.Skill, skill, MageTemplate.SkillName(skill), specialised, ranks);
+        StatTarget[] held = !floors ? [] :
+        [
+            .. MageTemplate.CreationTrained.Select(id => Held(id, false, SpendSplit.CreationRanks)),
+            .. creation.Paid.Select(p => p.Class == HeadlessCharacter.SpecializedSkill ? Held(p.Skill, true, 0) : Held(p.Skill, false, SpendSplit.CreationRanks)),
+            .. trained.Select(id => Held(id, false, 0)),
+        ];
+        var free = held.Where(h => h.Ranks > 0).ToDictionary(h => (h.Kind, h.Id), h => (ulong)h.XpList(table)[h.Ranks]);
+        SpendingPlan Plan(IReadOnlyList<SkillPush>? push, StatTarget[] buffs)
+        {
+            var plan = MageSpendingPlanner.Compute(
+                table, total + free.Values.Aggregate(0UL, static (sum, xp) => sum + xp), untrained, strengthFloorRanks: floor, healthFloor: health, push: push, cap: ladder.StatCap,
+                beforeShares: [.. held.Where(h => h.Ranks > 0 && buffs.All(b => b.Id != h.Id)), .. buffs], spentByStat: floors ? free : null, everyAttribute: floors, skillFloor: floors ? held : null, split: split, earned: total);
+            return floors ? plan with { Targets = [.. plan.Targets.GroupBy(t => (t.Kind, t.Id)).Select(g => g.MaxBy(t => t.Ranks)!)] } : plan; // a floor and a share of one stat are two targets, and RanksOf and Qualities read the first
+        }
 
         // The pushes read the skills the plan reaches, as the live spend reads her skills at a level-up.
-        var bare = Plan(null, null);
-        var q = Qualities(build, level, total, bare, creation, trained);
-        var pushes = split.OwnBuffs is { } own ? own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot: null) : BuffReach.Push(q, ladder.PlanBuffChance, knows);
-        var plan = pushes.Count == 0 ? bare
-            : split.OwnBuffs is null ? Plan(pushes, null)
-            : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
+        var plan = Plan(null, []);
+        var q = Qualities(build, level, total, plan, creation, trained);
+        IReadOnlyList<SkillPush> pushes;
+        if (split.OwnBuffs is { } own)
+        {
+            q.IsKnown = true; // a skill of a sheet that is not known reads as nothing (SkillRules.TryBase), its ranks too: a mage's push below is made on such a sheet, and her recorded builds rest on it
+            q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
+            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot: null);
+            plan = pushes.Count == 0 ? plan : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
+        }
+        else
+        {
+            pushes = BuffReach.Push(q, ladder.PlanBuffChance, knows);
+            plan = pushes.Count == 0 ? plan : Plan(pushes, []);
+        }
+
         return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes);
     }
 
@@ -228,7 +255,7 @@ public static class BuildGrowth
             else if (target.Kind == MageStatKind.Skill)
             {
                 var specialised = creation.ClassOf(target.Id) == HeadlessCharacter.SpecializedSkill;
-                var held = specialised || creation.ClassOf(target.Id) is not null || trained.Contains(target.Id);
+                var held = specialised || creation.ClassOf(target.Id) is not null || trained.Contains(target.Id) || MageTemplate.CreationTrained.Contains(target.Id);
                 q.Skills[target.Id] = new SkillDesc(target.Id, (ushort)target.Ranks, 1, held ? (specialised ? (uint)HeadlessCharacter.SpecializedSkill : (uint)HeadlessCharacter.TrainedSkill) : (uint)HeadlessCharacter.UntrainedSkill, 0, specialised ? SpellPlan.SpecializedInitLevel : 0, 0, 0);
             }
         }
