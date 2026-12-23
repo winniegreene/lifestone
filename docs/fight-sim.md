@@ -614,7 +614,8 @@ A character who holds a melee weapon and no caster swings it (`tools/fight-sim/S
 - **The kind of swing** follows from the weapon, the stance and the power: the attack type (`WorldObject_Weapon.cs`
   `GetAttackType`), the damage type (`Player_Combat.cs` `GetDamageType`) and the animation (`Player_Melee.cs`
   `GetSwingAnimation`). A sword that slashes and pierces thrusts for pierce under power 0.33 and slashes from there
-  on. Beside a shield, a sword of double strikes thrusts twice at every power.
+  on. Beside a shield, a weapon with a double thrust thrusts twice from 0.33 on, and under it too when it has no single
+  thrust. One with a single thrust and a double slash alone thrusts once at every power.
 - **The time of a swing**, from its start to the next one's, is the animation and then the power bar.
   - The animation's length is `MotionTable.GetAnimationLength` at the speed his Quickness and the weapon's time give
     (`Creature_Combat.cs` `GetAnimSpeed`). Its strikes fall at its attack frames (`GetAttackFrames`).
@@ -657,8 +658,9 @@ A character who holds a melee weapon and no caster swings it (`tools/fight-sim/S
 - **The race** has no heals. He kills the creatures one after another, and each attacks him from the first second
   until it falls. Each regains health at its own heartbeat. He dies when his health runs out before the last one falls.
   The health lost is what their attacks took, with his regeneration not taken off. After a kill he waits out the
-  animation and the bar before he swings at the next. ACE does not check the bar before a fresh first swing, so that
-  one starts at once, after `--hands-wait`, `--send-wait` and the turn of `--turn-degrees`.
+  animation and the bar before he swings at the next. His first swing starts at once, after `--hands-wait`,
+  `--send-wait` and the turn of `--turn-degrees`: he comes rested, so the last refill is over (`NextRefillTime`), and
+  ACE takes the power as the client sends it.
 
 **In the files.** `kills` and `packs` keep every field of a caster's file, so dungeon-fit and the dungeon maps read
 them as they are. A field that only a bolt or a heal fills is null. So is each figure of a kill for a creature he does
