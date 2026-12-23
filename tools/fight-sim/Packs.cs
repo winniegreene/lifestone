@@ -185,7 +185,7 @@ internal static class Packs
         }
 
         Console.WriteLine(SwingReport.NoHeals);
-        return Write(path, him, options, Line($"no heals: SwingFights.Race, {SwingFights.Fights} fights a pack with his stamina counted, {SwingReport.Held(him)} in his hands, {SwingReport.Tried(options)}; {SwingReport.NoHeals}"), NoHeals, drift, rows, kept.Count);
+        return Write(path, him, options, Line($"no heals: SwingFights.Race, {SwingFights.Fights} fights a pack with his stamina and his own regeneration counted, {SwingReport.Held(him)} in his hands, {SwingReport.Tried(options)}; {SwingReport.NoHeals}"), NoHeals, drift, rows, kept.Count);
     }
 
     /// <summary>A kind of a swordsman's packs with his best swing at it, or any swing when none hurts it (a pack he never clears); null when it cannot be fought.</summary>

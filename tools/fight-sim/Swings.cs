@@ -363,14 +363,15 @@ internal static class Swings
 /// <summary>His side of a fight.</summary>
 /// <param name="Health">His maximum health: what he starts with.</param>
 /// <param name="Stamina">His maximum stamina: what he starts with.</param>
-/// <param name="StaminaPerTick">The stamina a heartbeat gives him in a combat mode (<see cref="Economy.RegenPerTick"/>).</param>
+/// <param name="HealthPerTick">The health a heartbeat gives him in a combat mode (<see cref="Economy.RegenPerTick"/>).</param>
+/// <param name="StaminaPerTick">The stamina it gives him.</param>
 /// <param name="Spared">The chance an evade costs him no stamina, melee and missile (Player_Combat.cs OnEvade).</param>
-internal sealed record SwingFighter(int Health, int Stamina, double StaminaPerTick, (double Melee, double Missile) Spared)
+internal sealed record SwingFighter(int Health, int Stamina, double HealthPerTick, double StaminaPerTick, (double Melee, double Missile) Spared)
 {
     public static SwingFighter Of(Player him)
     {
         var read = HerFight.Of(him, 0);
-        return new SwingFighter((int)him.Health.MaxValue, (int)him.Stamina.MaxValue, read.Regen.Stamina * Commands.DefaultHeartbeat, read.SparedOnEvade);
+        return new SwingFighter((int)him.Health.MaxValue, (int)him.Stamina.MaxValue, read.Regen.Health * Commands.DefaultHeartbeat, read.Regen.Stamina * Commands.DefaultHeartbeat, read.SparedOnEvade);
     }
 }
 
@@ -380,8 +381,8 @@ internal sealed record SwingFighter(int Health, int Stamina, double StaminaPerTi
 internal sealed record SwingFoe(SwingsOn On, Swing Swing);
 
 /// <summary>What many fights gave.</summary>
-/// <param name="Dies">The share in which the damage he took before the last creature fell reaches his health.</param>
-/// <param name="Loss">The mean health he lost, not cut at his death.</param>
+/// <param name="Dies">The share in which his health runs out before the last creature falls.</param>
+/// <param name="Loss">The mean health their attacks took, not cut at his death and with nothing taken off for what his heartbeats gave back.</param>
 /// <param name="Seconds">The mean seconds from his first try to the strike that kills the last one.</param>
 /// <param name="Swings">The mean swings.</param>
 /// <param name="P90Swings">Nine fights in ten take no more swings than this.</param>
@@ -399,7 +400,8 @@ internal sealed record SwingVerdict(double Dies, double Loss, double Seconds, do
 
 /// <summary>
 /// The fights of a swordsman (docs/fight-sim.md, "The swing"): he kills the creatures one after another with one swing each, every one of them attacks him from the first second until it falls, and no heal of his is played
-/// (TODO(fight-sim-swing-heals)). His stamina pays for each swing at its start and for the attacks on him; at 0 ACE reads his power and his defences as 0, and the fight reads the samples taken so.
+/// (TODO(fight-sim-swing-heals)). His stamina pays for each swing at its start and for the attacks on him; at 0 ACE reads his power and his defences as 0, and the fight reads the samples taken so. His heartbeat gives both
+/// vitals back.
 /// </summary>
 internal static class SwingFights
 {
@@ -434,7 +436,7 @@ internal static class SwingFights
                 return SwingVerdict.Never;
             }
 
-            dies += fight.Taken >= him.Health ? 1 : 0;
+            dies += fight.Died ? 1 : 0;
             spent += fight.RanOut ? 1 : 0;
             loss += fight.Taken;
             seconds += fight.Cleared;
@@ -448,11 +450,33 @@ internal static class SwingFights
         return new SwingVerdict(dies / (double)fights, loss / fights, seconds / fights, mean, swings[(int)(fights * 0.9)], stamina / fights, spent / (double)fights, recovery / fights);
     }
 
-    /// <summary>The fights against <paramref name="pack"/> on him at once, from full health and stamina, with no heals.</summary>
+    /// <summary>The fights against <paramref name="pack"/> on him at once, from full health and stamina, with his own regeneration and no heals.</summary>
     public static SwingVerdict Race(IReadOnlyList<SwingFoe> pack) => Play(pack[0].On.Fighter, pack, attacked: true, Fights, 20261115 + pack.Count);
 
     /// <summary>The order he kills a mixed pack in: first the creature whose attacks cost him most for each second its kill takes, the caster's own order (<see cref="Commands.MixedDeathChance"/>).</summary>
     public static IReadOnlyList<SwingFoe> Order(IEnumerable<SwingFoe> pack) => [.. pack.OrderByDescending(f => f.On.ItsBlows(f.Swing, false).Race.DamagePerSecond / Math.Max(f.Swing.Kill.Seconds, 1e-6))];
+
+    /// <summary>A vital of his through a fight. A heartbeat gives whole points and keeps the fraction for the next, and at the maximum it does neither (Creature_Vitals.cs VitalHeartBeat).</summary>
+    private sealed class Pool(int most, double perTick)
+    {
+        private readonly int _most = most;
+        private double _partial;
+
+        public int Now { get; private set; } = most;
+
+        public void Beat()
+        {
+            if (Now < _most)
+            {
+                _partial += perTick;
+                var whole = (int)_partial;
+                _partial -= whole;
+                Now = Math.Min(_most, Now + whole);
+            }
+        }
+
+        public void Lose(int points) => Now = Math.Max(0, Now - points);
+    }
 
     /// <summary>One fight on his clock.</summary>
     private sealed class Fight(SwingFighter him, IReadOnlyList<SwingFoe> foes, bool attacked, Random random)
@@ -461,12 +485,14 @@ internal static class SwingFights
         private readonly bool[] _standing = [.. foes.Select(_ => attacked)];
         private double _now;
         private double _heartbeat = random.NextDouble() * Commands.DefaultHeartbeat;
-        private double _partial;
-        private int _stamina = him.Stamina;
+        private readonly Pool _health = new(him.Health, him.HealthPerTick);
+        private readonly Pool _stamina = new(him.Stamina, him.StaminaPerTick);
         private Swing _with = foes[0].Swing;
 
-        /// <summary>The health he lost before the last creature fell.</summary>
+        /// <summary>The health their attacks took before the last creature fell.</summary>
         public double Taken { get; private set; }
+
+        public bool Died { get; private set; }
 
         public int Swings { get; private set; }
 
@@ -500,10 +526,10 @@ internal static class SwingFights
                     }
 
                     // Attack: the motion is chosen by the power before the swing's stamina is taken.
-                    var (began, spent) = (_now, _stamina == 0);
+                    var (began, spent) = (_now, _stamina.Now == 0);
                     var motion = swing.Motion(spent);
-                    Paid += Math.Min(_stamina, motion.Stamina);
-                    Lose(motion.Stamina);
+                    Paid += Math.Min(_stamina.Now, motion.Stamina);
+                    Tire(motion.Stamina);
                     foreach (var strike in motion.Strikes)
                     {
                         To(began + strike);
@@ -512,7 +538,7 @@ internal static class SwingFights
                             left = Math.Min(on.Health, left + on.Regen);
                         }
 
-                        left -= swing.Hits(spent, _stamina == 0).Draw(spawn, random);
+                        left -= swing.Hits(spent, _stamina.Now == 0).Draw(spawn, random);
                         if (left <= 0)
                         {
                             _standing[i] = false;
@@ -523,7 +549,7 @@ internal static class SwingFights
 
                     // The next swing, at this creature or another, waits for the animation's end and the power bar (Attack, HandleActionTargetedMeleeAttack).
                     To(began + motion.End);
-                    To(_now + (_stamina == 0 ? 0 : swing.Refill));
+                    To(_now + (_stamina.Now == 0 ? 0 : swing.Refill));
                 }
             }
 
@@ -559,20 +585,15 @@ internal static class SwingFights
                 }
 
                 _heartbeat += Commands.DefaultHeartbeat;
-                if (_stamina < him.Stamina)
-                {
-                    _partial += him.StaminaPerTick;
-                    var whole = (int)_partial;
-                    _partial -= whole;
-                    _stamina = Math.Min(him.Stamina, _stamina + whole);
-                }
+                _health.Beat();
+                _stamina.Beat();
             }
         }
 
         /// <summary>The creature's attacks on him as he stands now: a sample for each <see cref="Guard"/> runs beside the others, and those he does not stand in are passed over.</summary>
         private BlowCursor Attacks(int foe)
         {
-            var spent = _stamina == 0;
+            var spent = _stamina.Now == 0;
             return _attacks[(foe * 3) + (int)_with.GuardAt(spent)] ??= new BlowCursor(foes[foe].On.ItsBlows(_with, spent).Log, random);
         }
 
@@ -593,16 +614,18 @@ internal static class SwingFights
         private void Struck((int Damage, byte Kind) blow)
         {
             Taken += blow.Damage;
+            _health.Lose(blow.Damage);
+            Died |= _health.Now == 0;
             if (blow.Kind != BlowLog.SpellBlow && (blow.Damage > 0 || random.NextDouble() >= (blow.Kind == BlowLog.Missile ? him.Spared.Missile : him.Spared.Melee)))
             {
-                Lose(1);
+                Tire(1);
             }
         }
 
-        private void Lose(int points)
+        private void Tire(int points)
         {
-            _stamina = Math.Max(0, _stamina - points);
-            RanOut |= _stamina == 0;
+            _stamina.Lose(points);
+            RanOut |= _stamina.Now == 0;
         }
     }
 }
@@ -640,7 +663,7 @@ internal static class SwingReport
 
         var fighter = SwingFighter.Of(him);
         text.AppendLine(Line($"  in a fight: stance {him.CurrentMotionState.Stance}, attack skill {him.GetEffectiveAttackSkill()} ({him.GetCurrentWeaponSkill()}), Melee Defense {him.GetEffectiveDefenseSkill(CombatType.Melee)}, Missile Defense {him.GetEffectiveDefenseSkill(CombatType.Missile)}; at 0 stamina both defences are 0 and so is his power (Creature_Combat.cs GetEffectiveDefenseSkill, Player_Melee.cs PowerLevel)"));
-        text.AppendLine(Line($"  stamina in a fight: {fighter.StaminaPerTick:0.##} back every {Commands.DefaultHeartbeat:0} s; {him.GetHeldItemBurden()} burden in his hands sets a swing's cost (Player_Combat.cs GetAttackStamina); a hit on him costs 1, an evade 1 unless spared ({fighter.Spared.Melee:P0} of melee ones, {fighter.Spared.Missile:P0} of missiles)"));
+        text.AppendLine(Line($"  back every {Commands.DefaultHeartbeat:0} s in a fight: {fighter.HealthPerTick:0.##} health, {fighter.StaminaPerTick:0.##} stamina; {him.GetHeldItemBurden()} burden in his hands sets a swing's cost (Player_Combat.cs GetAttackStamina); a hit on him costs 1 stamina, an evade 1 unless spared ({fighter.Spared.Melee:P0} of melee ones, {fighter.Spared.Missile:P0} of missiles)"));
         text.AppendLine(Line($"  his swings (animation speed x{Swings.Start(him, AttackHeight.Medium, 1.0f, false).Speed:0.####} from Quickness {him.Quickness.Current} and the weapon's time; s a swing is from one's start to the next's, each wait ended on a world pass; untimed is the same with no pass):"));
         text.AppendLine(Line($"    {"height",-7} {"power",5} {"animation",-16} {"attack type",-13} {"strikes at s",12} {"animation s",11} {"refill s",8} {"s a swing",9} {"untimed",7} {"stamina",7}"));
         foreach (var height in Swings.Heights)
@@ -760,7 +783,7 @@ internal static class SwingReport
             var opening = blows.Race.MeanDamageWithin(kill.Seconds);
             var sampled = kill.Seconds > blows.Race.FightSeconds ? Line($"first {blows.Race.FightSeconds:0} s of the ") : string.Empty; // its attacks are sampled no longer than that
             text.AppendLine(Line($"  in the {sampled}{Num(kill.Seconds)} s a kill takes, a fresh one takes {opening:0.0} health from him on average ({opening / on.Fighter.Health:P0} of his {on.Fighter.Health})"));
-            text.AppendLine(Line($"  several on him at once from full health and stamina ({on.Fighter.Health} and {on.Fighter.Stamina}), killed one after another, with no healing at all ({SwingFights.Fights:N0} simulated fights each):"));
+            text.AppendLine(Line($"  several on him at once from full health and stamina ({on.Fighter.Health} and {on.Fighter.Stamina}), killed one after another, with his own regeneration and no heal ({SwingFights.Fights:N0} simulated fights each):"));
             foreach (var n in Enumerable.Range(1, 6).Concat(options.AtOnce > 6 ? [options.AtOnce] : []))
             {
                 var v = SwingFights.Race([.. Enumerable.Repeat(new SwingFoe(on, best), n)]);
@@ -811,7 +834,7 @@ internal static class SwingReport
             text.AppendLine();
             if (v.Kills)
             {
-                text.AppendLine(Line($"THE RACE   from full health and stamina ({order[0].On.Fighter.Health} and {order[0].On.Fighter.Stamina}), killed one after another, with no healing at all ({SwingFights.Fights:N0} simulated fights):"));
+                text.AppendLine(Line($"THE RACE   from full health and stamina ({order[0].On.Fighter.Health} and {order[0].On.Fighter.Stamina}), killed one after another, with his own regeneration and no heal ({SwingFights.Fights:N0} simulated fights):"));
                 text.AppendLine(Line($"  {Num(v.Seconds)} s to clear, {Num(v.Loss)} health lost on average, out of stamina in {v.Spent:P1} of fights, he dies in {v.Dies:P1}"));
             }
             else

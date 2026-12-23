@@ -182,7 +182,7 @@ internal static class Kills
             max_health = maxHealth, // her health as ACE holds it, buffs in: the maps' ranking judges a drop's falling damage against it
             source = Line($"fight-sim kills --her {her.Name}{stand}{healed} (ACE's combat code offline, {evaluated}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"),
             kill_ends = options.Ends.Describe(), // seconds_per_kill runs from the client's first try to the killing strike (docs/fight-sim.md, "The kill")
-            death_model = fighter is not null ? "no heals: the race with his stamina counted; " + SwingReport.NoHeals
+            death_model = fighter is not null ? "no heals: the race with his stamina and his own regeneration counted; " + SwingReport.NoHeals
                 : options.Healed ? "healed: the share of fights not won with her heals (dead, out of mana or stalled)" : "bolts only: the race with no heal and no mana count",
             death_bar = options.Healed && fighter is null ? HealedBar : DeathBar,
             quests, // the spot ranking opens a quest-held portal by these (World.PortalQuests)

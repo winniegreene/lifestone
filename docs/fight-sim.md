@@ -83,7 +83,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
     the same with the fight played with her heals ("ALL IN WITH HER HEALS"), whose rate is the one to read: a pull
     earns only while no more than one fight in ten ends with her dead or out of mana.
   - For one who swings: every height and power in place of her spells, its attacks with his shield counted, and the race
-    with his stamina counted. There are no heals and no recovery in it ("The swing", below).
+    with his stamina and his own regeneration counted. There are no heals in it, and no recovery between pulls ("The
+    swing", below).
 - **`matchup --pack "11x3,22510x2,236x1"`** answers "what does this mix do to her": the creatures named (a weenie class
   id or an exact name, then `x` and how many) on her at once, each with her bolt on it and its damage a second, the
   kill order, and the fight with her heals beside the same fight with bolts only and with the vitals policy's fills
@@ -649,12 +650,15 @@ A character who holds a melee weapon and no caster swings it (`tools/fight-sim/S
   does to his own (`Player_Combat.cs` `GetRecklessnessMod`). A fight reads the sample that fits the swing he is using
   and the stamina he has.
 - **His stamina** pays for each swing as it starts, 1 for each hit on him and 1 for each evade that his Endurance does
-  not spare (`Player_Combat.cs` `TakeDamage`, `OnEvade`). His heartbeat gives some back at the rate of a combat mode.
-  At 0 ACE reads his power and his Melee and Missile Defense as 0, and the fight goes on with samples taken that way.
+  not spare (`Player_Combat.cs` `TakeDamage`, `OnEvade`). At 0 ACE reads his power and his Melee and Missile Defense as
+  0, and the fight goes on with samples taken that way.
+- **His heartbeat**, every 5 s, gives him health and stamina back at the rate of a combat mode (`Creature_Vitals.cs`
+  `VitalHeartBeat`).
 - **The race** has no heals. He kills the creatures one after another, and each attacks him from the first second
-  until it falls. Each regains health at its own heartbeat. After a kill he waits out the animation and the bar before
-  he swings at the next. ACE does not check the bar before a fresh first swing, so that one starts at once, after
-  `--hands-wait`, `--send-wait` and the turn of `--turn-degrees`.
+  until it falls. Each regains health at its own heartbeat. He dies when his health runs out before the last one falls.
+  The health lost is what their attacks took, with his regeneration not taken off. After a kill he waits out the
+  animation and the bar before he swings at the next. ACE does not check the bar before a fresh first swing, so that
+  one starts at once, after `--hands-wait`, `--send-wait` and the turn of `--turn-degrees`.
 
 **In the files.** `kills` and `packs` keep every field of a caster's file, so dungeon-fit and the dungeon maps read
 them as they are. A field that only a bolt or a heal fills is null. So is each figure of a kill for a creature he does
