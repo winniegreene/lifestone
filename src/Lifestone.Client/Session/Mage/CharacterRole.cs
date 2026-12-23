@@ -1,5 +1,6 @@
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
@@ -48,6 +49,7 @@ public sealed record CharacterRole
         TrainedAtCreation = [],
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
+        BuffBotRound = BuffBotWire.All,
     };
 
     /// <summary>The swordsman (<c>plays_as = fighter</c>): Melee Defense and Heavy Weapons, a shield, and Item, Life and Creature magic for his own buffs.</summary>
@@ -72,6 +74,7 @@ public sealed record CharacterRole
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
+        BuffBotRound = BuffBotWire.Sword,
     };
 
     private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
@@ -117,6 +120,9 @@ public sealed record CharacterRole
 
     /// <summary>The lines it casts on itself, each learned by play.</summary>
     public IBuffProfile Buffs => _buffs();
+
+    /// <summary>The round it asks the buff bot for. Its settings file may name another (<see cref="CharacterPolicy.BuffBotRound"/>).</summary>
+    public required BuffBotProfile BuffBotRound { get; init; }
 
     /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
     internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));

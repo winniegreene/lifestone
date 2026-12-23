@@ -195,11 +195,13 @@ public sealed record AutopilotOptions
     public bool HourTrip { get; init; }
 
     /// <summary>
-    /// M6 item 14 (the owner, 2026-11-12: she says <c>all</c>): the profile the character asks the buff bot for (<c>--autopilot-buff-bot-word</c>, any word the bot knows; the default <see cref="BuffBotWire.Default"/>, <c>all</c>;
-    /// <c>tusker</c> is the profile of before). Every rule of the stop reads this profile: the stop is due and done by its lines, the trip home is called by the least seconds any of them has left, and the bot's cover is its lines.
+    /// The profile the character asks the buff bot for: <see cref="BuffBotWord"/> (the command line's), else her settings file's or her role's (<see cref="Mage.CharacterPolicy.BuffBotRound"/>), else <see cref="BuffBotWire.Default"/> with no file read. Every rule of the stop reads this profile: the stop is due and done by its lines, the trip home is called by the least seconds any of them has left, and the bot's cover is its lines.
     /// The word told is the profile's key.
     /// </summary>
-    public BuffBotProfile BuffBotProfile { get; init; } = BuffBotWire.Default;
+    public BuffBotProfile BuffBotProfile { get => BuffBotWord ?? CharacterPolicy?.BuffBotRound ?? BuffBotWire.Default; init => BuffBotWord = value; }
+
+    /// <summary>The profile <c>--autopilot-buff-bot-word</c> names (any word the bot knows), or null when it is not given.</summary>
+    public BuffBotProfile? BuffBotWord { get; init; }
 
     /// <summary>
     /// The owner's rulings of 2026-11-27 (<c>--autopilot-self-buff-cutover</c>; docs/session.md section 201, "The cut-over"): on by default, the owner's ruling of 2026-11-28 that her taper line is the ruling's on every ground. Off is
@@ -748,7 +750,7 @@ public sealed record AutopilotOptions
                 case "--autopilot-buff-bot-word":
                     if (BuffBotWire.ProfileOf(argument.Value) is { } botProfile)
                     {
-                        o = o with { BuffBotProfile = botProfile };
+                        o = o with { BuffBotWord = botProfile };
                     }
                     else
                     {

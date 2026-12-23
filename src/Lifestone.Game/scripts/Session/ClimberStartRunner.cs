@@ -364,8 +364,15 @@ public sealed partial class ClimberStartRunner : Node
 
     private void BeginJourney(IGameSessionView session)
     {
+        // A climber that banks with the buff bot has its policy laid by the level up job alone: laid here, the journey's stop at the bot would ask for its bank too (BuffBotStation).
+        if (!_policy.BanksWithBuffBot)
+        {
+            session.State.Policy = _policy;
+        }
+
         var (factory, context, runners) = JourneyLegRunner.BuildParts(_plan, session, _spells!.Result, _arguments, _dats, _host.Options.Account, _mode, _services, _den, _ground, observer: null, windows: null);
         _runners = runners;
+        JourneyBotFacts.ApplyRound(context.Facts, _plan, _arguments, _policy);
         _journey = new JourneyScenario(_plan, factory, context, endSession: false); // the session goes on: the level up job follows in this window
         Log.Info(LogCategory, LinePrefix + $"the journey '{_plan.Name}' begins in this session (buff bot stop: {(context.Facts.BuffBotOn?.Invoke() is true ? "on" : "off")}, word '{context.Facts.BuffBotProfile.Key}')");
         Go(Phase.Journey, "journey");

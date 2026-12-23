@@ -194,6 +194,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot</c> setting: whether she stops at the buff bot at home; on is <c>--autopilot-buff-bot</c>'s default.</summary>
     public bool BuffBot { get; set; } = true;
 
+    /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
+    public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 
@@ -1646,7 +1649,8 @@ public static partial class AutopilotSettingsFile
         Check(settings);
         var lines = Scan(text ?? Template, null, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
-        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults);
+        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
+            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
         var written = new HashSet<(string Section, string Key)>();
         var output = new List<ScannedLine>();
         foreach (var line in lines)
@@ -1813,11 +1817,11 @@ public static partial class AutopilotSettingsFile
 
     private static string BandKey(int from, int to) => string.Create(CultureInfo.InvariantCulture, $"{from}-{to}");
 
-    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one.
-    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys)
+    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one. optional: the rows of OptionalRows to write.
+    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys, IEnumerable<SettingRow> optional)
     {
         var wanted = new Dictionary<(string, string), string>();
-        foreach (var row in SettingRows)
+        foreach (var row in SettingRows.Concat(optional))
         {
             wanted[("Settings", row.Key)] = row.Value.Text(settings);
         }
@@ -1870,7 +1874,7 @@ public static partial class AutopilotSettingsFile
 
     private static void Check(AutopilotSettings settings)
     {
-        foreach (var row in SettingRows.Concat(DisplayRows))
+        foreach (var row in RowByKey.Values)
         {
             var text = row.Value.Text(settings);
             if (row.Value.Read(row.Key, text).Canonical != text)
