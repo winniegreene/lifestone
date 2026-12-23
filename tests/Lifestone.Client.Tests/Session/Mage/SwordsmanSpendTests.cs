@@ -89,6 +89,10 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         }
 
         output.WriteLine($"raw Heavy Weapons first reaches {AtlanSword} at level {sword}");
+        Assert.True(climb.Qualities.Vitals[MageTemplate.MaxHealth].Experience * 20L > climb.Qualities.TotalExperience, "Max Health is held to the mage's twentieth");
+        var floors = climb.H.Log.Lines.Where(l => l.Contains("xp: health: now=", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(floors);
+        Assert.All(floors, l => Assert.Contains(" pay_limit=10%", l, StringComparison.Ordinal));
         Assert.InRange(sword, 57, 61);
         Assert.Equal(new Dictionary<uint, int> { [FighterTemplate.LifeMagic] = 9, [FighterTemplate.CreatureEnchantment] = 26 }, climb.TrainedAt);
     }
