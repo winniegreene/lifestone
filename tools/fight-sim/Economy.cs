@@ -177,19 +177,20 @@ internal static class Economy
         return best;
     }
 
-    /// <summary>What a vital of hers regains on one of ACE's 5 s heartbeats, measured on the object from empty (Creature_Vitals.cs VitalHeartBeat: her attributes, her stance and her enchantments).</summary>
-    public static double RegenPerTick(Player her, CreatureVital vital)
+    /// <summary>
+    /// What one of ACE's 5 s heartbeats gives a vital, measured on the object from empty (Creature_Vitals.cs VitalHeartBeat: the attributes, the stance and the enchantments). ACE hands out the whole points and keeps the
+    /// fraction on the vital for the next one, so the fraction counts here too.
+    /// </summary>
+    public static double RegenPerTick(Creature creature, CreatureVital vital)
     {
-        var saved = vital.Current;
-        her.UpdateVital(vital, 1);
-        const int Ticks = 12;
-        for (var i = 0; i < Ticks; i++)
-        {
-            her.VitalHeartBeat(vital);
-        }
-
-        var gained = (double)(vital.Current - 1) / Ticks;
-        her.UpdateVital(vital, saved);
+        var (saved, kept) = (vital.Current, vital.PartialRegen);
+        creature.UpdateVital(vital, 1);
+        vital.PartialRegen = 0;
+        var from = vital.Current;
+        creature.VitalHeartBeat(vital);
+        var gained = (double)vital.Current - from + vital.PartialRegen;
+        creature.UpdateVital(vital, saved);
+        vital.PartialRegen = kept;
         return gained;
     }
 
