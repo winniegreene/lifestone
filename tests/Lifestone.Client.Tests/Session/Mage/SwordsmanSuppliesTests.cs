@@ -20,11 +20,13 @@ public sealed class SwordsmanSuppliesTests
             .SelectMany(r => r.Alternates.Where(a => !a.Pending).Select(a => a.GroundKey).Prepend(r.Pending ? null : r.GroundKey))
             .OfType<string>().Distinct().ToList();
         Assert.NotEmpty(keys);
-        var components = 0;
+        var (components, scrolls) = (0, 0);
         foreach (var ground in keys.Select(GroundCatalog.Get))
         {
             var counters = new LogisticsCounters(ground);
-            var verdict = counters.Check(StarterPack(Policies.Swordsman()));
+            var state = StarterPack(Policies.Swordsman());
+            var verdict = counters.Check(state);
+            scrolls += counters.LearnDue(state) is null ? 0 : 1; // the plan names one and it calls no trip
 
             Assert.True(verdict.Kind == LogisticsKind.None, $"{ground.Key}: {verdict.Reason}");
             Assert.Equal(-1, counters.FirstCarriedShort());
@@ -40,6 +42,7 @@ public sealed class SwordsmanSuppliesTests
         }
 
         Assert.NotEqual(0, components);
+        Assert.NotEqual(0, scrolls);
         Assert.Contains(keys.Select(GroundCatalog.Get), g => new LogisticsCounters(g).Check(StarterPack(Policies.Climber())).IsTrip);
     }
 

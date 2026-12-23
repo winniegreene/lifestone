@@ -396,6 +396,10 @@ public sealed class BuffCycle
     private readonly sbyte[] _byPlayNoted; // M5 7 P7j: per line learned by play, what was last logged of it (0 nothing, -1 not in the spellbook, 1 in it, 2 in it with the school untrained: M6 0, 3 in it and left to the pass at home: M6 14)
     private readonly bool[] _standingNoted; // m6-one-home-pass: per line, whether this pass left it standing (its check before is logged once a pass; its check after reads it again at the pass's end)
     private bool _castsNothingNoted;
+
+    /// <summary>True for a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>) while its hands hold no caster.</summary>
+    private bool CastsNothing => !_state.Policy.Role.CastsInTheField && !HeldCaster.Held(_state);
+
     private readonly bool[] _leftNoted; // per line, whether its being left to the bot's round was logged
     private int _passStanding; // m6-one-home-pass: the lines this pass left standing
     private bool _durationAugNoted; // m6-one-home-pass: the duration augmentation's TODO is logged once
@@ -802,7 +806,7 @@ public sealed class BuffCycle
     {
         ArgumentNullException.ThrowIfNull(into);
         into.Clear();
-        if (!_state.Policy.Role.CastsInTheField)
+        if (CastsNothing)
         {
             return 0; // no line is wanted, whatever the armour memory still has to read
         }
@@ -1525,7 +1529,7 @@ public sealed class BuffCycle
     /// </summary>
     private bool Wants(WantedLine w)
     {
-        if (!_state.Policy.Role.CastsInTheField)
+        if (CastsNothing)
         {
             if (!_castsNothingNoted)
             {

@@ -398,6 +398,10 @@ public sealed class LogisticsCounters
     private int _needsSeen;
     private readonly int _saleTripValue;
     private bool _learnCoinShort;
+
+    /// <summary>True when the coin of a sale may be raised for a scroll. No trip is made for one a role cannot cast in the field (<see cref="CharacterRole.CastsInTheField"/>): a visit made for another reason buys it.</summary>
+    private bool LearnShort => _learnCoinShort && _role.CastsInTheField;
+
     private const uint FocusContainerType = 2;
     private readonly HashSet<uint> _fociHeld = [];
     private readonly IReadOnlySet<uint> _fociWcids = FociPlan.WcidsOf(ScrivenerCatalog.Default);
@@ -486,14 +490,13 @@ public sealed class LogisticsCounters
     /// M6 item 1 c (D41): the first line of the spell plan whose next level is due (<see cref="LearnNeedKind.Due"/>: the book lacks it, it is readable, the home town sells it), not refused this session (<see cref="SaleDesk.Memory"/>), or null.
     /// Recomputed only when the spellbook, the level, the enchantments or the magic skills and attributes changed, so a per-frame call allocates nothing while they stand. M6 item 1 d: a spell held after a learn trip that bought nothing
     /// (<see cref="LearnHolds"/>: a short purse, a refused buy) is not due until the coin covers its scroll or the level rises. M6 7 X: a recovery line is bought on a trip that happens and never calls one, and a protective scroll the ground's
-    /// trip budget (<see cref="GroundPurse.TripSpendPercent"/>) cannot pay calls no trip (the rule of M6 7 V: a trip the purse cannot pay is no trip). None is due for a role that casts nothing in the field
-    /// (<see cref="CharacterRole.CastsInTheField"/>).
+    /// trip budget (<see cref="GroundPurse.TripSpendPercent"/>) cannot pay calls no trip (the rule of M6 7 V: a trip the purse cannot pay is no trip).
     /// </summary>
     /// <param name="state">The session's read model.</param>
     public LearnNeed? LearnDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Policy.Role.CastsInTheField || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.WarLadder))
+        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.WarLadder))
         {
             return null;
         }
@@ -1673,12 +1676,12 @@ public sealed class LogisticsCounters
             return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.Foci, null, 0, 0, 0, 0) { Focus = focus }; // M6 7 AU: the foci, right after what the Burrow's gate names
         }
 
-        if (LearnDue(state) is { } learn)
+        if (_role.CastsInTheField && LearnDue(state) is { } learn)
         {
             return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.Learn, null, 0, 0, 0, 0) { Learn = learn }; // M6 1 c (D41): the plan's next level, readable and sold at home
         }
 
-        if (!skipSale && _saleTripValue > 0 && (_learnCoinShort || AnyHeldBack()) && CarriedSaleValue(state) is var carried && carried >= _saleTripValue)
+        if (!skipSale && _saleTripValue > 0 && (LearnShort || AnyHeldBack()) && CarriedSaleValue(state) is var carried && carried >= _saleTripValue)
         {
             // M6 7 AT: the sale trip, after every other trigger. M6 14 T: only when the coin with the sale's payout pays a want (a scroll's batch, or a held-back line lifted clear): a sale that does not raise enough is no trip, it waits.
             if (SalePays(state, _salePayout))
@@ -1749,7 +1752,7 @@ public sealed class LogisticsCounters
     /// <summary>M6 14 T: true when the purse with <paramref name="payout"/> more pays a want the coin alone cannot: the next scrolls' batch (<see cref="PickLearn"/>), or a held-back stock line lifted clear of its trip line. Allocation-free.</summary>
     private bool SalePays(GameState state, long payout)
     {
-        if (_learnCoinShort && PickLearn(state, payout, out _) is not null)
+        if (LearnShort && PickLearn(state, payout, out _) is not null)
         {
             return true;
         }
@@ -1790,7 +1793,7 @@ public sealed class LogisticsCounters
             }
         }
 
-        var want = _learnCoinShort && _learnQueue.Count > 0 && _learnQueue[0].Spell is { } first
+        var want = LearnShort && _learnQueue.Count > 0 && _learnQueue[0].Spell is { } first
             ? string.Create(CultureInfo.InvariantCulture, $"the next scrolls (the first {first.Name}, {_ground.PriceOf(first.ScrollWcid) ?? 0})")
             : string.Create(CultureInfo.InvariantCulture, $"{what} (a purse of {least})");
         return string.Create(CultureInfo.InvariantCulture, $"sale held back: the loot the sale would offer is worth {_saleValue} Value (the sale line {_saleTripValue}) and would pay about {_salePayout}; with the purse {purse} that is {purse + _salePayout}, which does not pay {want}: no trip, the fight goes on until the loot or the coin does");
