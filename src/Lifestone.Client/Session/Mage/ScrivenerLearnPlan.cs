@@ -206,7 +206,7 @@ public static class ScrivenerLearnPlan
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="ground">The rung's ground, or null to read it from the catalog of grounds (<see cref="PlayedGround"/>).</param>
     /// <param name="orderLines">M6 item 14: the travel lines an order adds (<see cref="DenRunLines"/>), first in the list, or null: none. M6 14 the element line: also the bolt lines a job needs (<see cref="JobBolt.Needs"/>), learned by the same rule as the rung's.</param>
-    /// <param name="role">The role that learns them: a buff line it does not cast on itself (<see cref="CharacterRole.Casts"/>) is left out. Null (the default): the war mage's, whose profile casts every one the catalog lists.</param>
+    /// <param name="role">The role that learns them: a buff line it does not cast on itself (<see cref="CharacterRole.Casts"/>) is left out, and the travel lines of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>). Null (the default): the war mage's, whose profile casts every one the catalog lists.</param>
     public static IReadOnlyList<ScrivenerLine> LinesFor(LadderRung rung, ScrivenerCatalog catalog, HuntingGround? ground = null, IReadOnlyList<string>? orderLines = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(rung);
@@ -255,7 +255,9 @@ public static class ScrivenerLearnPlan
         }
 
         role ??= CharacterRole.WarMage;
-        bool OfItsOwn(ScrivenerLine line) => !IsBuffLine(line.Kind) || line.Kind == ScrivenerLineKind.Travel || role.Casts(catalog.LineSpells(line.Name).Select(s => s.SpellId));
+        bool OfItsOwn(ScrivenerLine line) => line.Kind == ScrivenerLineKind.Travel
+            ? role.CastsInTheField // a recall is cast in the field: one in the book would be tried on every way home
+            : !IsBuffLine(line.Kind) || role.Casts(catalog.LineSpells(line.Name).Select(s => s.SpellId));
         return [.. lines.Distinct().Where(OfItsOwn)]; // a job's bolt line that is also the rung's is one line
     }
 

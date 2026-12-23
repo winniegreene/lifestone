@@ -33,20 +33,21 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
     private static BuffBotProfile? Round(string key) => key == "off" ? null : BuffBotWire.Profiles.Single(p => p.Key == key);
 
     [Fact]
-    public void Each_role_learns_the_buff_lines_its_own_profile_casts()
+    public void Each_role_learns_the_buff_lines_its_own_profile_casts_and_the_recalls_it_can_cast()
     {
         foreach (var rung in LadderLoader.For(His).Rungs)
         {
-            var names = ScrivenerLearnPlan.LinesFor(rung, C, role: His).Select(l => l.Name).ToList();
+            var names = ScrivenerLearnPlan.LinesFor(rung, C, orderLines: ScrivenerLearnPlan.TravelLines, role: His).Select(l => l.Name).ToList();
             Assert.Contains(WeaponMastery, names);
             Assert.Empty(names.Intersect(HersAlone));
+            Assert.Empty(names.Intersect(ScrivenerLearnPlan.TravelLines));
         }
 
         foreach (var rung in LadderLoader.For(Hers).Rungs)
         {
             var lines = ScrivenerLearnPlan.LinesFor(rung, C, role: Hers);
             Assert.Equal(ScrivenerLearnPlan.LinesFor(rung, C), lines);
-            Assert.Empty(HersAlone.Except(lines.Select(l => l.Name)));
+            Assert.Empty(HersAlone.Concat(ScrivenerLearnPlan.TravelLines).Except(lines.Select(l => l.Name)));
             Assert.Empty(lines.Intersect(C.RoleLines));
         }
     }

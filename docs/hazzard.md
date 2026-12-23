@@ -211,8 +211,8 @@ yet: the magic mode asks for a caster in the hand, and no rule puts the dirk and
 - no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason still buys the scrolls.
   The Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
 
-Three more things ask for a caster in the hand and fail by name for him: a quest's own fights, lighting a piece of gear,
-and a recall he has learned.
+Two more things ask for a caster in the hand and fail by name for him: a quest's own fights, and lighting a piece of gear.
+He learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home.
 
 ## His first armour
 
