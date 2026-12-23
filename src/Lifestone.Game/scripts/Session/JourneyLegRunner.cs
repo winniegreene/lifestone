@@ -6,6 +6,7 @@ using Lifestone.Client.Play;
 using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.Scheduling;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Data.Checkout;
@@ -121,6 +122,11 @@ public sealed partial class JourneyLegRunner : Node
             errors.Add($"--account: the {plan.Name} journey runs on the account '{plan.Account}'");
         }
 
+        if (BuffBotTurn.Refusal(AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(OS.GetCmdlineUserArgs())).BuffBotTurnFile, ScreenshotWriter.RepositoryRoot) is { } turnRefusal)
+        {
+            errors.Add(turnRefusal);
+        }
+
         foreach (var error in errors)
         {
             Log.Error(LogCategory, "journey: " + error);
@@ -234,7 +240,7 @@ public sealed partial class JourneyLegRunner : Node
             return;
         }
 
-        if (_runSeconds > _wholeSeconds)
+        if (_runSeconds > _wholeSeconds + (_scenario?.TurnWaited ?? 0))
         {
             Fail(session, $"the journey took more than {_wholeSeconds:0} s");
             return;

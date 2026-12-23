@@ -130,11 +130,15 @@ public sealed partial class BuffBotStationTests
         static string Source(string file) => File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Session", file));
 
         Assert.Contains("context.Facts.BuffBotTurn = BuffBotTurn.Of(arguments, ScreenshotWriter.RepositoryRoot, WrittenUtc, TimeProvider.System);", Source("JourneyLegRunner.cs"), StringComparison.Ordinal);
-        foreach (var file in new[] { "ClimberStartRunner.cs", "AutopilotHost.cs" })
+        foreach (var file in new[] { "ClimberStartRunner.cs", "AutopilotHost.cs", "JourneyLegRunner.cs" })
         {
-            Assert.Contains("JourneyLegRunner.BuildParts(", Source(file), StringComparison.Ordinal);
+            Assert.Contains("BuildParts(", Source(file), StringComparison.Ordinal);
             Assert.Contains("BuffBotTurn.Refusal(", Source(file), StringComparison.Ordinal);
         }
+
+        // a whole journey's limit leaves the wait out
+        Assert.Contains("_journeyLimit + journey.TurnWaited", Source("ClimberStartRunner.cs"), StringComparison.Ordinal);
+        Assert.Contains("_wholeSeconds + (_scenario?.TurnWaited ?? 0)", Source("JourneyLegRunner.cs"), StringComparison.Ordinal);
     }
 
     /// <summary>A clock that stands still.</summary>
