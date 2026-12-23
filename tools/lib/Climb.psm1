@@ -27,6 +27,42 @@ function Get-ClimbClimber {
     return $row[0]
 }
 
+function Get-ClimbStartRefusal {
+    <# Why the switches that say what a start does with the character cannot be given, or '' when they can. Whether one lives is the server's to say, so that refusal is the game's (ClimberStartRule, src\Lifestone.Client). #>
+    param($Who, [switch] $SkipCreate, [switch] $Recreate, [switch] $Resume, [switch] $OneWindow)
+    if ($Recreate -and -not $Who.KeepsLiving) { return "-Recreate is not needed for $($Who.Name): every start deletes the living $($Who.Name) and makes a new one" }
+    if ($Resume -and -not $Who.KeepsLiving) { return "-Resume is not for $($Who.Name): every start deletes the living $($Who.Name) and makes a new one, and -SkipCreate goes on with the one that lives" }
+    if (@($SkipCreate, $Recreate, $Resume | Where-Object { $_ }).Count -gt 1) { return "-SkipCreate goes on with the level up job, -Resume finishes a first journey that was cut short and -Recreate deletes $($Who.Name) and makes a new one: give one of them" }
+    if ($Resume -and -not $OneWindow) { return '-Resume plays in the one window: give it with -OneWindow' }
+    return ''
+}
+
+function Test-ClimbFresh {
+    <# Whether this start puts the template's settings file in place of the character's. A row that keeps its character needs -Recreate for it: a plain start is refused while the character lives, and must not have taken the file it plays by. #>
+    param($Who, [switch] $SkipCreate, [switch] $Recreate)
+    if ($Who.KeepsLiving) { return [bool]$Recreate }
+    return -not $SkipCreate
+}
+
+function Get-ClimbKeptLine {
+    <# For a climber whose row keeps it, one clause for the climb's log: where it lives and plays, and what this start does with a living one. '' for the others. #>
+    param($Who, [string] $Desk = '', [switch] $NoOrders, [switch] $SkipCreate, [switch] $Recreate, [switch] $Resume)
+    if (-not $Who.KeepsLiving) { return '' }
+    $does = if ($SkipCreate) { "goes on with the living $($Who.Name); nobody is deleted or made, and $($Who.Whose) first journey is not played" }
+    elseif ($Resume) { "enters the living $($Who.Name) and plays what is left of $($Who.Whose) first journey; nobody is deleted or made" }
+    elseif ($Recreate) { "deletes the living $($Who.Name) and makes a new one" }
+    else { "makes $($Who.Name). While one lives the game refuses it at the character list, before anybody is deleted or made: the ways on are -SkipCreate, -OneWindow -Resume and -Recreate" }
+    return "$($Who.Name) on the account $($Who.Account), first journey $($Who.Journey), $(if ($Desk) { "desk cache/avatar/$Desk with orders $(if ($NoOrders) { 'off' } else { 'on' })" } else { 'no desk' }). This start $does"
+}
+
+function Get-ClimbStartFailure {
+    <# The line in which the game's window or the headless host says why a start ended, '' when the log has none. A refusal names the ways on there. #>
+    param([string] $Text)
+    $window = Get-ClimbLine -Text $Text -Pattern 'climber start: done ok=false '
+    if ($window) { return $window }
+    return Get-ClimbFirstLine -Text $Text -Pattern 'ERROR (climber|headless): '
+}
+
 function Get-ClimbLine {
     <# The LAST line of $Text that holds $Pattern (log lines carry a time and a level before it), from the first match to the line's end; '' when there is none. #>
     param([string] $Text, [string] $Pattern)
@@ -150,9 +186,10 @@ function Get-ClimbGameGate {
 function ConvertTo-ClimbOneWindowCommand {
     <#
       M6 onscreen start (owner ruling 2026-11-19: the whole run in one window): the one process's tools\play.ps1 arguments, made from the level up command as climb.ps1 finished it (every switch it added to -GameArgs: stays): no -Character (the climber is
-      created in the window; the login check enters nobody by name), the one process's hard stop, and --login-check=climber-start --video-pace=<s> (and --climber-start-wait-file when a recording must begin first) in front of the game arguments.
+      created in the window; the login check enters nobody by name), the one process's hard stop, and --login-check=climber-start --video-pace=<s> (--climber-recreate or --climber-resume when asked, and --climber-start-wait-file when a
+      recording must begin first) in front of the game arguments.
     #>
-    param([string[]] $LevelUp, [int] $TimeoutSeconds, [double] $Pace = 1.8, [string] $WaitFile = '')
+    param([string[]] $LevelUp, [int] $TimeoutSeconds, [double] $Pace = 1.8, [string] $WaitFile = '', [switch] $Recreate, [switch] $Resume)
     if ($WaitFile -match '\s') { throw "the wait file's path has a space, which -GameArgs cannot carry: $WaitFile (give -OutDir without spaces)" }
     $out = New-Object System.Collections.Generic.List[string]
     $found = $false
@@ -162,6 +199,8 @@ function ConvertTo-ClimbOneWindowCommand {
         if ($a -eq '-TimeoutSeconds') { $out.Add($a); $out.Add("$TimeoutSeconds"); $i++; continue }
         if ($a -like '-GameArgs:*') {
             $front = '--login-check=climber-start --video-pace=' + $Pace.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)
+            if ($Recreate) { $front += ' --climber-recreate' }
+            if ($Resume) { $front += ' --climber-resume' }
             if ($WaitFile) { $front += " --climber-start-wait-file=$WaitFile" }
             $out.Add('-GameArgs:' + $front + ' ' + $a.Substring('-GameArgs:'.Length))
             $found = $true
@@ -281,10 +320,10 @@ function Get-ClimbCommands {
       The three command lines as argument arrays: Create and Journey are dotnet's; LevelUp is pwsh's (tools\play.ps1). $PlayTimeoutSeconds is play.ps1's hard stop. Notes holds a line for each launcher switch that
       overrides the settings file. -File is the climber's settings file as Read-AutopilotSettingsFile read it (tools\lib\AutopilotSettings.psm1), or $null: a key the file holds decides, so its option is not passed,
       unless the switch was given (-Given names the switches given: TargetLevel, Minutes, NoLoot, NoBuffBot), which is passed and noted. -System picks the file's [Display] values (pc or mac). -Settings passes --settings.
-      -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild (docs/development.md, "The build stamp").
+      -AllowStaleBuild passes tools\play.ps1 -AllowStaleBuild (docs/development.md, "The build stamp"). -Recreate passes --climber-recreate to the creation.
     #>
     param([int] $Minutes, [int] $TargetLevel, [int] $PlayTimeoutSeconds, [switch] $NoLoot, [switch] $NoQuests, [string] $Quests = '', [switch] $NoBuffBot, [switch] $DenRun, [switch] $DenRunRehearse, [string] $Climber = 'Winnie', [string] $SteerRun = '', [switch] $NoOrders, [switch] $Record,
-        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '', [switch] $AllowStaleBuild, [string] $SettingsFile = '')
+        $File = $null, [string] $System = 'pc', [string[]] $Given = @(), [string] $Resolution = '', [switch] $FullScreen, [int] $UiScale = 0, [string] $Settings = '', [switch] $AllowStaleBuild, [string] $SettingsFile = '', [switch] $Recreate)
     $who = Get-ClimbClimber -Name $Climber
     $headless = @('run', '--disable-build-servers', '--no-build', '--project', 'src/Lifestone.Headless', '--')
     $notes = @()
@@ -334,7 +373,7 @@ function Get-ClimbCommands {
     if ($DenRun) { $gameArgs += ' --autopilot-den-run' }
     # The den run's rehearsal: the order with its road cut short of the Desert March Portal at Danby's Outpost, then home (den-run:rehearsed).
     if ($DenRunRehearse) { $gameArgs += ' --autopilot-den-run-rehearse' }
-    $createArgs = @('--scenario=climber-create', "--account=$($who.Account)", '--fresh-character')
+    $createArgs = @('--scenario=climber-create', "--account=$($who.Account)", '--fresh-character') + @(if ($Recreate) { '--climber-recreate' })
     if ($botOff) { $createArgs += '--autopilot-buff-bot=off' }
     # The headless host has no store for her settings file: -SettingsFile (the repository-relative path of the file the game plays her by) is its --settings-file, whose plays_as, cheat_free and creation keys are her policy there.
     $journeyArgs = @('--scenario=journey', "--journey=$($who.Journey)", "--account=$($who.Account)")
@@ -483,4 +522,4 @@ function Set-ClimbSettingsFile {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-ClimbClimber, Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Get-ClimbM6Verdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest
+Export-ModuleMember -Function Get-ClimbClimber, Get-ClimbStartRefusal, Test-ClimbFresh, Get-ClimbKeptLine, Get-ClimbStartFailure, Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Get-ClimbM6Verdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest

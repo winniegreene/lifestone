@@ -135,6 +135,93 @@ public sealed class ClimbScriptTests
         Assert.Contains("[climb] REFUSED: Hazzard's quests are his settings file's [Quests]", quests.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>What a start is to do with a living character is said once, a resume needs the window, and neither switch is for a climber made anew at each start. The refusal comes before any command line.</summary>
+    [Theory]
+    [InlineData("-Climber Hazzard -OneWindow -Resume -Recreate", "-SkipCreate goes on with the level up job, -Resume finishes a first journey that was cut short and -Recreate deletes Hazzard and makes a new one: give one of them")]
+    [InlineData("-Climber Hazzard -OneWindow -Resume -SkipCreate", "-SkipCreate goes on with the level up job, ")]
+    [InlineData("-Climber Hazzard -Recreate -SkipCreate", "-SkipCreate goes on with the level up job, ")]
+    [InlineData("-Climber Hazzard -Resume", "-Resume plays in the one window: give it with -OneWindow")]
+    [InlineData("-Climber Winnie -Recreate", "-Recreate is not needed for Winnie: every start deletes the living Winnie and makes a new one")]
+    [InlineData("-Climber Qwinnie -OneWindow -Resume", "-Resume is not for Qwinnie: every start deletes the living Qwinnie and makes a new one, and -SkipCreate goes on with the one that lives")]
+    [InlineData("-Climber Hazzard -OneWindow -GameOption --climber-recreate=on", "-GameOption --climber-recreate: the launcher sets it itself; give -Recreate")]
+    [InlineData("-Climber Hazzard -OneWindow -GameOption --climber-resume=on", "-GameOption --climber-resume: the launcher sets it itself; give -OneWindow -Resume")]
+    public void A_start_that_cannot_be_meant_is_refused_by_name(string switches, string why)
+    {
+        var plan = Pwsh(["-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", .. switches.Split(' ')]);
+        Assert.Equal(1, plan.ExitCode);
+        Assert.Contains("[climb] REFUSED: " + why, plan.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("--account", plan.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>A re-creation and a resume reach the process that makes or enters him by an option of their own. A plain start carries neither, and its plan says what the game does with it while he lives.</summary>
+    [Fact]
+    public void Each_start_of_Hazzard_carries_its_own_word_to_the_game_and_the_plan_says_what_it_does_with_a_living_one()
+    {
+        var script = RepositoryFiles.PathOf("tools", "climb.ps1");
+        string Plan(params string[] switches)
+        {
+            var plan = Pwsh(["-File", script, "-PlanOnly", "-System", "pc", .. switches]);
+            Assert.Equal(0, plan.ExitCode);
+            return plan.Output;
+        }
+
+        const string who = "[climb] character: Hazzard on the account hazzard, first journey hazzard, desk cache/avatar/hazzard with orders on. This start ";
+        var plain = Plan("-Climber", "Hazzard", "-OneWindow");
+        Assert.Contains(who + "makes Hazzard. While one lives the game refuses it at the character list, before anybody is deleted or made: the ways on are -SkipCreate, -OneWindow -Resume and -Recreate", plain, StringComparison.Ordinal);
+
+        var goesOn = Plan("-Climber", "Hazzard", "-SkipCreate");
+        Assert.Contains(who + "goes on with the living Hazzard; nobody is deleted or made, and his first journey is not played", goesOn, StringComparison.Ordinal);
+
+        var again = Plan("-Climber", "Hazzard", "-OneWindow", "-Recreate");
+        Assert.Contains(who + "deletes the living Hazzard and makes a new one", again, StringComparison.Ordinal);
+        Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --climber-recreate --autopilot-job=level-up ", again, StringComparison.Ordinal);
+
+        var resumed = Plan("-Climber", "Hazzard", "-OneWindow", "-Resume");
+        Assert.Contains(who + "enters the living Hazzard and plays what is left of his first journey; nobody is deleted or made", resumed, StringComparison.Ordinal);
+        Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --climber-resume --autopilot-job=level-up ", resumed, StringComparison.Ordinal);
+        Assert.Contains("[climb] one window: the living Hazzard entered, what is left of the start-up journey, the game's gate, then the level up job", resumed, StringComparison.Ordinal);
+
+        var steps = Plan("-Climber", "Hazzard", "-Recreate");
+        Assert.Contains("--scenario=climber-create --account=hazzard --fresh-character --climber-recreate --settings-file=", steps, StringComparison.Ordinal);
+
+        var hers = Plan("-Climber", "Qwinnie", "-OneWindow");
+        Assert.DoesNotContain("[climb] character: ", hers, StringComparison.Ordinal);
+        Assert.Equal((0, 0, 1, 1, 1, 0), (Named(plain), Named(goesOn), Named(again), Named(resumed), Named(steps), Named(hers)));
+
+        static int Named(string output) => System.Text.RegularExpressions.Regex.Count(output, "--climber-(recreate|resume)");
+    }
+
+    /// <summary>Only a start that makes the character anew puts the template in place of the settings file. For a climber that is kept that is -Recreate alone, so a start the game refuses has not taken the file he plays by.</summary>
+    [Fact]
+    public void Only_a_start_that_makes_the_character_anew_takes_its_settings_file()
+    {
+        var rows = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; Get-ClimbClimber | ForEach-Object {{ $_.Name, (Test-ClimbFresh -Who $_), (Test-ClimbFresh -Who $_ -SkipCreate), (Test-ClimbFresh -Who $_ -Recreate) -join ' ' }}");
+        Assert.Equal(0, rows.ExitCode);
+        Assert.Equal(["Winnie True False True", "Qwinnie True False True", "Hazzard False False True"], rows.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+
+        var script = File.ReadAllText(RepositoryFiles.PathOf("tools", "climb.ps1"));
+        Assert.Equal((2, 2), (script.Split(" -Fresh:").Length - 1, script.Split(" -Fresh:$fresh").Length - 1)); // the plan's line and the run's
+        Assert.Contains("-and (-not $fresh -or $Settings ", script, StringComparison.Ordinal); // the file the run's switches are read from
+    }
+
+    /// <summary>A start that the game refuses is told at the console in the game's words, which name the ways on: the window's last line, or the headless host's first error.</summary>
+    [Fact]
+    public void A_start_that_failed_is_told_in_the_games_own_words()
+    {
+        var read = Pwsh(
+            "-Command",
+            $"Import-Module '{Module}' -Force -DisableNameChecking; "
+            + "Get-ClimbStartFailure -Text \"x INFO  [climber] climber start: creation done ok=false why=a`nx ERROR [climber] climber start: the run failed stage=creating why=b`nx INFO  [climber] climber start: done ok=false stage=creating why=b`ny\"; "
+            + "Get-ClimbStartFailure -Text \"12:00:00.000 INFO  climber: verdict x`n12:00:01.000 ERROR climber: Hazzard lives`n12:00:02.000 ERROR headless: later\"; "
+            + "Get-ClimbStartFailure -Text '12:00:01.000 ERROR headless: the run could not start: c'; "
+            + "'[' + (Get-ClimbStartFailure -Text 'x INFO  [climber] climber start: gate level_up=allowed') + ']'");
+        Assert.Equal(0, read.ExitCode);
+        Assert.Equal(
+            ["climber start: done ok=false stage=creating why=b", "ERROR climber: Hazzard lives", "ERROR headless: the run could not start: c", "[]"],
+            read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        Assert.Contains("LinePrefix + \"done ok=false stage=\" + ", File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Session", "ClimberStartRunner.cs")), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void The_headless_steps_are_given_the_settings_file_the_game_plays_her_by_and_the_game_step_reads_its_own_store()
     {

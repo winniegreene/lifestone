@@ -4,16 +4,20 @@
 
 .DESCRIPTION
     The climb is three processes, and each judges only its own mod verbs. This script runs them in order against the lead's running backend and sums them:
-      step 1  headless --scenario=climber-create --fresh-character (account test): Winnie is deleted and re-created from the climber's template (the new copy purges the old, M4 D44/D45).
-      step 2  headless --scenario=journey --journey=climber: the Academy and the Pathwarden by play, cheat-free.
-      step 3  the play host's level up job for Winnie (tools\play.ps1 -Offscreen -IsolateUserData -KeepServer ... --autopilot-job=level-up).
+      step 1  headless --scenario=climber-create --fresh-character on the climber's account: the climber is deleted and re-created from its template (the new copy purges the old, M4 D44/D45).
+              A climber whose row says it is kept (Hazzard) is only made: a start is refused while he lives, and -Recreate or -Resume says what else is wanted.
+      step 2  headless --scenario=journey with the climber's first journey: the Academy and the Pathwarden by play, cheat-free.
+      step 3  the play host's level up job for the climber (tools\play.ps1 -Offscreen -IsolateUserData -KeepServer ... --autopilot-job=level-up).
     Step 3 is refused unless step 1 read granted=0 and step 2 read cheat_free=yes granted=0 place=0 recovery_place=0 in THIS run (a count a log did not give is a refusal, not a zero).
     With -OneWindow (M6 onscreen start) the three run as ONE play process in one window (--login-check=climber-start): the creation through the retail screens, the journey and the level up job, the same rule enforced in the game
     and read again here from the one log.
     It ends with ONE line, report-only (D27):
       [climb] verdict level_start= level_end= rung= kills= deaths= granted= place= recovery_place= minutes= (then casters= and health_by_level=<level>:<health>,... when the log gives them)
     The backend is the lead's: this script never starts or stops it, never runs server\*.ps1, and refuses unless the backend is up with the Lifestone mod ready. It holds the display on during step 3
-    the way the gate does (tools\lib\GateHost.psm1: one child process holding SetThreadExecutionState, ended in the finally; no setting is changed). Account test and the character Winnie only (M6 D7).
+    the way the gate does (tools\lib\GateHost.psm1: one child process holding SetThreadExecutionState, ended in the finally; no setting is changed). A run touches the climber's own account and character only.
+
+.PARAMETER Climber
+    Who climbs: Winnie (the default), Qwinnie or Hazzard. The table in tools\lib\Climb.psm1 has a row for each: the account, the first journey, the desk, whether the settings file decides the run's switches, and whether a start keeps a living character.
 
 .PARAMETER Minutes
     The level up job's duration stop rule in minutes (--autopilot-minutes). Default 0: no time rule, so the run ends at
@@ -25,10 +29,20 @@
 
 .PARAMETER SkipCreate
     Resume from the existing climber: steps 1 and 2 are skipped, with a WARN that their counts are not in the sum, and her settings file is kept. Without it she is re-created, and a settings file of hers that
-    is not her template's is renamed aside (Autopilot-<climber>.ini.before-<UTC time>) and the template copied in its place.
+    is not her template's is renamed aside (Autopilot-<climber>.ini.before-<UTC time>) and the template copied in its place. A climber that a start keeps (Hazzard) keeps his file too, unless -Recreate is given.
 
 .PARAMETER SoloResume
     Resume an existing Qwinnie from before Wren pairing. Requires -SkipCreate and refuses a paired run.
+
+.PARAMETER Recreate
+    Only for a climber that a start keeps (Hazzard): deletes the living character and makes a new one (--climber-recreate), with the settings file from the template as in any re-creation. Without it the game refuses a start while he
+    lives, before anything is deleted or made. The old copy stays on the account, pending deletion, until the server drops it (docs\hazzard.md, "Starting him"). Not with -SkipCreate or -Resume.
+
+.PARAMETER Resume
+    With -OneWindow, only for a climber that a start keeps (Hazzard): goes on with a run that ended between his creation and the end of his first journey (--climber-resume). He is entered as he stands and checked as a new one is, the
+    parts of the journey that are done are passed over by name and the rest is played, then the same gate and the level up job. A state it cannot go on from is refused by name (docs\hazzard.md, "Starting him"). Not with -SkipCreate or
+    -Recreate.
+
 .PARAMETER OutDir
     Where the step logs and the verdict go. Default cache\m6\climb\<UTC time>.
 
@@ -171,6 +185,8 @@
     pwsh -File tools\climb.ps1 -Minutes 120 -TargetLevel 10
 .EXAMPLE
     pwsh -File tools\climb.ps1 -Climber Qwinnie -GameOption '--walk-group=report'
+.EXAMPLE
+    pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -TargetLevel 5
 #>
 [CmdletBinding()]
 param(
@@ -180,6 +196,8 @@ param(
     [int] $TargetLevel = 10,
     [switch] $SkipCreate,
     [switch] $SoloResume,
+    [switch] $Recreate,
+    [switch] $Resume,
     [string] $OutDir = '',
     [switch] $NoBuild,
     [switch] $AllowStaleBuild,
@@ -236,6 +254,9 @@ Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChec
 Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
 try { $who = Get-ClimbClimber -Name $Climber } catch { Write-Host "[climb] REFUSED: -Climber $($_.Exception.Message)"; exit 1 }
+$startRefusal = Get-ClimbStartRefusal -Who $who -SkipCreate:$SkipCreate -Recreate:$Recreate -Resume:$Resume -OneWindow:$OneWindow
+if ($startRefusal) { Write-Host "[climb] REFUSED: $startRefusal"; exit 1 }
+$fresh = Test-ClimbFresh -Who $who -SkipCreate:$SkipCreate -Recreate:$Recreate
 if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinnie' -or $TargetLevel -lt 80 -or $Finish -ne 'wand,villa')) {
     throw 'M6 requires -OneWindow -NoOrders -Climber Qwinnie -TargetLevel 80 (or higher) -Finish wand,villa'
 }
@@ -272,8 +293,8 @@ $settingsFromTemplate = $false
 if ($who.FileDecides -or $Settings) {
     $settingsName = if ($Settings) { $Settings } else { $Climber }
     $settingsPath = Join-Path (Get-ClimbUserDataFolder -RepoRoot $repoRoot) "Autopilot-$settingsName.ini"
-    # A fresh run (no -SkipCreate) re-creates her, and her file is the template's from then on (Set-ClimbSettingsFile -Fresh), so the template decides; a resumed run plays by the file she has.
-    if ((Test-Path -LiteralPath $settingsPath) -and ($SkipCreate -or $Settings -or -not (Test-Path -LiteralPath $settingsTemplate))) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath }
+    # A fresh run re-creates her, and her file is the template's from then on (Set-ClimbSettingsFile -Fresh), so the template decides; any other run plays by the file she has.
+    if ((Test-Path -LiteralPath $settingsPath) -and (-not $fresh -or $Settings -or -not (Test-Path -LiteralPath $settingsTemplate))) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsPath }
     elseif (-not $Settings -and (Test-Path -LiteralPath $settingsTemplate)) { $settingsFile = Read-AutopilotSettingsFile -Path $settingsTemplate; $settingsFile.Path = $settingsPath; $settingsFromTemplate = $true }
     elseif ($Settings) { Write-Host "[climb] REFUSED: -Settings $Settings`: no file $settingsPath (the game would write a first file in its place)"; exit 1 }
 }
@@ -282,7 +303,8 @@ $given = @(foreach ($name in 'TargetLevel', 'Minutes', 'NoLoot', 'NoBuffBot') { 
 # The headless steps (the creation, the journey) have no store for her settings file: they read the one the game plays her by (--settings-file), written from the template before they run (Set-ClimbSettingsFile below), by its repository-relative path.
 $playFile = [IO.Path]::GetRelativePath($repoRoot, (Join-Path (Get-ClimbUserDataFolder -RepoRoot $repoRoot) "Autopilot-$(if ($Settings) { $Settings } else { $Climber }).ini")).Replace('\', '/')
 $commands = Get-ClimbCommands -Minutes $Minutes -TargetLevel $TargetLevel -PlayTimeoutSeconds $playTimeout -NoLoot:$NoLoot -NoQuests:$NoQuests -Quests $Quests -NoBuffBot:$NoBuffBot -Climber $Climber -SteerRun $SteerRun -NoOrders:$NoOrders -Record:$Record -DenRun:$DenRun -DenRunRehearse:$DenRunRehearse `
-    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings -AllowStaleBuild:$AllowStaleBuild -SettingsFile $playFile
+    -File $settingsFile -System $systemWord -Given $given -Resolution $Resolution -FullScreen:$FullScreen -UiScale $UiScale -Settings $Settings -AllowStaleBuild:$AllowStaleBuild -SettingsFile $playFile -Recreate:$Recreate
+$keptLine = Get-ClimbKeptLine -Who $who -Desk $SteerRun -NoOrders:$NoOrders -SkipCreate:$SkipCreate -Recreate:$Recreate -Resume:$Resume
 $fileDecides = { param([string] $Key) Test-AutopilotSettingDecides -File $settingsFile -Key $Key }
 if ($settingsFile) { Write-Host "[climb] settings file: $($settingsFile.Path)$(if ($settingsFromTemplate) { ' (from the template, written before the run)' }): its [Settings] and [Display] decide where no switch was given; system $systemWord" }
 foreach ($note in $commands.Notes) { Write-Host "[climb] override: $note" }
@@ -382,7 +404,7 @@ if ($GameOption.Count -gt 0) {
         '--autopilot-trial-ground' = '-TrialGround'; '--autopilot-trial-minutes' = '-TrialMinutes'; '--autopilot-start-quest' = '-StartQuest'; '--autopilot-hold-grounds' = '-HoldGrounds'
         '--autopilot-villa' = '-NoVilla'; '--autopilot-grounds-dir' = '-GroundsDir'; '--autopilot-finish' = '-Finish'; '--autopilot-land-graph' = '-LandGraph'
         '--video-sync-marker' = '-Record'; '--clean-hud' = '-Record'; '--video-chat' = '-Record'; '--video-timer' = '-Record'; '--video-cantrip-look' = '-Record'
-        '--login-check' = '-OneWindow'; '--video-pace' = '-CreationPace'; '--climber-start-wait-file' = '-OneWindow -Record'
+        '--login-check' = '-OneWindow'; '--video-pace' = '-CreationPace'; '--climber-start-wait-file' = '-OneWindow -Record'; '--climber-recreate' = '-Recreate'; '--climber-resume' = '-OneWindow -Resume'
     }
     foreach ($m in [regex]::Matches($levelUp[$at], '(?<=^-GameArgs:|\s)--[a-z0-9-]+')) { if (-not $own.Contains($m.Value)) { $own[$m.Value] = '' } }
     $why = Get-GameOptionRefusal -GameOption $GameOption -Own $own -Catalog (Get-GameCatalogOptions -RepoRoot $repoRoot) -Rule 'the level up job''s rules'
@@ -433,7 +455,7 @@ if ($OneWindow) {
         $goFull = Join-Path $OutDir 'record-go'
         $goFile = if ($goFull.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { $goFull.Substring($repoRoot.Length + 1).Replace('\', '/') } else { $goFull }
     }
-    try { $commands.OneWindow = ConvertTo-ClimbOneWindowCommand -LevelUp @($commands.LevelUp) -TimeoutSeconds $oneWindowTimeout -Pace $CreationPace -WaitFile $goFile }
+    try { $commands.OneWindow = ConvertTo-ClimbOneWindowCommand -LevelUp @($commands.LevelUp) -TimeoutSeconds $oneWindowTimeout -Pace $CreationPace -WaitFile $goFile -Recreate:$Recreate -Resume:$Resume }
     catch { Write-Host "[climb] REFUSED: $($_.Exception.Message)"; exit 1 }
 }
 
@@ -447,12 +469,13 @@ if ($PlanOnly) {
         Write-Host "[climb] Wren the Blurry: --scenario=wren-run --account=wren $(if ($SkipCreate) { '(resume pair)' } else { '--fresh-character (reset both characters)' })"
     }
     Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
+    if ($keptLine) { Write-Host "[climb] character: $keptLine" }
     if (-not $NoBuild) { Write-Host '[climb] build: dotnet build Lifestone.slnx --disable-build-servers -nologo' }
     if ($refreshGrounds) { Write-Host "[climb] grounds: brought up to date first: tools\grounds-ready.ps1 -Her $Climber" }
-    Write-Host "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:(-not $SkipCreate) -PlanOnly)"
+    Write-Host "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:$fresh -PlanOnly)"
     if ($OneWindow) {
         Write-Host "[climb] one window: pwsh $(ConvertTo-ClimbArgumentString $commands.OneWindow)"
-        Write-Host "[climb] one window: the creation through the retail screens (pace $($CreationPace.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) s), the start-up journey, the game's gate, then the level up job, in one process (hard stop $oneWindowTimeout s)"
+        Write-Host "[climb] one window: $(if ($Resume) { "the living $($who.Name) entered, what is left of" } else { "the creation through the retail screens (pace $($CreationPace.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) s)," }) the start-up journey, the game's gate, then the level up job, in one process (hard stop $oneWindowTimeout s)"
     }
     else {
         Write-Host "[climb] step 1 create:  dotnet $(ConvertTo-ClimbArgumentString $commands.Create)$(if ($SkipCreate) { '   (skipped)' })"
@@ -511,6 +534,7 @@ Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1
 $state = Get-LsBackendState (Get-LsConfig)
 if (-not ([bool]$state.Ace -and [bool]$state.ModReady)) { Stop-Climb 'the backend is not up with the Lifestone mod ready; the lead starts it (this script never starts or stops it)' }
 Write-Climb "[climb] start out=$OutDir minutes=$minutesText target_level=$TargetLevel skip_create=$([bool]$SkipCreate) one_window=$([bool]$OneWindow) quests=$(if ($NoQuests) { 'off' } elseif ($Quests) { $Quests } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off' } else { 'on' })"
+if ($keptLine) { Write-Climb "[climb] character: $keptLine" }
 if ($SteerRun) {
     # The clean way to end a watched run early: the game looks for this file every 5 s. One left from an earlier run would end this one at once.
     $stopFile = Join-Path $repoRoot "cache/avatar/$SteerRun/stop"
@@ -609,7 +633,7 @@ function Read-ClimbLog {
 }
 
 # The climber's settings file from her template, on a fresh run or when she has none (docs/session.md section 220); the game writes the first file of a climber with no template.
-Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:(-not $SkipCreate))"
+Write-Climb "[climb] $(Set-ClimbSettingsFile -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot) -Climber $Climber -Template $settingsTemplate -Fresh:$fresh)"
 
 $total = [Diagnostics.Stopwatch]::StartNew()
 $create = $null; $journey = $null; $levelUp = $null; $failed = $false
@@ -715,6 +739,8 @@ try {
         $text = Read-ClimbLog -LogFile $oneLog -Since $stepStart -Needed @('climber start: gate level_up=', 'autopilot done ok=', '[ladder] at=done', 'autopilot start: ') -Patterns '\[climber\] verdict|climber start: |journey done ok=|journey climber cheat_free=|\[ladder\] at=|autopilot done ok=|autopilot cycle n=|autopilot start: |autopilot abandoned|autopilot order: '
         $create = Get-ClimbCreateVerdict -Text $text -ExitCode $r.ExitCode -OneWindow
         Write-Climb "[climb] step 1 (in the window) ok=$($create.Ok) $($create.Line)$(if ($create.Why) { ' WHY: ' + $create.Why })"
+        $said = Get-ClimbStartFailure -Text $text
+        if ($said) { Write-Climb "[climb] the game says: $said" }
         $journey = Get-ClimbJourneyVerdict -Text $text -ExitCode $r.ExitCode -OneWindow
         Write-Climb "[climb] step 2 (in the window) ok=$($journey.Ok) $($journey.Line)$(if ($journey.Why) { ' WHY: ' + $journey.Why })"
         $gameGate = Get-ClimbGameGate -Text $text
@@ -747,8 +773,11 @@ try {
     else {
         Write-Climb "[climb] step 1 create: dotnet $(ConvertTo-ClimbArgumentString $commands.Create)"
         $r1 = Invoke-ClimbProcess $dotnetExe $commands.Create (Join-Path $OutDir 'step1-create.log') $HeadlessTimeoutSeconds
-        $create = Get-ClimbCreateVerdict -Text (Get-Content -LiteralPath (Join-Path $OutDir 'step1-create.log') -Raw) -ExitCode $r1.ExitCode
+        $text = Get-Content -LiteralPath (Join-Path $OutDir 'step1-create.log') -Raw
+        $create = Get-ClimbCreateVerdict -Text $text -ExitCode $r1.ExitCode
         Write-Climb "[climb] step 1 ok=$($create.Ok) $($create.Line)$(if ($create.Why) { ' WHY: ' + $create.Why })"
+        $said = if ($create.Ok) { '' } else { Get-ClimbStartFailure -Text $text }
+        if ($said) { Write-Climb "[climb] step 1 says: $said" }
 
         Write-Climb "[climb] step 2 journey: dotnet $(ConvertTo-ClimbArgumentString $commands.Journey)"
         if ($create.Ok) {
