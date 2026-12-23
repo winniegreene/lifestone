@@ -360,8 +360,11 @@ internal sealed record SwingFoe(SwingsOn On, Swing Swing);
 /// <param name="Recovery">The mean seconds from the last killing strike to his next swing's start: the rest of the animation and the refill.</param>
 internal sealed record SwingVerdict(double Dies, double Loss, double Seconds, double Swings, int P90Swings, double Stamina, double Spent, double Recovery)
 {
-    /// <summary>He cannot kill one of them.</summary>
-    public static SwingVerdict Never { get; } = new(1, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, int.MaxValue, double.PositiveInfinity, 1, 0);
+    /// <summary>He cannot kill one of them: counted as his death, and no other figure means anything.</summary>
+    public static SwingVerdict Never { get; } = new(1, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, int.MaxValue, double.PositiveInfinity, double.NaN, double.NaN);
+
+    /// <summary>Whether he kills them all.</summary>
+    public bool Kills => double.IsFinite(Seconds);
 }
 
 /// <summary>
@@ -650,12 +653,16 @@ internal static class SwingReport
             ? "  no swing of his hurts it"
             : Line($"  * the most damage a second{(on.Cheaper is null ? "; no swing within 12% of it costs less stamina" : "   + the least stamina a swing of those the best beats by under 12%")}"));
         text.AppendLine("  passes: the share of a landed strike its armour, shield and resistances let through; a swing: the mean health it takes, evades counted; hits are one strike's");
-        text.AppendLine(Line($"  s a kill: from his first try to the strike that kills it, {on.Ends.FirstSeconds:0.00} s before his first swing (--hands-wait, --send-wait, and ACE's turn {on.Ends.TurnSeconds:0.00} s for --turn-degrees); then {on.Best?.Kill.Recovery ?? 0:0.00} s on average before he can swing at another, the rest of the animation and the power bar"));
         if (on.Best is { } b)
         {
+            if (b.Kill.Kills)
+            {
+                text.AppendLine(Line($"  s a kill: from his first try to the strike that kills it, {on.Ends.FirstSeconds:0.00} s before his first swing (--hands-wait, --send-wait, and ACE's turn {on.Ends.TurnSeconds:0.00} s for --turn-degrees); then {b.Kill.Recovery:0.00} s on average before he can swing at another, the rest of the animation and the power bar"));
+            }
+
             var (tired, weak) = (b.Motion(true), b.Hits(true, true));
             text.AppendLine(Line($"  at 0 stamina the best one is {tired.Motion} for {weak.Element}: lands {weak.Lands:P1}, {weak.Hits(false).Mean:0.0} a plain hit, {tired.End:0.000} s a swing with no refill, {weak.Mean * tired.Strikes.Count / tired.End:0.00} damage a second (ACE reads his power as 0)"));
-            if (b.Kill.Spent > 0)
+            if (b.Kill.Kills && b.Kill.Spent > 0)
             {
                 text.AppendLine(Line($"  he runs out of stamina in {b.Kill.Spent:P1} of those kills, from {on.Fighter.Stamina}, with nothing attacking him"));
             }
@@ -705,7 +712,7 @@ internal static class SwingReport
         {
             text.AppendLine();
             var kill = best.Kill;
-            if (!double.IsFinite(kill.Seconds))
+            if (!kill.Kills)
             {
                 text.AppendLine(Line($"THE RACE   none: with {best.Height} at {best.Power:0.00} he does not kill it in {SwingFights.MostSwings:N0} swings"));
                 text.AppendLine();
@@ -766,8 +773,16 @@ internal static class SwingReport
             text.AppendLine("  kill order (the most damage a second on him removed for each second of killing it): " + string.Join(", ", order.Select(f => f.On.Monster.Name)));
             var v = SwingFights.Race(order);
             text.AppendLine();
-            text.AppendLine(Line($"THE RACE   from full health and stamina ({order[0].On.Fighter.Health} and {order[0].On.Fighter.Stamina}), killed one after another, with no healing at all ({SwingFights.Fights:N0} simulated fights):"));
-            text.AppendLine(Line($"  {Num(v.Seconds)} s to clear, {Num(v.Loss)} health lost on average, out of stamina in {v.Spent:P1} of fights, he dies in {v.Dies:P1}"));
+            if (v.Kills)
+            {
+                text.AppendLine(Line($"THE RACE   from full health and stamina ({order[0].On.Fighter.Health} and {order[0].On.Fighter.Stamina}), killed one after another, with no healing at all ({SwingFights.Fights:N0} simulated fights):"));
+                text.AppendLine(Line($"  {Num(v.Seconds)} s to clear, {Num(v.Loss)} health lost on average, out of stamina in {v.Spent:P1} of fights, he dies in {v.Dies:P1}"));
+            }
+            else
+            {
+                text.AppendLine(Line($"THE RACE   none: one of them still stands after {SwingFights.MostSwings:N0} swings"));
+            }
+
             text.AppendLine();
             AppendGaps(text, him, options);
             return text.ToString();

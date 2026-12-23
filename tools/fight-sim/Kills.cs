@@ -48,6 +48,8 @@ internal static class Kills
         ["loss_per_kill"] = NeverKilled,
         ["swings_per_kill"] = NeverKilled,
         ["stamina_per_kill"] = NeverKilled,
+        ["swing_recovery_s"] = NeverKilled,
+        ["swing_lands"] = "null when swing is none: no swing of his hurts it, and none is picked",
     };
 
     public static int Run(Options options)
@@ -240,11 +242,11 @@ internal static class Kills
             death_anim_s = deathSeconds,
             notes = v.Notes,
             swing = swing.Name,
-            swing_lands = swing.Lands,
+            swing_lands = Finite(swing.Lands),
             melee_defense = swing.MeleeDefense,
             swings_per_kill = Finite(swing.PerKill),
             stamina_per_kill = Finite(swing.StaminaPerKill),
-            swing_recovery_s = swing.Recovery,
+            swing_recovery_s = Finite(swing.Recovery),
         };
     }
 

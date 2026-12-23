@@ -75,11 +75,11 @@ internal sealed record Verdict(
 
 /// <summary>His best swing at a creature.</summary>
 /// <param name="Name">Its height, power and animation, or "none" when no swing of his hurts it.</param>
-/// <param name="Lands">The chance a strike of it lands.</param>
+/// <param name="Lands">The chance a strike of it lands; NaN when there is none.</param>
 /// <param name="MeleeDefense">The creature's Melee Defense as ACE reads it (Creature_Combat.cs GetEffectiveDefenseSkill).</param>
 /// <param name="PerKill">The mean swings a kill.</param>
 /// <param name="StaminaPerKill">The mean stamina they cost.</param>
-/// <param name="Recovery">The mean seconds from the strike that kills to his next swing's start: the rest of the animation and the power bar.</param>
+/// <param name="Recovery">The mean seconds from the strike that kills to his next swing's start: the rest of the animation and the power bar; NaN when he does not kill it.</param>
 internal sealed record SwingFigures(string Name, double Lands, uint MeleeDefense, double PerKill, double StaminaPerKill, double Recovery);
 
 /// <summary>Every placed creature ranked for her.</summary>
@@ -251,7 +251,7 @@ internal static partial class Ranking
             monster.WeenieClassId, monster.Name, monster.Level ?? 0, on.Health, monster.GetEffectiveMagicDefense(), (monster.XpOverride ?? 0) * xpModifier, string.Empty, double.NaN, double.NaN, kill.Seconds, double.NaN,
             blows.DamagePerSecond, races[0].Loss, blows.Blows.Select(b => b.Damage).DefaultIfEmpty(0).Max(), monster.Biota.PropertiesSpellBook is { Count: > 0 }, [.. races.Select(r => r.Dies)], blows.Notes)
         {
-            Swing = new SwingFigures(best?.Name ?? "none", best?.Hits(false, false).Lands ?? 0, monster.GetEffectiveDefenseSkill(CombatType.Melee), kill.Swings, kill.Stamina, kill.Recovery),
+            Swing = new SwingFigures(best?.Name ?? "none", best?.Hits(false, false).Lands ?? double.NaN, monster.GetEffectiveDefenseSkill(CombatType.Melee), kill.Swings, kill.Stamina, kill.Recovery),
         };
     }
 
@@ -344,7 +344,7 @@ internal static partial class Ranking
         {
             var where = bySlots.GetValueOrDefault(v.Wcid);
             var (best, defence, lands, count, spent) = v.Swing is { } swing ? (swing.Name, swing.MeleeDefense, swing.Lands, swing.PerKill, swing.StaminaPerKill) : (v.Spell, v.MagicDefense, v.Land, v.CastsPerKill, v.ManaPerKill);
-            text.AppendLine(Line($"  {Clip(v.Name + (v.Caster ? " (casts)" : string.Empty), 34),-34} {v.Wcid,6} {v.Level,4} {v.Health,6} {defence,4} {v.Xp,10:N0} {Clip(best, 20),-20} {lands,6:P0} {count,6:0.0} {v.SecondsPerKill,6:0.0} {spent,6:0} {v.XpPerSecond,7:N0} {v.Incoming,8:0.00} {v.LossPerKill,11:0.0} {v.BiggestHit,7} {v.Death1,7:P1} {where.Company,5:0.0} {v.DeathAt(where.Company),9:P1} {where.Count,6:0.#} {where.Blocks,6} {Share(v.DiesPackHealed),16} {Share(v.OutOfManaPack),8}"));
+            text.AppendLine(Line($"  {Clip(v.Name + (v.Caster ? " (casts)" : string.Empty), 34),-34} {v.Wcid,6} {v.Level,4} {v.Health,6} {defence,4} {v.Xp,10:N0} {Clip(best, 20),-20} {(double.IsNaN(lands) ? "-" : Line($"{lands:P0}")),6} {count,6:0.0} {v.SecondsPerKill,6:0.0} {spent,6:0} {v.XpPerSecond,7:N0} {v.Incoming,8:0.00} {v.LossPerKill,11:0.0} {v.BiggestHit,7} {v.Death1,7:P1} {where.Company,5:0.0} {v.DeathAt(where.Company),9:P1} {where.Count,6:0.#} {where.Blocks,6} {Share(v.DiesPackHealed),16} {Share(v.OutOfManaPack),8}"));
         }
 
         // Grounds: a landblock's whole population, cleared in turn and waited for.

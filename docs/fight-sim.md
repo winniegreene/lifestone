@@ -653,10 +653,11 @@ A character who holds a melee weapon and no caster swings it (`tools/fight-sim/S
   `--hands-wait`, `--send-wait` and the turn of `--turn-degrees`.
 
 **In the files.** `kills` and `packs` keep every field of a caster's file, so dungeon-fit and the dungeon maps read
-them as they are. A field that only a bolt or a heal fills is null, and `swings.null_fields` gives the reason for
-each. `reach_m` is the 4.0 m within which ACE starts a swing with no walk when nothing is between them
-(`Player_Melee.cs` `StickyDistance`). His own fields come last in a row: `swing`, `swing_lands`, `melee_defense`,
-`swings_per_kill`, `stamina_per_kill` and `swing_recovery_s`.
+them as they are. A field that only a bolt or a heal fills is null. So is each figure of a kill for a creature he does
+not kill, and `swing_lands` when no swing of his hurts it. `swings.null_fields` gives the reason for each. `reach_m`
+is the 4.0 m within which ACE starts a swing with no walk when nothing is between them (`Player_Melee.cs`
+`StickyDistance`). His own fields come last in a row: `swing`, `swing_lands`, `melee_defense`, `swings_per_kill`,
+`stamina_per_kill` and `swing_recovery_s`.
 
 **What is not played** (printed under every report, each gap that applies to him):
 
