@@ -645,6 +645,9 @@ internal static class SwingReport
         Skill.HeavyWeapons, Skill.LightWeapons, Skill.FinesseWeapons, Skill.TwoHandedCombat, Skill.Shield, Skill.DualWield, Skill.Recklessness, Skill.SneakAttack, Skill.DirtyFighting, Skill.Healing,
     ];
 
+    /// <summary>A race he never ends.</summary>
+    private static readonly string StillStands = Line($"none: one of them still stands after {SwingFights.MostSwings:N0} swings, which counts as his death");
+
     /// <summary>His weapon, his shield and every swing his stance has, for <c>her</c>: nothing here is against a creature.</summary>
     /// <param name="him">The player.</param>
     /// <param name="more">A power to show beside the three (<c>--power</c>).</param>
@@ -794,7 +797,9 @@ internal static class SwingReport
             foreach (var n in Enumerable.Range(1, 6).Concat(options.AtOnce > 6 ? [options.AtOnce] : []))
             {
                 var v = SwingFights.Race([.. Enumerable.Repeat(new SwingFoe(on, best), n)]);
-                text.AppendLine(Line($"    {n} on him: {Num(v.Seconds),6} s to clear, {Num(v.Loss),7} health lost on average, out of stamina in {v.Spent,6:P1} of fights, he dies in {v.Dies,6:P1}{(v.Dies > 0 ? "  <- he must heal or leave" : string.Empty)}"));
+                text.AppendLine(v.Kills
+                    ? Line($"    {n} on him: {Num(v.Seconds),6} s to clear, {Num(v.Loss),7} health lost on average, out of stamina in {v.Spent,6:P1} of fights, he dies in {v.Dies,6:P1}{(v.Dies > 0 ? "  <- he must heal or leave" : string.Empty)}")
+                    : Line($"    {n} on him: {StillStands}"));
             }
 
             var modifier = him.GetXPAndLuminanceModifier(XpType.Kill) * PropertyManager.GetDouble("xp_modifier").Item;
@@ -846,7 +851,7 @@ internal static class SwingReport
             }
             else
             {
-                text.AppendLine(Line($"THE RACE   none: one of them still stands after {SwingFights.MostSwings:N0} swings"));
+                text.AppendLine(Line($"THE RACE   {StillStands}"));
             }
 
             text.AppendLine();
