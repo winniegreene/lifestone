@@ -201,8 +201,8 @@ without it his settings file decides, and that names none.
 - **Beside another climber** he takes his turn at the buff bot, which serves one character at a time:
   `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then says nothing to the bot until that file has been
   written within the last minute, by whoever watches the other climber finish a round. It waits up to 75 minutes and then
-  ends by name (`no-turn`). The wait counts in no limit of the game (`BuffBotTurn`), but the launcher's hard stop knows
-  nothing of it: raise `-HeadlessTimeoutSeconds` by 4,500 for each visit that may wait.
+  ends by name (`no-turn`). The wait counts in no limit of a station or of the first journey (`BuffBotTurn`). A run with
+  `-Minutes` counts it, and its hard stop allows the first journey 2,400 s: give it `-HeadlessTimeoutSeconds 6900`.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
