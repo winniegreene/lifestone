@@ -106,6 +106,15 @@ internal sealed class SpendClimb
         }
     }
 
+    /// <summary>Takes the first worn pieces from it, as a death leaves them on the corpse.</summary>
+    public void Lose(int pieces)
+    {
+        for (var i = 0; i < pieces; i++)
+        {
+            H.R.Reducer.OnInventoryRemoveObject(H.R.Context, new InventoryRemoveObjectMsg(FirstPiece + (uint)i));
+        }
+    }
+
     private void Wear(uint guid)
     {
         var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Piece");
