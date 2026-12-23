@@ -64,7 +64,7 @@ public static class SkillCreditPlan
     private static IReadOnlyList<uint> NeverOf(CharacterRole? role) => (role ?? CharacterRole.WarMage).UntrainedAtCreation;
 
     /// <summary>
-    /// The credit order: the creation's unpaid trained lines, in the creation's order, without the skills the role never trains; then (M6 14 D136) those of the creation's <see cref="MageTemplate.ClimberCreationPlan.Last"/> lines (Alchemy)
+    /// The credit order: the creation's unpaid trained lines, in the creation's order, without the skills the role never trains; then those of the creation's <see cref="MageTemplate.ClimberCreationPlan.Last"/> lines (Alchemy)
     /// that a job needs, last. With no need named the order ends with the creation's lines and the credits bank.
     /// </summary>
     /// <param name="creation">The climber's creation plan (<see cref="MageTemplate.PlanCreation"/>, its costs read from the dats).</param>

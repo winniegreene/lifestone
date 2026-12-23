@@ -14,7 +14,7 @@
     "first_scrolls": "none: his first scrolls are his own armour lines, bought by the learn plan in its own order.",
     "rung_gate": "none: a gate asks for a caster's lines. What holds him is the portal's level and his fight's own lines.",
     "health_hits": "war-mage.json's value and its source: the rule reads the same facts for either role.",
-    "health_pay_percent": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "health_pay_percent": "stat_cap's aim_percent, which the health floor reads in its place (ClimberHealthRule.NeedFor). Nothing reads this one while the ladder has a stat_cap.",
     "stat_cap": "max_percent and grace_xp are war-mage.json's. aim_percent 10, against her 5: the owner's limit for him, that neither Max Health nor any attribute may have cost more than 10% of the experience earned.",
     "survival": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "vitals_policy": "war-mage.json's value and its source: the rule reads the same facts for either role.",
@@ -126,7 +126,7 @@
     "mana_grows": 20
   },
   "health_hits": 2,
-  "health_pay_percent": 5,
+  "health_pay_percent": 10,
   "stat_cap": {
     "aim_percent": 10,
     "max_percent": 10,

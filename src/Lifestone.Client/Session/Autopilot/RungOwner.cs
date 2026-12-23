@@ -75,7 +75,7 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     public LadderTrial? Trial { get; init; }
 
     /// <summary>
-    /// M6 14 (D135, the move-on ahead of the band): the plan's base War Magic at a level (<see cref="SpellPlan.PlanWarOf"/>, the projection the rungs' spell levels are computed on), or null: the plan cannot be read (no dats)
+    /// For the move-on ahead of the band: the plan's base War Magic at a level (<see cref="SpellPlan.PlanWarOf"/>, the projection the rungs' spell levels are computed on), or null: the plan cannot be read (no dats)
     /// or the role casts no war spell, so no rung is taken ahead of its band (<see cref="RungOwner.Ahead"/>).
     /// </summary>
     public Func<int, uint?>? PlanWar { get; init; }

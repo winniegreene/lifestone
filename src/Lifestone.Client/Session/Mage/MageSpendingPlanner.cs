@@ -501,7 +501,7 @@ public static class MageSpendingPlanner
         var sharesFrom = targets.Count; // the cap's sinks are the shares' targets, never a floor's or a before-shares one
 
         ulong carried = 0;
-        ulong freed = pool.Count == 0 ? poolXp : 0; // M6 7 finish: under a cap, what each share leaves goes to the split's rest, not on down the shares (with no pool, the groups' rounding too)
+        ulong freed = pool.Count == 0 ? poolXp : 0; // under a cap, what each share leaves goes to the split's rest, not on down the shares (with no pool, the groups' rounding too)
         ulong spent = floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
         foreach (var share in shareList)
         {

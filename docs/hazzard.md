@@ -75,7 +75,8 @@ every level from 2 to 126 on the dats' tables and prints his sheet.
 | Quickness | 8 | Creature Enchantment | 1.5 |
 | Max Health | 8 | Shield | 0.5 |
 
-- **They are a model's figures** (`TODO(fighter-spend-figures)`), until the simulator prices his swing.
+- **They are a model's figures,** until the simulator prices his swing. The log warns of them once a session
+  (`TODO(fighter-spend-figures)`).
 - **What a share cannot spend goes to Heavy Weapons and Melee Defense,** the cheaper next rank first: the share of a
   skill not trained yet, of a stat at its limit or its end, and the rest that does not pay a next rank.
 - **No attribute and not Max Health costs over 10% of the experience earned.** `aim_percent` is 10 for him and 5 for the
@@ -94,17 +95,35 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
 - **One line speaks for its school,** since every line of a school has the same power at the same level: Impenetrability
   for Item Enchantment, Armor Self for Life Magic, Heavy Weapon Mastery Self for Creature Enchantment.
 - **A line the buff bot casts on him asks for nothing.** No round of the bot casts on armour or a shield, so Item
-  Enchantment always asks. The `sword` round casts the other two lines; `all` and `tusker` cast Armor Self only.
+  Enchantment always asks. The `sword` round casts the other two lines; `all` and `tusker` cast Armor Self only. One
+  failed stop at the bot does not change that: a rank is never taken back, so the round counts until a whole buff cycle
+  (45 minutes) has passed without it (`BuffBotCover.CountedOn`).
 - **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own where it
   does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs` 543-548).
+- **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
+  the dear one: the server charges it by the clothing, armour and shield he wears (`Creature.CalculateManaUsage`,
+  `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With eight pieces on,
+  IV costs 104. No share of his names Self or Max Mana, so his whole mana is small: 51 at level 5 with the `sword` round's
+  Willpower up, 72 at 18, 106 at 31 and 194 at 126.
 - **The price is limited:** a school's ranks may have cost 30% of the experience earned for level II and 10% for each
   level after it. These two are figures to replace, as the shares are.
 
+The level at which he has the ranks (`SwordsmanSpendTests`):
+
 | The bot's round | II | III | IV |
 |---|---|---|---|
-| `sword` | Item at 5 | Item at 18 | Item at 30, or at 26 when he knows his own Item Enchantment Mastery |
-| `all`, `tusker` | from creation | Item at 10 | Item at 20, Creature at 26 |
-| none | Item at 9, Life at 10 | Item and Life at 22, Creature at 26 | all three at 37 and 38, or at 27 and 28 when he knows his own Creature lines |
+| `sword` | Item at 5 | Item at 18 | Item at 32, or at 26 with his own Item Enchantment Mastery up |
+| `all`, `tusker` | from creation | Item at 13 | Item at 22, Creature at 26 |
+| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
+
+With no round of the bot his whole mana is his bare Self, 14 at level 9 and 27 at 17. That holds neither Impenetrability
+II (40) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log names each level that waits
+for mana (`xp: push: ... waits`).
+
+**The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile,
+each level when he lands it three times in four on the skill the round leaves him. Under the `sword` round that is
+Impenetrability II at 5, III at 18 and IV at 31, and his own school masteries from 26. Heavy Weapon Mastery Self stands
+in the scrivener catalog as a line only his role learns (`role_lines`).
 
 **What waits for a figure.**
 
@@ -112,8 +131,12 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
   types 158 to 160 of 46091). The shares bring it at level 61, whatever the bot casts. No rule buys toward it, as one does
   for a mage's wand (`TODO(fighter-wield-spend)`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
-  sword skill has no such worth yet, so for him both rules buy nothing and say so in the log
+  sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
+- **All eight armour lines in one pass.** From level 32 on, his pass at home ends at its 900 seconds
+  (`buff_pass_wait_seconds`) with three or four of the elemental banes uncast: each line at IV asks for 104 mana or more,
+  and his whole mana is 108 there (`SwordsmanBuffPassTests` has the pass at 40). Impenetrability and Bludgeon Bane come
+  first in the pass.
 
 The same data grows a build of his offline (`BuildGrowth.Grow` given his role, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).

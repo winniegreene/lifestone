@@ -35,7 +35,7 @@ internal static class EverySpellKeep
         var catalog = ScrivenerCatalog.Default;
         var cover = BuffBotCover.For(state).Covering;
         var standing = ScrivenerLearnPlan.Standing(q, book, catalog, ladder, cover, state.Policy.Role);
-        var own = cover is null ? standing : ScrivenerLearnPlan.Standing(q, book, catalog, ladder, role: state.Policy.Role); // M6 14 own buffs: her bootstrap with no bot about (she relies on her self-buffs)
+        var own = cover is null ? standing : ScrivenerLearnPlan.Standing(q, book, catalog, ladder, role: state.Policy.Role); // the skills its own buffs leave it with no bot about
         var memo = EverySpellMemory.For(memory);
         var refused = memory.LearnRefused;
         var held = new HashSet<uint>();

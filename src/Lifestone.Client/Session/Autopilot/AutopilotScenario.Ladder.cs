@@ -1118,7 +1118,7 @@ public sealed partial class AutopilotScenario
 
         if (_ladderCreation is { } plan)
         {
-            var order = SkillCreditPlan.OrderOf(plan, JobNeedsSkill, session.State.Policy.Role); // M6 14 D136: a job's need joins the order at each spend (the jobs are read at the cycle's start, LadderJobNeeds)
+            var order = SkillCreditPlan.OrderOf(plan, JobNeedsSkill, session.State.Policy.Role); // a job's need joins the order at each spend (the jobs are read at the cycle's start, LadderJobNeeds)
             if (_ladderCreditOrder is null || !order.SequenceEqual(_ladderCreditOrder))
             {
                 _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
