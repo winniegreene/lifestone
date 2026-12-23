@@ -58,7 +58,7 @@ public sealed class SwingRunTests
             30);
 
         Assert.Equal([SwingState.Asked, SwingState.Approaching, SwingState.Swinging, SwingState.Ended], seen);
-        Assert.Equal(new SwingReport(SwingEnd.Killed, Sends: 1, Swings: 3, Hits: 1, Evades: 1, Damage: 12, ChargeCuts: 0, BusyRetries: 0, Code: 0, "killed"), UntilEnded(SwingEnd.Killed, asks: 1, cancels: 0));
+        Assert.Equal(new SwingReport(SwingEnd.Killed, Sends: 1, Swings: 3, Hits: 1, Evades: 1, Damage: 12, ChargeCuts: 0, BusyRetries: 0, Code: 0, "dead by his blow"), UntilEnded(SwingEnd.Killed, asks: 1, cancels: 0));
     }
 
     [Fact]
@@ -415,6 +415,7 @@ public sealed class SwingRunTests
             }
 
             Assert.Equal(before + 1, _rig.Lines.Count()); // the same reason is said once
+            Assert.Equal(why.StartsWith("TODO(", StringComparison.Ordinal), _rig.Log.Entries[^1].Severity == LogSeverity.Warning);
             clear();
         }
 
@@ -473,7 +474,10 @@ public sealed class SwingRunTests
         _rig.Blows.Enqueue(Blow.Kill);
         Assert.True(Start());
         Until(() => _run.State == SwingState.Approaching);
+        var lines = _rig.Lines.Count();
         Assert.False(Start(SwingScriptRig.Other));
+        Assert.False(Start(SwingScriptRig.Other));
+        Assert.Equal(lines + 1, _rig.Lines.Count());
         Assert.Equal((SwingScriptRig.Target, SwingEnd.None, SwingState.Approaching), (_run.Target, _run.Report.End, _run.State));
         UntilEnded(SwingEnd.Killed, asks: 1, cancels: 0);
     }

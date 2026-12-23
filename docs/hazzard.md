@@ -73,6 +73,33 @@ What the server does with a swing, which every choice below follows:
 
 So a tusker is thrust at and a drudge is slashed.
 
+### A run of swings
+
+The server repeats a swing by itself until the target is dead or out of its reach, or he is busy. So a fight asks once
+and then follows the server's messages. One class does that for every fight: `SwingRun` (`Session/Fighter`). It is built
+round one rule of ACE's `Player_Melee.cs`: **while the server holds a living target, another attack is swallowed without
+an answer.** `SwingHold` keeps what the server holds, one for the session, also when a run is dropped in the middle. While
+`ServerHolds` is true nothing else may attack, begin a walk or change what is in his hands.
+
+- **From where.** Within 0.6 m of the target's body, or within 4.0 m in a line his own body can pass, the server turns him
+  and swings. From anywhere else it runs him straight at the target, and that run knows no walls and no forbidden cells.
+  So a run asks only from inside the reach (`SwingReach.Read`). The way there is a walk of our own, to the place
+  `SwingReach.StandFor` names: 3 m from the target, on ground he can stand on, in a clear line.
+- **The end** is the message 0x01A7 with a code other than 0, and nothing else.
+- **Asked again,** when it ended with the target alive and he may still swing: at once after a swing; after a second when
+  the server was busy, four times at most; after a charge the server cut short, while each gains 3 m. Two attacks in a row
+  without a swing end the run.
+- **A stop** is one cancel. The server lets go at once, or after the swing under way. With no answer for 5 s the run is
+  stalled, and the log warns.
+- **A second end message** follows a cancel that comes in the refill or in the turn: the server's next step finds no
+  target and ends the attack once more. The next run waits for it, no longer than the refill or half a turn (2.1 s). One
+  that comes later still is not counted against the new target.
+- **A kit or a drink** keeps him busy, and the next swing ends the run by itself. No cancel goes first.
+- **The blow that kills** sends no hit message. The kill notice and the dead target are the proof, and the fight's tally
+  counts such kills apart (`FightTally.SwingKills`).
+- **The height and the power** stay for the whole run. A second request would change them, but one that crosses the end
+  message on the wire begins a run nobody knows of.
+
 ## Where he climbs
 
 His ladder is `src/Lifestone.Client/Session/Grounds/ladder/fighter.json`. A band starts no lower than every portal on the

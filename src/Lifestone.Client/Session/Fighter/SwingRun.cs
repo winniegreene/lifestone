@@ -114,8 +114,7 @@ internal sealed class SwingRun : IDisposable
     private string _name = string.Empty;
     private Stage _stage;
     private SwingReport _report;
-    private Hindrance _said;
-    private uint _saidOf;
+    private (uint Target, string What) _said;
     private SwingEnd _verdict;
     private string _verdictWhy = string.Empty;
     private double _askAt;
@@ -127,6 +126,7 @@ internal sealed class SwingRun : IDisposable
     private double _deadAt;
     private bool _killNotice;
     private int _stuckEnds;
+    private ActionHandle? _tap;
     private double _standBy;
     private bool _disposed;
 
@@ -179,7 +179,11 @@ internal sealed class SwingRun : IDisposable
         _hold.Settle(now);
         if (_stage != Stage.None)
         {
-            Say(string.Create(CultureInfo.InvariantCulture, $"goes on; a start at 0x{request.Target:X8} has to wait for its end"));
+            if (!SaidBefore(request.Target, "under way"))
+            {
+                Say(string.Create(CultureInfo.InvariantCulture, $"goes on; a start at 0x{request.Target:X8} has to wait for its end"));
+            }
+
             return false;
         }
 
@@ -196,7 +200,7 @@ internal sealed class SwingRun : IDisposable
         return _stage != Stage.None;
     }
 
-    /// <summary>Brings the run up to <paramref name="now"/>. Call it every tick, also after its end while <see cref="ServerHolds"/> is true.</summary>
+    /// <summary>Brings the run up to <paramref name="now"/>. Call it every tick while the run is under way, and before the first start while <see cref="ServerHolds"/> is true.</summary>
     /// <param name="now">The session's time, in seconds.</param>
     /// <returns><see cref="State"/>.</returns>
     public SwingState Step(double now)
@@ -290,10 +294,7 @@ internal sealed class SwingRun : IDisposable
                 return;
             }
 
-            // A fight asks every tick: the same reason is said once.
-            var known = _said.What == hindrance.What && _saidOf == _request.Target;
-            (_said, _saidOf) = (hindrance, _request.Target);
-            End(SwingEnd.NotCarriedOut, hindrance.Why, quiet: known);
+            End(SwingEnd.NotCarriedOut, hindrance.Why, quiet: SaidBefore(_request.Target, hindrance.What));
             return;
         }
 
@@ -369,7 +370,7 @@ internal sealed class SwingRun : IDisposable
         if (!_hold.Held)
         {
             _stage = Stage.Standing;
-            _standBy = double.NaN;
+            _tap = null;
             _report = _report with { Swings = _report.Swings + _hold.Swings, Code = _hold.Error };
             Stand(now);
             return;
@@ -424,22 +425,17 @@ internal sealed class SwingRun : IDisposable
     private void Stand(double now)
     {
         var move = _session.Actions.Move;
-        if (move.ServerMoving == true)
+        if (_tap is null && move.ServerMoving == true)
         {
-            if (double.IsNaN(_standBy))
-            {
-                _standBy = now + StandSeconds;
-                Say("the server let go; stops his body");
-                _ = move.EndServerMove(HuntScenario.CancelSource(_session));
-            }
-
-            if (now < _standBy)
-            {
-                return;
-            }
+            _standBy = now + StandSeconds;
+            Say("the server let go; stops his body and waits until it stands");
+            _tap = move.EndServerMove(HuntScenario.CancelSource(_session)).Release;
         }
 
-        Decide(now);
+        if (_tap is null || now >= _standBy || (_tap.IsCompleted && move.ServerMoving != true))
+        {
+            Decide(now);
+        }
     }
 
     /// <summary>What the end of an attack makes of the run: its end, or another attack.</summary>
@@ -447,7 +443,7 @@ internal sealed class SwingRun : IDisposable
     {
         if (_killNotice && !Alive)
         {
-            End(SwingEnd.Killed, "killed");
+            End(SwingEnd.Killed, "dead by his blow");
         }
         else if (_hold.Unsent is { } unsent)
         {
@@ -527,7 +523,16 @@ internal sealed class SwingRun : IDisposable
 
         var r = _report;
         var line = string.Create(CultureInfo.InvariantCulture, $"over, {end}: {why}; {r.Swings} swing(s), {r.Hits} hit(s) for {r.Damage}, {r.Evades} evaded");
-        Say(r.Code == 0 ? line : line + string.Create(CultureInfo.InvariantCulture, $", the server's last error 0x{r.Code:X2}"), end is SwingEnd.Stalled or SwingEnd.Refused);
+        var loud = end is SwingEnd.Stalled or SwingEnd.Refused || why.StartsWith("TODO(", StringComparison.Ordinal);
+        Say(r.Code == 0 ? line : line + string.Create(CultureInfo.InvariantCulture, $", the server's last error 0x{r.Code:X2}"), loud);
+    }
+
+    /// <summary>A fight asks every tick, so the same reason at the same target is said once, until an attack goes out.</summary>
+    private bool SaidBefore(uint target, string what)
+    {
+        var before = _said == (target, what);
+        _said = (target, what);
+        return before;
     }
 
     private void Say(string what, bool loud = false)
