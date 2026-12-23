@@ -339,7 +339,10 @@ already makes of the climber (`SpellPlan`'s planned War Magic), for any starting
 - the skill credits are what the creation left plus each level's, spent on the climber's order (`SkillCreditPlan`),
   each skill trained once the credits cover it;
 - the spend is the climber's planner (`MageSpendingPlanner.Compute`) with her shares, the ladder's caps, the Strength
-  floor, the health floor bought on her way to the level from the build's own Endurance, and the buff pushes.
+  floor, the health floor bought on her way to the level from the build's own Endurance, and the buff pushes;
+- given a role, the credit order, the shares and the buffs are that role's. A swordsman's build also counts the ranks his
+  creation gives for nothing and the every-attribute and every-skill floors ([hazzard.md](hazzard.md)); a mage's does not
+  (`TODO(dungeon-fit-build-floors)`).
 
 The simulator then sets each attribute's starting value, ranks and experience, each vital's and skill's, her level and
 her experience, through ACE's own fields. ACE works out every figure from them.
