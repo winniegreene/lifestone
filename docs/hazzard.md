@@ -2,8 +2,8 @@
 
 Hazzard is the second kind of climber: an Aluvian man with a sword and a shield, who plays by himself from level 1 as
 Qwinnie the war mage does. This page holds his design: what differs from a war mage, what his credits buy, how a swing
-works on the server, and where he climbs. How any climber plays is [session.md](session.md) (its map by topic) and the
-standing rules are [autopilot-rules.md](autopilot-rules.md).
+works on the server, where he climbs, and how he is started and stopped. How any climber plays is
+[session.md](session.md) (its map by topic) and the standing rules are [autopilot-rules.md](autopilot-rules.md).
 
 Sources below: "SELECT" is a read-only query of the world database (`ace_world`); ACE files are under
 `ACE.Server/` at 95ef426d.
@@ -24,6 +24,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Starter foci | War, Life | Item |
 | Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
+| Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
 
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
 (`CharacterPolicy.PlaysLadder`).
@@ -92,3 +93,92 @@ the portals' `MinLevel` (SELECT `weenie_properties_int` type 86).
 
 The move-on figures in the file are the war mage's for the same grounds, marked `TODO(fighter-ladder-figures)` until the
 simulator prices his swing there.
+
+## Starting him
+
+He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run
+on any other account can do neither (`AutomatedAccountRule`). The account is added once
+([development.md](development.md), "Adding an account"). The backend is up before any start: `tools\climb.ps1` refuses
+without it and never starts it.
+
+```powershell
+pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow             # make him, play his first journey, then the level up job
+pwsh -File tools\climb.ps1 -Climber Hazzard -SkipCreate            # go on with the level up job
+pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -Resume     # finish a first journey that was cut short, then the level up job
+pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -Recreate   # delete him and make him again
+```
+
+`-PlanOnly` on any of them prints what it would run and starts nothing. `-TargetLevel` names the level the run ends at;
+without it his settings file decides, and that names none.
+
+- **His window** stands off the desktop at 800x600, so he can play beside another game.
+- **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
+  `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
+  copies the template again.
+- **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
+  ([commands.md](commands.md)). The ground rating prices war bolts and no swing (`KindRating`), so an order (`hunt`)
+  sends him to a hunting ground. No quest starts without an order either (`TODO(swing-quest-fights)`).
+
+### What a start refuses
+
+A climber's row says whether a start keeps the living character (`JourneyPlan.KeepsLiving`). His does, and Winnie's and
+Qwinnie's do not. `ClimberStartRule` holds the refusals of the game and of the headless host.
+
+| Start | Refused when |
+|---|---|
+| the first one, `-Resume` or `-Recreate` | his settings file does not say `plays_as = fighter`: any other file would make a mage |
+| the first one | he lives. The text names the three ways on |
+| the first one or `-Recreate` | the account has no free character slot. He is not deleted then, since nobody could be made |
+| `-Resume` | nobody lives, he stands in a state it cannot go on from (below), or `-OneWindow` is not given |
+| two of `-SkipCreate`, `-Resume` and `-Recreate` | always |
+| `-Resume` or `-Recreate` for Winnie or Qwinnie | always: every start makes them again |
+
+The settings file is read first. The headless host refuses it before there is a session; the window refuses it before the
+run acts, though the game has begun its own sign-in by then. Whether he lives is read from the character list, so that
+refusal comes after the login and before anybody is selected, deleted, made or entered. `-SkipCreate` asks less: the
+level up job plays any file that names a climber's role (`AutopilotHostLogic.PolicyRefusal`).
+
+### Finishing a first journey
+
+`-Resume` enters him where he stands. It waits for every object his lists name, and checks his attributes, his skills and
+that he has spent no experience. Then each part of the first journey says from the state alone what is left of it
+(`JourneyResume`). A part that is done is passed over, with a line that says so.
+
+| He stands | What is played |
+|---|---|
+| in the Academy | what is left of its skip, then the Pathwarden chest |
+| in Holtburg with the Pathwarden token | the chest from its start |
+| in Holtburg with the chest's key | the chest from its unlock |
+| in Holtburg with the trinket and no key | what he took is worn and the quest is closed. A piece still in the chest is lost, and a warning names it |
+
+Any other state is refused by name, and he stays as he is:
+
+- he stands in another place, or in another copy of the Academy past its first room;
+- he is in Holtburg with neither token, key nor trinket;
+- he gave the Academy's Exit Token back and the way out never came: Jonathan gives it once;
+- he has spent experience or trained a skill, so the level up job has had him: `-SkipCreate` goes on;
+- an object his lists name does not arrive, or the lists cannot be read.
+
+### Stopping him
+
+```powershell
+New-Item cache\avatar\hazzard\stop
+```
+
+The level up job looks for the file every 5 s (`StopFileWatch.PollSeconds`). He recalls home, then the game logs off and
+quits. Delete the file before the next start, which is refused while it is there.
+
+Nothing reads the file before the level up job begins: written earlier, it ends the run there. A run that ends during the
+first journey is gone on with by `-Resume`.
+
+### What a re-creation leaves behind
+
+The old copy stays on the account, pending deletion. The server mod purges the old copies of the names it lists, and his
+is not one: it answers `own-character`, and the start goes on with a warning. The server drops the copy by itself:
+
+- `CharacterHandler.CharacterDelete` stamps it with now plus `char_delete_time`, 3600 s;
+- `Session.CheckCharactersForDeletion` removes it at the account's first login or log off after that time;
+- until then it holds one of the account's 11 character slots (`max_chars_per_account`), since `GameMessageCharacterList`
+  lists it. His name is free at once (`ShardDatabase.IsCharacterNameAvailable`).
+
+Both figures are SELECTs of `ace_shard.config_properties_long`.
