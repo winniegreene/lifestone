@@ -314,7 +314,7 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Buff when f.OwnPassSkipped:
-                return new("Going on with the buff bot's buffs alone.", "No spell can be cast with a sword and a shield in hand.", "Cast no buffs: a sword and a shield are in hand.");
+                return new("Going on without casting buffs.", "No spell can be cast with a sword and a shield in hand.", "Cast no buffs: a sword and a shield are in hand.");
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep

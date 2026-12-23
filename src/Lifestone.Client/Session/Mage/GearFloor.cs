@@ -80,7 +80,7 @@ public sealed record GearFloorPlan(IReadOnlyList<GearFloorLine> Lines, int Caste
 /// </remarks>
 public static class GearFloor
 {
-    /// <summary>The casters a mage holds from the floor level: one wielded and one spare (the owner's M6 direction of two casters always; a character rule, not a ground's). A character's own number is its role's (<see cref="CharacterRole.CastersWanted"/>).</summary>
+    /// <summary>The casters a mage holds from the floor level: one wielded and one spare, on every ground. A character's own number is its role's (<see cref="CharacterRole.CastersWanted"/>).</summary>
     public const int CastersWanted = 2;
 
     /// <summary>The loud stop's name (<c>m5-no-caster</c>).</summary>

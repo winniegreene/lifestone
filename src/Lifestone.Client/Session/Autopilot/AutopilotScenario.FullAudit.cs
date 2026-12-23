@@ -609,7 +609,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// 5e (D145): the combat stance. On the ground, with what it needs in the hands (<see cref="RoleHands.Armed"/>), the role's fight mode is asked and checked after (D141); a contrary answer is a named gap (the fight's own mode step asks
+    /// The combat stance. On the ground, with what it needs in the hands (<see cref="RoleHands.Armed"/>), the role's fight mode is asked and checked after; a contrary answer is a named gap (the fight's own mode step asks
     /// again and its typed failure goes to the recovery table). Elsewhere the next station sets its own mode.
     /// </summary>
     private ScenarioStatus? StanceStep(IGameSessionView session, StartupAudit audit)

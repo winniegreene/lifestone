@@ -132,7 +132,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {CharacterRole.Fighter.BuffBotRound.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot chat: ", StringComparison.Ordinal) && l.EndsWith("; the buff bot first, then the way to Holtburg's outskirts.", StringComparison.Ordinal));
         Assert.DoesNotContain(said, p => p.Doing == "Casting her buffs.");
-        Assert.Contains(said, p => p.Doing == "Going on with the buff bot's buffs alone.");
+        Assert.Contains(said, p => p.Doing == "Going on without casting buffs."); // true after a round that failed as well
         Assert.All(said.SelectMany(p => new[] { p.Doing, p.Why, p.Story ?? string.Empty }).Distinct(), text => Assert.Null(AutopilotPlain.Jargon(text)));
         PassedOver(w, hands);
     }

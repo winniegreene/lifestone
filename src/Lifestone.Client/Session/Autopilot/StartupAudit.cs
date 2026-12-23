@@ -161,7 +161,7 @@ public sealed class StartupAudit
     /// <summary>The wait on the weapon and the shield of a role that swings (<see cref="HandsRun"/>).</summary>
     public const string WaitHands = "hands";
 
-    /// <summary>D145: the wait on the fight mode asked of the server.</summary>
+    /// <summary>The wait on the fight mode asked of the server.</summary>
     public const string WaitStance = "stance";
 
     /// <summary>D145: the seconds the audit waits for the session's queued and in-flight actions to end before it reads the state (Lifestone's own: the Action API's longest timeout is a pick-up's 25 s); past it the audit goes on, named.</summary>
@@ -474,7 +474,7 @@ public sealed class StartupAudit
     }
 
     /// <summary>
-    /// M6 2 e: the gear floor's reading for the audit (<see cref="GearFloor.Plan"/>, a read: nothing is bought). A character under <see cref="CharacterRole.CastersWanted"/> casters from the floor level is either <b>short</b> (a profile vendor sells a caster and the
+    /// The gear floor's reading for the audit (<see cref="GearFloor.Plan"/>, a read: nothing is bought). A character under <see cref="CharacterRole.CastersWanted"/> casters from the floor level is either <b>short</b> (a profile vendor sells a caster and the
     /// purse pays for the missing ones: the audit's trip is due, named) or <b>stopped</b> (<see cref="GearFloor.NoCaster"/>: none sells one, or the purse is short: the audit stops by name). A ground that lists no vendor has no shop to buy at: the floor is
     /// not audited there, a named note (<c>TODO(m6-floor-vendorless-ground)</c>), never a stop.
     /// </summary>

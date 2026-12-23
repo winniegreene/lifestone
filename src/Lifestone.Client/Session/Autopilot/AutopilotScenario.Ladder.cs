@@ -917,15 +917,15 @@ public sealed partial class AutopilotScenario
         }
 
         var lineName = SpellPlan.BoltLineNames[rung.Element!]; // a line was found, so the element is one of the vocabulary's
-        // M6 14 the element line (TODO(m6-fight-element-line) closed): the fight casts every element's line, at each target the one that hits it hardest (FightScenario.Element.cs), so a rung's element is no stop
+        // the fight casts every element's line, at each target the one that hits it hardest (FightScenario.Element.cs), so a rung's element is no stop
 
         var c = CultureInfo.InvariantCulture;
         var q = session.State.Self.Qualities;
         uint? skill = GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : null; // the fight's own read (FightScenario.ChooseLevel)
         var bolt = ladder.BoltLevel(rung, line, session.State.Self.Spellbook.Knows, skill, out var live, out var why);
         _ladderBoltLine = line; // Keep the selected spells for the HUD between fights, including a later increase to the cap.
-        _ladderBolt = bolt; // M6 0 a5: the fight's cap (LadderFightSpec)
-        _ladderChance = ladder.PlanCastChance; // M6 1 a (D41): the fight casts at the plan's chance on the current skill
+        _ladderBolt = bolt; // the fight's cap (LadderFightSpec)
+        _ladderChance = ladder.PlanCastChance; // the fight casts at the plan's chance on the current skill
         var chance = skill is { } s && bolt > 0 ? SpellPlan.Chance(s, line[bolt - 1].Power).ToString("0.0000", c) : "n/a";
         _log.Info(LogCategory, string.Create(
             c,
