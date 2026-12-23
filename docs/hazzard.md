@@ -97,9 +97,9 @@ simulator prices his swing there.
 ## Starting him
 
 He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run
-on any other account can do neither (`AutomatedAccountRule`). The account is added once
-([development.md](development.md), "Adding an account"). The backend is up before any start: `tools\climb.ps1` refuses
-without it and never starts it.
+on any other account can do neither (`AutomatedAccountRule`). The account is added once, with the setup script of the
+checkout that runs the backend ([development.md](development.md), "Adding an account"). The backend is up before any
+start: `tools\climb.ps1` refuses without it and never starts it.
 
 ```powershell
 pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow             # make him, play his first journey, then the level up job
@@ -116,8 +116,9 @@ without it his settings file decides, and that names none.
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
-  ([commands.md](commands.md)). The ground rating prices war bolts and no swing (`KindRating`), so an order (`hunt`)
-  sends him to a hunting ground. No quest starts without an order either (`TODO(swing-quest-fights)`).
+  ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
+  swing (`KindRating`), so an order (`hunt`) sends him to a hunting ground. No quest starts without an order either
+  (`TODO(swing-quest-fights)`).
 
 ### What a start refuses
 
