@@ -74,13 +74,10 @@ internal sealed class Swing(SwingsOn on, AttackHeight height, float power)
     public SwingHits Hits(bool spentAtStart, bool spentAtStrike) => _hits[(spentAtStart ? 2 : 0) + (spentAtStrike ? 1 : 0)] ??= on.Strike(this, spentAtStart, spentAtStrike);
 
     /// <summary>The power bar's refill after the animation, on the passes: the power in seconds, a fifth less with two weapons (Player_Melee.cs Attack). None when he is out of stamina at the animation's end.</summary>
-    public double Refill => Swings.OnPass(Power * on.RefillShare);
+    public double Refill => Swings.OnPass(Power * Swings.RefillShare(on.Him));
 
     /// <summary>From one swing's start to the next, with stamina to spare.</summary>
     public double Seconds => Motion(false).End + Refill;
-
-    /// <summary>The same with no wait for a world pass.</summary>
-    public double SecondsUntimed => Motion(false).Length + (Power * on.RefillShare);
 
     /// <summary>The mean health a swing takes, every strike of it and its evades counted.</summary>
     public double Damage => Hits(false, false).Mean * Motion(false).Strikes.Count;
@@ -145,9 +142,6 @@ internal sealed class SwingsOn : IDisposable
 
     /// <summary>The swing that costs the least stamina of those the best one beats by less than <see cref="Swings.CheaperWithin"/>; null when none costs less than the best.</summary>
     public Swing? Cheaper { get; }
-
-    /// <summary>The share of the power he waits for the power bar, in seconds (Player_Melee.cs Attack).</summary>
-    public double RefillShare => Him.IsDualWieldAttack ? 0.8 : 1.0;
 
     /// <summary>The swing as ACE starts it in his stance (DoSwingMotion's reads).</summary>
     internal SwingMotion Start(Swing swing, bool spent) => Swings.Start(Him, swing.Height, swing.Power, spent);
@@ -283,6 +277,9 @@ internal static class Swings
 
     /// <summary>Whether he fights with a swing: a melee weapon in his main hand and no caster.</summary>
     public static bool Wields(Player him) => him.GetEquippedWand() is null && him.GetEquippedMeleeWeapon(true) is not null;
+
+    /// <summary>The share of the power he waits for the power bar, in seconds (Player_Melee.cs Attack).</summary>
+    public static double RefillShare(Player him) => him.IsDualWieldAttack ? 0.8 : 1.0;
 
     /// <summary>A wait of an ActionChain as it goes: it ends on the first world pass at or past it. A thousandth of a pass is a float's error, not another pass.</summary>
     public static double OnPass(double seconds) => Pass * Math.Ceiling((seconds / Pass) - 1e-3);
@@ -612,7 +609,7 @@ internal static class SwingReport
             foreach (var power in Swings.PowersWith(more))
             {
                 var m = Swings.Start(him, height, power, false);
-                var refill = power * (him.IsDualWieldAttack ? 0.8 : 1.0);
+                var refill = power * Swings.RefillShare(him);
                 text.AppendLine(m.Strikes.Count == 0
                     ? Line($"    {height,-7} {power,5:0.00} his stance has no {m.Attack} swing at this height (CombatTable.GetMotion)")
                     : Line($"    {height,-7} {power,5:0.00} {m.Motion,-16} {m.Attack,-13} {string.Join(" ", m.Strikes.Select(s => Line($"{s:0.000}"))),12} {m.End,11:0.000} {Swings.OnPass(refill),8:0.000} {m.End + Swings.OnPass(refill),9:0.000} {m.Length + refill,7:0.000} {m.Stamina,7}"));
