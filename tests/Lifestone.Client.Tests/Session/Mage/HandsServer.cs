@@ -62,6 +62,9 @@ internal sealed class HandsServer
     /// <summary>What the server has in the hands.</summary>
     public string Hands => string.Join(" + ", _items.Values.Where(i => i.Location != 0).OrderBy(i => i.Location).Select(i => i.Item.Name));
 
+    /// <summary>Everything it holds, worn or carried, by name.</summary>
+    public string Held => string.Join(", ", _items.Values.Select(i => i.Item.Name).Order(StringComparer.Ordinal));
+
     /// <summary>An item in the pack.</summary>
     public uint Give(HandItem item, uint? container = null)
     {

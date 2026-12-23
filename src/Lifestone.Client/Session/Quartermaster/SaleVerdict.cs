@@ -253,7 +253,7 @@ public sealed record SaleContext
             ScrollKeep = item => scrolls.Value(item),
             Memory = memory,
             Packs = packs,
-            LeatherKeeps = (guid, wcid) => LeatherSet.Default is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
+            LeatherKeeps = (guid, wcid) => LeatherSet.For(state.Policy.Role) is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
             DrinkSurplus = static _ => false,
             OrderKept = OrderKeptRead(state),
             SalvageKeeps = item => SalvageGoals.For(state).Keeps(state, item),

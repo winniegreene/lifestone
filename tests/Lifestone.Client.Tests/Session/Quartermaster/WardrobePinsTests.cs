@@ -127,6 +127,30 @@ public sealed class WardrobePinsTests
     }
 
     [Fact]
+    public void A_role_that_keeps_its_first_armour_wears_no_better_piece_in_its_place_and_another_role_does()
+    {
+        // The state: the starting chest's hauberk worn, a breastplate of more than six times its armour in the pack, and no pin stated
+        foreach (var (policy, keeps) in new[] { (Policies.Climber(), false), (Policies.Swordsman(), true) })
+        {
+            var rig = Session();
+            rig.State.Policy = policy;
+            var (ground, spells, terms) = (GroundCatalog.Get("tusker-abode"), Spells(), AbodeTerms());
+            var hauberk = Piece(rig, "Pathwarden Plate Hauberk", ArmourType, Chest, ChestCoverage, Chest, Ints(armour: 120), null, wcid: ArmourSet.FirstOf(CharacterRole.Fighter)!.Pieces[0].Wcid);
+            var better = Piece(rig, "Better Breastplate", ArmourType, Chest, ChestCoverage, 0, Ints(armour: 800), null);
+            var skills = new QualitiesSkills(rig.State.Self.Qualities);
+            var wardrobe = Wardrobe.For(rig.State);
+            foreach (var judge in new[] { wardrobe.JudgeOn(ground, spells), wardrobe.JudgeOn(ground, spells).WithWear(terms) })
+            {
+                var choice = judge.Judge(Held(rig, better), SelfEquipJudge.Worn(rig.State), skills);
+                Assert.True(choice.Kind == (keeps ? SelfEquipKind.None : SelfEquipKind.Replace), choice.Why);
+            }
+
+            Assert.Equal((keeps, false), (wardrobe.IsPinned(hauberk), wardrobe.IsPinned(better)));
+            Assert.Equal(keeps ? Chest : 0, wardrobe.PinnedMask());
+        }
+    }
+
+    [Fact]
     public void A_pin_on_a_piece_in_no_ones_way_changes_no_answer()
     {
         var rig = Session();
@@ -213,10 +237,10 @@ public sealed class WardrobePinsTests
         Piece(rig, name, SelfEquipJudge.CasterType, SelfEquipJudge.Held, 0, wielded ? SelfEquipJudge.Held : 0, element == 0 ? [] : new() { [SelfEquipJudge.DamageTypeInt] = (int)element }, null, new() { [AppraisalIds.ElementalDamageMod] = bonus });
 
     /// <summary>A piece she holds, appraised: in the main pack, or worn at <paramref name="wornAt"/>.</summary>
-    private static uint Piece(VendorRig rig, string name, uint itemType, uint valid, uint coverage, uint wornAt, Dictionary<uint, int> ints, uint[]? spells, Dictionary<uint, double>? floats = null)
+    private static uint Piece(VendorRig rig, string name, uint itemType, uint valid, uint coverage, uint wornAt, Dictionary<uint, int> ints, uint[]? spells, Dictionary<uint, double>? floats = null, uint wcid = 9_301)
     {
         var guid = rig.NextGuid();
-        rig.Arrive(guid, name, 9_301, itemType, 200, validLocations: valid, priority: coverage == 0 ? null : coverage); // a weenie class no ground's stock, kit or quest names
+        rig.Arrive(guid, name, wcid, itemType, 200, validLocations: valid, priority: coverage == 0 ? null : coverage); // 9301: a weenie class no ground's stock, kit or quest names
         rig.Put(guid);
         if (wornAt != 0)
         {

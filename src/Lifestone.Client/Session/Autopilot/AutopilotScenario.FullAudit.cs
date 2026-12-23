@@ -469,6 +469,20 @@ public sealed partial class AutopilotScenario
         return null;
     }
 
+    /// <summary>The first armour a role keeps on (<see cref="CharacterRole.KeepsFirstArmour"/>), read against what is worn. Says nothing for a role whose judges decide.</summary>
+    private void FirstArmourCheck(GameState state)
+    {
+        if (state.Policy.Role is not { KeepsFirstArmour: true } role || ArmourSet.FirstOf(role) is not { } set)
+        {
+            return;
+        }
+
+        var worn = state.Self.Inventory.Equipped.Select(e => state.Objects.TryGet(e.Guid, out var o) ? o.Weenie.WeenieClassId : 0u).ToHashSet();
+        var off = set.Pieces.Where(p => !worn.Contains(p.Wcid)).Select(p => p.Name).ToList();
+        _log.Warn(LogCategory, StartupAudit.Line("armour", $"{set.Pieces.Count - off.Count} of the {set.Pieces.Count} pieces of its first armour worn{(off.Count == 0 ? string.Empty : $"; not worn: {string.Join(", ", off)}")}",
+            "none: what is worn of it stays on whatever a wear judge answers: TODO(fighter-armour-judge)"));
+    }
+
     /// <summary>The kit check's text for the kit lines held under their count (M6 6 MF, <c>m5-audit-kit-restock</c>): the gear floor's lines with its word (<see cref="KitReading.FloorRouted"/>), and the rest no trip buys, named.</summary>
     private static string KitMissingText(KitReading kit) =>
         (kit.KitRest.Count == 0 ? string.Empty : $"; kit_missing={string.Join(',', kit.KitRest)} (report-only: no trip buys a glove, a pack or a focus: TODO(m5-audit-kit-restock))")

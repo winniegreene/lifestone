@@ -2495,6 +2495,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         // 7 (P7n, D145) the vitals, the load and the loot queue: reads, each with its fix
         VitalsCheck(session, audit);
         LoadCheck(audit);
+        FirstArmourCheck(state);
         LootQueueCheck(state, audit);
         FinishAudit(audit);
         return null;

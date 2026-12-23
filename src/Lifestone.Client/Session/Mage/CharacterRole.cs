@@ -53,6 +53,9 @@ public sealed record CharacterRole
         CastsInTheField = true,
         OilCrafts = [OilCraft.Wand],
         OilsOnFirstJourney = false,
+        ArmourBlock = ArmourSet.Block,
+        BuysLeatherSet = true,
+        KeepsFirstArmour = false,
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
@@ -84,6 +87,9 @@ public sealed record CharacterRole
         CastsInTheField = false,
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
+        ArmourBlock = ArmourSet.PlateOffBlock,
+        BuysLeatherSet = false,
+        KeepsFirstArmour = true,
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
@@ -144,6 +150,18 @@ public sealed record CharacterRole
 
     /// <summary>True when the oils are used at the end of the first journey, before the first fight; else a town trip's gear phase uses them.</summary>
     public required bool OilsOnFirstJourney { get; init; }
+
+    /// <summary>The block of the Pathwarden quest's file that names its first armour (<see cref="ArmourSet"/>). The file has no <see cref="ArmourSet.Block"/>, so a role that names it wears the quest's own pieces: the robe.</summary>
+    public required string ArmourBlock { get; init; }
+
+    /// <summary>True when a town trip buys the leather set and wears it in the robe's place (<see cref="LeatherSet"/>).</summary>
+    public required bool BuysLeatherSet { get; init; }
+
+    /// <summary>
+    /// True when the pieces of <see cref="ArmourBlock"/> stay on whatever a wear judge answers (<see cref="Quartermaster.Wardrobe.IsPinned"/>): the judges price armour, burden and spells for a mage.
+    /// <c>TODO(fighter-armour-judge)</c>: a judge of his own replaces it, and until then he wears no better piece in their place.
+    /// </summary>
+    public required bool KeepsFirstArmour { get; init; }
 
     /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
     public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }

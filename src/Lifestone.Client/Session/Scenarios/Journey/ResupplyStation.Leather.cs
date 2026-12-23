@@ -54,7 +54,7 @@ public sealed partial class ResupplyRun
     private bool LeatherTrip => _options.Leather && _options.Kit is null && _options.Gear && !_options.Replace;
 
     /// <summary>True when the sale keeps the carried item <paramref name="guid"/>: the one copy of a leather-set piece kept while the swap is still hers (<see cref="LeatherSwap.KeepsCopy"/>).</summary>
-    private bool LeatherKeeps(uint guid, uint wcid) => LeatherSet.Default is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, LeatherHeld().Worn, LeatherSwap.Carried(S.State));
+    private bool LeatherKeeps(uint guid, uint wcid) => LeatherSet.For(S.State.Policy.Role) is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, LeatherHeld().Worn, LeatherSwap.Carried(S.State));
 
     /// <summary>
     /// The plan, after the stock: check (she wears the robe; what she holds of the set; the purse, this trip's other buys and the scrolls it put off), then the rule's answer logged with its numbers: held back once a run,
@@ -62,7 +62,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private void PlanLeather(HuntingGround ground)
     {
-        if (!LeatherTrip || LeatherSet.Default is not { } set)
+        if (!LeatherTrip || LeatherSet.For(S.State.Policy.Role) is not { } set)
         {
             return;
         }
@@ -115,7 +115,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private IEnumerable<ActionHandle?> LeatherSwapPass()
     {
-        if (!LeatherTrip || LeatherSet.Default is not { } set)
+        if (!LeatherTrip || LeatherSet.For(S.State.Policy.Role) is not { } set)
         {
             yield break;
         }

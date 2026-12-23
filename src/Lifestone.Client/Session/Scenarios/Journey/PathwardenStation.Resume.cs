@@ -51,7 +51,7 @@ public sealed partial class PathwardenRun
         }
 
         var ofTheQuest = _quest.Steps.Where(s => s.Kind == QuestStepKind.PickUp).Select(s => s.Item!).ToList();
-        var armour = ArmourSet.OfBlock(_quest.Key, ArmourBlock) is { } set && !ofTheQuest.Any(p => set.InsteadOf.Contains(p.Wcid!.Value) && Holds(p)) ? set : null; // the piece the set stands in for is taken only without the set
+        var armour = FirstArmour is { } set && !ofTheQuest.Any(p => set.InsteadOf.Contains(p.Wcid!.Value) && Holds(p)) ? set : null; // the piece the set stands in for is taken only without the set
         var pieces = armour?.PiecesWith(ofTheQuest) ?? ofTheQuest;
         if (armour is not null)
         {
