@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
+using static System.FormattableString;
 
 namespace Lifestone.Client.Session.Fighter;
 
@@ -25,7 +26,7 @@ public sealed record SwingOption(AttackHeight Height, float Power, SwingMotion M
 /// <summary>Which swing he takes at a creature.</summary>
 /// <param name="Choice">The swing, or null when his side of it is not known.</param>
 /// <param name="RunnerUp">Of the other swings, the one that takes the most a second.</param>
-/// <param name="Kill">His mean kill with the choice; null when the creature is not known, or when it regains its health faster.</param>
+/// <param name="Kill">His mean kill with the choice; null when what a strike meets is not known whole, or when the creature regains its health faster.</param>
 /// <param name="Why">Why this swing, in one plain sentence.</param>
 /// <param name="Unknown">What the figures do not know or leave out, each a named TODO; empty when they are whole.</param>
 public sealed record SwingAnswer(SwingOption? Choice, SwingOption? RunnerUp, SwingKill? Kill, string Why, IReadOnlyList<string> Unknown)
@@ -36,7 +37,7 @@ public sealed record SwingAnswer(SwingOption? Choice, SwingOption? RunnerUp, Swi
 
 /// <summary>
 /// Which swing he takes at a creature: the height and the power that take the most of its health a second, or a cheaper one that takes nearly as much. The rule and a worked example are in docs/hazzard.md, "How he fights".
-/// An instance writes each choice and each thing not known to the log once.
+/// An instance logs each choice and each thing not known once.
 /// </summary>
 /// <param name="dats">The user's dats, for the animations.</param>
 /// <param name="log">Where it says what it chose and what is not known.</param>
@@ -54,8 +55,8 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
     /// </summary>
     private static readonly float[] Powers = [0.32f, 0.65f, 1f];
 
-    /// <summary>In the order a tie is settled: the middle is the height retail starts at.</summary>
-    private static readonly AttackHeight[] Heights = [AttackHeight.Medium, AttackHeight.Low, AttackHeight.High];
+    /// <summary>In the order a tie is settled, which is the simulator's.</summary>
+    private static readonly AttackHeight[] Heights = [AttackHeight.High, AttackHeight.Medium, AttackHeight.Low];
 
     private readonly SwingMotions? _motions = SwingMotions.For(dats);
     private readonly HashSet<string> _said = [];
@@ -71,16 +72,16 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
         }
 
         var answer = him is null || _motions is null
-            ? new SwingAnswer(null, null, null, "What is in hand has not been read yet, so no swing is chosen.", unknown)
+            ? new SwingAnswer(null, null, null, "No swing can be chosen yet: the weapon in hand, the skill with it or the animations are not known.", unknown)
             : Of(him, SwingTarget.Of(wcid, skills, unknown), _motions, margin) with { Unknown = unknown };
         foreach (var todo in unknown.Where(_said.Add))
         {
-            log.Warn(LogCategory, "swing: " + todo);
+            log.Warn(LogCategory, todo);
         }
 
         if (answer is { Choice: { } c } && _said.Add(string.Create(CultureInfo.InvariantCulture, $"{wcid} {him!.Weapon.Name} {c.Height} {c.Power}")))
         {
-            log.Info(LogCategory, $"swing: class {wcid}: {Line(answer)}: {answer.Why}");
+            log.Info(LogCategory, $"class {wcid}: {Line(answer)}: {answer.Why}");
         }
 
         return answer;
@@ -101,7 +102,7 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
         var cheaper = options.Where(o => o.Stamina < best.Stamina && best.DamagePerSecond < margin * o.DamagePerSecond).OrderBy(o => o.Stamina).ThenByDescending(o => o.DamagePerSecond).FirstOrDefault();
         var choice = cheaper ?? best;
         var next = options.Where(o => !ReferenceEquals(o, choice)).MaxBy(o => o.DamagePerSecond);
-        return new(choice, next, it.IsBare ? null : SwingMath.Kill(it, choice.Blow, choice.Clock), WhyOf(it, choice, next, best), []);
+        return new(choice, next, it.IsWhole ? SwingMath.Kill(it, choice.Blow, choice.Clock) : null, WhyOf(it, choice, next, best), []);
     }
 
     /// <summary>Every swing the choice is made between, worked out.</summary>
@@ -136,12 +137,14 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
 
     private static string WhyOf(SwingTarget it, SwingOption choice, SwingOption? next, SwingOption best)
     {
-        var taken = Phrase(choice);
-        return string.Create(CultureInfo.InvariantCulture, it.IsBare ? $"Nothing is known of the {it.Name}'s hide: a {taken} does the most to bare skin."
-            : best.DamagePerSecond <= 0 ? $"No swing hurts the {it.Name}."
-            : !ReferenceEquals(choice, best) ? $"A {taken} spares stamina on the {it.Name}: a {Phrase(best)} takes only {(best.DamagePerSecond / choice.DamagePerSecond) - 1:0%} more a second, for {best.Stamina} stamina instead of {choice.Stamina}."
-            : next is null ? $"A {taken} is the one swing there is: {choice.DamagePerSecond:0} health a second from the {it.Name}."
-            : $"A {taken} takes the most from the {it.Name}: {choice.DamagePerSecond:0} health a second, against {next.DamagePerSecond:0} for a {Phrase(next)}.");
+        var (taken, does) = (Phrase(choice), choice.DamagePerSecond);
+        var why = it.IsBare ? Invariant($"Nothing is known of the {it.Name}'s hide: a {taken} does the most to bare skin.")
+            : best.DamagePerSecond <= 0 ? Invariant($"No swing hurts the {it.Name}.")
+            : !ReferenceEquals(choice, best) ? Invariant($"A {taken} spares stamina on the {it.Name}: a {Phrase(best)} takes only {(best.DamagePerSecond / does) - 1:0%} more a second, for {best.Stamina} stamina instead of {choice.Stamina}.")
+            : next is null ? Invariant($"A {taken} is the one swing there is: {does:0.0} health a second from the {it.Name}.")
+            : next.DamagePerSecond > does * 0.999 ? Invariant($"A {taken} takes {does:0.0} health a second from the {it.Name}, and nothing takes more: a {Phrase(next)} does as much.")
+            : Invariant($"A {taken} takes the most from the {it.Name}: {does:0.0} health a second, against {next.DamagePerSecond:0.0} for a {Phrase(next)}.");
+        return it.IsBare || it.IsWhole ? why : why[..^1] + ", as long as it wears and carries nothing that stops a blow.";
     }
 
     private static string Phrase(SwingOption o)
