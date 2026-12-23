@@ -20,14 +20,19 @@ public sealed class SwingReachDatTests(DatSetFixture fixture, ITestOutputHelper 
 {
     private const uint Target = SwingScriptRig.Target;
 
-    /// <summary>ACE's <c>MotionTable.GetTurnSpeed</c> reads the turn speed from the default stance's TurnRight cycle, and <c>Creature.GetRotateDelay</c> waits pi / speed for half a circle.</summary>
+    /// <summary>
+    /// ACE's <c>MotionTable.GetTurnSpeed</c> reads the turn speed from the default stance's TurnRight cycle, and <c>Creature.GetRotateDelay</c> waits pi / speed for half a circle. A player waits that divided by his <c>RunFactor</c>, 1.5
+    /// (<c>Player.GetRotateDelay</c>, Player_Location.cs:795-804 @95ef426d).
+    /// </summary>
     [RequiresDatsFact]
     public void Half_a_turn_takes_a_human_no_longer_than_the_wait_for_a_second_end()
     {
         var human = AvatarSources.FromDats(fixture.Dats, new TextureLoader(fixture.Dats), new GfxObjMeshCache(fixture.Dats)).GetMotionTable(0x09000001)!;
         var speed = Math.Abs(human.Cycles[MotionTableData.Key(human.DefaultStyle, MotionCommands.TurnRight)].Omega.Z);
-        output.WriteLine($"the human turn speed is {speed} radians a second: half a circle in {Math.PI / speed:0.000} s");
-        Assert.InRange(Math.PI / speed, SwingHold.HalfTurnSeconds - 0.1, SwingHold.HalfTurnSeconds);
+        const double RunFactor = 1.5;
+        var half = Math.PI / speed / RunFactor;
+        output.WriteLine($"the human turn speed is {speed} radians a second: a player's half circle takes {half:0.000} s");
+        Assert.InRange(half, SwingHold.HalfTurnSeconds - 0.1, SwingHold.HalfTurnSeconds);
     }
 
     /// <summary>Wherever a target stands near one of the den's places, the place named is one the server swings from, and rock hides some of the targets from him.</summary>

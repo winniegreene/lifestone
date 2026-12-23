@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Physics;
@@ -130,53 +131,6 @@ internal static class SwingReach
     /// <summary>The two bodies and where they stand.</summary>
     private readonly record struct Pair(IShotCheck Shots, CellFrame Here, ShotBody Me, uint Target, CellFrame There, ShotBody It);
 
-    /// <summary>
-    /// The way his body goes to the target's in ACE's own measure: equal steps no longer than its first sphere's radius, with a look for a touch after each (<c>Transition.CalcNumSteps</c>, Physics/Transition.cs:97-131 @95ef426d), up to the
-    /// one that touches the target. Two bodies touch nearer than their physics radii together, where they share a height.
-    /// </summary>
-    private readonly struct Steps
-    {
-        private readonly CellFrame _from;
-        private readonly ShotBody _me;
-        private readonly Vector3 _step;
-        private readonly int _last;
-
-        public Steps(in Pair pair, in CellFrame from)
-        {
-            (_from, _me) = (from, pair.Me);
-            var way = from.GetOffset(pair.There);
-            var count = Math.Max(1, (int)MathF.Ceiling(way.Length() / PhysicsShotCheck.SweptRadius(pair.Me)));
-            _step = way / count;
-            _last = 1;
-            while (_last < count && !Touch(_last, way, pair.It))
-            {
-                _last++;
-            }
-        }
-
-        /// <summary>Whether his body touches one at <paramref name="at"/> after the step <paramref name="first"/> or a later one, before it touches the target's.</summary>
-        public bool Meets(in CellFrame at, in ShotBody body, int first = 1)
-        {
-            var place = _from.GetOffset(at);
-            for (var k = first; k < _last; k++)
-            {
-                if (Touch(k, place, body))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private bool Touch(int k, Vector3 place, in ShotBody body)
-        {
-            var apart = place - (_step * k);
-            var radii = PhysicsShotCheck.SweptRadius(in _me) + PhysicsShotCheck.SweptRadius(in body);
-            return (apart.X * apart.X) + (apart.Y * apart.Y) < radii * radii && apart.Z < _me.Height && -apart.Z < body.Height;
-        }
-    }
-
     /// <summary><see cref="Read"/> as if he stood at <paramref name="from"/>.</summary>
     private static SwingReading From(IGameSessionView session, in Pair pair, in CellFrame from)
     {
@@ -186,10 +140,9 @@ internal static class SwingReach
             return new SwingReading(SwingGap.TooFar, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away, and the server swings from {StickyMetres:0.0} m"));
         }
 
-        var steps = new Steps(in pair, in from);
         foreach (var spot in SwingHold.Of(session).StuckAt(pair.Target, pair.There))
         {
-            if (steps.Meets(in spot, pair.Me, first: 0))
+            if (Meets(in pair, in from, in spot, pair.Me))
             {
                 return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away, and a charge on this line got stuck"));
             }
@@ -200,7 +153,7 @@ internal static class SwingReach
             return new SwingReading(SwingGap.InReach, metres, string.Create(CultureInfo.InvariantCulture, $"{metres:0.0} m away"));
         }
 
-        if (Between(session, in pair, in steps) is { } other)
+        if (Between(session, in pair, in from) is { } other)
         {
             return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and '{other.Name}' stands between"));
         }
@@ -214,21 +167,33 @@ internal static class SwingReach
     }
 
     /// <summary>
-    /// The creature his body touches before the target's, or null. On ACE every creature stops it (<c>ObjCell.FindObjCollisions</c>, Physics/Common/ObjCell.cs:150: only a missile passes the ones it is not aimed at, Physics/ObjectInfo.cs:71),
-    /// a dying one too until its corpse lies there. A player does not (Physics/PhysicsObj.cs:403), nor an ethereal one, as a pet is (Pet.cs:55). A creature whose Setup does not load has no body to touch.
+    /// The creature his body meets before the target's, or null. On ACE every creature stops it (<c>ObjCell.FindObjCollisions</c>, Physics/Common/ObjCell.cs:150: only a missile passes the ones it is not aimed at, Physics/ObjectInfo.cs:71),
+    /// a dying one too until its corpse lies there. A player does not (Physics/PhysicsObj.cs:403), nor an ethereal one, as a pet is (Pet.cs:55). A creature whose Setup does not load has no body to meet.
     /// </summary>
-    private static WorldObject? Between(IGameSessionView session, in Pair pair, in Steps steps)
+    private static WorldObject? Between(IGameSessionView session, in Pair pair, in CellFrame from)
     {
         foreach (var o in session.State.Objects.All)
         {
             if ((o.ItemType & ItemTypeIds.Creature) != 0 && o.Guid != pair.Target && !o.IsSelf && (o.DescriptionFlags & WorldObjectTable.PlayerFlag) == 0 && (o.State & PhysicsState.Ethereal) == 0
-                && session.Live.At(o) is { } at && pair.Shots.Body(o) is { } body && steps.Meets(in at, in body))
+                && session.Live.At(o) is { } at && pair.Shots.Body(o) is { } body && Meets(in pair, in from, in at, in body))
             {
                 return o;
             }
         }
 
         return null;
+    }
+
+    /// <summary>Whether a body at <paramref name="at"/> stands in his way from <paramref name="from"/>, up to where he and the target touch. Bodies touch at their physics radii.</summary>
+    private static bool Meets(in Pair pair, in CellFrame from, in CellFrame at, in ShotBody body)
+    {
+        var way = from.GetOffset(pair.There);
+        var flat = new Vector2(way.X, way.Y).Length();
+        var me = PhysicsShotCheck.SweptRadius(pair.Me);
+        var end = way * MathF.Max(0f, (flat - me - PhysicsShotCheck.SweptRadius(pair.It)) / flat);
+        var place = from.GetOffset(at);
+        var (centre, to, radii) = (new Vector2(place.X, place.Y), new Vector2(end.X, end.Y), me + PhysicsShotCheck.SweptRadius(in body));
+        return NpcBodies.SegmentDistance(centre, Vector2.Zero, to) < radii && NpcBodies.SharesHeight(centre, place.Z, body.Height, radii, Vector2.Zero, 0f, to, end.Z);
     }
 
     /// <summary>The place <see cref="StandMetres"/> from the target's body along <paramref name="way"/>: the floor followed out from its feet, and his body passes from it to there. Null when there is none.</summary>

@@ -63,8 +63,11 @@ internal sealed class SwingScriptRig : IGameSessionView
     private const uint YoureTooBusy = 0x1D;
     private const uint YouChargedTooFar = 0x3D;
 
+    private static readonly Vector2[] Sides = [Vector2.UnitY, Vector2.UnitX, -Vector2.UnitX, -Vector2.UnitY];
+
     private readonly List<(double At, Action Do)> _due = [];
     private readonly Dictionary<uint, (string Name, bool Alive)> _creatures = [];
+    private readonly Dictionary<uint, Vector2> _sides = [];
     private readonly List<float> _powers = [];
     private readonly Body _body = new();
     private readonly Shots _shots = new();
@@ -172,15 +175,21 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     public IEnumerable<string> Lines => Log.Entries.Where(e => e.Category == "swing").Select(e => e.Message);
 
-    /// <summary>A creature <paramref name="gap"/> metres from his body.</summary>
+    /// <summary>A creature <paramref name="gap"/> metres from his body, each on its own side of him, so that none stands in another's way.</summary>
     public void Place(uint guid, string name, float gap)
     {
-        A.Creature(guid, name, _body.Y + gap + (2 * BodyRadius));
+        A.Creature(guid, name);
         _creatures[guid] = (name, true);
+        _ = _sides.TryAdd(guid, Sides[_sides.Count % Sides.Length]);
+        Step(guid, gap);
     }
 
-    /// <summary>Moves a creature to <paramref name="gap"/> metres from his body.</summary>
-    public void Step(uint guid, float gap) => Put(guid, ReducerHarness.Position(Cell, 10, _body.Y + gap + (2 * BodyRadius)));
+    /// <summary>Moves a creature to <paramref name="gap"/> metres from his body, on its side of him.</summary>
+    public void Step(uint guid, float gap)
+    {
+        var way = _sides[guid] * (gap + (2 * BodyRadius));
+        Put(guid, ReducerHarness.Position(Cell, 10 + way.X, _body.Y + way.Y));
+    }
 
     /// <summary>Moves a creature to a place.</summary>
     public void Put(uint guid, AcPosition at) =>
@@ -256,7 +265,7 @@ internal sealed class SwingScriptRig : IGameSessionView
     /// <summary>Whether a creature is alive on the server.</summary>
     public bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && c.Alive;
 
-    private bool InReach(uint guid) => State.Objects.TryGet(guid, out var o) && o.Position is { } at && at.Origin.Y - _body.Y - (2 * BodyRadius) <= SwingReach.StickyMetres;
+    private bool InReach(uint guid) => State.Objects.TryGet(guid, out var o) && o.Position is { } at && Vector2.Distance(new Vector2(at.Origin.X, at.Origin.Y), new Vector2(10, _body.Y)) - (2 * BodyRadius) <= SwingReach.StickyMetres;
 
     private void After(double seconds, Action what) => _due.Add((Now + seconds, what));
 
