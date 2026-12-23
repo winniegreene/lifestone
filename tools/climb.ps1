@@ -208,7 +208,6 @@ param(
     [int] $RecordSegmentSeconds = 3600,
     [ValidateRange(2, 275)]
     [int] $TimerLevel = 126,
-    [ValidateSet('Winnie', 'Qwinnie')]
     [string] $Climber = 'Winnie',
     [string] $SteerRun = '',
     [switch] $NoOrders,
@@ -236,24 +235,25 @@ $pwshExe = (Get-Process -Id $PID).Path
 Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/GameOption.psm1') -Force -DisableNameChecking
+try { $who = Get-ClimbClimber -Name $Climber } catch { Write-Host "[climb] REFUSED: -Climber $($_.Exception.Message)"; exit 1 }
 if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinnie' -or $TargetLevel -lt 80 -or $Finish -ne 'wand,villa')) {
     throw 'M6 requires -OneWindow -NoOrders -Climber Qwinnie -TargetLevel 80 (or higher) -Finish wand,villa'
 }
-if ($SoloResume -and (!$SkipCreate -or $Climber -ne 'Qwinnie' -or $OneWindow)) {
+if ($SoloResume -and (!$SkipCreate -or -not $who.Wren -or $OneWindow)) {
     throw '-SoloResume requires -Climber Qwinnie -SkipCreate and the existing character.'
 }
-if ($Climber -eq 'Qwinnie' -and -not $SteerRun) {
-    # Publish the gear and career sheets on both creation and resume. Only explicit desks can take orders.
-    $SteerRun = 'qwinnie'
-    $NoOrders = $true
+if ($who.Desk -and -not $SteerRun) {
+    # Publish the gear and career sheets on both creation and resume.
+    $SteerRun = $who.Desk
+    if (-not $who.DeskOrders) { $NoOrders = $true }
 }
 if ($RequireM6 -and -not $PSBoundParameters.ContainsKey('TimerLevel')) { $TimerLevel = 80 }
 $timeoutMinutes = if ($Minutes -gt 0) { $Minutes } else { 10080 }   # no time rule: the game's timeout is --autopilot-minutes' maximum, a week
 $playTimeout = $timeoutMinutes * 60 + 900   # the stop rule fires at a safe point; the rest is the walk home and the log off
 $minutesText = if ($Minutes -gt 0) { "$Minutes" } else { 'none' }
 if ($Quests -and $NoQuests) { Write-Host '[climb] REFUSED: -Quests is a selection and -NoQuests the sprint: give one of them'; exit 1 }
-# Qwinnie's quests are her settings file's [Quests] (the owner, 2026-12-02, M6 D148): an option here would override the file for the run.
-if ($Climber -eq 'Qwinnie' -and ($NoQuests -or $Quests)) { Write-Host "[climb] REFUSED: Qwinnie's quests are her settings file's [Quests]: drop -NoQuests and -Quests (set a quest's line with the MCP's set_setting, or edit Autopilot-Qwinnie.ini)"; exit 1 }
+# Where the settings file decides, an option here would override its [Quests] for the run.
+if ($who.FileDecides -and ($NoQuests -or $Quests)) { Write-Host "[climb] REFUSED: $($who.Name)'s quests are $($who.Whose) settings file's [Quests]: drop -NoQuests and -Quests (set a quest's line with the MCP's set_setting, or edit Autopilot-$($who.Name).ini)"; exit 1 }
 foreach ($questKey in @($Quests -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
     # An on-demand quest (its file trains a skill for the order, needs_skill) is never the ladder's: the selection cannot run it, so naming it there is refused (docs/autopilot-rules.md, 'Lady Aerfalle on demand').
     $questFile = Join-Path $repoRoot "src\Lifestone.Client\Session\Quests\quests\$questKey.json"
@@ -265,11 +265,11 @@ if (-not $OneWindow -and $PSBoundParameters.ContainsKey('CreationPace')) { Write
 $oneWindowTimeout = $playTimeout + $HeadlessTimeoutSeconds   # -OneWindow: the creation and the start-up journey run before the level up job in the same process
 $settingsTemplate = Join-Path (Join-Path $PSScriptRoot 'templates') "Autopilot-$Climber.ini"
 if ($Resolution -and $FullScreen) { Write-Host '[climb] REFUSED: -FullScreen draws at the screen''s own size: give it or -Resolution, not both'; exit 1 }
-# The climber's settings file (docs/session.md section 220): Qwinnie's, or the one -Settings names, decides the run's switches and her window; a file not written yet is read from the template that will be copied.
+# The climber's settings file (docs/session.md section 220), or the one -Settings names, decides the run's switches and its window where the climber's row says so; a file not written yet is read from the template that will be copied.
 # Winnie's file is her template's first file (a climber's, copied before the run), so her switches stay the launcher's (the game logs that they override her file).
 $settingsFile = $null
 $settingsFromTemplate = $false
-if ($Climber -eq 'Qwinnie' -or $Settings) {
+if ($who.FileDecides -or $Settings) {
     $settingsName = if ($Settings) { $Settings } else { $Climber }
     $settingsPath = Join-Path (Get-ClimbUserDataFolder -RepoRoot $repoRoot) "Autopilot-$settingsName.ini"
     # A fresh run (no -SkipCreate) re-creates her, and her file is the template's from then on (Set-ClimbSettingsFile -Fresh), so the template decides; a resumed run plays by the file she has.
@@ -394,7 +394,7 @@ if ($GameOption.Count -gt 0) {
 
 # A watched character keeps the same career across worktrees. The character guid separates resets.
 $sharedAvatar = $null
-if ($SteerRun -and $Climber -eq 'Qwinnie') {
+if ($SteerRun -and $who.SharedDesk) {
     $common = (& git -C $repoRoot rev-parse --path-format=absolute --git-common-dir).Trim()
     $sharedAvatar = Join-Path (Split-Path -Parent $common) 'cache/avatar'
     if (-not ($commands.LevelUp -match '--autopilot-stats-dir(?:=| )')) {
@@ -442,8 +442,8 @@ if ($PlanOnly) {
     $minutesPlan = if ((& $fileDecides 'stop_after_minutes') -and -not $PSBoundParameters.ContainsKey('Minutes')) { "the settings file ($($settingsFile.Settings['stop_after_minutes']))" } else { $minutesText }
     $lootText = if ((& $fileDecides 'loot') -and -not $NoLoot) { "the settings file ($($settingsFile.Settings['loot']))" } elseif ($NoLoot) { 'off (-NoLoot)' } else { 'on' }
     if ($SoloResume) {
-        Write-Host '[climb] solo resume of an existing Qwinnie without a Wren pairing'
-    } elseif ($Climber -eq 'Qwinnie') {
+        Write-Host "[climb] solo resume of an existing $($who.Name) without a Wren pairing"
+    } elseif ($who.Wren) {
         Write-Host "[climb] Wren the Blurry: --scenario=wren-run --account=wren $(if ($SkipCreate) { '(resume pair)' } else { '--fresh-character (reset both characters)' })"
     }
     Write-Host "[climb] plan: character $Climber, minutes=$minutesPlan target_level=$levelText loot=$lootText quests=$(if ($NoQuests) { 'off (-NoQuests, the sprint)' } elseif ($Quests) { "$Quests (-Quests, the selection)" } else { 'the settings file' }) buff_bot=$(if ($NoBuffBot) { 'off (-NoBuffBot)' } else { 'on' })$(if ($DenRun) { ' den_run=on (-DenRun: the order; the level rule is not read)' })$(if ($SkipCreate) { ', steps 1-2 skipped (-SkipCreate)' })"
@@ -627,7 +627,7 @@ try {
     }
     # Steps 1 and 2 run the headless host with --no-build and step 3 the game with -NoBuild: each build in place must be this checkout's (docs/development.md, "The build stamp").
     Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
-    foreach ($target in @(@($(if ($Climber -eq 'Qwinnie' -or (-not $SkipCreate -and -not $OneWindow)) { 'headless' }), 'game') | Where-Object { $_ })) {
+    foreach ($target in @(@($(if ($who.Wren -or (-not $SkipCreate -and -not $OneWindow)) { 'headless' }), 'game') | Where-Object { $_ })) {
         $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target $target
         Write-Climb "[climb] build stamp: $($stamp.Line)$(if (-not $stamp.Ok -and $AllowStaleBuild) { ' (run all the same: -AllowStaleBuild)' })"
         if (-not $stamp.Ok -and -not $AllowStaleBuild) { throw "$($stamp.Refusal) (or give -AllowStaleBuild)" }
@@ -650,8 +650,8 @@ try {
         }
         $env:LIFESTONE_WREN_DIR = $null
         $env:LIFESTONE_WREN_RUN = $null
-        Write-Climb '[climb] solo resume of an existing Qwinnie without a Wren pairing'
-    } elseif ($Climber -eq 'Qwinnie') {
+        Write-Climb "[climb] solo resume of an existing $($who.Name) without a Wren pairing"
+    } elseif ($who.Wren) {
         # A single work order survives a resumed climb. Fresh characters get a new directory.
         $root = Join-Path $runtime 'wren'
         [void][IO.Directory]::CreateDirectory($root)

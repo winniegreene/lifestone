@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Tests.Repository;
 
@@ -69,6 +70,69 @@ public sealed class ClimbScriptTests
 
         Assert.True(result.ExitCode == 0, result.Output);
         Assert.Contains("checked", result.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The launcher's table of climbers is the game's: the same characters in the same order, each on its own account with its own first journey, and kept or re-created by a start alike. The first is the climber the game plays
+    /// when none is named, and each climber's template says the word its plan plays by.
+    /// </summary>
+    [Fact]
+    public void The_launchers_climbers_are_the_games()
+    {
+        var rows = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; Get-ClimbClimber | ForEach-Object {{ $_.Name, $_.Account, $_.Journey, $_.KeepsLiving -join ' ' }}");
+        Assert.Equal(0, rows.ExitCode);
+        Assert.Equal(JourneyPlans.Climbers.Select(p => $"{p.Character} {p.Account} {p.Name} {p.KeepsLiving}"), rows.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal(new AutopilotOptions().Climber, JourneyPlans.Climbers[0].Character);
+        Assert.All(JourneyPlans.Climbers, plan => Assert.Equal(plan.PlaysAs, AutopilotSettingsFile.Parse(File.ReadAllText(RepositoryFiles.PathOf("tools", "templates", $"Autopilot-{plan.Character}.ini"))).Settings.PlaysAs));
+    }
+
+    /// <summary>A name the table does not hold is refused with the names it does, by the script and by the function that builds the commands: no account and no journey of another climber's is ever its.</summary>
+    [Fact]
+    public void A_climber_the_table_does_not_know_is_refused_by_name()
+    {
+        var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-Climber", "Mary");
+        Assert.Equal(1, plan.ExitCode);
+        Assert.Contains("[climb] REFUSED: -Climber 'Mary' is not a climber: the climbers are Winnie, Qwinnie, Hazzard", plan.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("--account", plan.Output, StringComparison.Ordinal);
+
+        var commands = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; (Get-ClimbCommands -Minutes 0 -TargetLevel 10 -PlayTimeoutSeconds 100 -Climber Mary).Create -join ' '");
+        Assert.NotEqual(0, commands.ExitCode);
+        Assert.Contains("'Mary' is not a climber", commands.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("--account", commands.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The swordsman's plan: his own account and journey, his file for the switches and the window, his own desk with orders in the checkout that runs him, a window off the desktop, and neither Wren nor a ground made ready.
+    /// </summary>
+    [Fact]
+    public void Hazzards_plan_is_his_own_account_journey_file_and_desk()
+    {
+        var script = RepositoryFiles.PathOf("tools", "climb.ps1");
+        var one = Pwsh("-File", script, "-PlanOnly", "-Climber", "Hazzard", "-OneWindow", "-NoBuild", "-TargetLevel", "5", "-Resolution", "800x600", "-System", "pc");
+        Assert.Equal(0, one.ExitCode);
+        Assert.Contains("[climb] one window: pwsh -NoProfile -File tools/play.ps1 -Account hazzard -Offscreen -IsolateUserData -KeepServer -NoBuild -TimeoutSeconds 608100 -Resolution 800x600 \"-GameArgs:--login-check=climber-start ", one.Output, StringComparison.Ordinal);
+        Assert.Contains(" --autopilot-climber=Hazzard --autopilot-steer-dir=cache/avatar/hazzard --autopilot-steer-observe --autopilot-stop-file=cache/avatar/hazzard/stop --autopilot-steer-orders ", one.Output, StringComparison.Ordinal);
+        Assert.Contains("Autopilot-Hazzard.ini", one.Output, StringComparison.Ordinal);
+
+        var three = Pwsh("-File", script, "-PlanOnly", "-Climber", "Hazzard", "-System", "pc");
+        Assert.Equal(0, three.ExitCode);
+        Assert.Contains("--scenario=climber-create --account=hazzard --fresh-character", three.Output, StringComparison.Ordinal);
+        Assert.Contains("--scenario=journey --journey=hazzard --account=hazzard", three.Output, StringComparison.Ordinal);
+        Assert.Contains("-Account hazzard -Character Hazzard -Offscreen", three.Output, StringComparison.Ordinal);
+
+        Assert.All(new[] { one.Output, three.Output }, output =>
+        {
+            Assert.DoesNotContain("Wren", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("ground", output, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("-OnScreen", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("--autopilot-stats-dir", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("winnie", output, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotMatch(@"(--account=|-Account )test\b", output);
+        });
+
+        var quests = Pwsh("-File", script, "-PlanOnly", "-Climber", "Hazzard", "-Quests", "tusks");
+        Assert.Equal(1, quests.ExitCode);
+        Assert.Contains("[climb] REFUSED: Hazzard's quests are his settings file's [Quests]", quests.Output, StringComparison.Ordinal);
     }
 
     [Fact]
