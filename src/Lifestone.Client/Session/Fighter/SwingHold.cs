@@ -12,7 +12,7 @@ internal enum SwingPhase
     /// <summary>It holds no target.</summary>
     None,
 
-    /// <summary>Asked, with no sign yet: the server may refuse, or wait for the last swing's refill (Player_Melee.cs:143 @95ef426d).</summary>
+    /// <summary>Asked, with no sign yet: the server may refuse, or wait for the last swing's refill (Player_Melee.cs:144 @95ef426d).</summary>
     Asked,
 
     /// <summary>It turns him to the target.</summary>
@@ -21,7 +21,7 @@ internal enum SwingPhase
     /// <summary>It runs him at the target.</summary>
     Charging,
 
-    /// <summary>A swing is under way, which nothing cuts short (Player_Melee.cs:281).</summary>
+    /// <summary>A swing is under way, which nothing cuts short (Player_Melee.cs:282).</summary>
     Swinging,
 
     /// <summary>The power bar refills before the next swing.</summary>
@@ -34,7 +34,7 @@ internal enum SwingPhase
 /// </summary>
 internal sealed class SwingHold
 {
-    /// <summary>The refill after a swing at full power, in seconds: ACE's wait is the power itself (Player_Melee.cs:367-371).</summary>
+    /// <summary>The refill after a swing at full power, in seconds: ACE's wait is the power itself (Player_Melee.cs:366-371).</summary>
     public const double FullRefillSeconds = 1.0;
 
     /// <summary>The longest turn ACE waits for before a swing, in seconds: half a circle at the human turn speed (<c>Creature.GetRotateDelay</c>, Creature_Navigation.cs:186; the speed is the motion table's, 1.5 radians a second, read in SwingReachDatTests).</summary>
@@ -111,7 +111,7 @@ internal sealed class SwingHold
     }
 
     /// <summary>
-    /// Asks the server to let go, once: ACE does so at once, or at the end of a swing (<c>HandleActionCancelAttack</c>, Player_Melee.cs:243-253). An attack that still waits its turn is withdrawn instead. A cancel that never went out
+    /// Asks the server to let go, once: ACE does so at once, or at the end of a swing (<c>HandleActionCancelAttack</c>, Player_Melee.cs:240-250). An attack that still waits its turn is withdrawn instead. A cancel that never went out
     /// (the kill switch came between) goes again as the host's.
     /// </summary>
     public void Cancel()

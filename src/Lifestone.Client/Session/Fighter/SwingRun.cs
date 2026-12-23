@@ -420,7 +420,7 @@ internal sealed class SwingRun : IDisposable
     }
 
     /// <summary>
-    /// The server let go. On a cancel ACE stops its own charge and sends the client nothing that stops his body (<c>HandleActionCancelAttack</c>, Player_Melee.cs:252), so a body that still runs or turns is stopped here. The next walk and
+    /// The server let go. On a cancel ACE stops its own charge and sends the client nothing that stops his body (<c>HandleActionCancelAttack</c>, Player_Melee.cs:249), so a body that still runs or turns is stopped here. The next walk and
     /// the next attack would wait for it.
     /// </summary>
     private void Stand(double now)
