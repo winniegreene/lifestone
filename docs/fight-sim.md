@@ -672,6 +672,8 @@ is the 4.0 m within which ACE starts a swing with no walk when nothing is betwee
 - his heals, so every death chance of his is that of a man who never heals (`TODO(fight-sim-swing-heals)`): the fights
   with heals are the client's casting rules, and it has none for a swordsman;
 - an attacker behind him, where his shield does not count (`TODO(fight-sim-swing-behind)`);
+- fists and kicks: a character with an empty main hand gets the caster's report, under a line that says so
+  (`TODO(fight-sim-swing-unarmed)`);
 - his run to a creature (`TODO(fight-sim-swing-approach)`);
 - a creature's debuffs on him, in his own swings (`TODO(fight-sim-swing-debuffed)`): they count in its attacks on him
   only. `matchup` and `kills` say it at each creature that lays one, `rank` and `packs` once for all of them;

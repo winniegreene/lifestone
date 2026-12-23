@@ -136,6 +136,11 @@ internal static class World
             Saves.CheckFigures(her, sheet);
         }
 
+        if (her.GetEquippedMainHand() is null)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"TODO(fight-sim-swing-unarmed): {her.Name} has nothing in the main hand. ACE has such a player punch, or kick above power {Player.KickThreshold:0.00} (Player_Melee.cs GetSwingAnimation); no fist is played here, and what follows is a caster's report"));
+        }
+
         return her;
     }
 
