@@ -252,7 +252,14 @@ internal sealed class SwingsOn : IDisposable
         Him.UpdateVital(Him.Stamina, spent ? 0 : Him.Stamina.MaxValue);
         AceRandom.Seed(spent ? ~(long)Monster.WeenieClassId : Monster.WeenieClassId);
         var plain = Blows.Sample(Monster, Him, _options.Fights, _options.FightSeconds, applyDebuffs: false);
-        var race = plain.Blows.Any(b => b.Kind == BlowKind.SpellDebuff) ? Blows.Sample(Monster, Him, _options.Fights, _options.FightSeconds, applyDebuffs: true) : plain;
+        var race = plain;
+        if (plain.Blows.Any(b => b.Kind == BlowKind.SpellDebuff))
+        {
+            race = Blows.Sample(Monster, Him, _options.Fights, _options.FightSeconds, applyDebuffs: true);
+            race = race with { Notes = [.. race.Notes, SwingReport.Debuffed] };
+            plain = plain with { Notes = [.. plain.Notes, SwingReport.Debuffed] };
+        }
+
         Him.UpdateVital(Him.Stamina, stamina);
         var read = (plain, race, BlowLog.Of(race));
         blows = read;
@@ -863,6 +870,9 @@ internal static class SwingReport
 
     /// <summary>The gap that stands for his heals, wherever a command would play the fight with them.</summary>
     public const string NoHeals = "TODO(fight-sim-swing-heals): no heal of his is played. The fights with heals are the client's casting rules (InFight.cs), and it has none for a swordsman: every death chance of his is with no heals";
+
+    /// <summary>The gap of a creature that lays debuffs on him, in its notes (<see cref="SwingsOn.ItsBlows"/>).</summary>
+    public const string Debuffed = "TODO(fight-sim-swing-debuffed): a creature's debuffs on him count in its attacks on him and not in his swings: one on an attribute, his weapon's skill or the weapon itself makes those weaker or slower than his figures say";
 
     /// <summary>What his fights leave out, each by its name; those of a weapon, a skill or an option only when he has it.</summary>
     public static IReadOnlyList<string> Gaps(Player him, Options options)

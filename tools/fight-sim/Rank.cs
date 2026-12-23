@@ -334,6 +334,10 @@ internal static partial class Ranking
         {
             text.AppendLine(Line($"MD is its Melee Defense; swings and stam are the swings and the stamina of a kill, his stamina of {fighter.Stamina} counted in every fight (docs/fight-sim.md, \"The swing\")."));
             SwingReport.AppendGaps(text, her, options);
+            if (verdicts.Values.Any(v => v.Notes.Contains(SwingReport.Debuffed)))
+            {
+                text.AppendLine("  " + SwingReport.Debuffed);
+            }
         }
 
         text.AppendLine();

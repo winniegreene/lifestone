@@ -673,6 +673,8 @@ is the 4.0 m within which ACE starts a swing with no walk when nothing is betwee
   with heals are the client's casting rules, and it has none for a swordsman;
 - an attacker behind him, where his shield does not count (`TODO(fight-sim-swing-behind)`);
 - his run to a creature (`TODO(fight-sim-swing-approach)`);
+- a creature's debuffs on him, in his own swings (`TODO(fight-sim-swing-debuffed)`): they count in its attacks on him
+  only. `matchup` and `kills` say it at each creature that lays one, `rank` and `packs` once for all of them;
 - the swings of a second weapon (`TODO(fight-sim-swing-dual-wield)`), the other targets of a cleaving one
   (`TODO(fight-sim-swing-cleave)`), the spells cast on a strike (`TODO(fight-sim-swing-procs)`) and Dirty Fighting
   (`TODO(fight-sim-swing-dirty-fighting)`).

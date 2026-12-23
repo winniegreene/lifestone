@@ -184,8 +184,14 @@ internal static class Packs
             rows.Add(new { pack = line, death = race.Dies, mean_loss = double.IsFinite(race.Loss) ? race.Loss : (double?)null });
         }
 
-        Console.WriteLine(SwingReport.NoHeals);
-        return Write(path, him, options, Line($"no heals: SwingFights.Race, {SwingFights.Fights} fights a pack with his stamina and his own regeneration counted, {SwingReport.Held(him)} in his hands, {SwingReport.Tried(options)}; {SwingReport.NoHeals}"), NoHeals, drift, rows, kept.Count);
+        var gaps = SwingReport.NoHeals;
+        if (foes.Values.Any(f => f is not null && f.On.ItsBlows(f.Swing, false).Race.Notes.Contains(SwingReport.Debuffed)))
+        {
+            gaps += "; " + SwingReport.Debuffed;
+        }
+
+        Console.WriteLine(gaps);
+        return Write(path, him, options, Line($"no heals: SwingFights.Race, {SwingFights.Fights} fights a pack with his stamina and his own regeneration counted, {SwingReport.Held(him)} in his hands, {SwingReport.Tried(options)}; {gaps}"), NoHeals, drift, rows, kept.Count);
     }
 
     /// <summary>A kind of a swordsman's packs with his best swing at it, or any swing when none hurts it (a pack he never clears); null when it cannot be fought.</summary>
