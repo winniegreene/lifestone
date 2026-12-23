@@ -2357,7 +2357,7 @@ public sealed partial class HuntScenario : IScenario
     /// The source of a CancelAttack: the hunt's sends are <see cref="ActionSource.Automation"/>, so the kill switch stops them, but a cancel is the stop the switch itself wants. ACE repeats a melee
     /// or missile sequence until it is cancelled (W/Player_Melee.cs 240-250), so while the switch is on the cancel goes as the host's own safety action; refused, it would leave the swing repeating on the server.
     /// </summary>
-    private static ActionSource CancelSource(IGameSessionView session) => session.Actions.KillSwitch ? ActionSource.Host : ActionSource.Automation;
+    internal static ActionSource CancelSource(IGameSessionView session) => session.Actions.KillSwitch ? ActionSource.Host : ActionSource.Automation;
 
     private ScenarioStatus Exclude(IGameSessionView session)
     {
