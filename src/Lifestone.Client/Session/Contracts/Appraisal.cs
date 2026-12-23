@@ -151,9 +151,10 @@ public readonly record struct WieldRequirement(int Type, int Skill, int Difficul
 /// </summary>
 public sealed class Appraisal
 {
-    internal Appraisal(IdentifyResponseMsg message, long sequence, double receivedAt)
+    internal Appraisal(IdentifyResponseMsg message, long sequence, double receivedAt, ImmutableArray<EnchantmentDesc>? wielder = null)
     {
         ArgumentNullException.ThrowIfNull(message);
+        WielderEnchantments = wielder;
         Guid = message.Guid;
         Flags = message.Flags;
         Success = message.Success;
@@ -209,6 +210,12 @@ public sealed class Appraisal
 
     /// <summary>The session-clock second the answer was applied.</summary>
     public double ReceivedAt { get; }
+
+    /// <summary>
+    /// The enchantments on the player when the answer came, for an item he wielded or wore then; null for any other. ACE folds his weapon auras into the figures of a weapon in his hands (<c>WeaponProfile</c> @95ef426d), so a
+    /// reader needs these to take them out.
+    /// </summary>
+    public ImmutableArray<EnchantmentDesc>? WielderEnchantments { get; }
 
     /// <summary>PropertyInt values by property id.</summary>
     public IReadOnlyDictionary<uint, int> Ints { get; }
@@ -479,9 +486,9 @@ public sealed class AppraisalCache
         return false;
     }
 
-    internal Appraisal Add(IdentifyResponseMsg message, double now)
+    internal Appraisal Add(IdentifyResponseMsg message, double now, ImmutableArray<EnchantmentDesc>? wielder = null)
     {
-        var appraisal = new Appraisal(message, ++Sequence, now);
+        var appraisal = new Appraisal(message, ++Sequence, now, wielder);
         Received++;
         if (appraisal.IsNotFound)
         {

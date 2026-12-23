@@ -1,0 +1,153 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Dat;
+
+namespace Lifestone.Client.Session.Fighter;
+
+/// <summary>One swing he can make at a creature, worked out.</summary>
+/// <param name="Height">Where he aims.</param>
+/// <param name="Power">How full the power bar is, 0 to 1.</param>
+/// <param name="Motion">Its animation.</param>
+/// <param name="Blow">What a strike of it does.</param>
+/// <param name="Clock">Its seconds.</param>
+/// <param name="Stamina">What it costs.</param>
+public sealed record SwingOption(AttackHeight Height, float Power, SwingMotion Motion, SwingBlow Blow, SwingClock Clock, int Stamina)
+{
+    /// <summary>The mean health it takes, evades counted.</summary>
+    public double Damage => Blow.Expected * Clock.Strikes.Count;
+
+    /// <summary>The mean health it takes a second.</summary>
+    public double DamagePerSecond => Damage / Clock.Seconds;
+}
+
+/// <summary>Which swing he takes at a creature.</summary>
+/// <param name="Choice">The swing, or null when his side of it is not known.</param>
+/// <param name="RunnerUp">Of the other swings, the one that takes the most a second.</param>
+/// <param name="Kill">His mean kill with the choice; null when the creature is not known, or when it regains its health faster.</param>
+/// <param name="Why">Why this swing, in one plain sentence.</param>
+/// <param name="Unknown">What the figures do not know or leave out, each a named TODO; empty when they are whole.</param>
+public sealed record SwingAnswer(SwingOption? Choice, SwingOption? RunnerUp, SwingKill? Kill, string Why, IReadOnlyList<string> Unknown)
+{
+    /// <summary>The mean stamina a kill costs.</summary>
+    public double? KillStamina => Kill?.Swings * Choice?.Stamina;
+}
+
+/// <summary>
+/// Which swing he takes at a creature: the height and the power that take the most of its health a second, or a cheaper one that takes nearly as much. The rule and a worked example are in docs/hazzard.md, "How he fights".
+/// An instance writes each choice and each thing not known to the log once.
+/// </summary>
+/// <param name="dats">The user's dats, for the animations.</param>
+/// <param name="log">Where it says what it chose and what is not known.</param>
+/// <param name="margin">See <see cref="Margin"/>.</param>
+public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = SwingChoice.Margin)
+{
+    /// <summary>A swing that costs less stamina is taken when the best takes less than this many times what it takes a second.</summary>
+    public const double Margin = 1.12;
+
+    private const string LogCategory = "swing";
+
+    /// <summary>
+    /// The powers worth swinging at: the top of each of ACE's three stamina ranges, just under 0.33 and 0.66 and the whole bar (<c>Player_Melee.GetPowerRange</c>). The first is also just under the bar at which a sword that does
+    /// both slashes instead of thrusting. Inside a range more power is always more a second: the damage grows as power + 0.5 and the time as the animation + power, and no animation of his is under 0.5 s.
+    /// </summary>
+    private static readonly float[] Powers = [0.32f, 0.65f, 1f];
+
+    /// <summary>In the order a tie is settled: the middle is the height retail starts at.</summary>
+    private static readonly AttackHeight[] Heights = [AttackHeight.Medium, AttackHeight.Low, AttackHeight.High];
+
+    private readonly SwingMotions? _motions = SwingMotions.For(dats);
+    private readonly HashSet<string> _said = [];
+
+    /// <summary>His swing now at a creature of class <paramref name="wcid"/>. One the bestiary does not hold is swung at as bare skin (<see cref="SwingTarget.Bare"/>), and the answer says so.</summary>
+    public SwingAnswer At(GameState state, SkillTableData? skills, uint wcid)
+    {
+        var (him, unread) = SwingSheetLive.Of(state, skills);
+        var unknown = new List<string>(unread);
+        if (_motions is null)
+        {
+            unknown.Add("TODO(swing-no-dats): the dats are not loaded: no swing's length is known");
+        }
+
+        var answer = him is null || _motions is null
+            ? new SwingAnswer(null, null, null, "What is in hand has not been read yet, so no swing is chosen.", unknown)
+            : Of(him, SwingTarget.Of(wcid, skills, unknown), _motions, margin) with { Unknown = unknown };
+        foreach (var todo in unknown.Where(_said.Add))
+        {
+            log.Warn(LogCategory, "swing: " + todo);
+        }
+
+        if (answer is { Choice: { } c } && _said.Add(string.Create(CultureInfo.InvariantCulture, $"{wcid} {him!.Weapon.Name} {c.Height} {c.Power}")))
+        {
+            log.Info(LogCategory, $"swing: class {wcid}: {Line(answer)}: {answer.Why}");
+        }
+
+        return answer;
+    }
+
+    /// <summary>His swing at <paramref name="it"/>, by the figures alone.</summary>
+    public static SwingAnswer Of(SwingSheet him, SwingTarget it, SwingMotions motions, double margin = Margin)
+    {
+        ArgumentNullException.ThrowIfNull(him);
+        ArgumentNullException.ThrowIfNull(it);
+        var options = Options(him, it, motions);
+        if (options.Count == 0)
+        {
+            return new(null, null, null, "There is no way to swing what is in hand.", [$"TODO(swing-no-animation): the dats hold no swing of attack type 0x{him.Weapon.AttackType:X} in {CombatStances.Name(him.Stance)}"]);
+        }
+
+        var best = options.MaxBy(o => o.DamagePerSecond)!;
+        var cheaper = options.Where(o => o.Stamina < best.Stamina && best.DamagePerSecond < margin * o.DamagePerSecond).OrderBy(o => o.Stamina).ThenByDescending(o => o.DamagePerSecond).FirstOrDefault();
+        var choice = cheaper ?? best;
+        var next = options.Where(o => !ReferenceEquals(o, choice)).MaxBy(o => o.DamagePerSecond);
+        return new(choice, next, it.IsBare ? null : SwingMath.Kill(it, choice.Blow, choice.Clock), WhyOf(it, choice, next, best), []);
+    }
+
+    /// <summary>Every swing the choice is made between, worked out.</summary>
+    public static IReadOnlyList<SwingOption> Options(SwingSheet him, SwingTarget it, SwingMotions motions)
+    {
+        ArgumentNullException.ThrowIfNull(him);
+        ArgumentNullException.ThrowIfNull(motions);
+        var options = new List<SwingOption>(Heights.Length * Powers.Length);
+        foreach (var height in Heights)
+        {
+            foreach (var power in Powers)
+            {
+                if (motions.Of(him.Stance, height, him.Weapon.AttackType, power) is { } motion)
+                {
+                    options.Add(new SwingOption(height, power, motion, SwingMath.Blow(him, it, motion.AttackType, height, power), SwingMath.Clock(motion, him.AnimationSpeed, power), SwingMath.Stamina(power, him.Burden, him.StaminaShare)));
+                }
+            }
+        }
+
+        return options;
+    }
+
+    /// <summary>The choice and the runner-up in figures, for the log.</summary>
+    public static string Line(SwingAnswer answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        static string Of(SwingOption? o) => o is null ? "none" : string.Create(CultureInfo.InvariantCulture,
+            $"{o.Height} {o.Power:0.00} {o.Blow.Element} lands {o.Blow.Lands:0.0%} for {o.Blow.Mean:0.0} (to {o.Blow.Top}, critical {o.Blow.CriticalTop}), {o.Clock.Seconds:0.000} s, {o.DamagePerSecond:0.00} a second, {o.Stamina} stamina");
+        var kill = answer.Kill is { } k ? string.Create(CultureInfo.InvariantCulture, $"a kill {k.Swings:0.0} swings, {k.Seconds:0.0} s, {answer.KillStamina:0.0} stamina") : "a kill not known";
+        return $"{Of(answer.Choice)}; {kill}; next {Of(answer.RunnerUp)}";
+    }
+
+    private static string WhyOf(SwingTarget it, SwingOption choice, SwingOption? next, SwingOption best)
+    {
+        var taken = Phrase(choice);
+        return string.Create(CultureInfo.InvariantCulture, it.IsBare ? $"Nothing is known of the {it.Name}'s hide: a {taken} does the most to bare skin."
+            : best.DamagePerSecond <= 0 ? $"No swing hurts the {it.Name}."
+            : !ReferenceEquals(choice, best) ? $"A {taken} spares stamina on the {it.Name}: a {Phrase(best)} takes only {(best.DamagePerSecond / choice.DamagePerSecond) - 1:0%} more a second, for {best.Stamina} stamina instead of {choice.Stamina}."
+            : next is null ? $"A {taken} is the one swing there is: {choice.DamagePerSecond:0} health a second from the {it.Name}."
+            : $"A {taken} takes the most from the {it.Name}: {choice.DamagePerSecond:0} health a second, against {next.DamagePerSecond:0} for a {Phrase(next)}.");
+    }
+
+    private static string Phrase(SwingOption o)
+    {
+        var power = o.Power <= Powers[0] ? "light" : o.Power <= Powers[1] ? "medium" : "full";
+        var height = o.Height switch { AttackHeight.High => "high", AttackHeight.Low => "low", _ => "at the middle" };
+        return $"{power} {(SwingMath.IsThrust(o.Motion.AttackType) ? "thrust" : "slash")} aimed {height}";
+    }
+}
