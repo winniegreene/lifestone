@@ -1,0 +1,139 @@
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Types;
+using Xunit.Abstractions;
+using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
+
+namespace Lifestone.Client.Tests.Session.Autopilot;
+
+/// <summary>
+/// The level up job's first cycle for him, from where his first journey leaves him in Holtburg: level 5 (the Academy's exit awards 11,000 experience, <c>quests/academy-skip.json</c>), both oils used, the chest's plate on, everything else of
+/// his starter pack and its 10,000 pyreals in the pack, bound to nothing. The bind, the bot's round and the way out are scripted; the audit, the credits, the counters and the sale are the real ones.
+/// </summary>
+public sealed partial class AutopilotSwordsmanTests
+{
+    private const string Redoubt = "holtburg-redoubt";
+
+    /// <summary>The Item Enchantment lines a trained creation teaches him (<c>starterGear.json</c>).</summary>
+    private static readonly uint[] StarterSpells = [35, 49, 51, 1511];
+
+    private static AutopilotOptions Climb => new() { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = false };
+
+    [Fact]
+    public void A_run_to_the_level_he_has_fills_his_hands_and_ends_well_before_its_first_errand()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var held = hands.Held;
+        var autopilot = w.Autopilot(Climb with { Level = 5 });
+
+        var status = w.Run(autopilot, frames: 6000, perFrame: _ => hands.Pump());
+
+        Assert.Equal((ScenarioStatus.Succeeded, "level", true), (status, autopilot.StopName, autopilot.Ok));
+        Assert.Contains("autopilot stop=level: a stop rule is due before the bind station", w.Lines);
+        Assert.Empty(w.Factory.Made);
+        NothingOfAMages(w, hands, held);
+    }
+
+    [Fact]
+    public void With_no_stop_level_he_binds_takes_the_bots_round_and_goes_out_with_nothing_bought_or_cast()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var held = hands.Held;
+        var autopilot = w.Autopilot(Climb);
+
+        w.Run(autopilot, _ => w.Factory.Fights.Count > 0, 6000, _ => hands.Pump());
+
+        Assert.Null(autopilot.StopName);
+        Assert.Equal(["bind", "buff-bot", "buff", "rung-change", "den-fight"], Started(w)); // the buff is the pass he passes over
+        Assert.Contains(" kit=ok ", autopilot.LastAudit, StringComparison.Ordinal);
+        Assert.Contains("autopilot audit armour: 5 of the 5 pieces of its first armour worn", AuditLine(w, "armour"), StringComparison.Ordinal);
+        Assert.Contains(w.Lines, l => l.StartsWith("town sale: home after the start: nothing to sell: ", StringComparison.Ordinal));
+        NothingOfAMages(w, hands, held);
+    }
+
+    /// <summary>The rating prices war bolts alone, so it rates no ground for him: he waits at home for the next assessment, and without any assessment the run ends by name.</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "failed:no-eligible-hunt")]
+    public void With_no_ground_rated_he_stays_at_home_after_the_bots_round(bool assessed, string? stop)
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var held = hands.Held;
+        var options = Climb;
+        var (asked, again) = (false, 0);
+        options.FirstPick.Arm(w.Trip.Context().Log, () => asked = true, () => again++);
+        var autopilot = w.Autopilot(options);
+
+        w.Run(autopilot, _ => again > 0, 6000, _ =>
+        {
+            hands.Pump();
+            if (asked && assessed && again == 0)
+            {
+                options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Redoubt, [], true, false) with { Level = 5, Pass = 1, HuntKinds = new Dictionary<string, IReadOnlySet<uint>>() });
+            }
+        });
+
+        Assert.True(asked);
+        Assert.Equal((stop, assessed ? 1 : 0), (autopilot.StopName, again));
+        Assert.Equal(["bind", "buff-bot", "buff"], Started(w));
+        NothingOfAMages(w, hands, held);
+    }
+
+    /// <summary>No step of the walk asked for a caster, the magic mode or a mage's supplies: his hands hold the weapon and the shield, and his pack is what it was.</summary>
+    private static void NothingOfAMages(ApWorld w, HandsServer hands, string held)
+    {
+        Assert.Equal(("Academy Dirk + Round Shield", held), (hands.Hands, hands.Held));
+        var sent = w.Trip.Vendor.R.H.Net.Sends;
+        Assert.DoesNotContain(sent, s => s.Kind == FakeSendKind.ChangeCombatMode && s.Amount == CombatModes.Magic);
+        Assert.DoesNotContain(sent, s => s.Kind is FakeSendKind.CastTargetedSpell or FakeSendKind.CastUntargetedSpell or FakeSendKind.Buy or FakeSendKind.Sell or FakeSendKind.DropItem);
+        Assert.Contains("the hands hold 'Academy Dirk' and 'Round Shield': ", w.Lines.Last(l => l.StartsWith("autopilot audit hands: ", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot audit caster: ", StringComparison.Ordinal));
+    }
+
+    /// <summary>The stations the job began, in order.</summary>
+    private static string[] Started(ApWorld w) =>
+        [.. w.Lines.Where(l => l.StartsWith("autopilot ", StringComparison.Ordinal) && l.Contains(": station ", StringComparison.Ordinal) && l.EndsWith(" starts", StringComparison.Ordinal)).Select(l => l.Split(' ')[^2])];
+
+    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney()
+    {
+        var w = new ApWorld(Redoubt, output, held: _ => 0);
+        var state = w.Trip.Vendor.State;
+        state.Policy = Policies.Swordsman();
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 5, coins: 10_000));
+        foreach (var spell in StarterSpells)
+        {
+            state.Self.Spellbook.Learn(spell);
+        }
+
+        state.Self.Spellbook.IsKnown = true;
+        var hands = new HandsServer(w.Trip.Vendor.R);
+        foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, SwordsmanSheet.HealingKit, HandItem.AcademyWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers })
+        {
+            hands.Give(item);
+        }
+
+        foreach (var piece in SwordsmanSheet.Plate)
+        {
+            hands.Wear(piece);
+        }
+
+        w.Factory.Script = spec => spec.Kind switch
+        {
+            StationKinds.BuffBot => new ScriptedRun(spec.Name, _ => { LandHisRound(w); return ScenarioStatus.Succeeded; }, () => "word=sword"),
+            StationKinds.RungChange => new ScriptedRun(spec.Name, _ =>
+            {
+                var arrival = w.Ground.ArrivalDestination().Location.Position;
+                w.Trip.Vendor.StandAt(arrival.CellId, arrival.Local);
+                return ScenarioStatus.Succeeded;
+            }, () => $"ground={Redoubt} ok=yes fail=none"),
+            _ => null,
+        };
+        return (w, hands);
+    }
+}

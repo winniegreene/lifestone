@@ -12,11 +12,12 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// <param name="ArmorLevel">PropertyInt 28, or null.</param>
 internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask Valid, uint Burden, uint? Damage = null, uint Time = 0, uint Skill = 0, int? ArmorLevel = null)
 {
-    // SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (93, 12739, 12748, 12750); both dirks have a DamageVariance (float 22) of 0.5. No row of 158-160 (wield requirements) on any of them.
+    // SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (93, 12739, 12748, 12750, 12759); both dirks have a DamageVariance (float 22) of 0.5. No row of 158-160 (wield requirements) on any of them.
     public static readonly HandItem TrainingDirk = new("Training Dirk", 12739, 0x1, EquipMask.MeleeWeapon, 50, Damage: 10, Time: 25, Skill: 44) { Value = 25 };
     public static readonly HandItem AcademyDirk = new("Academy Dirk", 12750, 0x1, EquipMask.MeleeWeapon, 50, Damage: 18, Time: 15, Skill: 44) { Value = 200 };
     public static readonly HandItem RoundShield = new("Round Shield", 93, 0x2, EquipMask.Shield, 690, ArmorLevel: 20) { Value = 1300 };
     public static readonly HandItem TrainingWand = new("Training Wand", 12748, 0x8000, EquipMask.Held, 50) { Value = 25 };
+    public static readonly HandItem AcademyWand = new("Academy Wand", 12759, 0x8000, EquipMask.Held, 50) { Value = 200 };
 
     /// <summary>More PropertyInts of its appraisal (a wield requirement).</summary>
     public IReadOnlyDictionary<uint, int> Ints { get; init; } = new Dictionary<uint, int>();

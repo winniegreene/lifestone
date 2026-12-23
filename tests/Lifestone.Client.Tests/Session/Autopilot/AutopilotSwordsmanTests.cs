@@ -13,7 +13,7 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>The level up job for a swordsman (<see cref="CharacterRole.Fighter"/>) over the scripted ACE of <see cref="AutopilotRig"/>, his hands answered by <see cref="HandsServer"/>'s rules.</summary>
-public sealed class AutopilotSwordsmanTests(ITestOutputHelper output)
+public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
 {
     private const string Outskirts = "holtburg-outskirts";
 
@@ -101,20 +101,19 @@ public sealed class AutopilotSwordsmanTests(ITestOutputHelper output)
     {
         var (w, hands) = Swordsman(Outskirts, atHome: true);
         DirkAndShieldInHand(hands);
-        var round = BuffBotWire.ForRecipient(CharacterRole.Fighter.BuffBotRound, w.Trip.Vendor.State.Self.Name);
         var rounds = 0;
         w.Factory.Script = spec => spec.Kind != StationKinds.BuffBot ? null : new ScriptedRun(
             spec.Name,
             _ =>
             {
                 rounds++;
-                for (var i = 0; botFailure is null && i < round.Lines.Count; i++)
+                if (botFailure is not null)
                 {
-                    var (line, category) = (round.Lines[i], (ushort)(1000 + i));
-                    w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, 3600, p, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+                    return ScenarioStatus.Failed;
                 }
 
-                return botFailure is null ? ScenarioStatus.Succeeded : ScenarioStatus.Failed;
+                LandHisRound(w);
+                return ScenarioStatus.Succeeded;
             },
             () => "word=sword")
         { Failure = botFailure };
@@ -130,7 +129,7 @@ public sealed class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Null(autopilot.StopName);
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         Assert.Equal(stops, rounds);
-        Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {round.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {CharacterRole.Fighter.BuffBotRound.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot chat: ", StringComparison.Ordinal) && l.EndsWith("; the buff bot first, then the way to Holtburg's outskirts.", StringComparison.Ordinal));
         Assert.DoesNotContain(said, p => p.Doing == "Casting her buffs.");
         Assert.Contains(said, p => p.Doing == "Going on with the buff bot's buffs alone.");
@@ -184,6 +183,17 @@ public sealed class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Single(w.Lines, l => l.StartsWith(AutopilotScenario.OwnPassPrefix, StringComparison.Ordinal));
         Assert.DoesNotContain(w.Trip.Vendor.R.H.Net.Sends, s => s.Kind == FakeSendKind.ChangeCombatMode && s.Amount == CombatModes.Magic);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+    }
+
+    /// <summary>Every line of the round he asks of the bot is up on him.</summary>
+    private static void LandHisRound(ApWorld w)
+    {
+        var round = BuffBotWire.ForRecipient(CharacterRole.Fighter.BuffBotRound, w.Trip.Vendor.State.Self.Name);
+        for (var i = 0; i < round.Lines.Count; i++)
+        {
+            var (line, category) = (round.Lines[i], (ushort)(1000 + i));
+            w.Trip.Vendor.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, 3600, p, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+        }
     }
 
     private static void DirkAndShieldInHand(HandsServer hands)
