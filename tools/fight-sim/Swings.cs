@@ -30,15 +30,17 @@ internal sealed record SwingMotion(MotionCommand Motion, AttackType Attack, doub
 
 /// <summary>What one strike of a swing does to the creature, each rolled by ACE (DamageEvent.CalculateDamage).</summary>
 /// <param name="Element">The damage type (Player_Combat.cs GetDamageType).</param>
-/// <param name="Damage">By spawn of the creature: each sampled strike's health loss, rounded as Creature.TakeDamage rounds it; 0 where it was evaded.</param>
-/// <param name="Lands">The share of strikes that land: one less the mean of ACE's evade chance.</param>
+/// <param name="Spawns">By spawn of the creature: the chance a strike lands, and the health loss of each sampled strike that did, rounded as Creature.TakeDamage rounds it.</param>
 /// <param name="Passes">The mean share of a landed strike that the creature's armour, shield, resistances and ratings let through.</param>
 /// <param name="Landed">The strikes that landed: how many of each size, critical hits apart, the smallest first.</param>
 /// <param name="Working">ACE's own working for the first strikes (DamageEvent's fields), when the explain view asked for it.</param>
-internal sealed record SwingHits(DamageType Element, IReadOnlyList<int[]> Damage, double Lands, double Passes, IReadOnlyDictionary<(bool Critical, int Size), int> Landed, IReadOnlyList<string> Working)
+internal sealed record SwingHits(DamageType Element, IReadOnlyList<(double Lands, int[] Hits)> Spawns, double Passes, IReadOnlyDictionary<(bool Critical, int Size), int> Landed, IReadOnlyList<string> Working)
 {
+    /// <summary>The chance a strike lands.</summary>
+    public double Lands { get; } = Spawns.Average(s => s.Lands);
+
     /// <summary>The mean health loss a strike, evades counted.</summary>
-    public double Mean { get; } = Damage.Average(d => d.Average());
+    public double Mean { get; } = Spawns.Average(s => s.Hits.Length == 0 ? 0 : s.Lands * s.Hits.Average());
 
     /// <summary>The landed strikes that were critical or were not: how many, the least, the mean and the most.</summary>
     public (int Count, int Least, double Mean, int Most) Hits(bool critical)
@@ -48,8 +50,8 @@ internal sealed record SwingHits(DamageType Element, IReadOnlyList<int[]> Damage
         return count == 0 ? (0, 0, 0, 0) : (count, of[0].Key.Size, of.Sum(h => (double)h.Key.Size * h.Value) / count, of[^1].Key.Size);
     }
 
-    /// <summary>A strike at spawn <paramref name="spawn"/>, drawn from its sample.</summary>
-    public int Draw(int spawn, Random random) => Damage[spawn][random.Next(Damage[spawn].Length)];
+    /// <summary>A strike at spawn <paramref name="spawn"/>: it lands by ACE's chance, for one of the sampled hits.</summary>
+    public int Draw(int spawn, Random random) => Spawns[spawn] is var (lands, hits) && random.NextDouble() < lands && hits.Length > 0 ? hits[random.Next(hits.Length)] : 0;
 }
 
 /// <summary>One swing he can choose against a creature: a height and a power.</summary>
@@ -150,53 +152,66 @@ internal sealed class SwingsOn : IDisposable
     /// <summary>The swing as ACE starts it in his stance (DoSwingMotion's reads).</summary>
     internal SwingMotion Start(Swing swing, bool spent) => Swings.Start(Him, swing.Height, swing.Power, spent);
 
-    /// <summary>The strikes of <paramref name="swing"/>: as many on each spawn, half of them from its left front and half from its right (<see cref="Swings.Face"/>).</summary>
+    /// <summary>
+    /// The strikes of <paramref name="swing"/>, as many on each spawn, half of them from its left front and half from its right (<see cref="Swings.Face"/>). The evade chance is read off a strike as ACE makes it; the sampled
+    /// ones are made with Overpower, which only passes ACE's evade roll by (DamageEvent.cs DoCalculateDamage), so none is spent on an evade. Every swing is struck with the same rolls: two differ by what they do and not by
+    /// their draws.
+    /// </summary>
     internal SwingHits Strike(Swing swing, bool spentAtStart, bool spentAtStrike)
     {
         Swings.Start(Him, swing.Height, swing.Power, spentAtStart); // leaves the attack type and the power the strike reads
-        var stamina = Him.Stamina.Current;
+        var (stamina, overpower) = (Him.Stamina.Current, Him.Overpower);
         Him.UpdateVital(Him.Stamina, spentAtStrike ? 0 : Him.Stamina.MaxValue);
         var weapon = Him.GetEquippedMeleeWeapon();
         var each = Math.Max(2, _strikes / _spawns.Count);
-        var damage = new List<int[]>();
+        var strikes = new List<(double Lands, int[] Hits)>();
         var working = new List<string>();
         var element = DamageType.Undef;
         var landed = new SortedDictionary<(bool, int), int>();
-        var (evades, passes) = (0.0, 0.0);
+        var passes = 0.0;
         for (var s = 0; s < _spawns.Count; s++)
         {
-            AceRandom.Seed(Key(swing, spentAtStart, spentAtStrike, s));
-            var lost = new int[each];
+            var (spawn, resist) = (_spawns[s], _spawns[s].OverpowerResist);
+            Swings.Face(Him, spawn, Swings.Aside);
+            var asMade = DamageEvent.CalculateDamage(Him, spawn, weapon);
+            if (_options.Explain && s == 0)
+            {
+                working.Add(Swings.Evade(asMade));
+            }
+
+            (Him.Overpower, spawn.OverpowerResist) = (200, null); // a chance in the hundred; ACE's roll can come out at 1 itself, so more than 100
+            AceRandom.Seed(((long)Monster.WeenieClassId * Blows.Spawns) + s);
+            var hits = new List<int>();
             for (var i = 0; i < each; i++)
             {
-                if (i == 0 || i == each / 2)
+                if (i == each / 2)
                 {
-                    Swings.Face(Him, _spawns[s], i == 0 ? Swings.Aside : -Swings.Aside);
+                    Swings.Face(Him, spawn, -Swings.Aside);
                 }
 
-                var e = DamageEvent.CalculateDamage(Him, _spawns[s], weapon);
-                evades += e.EvasionChance;
-                if (_options.Explain && working.Count < Blows.ExplainedBlows)
+                var e = DamageEvent.CalculateDamage(Him, spawn, weapon);
+                if (_options.Explain && working.Count <= Blows.ExplainedBlows)
                 {
-                    working.Add(Swings.Working(e));
+                    working.Add(Swings.Struck(e));
                 }
 
-                if (!e.HasDamage || e.GeneralFailure)
+                if (e.Evaded)
                 {
-                    continue;
+                    continue; // it has no body part at this height and side, and ACE calls the strike evaded (DamageEvent.cs GetBodyPart)
                 }
 
                 element = e.DamageType;
-                lost[i] = (int)Math.Round(e.Damage);
+                hits.Add((int)Math.Round(e.Damage));
                 passes += e.DamageBeforeMitigation > 0 ? e.Damage / e.DamageBeforeMitigation : 0;
-                landed[(e.IsCritical, lost[i])] = landed.GetValueOrDefault((e.IsCritical, lost[i])) + 1;
+                landed[(e.IsCritical, hits[^1])] = landed.GetValueOrDefault((e.IsCritical, hits[^1])) + 1;
             }
 
-            damage.Add(lost);
+            (Him.Overpower, spawn.OverpowerResist) = (overpower, resist);
+            strikes.Add(((1 - asMade.EvasionChance) * hits.Count / each, [.. hits]));
         }
 
         Him.UpdateVital(Him.Stamina, stamina);
-        return new SwingHits(element, damage, 1 - (evades / (each * _spawns.Count)), passes / Math.Max(1, landed.Values.Sum()), landed, working);
+        return new SwingHits(element, strikes, passes / Math.Max(1, landed.Values.Sum()), landed, working);
     }
 
     /// <summary>
@@ -244,10 +259,6 @@ internal sealed class SwingsOn : IDisposable
             spawn.Destroy(false);
         }
     }
-
-    /// <summary>The seed of one sample on one spawn, so that no figure depends on what was sampled before it.</summary>
-    private long Key(Swing swing, bool spentAtStart, bool spentAtStrike, int spawn) =>
-        ((((((long)Monster.WeenieClassId * 4) + (int)swing.Height) * 1024) + (int)Math.Round(swing.Power * 1000)) * 256) + (spawn * 4) + (spentAtStart ? 2 : 0) + (spentAtStrike ? 1 : 0);
 }
 
 /// <summary>What his swings read from ACE, and where he and the creature stand.</summary>
@@ -313,12 +324,11 @@ internal static class Swings
         return started;
     }
 
-    /// <summary>One strike of his in ACE's own figures.</summary>
-    public static string Working(DamageEvent e) => string.Create(
-        CultureInfo.InvariantCulture,
-        $"attack skill {e.EffectiveAttackSkill} vs its defence {e.EffectiveDefenseSkill}: evade chance {e.EvasionChance:0.000}; {(!e.HasDamage || e.GeneralFailure ? "evaded" : Struck(e))}");
+    /// <summary>The evade roll of a strike in ACE's own figures.</summary>
+    public static string Evade(DamageEvent e) => string.Create(CultureInfo.InvariantCulture, $"attack skill {e.EffectiveAttackSkill} vs its defence {e.EffectiveDefenseSkill}: evade chance {e.EvasionChance:0.000}; the strikes that land:");
 
-    private static string Struck(DamageEvent e) => string.Create(
+    /// <summary>A strike past its evade roll in ACE's own figures.</summary>
+    public static string Struck(DamageEvent e) => string.Create(
         CultureInfo.InvariantCulture,
         $"base {e.BaseDamageMod?.MinDamage:0.#}-{e.BaseDamageMod?.MaxDamage:0.#} (rolled {e.BaseDamage:0.#}) x attribute {e.AttributeMod:0.###} x power {e.PowerMod:0.###} x slayer {e.SlayerMod:0.###} x rating {e.DamageRatingMod:0.###}{(e.IsCritical ? string.Create(CultureInfo.InvariantCulture, $" CRITICAL x{e.CriticalDamageMod:0.###} on the maximum") : string.Empty)} = {e.DamageBeforeMitigation:0.##} {e.DamageType}; x armour {e.ArmorMod:0.####} ({e.PropertiesBodyPart.Key}, {e.Quadrant}) x shield {e.ShieldMod:0.###} x resistance {e.ResistanceMod:0.###} x resist rating {e.DamageResistanceRatingMod:0.###} = {e.Damage:0.###}");
 }
@@ -367,7 +377,7 @@ internal static class SwingFights
     public const int Fights = 2000;
 
     /// <summary>The swings after which a fight counts as one he never ends (Lifestone's own bound).</summary>
-    private const int MostSwings = 10000;
+    public const int MostSwings = 10000;
 
     /// <summary>Plays <paramref name="fights"/> fights against <paramref name="foes"/> in that order.</summary>
     /// <param name="him">His side.</param>
@@ -636,7 +646,7 @@ internal static class SwingReport
             var (motion, hits, kill) = (s.Motion(false), s.Hits(false, false), s.Kill);
             var (plain, critical) = (hits.Hits(false), hits.Hits(true));
             var mark = (s == on.Best ? "*" : string.Empty) + (s == on.Cheaper ? "+" : string.Empty);
-            text.AppendLine(Line($"  {mark,-1} {s.Height,-6} {s.Power,5:0.00} {motion.Motion + (motion.Strikes.Count > 1 ? Line($" x{motion.Strikes.Count}") : string.Empty),-16} {hits.Element,-9} {hits.Lands,6:P1} {plain.Least,6} {plain.Mean,6:0.0} {plain.Most,6} {critical.Count / (double)Math.Max(1, plain.Count + critical.Count),12:P1} {critical.Mean,7:0.0} {hits.Passes,6:0.000} {s.Damage,7:0.0} {s.Seconds,9:0.000} {s.DamagePerSecond,8:0.00} {kill.Swings,9:0.0} (90% <={Count(kill.P90Swings),3}) {Num(kill.Seconds),8} {motion.Stamina,14} {Num(kill.Stamina),8}"));
+            text.AppendLine(Line($"  {mark,-1} {s.Height,-6} {s.Power,5:0.00} {motion.Motion + (motion.Strikes.Count > 1 ? Line($" x{motion.Strikes.Count}") : string.Empty),-16} {hits.Element,-9} {hits.Lands,6:P1} {plain.Least,6} {plain.Mean,6:0.0} {plain.Most,6} {critical.Count / (double)Math.Max(1, plain.Count + critical.Count),12:P1} {critical.Mean,7:0.0} {hits.Passes,6:0.000} {s.Damage,7:0.0} {s.Seconds,9:0.000} {s.DamagePerSecond,8:0.00} {Num(kill.Swings),9} (90% <={Count(kill.P90Swings),3}) {Num(kill.Seconds),8} {motion.Stamina,14} {Num(kill.Stamina),8}"));
         }
 
         text.AppendLine(on.Best is null
@@ -698,6 +708,14 @@ internal static class SwingReport
         {
             text.AppendLine();
             var kill = best.Kill;
+            if (!double.IsFinite(kill.Seconds))
+            {
+                text.AppendLine(Line($"THE RACE   none: with {best.Height} at {best.Power:0.00} he does not kill it in {SwingFights.MostSwings:N0} swings"));
+                text.AppendLine();
+                AppendGaps(text, him, options);
+                return text.ToString();
+            }
+
             text.AppendLine(Line($"THE RACE   {best.Height} at {best.Power:0.00}, {Num(kill.Seconds)} s a kill"));
             var opening = blows.Race.MeanDamageWithin(kill.Seconds);
             text.AppendLine(Line($"  in the {Num(kill.Seconds)} s a kill takes, a fresh one takes {opening:0.0} health from him on average ({opening / on.Fighter.Health:P0} of his {on.Fighter.Health})"));
