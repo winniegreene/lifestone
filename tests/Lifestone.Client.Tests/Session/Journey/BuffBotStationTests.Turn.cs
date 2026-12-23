@@ -98,33 +98,49 @@ public sealed partial class BuffBotStationTests
         }
     }
 
-    /// <summary>One reading for the first journey and the level up job: <see cref="JourneyBotFacts.Apply"/> over the command line.</summary>
+    /// <summary>The host reads the file and the clock: a file counts for the minute after its writing, and a time ahead of the clock is no writing of the last minute.</summary>
     [Fact]
-    public void The_turn_file_is_read_from_the_command_line_for_the_journey_and_the_job()
+    public void The_turn_reads_the_file_the_command_line_names_from_the_repositorys_folder()
     {
-        var root = Directory.CreateTempSubdirectory("lifestone-turn-").FullName;
-        try
+        var root = Path.GetTempPath();
+        var asked = new List<string>();
+        DateTime? written = null;
+        BuffBotTurn? Of(params string[] arguments) => BuffBotTurn.Of(arguments, root, path =>
         {
-            var file = Path.Combine(root, "turn");
-            var facts = new JourneyFacts();
-            JourneyBotFacts.Apply(facts, JourneyPlans.Swordsman, [AutopilotOptions.BuffBotTurnFileOption + "=" + file]);
-            var turn = facts.BuffBotTurn!;
-            Assert.Equal((false, file + " does not exist"), (turn.Free, turn.Words()));
+            asked.Add(path);
+            return written;
+        }, new StillClock(Epoch));
 
-            File.WriteAllText(file, string.Empty);
-            Assert.True(turn.Free);
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(-BuffBotTurn.FreshSeconds - 1));
-            Assert.False(turn.Free);
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(1)); // no writing of the last minute
-            Assert.False(turn.Free);
-
-            JourneyBotFacts.Apply(facts, JourneyPlans.Swordsman, []);
-            Assert.Null(facts.BuffBotTurn);
-        }
-        finally
+        var turn = Of(AutopilotOptions.BuffBotTurnFileOption + "=cache/turn")!;
+        Assert.Equal((false, "cache/turn does not exist"), (turn.Free, turn.Words()));
+        Assert.All(asked, path => Assert.Equal(Path.GetFullPath(Path.Combine(root, "cache", "turn")), path));
+        foreach (var (seconds, free) in new[] { (0.0, true), (BuffBotTurn.FreshSeconds - 1, true), (BuffBotTurn.FreshSeconds, false), (3600.0, false), (-3600.0, false) })
         {
-            Directory.Delete(root, recursive: true);
+            written = Epoch.AddSeconds(-seconds);
+            Assert.Equal(free, turn.Free);
         }
+
+        Assert.Null(Of());
+    }
+
+    /// <summary>The window's first journey and its level up job are both built by <c>BuildParts</c>, and it gives the journey's facts the turn.</summary>
+    [Fact]
+    public void The_games_journey_parts_hold_the_turn_for_the_first_journey_and_the_job()
+    {
+        static string Source(string file) => File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Session", file));
+
+        Assert.Contains("context.Facts.BuffBotTurn = BuffBotTurn.Of(arguments, ScreenshotWriter.RepositoryRoot, WrittenUtc, TimeProvider.System);", Source("JourneyLegRunner.cs"), StringComparison.Ordinal);
+        foreach (var file in new[] { "ClimberStartRunner.cs", "AutopilotHost.cs" })
+        {
+            Assert.Contains("JourneyLegRunner.BuildParts(", Source(file), StringComparison.Ordinal);
+            Assert.Contains("BuffBotTurn.Refusal(", Source(file), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A clock that stands still.</summary>
+    private sealed class StillClock(DateTime utc) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(utc, TimeSpan.Zero);
     }
 
     [Fact]
@@ -136,8 +152,7 @@ public sealed partial class BuffBotStationTests
         var inSource = Parse(AutopilotOptions.BuffBotTurnFileOption + "=src/turn");
         Assert.Empty(inSource.Errors);
         Assert.StartsWith(AutopilotOptions.BuffBotTurnFileOption + " '", BuffBotTurn.Refusal(inSource.BuffBotTurnFile, Path.GetTempPath()), StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => BuffBotTurn.Of(inSource.BuffBotTurnFile, Path.GetTempPath()));
+        Assert.Throws<ArgumentException>(() => BuffBotTurn.Of([AutopilotOptions.BuffBotTurnFileOption + "=src/turn"], Path.GetTempPath(), _ => null, TimeProvider.System));
         Assert.Null(BuffBotTurn.Refusal("cache/turn", Path.GetTempPath()));
-        Assert.Null(BuffBotTurn.Of(new AutopilotOptions().BuffBotTurnFile, Path.GetTempPath()));
     }
 }

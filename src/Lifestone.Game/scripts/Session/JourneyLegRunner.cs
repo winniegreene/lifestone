@@ -327,8 +327,11 @@ public sealed partial class JourneyLegRunner : Node
         var context = JourneyScenario.NewContext(plan, log, spells, keeper, dats, runners, observer, windowFrames: windows, dungeon: ground, questStore: questStore);
         JourneyBotFacts.Apply(context.Facts, plan, arguments); // M6 onscreen start: the Pathwarden station's stop at the buff bot reads the autopilot's option here too, as in the headless journey (the autopilot's scenario sets both again from its options)
         JourneyBotFacts.ApplyRound(context.Facts, plan, arguments, session.State.Policy);
+        context.Facts.BuffBotTurn = BuffBotTurn.Of(arguments, ScreenshotWriter.RepositoryRoot, WrittenUtc, TimeProvider.System); // the first journey's visits and the level up job's: both are built here
         return (factory, context, runners);
     }
+
+    private static DateTime? WrittenUtc(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
 
     private void BeginJourney(IGameSessionView session)
     {

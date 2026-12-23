@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -37,23 +38,25 @@ public sealed class BuffBotTurn(string path, Func<DateTime?> writtenUtc, Func<Da
     /// <summary>The seconds the run's visits have waited, which no limit of a station or a journey counts.</summary>
     public double WaitedSeconds { get; private set; }
 
-    /// <summary>The turn the option's file gives, or null without the option.</summary>
-    /// <param name="file">The option's value, or null.</param>
+    /// <summary>The turn a host's command line names, or null without the option. The host reads the file.</summary>
+    /// <param name="arguments">The host's command line.</param>
     /// <param name="repositoryRoot">The folder a relative path is taken from.</param>
+    /// <param name="writtenUtc">When the file of a full path was last written, or null while there is none.</param>
+    /// <param name="clock">The clock that stamps the files.</param>
     /// <exception cref="ArgumentException">The path is refused (<see cref="Refusal"/>).</exception>
-    public static BuffBotTurn? Of(string? file, string repositoryRoot)
+    public static BuffBotTurn? Of(IReadOnlyList<string> arguments, string repositoryRoot, Func<string, DateTime?> writtenUtc, TimeProvider clock)
     {
-        if (file is null)
+        if (AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(arguments)).BuffBotTurnFile is not { } file)
         {
             return null;
         }
 
         if (!OutputPaths.TryResolve(file, repositoryRoot, out var full, out var problem))
         {
-            throw new ArgumentException($"{AutopilotOptions.BuffBotTurnFileOption} {problem}", nameof(file));
+            throw new ArgumentException($"{AutopilotOptions.BuffBotTurnFileOption} {problem}", nameof(arguments));
         }
 
-        return new BuffBotTurn(file, () => File.Exists(full) ? File.GetLastWriteTimeUtc(full) : null, static () => DateTime.UtcNow);
+        return new BuffBotTurn(file, () => writtenUtc(full), () => clock.GetUtcNow().UtcDateTime);
     }
 
     /// <summary>Why the option's path cannot be used, by the rule of every path a run is given (<see cref="OutputPaths"/>), or null.</summary>

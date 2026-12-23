@@ -1,4 +1,3 @@
-using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Mage;
@@ -15,8 +14,6 @@ public static class JourneyBotFacts
     /// <summary>
     /// Sets <see cref="JourneyFacts.BuffBotOn"/> (<see cref="HeadlessJourneyScenario.BotStopOf"/>: the plan's Pathwarden station and <c>--autopilot-buff-bot</c>, on by default; null for any other plan) and
     /// <see cref="JourneyFacts.BuffBotProfile"/> (<see cref="HeadlessJourneyScenario.BotProfileOf"/>: <c>--autopilot-buff-bot-word</c>, <c>all</c> by default). The autopilot's own scenario sets both again from its options when it runs.
-    /// <see cref="JourneyFacts.BuffBotTurn"/> is set here alone, for the first journey and the level up job are both built through this. Its path is taken from the working directory, which the game makes the repository's
-    /// (<c>ScreenshotWriter.UseRepositoryRootAsWorkingDirectory</c>).
     /// </summary>
     /// <param name="facts">The journey's facts.</param>
     /// <param name="plan">The journey's plan.</param>
@@ -26,7 +23,6 @@ public static class JourneyBotFacts
         ArgumentNullException.ThrowIfNull(facts);
         facts.BuffBotOn = HeadlessJourneyScenario.BotStopOf(plan, arguments);
         facts.BuffBotProfile = HeadlessJourneyScenario.BotProfileOf(arguments);
-        facts.BuffBotTurn = BuffBotTurn.Of(AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(arguments)).BuffBotTurnFile, Directory.GetCurrentDirectory());
     }
 
     /// <summary>

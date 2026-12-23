@@ -219,6 +219,11 @@ internal sealed record HeadlessOptions
         errors.AddRange(wayfind.Errors);
         var autopilot = Lifestone.Client.Session.Autopilot.AutopilotOptions.FromArguments(arguments);
         errors.AddRange(autopilot.Errors);
+        if (autopilot.BuffBotTurnFile is not null)
+        {
+            errors.Add($"{Lifestone.Client.Session.Autopilot.AutopilotOptions.BuffBotTurnFileOption}: only the game's window waits for a turn at the buff bot");
+        }
+
         var o = new HeadlessOptions();
         FighterTemplate? requestedFighter = null;
         JourneyPlan? journey = null;
