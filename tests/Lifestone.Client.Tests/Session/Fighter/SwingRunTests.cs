@@ -423,6 +423,25 @@ public sealed class SwingRunTests
     }
 
     [Fact]
+    public void An_end_after_a_wait_is_said_though_the_same_reason_was_said_before()
+    {
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.OtherName, 5f);
+        Assert.True(Start());
+        Until(() => _run.State == SwingState.Approaching);
+        _run.Stop("another one is nearer", _rig.Now);
+        UntilEnded(SwingEnd.Stopped, asks: 1, cancels: 1, seconds: 0.3);
+
+        Assert.False(Start(SwingScriptRig.Other));
+        _rig.Step(SwingScriptRig.Other, 3f);
+        Assert.True(Start(SwingScriptRig.Other));
+        _rig.Step(SwingScriptRig.Other, 5f);
+        var lines = _rig.Lines.Count();
+        Assert.Equal(SwingState.Ended, _run.Step(_rig.Now));
+        Assert.Equal((SwingEnd.NotCarriedOut, 1), (_run.Report.End, _rig.Asks));
+        Assert.Equal(lines + 1, _rig.Lines.Count());
+    }
+
+    [Fact]
     public void An_attack_the_action_layer_refuses_was_never_sent()
     {
         _rig.A.Api.KillSwitch = true;

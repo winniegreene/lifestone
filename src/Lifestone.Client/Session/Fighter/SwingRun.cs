@@ -303,6 +303,7 @@ internal sealed class SwingRun : IDisposable
             if (!_saidLate)
             {
                 _saidLate = true;
+                _said = default;
                 Say(string.Create(CultureInfo.InvariantCulture, $"waits up to {late:0.00} s: the server may end the attack before this one a second time"));
             }
 
@@ -479,7 +480,7 @@ internal sealed class SwingRun : IDisposable
 
             _report = _report with { BusyRetries = retries };
             Say(string.Create(CultureInfo.InvariantCulture, $"the server says he is too busy; waits {HuntScenario.AttackBusyRetrySeconds:0} s and asks again ({retries} of {HuntScenario.MaxAttackBusyRetries})"));
-            Again(now + HuntScenario.AttackBusyRetrySeconds);
+            Again(now, HuntScenario.AttackBusyRetrySeconds);
         }
         else if (_hold.Error == (uint)WeenieError.YouChargedTooFar)
         {
@@ -506,10 +507,11 @@ internal sealed class SwingRun : IDisposable
         }
     }
 
-    private void Again(double at)
+    private void Again(double now, double waits = 0)
     {
-        _askAt = at;
+        _askAt = now + waits;
         _stage = Stage.Waiting;
+        Ask(now);
     }
 
     private void End(SwingEnd end, string why, bool quiet = false)
