@@ -15,14 +15,14 @@ internal static class SwordsmanSheet
     public static readonly HandItem LeadScarabs = new("Lead Scarab", 691, 0x1000, 0, 5 * 4) { Stack = 5 };
     public static readonly HandItem PrismaticTapers = new("Prismatic Taper", 20631, 0x1000, 0, 25 * 6) { Stack = 25 };
 
-    /// <summary>His description at <paramref name="level"/>, with nothing raised and nothing held.</summary>
-    public static PlayerDescriptionMsg Description(int level = 1, long experience = 0)
+    /// <summary>His description at <paramref name="level"/>, with nothing raised, nothing held and <paramref name="coins"/> pyreals.</summary>
+    public static PlayerDescriptionMsg Description(int level = 1, long experience = 0, int coins = 0)
     {
         var role = CharacterRole.Fighter;
         var a = role.CreationAttributes;
         return new PlayerDescriptionMsg
         {
-            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, level),
+            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, level).Add(PlayerQualities.CoinValueProperty, coins),
             Int64Properties = ImmutableDictionary<uint, long>.Empty.Add(PlayerQualities.TotalExperienceProperty, experience).Add(PlayerQualities.AvailableExperienceProperty, experience),
             Attributes = [new(1, 0, a.Strength, 0), new(2, 0, a.Endurance, 0), new(3, 0, a.Quickness, 0), new(4, 0, a.Coordination, 0), new(5, 0, a.Focus, 0), new(6, 0, a.Self, 0)],
             Vitals = [new(1, 0, 0, 0, a.Endurance / 2), new(3, 0, 0, 0, a.Endurance), new(5, 0, 0, 0, a.Self)],

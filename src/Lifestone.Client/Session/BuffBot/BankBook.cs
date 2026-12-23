@@ -149,7 +149,7 @@ public readonly record struct BankDeposit(uint Guid, BankedKind Kind, string Why
 /// <list type="bullet">
 /// <item><b>What is banked</b> (<see cref="Deposits"/>): a wearable she holds, not worn, that the gear keep holds and that casts a Major or better cantrip of use to her (<see cref="BankedKind.Kept"/>, the best rank first;
 /// docs/rating.md section 14). With no keep acting no wearable is banked: it rides with her until the first town visit's keep judges it. A caster she does not wield whose element another caster she keeps holds, while she
-/// keeps at least <see cref="GearFloor.CastersWanted"/> casters. A piece with no appraisal is not judged: the stop appraises it first (<c>BuffBotStation</c>). A pinned piece and a weenie a standing keep names are never
+/// keeps at least <see cref="CharacterRole.CastersWanted"/> casters. A piece with no appraisal is not judged: the stop appraises it first (<c>BuffBotStation</c>). A pinned piece and a weenie a standing keep names are never
 /// banked (docs/instructions.md section 4, "Pins and keeps").</item>
 /// <item><b>What comes back</b> (<see cref="AskBacks"/>): the pieces the stop's room plan asks (<see cref="Quartermaster.GearKeep.Room"/>: those the keep does not hold and those it lets go for room or for the ceiling), a caster
 /// while she holds fewer casters than her floor wants, and the pieces of the armour set she puts on. Her wear pick decides what she wears.</item>
@@ -359,7 +359,7 @@ public sealed class BankBook
         foreach (var x in casters.Where(x => !x.Wielded && x.Great).OrderBy(x => x.Guid))
         {
             var others = kept.Where(k => k.Guid != x.Guid).ToList();
-            if (others.Count >= GearFloor.CastersWanted && others.Any(k => k.Element == x.Element))
+            if (others.Count >= state.Policy.Role.CastersWanted && others.Any(k => k.Element == x.Element))
             {
                 if (x.HeldBack is { } why)
                 {
@@ -405,12 +405,12 @@ public sealed class BankBook
         var held = guids.Count(g => state.Objects.TryGet(g, out var o) && o is not null && (o.ItemType & SelfEquipJudge.CasterType) != 0);
         foreach (var p in _pieces.Values.Where(p => p.Kind == BankedKind.Caster))
         {
-            if (held >= GearFloor.CastersWanted)
+            if (held >= state.Policy.Role.CastersWanted)
             {
                 break;
             }
 
-            back.Add((p, string.Create(CultureInfo.InvariantCulture, $"she holds {held} caster(s), under her floor's {GearFloor.CastersWanted}")));
+            back.Add((p, string.Create(CultureInfo.InvariantCulture, $"she holds {held} caster(s), under her floor's {state.Policy.Role.CastersWanted}")));
             held++;
         }
 

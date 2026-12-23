@@ -1230,7 +1230,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
                 if (BuffBotDue(session) is { } botWhy)
                 {
-                    Announce(finished, $"the buff bot first, then her own pass and the way to {_ground.Name}");
+                    Announce(finished, "the buff bot first, then " + WithOwnPass("her own pass and ") + $"the way to {_ground.Name}");
                     return BeginRun(AutopilotState.Buff, BuffBotSpec, botWhy); // M6 item 14: the stop at the buff bot (AutopilotScenario.BuffBot.cs)
                 }
 
@@ -1246,7 +1246,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     return BeginTravelOut(fresh); // the trip's pass (beside the bot, before the rung read, or owed at its end) is this arrow's pass
                 }
 
-                Announce(finished, $"buffing, then the way to {_ground.Name}");
+                Announce(finished, WithOwnPass("buffing, then ") + $"the way to {_ground.Name}");
                 return BeginRun(AutopilotState.Buff, BuffSpec, "home");
             case AutopilotPlace.Ground:
                 _recalledHome = false;
@@ -1283,7 +1283,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         return home; // M6 7 AW: a full pass with a creature near her walks home first
                     }
 
-                    Announce(finished, "the whole buff pass, then the fight");
+                    Announce(finished, WithOwnPass("the whole buff pass, then ") + "the fight");
                     return BeginRun(AutopilotState.Buff, GroundBuffSpec(start: LearnedPassRule.IsStartPass(passWhy)), passWhy); // M6 14 (m6-caster): a caster swap's pass casts the due lines, as a changed book's
                 }
 
@@ -1294,7 +1294,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         return home; // M6 7 AW
                     }
 
-                    Announce(finished, "buffing, then back to the fight from where it stands");
+                    Announce(finished, WithOwnPass("buffing, then ") + "back to the fight from where it stands");
                     return BeginRun(AutopilotState.Buff, GroundBuffSpec(), finished is { BuffsDue: > 0 } due ? string.Create(CultureInfo.InvariantCulture, $"audit: {due.BuffsDue} buff line(s) due in the ground") : "in the ground with no enchantment up");
                 }
 
@@ -1470,16 +1470,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         _spec = spec;
         _guardDownLogged = false; // M5 7 P7o: each death station logs its stand-down once
+        var skipped = OwnPassSkipped(spec);
         try
         {
-            _station = _factory.Create(spec);
+            _station = skipped ?? _factory.Create(spec);
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
         {
             return Stop($"failed:{StateName(state)}:factory", ok: false, $"the factory made no {spec.Name} station: {e.Message}");
         }
 
-        _needs = spec.NeedsOverride ?? _station.Needs;
+        _needs = skipped?.Needs ?? spec.NeedsOverride ?? _station.Needs;
         _needs = HomePassManaNeed(state, spec, _needs); // m6-home-pass-mana: no mana top-up before a pass at home with nothing to cast
         _routeMana = RouteManaOf(state, spec, _needs);
         _healOnly = false;

@@ -24,6 +24,14 @@ public sealed partial class DeathHandlerTests
         return (rig, hands);
     }
 
+    /// <summary>He casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>): no rebuff of his own before the trip or after it, and the magic mode is never asked.</summary>
+    private static void CastNothing(HandlerRig rig, DeathHandler handler, HandsServer hands)
+    {
+        Assert.Equal((DeathLegVerdict.RebuffedSkipped, DeathLegVerdict.RebuffedSkipped, 0), (handler.Rebuffed, handler.RebuffedPretrip, handler.Relines));
+        Assert.Single(rig.Log.Entries, e => e.Message.StartsWith("handler: TODO(fighter-own-buffs): the swordsman casts nothing in the field: ", StringComparison.Ordinal));
+        Assert.DoesNotContain($"mode:{CombatModes.Magic}", hands.Ops);
+    }
+
     private (DeathHandler Handler, ScenarioStatus Status) Handled(HandlerRig rig)
     {
         rig.Die();
@@ -56,6 +64,7 @@ public sealed partial class DeathHandlerTests
         Assert.Contains("gear=wielded", handler.WornFields, StringComparison.Ordinal);
         Assert.Equal(DeathCorpse.NoneNeeded, handler.Corpse); // ACE drops no item at level 10 or less (Player_Death.cs 652 @95ef426d): no walk to an empty corpse
         Assert.Equal(0, rig.Shops.Buys);
+        CastNothing(rig, handler, hands);
     }
 
     [Fact]
@@ -96,6 +105,7 @@ public sealed partial class DeathHandlerTests
         Assert.Equal(DeathCorpse.Yes, handler.Corpse);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
         Assert.True(handler.GearBack);
+        CastNothing(rig, handler, hands); // neither the rebuff nor the item lines after the take-back
     }
 
     [Fact]

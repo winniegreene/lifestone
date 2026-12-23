@@ -49,6 +49,8 @@ public sealed record CharacterRole
         UntrainedAtCreation = [MageTemplate.MeleeDefense],
         TrainedAtCreation = [],
         WeaponSkill = null,
+        CastersWanted = GearFloor.CastersWanted,
+        CastsInTheField = true,
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
@@ -76,6 +78,8 @@ public sealed record CharacterRole
         UntrainedAtCreation = [],
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
         WeaponSkill = FighterTemplate.HeavyWeapons,
+        CastersWanted = 1,
+        CastsInTheField = false,
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
@@ -121,6 +125,15 @@ public sealed record CharacterRole
 
     /// <summary>The skill of the weapon its hands hold (<see cref="RoleHands"/>), or null for a role that fights with a caster.</summary>
     public required uint? WeaponSkill { get; init; }
+
+    /// <summary>The casters it holds from the gear floor's level (<see cref="GearFloor"/>): the one in the hand and a spare for a war mage; for a swordsman the one in the pack that his own buffs are cast with.</summary>
+    public required int CastersWanted { get; init; }
+
+    /// <summary>
+    /// True when it can cast as it stands in the field. False for a swordsman: ACE refuses the magic mode without a caster in hand, and a caster beside a weapon or a shield (Player_Inventory.cs <c>CheckWeaponCollision</c> @95ef426d),
+    /// and his hands do not swap for a cast yet: <c>TODO(fighter-own-buffs)</c>. While it is false his own buff pass is passed over and no trip is made for what only casts burn.
+    /// </summary>
+    public required bool CastsInTheField { get; init; }
 
     /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
     public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }

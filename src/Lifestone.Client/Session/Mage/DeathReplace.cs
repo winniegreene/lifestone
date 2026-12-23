@@ -82,7 +82,7 @@ public static class DeathReplace
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(state);
         var floor = GearFloor.StateOf(state, purse);
-        var asked = floor with { Casters = floor.Casters == 0 ? GearFloor.CastersWanted - 1 : GearFloor.CastersWanted };
+        var asked = floor with { Casters = floor.Casters == 0 ? floor.CastersWanted - 1 : floor.CastersWanted };
         return GearFloor.Plan(ground, asked, floorLevel, null, SelfEquipJudge.Worn(state));
     }
 

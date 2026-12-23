@@ -793,6 +793,17 @@ public sealed partial class DeathHandler : IDisposable
 
         if (_inner is null)
         {
+            if (session.State.Policy.Role is { CastsInTheField: false } role)
+            {
+                if (!relines)
+                {
+                    Rebuffed = RebuffedPretrip = DeathLegVerdict.RebuffedSkipped;
+                    _log.Info(LogCategory, $"handler: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: no rebuff of its own, the buff bot's lines stand alone; rebuffed=skipped");
+                }
+
+                return relines ? BeginFight(session, now) : Enter("heal", now);
+            }
+
             if (!_options.Rebuff || (relines && _rebuffAllUp && Rewielded == 0))
             {
                 if (!relines)

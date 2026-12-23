@@ -837,6 +837,7 @@ public static partial class SteerPicture
         StockRule.PotionsOut => "potions-out",
         StockRule.AccountOnly => "account-only",
         StockRule.SkipOnly => "skip-only",
+        StockRule.NotCast => "not-cast",
         _ => "normal",
     };
 

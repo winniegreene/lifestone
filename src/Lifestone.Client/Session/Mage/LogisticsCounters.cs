@@ -214,6 +214,9 @@ public enum StockRule
 
     /// <summary>A component only buffs she may skip burn (<see cref="LogisticsCounters.IsSkipOnly"/>): short, it calls no trip of its own.</summary>
     SkipOnly,
+
+    /// <summary>A component of a role that casts nothing in the field (<see cref="LogisticsCounters.IsNotCast"/>): no stop, no trip, no buy, and those held are kept.</summary>
+    NotCast,
 }
 
 /// <summary>What the last counted <see cref="LogisticsCounters.Check"/> made of a stock line.</summary>
@@ -360,6 +363,8 @@ public sealed class LogisticsCounters
     private bool _accountOff;
     private readonly bool[] _drinkLine;
     private bool _drinksOff;
+    private CharacterRole _role = CharacterPolicy.Other.Role;
+    private int _level;
     private bool _ditchRead;
     private int _ditchKey;
     private object? _ditchBook;
@@ -481,13 +486,14 @@ public sealed class LogisticsCounters
     /// M6 item 1 c (D41): the first line of the spell plan whose next level is due (<see cref="LearnNeedKind.Due"/>: the book lacks it, it is readable, the home town sells it), not refused this session (<see cref="SaleDesk.Memory"/>), or null.
     /// Recomputed only when the spellbook, the level, the enchantments or the magic skills and attributes changed, so a per-frame call allocates nothing while they stand. M6 item 1 d: a spell held after a learn trip that bought nothing
     /// (<see cref="LearnHolds"/>: a short purse, a refused buy) is not due until the coin covers its scroll or the level rises. M6 7 X: a recovery line is bought on a trip that happens and never calls one, and a protective scroll the ground's
-    /// trip budget (<see cref="GroundPurse.TripSpendPercent"/>) cannot pay calls no trip (the rule of M6 7 V: a trip the purse cannot pay is no trip).
+    /// trip budget (<see cref="GroundPurse.TripSpendPercent"/>) cannot pay calls no trip (the rule of M6 7 V: a trip the purse cannot pay is no trip). None is due for a role that casts nothing in the field
+    /// (<see cref="CharacterRole.CastsInTheField"/>).
     /// </summary>
     /// <param name="state">The session's read model.</param>
     public LearnNeed? LearnDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.WarLadder))
+        if (_ladder is null || !state.Policy.Role.CastsInTheField || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.WarLadder))
         {
             return null;
         }
@@ -1021,7 +1027,7 @@ public sealed class LogisticsCounters
     /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
     /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
     /// </remarks>
-    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut);
+    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut, _role, _level);
 
     /// <summary>True for the Mana Potion's line over the rule's level (<c>potions_max_level</c>), as read at the last counted <see cref="Check"/>: the rule carries none.</summary>
     /// <param name="index">The line's index.</param>
@@ -1032,11 +1038,24 @@ public sealed class LogisticsCounters
     /// <param name="ditch">The stamina dance covers her mana.</param>
     public static bool IsDitchedDrink(uint wcid, bool ditch) => ditch && PackBudgetRule.DrinkBurdens.ContainsKey(wcid) && wcid != Vitals.ManaPotionRule.Wcid;
 
-    /// <summary>The line a trip, a stop and a buy leave alone: the account formula's alone (<see cref="FociComponents.IsAccountOnly"/>), a ditched drink (<see cref="IsDitchedDrink"/>), or the Mana Potion's while the rule carries none.</summary>
+    /// <summary>True for a component's line (a scarab, the Prismatic Taper) of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>). From the fee's level the buff bot is paid in Platinum Scarabs, so their line stands.</summary>
+    /// <param name="wcid">The line's weenie.</param>
+    /// <param name="role">The character's role.</param>
+    /// <param name="level">The character's level.</param>
+    public static bool IsNotCast(uint wcid, CharacterRole role, int level)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return !role.CastsInTheField && FociComponents.IsFociSlot(wcid) && (wcid != BuffBotWire.FeeWcid || level < BuffBotWire.FeeLevel);
+    }
+
+    /// <summary>The line a trip, a stop and a buy leave alone: the account formula's alone (<see cref="FociComponents.IsAccountOnly"/>), a ditched drink (<see cref="IsDitchedDrink"/>), the Mana Potion's while the rule carries none, or one nothing is cast with (<see cref="IsNotCast"/>).</summary>
     /// <param name="wcid">The line's weenie.</param>
     /// <param name="ditch">The stamina dance covers her mana.</param>
     /// <param name="potionsOut">The Mana Potion rule carries none now (<see cref="Vitals.ManaPotionRule.Carries(GameState)"/> is false).</param>
-    public static bool IsSuspendedLine(uint wcid, bool ditch, bool potionsOut) => FociComponents.IsAccountOnly(wcid) || IsDitchedDrink(wcid, ditch) || (potionsOut && wcid == Vitals.ManaPotionRule.Wcid);
+    /// <param name="role">The character's role.</param>
+    /// <param name="level">The character's level.</param>
+    public static bool IsSuspendedLine(uint wcid, bool ditch, bool potionsOut, CharacterRole role, int level) =>
+        FociComponents.IsAccountOnly(wcid) || IsDitchedDrink(wcid, ditch) || (potionsOut && wcid == Vitals.ManaPotionRule.Wcid) || IsNotCast(wcid, role, level);
 
     /// <summary>The trip line of the stock line <paramref name="index"/> as the counters judge it: the line's own; the Prismatic Taper line's is its keep while <see cref="FillsTapers"/>. Every reader of a line's short reads it here.</summary>
     /// <param name="index">The line's index.</param>
@@ -1468,7 +1487,7 @@ public sealed class LogisticsCounters
     {
         for (var i = 0; i < _lines.Length; i++)
         {
-            if (_carried[i] && !_floorOnly[i] && _held[i] < _lines[i].StopUnder)
+            if (_carried[i] && !_floorOnly[i] && !IsNotCast(_lines[i].Wcid, _role, _level) && _held[i] < _lines[i].StopUnder)
             {
                 return i;
             }
@@ -1542,6 +1561,7 @@ public sealed class LogisticsCounters
         _fillTapers = cover.FillTapers;
         _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
+        (_role, _level) = (state.Policy.Role, state.Self.Qualities.Level);
         ApplyPotionLine(state);
         ApplyScarabLines(state);
 
@@ -1682,6 +1702,7 @@ public sealed class LogisticsCounters
             : _carried[i] ? StockRule.Carried
             : _accountOnly[i] ? StockRule.AccountOnly
             : IsPotionOut(i) ? StockRule.PotionsOut
+            : IsNotCast(_lines[i].Wcid, _role, _level) ? StockRule.NotCast
             : IsSuspended(i) ? StockRule.DrinksCovered
             : _skipOnly[i] ? StockRule.SkipOnly
             : i == _taperIndex && _fillTapers ? StockRule.Fills

@@ -451,7 +451,13 @@ public sealed partial class AutopilotScenario
             audit.Caster = "gap";
             var held = GearFloor.CastersHeld(state);
             var after = audit.TripTried ? " (judged after the audit's trip and its sale, 2-R12)" : string.Empty;
-            _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {GearFloor.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop, she goes on with {held} caster(s){(held == 0 ? "; the first magic action is refused (NoCasterHeld) and the recovery table answers it" : string.Empty)}; the next trip buys the floor when the purse pays"));
+            if (state.Policy.Role.Attack == RoleAttack.Swing)
+            {
+                _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {state.Policy.Role.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop: the fight needs no caster; no spell is cast until the next trip buys one"));
+                return null;
+            }
+
+            _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {state.Policy.Role.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop, she goes on with {held} caster(s){(held == 0 ? "; the first magic action is refused (NoCasterHeld) and the recovery table answers it" : string.Empty)}; the next trip buys the floor when the purse pays"));
             return null;
         }
 
