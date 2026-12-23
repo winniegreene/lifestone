@@ -74,7 +74,7 @@ public sealed class PinTakeOffSitesTests
         ("Scenarios/Journey/PathwardenStation.cs", "SendTakeOff(S, new Quartermaster.WieldBlocker(inTheWay.Guid, inTheWay.Name) { Source = ActionSource.Host })", Reads), // the wear plan's and the shed's
         ("Scenarios/Journey/QuestStepLeg.cs", "WieldBlocker(other.Guid, other.Name) { Source = ActionSource.Host }", Reflex), // ReadyMagic: her hands must hold a caster
         ("Scenarios/Journey/QuestStepLeg.cs", "WieldBlocker(inTheWay.Guid, inTheWay.Name) { Source = source }", Reads), // the wear plan: the blocker road; a person's wear takes it off
-        ("Scenarios/Journey/ResupplyStation.AcademyOil.cs", "MoveToPack(wand, S.State.Self.Guid,", Reads), // a pinned Training Wand is never the craft's target
+        ("Scenarios/Journey/StationLeg.AcademyOil.cs", "MoveToPack(target, S.State.Self.Guid,", Reads), // a pinned training weapon is never the craft's target
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(move.Guid, move.Container,", PackMove),
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(candidate.Guid, pack.Guid,", PackMove),
         ("Scenarios/Journey/ResupplyStation.Gear.cs", "MoveToPack(choice.Replaces, into,", Judge), // the trip's caster swap through BestCaster

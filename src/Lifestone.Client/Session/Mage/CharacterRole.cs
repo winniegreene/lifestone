@@ -51,6 +51,8 @@ public sealed record CharacterRole
         WeaponSkill = null,
         CastersWanted = GearFloor.CastersWanted,
         CastsInTheField = true,
+        OilCrafts = [OilCraft.Wand],
+        OilsOnFirstJourney = false,
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
@@ -80,6 +82,8 @@ public sealed record CharacterRole
         WeaponSkill = FighterTemplate.HeavyWeapons,
         CastersWanted = 1,
         CastsInTheField = false,
+        OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
+        OilsOnFirstJourney = true,
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
@@ -134,6 +138,12 @@ public sealed record CharacterRole
     /// and his hands do not swap for a cast yet: <c>TODO(fighter-own-buffs)</c>. While it is false his own buff pass is passed over and no trip is made for what only casts burn.
     /// </summary>
     public required bool CastsInTheField { get; init; }
+
+    /// <summary>What the Academy's Oils of Rendering are used on, in this order.</summary>
+    public required IReadOnlyList<OilCraft> OilCrafts { get; init; }
+
+    /// <summary>True when the oils are used at the end of the first journey, before the first fight; else a town trip's gear phase uses them.</summary>
+    public required bool OilsOnFirstJourney { get; init; }
 
     /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
     public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }

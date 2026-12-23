@@ -140,7 +140,7 @@ public static class PackRuleBook
         new("value-zero-attuned", PackClass.ValueZero, PackAction.Keep, "no value and attuned: ACE refuses its sale (Player_Commerce.cs:275-280) and its drop (Player_Inventory.cs:1389-1393 @95ef426d): it stays"),
         new("value-zero-gear", PackClass.ValueZero, PackAction.Keep, "a piece of gear of no value (a quest set's, such as the Pathwarden's): the gear judge may wear it and the return pass gives it back to its NPC for the reward: kept"),
         new("self-buff-gem", PackClass.ValueZero, PackAction.Keep, "an eternal gem that casts a lasting buff on her (SelfBuffGems: Blackmoor's Favor, +50 natural armour for 24 hours, layered with the others): kept, never sold or dropped, and used at home whenever its spell runs low (the owner, 2026-11-15)"),
-        new("academy-oil", PackClass.ValueZero, PackAction.Keep, "the Oil of Rendering (weenie 12711): its one use is the Training Wand's upgrade (m6-academy-oil), made first at the visit's gear phase; with no Training Wand held it is kept aside, never dropped: ACE refuses its drop (ace_world weenie 12711: Attuned 1, PropertyInt 114, and Bonded 1, PropertyInt 33; Player.HandleActionDropItem refuses an item IsAttunedOrContainsAttuned with WeenieError 0x0426, Player_Inventory.cs:1389-1393 @95ef426d)"),
+        new("academy-oil", PackClass.ValueZero, PackAction.Keep, "the Oil of Rendering (weenie 12711): its one use is a training weapon's upgrade (m6-academy-oil), a Training Wand's made first at the visit's gear phase; with no such weapon held it is kept aside, never dropped: ACE refuses its drop (ace_world weenie 12711: Attuned 1, PropertyInt 114, and Bonded 1, PropertyInt 33; Player.HandleActionDropItem refuses an item IsAttunedOrContainsAttuned with WeenieError 0x0426, Player_Inventory.cs:1389-1393 @95ef426d)"),
         new("value-zero-drop", PackClass.ValueZero, PackAction.Drop, "no value, so no buyer pays for it, and no rule needs it: dropped at the home, a player's own action; ACE leaves it on the ground to rot in 5 minutes (WorldObject_Decay.cs:18, 57-61 @95ef426d)"),
         new("healing-kits", PackClass.HealingKits, PackAction.Sell, "no autopilot rule uses a healing kit (her Healing is untrained; she heals by spell and drink): sold to Shopkeeper Renald the Elder (Misc 0x80 in his mask)"),
         new("essences", PackClass.Essences, PackAction.Sell, "a summoning essence: she has no Summoning: sold to Shopkeeper Renald the Elder (Misc 0x80)"),
@@ -231,7 +231,7 @@ public static class PackRuleBook
             return Row("self-buff-gem"); // M6 14 (the owner): kept and used, whatever its value
         }
 
-        if (item.Wcid == Scenarios.Journey.ResupplyRun.OilOfRenderingWcid)
+        if (item.Wcid == OilCraft.OilWcid)
         {
             return Row("academy-oil"); // M6 sprint (m6-drop-refused, docs/session.md section 149): run 12, 2026-11-21 18:31:46 UTC: its drop was refused 0x0426 in every run from 9 to 12, once a run
         }

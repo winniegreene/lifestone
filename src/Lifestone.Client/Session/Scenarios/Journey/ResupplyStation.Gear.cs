@@ -134,7 +134,7 @@ public sealed partial class ResupplyRun
         var judge = Judge(ground);
         foreach (var h in ShedStones(ground, "the visit's start")) { yield return h; }
 
-        foreach (var h in AcademyOil()) { yield return h; } // M6 sprint: the Training Wand made an Academy Wand with the oil she carries, before the caster pick (ResupplyStation.AcademyOil.cs)
+        foreach (var h in UseOils()) { yield return h; } // before the caster pick, which judges what the oil made with the rest (StationLeg.AcademyOil.cs)
 
         foreach (var h in SwapBestCaster(ground, judge, OutfitSkills())) { yield return h; }
 
@@ -1226,9 +1226,6 @@ public sealed partial class ResupplyRun
 
         return left;
     }
-
-    /// <summary>True while the server last said a combat mode (melee, missile or magic), not peace.</summary>
-    private bool InCombatMode() => S.State.Self.Qualities.CombatMode is CombatModes.Melee or CombatModes.Missile or CombatModes.Magic;
 
     /// <summary>
     /// M6 14 (live 2026-11-14: the Fire Sceptre's swap waited two visits in a row in the magic mode): the act between a swap's checks: the station, at home and in a safe moment, asks peace for the swap itself and logs the

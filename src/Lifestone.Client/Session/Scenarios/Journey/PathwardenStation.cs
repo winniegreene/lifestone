@@ -122,6 +122,17 @@ public sealed partial class PathwardenRun : StationLeg
     /// <inheritdoc />
     protected override IEnumerable<ActionHandle?> Script()
     {
+        foreach (var h in PlayQuest()) { yield return h; }
+
+        if (S.State.Policy.Role.OilsOnFirstJourney)
+        {
+            Stage = "oil"; // the first journey ends here
+            foreach (var h in UseOils()) { yield return h; }
+        }
+    }
+
+    private IEnumerable<ActionHandle?> PlayQuest()
+    {
         var go = StepOf(QuestStepKind.Go);
         var talk = _quest.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.Talk); // none in pathwarden.json since item 0's live round 1: the give needs no talk
         var give = StepOf(QuestStepKind.Give);
