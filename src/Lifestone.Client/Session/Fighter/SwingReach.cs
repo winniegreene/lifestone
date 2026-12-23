@@ -35,7 +35,7 @@ internal readonly record struct SwingReading(SwingGap Gap, float Metres, string 
 }
 
 /// <summary>
-/// The distances of ACE's melee attack (<c>Player.HandleActionTargetedMeleeAttack_Inner</c>, Player_Melee.cs:170-214 @95ef426d). It swings at a target within <see cref="MeleeMetres"/>, and within <see cref="StickyMetres"/> at one its body
+/// The distances of ACE's melee attack (<c>Player.HandleActionTargetedMeleeAttack_Inner</c>, Player_Melee.cs:170-213 @95ef426d). It swings at a target within <see cref="MeleeMetres"/>, and within <see cref="StickyMetres"/> at one its body
 /// can pass straight to. Anything else it charges at: a straight run that knows no walls and no forbidden cells, so nothing asks for a swing from there (docs/hazzard.md, "A run of swings").
 /// </summary>
 internal static class SwingReach
