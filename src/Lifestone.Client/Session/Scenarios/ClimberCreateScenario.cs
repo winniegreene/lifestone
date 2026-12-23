@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Net.Session;
@@ -17,7 +18,9 @@ namespace Lifestone.Client.Session.Scenarios;
 /// The game's own login brings the character list (no login is sent); the live copy is selected and deleted on the character screen (the typed word, the Please Wait dialog) and the list must show it pending, as here; the new copy is made
 /// through character creation's pages set to <see cref="ClimberChargenPlan.From"/> (the same <see cref="MageTemplate.ClimberCreationIntent"/>) and Finish, and the client enters the world with it at once (retail's
 /// <c>CPlayerSystem::LogOnCharacter</c>); then the same status, template check and purge, the same verdict line, and the character stays in the world (<see cref="Stage"/> <c>done</c>) for the journey that follows in the same session.</para>
-/// <para><b>Verdict</b> (<c>[climber] verdict ...</c>): <c>fresh=recreated|created purged=&lt;n&gt; granted=&lt;n&gt; template=ok|short level=&lt;n&gt;</c>. <c>granted</c> is the mod-verb tally (<see cref="ModVerbCounts.Granted"/>) since the session began, not a literal: the run asks for no item, no experience and no spell.</para>
+/// <para><b>A climber a start keeps alive</b> (<see cref="JourneyPlan.KeepsLiving"/>) is deleted only when asked for (<see cref="ClimberStartKind.Recreate"/>): <see cref="ClimberStartRule"/> says when a start is refused. A resume
+/// (<see cref="ClimberStartKind.Resume"/>) enters the living one, checks it, deletes and purges nothing, and reads what is left of its first journey (<see cref="Journey"/>).</para>
+/// <para><b>Verdict</b> (<c>[climber] verdict ...</c>): <c>fresh=recreated|created|resumed purged=&lt;n&gt; granted=&lt;n&gt; template=ok|short level=&lt;n&gt;</c>. <c>granted</c> is the mod-verb tally (<see cref="ModVerbCounts.Granted"/>) since the session began, not a literal: the run asks for no item, no experience and no spell.</para>
 /// </summary>
 public sealed class ClimberCreateScenario : IScenario
 {
@@ -47,6 +50,8 @@ public sealed class ClimberCreateScenario : IScenario
     private string? _how;
     private TemplateCheck? _check;
     private readonly string _name;
+    private readonly JourneyPlan _row;
+    private readonly ClimberStartKind _start;
     private readonly CharacterPolicy _policy;
     private readonly IClimberScreens? _screens;
     private readonly ClimberChargenPlan? _chargen;
@@ -57,16 +62,23 @@ public sealed class ClimberCreateScenario : IScenario
     private ModVerbCounts _now;
     private double _stageStart;
 
+    /// <summary>
+    /// Every item the lists of a resumed character have named. The model lets go of an entry whose object does not come (<see cref="State.GameStateReducer.ObjectlessHeldSeconds"/>), also before the arrival is over, and a pack short of one
+    /// would decide what is left of the journey wrongly.
+    /// </summary>
+    private readonly HashSet<uint> _named = [];
+
     /// <summary>The creation scenario.</summary>
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
     /// <param name="plan">What the creation credits pay for (<see cref="PlanFromDats"/>).</param>
     /// <param name="log">Where the scenario logs.</param>
-    /// <param name="climber">Which climber to create: the character the caller was asked for (its journey plan's, <see cref="Journey.JourneyPlans.ClimberOn"/>).</param>
+    /// <param name="climber">Which climber to create: the character the caller was asked for (its journey plan's, <see cref="JourneyPlans.ClimberAt"/>). A name with no row in <see cref="JourneyPlans.Climbers"/> is refused.</param>
     /// <param name="policy">How the character plays, from its settings file (<see cref="CharacterPolicy.Of"/>): the creation's attributes (<c>endurance_for_coordination</c>) and look.</param>
     /// <param name="arrivalSeconds">The limit on the arrival.</param>
     /// <param name="orderLine">M6 item 14 S3: the line that says which skill order the plan was made in and why (<see cref="MageTemplate.ClimberOrderLine"/>), logged once at the start; null: none is logged.</param>
     /// <param name="screens">M6 onscreen start: the retail screens the delete and the creation go through (the game window); null: the Action API (the headless host), as before.</param>
-    public ClimberCreateScenario(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan plan, ILogSink log, string climber, CharacterPolicy policy, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, string? orderLine = null, IClimberScreens? screens = null)
+    /// <param name="start">What was asked: a start the climber's row or its settings file does not allow throws <see cref="ArgumentException"/> here, before anything is sent (<see cref="ClimberStartRule.Refusal"/>).</param>
+    public ClimberCreateScenario(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan plan, ILogSink log, string climber, CharacterPolicy policy, double arrivalSeconds = LoginScenario.DefaultArrivalSeconds, string? orderLine = null, IClimberScreens? screens = null, ClimberStartKind start = ClimberStartKind.Create)
     {
         _policy = policy ?? throw new ArgumentNullException(nameof(policy));
         _orderLine = orderLine;
@@ -75,6 +87,14 @@ public sealed class ClimberCreateScenario : IScenario
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _arrivalSeconds = arrivalSeconds;
         _name = climber ?? throw new ArgumentNullException(nameof(climber));
+        _row = JourneyPlans.ClimberByName(climber) ?? throw new ArgumentException($"{climber} is no climber a start makes ({string.Join(", ", JourneyPlans.Climbers.Select(p => p.Character))}): nothing is made or deleted", nameof(climber));
+        _start = start;
+        Journey = _row;
+        if (ClimberStartRule.Refusal(_row, policy, start) is { } unasked)
+        {
+            throw new ArgumentException(unasked, nameof(start));
+        }
+
         if (policy.Role.CreationRefusal(plan) is { } refusal)
         {
             throw new ArgumentException($"{climber} is not created: {refusal}", nameof(plan)); // before the delete of the one that stands
@@ -137,6 +157,9 @@ public sealed class ClimberCreateScenario : IScenario
     /// <summary>The climber this run creates.</summary>
     public string Climber => _name;
 
+    /// <summary>The first journey that follows: the climber's plan, or what is left of it once a resume has read where the character stands.</summary>
+    public JourneyPlan Journey { get; private set; }
+
     /// <summary>True once the template check passed (the verdict's <c>template=ok</c>).</summary>
     public bool TemplateOk => _check is { AllMet: true };
 
@@ -149,7 +172,7 @@ public sealed class ClimberCreateScenario : IScenario
     /// <summary>The mod-verb grants since the session began (the verdict's <c>granted=</c>: the counter's tally, never a literal).</summary>
     public int Granted => (_now.Since(_mark)).Granted;
 
-    /// <summary><c>fresh=recreated|created purged=&lt;n&gt; granted=&lt;n&gt; template=ok|short level=&lt;n&gt;</c> (and <c>template_short=</c> when short).</summary>
+    /// <summary><c>fresh=recreated|created|resumed purged=&lt;n&gt; granted=&lt;n&gt; template=ok|short level=&lt;n&gt;</c> (and <c>template_short=</c> when short).</summary>
     public string VerdictFields()
     {
         var template = _check is { AllMet: true } ? "template=ok" : "template=short" + (_check is null ? " template_short=not_entered" : " template_short=" + MageBuildScenario.ShortField(_check));
@@ -188,6 +211,13 @@ public sealed class ClimberCreateScenario : IScenario
         }
 
         _now = session.Tools.Verbs.Counts;
+        if (_start == ClimberStartKind.Resume)
+        {
+            var inventory = session.State.Self.Inventory;
+            _named.UnionWith(inventory.Carried.Select(e => e.Guid));
+            _named.UnionWith(inventory.Equipped.Select(e => e.Guid));
+        }
+
         _op?.Advance(session.Clock.Now);
         var actions = session.Actions;
         switch (Stage)
@@ -195,7 +225,7 @@ public sealed class ClimberCreateScenario : IScenario
             case "start":
                 if (_screens is not null)
                 {
-                    _log.Info(LogCategory, "on screen: the character list comes by the game's own login; the delete and the creation go through the retail screens");
+                    _log.Info(LogCategory, "on screen: the character list comes by the game's own login; " + (_start == ClimberStartKind.Resume ? "the living character is entered from it" : "the delete and the creation go through the retail screens"));
                     return Go(session, "list"); // the game's session host logs in by itself
                 }
 
@@ -315,7 +345,7 @@ public sealed class ClimberCreateScenario : IScenario
                         return Fail(session, $"status: the account's access level is {reported.Access}, above {PlayerTools.PlayerAccess} (owner decision D11)");
                     }
 
-                    if (!reported.Verbs.Contains(FreshPurge.RequiredVerb, StringComparer.Ordinal))
+                    if (_start != ClimberStartKind.Resume && !reported.Verbs.Contains(FreshPurge.RequiredVerb, StringComparer.Ordinal)) // a resume purges nothing
                     {
                         return Fail(session, $"status: the server mod does not report the '{FreshPurge.RequiredVerb}' verb the fresh character's purge uses (a stale mod: server setup -ModOnly)");
                     }
@@ -327,6 +357,9 @@ public sealed class ClimberCreateScenario : IScenario
 
             case "checking":
                 return Checking(session);
+
+            case "resuming":
+                return Resuming(session);
 
             case "oath":
                 return _oath.Ready(session, _log) ? Finished(session) : ScenarioStatus.Running;
@@ -373,20 +406,30 @@ public sealed class ClimberCreateScenario : IScenario
     private ScenarioStatus Choose(IGameSessionView session)
     {
         var characters = session.State.Characters;
-        foreach (var c in characters.Entries)
+        if (characters.Named(_name) is { PendingDeletion: false } c) // a pending row of the name is an old copy; the new copy purges it
         {
-            if (!string.Equals(c.Name, _name, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (c.PendingDeletion)
-            {
-                continue; // a pending row of the name is an old copy; the new copy purges it
-            }
-
             if (!_decided)
             {
+                if (ClimberStartRule.RefusalAtTheList(_row, lives: true, _start) is { } keeps)
+                {
+                    return Fail(session, keeps);
+                }
+
+                if (_start == ClimberStartKind.Resume)
+                {
+                    _decided = true;
+                    _how = "resumed";
+                    _log.Info(LogCategory, "resume: entering the living " + _name + "; nothing is deleted or made");
+                    session.Actions.SelectCharacter(c.Guid, ActionSource.Host);
+                    _pending = session.Actions.EnterWorld(c.Guid, ActionSource.Host);
+                    return Go(session, "entering");
+                }
+
+                if (NoFreeSlot(characters) is { } none)
+                {
+                    return Fail(session, $"{none}, and a deleted copy keeps its slot until the server drops it: the living {_name} is not deleted, since no new one could be made");
+                }
+
                 // M4 D44: the live copy is never entered. It is deleted through the retail delete and the new copy purges it once created and checked (D45).
                 _decided = true;
                 _oldGuid = c.Guid;
@@ -406,14 +449,19 @@ public sealed class ClimberCreateScenario : IScenario
             return Go(session, "entering");
         }
 
+        if (!_decided && ClimberStartRule.RefusalAtTheList(_row, lives: false, _start) is { } nobody)
+        {
+            return Fail(session, nobody);
+        }
+
         if (_createTried)
         {
             return Fail(session, "choosing: the character the server confirmed is not in the character list");
         }
 
-        if (characters.SlotCount > 0 && characters.Entries.Count >= characters.SlotCount)
+        if (NoFreeSlot(characters) is { } full)
         {
-            return Fail(session, string.Create(CultureInfo.InvariantCulture, $"choosing: the account has no free character slot ({characters.Entries.Count} of {characters.SlotCount} used), so {_name} was not created; no other character is touched"));
+            return Fail(session, $"{full}, so {_name} was not created; no other character is touched");
         }
 
         _createTried = true;
@@ -435,6 +483,11 @@ public sealed class ClimberCreateScenario : IScenario
         return Go(session, "creating");
     }
 
+    /// <summary>Said when the account can take no new character, else null. The server's list counts a copy that is pending deletion (ACE <c>GameMessageCharacterList</c>).</summary>
+    private static string? NoFreeSlot(CharacterListState characters) => characters.SlotCount > 0 && characters.Entries.Count >= characters.SlotCount
+        ? string.Create(CultureInfo.InvariantCulture, $"choosing: the account has no free character slot ({characters.Entries.Count} of {characters.SlotCount} used)")
+        : null;
+
     private ScenarioStatus Checking(IGameSessionView session)
     {
         var self = session.State.Self;
@@ -448,16 +501,46 @@ public sealed class ClimberCreateScenario : IScenario
             return Fail(session, "the entered character is not " + _name + ": nothing is sent for it");
         }
 
+        var resumed = _start == ClimberStartKind.Resume;
         _level = self.Qualities.Level;
-        _check = MageTemplate.ClimberCheck(_policy, self.Qualities, _plan);
+        _check = MageTemplate.ClimberCheck(_policy, self.Qualities, _plan, resumed);
         _log.Info(LogCategory, "template check: " + _check.Summary);
         if (!_check.AllMet)
         {
             // The purge comes only after the creation succeeded: a short creation leaves the old copy restorable.
-            return Fail(session, "template " + _check.Summary);
+            return Fail(session, "template " + _check.Summary + (resumed ? $". -Resume is for a run that was cut short before the level up job began: -SkipCreate goes on with {_name}" : string.Empty));
         }
 
-        return Go(session, "purging");
+        return Go(session, resumed ? "resuming" : "purging");
+    }
+
+    /// <summary>A resume, before anything is done: what is left of the first journey, read from where the character stands and what it holds once every object its lists have named is there.</summary>
+    private ScenarioStatus Resuming(IGameSessionView session)
+    {
+        var missing = _named.Count(g => !session.State.Objects.Contains(g));
+        if (missing > 0)
+        {
+            return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"{missing} of the objects {_name} holds have not arrived"));
+        }
+
+        if (!session.State.Self.Inventory.ListsComplete)
+        {
+            return Fail(session, $"resume: the list of what {_name} holds could not be read, so what is left of the first journey is not known");
+        }
+
+        var resume = JourneyResume.Of(_row, ResumeState.Of(session.State));
+        foreach (var line in resume.Lines)
+        {
+            _log.Info(LogCategory, line);
+        }
+
+        if (resume.Left is not { } left)
+        {
+            return Fail(session, resume.Refusal!);
+        }
+
+        Journey = left;
+        return Finished(session);
     }
 
     private ScenarioStatus Purging(IGameSessionView session)
@@ -467,10 +550,14 @@ public sealed class ClimberCreateScenario : IScenario
             case FreshPurgeProgress.Asking:
                 return ScenarioStatus.Running;
             case FreshPurgeProgress.Failed:
-                if (_how == "created" && _purge.RefusedAsOwnCharacter)
+                if (_purge.RefusedAsOwnCharacter && (_how == "created" || _row.KeepsLiving))
                 {
-                    // This run deleted nothing, so it has no old copy to clear. A re-create of this name needs the mod that lists it, and still fails here without it.
-                    _log.Warn(LogCategory, "purge: the installed mod answered own-character, so it does not list " + _name + " as re-created; this run deleted nothing, so there is nothing to purge. Re-creating this character will need the mod updated");
+                    // A run that deleted nothing has no old copy to clear. A climber a start keeps alive is made again only when asked, so its old copies do not pile up, and the server clears each by itself:
+                    // CharacterHandler.CharacterDelete (ACE) stamps the copy with now plus char_delete_time, and Session.CheckCharactersForDeletion drops it at the account's first log in or log off after that.
+                    // The re-create of any other climber needs the mod that lists its name, and fails here without it.
+                    _log.Warn(LogCategory, "purge: the installed mod answered own-character, so it does not list " + _name + " as re-created; " + (_how == "created"
+                        ? "this run deleted nothing, so there is nothing to purge" + (_row.KeepsLiving ? string.Empty : ". Re-creating this character will need the mod updated")
+                        : "the old copy stays pending deletion and holds a character slot until the server drops it by itself (its char_delete_time)"));
                     return Finished(session);
                 }
 
@@ -490,7 +577,7 @@ public sealed class ClimberCreateScenario : IScenario
 
     private ScenarioStatus Finished(IGameSessionView session)
     {
-        if (_name == "Qwinnie" && WrenOffice.Enabled && Stage != "oath")
+        if (_row.Wren && WrenOffice.Enabled && Stage != "oath")
             return Go(session, "oath");
 
         if (_screens is null)

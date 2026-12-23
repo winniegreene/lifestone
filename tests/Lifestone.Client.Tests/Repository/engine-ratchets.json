@@ -77,7 +77,6 @@
   "WarMageNamed": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotHostLogic.cs": 1,
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 2,
-    "src/Lifestone.Client/Session/Autopilot/AutopilotSettingsFile.cs": 2,
     "src/Lifestone.Client/Session/Grounds/AutoGround.cs": 2,
     "src/Lifestone.Client/Session/Mage/BuffBotCover.cs": 1,
     "src/Lifestone.Client/Session/Mage/BuffCycle.cs": 1,

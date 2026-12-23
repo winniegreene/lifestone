@@ -70,6 +70,9 @@ internal sealed class ScriptedAceSession : IAcSession
     /// <summary>The PlayerDescription the server sends for the entered character (g7: tests choose the vitals and the character options).</summary>
     public Func<string, AcePlayerDescription> Description { get; set; } = AcePlayerDescription.NewCharacter;
 
+    /// <summary>Where the entered character stands: a new one in the Academy, a living one where it logged off.</summary>
+    public AcePosition EnterAt { get; set; } = new(AcademyCell, 61.5f, -21.5f, 0.005f);
+
     /// <summary>Where an "Exit Portal" stands in the Academy, or null for none (then Use only answers UseDone).</summary>
     public AcePosition? ExitPortalAt { get; set; }
 
@@ -382,7 +385,7 @@ internal sealed class ScriptedAceSession : IAcSession
         {
             Guid = guid,
             PhysicsState = (uint)(PhysicsState.Hidden | PhysicsState.IgnoreCollisions | PhysicsState.Gravity | PhysicsState.EdgeSlide),
-            Position = new AcePosition(AcademyCell, 61.5f, -21.5f, 0.005f),
+            Position = EnterAt,
             Setup = 0x02000001,
             MotionTable = 0x09000001,
             Sequences = Stamps(),

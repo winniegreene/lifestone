@@ -1,5 +1,6 @@
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
@@ -29,6 +30,7 @@ public sealed record CharacterRole
     /// <summary>The war mage (<c>plays_as = climber</c>). Also what a character that climbs no ladder carries, since the engine's plans were written for it.</summary>
     public static CharacterRole WarMage { get; } = new(static () => BuffProfiles.Climber)
     {
+        Title = "the war mage",
         LadderKey = LadderLoader.WarMageKey,
         Attack = RoleAttack.WarBolt,
         CreationAttributes = new FighterCreation(
@@ -48,11 +50,13 @@ public sealed record CharacterRole
         TrainedAtCreation = [],
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
+        BuffBotRound = BuffBotWire.All,
     };
 
     /// <summary>The swordsman (<c>plays_as = fighter</c>): Melee Defense and Heavy Weapons, a shield, and Item, Life and Creature magic for his own buffs.</summary>
     public static CharacterRole Fighter { get; } = new(static () => BuffProfiles.Swordsman)
     {
+        Title = "the swordsman",
         LadderKey = LadderLoader.FighterKey,
         Attack = RoleAttack.Swing,
         CreationAttributes = new FighterCreation(
@@ -72,9 +76,13 @@ public sealed record CharacterRole
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
+        BuffBotRound = BuffBotWire.Sword,
     };
 
     private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
+
+    /// <summary>What a sentence calls the role.</summary>
+    public required string Title { get; init; }
 
     /// <summary>The embedded ladder the character climbs (<see cref="LadderLoader.For(CharacterRole)"/>). The key, never the ladder: <see cref="CharacterPolicy.Other"/> is static, and a ladder held here would load every ground with the first session's state.</summary>
     public required string LadderKey { get; init; }
@@ -117,6 +125,9 @@ public sealed record CharacterRole
 
     /// <summary>The lines it casts on itself, each learned by play.</summary>
     public IBuffProfile Buffs => _buffs();
+
+    /// <summary>The round it asks the buff bot for. Its settings file may name another (<see cref="CharacterPolicy.BuffBotRound"/>).</summary>
+    public required BuffBotProfile BuffBotRound { get; init; }
 
     /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
     internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));

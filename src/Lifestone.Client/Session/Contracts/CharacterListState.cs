@@ -50,6 +50,30 @@ public sealed class CharacterListState
 
         return -1;
     }
+
+    /// <summary>
+    /// The character of a name (any case): the living one, else the first that is pending deletion, else null. A character made again shares the list with its old copy until the server drops that, and ACE lists the one that entered the world last
+    /// first (AuthenticationHandler.SendConnectResponse), so a new copy that has not entered yet stands below the old one.
+    /// </summary>
+    /// <param name="name">The character's name.</param>
+    public CharacterSlot? Named(string name)
+    {
+        CharacterSlot? pending = null;
+        foreach (var slot in _entries)
+        {
+            if (string.Equals(slot.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!slot.PendingDeletion)
+                {
+                    return slot;
+                }
+
+                pending ??= slot;
+            }
+        }
+
+        return pending;
+    }
 }
 
 /// <summary>One character of the list (F658's entry).</summary>

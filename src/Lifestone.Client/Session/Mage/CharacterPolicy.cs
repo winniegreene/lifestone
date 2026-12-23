@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 
@@ -11,11 +12,13 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null)
+    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null, BuffBotProfile? buffBotWord = null)
     {
         var ladder = playsAs != AutopilotPlaysAs.Other;
         var mage = playsAs == AutopilotPlaysAs.Climber;
+        PlaysAs = playsAs;
         Role = CharacterRole.Of(playsAs);
+        BuffBotRound = buffBotWord ?? Role.BuffBotRound;
         LootFloors = lootFloors;
         BanksWithBuffBot = ladder && banksWithBuffBot;
         EnduranceForCoordination = enduranceForCoordination;
@@ -40,8 +43,11 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf());
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord);
     }
+
+    /// <summary>The file's word the policy was made from, for a line that quotes the file. A decision asks the policy it means.</summary>
+    public AutopilotPlaysAs PlaysAs { get; }
 
     /// <summary>What kind of climber the character is (<see cref="CharacterRole"/>); the war mage for a character that climbs no ladder.</summary>
     public CharacterRole Role { get; }
@@ -101,6 +107,9 @@ public sealed class CharacterPolicy
     /// (tools\koji-reset.ps1), so nothing of hers may sit in his bank.
     /// </summary>
     public bool BanksWithBuffBot { get; }
+
+    /// <summary>The round the character asks the buff bot for: its file's <c>buff_bot_word</c>, else its role's (<see cref="CharacterRole.BuffBotRound"/>). <c>--autopilot-buff-bot-word</c> overrides both (<see cref="AutopilotOptions.BuffBotProfile"/>).</summary>
+    public BuffBotProfile BuffBotRound { get; }
 
     /// <summary>
     /// The scenarios that act for a mage (the gear and cast-facts character check, the recall-home host) act for her as they do for BSD Mage, with the caster swap left out where she holds no swap kit; any other character (the fighters have their own

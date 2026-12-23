@@ -30,7 +30,8 @@ namespace Lifestone.Game.Sessions;
 /// <item><b>The gate, then the level up job</b>: <see cref="ClimberStartGate"/> over those lines (<c>climber start: gate level_up=allowed|refused ...</c>); only when it allows does the play host's autopilot get installed here
 /// (<see cref="AutopilotHost.Install"/>, with the command line's <c>--autopilot-*</c> options; with <c>--autopilot-start</c> the level up job starts at once and ends the process as any unattended run does).</item>
 /// </list>
-/// Any failure, a time limit or a refused gate logs off (when in the world) and quits with exit code 1, after <c>climber start: done ok=false stage= why=</c>.
+/// Any failure, a time limit or a refused gate logs off (when in the world) and quits with exit code 1, after <c>climber start: done ok=false stage= why=</c>. A start its row or its character's settings file does not allow says the same line and
+/// never signs in (<see cref="RefusalBeforeSignIn"/>).
 /// </summary>
 public sealed partial class ClimberStartRunner : Node
 {
@@ -79,6 +80,7 @@ public sealed partial class ClimberStartRunner : Node
     private HuntingGround _ground = null!;
     private string? _waitFile;
     private string? _optionError;
+    private ClimberStartKind _start;
     private bool _buffBot;
     private CharacterPolicy _policy = CharacterPolicy.Other;
     private Task<(IReadOnlyList<uint> Classes, MageTemplate.ClimberCreationPlan Plan)>? _creationLoad;
@@ -98,6 +100,39 @@ public sealed partial class ClimberStartRunner : Node
     private double _quitAt = double.NaN;
     private bool _finished;
 
+    /// <summary>
+    /// Why the run may not sign in, or null: <see cref="ClimberStartRule.RefusalBeforeSignIn"/> over the settings file <see cref="Install"/> reads once the screens are up. The sign-in alone throws another session of the account off the server
+    /// (AuthenticationHandler.AccountSelectCallback), so a start that cannot be made does not make one.
+    /// </summary>
+    /// <param name="services">The run's services, for its options.</param>
+    /// <param name="account">The account the run would sign in to.</param>
+    public static string? RefusalBeforeSignIn(GameServices services, string? account)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (JourneyPlans.ClimberAt(account) is not { } plan)
+        {
+            return null; // the account rule names the climbers' accounts
+        }
+
+        var file = AutopilotSettingsFile.FileName(AutopilotSettingsFile.NameFor(plan.Character, CommandLineArgument.ParseAll(OS.GetCmdlineUserArgs())));
+        string? refusal;
+        try
+        {
+            refusal = ClimberStartRule.RefusalBeforeSignIn(plan, RetailUiSetup.LayoutStoreBeforeUi(services).Read(file), services.Options.Play.ClimberStart);
+        }
+        catch (IOException e)
+        {
+            refusal = $"the settings file {file} cannot be read: {e.Message}";
+        }
+
+        if (refusal is not null)
+        {
+            Log.Info(LogCategory, LinePrefix + "done ok=false stage=before-sign-in why=" + refusal);
+        }
+
+        return refusal;
+    }
+
     /// <summary>Adds the run to the scene; it starts with the scene's first frame.</summary>
     public static void Install(Main main, GameServices services, SessionHost host, PlayMode mode, RetailUiLayer? ui)
     {
@@ -115,14 +150,17 @@ public sealed partial class ClimberStartRunner : Node
         var dats = services.Dats ?? throw new InvalidOperationException("the climber start needs the dats (Main checks for them first)");
         var arguments = OS.GetCmdlineUserArgs();
         var parsed = CommandLineArgument.ParseAll(arguments);
-        var account = string.IsNullOrWhiteSpace(host.Options.Account) ? Lifestone.Client.Session.Credentials.TestAccounts.Test : host.Options.Account;
-        var plan = JourneyPlans.Climbers.FirstOrDefault(p => string.Equals(p.Account, account, StringComparison.Ordinal));
+        var plan = JourneyPlans.ClimberAt(host.Options.Account);
         var errors = new List<string>(services.Options.Play.Errors);
         var autopilot = AutopilotOptions.FromArguments(parsed);
         errors.AddRange(autopilot.Errors);
         if (plan is null)
         {
-            errors.Add("--login-check=climber-start: the account is not a climber's (the climbers' plans name test and qwinnie)");
+            // No climber's plan stands in for another's: a run that knows no climber makes and deletes nobody.
+            errors.Add($"--login-check=climber-start: the account is not a climber's ({JourneyPlans.ClimberAccounts})");
+            Log.Error(LogCategory, LinePrefix + string.Join("; ", errors));
+            main.GetTree().Quit(1);
+            return;
         }
 
         string? waitFile = null;
@@ -138,16 +176,23 @@ public sealed partial class ClimberStartRunner : Node
             }
         }
 
+        // The creation's attributes and look are her settings file's (endurance_for_coordination, look): read here, from the store the level up job reads afterwards. A file not there yet is written as the first file, which names no role: it creates
+        // her as the traditional mage, and the start rule refuses it for a climber of another role.
+        var layouts = ui.Manager?.Services.ScreenLayouts;
+        var policy = layouts is not null
+            ? CharacterPolicy.Of(Lifestone.Game.Preferences.AutopilotSettingsHost.Load(layouts, AutopilotSettingsFile.NameFor(plan.Character, parsed)).Settings)
+            : CharacterPolicy.Other;
+        var start = services.Options.Play.ClimberStart;
+        if (ClimberStartRule.Refusal(plan, policy, start) is { } refusal)
+        {
+            errors.Add(refusal);
+        }
+
         foreach (var error in errors)
         {
             Log.Error(LogCategory, LinePrefix + error);
         }
 
-        // The creation's attributes and look are her settings file's (endurance_for_coordination, look): read here, from the store the level up job reads afterwards. A file not there yet is written as the first file, which creates her as the traditional mage.
-        var layouts = ui.Manager?.Services.ScreenLayouts;
-        var policy = layouts is not null && plan is not null
-            ? CharacterPolicy.Of(Lifestone.Game.Preferences.AutopilotSettingsHost.Load(layouts, AutopilotSettingsFile.NameFor(plan.Character, parsed)).Settings)
-            : CharacterPolicy.Other;
         var runner = new ClimberStartRunner
         {
             _policy = policy,
@@ -159,7 +204,8 @@ public sealed partial class ClimberStartRunner : Node
             _mode = mode,
             _ui = ui,
             _dats = dats,
-            _plan = plan ?? JourneyPlans.Climber,
+            _plan = plan,
+            _start = start,
             _arguments = arguments,
             _ground = JourneyLimits.FightOf(arguments).GroundProfile,
             _waitFile = waitFile,
@@ -170,9 +216,15 @@ public sealed partial class ClimberStartRunner : Node
         runner._creationLoad = Task.Run(() => ((IReadOnlyList<uint>)HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(policy.Role, dats, runner._buffBot)));
         (runner._spells, runner._den) = JourneyLegRunner.StartLoads(dats, runner._plan, runner._ground);
         main.AddChild(runner);
+        var what = !plan.KeepsLiving ? "is re-created through the retail screens, her journey" : start switch
+        {
+            ClimberStartKind.Resume => "is entered as it stands, what is left of the journey",
+            ClimberStartKind.Recreate => "is deleted and made again through the retail screens, the journey",
+            _ => "is made through the retail screens unless one lives, the journey",
+        };
         Log.Info(
             LogCategory,
-            LinePrefix + $"installed: {runner._plan.Character} on the account '{runner._plan.Account}' is re-created through the retail screens, her journey '{runner._plan.Name}' runs in this session, and the level up job follows in this window only when the gate allows",
+            LinePrefix + $"installed: {plan.Character} on the account '{plan.Account}' {what} '{plan.Name}' runs in this session, and the level up job follows in this window only when the gate allows",
             ("wait_file", waitFile is null ? "none" : "given"),
             ("autopilot_start", AutopilotHostOptions.FromArguments(parsed).StartAtLogin),
             ("journey_limit_s", runner._journeyLimit),
@@ -269,7 +321,7 @@ public sealed partial class ClimberStartRunner : Node
         }
 
         var (classes, plan) = load.Result;
-        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.OrderLine(_policy.Role, _buffBot), screens: new ClimberScreens(_ui, session));
+        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.OrderLine(_policy.Role, _buffBot), screens: new ClimberScreens(_ui, session), start: _start);
         Go(Phase.List, "list");
     }
 
@@ -365,8 +417,11 @@ public sealed partial class ClimberStartRunner : Node
 
     private void BeginJourney(IGameSessionView session)
     {
+        _plan = _creation!.Journey; // a resume plays what is left of the journey
+        session.State.Policy = ClimberStartRule.FirstJourneyPolicy(_plan, _policy);
         var (factory, context, runners) = JourneyLegRunner.BuildParts(_plan, session, _spells!.Result, _arguments, _dats, _host.Options.Account, _mode, _services, _den, _ground, observer: null, windows: null);
         _runners = runners;
+        JourneyBotFacts.ApplyRound(context.Facts, _plan, _arguments, _policy);
         _journey = new JourneyScenario(_plan, factory, context, endSession: false); // the session goes on: the level up job follows in this window
         Log.Info(LogCategory, LinePrefix + $"the journey '{_plan.Name}' begins in this session (buff bot stop: {(context.Facts.BuffBotOn?.Invoke() is true ? "on" : "off")}, word '{context.Facts.BuffBotProfile.Key}')");
         Go(Phase.Journey, "journey");
