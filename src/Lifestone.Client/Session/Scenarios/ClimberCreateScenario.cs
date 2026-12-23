@@ -1,6 +1,5 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
-using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -62,6 +61,12 @@ public sealed class ClimberCreateScenario : IScenario
     private bool _marked;
     private ModVerbCounts _now;
     private double _stageStart;
+
+    /// <summary>
+    /// Every item the lists of a resumed character have named. The model lets go of an entry whose object does not come (<see cref="State.GameStateReducer.ObjectlessHeldSeconds"/>), also before the arrival is over, and a pack short of one
+    /// would decide what is left of the journey wrongly.
+    /// </summary>
+    private readonly HashSet<uint> _named = [];
 
     /// <summary>The creation scenario.</summary>
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
@@ -206,6 +211,13 @@ public sealed class ClimberCreateScenario : IScenario
         }
 
         _now = session.Tools.Verbs.Counts;
+        if (_start == ClimberStartKind.Resume)
+        {
+            var inventory = session.State.Self.Inventory;
+            _named.UnionWith(inventory.Carried.Select(e => e.Guid));
+            _named.UnionWith(inventory.Equipped.Select(e => e.Guid));
+        }
+
         _op?.Advance(session.Clock.Now);
         var actions = session.Actions;
         switch (Stage)
@@ -502,11 +514,11 @@ public sealed class ClimberCreateScenario : IScenario
         return Go(session, resumed ? "resuming" : "purging");
     }
 
-    /// <summary>A resume, before anything is done: what is left of the first journey, read from where the character stands and what it holds once every object its lists name has come.</summary>
+    /// <summary>A resume, before anything is done: what is left of the first journey, read from where the character stands and what it holds once every object its lists have named is there.</summary>
     private ScenarioStatus Resuming(IGameSessionView session)
     {
-        var missing = LoginCompleteTracker.MissingContents(session.State, out var describing);
-        if (missing > 0 || describing)
+        var missing = _named.Count(g => !session.State.Objects.Contains(g));
+        if (missing > 0)
         {
             return Waiting(session, string.Create(CultureInfo.InvariantCulture, $"{missing} of the objects {_name} holds have not arrived"));
         }

@@ -18,7 +18,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// The start of a climber that a start keeps alive (docs/hazzard.md, "Starting him"), through both hosts: a wrong settings file and a living character are refused before anything is made or deleted, and only <see cref="ClimberStartKind.Recreate"/> deletes
 /// one. The other climbers keep their start as it was (<see cref="ClimberCreatePurgeTests"/>, <see cref="ClimberOnScreenStartTests"/>).
 /// </summary>
-public sealed class SwordsmanStartTests
+public sealed partial class SwordsmanStartTests
 {
     private const string Swordsman = TestAccounts.HazzardCharacter;
     private const uint OldGuid = 0x50000020;
@@ -92,14 +92,34 @@ public sealed class SwordsmanStartTests
         /// <summary>The session's action log: what the run asked for, in order.</summary>
         public IReadOnlyList<ActionKind> Asked { get; private set; } = [];
 
-        public HeadlessRunResult Finish(double maxSeconds = 600)
+        /// <summary>The objects the server creates once the character is in the world.</summary>
+        private List<Lifestone.Tests.Shared.Net.AceCreateObject> Contents { get; } = [];
+
+        /// <summary>The living character holds one of each weenie class in its main pack, or wears it: the description names them, and their objects come after it.</summary>
+        public void Holds(IReadOnlyList<uint> pack, IReadOnlyList<uint>? worn = null, bool objectsCome = true)
+        {
+            var of = Server.Description;
+            var inPack = pack.Select((wcid, i) => (Guid: 0x80000400u + (uint)i, Wcid: wcid)).ToList();
+            var onHim = (worn ?? []).Select((wcid, i) => (Guid: 0x80000480u + (uint)i, Wcid: wcid)).ToList();
+            Server.Description = name => of(name) with { Inventory = [.. inPack.Select(p => (p.Guid, 0u))], Equipped = [.. onHim.Select(p => (p.Guid, 0x200u, 0u))] };
+            if (objectsCome)
+            {
+                Contents.AddRange(inPack.Select(p => new Lifestone.Tests.Shared.Net.AceCreateObject { Guid = p.Guid, WeenieClassId = p.Wcid, Name = "Item " + p.Wcid, Container = OldGuid }));
+                Contents.AddRange(onHim.Select(p => new Lifestone.Tests.Shared.Net.AceCreateObject { Guid = p.Guid, WeenieClassId = p.Wcid, Name = "Item " + p.Wcid, Wielder = OldGuid, CurrentlyWieldedLocation = 0x200 }));
+            }
+        }
+
+        public HeadlessRunResult Finish(double maxSeconds = 600, Action<GameState>? each = null)
         {
             for (var t = 0.0; t < maxSeconds && !Runner!.IsDone; t += 0.05)
             {
                 Time.Advance(TimeSpan.FromMilliseconds(50));
+                each?.Invoke(Runner.Session.State);
                 Runner.Step(Runner.Session.Clock.Now);
                 if (Server.PlayerGuid is not null)
                 {
+                    Contents.ForEach(o => Server.Inject(Lifestone.Tests.Shared.Net.AceWireWriters.ObjectCreate(o)));
+                    Contents.Clear();
                     Body.Pump();
                 }
             }
