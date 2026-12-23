@@ -129,6 +129,10 @@ public sealed record CharacterRole
     /// </summary>
     public bool PlansCountInnate => Split.OwnBuffs is not null;
 
+    /// <summary>True when <see cref="Buffs"/> holds one of <paramref name="spells"/>. Asked by the spells, since a few lines have another name in the shops ("Mana Conversion Mastery Self" for the profile's "Mana Mastery Self").</summary>
+    /// <param name="spells">The levels of a line, by spell id.</param>
+    public bool Casts(IEnumerable<uint> spells) => spells.Any(id => Buffs.Spell(id) is not null);
+
     /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
     internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));
 

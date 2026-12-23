@@ -380,8 +380,9 @@ public sealed class LogisticsCounters
     private TaperFigures _taperFigures = TaperFigures.Defaults;
     private bool _fillTapers;
     private readonly HuntingGround _ground;
-    private readonly Ladder? _ladder;
-    private readonly bool _rungNamesGround;
+    private readonly bool _sellsScrolls;
+    private Ladder? _ladder; // LadderOf's last answer
+    private bool _rungNamesGround; // whether a rung of it names the ground
     private object? _learnBook;
     private int _learnKey;
 
@@ -466,9 +467,21 @@ public sealed class LogisticsCounters
         _saleTripValue = ground.Loot?.SaleTripValue ?? 0;
         _buyers = [.. ground.LootBuyers];
         _tripSpendPercent = Math.Clamp(ground.Supplies.Purse.TripSpendPercent, 1, 100);
-        _ladder = ground.Scriveners.Count > 0 ? LadderLoader.WarMage : null; // M6 1 c: the learn trigger only where the home town has scriveners; its rung is the plan's (ScrivenerLearnPlan.RungOf) at each read
-        _rungNamesGround = _ladder is { } ladder && ladder.Rungs.Any(r => ScrivenerLearnPlan.RungOf(ladder, ground.Key, r.Band.From) is not null); // read once: RungOf answers null on any other ground for a character the ladder does not build
+        _sellsScrolls = ground.Scriveners.Count > 0; // the learn trigger only where the home town has scriveners; its rung is the plan's (ScrivenerLearnPlan.RungOf) at each read
     }
+
+    /// <summary>The ladder of the session's role, or null where the home town has no scriveners. Whether a rung names the ground is read once a ladder: a character no ladder builds gets no rung on any other ground. Allocation-free while the role stands.</summary>
+    private Ladder? LadderOf(GameState state)
+    {
+        if (_sellsScrolls && LadderLoader.For(state.Policy.Role) is var ladder && !ReferenceEquals(ladder, _ladder))
+        {
+            (_ladder, _rungNamesGround) = (ladder, NamesGround(ladder, _ground.Key));
+        }
+
+        return _ladder;
+    }
+
+    private static bool NamesGround(Ladder ladder, string ground) => ladder.Rungs.Any(r => ScrivenerLearnPlan.RungOf(ladder, ground, r.Band.From) is not null);
 
     private bool _revitalizeWanted;
 
@@ -487,7 +500,7 @@ public sealed class LogisticsCounters
     public LearnNeed? LearnDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.WarLadder))
+        if (LadderOf(state) is not { } ladder || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (!_rungNamesGround && !state.Policy.PlaysLadder))
         {
             return null;
         }
@@ -508,11 +521,11 @@ public sealed class LogisticsCounters
         _learnCoinShort = false;
         _learnQueue.Clear();
         _learnFloor.Clear();
-        if (ScrivenerLearnPlan.RungOf(_ladder, _ground.Key, state) is { } rung)
+        if (ScrivenerLearnPlan.RungOf(ladder, _ground.Key, state) is { } rung)
         {
             // M6 7 AT (live, 2026-11-06: five trips in 25 minutes, one scroll each): a learn trip goes when the purse pays the next two scrolls due (the first the trip would buy and the one after it in the plan's order; the one alone when it is the last) or holds the ground's learn_trip_coin, not for each scroll.
             var casters = CasterGain.Of(state, rung.Element is { } element && SelfEquipJudge.ElementBits.TryGetValue(element, out var bits) ? bits : 0); // M6 14 (m6-caster): the caster auras pay only on a caster she holds
-            foreach (var need in _ladder.WithPlanCastChance(state.OwnerFigures.PlanCastChance).LearnNeeds(_ground, rung, q, state.Self.Spellbook, ScrivenerCatalog.Default, botCovers, OrderLines, casters))
+            foreach (var need in ladder.WithPlanCastChance(state.OwnerFigures.PlanCastChance).LearnNeeds(_ground, rung, q, state.Self.Spellbook, ScrivenerCatalog.Default, botCovers, OrderLines, casters, role: state.Policy.Role))
             {
                 if (need is { Kind: LearnNeedKind.Due, Spell: { } spell } && !refused.ContainsKey(spell.SpellId))
                 {
@@ -537,7 +550,7 @@ public sealed class LogisticsCounters
     /// (owner ruling of 2026-12-10, in docs/autopilot-rules.md under foci first).
     /// </summary>
     private long FociReserveOf(GameState state, IReadOnlySet<uint> fociRefused) =>
-        _ladder is null || !state.Policy.StarterFoci
+        !_sellsScrolls || !state.Policy.StarterFoci
             ? 0
             : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _, state.Policy.Role)?.Price ?? 0;
 
@@ -565,7 +578,7 @@ public sealed class LogisticsCounters
             return GateCashRead.Fixed(sum, PurseOf(state), CarriedSalePayout(state));
         }
 
-        if (_ladder is not { } ladder || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown)
+        if (LadderOf(state) is not { } ladder || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown)
         {
             why = $"TODO(quest-hold-cash-state): {_ground.Key} has no scrivener ladder, or her book or qualities are unread";
             return null;
@@ -782,7 +795,7 @@ public sealed class LogisticsCounters
     public FocusNeed? FociDue(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (_ladder is null || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || !state.Policy.StarterFoci) // the climber's plan, over the foci the pack holds (_fociHeld): a lost starter focus is bought back first; BSD Mage keeps its kit's foci
+        if (!_sellsScrolls || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || !state.Policy.StarterFoci) // the climber's plan, over the foci the pack holds (_fociHeld): a lost starter focus is bought back first; BSD Mage keeps its kit's foci
         {
             return null;
         }

@@ -17,6 +17,8 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// </summary>
 public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
+    private static OwnBuffRanks Own => CharacterRole.Fighter.Split.OwnBuffs!;
+
     private SpendClimb Climbed(int level, BuffBotProfile? bot)
     {
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot);
@@ -109,6 +111,22 @@ public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixtu
         Assert.True(rows[false].Ranks < 13, $"{rows[false].Ranks} ranks");
         Assert.StartsWith("WARN", Assert.Single(rows[false].Said), StringComparison.Ordinal);
         Assert.Contains("the SpellTable is not loaded", rows[false].Said[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>His book gets every level his ranks are bought for: the catalog the spell plan reads lists each, and Holtburg sells it on foot.</summary>
+    [Fact]
+    public void Every_level_his_ranks_are_bought_for_is_a_scroll_his_home_town_sells()
+    {
+        var catalog = ScrivenerCatalog.Default;
+        foreach (var line in Own.Lines.Select(name => CharacterRole.Fighter.Buffs.LineNamed(name)!))
+        {
+            foreach (var spell in line.Spells.Take(BuffReach.PushTop).Skip(1))
+            {
+                var sold = catalog.Spell(spell.Id);
+                Assert.True(sold is not null, $"{spell.Name} is in no catalog");
+                Assert.Contains("Holtburg", catalog.TownsSelling(sold));
+            }
+        }
     }
 
     /// <summary>A gap that stands at every spend is a warning once a session, by its name, and none of them is said of the war mage.</summary>
