@@ -17,13 +17,16 @@ internal sealed class SpendClimb
 {
     private readonly XpSpendRuleTests.Server _server;
     private readonly XpSpendRuleTests.View _view;
+    private readonly bool _trips;
 
     /// <param name="dats">The dats.</param>
     /// <param name="policy">How the character plays.</param>
     /// <param name="bot">The buff bot's profile that covers its lines, or null for none.</param>
     /// <param name="book">True: its spellbook holds every scroll of the scrivener catalog from the start. False (the default): an empty one.</param>
-    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false)
+    /// <param name="trips">True: at each level it learns the scrolls the spell plan calls a trip for, as its trips do.</param>
+    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false, bool trips = false)
     {
+        _trips = trips;
         Table = XpTableData.Load(dats);
         Creation = ClimberCreateScenario.PlanOf(policy.Role, dats, bot is not null);
         var intent = MageTemplate.ClimberCreationIntent("Climber", HeadlessCharacter.RetailSkillClasses(dats), Creation, policy);
@@ -79,6 +82,26 @@ internal sealed class SpendClimb
             {
                 TrainedAt[skill] = next;
             }
+
+            if (_trips)
+            {
+                Learn();
+            }
+        }
+    }
+
+    private void Learn()
+    {
+        var ladder = LadderLoader.For(H.State);
+        var rung = ladder.Rungs.FirstOrDefault(r => r.Band.Holds(Qualities.Level));
+        if (rung is null || ScrivenerLearnPlan.PlayedGround(rung) is not { } key || GroundCatalog.TryGet(key) is not { } ground)
+        {
+            return;
+        }
+
+        foreach (var need in ladder.LearnNeeds(ground, rung, Qualities, H.State.Self.Spellbook, ScrivenerCatalog.Default, BuffBotCover.For(H.State).Covering).Where(n => n.Kind == LearnNeedKind.Due).ToList())
+        {
+            H.State.Self.Spellbook.Learn(need.Spell!.SpellId);
         }
     }
 
