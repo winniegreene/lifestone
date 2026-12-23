@@ -825,9 +825,10 @@ predicts 3.0% for the hits that are printed.
 ### The swing against life
 
 Two gate characters swing a mace and have logs to set beside the simulator. The swing's time is the Holtburg Hunter's
-(`cache/m4/1-2/capture-run1.log`, from one 0x01B8 event to the next): medium height, power 0.5, Quickness 10, a weapon
-time of 40. The hits are 30 kills of level 8 to 20 creatures by the Holtburg Brawler at level 40 (`cache/gate`, runs
-`g2`, `g3` and `g4`). The misses are of every hunt in `cache/gate` and `cache/m4` whose log names its creatures:
+(`cache/m4/1-2/capture-run1.log`, from one 0x01B8 event to the next, and from his motion's 0xF74C to the strike's 0x01B1
+or 0x01AD): medium height, power 0.5, Quickness 10, a weapon time of 40. The hits are 30 kills of level 8 to 20
+creatures by the Holtburg Brawler at level 40 (`cache/gate`, runs `g2`, `g3` and `g4`). The misses are of every hunt in
+`cache/gate` and `cache/m4` whose log names its creatures:
 
 | What | Simulated | Measured live |
 |---|---|---|
