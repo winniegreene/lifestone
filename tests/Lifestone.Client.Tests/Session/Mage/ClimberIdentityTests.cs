@@ -116,21 +116,9 @@ public sealed partial class ClimberIdentityTests
     [Fact]
     public void Only_the_playing_path_falls_back_to_the_ladders_climber()
     {
-        // ClimberOn and ClimberFor answer Winnie, or her plan under another name, for what they do not know: right for a run that plays, and a deletion of the wrong character for one that makes or deletes.
-        var calls = RepositorySource().Where(x => x.Line.Contains("JourneyPlans.ClimberOn(", StringComparison.Ordinal) || x.Line.Contains("JourneyPlans.ClimberFor(", StringComparison.Ordinal)).Select(x => x.File).Distinct();
+        // ClimberFor answers Winnie, or her plan under another name, for what it does not know: right for a run that plays, and a deletion of the wrong character for one that makes or deletes.
+        var calls = RepositorySource().Where(x => x.Line.Contains("JourneyPlans.ClimberFor(", StringComparison.Ordinal)).Select(x => x.File).Distinct();
         Assert.Equal(["AutopilotHostLogic.cs"], calls);
-    }
-
-    [Theory]
-    [InlineData(TestAccounts.Test, "Winnie")]
-    [InlineData(TestAccounts.Qwinnie, "Qwinnie")]
-    [InlineData(TestAccounts.BuffBot, "Winnie")] // no climber's journey is on the account: the ladder's, as before
-    [InlineData(null, "Winnie")]
-    public void The_climber_a_creation_run_makes_is_the_one_whose_journey_is_on_its_account(string? account, string expected)
-    {
-        var climber = JourneyPlans.ClimberOn(account).Character;
-        Assert.Equal(expected, climber);
-        Assert.Equal(expected, new ClimberCreateScenario(HeadlessCharacterTests.StandInClasses(), CreationPlan, new RecordingLogSink(), climber, Policies.Climber()).Climber);
     }
 
     [Fact]

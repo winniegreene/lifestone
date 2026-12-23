@@ -534,10 +534,6 @@ public static class JourneyPlans
     public static JourneyPlan ClimberFor(string climber) =>
         PlaysAsClimber.FirstOrDefault(p => string.Equals(p.Character, climber, StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrWhiteSpace(climber) ? Climber : Climber with { Character = climber.Trim() });
 
-    /// <summary><see cref="ClimberAt"/>, with the ladder's climber for an account that holds none. Never for a run that makes or deletes a character.</summary>
-    /// <param name="account">The test account's key, or null.</param>
-    public static JourneyPlan ClimberOn(string? account) => ClimberAt(account) ?? Climber;
-
     /// <summary>The plan named <paramref name="name"/> (<c>mage</c>, <c>melee</c>, <c>archer</c>, a hero plan or <c>climber</c>; case-insensitive), or null.</summary>
     /// <param name="name">The plan's name (<c>--journey=</c>).</param>
     public static JourneyPlan? ForName(string? name) =>
