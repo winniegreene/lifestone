@@ -222,6 +222,27 @@ public sealed class SwingRunTests
     }
 
     [Theory]
+    [InlineData(true, 0.6)]
+    [InlineData(false, SwingRun.StandSeconds)]
+    public void A_run_is_over_when_his_body_stands_or_a_second_after_the_server_let_go(bool stands, double seconds)
+    {
+        _rig.Ways.Enqueue(Way.Charge);
+        _rig.Me.RunsOn = true;
+        Assert.True(Start());
+        Until(() => _run.State == SwingState.Approaching && _rig.Me.Moving);
+        _run.Stop("he flees", _rig.Now);
+        Until(() => _rig.Me.Taps == 1, 1);
+        var tapped = _rig.Now;
+        _rig.Run(_run, 0.5);
+        Assert.Equal((SwingState.Ending, false), (_run.State, _run.ServerHolds));
+
+        _rig.Me.Moving = !stands;
+        UntilEnded(SwingEnd.Stopped, asks: 1, cancels: 1, seconds: 1);
+        Assert.InRange(_rig.Now - tapped, seconds - 0.15, seconds + 0.15);
+        Assert.Equal(1, _rig.Me.Taps);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Stop_in_a_swing_waits_for_the_swing_which_may_still_kill(bool kills)

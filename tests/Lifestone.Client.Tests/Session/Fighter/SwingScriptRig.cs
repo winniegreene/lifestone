@@ -504,6 +504,9 @@ internal sealed class SwingScriptRig : IGameSessionView
         /// <summary>The taps that ended a walk of the server's.</summary>
         public int Taps { get; private set; }
 
+        /// <summary>A tap does not stop him yet: the test does, by <see cref="Moving"/>.</summary>
+        public bool RunsOn { get; set; }
+
         /// <summary>A place of its own, instead of <see cref="Y"/>.</summary>
         public CellFrame? At { get; set; }
 
@@ -521,7 +524,7 @@ internal sealed class SwingScriptRig : IGameSessionView
         {
             if (command == MoveIntents.EndServerMoveCommand && start)
             {
-                Moving = false;
+                Moving = RunsOn;
                 Taps++;
             }
         }
