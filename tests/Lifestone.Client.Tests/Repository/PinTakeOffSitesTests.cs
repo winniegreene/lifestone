@@ -53,6 +53,7 @@ public sealed class PinTakeOffSitesTests
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, chest.Guid,", PackMove), // a pack item only: a worn one is refused by name before, and its list holds no pin or keep (VillaSchedule.StoreList)
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, 0, 0,", PackMove), // the take-back: a chest item into her main pack
         ("Mage/DeathHandler.cs", "SendTakeOff(session, new Quartermaster.WieldBlocker(other.Guid, other.Name))", Reads), // the kit wand's line meets a pinned caster in hand
+        ("Mage/HandsRun.cs", "Wardrobe.SendTakeOff(session, new WieldBlocker(piece.Guid, piece.Name) { Into = into })", Reads), // what is in the way of a swordsman's weapon or shield
         ("Mage/PackSorter.cs", "MoveToPack(_current.Guid, _current.Container,", PackMove),
         ("Mage/PackSorter.cs", "MoveToPack(_currentColumn.Guid, 0,", PackMove), // the side column's order: a pack or a focus moved within her own column
         ("Mage/WornRestorer.cs", "MoveToPack(guid, container, 0, ActionSource.Automation)", Judge), // the caster through BestCaster

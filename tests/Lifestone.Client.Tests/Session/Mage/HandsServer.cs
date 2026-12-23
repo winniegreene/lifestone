@@ -1,0 +1,182 @@
+using System.Globalization;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
+
+namespace Lifestone.Client.Tests.Session.Mage;
+
+/// <summary>An item of the hands as the world database has it.</summary>
+/// <param name="Damage">PropertyInt 44, or null for no weapon profile.</param>
+/// <param name="Time">PropertyInt 49.</param>
+/// <param name="ArmorLevel">PropertyInt 28, or null.</param>
+internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask Valid, uint Burden, uint? Damage = null, uint Time = 0, uint Skill = 0, int? ArmorLevel = null)
+{
+    // SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (93, 12739, 12748, 12750); both dirks have a DamageVariance (float 22) of 0.5. No row of 158-160 (wield requirements) on any of them.
+    public static readonly HandItem TrainingDirk = new("Training Dirk", 12739, 0x1, EquipMask.MeleeWeapon, 50, Damage: 10, Time: 25, Skill: 44);
+    public static readonly HandItem AcademyDirk = new("Academy Dirk", 12750, 0x1, EquipMask.MeleeWeapon, 50, Damage: 18, Time: 15, Skill: 44);
+    public static readonly HandItem RoundShield = new("Round Shield", 93, 0x2, EquipMask.Shield, 690, ArmorLevel: 20);
+    public static readonly HandItem TrainingWand = new("Training Wand", 12748, 0x8000, EquipMask.Held, 50);
+
+    /// <summary>More PropertyInts of its appraisal (a wield requirement).</summary>
+    public IReadOnlyDictionary<uint, int> Ints { get; init; } = new Dictionary<uint, int>();
+}
+
+/// <summary>
+/// ACE's side of a character's hands over any test world: <see cref="Pump"/> answers each wield, move to a pack, mode change and appraisal the Action API sent, by its rules (Player_Inventory.cs <c>CheckWeaponCollision</c> 1878-2056 and
+/// <c>TryShuffleStance</c> 252-295, Player_Combat.cs <c>HandleActionChangeCombatMode_Inner</c> 778-884, WeaponProfile.cs: the wielder's auras on a wielded weapon alone; @95ef426d).
+/// </summary>
+internal sealed class HandsServer
+{
+    private const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
+
+    private readonly WorldActionRig _r;
+    private readonly Dictionary<uint, (HandItem Item, uint Location)> _items = [];
+    private uint _guid;
+    private int _seen;
+
+    public HandsServer(WorldActionRig rig, uint firstGuid = 0x8000A000)
+    {
+        (_r, _guid) = (rig, firstGuid);
+        _seen = rig.H.Net.Sends.Count;
+    }
+
+    /// <summary>What the server was asked, in order: <c>read:</c>, <c>wield:</c>, <c>refused:</c>, <c>pack:</c> and <c>mode:</c>.</summary>
+    public List<string> Ops { get; } = [];
+
+    /// <summary>The auras on the character, folded into the appraisal of a wielded weapon.</summary>
+    public (int Damage, int Time) Auras { get; set; }
+
+    /// <summary>The items whose wield the server refuses.</summary>
+    public HashSet<string> Refuses { get; } = [];
+
+    /// <summary>The items the server answers an appraisal of with "no such object".</summary>
+    public HashSet<string> Unknown { get; } = [];
+
+    /// <summary>False: nothing is answered.</summary>
+    public bool Answers { get; set; } = true;
+
+    /// <summary>What the server has in the hands.</summary>
+    public string Hands => string.Join(" + ", _items.Values.Where(i => i.Location != 0).OrderBy(i => i.Location).Select(i => i.Item.Name));
+
+    /// <summary>An item in the pack.</summary>
+    public uint Give(HandItem item, uint? container = null)
+    {
+        var guid = ++_guid;
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: item.Name, itemType: item.ItemType);
+        _r.H.R.Reducer.OnCreateObject(
+            _r.H.R.Context,
+            basis with
+            {
+                Weenie = basis.Weenie with
+                {
+                    Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Burden,
+                    WeenieClassId = item.Wcid,
+                    ContainerId = container ?? WorldActionRig.Player,
+                    ValidLocations = (uint)item.Valid,
+                    Burden = (ushort)item.Burden,
+                },
+            },
+            isUpdate: false);
+        _items[guid] = (item, 0);
+        _r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, guid, container ?? p, 0, 0));
+        return guid;
+    }
+
+    /// <summary>An item in the hands.</summary>
+    public uint Wear(HandItem item)
+    {
+        var guid = Give(item);
+        Wield(guid, (uint)item.Valid);
+        return guid;
+    }
+
+    /// <summary>The guid leaves the character (a drop at a death).</summary>
+    public void Lose(uint guid)
+    {
+        _items.Remove(guid);
+        _r.Raw(AceM3Writers.InventoryRemoveObject(guid));
+    }
+
+    /// <summary>Answers what was sent since the last call.</summary>
+    public void Pump()
+    {
+        var sends = _r.H.Net.Sends;
+        for (; Answers && _seen < sends.Count; _seen++)
+        {
+            var send = sends[_seen];
+            switch (send.Kind)
+            {
+                case FakeSendKind.Identify when _items.TryGetValue(send.Guid, out var read):
+                    Ops.Add("read:" + read.Item.Name);
+                    _r.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, send.Guid, Unknown.Contains(read.Item.Name) ? new AceAppraisal() : Appraise(read.Item, read.Location)));
+                    break;
+                case FakeSendKind.ChangeCombatMode:
+                    var asked = (int)send.Amount;
+                    var caster = Holds(EquipMask.Held);
+                    var mode = (asked == CombatModes.Magic && !caster) || (asked == CombatModes.Melee && caster) ? CombatModes.NonCombat : asked;
+                    Ops.Add(string.Create(CultureInfo.InvariantCulture, $"mode:{mode}"));
+                    _r.CombatModeIs(mode);
+                    break;
+                case FakeSendKind.GetAndWieldItem when _items.TryGetValue(send.Guid, out var wield):
+                    var refused = Refuses.Contains(wield.Item.Name) || (send.Amount switch
+                    {
+                        (uint)EquipMask.Shield => Holds(EquipMask.Shield) || Holds(EquipMask.Held) || Holds(EquipMask.MissileWeapon) || Holds(EquipMask.TwoHanded),
+                        (uint)EquipMask.Held => Holds((EquipMask)MainHand) || Holds(EquipMask.Shield),
+                        _ => Holds((EquipMask)MainHand),
+                    });
+                    Ops.Add((refused ? "refused:" : "wield:") + wield.Item.Name);
+                    if (refused)
+                    {
+                        _r.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, send.Guid, 0));
+                        break;
+                    }
+
+                    Wield(send.Guid, send.Amount);
+                    Shuffle(send.Amount == (uint)EquipMask.Held ? CombatModes.Magic : CombatModes.Melee);
+                    break;
+                case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var put):
+                    Ops.Add("pack:" + put.Item.Name);
+                    _items[send.Guid] = (put.Item, 0);
+                    var into = uint.Parse(send.Target!, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                    _r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, send.Guid, into, 0, 0));
+                    Shuffle(CombatModes.Melee);
+                    break;
+            }
+        }
+    }
+
+    private bool Holds(EquipMask slots) => _items.Values.Any(i => (i.Location & (uint)slots) != 0);
+
+    private void Wield(uint guid, uint location)
+    {
+        _items[guid] = (_items[guid].Item, location);
+        _r.Server((p, s) => AceM3Writers.WieldObject(p, s, guid, (int)location));
+    }
+
+    /// <summary>In a combat mode ACE changes the mode with each weapon that comes or goes.</summary>
+    private void Shuffle(int mode)
+    {
+        if (_r.H.State.Self.Qualities.CombatMode is not (0 or CombatModes.NonCombat) && _r.H.State.Self.Qualities.CombatMode != mode)
+        {
+            _r.CombatModeIs(mode);
+        }
+    }
+
+    private AceAppraisal Appraise(HandItem item, uint location)
+    {
+        var ints = new Dictionary<uint, int>(item.Ints);
+        if (item.ArmorLevel is { } level)
+        {
+            ints[28] = level;
+        }
+
+        var (damage, time) = location == 0 ? (0, 0) : Auras;
+        return new AceAppraisal
+        {
+            Success = true,
+            Ints = ints,
+            Weapon = item.Damage is { } d ? new AceWeaponProfile(3, (uint)Math.Max(0, (int)item.Time + time), item.Skill, (uint)Math.Max(0, (int)d + damage), 0.5, 1, 1, 0, 1, 0) : null,
+        };
+    }
+}

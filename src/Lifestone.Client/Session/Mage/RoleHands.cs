@@ -1,0 +1,185 @@
+using System.Globalization;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Data.CharacterCreation;
+
+namespace Lifestone.Client.Session.Mage;
+
+/// <summary>What the hands of a role that swings are to hold (<see cref="RoleHands.Pick"/>).</summary>
+/// <param name="Weapon">The weapon, or null when it holds none it can wield.</param>
+/// <param name="WeaponWhy">The choice with its numbers, or why there is none.</param>
+/// <param name="Shield">The shield, or null when it holds none it can wield.</param>
+/// <param name="ShieldWhy">The choice with its numbers, or why there is none.</param>
+public sealed record HandsPick(GearCandidate? Weapon, string WeaponWhy, GearCandidate? Shield, string ShieldWhy);
+
+/// <summary>
+/// What a character's hands hold when it does not cast, by its role (docs/hazzard.md, "What his hands hold"): a war mage's caster, a swordsman's weapon and shield. <see cref="HandsRun"/> puts them there.
+/// </summary>
+public static class RoleHands
+{
+    private const uint MeleeWeaponType = 0x1;
+    private const uint OneHanded = (uint)EquipMask.MeleeWeapon, ShieldSlot = (uint)EquipMask.Shield;
+
+    /// <summary>The slots of the main hand: one item holds one of them at a time (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
+    internal const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
+
+    /// <summary>The combat mode the role fights in.</summary>
+    /// <param name="role">The role.</param>
+    public static CombatMode FightMode(CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return role.Attack == RoleAttack.Swing ? CombatMode.Melee : CombatMode.Magic;
+    }
+
+    /// <summary>True when the hands hold what <see cref="FightMode"/> needs: a caster (<see cref="HeldCaster.Held"/>), or a melee weapon and neither a caster nor a launcher.</summary>
+    /// <param name="state">The read model.</param>
+    public static bool Armed(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.Attack == RoleAttack.Swing
+            ? CombatModeGuard.Read(state) is { Other: not null, Caster: null, Launcher: null, Unknown: 0 }
+            : HeldCaster.Held(state);
+    }
+
+    /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
+    /// <param name="state">The read model.</param>
+    public static string Names(GameState state)
+    {
+        var names = SelfEquipJudge.Worn(state).Where(p => (p.Location & (MainHand | ShieldSlot)) != 0).OrderBy(p => (p.Location & ShieldSlot) != 0).Select(p => $"'{p.Name}'").ToList();
+        return names.Count == 0 ? "nothing" : string.Join(" and ", names);
+    }
+
+    /// <summary>The one-handed melee weapons and the shields a role that swings holds, in its packs and in its hands.</summary>
+    /// <param name="state">The read model.</param>
+    internal static List<GearCandidate> Candidates(GameState state)
+    {
+        var list = new List<GearCandidate>();
+        foreach (var guid in PackLayout.Items(state).Select(i => i.Guid).Concat(state.Self.Inventory.Equipped.Select(e => e.Guid)))
+        {
+            if (state.Objects.TryGet(guid, out var o) && SelfEquipJudge.CandidateOf(state, o) is var c && (IsWeapon(c) || IsShield(c)))
+            {
+                list.Add(c);
+            }
+        }
+
+        return list;
+    }
+
+    internal static bool IsWeapon(GearCandidate c) => (c.ItemType & MeleeWeaponType) != 0 && (c.ValidLocations & OneHanded) != 0;
+
+    internal static bool IsShield(GearCandidate c) => (c.ValidLocations & ShieldSlot) != 0;
+
+    internal static bool InHand(GameState state, uint guid) => state.Self.Inventory.Find(guid).Kind == InventoryPlaceKind.Equipped;
+
+    /// <summary>
+    /// The best weapon of the role's skill it may wield (<see cref="WeaponJudge"/>) and the best shield (the highest armour level, then the lighter). A pinned one in the hand stays. One with no appraisal is named and in no choice.
+    /// ACE folds the wielder's auras into the weapon in the hand alone, so its appraisal must be read there (<see cref="HandsRun"/> does).
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="refused">The candidates the server refused, with its answer: in no choice.</param>
+    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused)
+    {
+        var skills = new HandsSkills(state.Self.Qualities);
+        if (skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness)
+        {
+            const string Unknown = "the character's numbers are not read yet";
+            return new HandsPick(null, Unknown, null, Unknown);
+        }
+
+        var skill = state.Policy.Role.WeaponSkill;
+        var auras = WeaponAuras.Of(state);
+        var candidates = Candidates(state);
+        var weapon = Best(
+            [.. candidates.Where(c => IsWeapon(c) && (c.Appraisal is not { IsNotFound: false } a || (uint?)a.WeaponSkill == skill))],
+            string.Create(CultureInfo.InvariantCulture, $"no one-handed weapon of skill {skill} is held"),
+            c => WeaponJudge.Of(c.Appraisal!, InHand(state, c.Guid), auras, quickness) is { } w ? (w.Score, w.ToString()) : null);
+        var shield = Best(
+            [.. candidates.Where(IsShield)],
+            "no shield is held",
+            c => c.Appraisal!.ArmorLevel is { } level ? (level, string.Create(CultureInfo.InvariantCulture, $"armour level {level}, burden {c.Burden}")) : null);
+        return new HandsPick(weapon.Item, weapon.Why, shield.Item, shield.Why);
+
+        (GearCandidate? Item, string Why) Best(List<GearCandidate> held, string none, Func<GearCandidate, (double Score, string Text)?> judge)
+        {
+            var usable = new List<(GearCandidate Item, double Score, string Text)>();
+            var passed = new List<string>();
+            foreach (var c in held)
+            {
+                var name = string.Create(CultureInfo.InvariantCulture, $"'{c.Name}' 0x{c.Guid:X8}");
+                if (Wardrobe.For(state).IsPinned(c.Guid) && InHand(state, c.Guid))
+                {
+                    return (c, name + " is pinned in the hand");
+                }
+
+                if (refused.TryGetValue(c.Guid, out var answer))
+                {
+                    passed.Add($"{name} {answer}");
+                }
+                else if (c.Appraisal is not { IsNotFound: false } appraisal)
+                {
+                    passed.Add($"{name} is not read yet (TODO(hands-unread-item): the server has not appraised it)");
+                }
+                else if (SelfEquipJudge.WieldUnmet(appraisal, skills) is { } unmet)
+                {
+                    passed.Add($"{name} {unmet}");
+                }
+                else if (judge(c) is { } score)
+                {
+                    usable.Add((c, score.Score, $"{name} ({score.Text})"));
+                }
+                else
+                {
+                    passed.Add($"{name} is not read yet (TODO(hands-unread-item): its appraisal lacks the numbers)");
+                }
+            }
+
+            var order = usable.OrderByDescending(u => u.Score).ThenBy(u => u.Item.Burden).ThenBy(u => u.Item.Guid).ToList();
+            var rest = order.Skip(1).Select(u => "before " + u.Text).Concat(passed.Select(p => "passed over: " + p));
+            return (order.Count == 0 ? null : order[0].Item, string.Join("; ", rest.Prepend(order.Count == 0 ? none + (passed.Count == 0 ? string.Empty : " that it can wield") : order[0].Text)));
+        }
+    }
+
+    /// <summary>The character's numbers for a wield requirement, with the two skills <see cref="QualitiesSkills"/> has no formula for.</summary>
+    /// <param name="q">The player's qualities.</param>
+    private sealed class HandsSkills(PlayerQualities q) : IGearSkills
+    {
+        private readonly QualitiesSkills _other = new(q);
+
+        /// <inheritdoc/>
+        public int Level => _other.Level;
+
+        /// <inheritdoc/>
+        public int Heritage => _other.Heritage;
+
+        /// <inheritdoc/>
+        public int? Current(uint skill) => FormulaOf(skill) is { } f ? SkillRules.TryCurrent(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)v : null : _other.Current(skill);
+
+        /// <inheritdoc/>
+        public int? Base(uint skill) => FormulaOf(skill) is { } f ? SkillRules.TryBase(q, skill, in f.Formula, f.MinLevel, out var v) ? (int)v : null : _other.Base(skill);
+
+        /// <inheritdoc/>
+        public int AdvancementClass(uint skill) => _other.AdvancementClass(skill);
+
+        /// <inheritdoc/>
+        public int? Attribute(uint attribute) => _other.Attribute(attribute);
+
+        /// <inheritdoc/>
+        public int? CurrentAttribute(uint attribute) => _other.CurrentAttribute(attribute);
+
+        /// <inheritdoc/>
+        public int? VitalMax(uint vital) => _other.VitalMax(vital);
+
+        /// <inheritdoc/>
+        public int? BaseVitalMax(uint vital) => _other.BaseVitalMax(vital);
+    }
+
+    /// <summary>The SkillTable's formula of a skill of the hands and the class it counts from, or null for any other (<c>RoleHandsDatTests</c> reads both from the dat).</summary>
+    /// <param name="skill">The skill.</param>
+    internal static (SkillTableFormula Formula, uint MinLevel)? FormulaOf(uint skill) => skill switch
+    {
+        FighterTemplate.HeavyWeapons => (new SkillTableFormula(0, 1, 1, 3, FighterTemplate.Strength, FighterTemplate.Coordination), SkillRules.UntrainedClass),
+        FighterTemplate.Shield => (new SkillTableFormula(0, 1, 1, 2, FighterTemplate.Strength, FighterTemplate.Coordination), SkillRules.UntrainedClass),
+        _ => null,
+    };
+}

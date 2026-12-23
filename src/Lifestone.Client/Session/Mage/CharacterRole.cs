@@ -48,6 +48,7 @@ public sealed record CharacterRole
         CreditOrderWithBotWhy = "--autopilot-buff-bot is on (the default): the buff bot casts her creature lines at level VII, so Item Enchantment (her armour lines and Lifestone Recall) and Mana Conversion come before Creature Enchantment, which comes after them",
         UntrainedAtCreation = [MageTemplate.MeleeDefense],
         TrainedAtCreation = [],
+        WeaponSkill = null,
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
@@ -74,6 +75,7 @@ public sealed record CharacterRole
         CreditOrderWithBotWhy = FighterCreditOrderWhy,
         UntrainedAtCreation = [],
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
+        WeaponSkill = FighterTemplate.HeavyWeapons,
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
@@ -116,6 +118,9 @@ public sealed record CharacterRole
 
     /// <summary>The skills a creation must train beside <see cref="SpecializedAtCreation"/>, or it is refused (<see cref="CreationRefusal"/>): the starter pack follows them, and no later level gives it. Empty: none is asked.</summary>
     public required IReadOnlyList<uint> TrainedAtCreation { get; init; }
+
+    /// <summary>The skill of the weapon its hands hold (<see cref="RoleHands"/>), or null for a role that fights with a caster.</summary>
+    public required uint? WeaponSkill { get; init; }
 
     /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
     public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }
