@@ -216,6 +216,12 @@ public sealed class ArmourBuffLedger
         return count;
     }
 
+    private int _fullSet;
+
+    /// <summary>The most pieces <see cref="PiecesCharged"/> counted at the calls of this so far: what an armour line costs with everything back on, while part of the set lies on a corpse.</summary>
+    /// <param name="state">The session's read model.</param>
+    public int FullSetCharged(GameState state) => _fullSet = Math.Max(_fullSet, PiecesCharged(state));
+
     /// <summary>
     /// True when the worn piece's appraisal names ResistMagic 9999 or more: ACE gives a self-cast armour line only to equipped Clothing and shields that are enchantable (<c>IsEnchantable</c>: ResistMagic under 9999,
     /// WorldObjects/WorldObject_Weapon.cs:532; WorldObject_Magic.cs 2096-2122 @95ef426d), so such a piece (every cloak in the world data: the Chevron Cloak 44849-44852 is 9999) never holds one and is not counted.

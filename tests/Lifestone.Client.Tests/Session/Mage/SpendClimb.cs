@@ -5,19 +5,21 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
+using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
 /// A ladder's character that has spent by the live rules since its creation: <see cref="LevelUpSpend"/> run at every level over the scripted ACE, on the retail tables, from the stats and the credits its creation leaves.
-/// The harness reads no burden and no worn armour, so there is no Strength floor and the health floor asks the rung's unarmoured want.
+/// The harness reads no burden, so there is no Strength floor. What is worn (<see cref="Pieces"/>) has no appraisal, so the health floor asks the rung's unarmoured want.
 /// </summary>
 internal sealed class SpendClimb
 {
+    private const uint FirstPiece = 0x80000900;
     private readonly XpSpendRuleTests.Server _server;
-    private readonly XpSpendRuleTests.View _view;
     private readonly bool _trips;
+    private int _worn;
 
     /// <param name="dats">The dats.</param>
     /// <param name="policy">How the character plays.</param>
@@ -48,14 +50,23 @@ internal sealed class SpendClimb
                 [SkillRules.JackOfAllTradesProperty] = 1, // an Aluvian is born with it (SetInnateAugmentations, PlayerFactory.cs @95ef426d)
             },
             sheet: [.. intent.SkillAdvancementClasses.Select((c, id) => Created((uint)id, c)).Where(s => s.AdvancementClass > 0)]);
-        _view = new XpSpendRuleTests.View(H);
+        View = new XpSpendRuleTests.View(H, SpellTableData.Load(dats).Spells);
         foreach (var spell in book ? ScrivenerCatalog.Default.Spells : [])
         {
             H.State.Self.Spellbook.Learn(spell.SpellId);
         }
     }
 
+    /// <summary>
+    /// The worn pieces an armour line is charged for at a level: what a climber's own Impenetrability named in cache/m6/sprint/run-fresh-m6r19/one-window.log (4 at levels 10 to 25, 7 at 27 to 50, 9 at 52 to 86, 10 at 89), and a shield.
+    /// </summary>
+    /// <param name="level">The level.</param>
+    public static int Pieces(int level) => 1 + (level < 27 ? 4 : level < 52 ? 7 : level < 89 ? 9 : 10);
+
     public ActionHarness H { get; }
+
+    /// <summary>The session as the spend sees it, with the retail spell table.</summary>
+    public XpSpendRuleTests.View View { get; }
 
     public XpTableData Table { get; }
 
@@ -74,8 +85,13 @@ internal sealed class SpendClimb
         for (var next = Qualities.Level + 1; next <= level; next++)
         {
             _server.LevelUp(next, (long)(Table.XpForLevel(next) - Table.XpForLevel(next - 1)), SkillCreditPlan.GrantedAt(Table, next));
+            for (; _worn < Pieces(next); _worn++)
+            {
+                Wear(FirstPiece + (uint)_worn);
+            }
+
             var spend = new LevelUpSpend(Table, SkillCreditPlan.OrderOf(Creation, needed: null, H.State.Policy.Role), burdenTripPercent: null, H.R.Log);
-            spend.Begin(_view);
+            spend.Begin(View);
             XpSpendRuleTests.Frames(H, _server, spend.Tick);
             Assert.True(spend.Done && spend.Failure is null, spend.Failure ?? "the spend did not end");
             foreach (var skill in spend.Trained)
@@ -88,6 +104,13 @@ internal sealed class SpendClimb
                 Learn();
             }
         }
+    }
+
+    private void Wear(uint guid)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Piece");
+        H.R.Reducer.OnCreateObject(H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x2 } }, isUpdate: false);
+        H.R.Reducer.OnWieldObject(H.R.Context, H.Header, new WieldObjectEvent(guid, 0x200));
     }
 
     private void Learn()

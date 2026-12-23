@@ -81,8 +81,8 @@ public static class BuffReach
     /// </summary>
     public const int BookTop = 6;
 
-    /// <summary>The levels of a creature self line's boost (the world's spell rows, stat_Mod_Val, <see cref="BuffStatMods"/>: Focus Self V 30, VI 35): index = level.</summary>
-    private static readonly int[] Boost = [0, 10, 15, 20, 25, 30, 35];
+    /// <summary>The levels of a creature self line's boost (the world's spell rows, stat_Mod_Val, <see cref="BuffStatMods"/>: Focus Self V 30, VI 35, and the VII the bot casts): index = level.</summary>
+    private static readonly int[] Boost = [0, 10, 15, 20, 25, 30, 35, BuffBotCover.Boost];
 
     /// <summary>The powers of levels I to VI of these lines (ArenaProfile's).</summary>
     private static readonly uint[] Powers = [0, 1, 50, 100, 150, 200, 250];
@@ -102,12 +102,21 @@ public static class BuffReach
     /// <param name="q">The player's qualities.</param>
     /// <param name="bar">The chance a level must reach (<see cref="Ladder.PlanBuffChance"/>).</param>
     /// <param name="held">Whether a level of a line may be cast: the book's when the pass is planned, every level the catalog sells when the plan asks what to buy.</param>
-    /// <param name="bot">
-    /// M6 item 14 S3: true while the buff bot covers its lines (<see cref="BuffBotCover.On"/>): the bootstrap is the bot's, so no step of her own is walked (Creature Enchantment may be untrained) and every school's skill is read with the bot's
-    /// level VII Focus, Willpower and mastery lines up (<see cref="BuffBotCover.Boost"/> each; the levels read <see cref="BotLevel"/>). False (the default): her own bootstrap.
-    /// </param>
+    /// <param name="bot">True: the buff bot's own round (<see cref="BuffBotWire.Default"/>) stands, whose lines hold the whole bootstrap and every mastery. False (the default): her own bootstrap.</param>
     /// <returns>The result, or null when Focus or Self is not read.</returns>
-    public static BuffReachResult? Walk(PlayerQualities q, double bar, Func<string, int, bool> held, bool bot = false)
+    public static BuffReachResult? Walk(PlayerQualities q, double bar, Func<string, int, bool> held, bool bot = false) => WalkUnder(q, bar, held, bot ? BuffBotWire.Default : null);
+
+    /// <summary>
+    /// The bootstrap under a round of the buff bot: each bootstrap and mastery line its profile casts stands at level VII (<see cref="BotLevel"/>) with no step walked, and the lines it leaves are the character's own, walked over it. A
+    /// round that casts them all leaves nothing to walk, whether Creature Enchantment is trained or not.
+    /// </summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="bar">The chance a level must reach.</param>
+    /// <param name="held">Whether a level of a line may be cast.</param>
+    /// <param name="bot">The profile that covers its lines (<see cref="BuffBotCover.Covering"/>), or null while none does.</param>
+    /// <param name="innate">True: with ACE's innate points on every skill (<see cref="SkillRules.AugBonusCurrent"/>), as a cast rolls them. False (the default): without them, as the war mage's plans read hers (<see cref="CharacterRole.PlansCountInnate"/>).</param>
+    /// <returns>The result, or null when Focus or Self is not read.</returns>
+    public static BuffReachResult? WalkUnder(PlayerQualities q, double bar, Func<string, int, bool> held, BuffBotProfile? bot, bool innate = false)
     {
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(held);
@@ -116,27 +125,20 @@ public static class BuffReach
             return null;
         }
 
-        if (bot)
-        {
-            var scale = q.TryGetVitae(out var botVitae) ? botVitae.Enchantment.StatModValue : 1.0;
-            var raw = Formula(focus.Start + focus.Ranks, self.Start + self.Ranks);
-            var lifted = Formula(focus.Start + focus.Ranks + BuffBotCover.Boost, self.Start + self.Ranks + BuffBotCover.Boost);
-            uint With(uint id) => (uint)Math.Max(0, Math.Round(((lifted + Rest(q, id, raw)) * scale) + BuffBotCover.Boost, MidpointRounding.AwayFromZero));
-            return new BuffReachResult([], BotLevel, BotLevel, BotLevel, With(MageTemplate.CreatureEnchantment), With(MageTemplate.LifeMagic), With(MageTemplate.WarMagic), With(MageTemplate.ItemEnchantment));
-        }
-
         if (!q.TryGetSkill(MageTemplate.CreatureEnchantment, out var creature) || creature.AdvancementClass < SkillRules.TrainedClass)
         {
-            held = static (_, _) => false; // no Creature Enchantment: no bootstrap to count on
+            held = static (_, _) => false; // no Creature Enchantment: no bootstrap of its own to count on
         }
 
+        bool Bots(string line) => bot is not null && BuffBotCover.Covers(bot, line);
         var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0;
         var (rawFocus, rawSelf) = ((double)(focus.Start + focus.Ranks), (double)(self.Start + self.Ranks));
         var formula = Formula(rawFocus, rawSelf);
         var creatureRest = Rest(q, MageTemplate.CreatureEnchantment, formula);
-        var levels = new int[3];
-        uint Skill(int rest, int mastery) => (uint)Math.Max(0, Math.Round(((Formula(rawFocus + Boost[levels[0]], rawSelf + Boost[levels[1]]) + rest) * vitae) + Boost[mastery], MidpointRounding.AwayFromZero));
-        uint Creature() => Skill(creatureRest, levels[2]);
+        int[] levels = [.. Bootstrap.Select(line => Bots(line) ? BotLevel : 0)];
+        int Added(uint id, int mastery) => Boost[mastery] + (innate && q.TryGetSkill(id, out var skill) ? (int)SkillRules.AugBonusCurrent(q, skill.AdvancementClass) : 0); // ACE adds both after the vitae
+        uint Skill(uint id, int rest, int mastery) => (uint)Math.Max(0, Math.Round(((Formula(rawFocus + Boost[levels[0]], rawSelf + Boost[levels[1]]) + rest) * vitae) + Added(id, mastery), MidpointRounding.AwayFromZero));
+        uint Creature() => Skill(MageTemplate.CreatureEnchantment, creatureRest, levels[2]);
         var steps = new List<BuffReachStep>();
         for (var sweep = 0; sweep < BookTop; sweep++)
         {
@@ -144,7 +146,7 @@ public static class BuffReach
             for (var i = 0; i < 3; i++)
             {
                 var before = Creature();
-                var level = TopAt(before, bar, Bootstrap[i], held);
+                var level = TopAt(before, bar, Bootstrap[i], held); // at most VI, so a line the bot stands at VII is never a step
                 if (level > levels[i])
                 {
                     levels[i] = level;
@@ -160,7 +162,12 @@ public static class BuffReach
         }
 
         var end = Creature();
-        uint School(uint id, MagicSchool school) => Skill(Rest(q, id, formula), TopAt(end, bar, MasteryOf(school), held));
+        uint School(uint id, MagicSchool school)
+        {
+            var line = MasteryOf(school);
+            return Skill(id, Rest(q, id, formula), Bots(line) ? BotLevel : TopAt(end, bar, line, held));
+        }
+
         return new BuffReachResult(steps, levels[0], levels[1], levels[2], end, School(MageTemplate.LifeMagic, MagicSchool.LifeMagic), School(MageTemplate.WarMagic, MagicSchool.WarMagic), School(MageTemplate.ItemEnchantment, MagicSchool.ItemEnchantment));
     }
 
@@ -253,22 +260,63 @@ public static class BuffReach
     }
 
     /// <summary>
+    /// The points each line adds while a character keeps its buffs up (<see cref="StandingBoost"/>): the bot's where its profile casts the line, else the highest level the book holds that the character's own bootstrap casts over what the
+    /// bot leaves standing. Without Creature Enchantment it casts none of its own.
+    /// </summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="bar">The buff bar.</param>
+    /// <param name="knows">Whether the book holds a line's level.</param>
+    /// <param name="bot">The profile that covers its lines (<see cref="BuffBotCover.Covering"/>), or null while none does.</param>
+    /// <returns>The points by a line's name.</returns>
+    public static Func<string, int> StandingLines(PlayerQualities q, double bar, Func<string, int, bool> knows, BuffBotProfile? bot)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        ArgumentNullException.ThrowIfNull(knows);
+        var standing = q.TryGetSkill(MageTemplate.CreatureEnchantment, out var creature) && creature.AdvancementClass >= SkillRules.TrainedClass ? WalkUnder(q, bar, knows, bot, innate: true) : null;
+        return line => StandingBoost(standing, bar, line, knows, bot);
+    }
+
+    /// <summary>
+    /// The stamina's or the mana's maximum with the line of its attribute standing at <paramref name="boost"/> points, as ACE sums a secondary attribute (<c>CreatureVital.GetMaxValue</c> @95ef426d): the vital's start and ranks and the raw
+    /// attribute, with the boost and the vitae; never the maximum with whatever enchantments are on the character now. False when the vital is not read.
+    /// </summary>
+    /// <param name="q">The player's qualities.</param>
+    /// <param name="vital">The vital's maximum id.</param>
+    /// <param name="attribute">The attribute under it, point for point: Endurance for the stamina, Self for the mana.</param>
+    /// <param name="boost">The standing line's points.</param>
+    /// <param name="max">The standing maximum.</param>
+    public static bool TryStandingMaximum(PlayerQualities q, uint vital, uint attribute, int boost, out uint max)
+    {
+        ArgumentNullException.ThrowIfNull(q);
+        max = 0;
+        if (!q.IsKnown || !q.TryGetVital(vital, out var levels))
+        {
+            return false;
+        }
+
+        var under = q.TryGetAttribute(attribute, out var raw) ? raw.Start + raw.Ranks : 0; // an attribute the description lacks adds nothing, as the vital's own maximum reads it (PlayerQualities.TryGetVitalLevels)
+        var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0;
+        max = (uint)Math.Max(0, Math.Round((levels.Start + levels.Ranks + under + Math.Max(0, boost)) * vitae, MidpointRounding.AwayFromZero));
+        return true;
+    }
+
+    /// <summary>
     /// The same rule for a role that buys its buffs' ranks before its shares (<see cref="SpendSplit.OwnBuffs"/>): for the school of each line, the ranks that bring its next levels under the bar, up to <see cref="PushTop"/>, with what
-    /// stands on the character: the bot's line where its profile casts it, else its own (<see cref="StandingBoost"/>), and ACE's innate points on every skill (<see cref="SkillRules.AugBonusCurrent"/>). A line the bot casts asks
-    /// nothing, nor does a school not trained. A level is asked only while <paramref name="pays"/> takes its whole price, and none after one it refuses.
+    /// stands on the character (<see cref="StandingLines"/>) and ACE's innate points on every skill (<see cref="SkillRules.AugBonusCurrent"/>). A line the bot casts asks nothing, nor does a school not trained. A level is asked only
+    /// while <paramref name="pays"/> takes it, and none after one it refuses.
     /// </summary>
     /// <param name="q">The player's qualities.</param>
     /// <param name="bar">The bar.</param>
     /// <param name="lines">The lines, one a school.</param>
-    /// <param name="knows">Whether the book holds a line's level.</param>
+    /// <param name="stands">The points a line adds (<see cref="StandingLines"/>).</param>
     /// <param name="bot">The bot's profile that covers its lines (<see cref="BuffBotCover.Covering"/>), or null while none does.</param>
-    /// <param name="pays">Whether a skill may have a number of ranks for a level (the skill, the ranks, the level).</param>
+    /// <param name="pays">Whether a line's level is worth its ranks (the line, the ranks, the level).</param>
     /// <returns>One push a skill, to the highest level asked.</returns>
-    public static IReadOnlyList<SkillPush> OwnLines(PlayerQualities q, double bar, IEnumerable<ProfileLine> lines, Func<string, int, bool> knows, BuffBotProfile? bot, Func<uint, int, int, bool> pays)
+    public static IReadOnlyList<SkillPush> OwnLines(PlayerQualities q, double bar, IEnumerable<ProfileLine> lines, Func<string, int> stands, BuffBotProfile? bot, Func<ProfileLine, int, int, bool> pays)
     {
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(lines);
-        ArgumentNullException.ThrowIfNull(knows);
+        ArgumentNullException.ThrowIfNull(stands);
         ArgumentNullException.ThrowIfNull(pays);
         var pushes = new List<SkillPush>();
         if (!q.TryGetAttribute(MageTemplate.Focus, out var focus) || !q.TryGetAttribute(MageTemplate.Self, out var self))
@@ -276,22 +324,19 @@ public static class BuffReach
             return pushes;
         }
 
-        bool Trained(uint id, out SkillDesc skill) => q.TryGetSkill(id, out skill) && skill.AdvancementClass >= SkillRules.TrainedClass;
-        var standing = Trained(MageTemplate.CreatureEnchantment, out _) ? Walk(q, bar, knows) : null; // untrained, it casts no line of its own
-        int Stands(string line) => StandingBoost(standing, bar, line, knows, bot);
         var formula = Formula(focus.Start + focus.Ranks, self.Start + self.Ranks);
-        var lifted = Formula(focus.Start + focus.Ranks + Stands(Bootstrap[0]), self.Start + self.Ranks + Stands(Bootstrap[1]));
+        var lifted = Formula(focus.Start + focus.Ranks + stands(Bootstrap[0]), self.Start + self.Ranks + stands(Bootstrap[1]));
         var vitae = q.TryGetVitae(out var v) ? v.Enchantment.StatModValue : 1.0;
         var margin = Margin(bar);
         foreach (var line in lines)
         {
             var id = GearCasts.SkillOf(line.School);
-            if ((bot is not null && BuffBotCover.Covers(bot, line.Name)) || !Trained(id, out var skill))
+            if ((bot is not null && BuffBotCover.Covers(bot, line.Name)) || !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < SkillRules.TrainedClass)
             {
                 continue;
             }
 
-            var added = Stands(MasteryOf(line.School)) + (int)SkillRules.AugBonusCurrent(q, skill.AdvancementClass); // ACE adds both after the vitae
+            var added = stands(MasteryOf(line.School)) + (int)SkillRules.AugBonusCurrent(q, skill.AdvancementClass); // ACE adds both after the vitae
             var rest = Rest(q, id, formula) - (int)skill.Ranks;
             SkillPush? asked = null;
             for (var goal = 2; goal <= PushTop; goal++)
@@ -302,7 +347,7 @@ public static class BuffReach
                     continue;
                 }
 
-                if (!pays(id, want, goal))
+                if (!pays(line, want, goal))
                 {
                     break;
                 }

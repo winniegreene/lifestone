@@ -465,6 +465,11 @@ public sealed class XpSpendRule
         _ladder = _healthLadder ?? (_followLevel && _view?.State is { Policy.PlaysLadder: true } state ? Grounds.LadderLoader.For(state) : null);
         var role = _view?.State.Policy.Role ?? CharacterRole.WarMage;
         _split = SpendSplit.At(role, q.Level, _ladder?.StatCap is not null, q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= HeadlessCharacter.TrainedSkill ? MageBuild.Gate126 : MageBuild.Traditional);
+        if (_split.Open is { } open && _view is { } spending && SpendNotes.For(spending.State).First(open))
+        {
+            _log?.Warn(LogCategory, "xp: " + open);
+        }
+
         if (_allocation < 0)
         {
             _allocation = Math.Max(0, q.AvailableExperience); // M6 item 14: the allocation is the unassigned experience its first call found
@@ -513,15 +518,7 @@ public sealed class XpSpendRule
             // M6 14 (m6-lore-spend): the Arcane Lore toward a held piece's ItemDifficulty, after the floors (their owed experience comes off this allocation first) and before every share; the caster's points after it.
             var decision = LoreSpend.Decide(_table, q, lore, q.AvailableExperience, FloorsOwed(q, plan), _split.Skills);
             LoreDecision = decision;
-            if (decision.Loud)
-            {
-                _log?.Warn(LogCategory, "xp: lore: " + decision.Line);
-            }
-            else
-            {
-                _log?.Info(LogCategory, "xp: lore: " + decision.Line);
-            }
-
+            SayDecision("lore", q, decision.Line, decision.Loud);
             foreach (var other in decision.Others)
             {
                 _log?.Info(LogCategory, "xp: lore: " + other);
@@ -613,15 +610,7 @@ public sealed class XpSpendRule
             var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)), _split.Skills);
             RunDecision = decision;
             _allocationRun = decision.Loud ? null : decision; // a decision that measured nothing is made again at the next call
-            if (decision.Loud)
-            {
-                _log?.Warn(LogCategory, "xp: run: " + decision.Line);
-            }
-            else
-            {
-                _log?.Info(LogCategory, "xp: run: " + decision.Line);
-            }
-
+            SayDecision("run", q, decision.Line, decision.Loud);
             if (decision.Targets.Count > 0)
             {
                 first = [.. first ?? [], .. decision.Targets];
@@ -852,6 +841,26 @@ public sealed class XpSpendRule
             ? string.Create(CultureInfo.InvariantCulture, $" (the caster's points: toward '{chosen.Name}' 0x{chosen.Guid:X8}'s wield requirement, before the shares)")
             : string.Empty;
 
+    /// <summary>
+    /// Logs what a rule that buys before the shares decided, a loud line as a warning. The gap that every spend of the role has (<see cref="LoreSpend.Unweighed"/>) is a warning once a session for each rule.
+    /// </summary>
+    private void SayDecision(string rule, PlayerQualities q, string line, bool loud)
+    {
+        if (loud && LoreSpend.Unweighed(q, _split.Skills) is { } gap && line.Contains(gap, StringComparison.Ordinal))
+        {
+            loud = _view is not { } view || SpendNotes.For(view.State).First(rule + ": " + gap);
+        }
+
+        if (loud)
+        {
+            _log?.Warn(LogCategory, $"xp: {rule}: {line}");
+        }
+        else
+        {
+            _log?.Info(LogCategory, $"xp: {rule}: {line}");
+        }
+    }
+
     /// <summary>Says a cap-against-floor line once for this rule (one spend), by its floor's name.</summary>
     private void SayOnce(string key, string line)
     {
@@ -883,7 +892,7 @@ public sealed class XpSpendRule
         bool Knows(string line, int level) => catalog.LineSpells(line).FirstOrDefault(s => s.Level == level) is { } spell && book.Knows(spell.SpellId);
         var cover = BuffBotCover.For(_view.State);
         var pushes = _split.OwnBuffs is { } own
-            ? own.Asked(_table, q, _view.State.Policy.Role.Buffs, ladder.PlanBuffChance, Knows, cover.Covering)
+            ? OwnPushes(own, _view, q, ladder.PlanBuffChance, cover)
             : BuffReach.Push(q, ladder.PlanBuffChance, Knows, cover.On); // the bot's lines in the bootstrap's place
         foreach (var push in pushes)
         {
@@ -891,6 +900,27 @@ public sealed class XpSpendRule
         }
 
         return pushes;
+    }
+
+    private IReadOnlyList<SkillPush> OwnPushes(OwnBuffRanks own, IGameSessionView view, PlayerQualities q, double bar, BuffBotCover cover)
+    {
+        void Say(string line) => _log?.Info(LogCategory, "xp: push: " + line);
+        if (!view.SpellTableReady)
+        {
+            _log?.Warn(LogCategory, "xp: push: the SpellTable is not loaded, so no cast of the own buffs can be priced: this spend buys no ranks for them");
+            return [];
+        }
+
+        var state = view.State;
+        var counted = cover.CountedOn(view.Clock.Now);
+        if (counted is not null && !cover.On)
+        {
+            Say($"the buff bot's cover is off ({cover.Why}): its round '{counted.Key}' is counted on until a buff cycle has passed without it");
+        }
+
+        // By the profile's own ids: a line of his that no scrivener of the catalog sells can still be in his book.
+        bool Knows(string line, int level) => state.Policy.Role.Buffs.LineNamed(line)?.Spells.ElementAtOrDefault(level - 1) is { } spell && state.Self.Spellbook.Knows(spell.Id);
+        return own.Asked(_table, q, state.Policy.Role.Buffs, bar, Knows, counted, new CastPrices(view.Spell, ArmourBuffLedger.For(state).FullSetCharged(state)), Say);
     }
 
     private SpendSplit _split = SpendSplit.Climber; // the split this call plans and walks by

@@ -61,6 +61,26 @@ public sealed class BuffBotCover
     /// <summary>What the plans take: the profile that covers her lines now, or null while the cover is off.</summary>
     public BuffBotProfile? Covering => On ? Profile : null;
 
+    private BuffBotProfile? _left; // the profile of a cover that went off, or null while one is on or none was
+    private double _leftAt = double.NaN; // the session clock when that was first read
+
+    /// <summary>
+    /// The profile a choice that is never taken back counts on (the ranks a character buys for its own lines): the covering one, and once the cover went off the one it had, until a whole buff cycle
+    /// (<see cref="BuffOptions.OneBuffCycleSeconds"/>, counted from the first call after the change) has passed without it. One failed stop turns the cover off, and the next stop turns it on again. Null at once when no cover was on this
+    /// session, and while the character casts every line itself (<see cref="SelfBuffs"/>).
+    /// </summary>
+    /// <param name="now">The session clock, in seconds.</param>
+    public BuffBotProfile? CountedOn(double now)
+    {
+        if (On || SelfBuffs || _left is null)
+        {
+            return Covering;
+        }
+
+        _leftAt = double.IsNaN(_leftAt) ? now : _leftAt;
+        return now - _leftAt < BuffOptions.OneBuffCycleSeconds ? _left : null;
+    }
+
     /// <summary>Why the cover is on or off, as the autopilot last said it.</summary>
     public string Why { get; private set; } = "no autopilot has set it: her own plan, whole";
 
@@ -74,6 +94,11 @@ public sealed class BuffBotCover
         if (_set && on == On && ReferenceEquals(profile, Profile))
         {
             return false;
+        }
+
+        if (on || On)
+        {
+            (_left, _leftAt) = (on ? null : Profile, double.NaN);
         }
 
         (_set, On, Why, Profile) = (true, on, why, profile);

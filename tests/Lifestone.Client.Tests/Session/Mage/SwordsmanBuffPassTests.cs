@@ -154,7 +154,7 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
     [InlineData(18, 5, 7, "ManaR:II,Impen:III,BludB:III")] // priced by everything worn III would be 102 of 72
     [InlineData(26, 5, 7, "CreM:-,LifeM:-,ItemM:-,ManaR:III,Impen:III,BludB:III")]
     [InlineData(30, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:III,BludB:III")]
-    [InlineData(31, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:IV,BludB:IV")]
+    [InlineData(31, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:IV,Impen:IV,BludB:IV")]
     [InlineData(40, 8, 7, "CreM:IV,LifeM:IV,ItemM:IV,ManaR:IV,Impen:IV,BludB:IV,PierceB:IV,BladeB:IV,LightB:-,FlameB:-,FrostB:-,AcidB:-")]
     public void His_pass_ends_done_with_the_levels_his_mana_pays_for(int level, int armour, int others, string expected)
     {

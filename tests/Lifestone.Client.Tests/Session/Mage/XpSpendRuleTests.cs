@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Diagnostics;
 using Lifestone.Net.Dispatch;
@@ -21,8 +22,12 @@ public sealed class XpSpendRuleTests
     private static readonly XpTableData Table = ScriptedMage.SyntheticTable();
 
     /// <summary>A session view over an action harness (what a station holds). Internal: <c>XpSpendAccountTests</c> runs the same rig.</summary>
-    internal sealed class View(ActionHarness h) : IGameSessionView
+    internal sealed class View(ActionHarness h, IReadOnlyDictionary<uint, SpellInfo>? spells = null) : IGameSessionView
     {
+        public SpellInfo? Spell(uint id) => spells?.GetValueOrDefault(id);
+
+        public bool SpellTableReady => spells is not null;
+
         public GameState State => h.State;
 
         public IEventBus Events => h.R.Bus;

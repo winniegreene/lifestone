@@ -104,12 +104,12 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     /// <c>CreatureSkill.Current</c> (CreatureSkill.cs:154-195) and <c>SkillCheck.GetMagicSkillChance</c> (SkillCheck.cs:19, @95ef426d) against the spell table's power.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("sword", false, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 88 at 30")]
-    [InlineData("sword", true, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 77 at 26")]
-    [InlineData("all", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
-    [InlineData("tusker", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
-    [InlineData("off", false, "Impenetrability II: 31 at 9; Armor Self II: 31 at 10; Impenetrability III: 68 at 22; Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 63 at 26; Impenetrability IV: 100 at 37; Heavy Weapon Mastery Self IV: 100 at 38; Armor Self IV: 100 at 38")]
-    [InlineData("off", true, "Impenetrability II: 31 at 9; Armor Self II: 31 at 10; Impenetrability III: 68 at 22; Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 48 at 26; Impenetrability IV: 82 at 27; Heavy Weapon Mastery Self IV: 82 at 28; Armor Self IV: 82 at 28")]
+    [InlineData("sword", false, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 85 at 32")]
+    [InlineData("sword", true, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 78 at 26")]
+    [InlineData("all", false, "Impenetrability III: 18 at 13; Impenetrability IV: 58 at 22; Heavy Weapon Mastery Self IV: 53 at 26")]
+    [InlineData("tusker", false, "Impenetrability III: 18 at 13; Impenetrability IV: 58 at 22; Heavy Weapon Mastery Self IV: 53 at 26")]
+    [InlineData("off", false, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 63 at 26; Heavy Weapon Mastery Self IV: 100 at 37; Armor Self IV: 100 at 38")]
+    [InlineData("off", true, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 41 at 26; Heavy Weapon Mastery Self IV: 82 at 27; Armor Self IV: 82 at 40")]
     public void The_ranks_his_own_buffs_need_are_bought_before_the_shares(string round, bool book, string expected)
     {
         var spells = SpellTableData.Load(fixture.Dats).Spells;
@@ -133,7 +133,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
             var before = His.Buffs.Lines.ToDictionary(l => l.Name, Ranks);
             var logged = climb.H.Log.Lines.Count();
             climb.To(level);
-            foreach (var said in climb.H.Log.Lines.Skip(logged).Where(l => l.Contains("xp: push: ", StringComparison.Ordinal)))
+            foreach (var said in climb.H.Log.Lines.Skip(logged).Where(l => l.Contains("xp: push: ", StringComparison.Ordinal) && l.Contains(" brings ", StringComparison.Ordinal)))
             {
                 var name = said.Split(" brings ")[1].Split(" under the bar")[0];
                 var (line, numeral) = (His.Buffs.LineNamed(name[..name.LastIndexOf(' ')])!, name[(name.LastIndexOf(' ') + 1)..]);
@@ -346,7 +346,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
                 loreFacts: () => new LoreSpendFacts([new LoreWant(0x80000001, "Gold Ring", 250, SelfEquipKind.Wear, 5, 1)], 100, "100", judge.Context(new QualitiesSkills(q)), terms, 1_000_000, "the test's"),
                 recipeFacts: () => { asked.Add("recipe"); return null; },
                 wieldFacts: () => { asked.Add("wield"); return new WieldSpendFacts("atlan-wand", 46128, MageTemplate.WarMagic, 290, ByLevel: 55, FromLevel: 50, StartBase: 267); });
-            rule.Begin(new XpSpendRuleTests.View(climb.H));
+            rule.Begin(climb.View);
 
             Assert.Equal(mage ? ["caster", "recipe", "wield"] : ["recipe"], asked);
             Assert.Equal(mage, climb.H.Log.Lines.Any(l => l.Contains("xp: caster:", StringComparison.Ordinal)) && climb.H.Log.Lines.Any(l => l.Contains("xp: wield:", StringComparison.Ordinal)));
@@ -387,7 +387,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         trip.Server.LevelUp(Before + 1, (long)(trip.Table.XpForLevel(Before + 1) - trip.Table.XpForLevel(Before)), SkillCreditPlan.GrantedAt(trip.Table, Before + 1));
         var failed = new List<string>();
         var context = new JourneyContext { Character = "Climber", Account = "test", Log = trip.H.R.Log, Travel = new J3aTravel(), Spells = new Dictionary<uint, SpellInfo>(), Dats = fixture.Dats };
-        foreach (var _ in new VisitPreface(new XpSpendRuleTests.View(trip.H), context, static _ => { }, failed.Add, "trip").Spend())
+        foreach (var _ in new VisitPreface(trip.View, context, static _ => { }, failed.Add, "trip").Spend())
         {
             trip.H.Tick(0.1);
             trip.Server.Pump();
@@ -437,7 +437,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         {
             climb.To(level);
             var q = climb.Qualities;
-            var grown = BuildGrowth.Grow(table, HisLadder, build, level, creation, strengthWant: 0, static (_, _) => false, role: His);
+            var grown = BuildGrowth.Grow(table, HisLadder, build, level, creation, strengthWant: 0, static (_, _) => false, role: His, prices: new CastPrices(climb.View.Spell, SpendClimb.Pieces(level)));
             Assert.Equal(climb.TrainedAt.Keys, grown.Trained);
             Assert.Equal(grown.Plan.Targets.Count, grown.Plan.Targets.DistinctBy(t => (t.Kind, t.Id)).Count());
             if (level >= LastBuffPaid)

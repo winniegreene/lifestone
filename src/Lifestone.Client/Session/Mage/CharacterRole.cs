@@ -123,6 +123,12 @@ public sealed record CharacterRole
     /// <summary>The lines it casts on itself, each learned by play.</summary>
     public IBuffProfile Buffs => _buffs();
 
+    /// <summary>
+    /// True when the plans count ACE's innate points on every skill (<see cref="Contracts.SkillRules.AugBonusCurrent"/>) where they read what its buffs land, as a cast rolls them. So it is for a role that buys its buffs' ranks first
+    /// (<see cref="SpendSplit.OwnBuffs"/>): the scroll of a level is bought when its ranks are. The war mage's plans leave them out.
+    /// </summary>
+    public bool PlansCountInnate => Split.OwnBuffs is not null;
+
     /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
     internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));
 

@@ -130,7 +130,8 @@ public static class BuildGrowth
     /// <param name="knows">Whether she knows a buff line's level (her spell book), for the pushes.</param>
     /// <param name="creditNeeded">Whether a skill the creation's last lines hold is needed (the ladder's own test); null: none of them.</param>
     /// <param name="role">The role the build plays. Null (the default): the war mage's.</param>
-    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, CharacterRole? role = null)
+    /// <param name="prices">What its casts cost in mana, for a role that buys its own buffs' ranks (<see cref="SpendSplit.OwnBuffs"/>). Null: that is not known, the experience alone decides, and each push says so.</param>
+    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, CharacterRole? role = null, CastPrices? prices = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -188,7 +189,8 @@ public static class BuildGrowth
         {
             q.IsKnown = true; // a skill of a sheet that is not known reads as nothing (SkillRules.TryBase), its ranks too: a mage's push below is made on such a sheet, and her recorded builds rest on it
             q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
-            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot: null);
+            q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
+            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot: null, prices);
             plan = pushes.Count == 0 ? plan : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
         }
         else
