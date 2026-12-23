@@ -525,6 +525,9 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<bool>? BuffBotOn { get; set; }
 
+    /// <summary>The character's turn at the buff bot (<c>--autopilot-buff-bot-turn-file</c>), which every visit waits for before it says anything to him; null without the option.</summary>
+    public BuffBotTurn? BuffBotTurn { get; set; }
+
     /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
     public bool QuestExitRecall { get; set; }
 

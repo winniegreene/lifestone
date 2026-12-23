@@ -4,6 +4,7 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -202,6 +203,9 @@ public sealed record AutopilotOptions
 
     /// <summary>The profile <c>--autopilot-buff-bot-word</c> names (any word the bot knows), or null when it is not given.</summary>
     public BuffBotProfile? BuffBotWord { get; init; }
+
+    /// <summary>The file a visit to the buff bot waits for, relative to the repository (<see cref="BuffBotTurn"/>), or null: no visit waits.</summary>
+    public string? BuffBotTurnFile { get; init; }
 
     /// <summary>
     /// The owner's rulings of 2026-11-27 (<c>--autopilot-self-buff-cutover</c>; docs/session.md section 201, "The cut-over"): on by default, the owner's ruling of 2026-11-28 that her taper line is the ruling's on every ground. Off is
@@ -747,6 +751,17 @@ public sealed record AutopilotOptions
                 case OutfitFieldOption:
                     o = o with { OutfitField = GearJudgeModeOf(argument, errors, o.OutfitField) };
                     break;
+                case BuffBotTurnFileOption:
+                    if (string.IsNullOrWhiteSpace(argument.Value))
+                    {
+                        errors.Add($"{argument.Name}: needs a path (relative to the repository)");
+                    }
+                    else
+                    {
+                        o = o with { BuffBotTurnFile = argument.Value.Trim() };
+                    }
+
+                    break;
                 case "--autopilot-buff-bot-word":
                     if (BuffBotWire.ProfileOf(argument.Value) is { } botProfile)
                     {
@@ -1018,6 +1033,9 @@ public sealed record AutopilotOptions
     /// <summary>The option that names <see cref="HubGem"/>.</summary>
     public const string HubGemOption = "--hub-gem";
 
+    /// <summary>The option that names <see cref="BuffBotTurnFile"/>.</summary>
+    public const string BuffBotTurnFileOption = "--autopilot-buff-bot-turn-file";
+
     /// <summary>The option that names <see cref="KojiPortals"/>.</summary>
     public const string KojiPortalsOption = "--koji-portals";
 
@@ -1079,7 +1097,7 @@ public sealed record AutopilotOptions
     /// <summary>The options as the run logs them, in invariant culture.</summary>
     public override string ToString() => string.Create(
         CultureInfo.InvariantCulture,
-        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(KojiPortals is { } koji ? " koji_portals=" + (koji ? "on" : "off") : string.Empty)}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(QuestExitRecall ? " quest_exit_recall=on" : string.Empty)}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(EarlySupplyVisit ? string.Empty : " early_supply_visit=off")}{(TrophyDescent ? string.Empty : " trophy_descent=off")}{(VisitScrolls ? string.Empty : " visit_scrolls=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
+        $"minutes={(Minutes > 0 ? Minutes.ToString("0.#", CultureInfo.InvariantCulture) : "off")} level={(Level > 0 ? Level.ToString(CultureInfo.InvariantCulture) : "off")} trip_after_kills={(TripAfterKills > 0 ? TripAfterKills.ToString(CultureInfo.InvariantCulture) : "off")} test_death={(TestDeath ? "on" : "off")}{(Job == AutopilotJob.Den ? string.Empty : " job=" + JobName(Job))}{(BuffBot ? string.Empty : " buff_bot=off")}{(KojiPortals is { } koji ? " koji_portals=" + (koji ? "on" : "off") : string.Empty)}{(Villa ? string.Empty : " villa=off")}{(GateScrollsFirst ? string.Empty : " gate_scrolls_first=off")}{(QuestExitRecall ? " quest_exit_recall=on" : string.Empty)}{(Finish == FinishGoals.None ? string.Empty : " finish=" + FinishRule.Text(Finish))}{(VillaAccountAge ? " villa_account_age=ace" : string.Empty)}{(EverySpell ? string.Empty : " every_spell=off")}{(EarlySupplyVisit ? string.Empty : " early_supply_visit=off")}{(TrophyDescent ? string.Empty : " trophy_descent=off")}{(VisitScrolls ? string.Empty : " visit_scrolls=off")}{(ReferenceEquals(BuffBotProfile, BuffBotWire.Default) ? string.Empty : " buff_bot_word=" + BuffBotProfile.Key)}{(BuffBotTurnFile is null ? string.Empty : " buff_bot_turn_file=" + BuffBotTurnFile)}{(!LadderQuests ? " ladder_quests=off" : QuestSelection is { } chosen ? " ladder_quests=" + chosen.Text : string.Empty)}{(Trial is { } trial ? " " + trial : string.Empty)}{(HourLoad == new Mage.CycleLoadSettings() ? string.Empty : " hour_load=" + (HourLoad.On ? string.Create(CultureInfo.InvariantCulture, $"{HourLoad.Minutes:0.#}m/{HourLoad.TopPercent}%") : "off"))}");
 
     /// <summary>The command-line name of <paramref name="job"/> (<see cref="JobNames"/>).</summary>
     /// <param name="job">A job.</param>

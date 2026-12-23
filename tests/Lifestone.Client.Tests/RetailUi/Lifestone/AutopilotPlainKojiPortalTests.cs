@@ -30,7 +30,7 @@ public sealed class AutopilotPlainKojiPortalTests
         Assert.DoesNotContain(AutopilotPlain.NotExplained, text, StringComparison.Ordinal);
         Assert.StartsWith("No portal from Koji (", text, StringComparison.Ordinal);
         Assert.EndsWith("): walking to Placeholder Cave instead.", text, StringComparison.Ordinal);
-        foreach (var sentence in new[] { text, AutopilotPlain.KojiPortalAsked("Placeholder Cave", ["Town Network"]), AutopilotPlain.KojiPortalTaken("Placeholder Hall", "Placeholder Cave"), AutopilotPlain.KojiPortalWrongPlace("Placeholder Cave") })
+        foreach (var sentence in new[] { text, AutopilotPlain.KojiTurnWaits, AutopilotPlain.KojiPortalAsked("Placeholder Cave", ["Town Network"]), AutopilotPlain.KojiPortalTaken("Placeholder Hall", "Placeholder Cave"), AutopilotPlain.KojiPortalWrongPlace("Placeholder Cave") })
         {
             Assert.True(AutopilotPlain.Jargon(sentence) is null, $"jargon '{AutopilotPlain.Jargon(sentence)}' in: {sentence}");
         }

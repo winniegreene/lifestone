@@ -151,6 +151,11 @@ public sealed partial class AutopilotHost : Node
             options = AutopilotOptions.FromArguments(parsed) with { Buff = BuffOptions.FromArguments(parsed) };
         }
 
+        if (BuffBotTurn.Refusal(options.BuffBotTurnFile, Diagnostics.ScreenshotWriter.RepositoryRoot) is { } turnRefusal)
+        {
+            options = options with { Errors = [.. options.Errors, turnRefusal] };
+        }
+
         var plan = AutopilotHostLogic.PlanFor(options); // M6 0 a6: the level up job plays Winnie on the climber plan (her own checkpoint file); the den job plays BSD Mage on the mage plan, as before
         var levelUp = options.Job == AutopilotJob.LevelUp;
         var hostOptions = AutopilotHostOptions.FromArguments(parsed);

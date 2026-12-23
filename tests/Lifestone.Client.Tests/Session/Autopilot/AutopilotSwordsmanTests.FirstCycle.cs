@@ -85,6 +85,54 @@ public sealed partial class AutopilotSwordsmanTests
         NothingOfAMages(w, hands, held);
     }
 
+    /// <summary>A visit that waits its turn at the bot (<see cref="BuffBotTurn"/>) is no stuck state, however long. A visit that stands there without saying so goes over the state's bound.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_wait_for_his_turn_at_the_bot_is_not_taken_for_a_stuck_state(bool says)
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var context = w.Context();
+        var turn = context.Facts.BuffBotTurn = new BuffBotTurn("cache/x/turn", () => null, () => DateTime.UnixEpoch);
+        var script = w.Factory.Script!;
+        w.Factory.Script = spec =>
+        {
+            if (spec.Kind != StationKinds.BuffBot)
+            {
+                return script(spec);
+            }
+
+            var (began, last) = (double.NaN, double.NaN);
+            return new ScriptedRun(spec.Name, _ =>
+            {
+                var now = w.Trip.View.Clock.Now;
+                (began, last) = double.IsNaN(began) ? (now, now) : (began, last);
+                if (says)
+                {
+                    turn.Waited(now, last);
+                }
+
+                last = now;
+                if (now - began < BuffBotTurn.MostSeconds - 60)
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                LandHisRound(w);
+                return ScenarioStatus.Succeeded;
+            }, () => "word=sword");
+        };
+        var autopilot = new AutopilotScenario(Climb, w.Factory, context) { MinStintSeconds = 0, MinSaleSeconds = 0 };
+        var told = new List<string>();
+        autopilot.Story.Changed += () => told.Add(autopilot.Story.Back(0).Text);
+
+        w.Run(autopilot, _ => w.Factory.Fights.Count > 0 || w.Lines.Any(l => l.StartsWith("watchdog", StringComparison.Ordinal)), 40_000, _ => hands.Pump());
+
+        Assert.Equal(!says, w.Lines.Any(l => l.StartsWith("watchdog", StringComparison.Ordinal)));
+        Assert.Equal(says ? 1 : 0, told.Count(t => t == AutopilotPlain.KojiTurnWaits));
+        Assert.Equal(says, w.Factory.Fights.Count > 0);
+    }
+
     /// <summary>No step of the walk asked for a caster, the magic mode or a mage's supplies: his hands hold the weapon and the shield, and his pack is what it was.</summary>
     private static void NothingOfAMages(ApWorld w, HandsServer hands, string held)
     {

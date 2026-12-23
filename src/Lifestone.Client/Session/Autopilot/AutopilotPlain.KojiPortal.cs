@@ -3,11 +3,14 @@ using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
 
-/// <summary>The player's sentences for the buff bot's portals on her way out (docs/autopilot-rules.md, "Koji's portals").</summary>
+/// <summary>The player's sentences for the buff bot: his portals on her way out (docs/autopilot-rules.md, "Koji's portals"), and a wait for his time.</summary>
 public static partial class AutopilotPlain
 {
     /// <summary>The buff bot's name as a player says it: his first name.</summary>
     public static string KojiName { get; } = BuffBotWire.Name.Split(' ')[0];
+
+    /// <summary>The character stands by the bot while he serves another one (<see cref="BuffBotTurn"/>).</summary>
+    public static string KojiTurnWaits { get; } = $"Waiting for {KojiName}: he buffs another character first.";
 
     /// <summary>She asks the bot for the portal her ground's way in starts at, and what the walk would have been.</summary>
     /// <param name="ground">The ground's name.</param>

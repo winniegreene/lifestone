@@ -919,6 +919,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         ArmourWatch(session);
         FinishWatch(session);
         BuffBotCoverSync(session); // M6 item 14 S3: the plans read what the bot covers
+        BotTurnWatch();
         TaperFillSync(session); // a hunt until her tapers run low sets off with the full keep
         if (BodyApartStep(session) is { } apart)
         {
