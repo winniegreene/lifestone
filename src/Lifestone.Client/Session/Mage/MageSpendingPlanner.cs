@@ -215,6 +215,9 @@ public sealed record SpendingPlan(IReadOnlyList<StatTarget> Targets, ulong Total
 
     /// <summary>The experience the every-skill floor asked of each skill (<see cref="SkillFloor.FloorXp"/>), 0 when no floor was asked.</summary>
     public ulong SkillFloorXp { get; init; }
+
+    /// <summary>When set, the total XP available for whole Loyalty ranks in place of its ordinary floor.</summary>
+    public ulong? LoyaltyBudget { get; init; }
 }
 
 
@@ -301,7 +304,8 @@ public static class MageSpendingPlanner
     /// <param name="skillFloor">The skills she holds trained or specialised (each with its <see cref="StatTarget.Specialized"/>; the ranks are not read). After the every-attribute floor and before every share, each whose experience spent
     /// (<paramref name="spentByStat"/>) is under <see cref="SkillFloor.FloorXp"/> of the experience earned is raised to the first rank whose cost is at or over it, from the ranks a floor or a before-shares target already gives it, in
     /// <see cref="SkillFloor.Order"/>, as far as the total pays (<see cref="SpendingPlan.SkillFloors"/>). Null (the default): none.</param>
-    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null)
+    /// <param name="loyaltyShare">Budget up to 2% of lifetime XP for trained Loyalty in the skill pass.</param>
+    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null, bool loyaltyShare = false)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegative(strengthFloorRanks);
@@ -389,13 +393,15 @@ public static class MageSpendingPlanner
 
         var skillFloors = new List<StatTarget>();
         ulong skillFloorXp = 0, skillEach = 0;
+        ulong? loyaltyBudget = loyaltyShare && skillFloor is not null ? earned / 50 : null;
         if (skillFloor is not null)
         {
             skillEach = SkillFloor.FloorXp(earned);
             ulong SpentOn(uint id) => spentByStat?.GetValueOrDefault((MageStatKind.Skill, id)) ?? 0;
             foreach (var s in SkillFloor.Order(skillFloor.Where(s => s.Kind == MageStatKind.Skill), SpentOn))
             {
-                if (SpentOn(s.Id) >= skillEach)
+                var budget = s.Id == MageTemplate.Loyalty ? loyaltyBudget : null;
+                if (SpentOn(s.Id) >= (budget ?? skillEach))
                 {
                     continue; // at or over the floor already: the floor gives it nothing
                 }
@@ -403,12 +409,14 @@ public static class MageSpendingPlanner
                 var list = s.XpList(table);
                 var from = Math.Min(Before(MageStatKind.Skill, s.Id), list.Count - 1);
                 var r = from;
-                while (r + 1 < list.Count && list[r] < skillEach && list[r + 1] - (ulong)list[from] <= totalXp - skillFloorXp) // at least the floor: the first rank at or over it
+                // A budget stops before the next rank would exceed it. The ordinary floor rounds up.
+                while (r + 1 < list.Count && (budget is { } limit ? list[r + 1] <= limit : list[r] < skillEach)
+                    && list[r + 1] - (ulong)list[from] <= totalXp - skillFloorXp)
                 {
                     r++;
                 }
 
-                if (r > from)
+                if (r > from && (budget is null || list[r] > SpentOn(s.Id)))
                 {
                     skillFloorXp += list[r] - (ulong)list[from]; // only what the floor adds, as the every-attribute floor's
                     skillFloors.Add(s with { Ranks = r, Floor = false });
@@ -622,7 +630,7 @@ public static class MageSpendingPlanner
         }
 
         var total = totalXp + floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
-        return new SpendingPlan(targets, total, spent, total - spent) { AttributeFloors = attributeFloors, AttributeFloorXp = floorEach, SkillFloors = skillFloors, SkillFloorXp = skillEach };
+        return new SpendingPlan(targets, total, spent, total - spent) { AttributeFloors = attributeFloors, AttributeFloorXp = floorEach, SkillFloors = skillFloors, SkillFloorXp = skillEach, LoyaltyBudget = loyaltyBudget };
     }
 
     private static StatTarget Skill(uint id, bool specialized) => new(MageStatKind.Skill, id, MageTemplate.SkillName(id), specialized, 0);

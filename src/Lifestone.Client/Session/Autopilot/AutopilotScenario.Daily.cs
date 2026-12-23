@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -29,6 +30,11 @@ public sealed partial class AutopilotScenario
 
     /// <summary>True when the daily rule gave <paramref name="key"/>'s arm its go-ahead at the last home pass.</summary>
     private bool DailyGoAhead(string key) => _dailyGoAhead.Contains(key);
+
+    private IReadOnlyList<DailySpell> DailyShopping() => _session is { } session
+        ? DailyHuntReadiness.Shopping(_options, _context.QuestTimersInUse, session.Clock.Time.GetUtcNow(),
+            session.State, _context.Spells, (_ladder ??= LadderLoader.WarMage).PlanCastChance)
+        : [];
 
     /// <summary>The home pass: each daily judged (<see cref="DailyQuests.Judge"/>) and logged; under on, the go-ahead set and each change of a call told on the HUD.</summary>
     /// <param name="session">The session.</param>

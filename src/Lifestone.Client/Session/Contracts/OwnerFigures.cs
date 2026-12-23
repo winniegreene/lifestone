@@ -63,6 +63,9 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     /// <summary>The Mana Potion settings.</summary>
     public PotionFigures Potions { get; init; } = PotionFigures.Defaults;
 
+    /// <summary>The first level with a separate Loyalty budget, if selected in the character's file.</summary>
+    public int? LoyaltyFromLevel { get; init; }
+
     /// <summary>The scarab counts.</summary>
     public ScarabFigures Scarabs { get; init; } = ScarabFigures.Defaults;
 
@@ -84,6 +87,7 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
         ArgumentNullException.ThrowIfNull(settings);
         return new OwnerFigures(settings.PressWaitsForBest, [.. settings.StartOnlyLines], new TaperFigures(settings.TaperKeepWithBot, settings.TaperKeepSelfBuffed, settings.TaperTripUnder), settings.PlanCastChance, settings.WallHits, settings.FightBackCap, new Dictionary<string, QuestCashWant>(settings.QuestCash), settings.TriesBeforeMovingOn) {
             Potions = new PotionFigures(settings.PotionsMaxLevel, settings.PotionsToCarry),
+            LoyaltyFromLevel = settings.LoyaltyFromLevel,
             Scarabs = new ScarabFigures(settings.ScarabKeep, settings.PlatinumScarabKeep, settings.ScarabTownStopUnder, settings.ScarabTripUnder, settings.ScarabEarlyVisitPercent, settings.DiamondScarabKeep),
         };
     }

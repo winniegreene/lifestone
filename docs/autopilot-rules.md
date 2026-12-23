@@ -87,6 +87,11 @@ section of [session.md](session.md).
   experience earned (the first rank at or over it), after the every-attribute floor and before the shares, the least-spent skill first. A skill
   already over the floor gets nothing from it; an untrained skill, or one at its rank cap, is skipped by name on the
   `xp: skills:` line.
+- **Qwinnie's Loyalty** uses the ordinary skill floor through level 79. With `loyalty_from_level = 80`,
+  she then buys the highest whole rank within 2% of lifetime XP, counting all XP already spent on Loyalty.
+  She uses available XP at the normal spending passes. At level 80 that buys rank 127 for 9,217,523 XP.
+  An existing sprint file gets the setting on its next launch if missing. An explicit `none` keeps the
+  ordinary floor, as in the default Winnie and Dora files.
 
 ## Staying alive
 
@@ -445,7 +450,8 @@ section of [session.md](session.md).
 - **Lady Aerfalle on demand** (2026-11-27; session.md section 218). She runs the Lady Aerfalle quest only when ordered
   (an order, the menu, a start quest), never on her own climb. The easy version is the one written; the hard and uber
   versions come later as their own orders. Its Lockpick follows the Lockpick rule above, and a downgrade afterwards is
-  a separate order.
+  a separate order. She sells spare picks during the climb. During the quest she buys two Excellent Lockpicks
+  from Geldeb Finol at Crater Lake Village if she needs them and keeps that grade until the run ends.
 - **The Atlan wand from 60** (2026-11-25, amended 2026-11-26; session.md section 131). The wand's job runs from level
   60, when her sixth skill credit since level 40 pays Alchemy's 6. Her
   level-up spend reaches the wand's wield requirement by then. The requirement is the job file's (`ladder.wield`, the
@@ -1199,6 +1205,11 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     and all seven banes must be at least V with 22 minutes left, including on the weakest piece.
     If a check fails she says why and checks again at home. The usual timer and settings still apply.
     From 45 the extra checks end. This changes eligibility and leaves the choice of errand to the ladder.
+    With automatic dailies on, normal shopping looks ahead to the early hunt even with `every_spell = off`.
+    Starting one level before the first allowed level (normally 34), she plans any missing Lightning
+    Bolt V and Heal Self V she can reliably cast. An already learned, reliable higher rank counts.
+    Earlier, `visit_scrolls = on` lets her add a scroll to a funded visit at the same seller and tier.
+    The daily alone never calls her home. Disabled quests and quests on cooldown add no purchases.
     In the 2026-12-21 level-35 test, Dora selected Massein at 22:40:54 UTC, earned the last credit at
     23:01:35 and reached level 43 at 23:06:25. The 22 minutes cover that observed time to the last
     credit with just over a minute to spare. FightSim `packs --healed --healed-fights 2000` against

@@ -26,6 +26,18 @@ The numbered rows remain an evidence and backlog index. Keep their IDs and prior
 Use `-TargetLevel 80` for a timed climb without the preview. A shorter diagnostic climb cannot close M6.
 The sections below preserve the earlier plan and history.
 
+### M6 Candidate #2
+
+This sprint pairs Qwinnie with Wren. It includes advance shopping for daily spells, separate standing
+positions for Wren and Koji, the Loyalty and Leadership budgets, and buying lockpicks during Lady Aerfalle.
+
+For a client checkout separate from the local server, point `LIFESTONE_SERVER_RUNTIME` at the absolute
+`server/runtime` directory and `LIFESTONE_DAT_DIR` at the game data directory for the launch process.
+Before clearing the bank or recreating characters, the launcher verifies the pinned world archive against
+`server/versions.json`, queries the running world's kill-task data and checks the walk for every generated
+daily map enabled by the fresh template. Zahir needs the Malignant Tabernacle map. A missing or stale
+walk stops the launch before the reset.
+
 Gathered 2026-12-08 on master 7c02b3973, with the lead's unmerged batch named where it bears on a row. This file is
 the one list of everything open in M6, and of everything known that was left for later (M7, M8, LAN later). Its
 decision is D150 (`m6-plan.md` section 7).

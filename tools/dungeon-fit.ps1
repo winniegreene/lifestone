@@ -212,13 +212,12 @@ function TakeLock([string]$path) {
 }
 
 # --- The inputs -------------------------------------------------------------------------------------------------
-$worldSqls = @(Get-ChildItem (Join-Path $main 'server\runtime\downloads') -Directory -Filter 'ace-world-v*' -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem $_.FullName -File -Filter '*.sql.zip' })
-if ($worldSqls.Count -ne 1) { throw "dungeon-fit needs exactly one world SQL zip under server\runtime\downloads\ace-world-v*\ of the main checkout; found $($worldSqls.Count)" }
-$worldSql = $worldSqls[0].FullName
-$datDir = Join-Path $main 'client'
+$runtime = Find-LifestoneServerRuntime -RepoRoot $checkout
+$worldSql = Find-LifestoneWorldArchive -RepoRoot $checkout
+$datDir = if ($env:LIFESTONE_DAT_DIR) { $env:LIFESTONE_DAT_DIR } else { Join-Path (Split-Path -Parent (Split-Path -Parent $runtime)) 'client' }
 $dats = @(Get-ChildItem $datDir -File -Filter '*.dat' | Sort-Object Name)
 if ($dats.Count -eq 0) { throw "no retail dats in $datDir" }
-$aceDll = Join-Path $main 'server\runtime\ace\ACE.Server.dll'
+$aceDll = Join-Path $runtime 'ace/ACE.Server.dll'
 if (-not (Test-Path $aceDll)) { throw "no ACE build at $aceDll" }
 
 # --- The tools ----------------------------------------------------------------------------------------------------

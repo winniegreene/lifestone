@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Tests.Session.Fighter;
@@ -505,6 +506,34 @@ public sealed class SaleVerdictTests
         Assert.False(SaleVerdict.SoldFromSidePack(Item(104, 9104, "Old Helm", Armor, 800)));
     }
 
+    [Fact]
+    public void The_Armory_trip_sells_all_five_looted_picks_and_only_holds_Excellent_during_Lady_Aerfalle()
+    {
+        const uint pickType = 0x4000;
+        var picks = new[]
+        {
+            Item(1, 514, "Excellent Lockpick", pickType, 750),
+            Item(2, 514, "Excellent Lockpick", pickType, 750),
+            Item(3, 512, "Good Lockpick", pickType, 500),
+            Item(4, 512, "Good Lockpick", pickType, 500),
+            Item(5, 545, "Reliable Lockpick", pickType, 400),
+        };
+        var holds = QuestUseHolds.For(new GameState());
+        var book = new Trip().Book with { Ground = GroundCatalog.Get("tusker-armory") };
+        SaleAnswer Read(WorldObject pick) => SaleVerdict.Of(pick.Guid, pick, false, book with { QuestItems = holds.Over(ResupplyRun.QuestItemWcids) });
+
+        Assert.All(picks, p => Assert.Equal(PackAction.Sell, Read(p).Action)); // before the first publish
+        holds.Publish(QuestMaterials.Of(QuestCatalog.All));
+        Assert.All(picks, p => Assert.Equal("trade-goods", Read(p).Rule));
+        Assert.Equal("quest-item", Read(Item(6, 511, "Crude Lockpick", pickType, 50)).Rule); // the villa
+
+        holds.Publish(QuestMaterials.Of(QuestCatalog.All, "lady-aerfalle-easy"));
+        Assert.All(picks.Take(2), p => Assert.Equal("quest-item", Read(p).Rule));
+        Assert.All(picks.Skip(2), p => Assert.Equal(PackAction.Sell, Read(p).Action));
+        holds.Publish(QuestMaterials.Of(QuestCatalog.All));
+        Assert.All(picks, p => Assert.Equal(PackAction.Sell, Read(p).Action));
+    }
+
     [Theory]
     [InlineData("unread", "quest-item", PackAction.Keep, "quest material: the quest lubziklan-stolen-goods uses it (which quests she may still run is not read yet, so every quest file's are kept)")]
     [InlineData("may still run", "quest-item", PackAction.Keep, "quest material: the quest lubziklan-stolen-goods, which she may still run, uses it")]
@@ -513,10 +542,10 @@ public sealed class SaleVerdictTests
     {
         var state = new GameState();
         var holds = QuestUseHolds.For(state);
-        var errand = Lifestone.Client.Session.Quests.QuestCatalog.All.Single(q => q.Key == "lubziklan-stolen-goods");
+        var errand = QuestCatalog.All.Single(q => q.Key == "lubziklan-stolen-goods");
         if (quests != "unread")
         {
-            holds.Publish(Lifestone.Client.Session.Quests.QuestMaterials.Of(quests == "may still run" ? [errand] : []));
+            holds.Publish(QuestMaterials.Of(quests == "may still run" ? [errand] : []));
         }
 
         var trip = new Trip();

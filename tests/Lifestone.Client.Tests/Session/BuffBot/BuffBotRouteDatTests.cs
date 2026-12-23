@@ -5,6 +5,7 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Physics.World;
@@ -25,6 +26,33 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
     [RequiresDatsTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public void A_displaced_helper_walks_to_its_own_post_and_turns_once(bool wren)
+    {
+        var post = wren ? BotPost.Wren : BotPost.Koji;
+        var start = wren ? BotPost.Koji.Frame : BotPost.Wren.Frame;
+        using var rig = new FacilityHubWalkDatTests.Rig(fixture.Dats, start, runByDefault: true);
+        var goal = rig.PointGoal(post.Frame.CellId, post.Frame.Origin) with { StopTolerance = BotPost.WalkRange };
+        var walk = rig.Run(goal, post.Destination.Name, options: new NavRunnerOptions
+        {
+            Name = post.Destination.Name, PredictiveSteering = true, PredictiveOutdoors = true,
+            Pilot = rig.Pilot, FrameSeconds = 1.0 / 60.0,
+        });
+        Assert.True(walk.Arrived, walk.Line);
+        var turns = 0;
+        var now = rig.Controller.Now;
+        for (var i = 1; i <= 300; i++)
+        {
+            rig.Controller.Tick(now + i / 60.0);
+            if (post.FaceWhenIdle(rig.Controller)) turns++;
+        }
+        Assert.True(post.Contains(rig.Position), $"{walk.Line} settled at {rig.Position.Origin}");
+        Assert.Equal(1, turns);
+        Assert.InRange(BotPortals.Off((float)rig.Position.HeadingDegrees, BotPost.Heading), 0, BotPortals.TurnToleranceDegrees);
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void The_planner_finds_the_walk_to_the_shop_and_back(bool wren)
     {
         var planner = new JourneyLegPlanner(fixture.Dats);
@@ -38,7 +66,7 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
             }
         }
 
-        var post = wren ? WrenScenario.Post : new CellFrame(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
+        var post = wren ? WrenScenario.Post : BotBrainScenario.Post;
         var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(fixture.Dats, post, wren ? WrenStorage.Shop : null));
         if (wren)
         {

@@ -70,7 +70,7 @@ public sealed class BotShopTripTests
 
             Rig.Tick();
             View = new J3aView(Rig.R);
-            Trip = new BotShopTrip(Walk, BotBrainScenario.PostDestination(BotBrainScenario.Post), 1.0, Lines.Add);
+            Trip = new BotShopTrip(Walk, BotPost.Koji.Destination, BotPost.WalkRange, Lines.Add);
         }
 
         public VendorRig Rig { get; }
@@ -133,12 +133,12 @@ public sealed class BotShopTripTests
         Assert.Equal(5, WrenStorage.Order(rig.State)!.Count);
 
         var walks = new List<TravelRequest>();
-        var post = BotBrainScenario.PostDestination(WrenScenario.Post);
+        var post = BotPost.Wren.Destination;
         var trip = new BotShopTrip((_, request, _) =>
         {
             walks.Add(request);
             return new Leg(null);
-        }, post, 1, _ => { }) { Order = new(WrenStorage.Shop, WrenStorage.Order) };
+        }, post, BotPost.WalkRange, _ => { }) { Order = new(WrenStorage.Shop, WrenStorage.Order) };
 
         for (var i = 0; i < 4; i++)
         {
@@ -160,6 +160,7 @@ public sealed class BotShopTripTests
         Assert.Equal(ScenarioStatus.Succeeded, result);
         Assert.Equal(2, walks.Count);
         Assert.Equal(post, walks[1].Destination);
+        Assert.Equal(BotPost.WalkRange, walks[1].Range);
         Assert.Equal(1, trip.Bought);
         Assert.Equal(10_000 - ware.Price, rig.State.Self.Qualities.CoinValue);
         Assert.Null(WrenStorage.Order(rig.State));
@@ -171,6 +172,8 @@ public sealed class BotShopTripTests
         Assert.Equal((TravelPurpose.Vendor, BuffBotWire.ShopCell), (bot.Walks[0].Purpose, bot.Walks[0].Destination.Location.Position.CellId));
         Assert.Equal(new Vector3(BuffBotWire.ShopX, BuffBotWire.ShopY, BuffBotWire.ShopZ), bot.Walks[0].Destination.Location.Position.Local);
         Assert.Equal((TravelPurpose.Spot, BuffBotWire.Cell), (bot.Walks[1].Purpose, bot.Walks[1].Destination.Location.Position.CellId));
+        Assert.Equal(BotPost.Koji.Destination, bot.Walks[1].Destination);
+        Assert.Equal(BotPost.WalkRange, bot.Walks[1].Range);
     }
 
     [Fact]

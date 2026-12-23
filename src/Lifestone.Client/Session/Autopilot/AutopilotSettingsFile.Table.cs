@@ -54,6 +54,9 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>start_only_lines</c> key: <c>none</c> or buff line names joined by commas.</summary>
     public const string StartOnlyLinesKey = "start_only_lines";
 
+    /// <summary>The first level for the Loyalty budget.</summary>
+    public const string LoyaltyFromLevelKey = "loyalty_from_level";
+
     /// <summary>The <c>taper_keep_with_bot</c> key.</summary>
     public const string TaperKeepWithBotKey = "taper_keep_with_bot";
 
@@ -373,6 +376,7 @@ public static partial class AutopilotSettingsFile
     private const string RecallDanceHelp = "; recall_dance: off | report | on. When she must leave by Lifestone Recall with her mana under its cost and no mana drink held: on = she leaves and presses Lifestone Recall again, 3 to 4 times a second, until a cast starts; report = the press is only logged.\r\n";
     private const string PressWaitsForBestHelp = "; press_waits_for_best: on | off. on = a press waits until the cheapest level's whole give fits; off = the cheapest level whose whole give fits now goes.\r\n";
     private const string StartOnlyLinesHelp = "; start_only_lines: none | buff line names joined by commas (Coordination Self, ...): lines cast only at a buff pass's start and not kept up in a fight.\r\n";
+    private const string LoyaltyHelp = "; loyalty_from_level = none or the first level to spend up to 2% of lifetime XP on Loyalty.\r\n";
     private const string TaperHelp = "; taper_keep_with_bot, taper_keep_self_buffed: the Prismatic Tapers she keeps while she works with the buff bot and once she buffs herself; taper_trip_under: she goes to town for tapers when she holds fewer.\r\n";
     private const string ScarabHelp = "; scarab_keep, platinum_scarab_keep: the scarabs she tops up to at any seller, over scarab_town_stop_under only from spare money; scarab_town_stop_under: the stock she needs, and she stops in another town on her way out when she holds fewer; scarab_trip_under: she goes home from the field when she holds fewer (1 = only when out); scarab_early_visit_percent: until she can cast with a Gold, Pyreal or Platinum Scarab, a visit buys at most this share of a count; diamond_scarab_keep: how many Diamond Scarabs she aims to hold (no shop sells them, so 0 for none).\r\n";
     private const string LeaveWithoutManaHelp = "; leave_without_mana: off | report | on. When she is attacked and no heal can be paid, whether she leaves on low health whatever her mana (the recall costs more mana than the old mana line allowed). off = she leaves only with her mana under the ladder's leave line too; report = that acts, and a line names both answers where they differ.\r\n";
@@ -471,6 +475,7 @@ public static partial class AutopilotSettingsFile
         RecallDanceHelp +
         PressWaitsForBestHelp +
         StartOnlyLinesHelp +
+        LoyaltyHelp +
         TaperHelp +
         ScarabHelp +
         LeaveWithoutManaHelp +
@@ -611,6 +616,7 @@ public static partial class AutopilotSettingsFile
         new(RecallDanceKey, OneOf(s => s.RecallDance, (s, v) => s.RecallDance = v), RecallDanceHelp),
         new(PressWaitsForBestKey, OnOff(s => s.PressWaitsForBest, (s, v) => s.PressWaitsForBest = v), PressWaitsForBestHelp),
         new(StartOnlyLinesKey, LineNames(s => s.StartOnlyLines), StartOnlyLinesHelp),
+        new(LoyaltyFromLevelKey, CountOrNone(1, MaxStopLevel, "a level", s => s.LoyaltyFromLevel, (s, v) => s.LoyaltyFromLevel = v), LoyaltyHelp),
         new(TaperKeepWithBotKey, Tapers(s => s.TaperKeepWithBot, (s, v) => s.TaperKeepWithBot = v), TaperHelp),
         new(TaperKeepSelfBuffedKey, Tapers(s => s.TaperKeepSelfBuffed, (s, v) => s.TaperKeepSelfBuffed = v), TaperHelp),
         new(TaperTripUnderKey, Tapers(s => s.TaperTripUnder, (s, v) => s.TaperTripUnder = v), TaperHelp),

@@ -33,6 +33,13 @@ public static class AutopilotSettingsHost
         }
 
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        if (AutopilotSettingsFile.AddSprintLoyalty(name, text) is { } upgraded)
+        {
+            store.Write(name, upgraded);
+            text = upgraded;
+            Log.Info("autopilot", "added the sprint Loyalty budget to the existing settings", ("file", name));
+        }
+
         if (AutopilotSettingsFile.ConvertLadder(text, catalog, name) is { } converted)
         {
             store.Write(name, converted.Text);

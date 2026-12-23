@@ -41,7 +41,17 @@ public sealed partial class LadyAerfalleQuestTests
         Assert.Equal(5, q.Steps.Count(s => s.Kind == QuestStepKind.Use && s.Opens is not null));
         Assert.Equal(6, q.Steps.Count(s => s.Kind == QuestStepKind.Unlock));
         Assert.All(q.Steps.Where(s => s.Kind == QuestStepKind.Buy), s => Assert.True(s.Count > 0));
-        Assert.Contains(q.Steps, s => s is { Kind: QuestStepKind.Buy, Item.Wcid: 514u, Count: 2 }); // Excellent Lockpicks: the +10 at_least is derived from
+        Assert.Contains(q.Steps.TakeWhile(s => s.Kind != QuestStepKind.Unlock),
+            s => s is { Kind: QuestStepKind.Buy, Target.Wcid: 2499u, Item.Wcid: 514u, Count: 2 }); // Geldeb's Excellent Lockpicks before the first lock
+    }
+
+    [Fact]
+    public void A_lock_before_the_shop_still_needs_a_pick_from_home()
+    {
+        var door = Lady.Steps.First(s => s.Kind == QuestStepKind.Unlock);
+        var earlierLock = Lady with { Steps = [door, .. Lady.Steps] };
+        Assert.All(Lockpicks.All, pick => Assert.Contains(pick.Wcid, QuestResume.Uses(earlierLock)));
+        Assert.All(Lockpicks.All, pick => Assert.DoesNotContain(pick.Wcid, QuestResume.Uses(Lady)));
     }
 
     [Fact]

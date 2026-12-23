@@ -156,7 +156,7 @@ public static partial class SteerPicture
             var running = run?.Running is { } r && r.Key == quest.Key ? r : (QuestRunningNow?)null;
             w.WriteBoolean("running", running is not null);
             WriteProgress(w, quest, running, timers, packKnown, held);
-            WriteMaterialsHeld(w, quest, packKnown, held);
+            WriteMaterialsHeld(w, quest, packKnown, held, running is not null);
             w.WriteEndObject();
         }
 
@@ -222,7 +222,7 @@ public static partial class SteerPicture
     }
 
     /// <summary><c>materials_held</c>: each weenie class the quest uses (<see cref="QuestResume.Uses"/>, the storage rule's own read) that she holds, with its count; null while the pack is unread.</summary>
-    private static void WriteMaterialsHeld(Utf8JsonWriter w, Quest quest, bool packKnown, Func<uint, int> held)
+    private static void WriteMaterialsHeld(Utf8JsonWriter w, Quest quest, bool packKnown, Func<uint, int> held, bool running)
     {
         if (!packKnown)
         {
@@ -231,7 +231,7 @@ public static partial class SteerPicture
         }
 
         w.WriteStartArray("materials_held");
-        foreach (var wcid in QuestResume.Uses(quest).Order())
+        foreach (var wcid in QuestResume.Uses(quest, running).Order())
         {
             var n = held(wcid);
             if (n <= 0)

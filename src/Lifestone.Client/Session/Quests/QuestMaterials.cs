@@ -23,13 +23,14 @@ public sealed class QuestMaterials
 
     /// <summary>The materials of <paramref name="quests"/>, in order: a weenie class two quests use names the first.</summary>
     /// <param name="quests">The quests she may still run (<see cref="StillToRun"/>).</param>
-    public static QuestMaterials Of(IEnumerable<Quest> quests)
+    /// <param name="runningKey">The quest she is running now, if any.</param>
+    public static QuestMaterials Of(IEnumerable<Quest> quests, string? runningKey = null)
     {
         ArgumentNullException.ThrowIfNull(quests);
         var map = new Dictionary<uint, string>();
         foreach (var quest in quests)
         {
-            foreach (var wcid in QuestResume.Uses(quest))
+            foreach (var wcid in QuestResume.Uses(quest, running: quest.Key == runningKey))
             {
                 map.TryAdd(wcid, quest.Key);
             }

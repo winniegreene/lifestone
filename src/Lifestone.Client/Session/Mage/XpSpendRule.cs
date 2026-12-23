@@ -492,7 +492,8 @@ public sealed class XpSpendRule
             first,
             cap is not null ? spentByStat : null, // the ladder's character: what she spent on the stats no share splits is off the shares' total
             _everyAttribute && cap is not null,
-            skillFloor);
+            skillFloor,
+            loyaltyShare: _view?.State.OwnerFigures.LoyaltyFromLevel is { } from && q.Level >= from);
 
         var plan = Compute(pushes);
         if (_ladder is not null && _loreFacts?.Invoke() is { } lore)
@@ -720,8 +721,13 @@ public sealed class XpSpendRule
     private bool IsSkillFloor(StatTarget t) => _plan?.SkillFloors.Contains(t) == true;
 
     /// <summary>The raise line's note for a rank of the every-skill floor, else empty.</summary>
-    private string SkillFloorRaiseNote(StatTarget t) =>
-        IsSkillFloor(t) ? $" (the every-skill floor: {SkillFloor.PercentText} of the experience earned each, before the shares)" : string.Empty;
+    private string SkillFloorRaiseNote(StatTarget t)
+    {
+        if (!IsSkillFloor(t)) return string.Empty;
+        return t.Id == MageTemplate.Loyalty && _plan?.LoyaltyBudget is not null
+            ? " (Loyalty budget: up to 2% of lifetime XP)"
+            : $" (the every-skill floor: {SkillFloor.PercentText} of the experience earned each, before the shares)";
+    }
 
     /// <summary>
     /// The every-skill floor's line: the floor, then each trained or specialised skill in the floor's order with its experience spent as a share of the experience earned and the floor's decision (met, the ranks it raises to and the
@@ -744,6 +750,12 @@ public sealed class XpSpendRule
             }
 
             var run = total > 0 ? (100.0 * s.Experience / total).ToString("0.00", c) + "%" : "n/a";
+            if (t.Id == MageTemplate.Loyalty && plan.LoyaltyBudget is { } budget)
+            {
+                var rank = plan.SkillFloors.FirstOrDefault(f => f.Id == t.Id)?.Ranks ?? s.Ranks;
+                parts.Add(string.Create(c, $"Loyalty spent {s.Experience:N0} ({run}) budget 2% of lifetime XP ({budget:N0}), ranks {s.Ranks} -> {rank}"));
+                continue;
+            }
             var decision = plan.SkillFloors.FirstOrDefault(f => f.Id == t.Id) is { } floor && floor.Ranks > s.Ranks
                 ? string.Create(c, $"floor raises ranks {s.Ranks} -> {floor.Ranks} ({Math.Max(0, (long)list[floor.Ranks] - s.Experience):N0} to go)")
                 : s.Experience >= plan.SkillFloorXp ? "floor met" : string.Create(c, $"under the floor ({s.Experience:N0} of {plan.SkillFloorXp:N0}): its next rank passes it or what the total pays");
@@ -761,7 +773,8 @@ public sealed class XpSpendRule
             parts.Add("untrained, skipped: " + string.Join(", ", untrained));
         }
 
-        return string.Create(c, $"skills: floor={SkillFloor.PercentText} of the {total:N0} earned each ({plan.SkillFloorXp:N0}; the owner's ruling of 2026-11-24) | {string.Join(" | ", parts)}");
+        var scope = plan.LoyaltyBudget is null ? "each" : "each except Loyalty";
+        return string.Create(c, $"skills: floor={SkillFloor.PercentText} of the {total:N0} earned {scope} ({plan.SkillFloorXp:N0}; the owner's ruling of 2026-11-24) | {string.Join(" | ", parts)}");
     }
 
     /// <summary>The run-speed rule's targets of this call: Run and Quickness, the stats off the named list it may raise.</summary>

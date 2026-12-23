@@ -1,3 +1,4 @@
+using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Credentials;
@@ -75,11 +76,32 @@ public sealed class WrenTests
     }
 
     [Fact]
-    public void The_two_standing_points_are_distinct_and_in_buff_range()
+    public void Each_helper_has_a_separate_spot_with_the_same_heading_in_buff_range()
     {
-        Assert.True(Lifestone.Client.Session.Scenarios.Journey.BuffBotRule.AtPost(WrenScenario.Post));
-        var distance = System.Numerics.Vector3.Distance(WrenScenario.Post.Origin, BotBrainScenario.Post.Origin);
-        Assert.True(distance > 0 && distance < BuffBotWire.ReachMetres);
+        var koji = BotBrainScenario.Post;
+        var wren = WrenScenario.Post;
+        Assert.True(Lifestone.Client.Session.Scenarios.Journey.BuffBotRule.AtPost(wren));
+        Assert.False(BotPost.Wren.Contains(koji));
+        Assert.False(BotPost.Koji.Contains(wren));
+        Assert.Equal(2.5f, Vector3.Distance(wren.Origin, koji.Origin));
+        Assert.Equal(koji.HeadingDegrees, wren.HeadingDegrees);
+        foreach (var post in new[] { BotPost.Koji, BotPost.Wren })
+        {
+            Assert.True(post.Contains(post.Frame));
+            Assert.False(post.Contains(post.Frame with { CellId = post.Frame.CellId + 0x10000 }));
+            Assert.Equal(post.Frame.Origin, post.Destination.Location.Position.Local);
+            Assert.Equal(50, post.Frame.HeadingDegrees, 3);
+            Assert.Equal(50, post.Destination.Location.HeadingDegrees);
+        }
+
+        var forward = Vector3.Transform(Vector3.UnitY, koji.Orientation);
+        var side = Vector3.Transform(Vector3.UnitX, koji.Orientation);
+        Assert.True(Vector3.Dot(wren.Origin - koji.Origin, forward) < 0);
+        foreach (var direction in new[] { side, -side })
+        {
+            var gateway = koji.Origin + direction * BotPortals.GatewayFrontMetres;
+            Assert.True(Vector3.Distance(wren.Origin, gateway) > BotPortals.GatewayMatchMetres + BotPost.Radius);
+        }
     }
 
     [Fact]

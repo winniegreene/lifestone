@@ -123,11 +123,17 @@ internal static class EverySpellKeep
     /// <param name="ground">The ground.</param>
     /// <param name="rung">The rung of the ground at her level.</param>
     /// <param name="travelLines">The lines a job adds to the plan (<see cref="JourneyFacts.LearnTravelLines"/>).</param>
-    public static IReadOnlyList<LearnNeed> PlanNeeds(GameState state, HuntingGround ground, LadderRung rung, IReadOnlyList<string> travelLines)
+    /// <param name="dailySpells">Prerequisites for enabled daily hunts on this visit.</param>
+    public static IReadOnlyList<LearnNeed> PlanNeeds(GameState state, HuntingGround ground, LadderRung rung, IReadOnlyList<string> travelLines, IReadOnlyList<DailySpell>? dailySpells = null)
     {
         var casters = CasterGain.Of(state, rung.Element is { } rungElement && SelfEquipJudge.ElementBits.TryGetValue(rungElement, out var bits) ? bits : 0);
-        return LadderLoader.WarMage.LearnNeeds(ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, BuffBotCover.For(state).Covering, travelLines, casters);
+        return LadderLoader.For(state).LearnNeeds(ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, BuffBotCover.For(state).Covering, travelLines, casters, dailySpells);
     }
+
+    // The trip and its previews share upcoming daily needs. Field counters use PlanNeeds
+    // without them so an upcoming hunt cannot send her home for a scroll.
+    internal static IReadOnlyList<LearnNeed> TripNeeds(GameState state, HuntingGround ground, LadderRung rung, JourneyFacts facts) =>
+        PlanNeeds(state, ground, rung, facts.LearnTravelLines, facts.DailySpells?.Invoke());
 
     /// <summary>
     /// The sale's keep reason for a scroll under the every-spell rule (after <see cref="ScrollKeepRule"/>'s), or null: a scroll whose read ACE refused this session (kept, never bought again), one the rule bought this session, or one
@@ -190,7 +196,7 @@ internal static class EverySpellKeep
 
         var input = new Lazy<EverySpellInput>(() =>
         {
-            IReadOnlyList<LearnNeed> needs = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, state) is { } rung ? PlanNeeds(state, ground, rung, facts.LearnTravelLines) : [];
+            IReadOnlyList<LearnNeed> needs = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, state) is { } rung ? TripNeeds(state, ground, rung, facts) : [];
             return InputOf(state, ground, spells, memory, needs, new HashSet<uint>(), GearNeedsLore(state, null, out _));
         });
         return item => Reason(state, memory, item, () => input.Value);

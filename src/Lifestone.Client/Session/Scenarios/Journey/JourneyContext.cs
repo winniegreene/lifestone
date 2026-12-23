@@ -589,6 +589,9 @@ public sealed class JourneyFacts
     /// </summary>
     public IReadOnlyList<string> LearnTravelLines { get; set; } = [];
 
+    // Read at the counter so a new level, changed quest setting or completed round takes effect immediately.
+    internal Func<IReadOnlyList<DailySpell>>? DailySpells { get; set; }
+
     /// <summary>
     /// M6 14 (the owner, 2026-11-16: she buys every spell, eventually when affordable): true while the run's trips learn every spell she can cast beyond the spell plan (<see cref="Mage.EverySpellPlan"/>). The autopilot sets it from
     /// <c>--autopilot-every-spell</c> for the level up job; a plain journey keeps it off.

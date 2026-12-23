@@ -22,14 +22,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
 
     // PlayerOptionTable, options word one.
     private const uint IgnoreAllegianceRequests = 0x4;
-    // Keep a separate standing point inside Koji's post radius so the two bodies can turn to face one another.
-    internal static readonly Lifestone.Data.World.CellFrame Post = BotBrainScenario.Post with
-    {
-        Frame = BotBrainScenario.Post.Frame with
-        {
-            Origin = BotBrainScenario.Post.Origin + System.Numerics.Vector3.UnitY * (float)BotBrainScenario.PostMetres,
-        },
-    };
+    internal static readonly Lifestone.Data.World.CellFrame Post = BotPost.Wren.Frame;
 
     private readonly FreshPurge _purge = new(TestAccounts.WrenCharacter, log, "wren");
     private bool _ready;
@@ -129,6 +122,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
         if (_walk != null)
         {
             if (_walk.Step(session, now) == TravelStatus.Running) return ScenarioStatus.Running;
+            _walk.Dispose();
             _walk = null;
             _walkAfter = now + 10;
         }
@@ -146,40 +140,44 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
             _pending = actions.RespondToConfirmation(oath.Type, oath.Context, oath.Text == "Qwinnie");
         else if ((q.CharacterOptions1 & (BotKitSteps.AllowGiveOption | IgnoreAllegianceRequests)) != BotKitSteps.AllowGiveOption)
             _pending = actions.SetCharacterOptions((q.CharacterOptions1 | BotKitSteps.AllowGiveOption) & ~IgnoreAllegianceRequests, q.CharacterOptions2);
-        else if (now >= _walkAfter && runner.Body.Placed && state.Self.Position is { } position &&
-            sworn && !BuffBotRule.AtPost(position))
+        else if (sworn && now >= _walkAfter && runner.Body.Placed && state.Self.Position is { } position &&
+            !BotPost.Wren.Contains(runner.Body.Walker!.Position) &&
+            (!BuffBotRule.AtPost(position) || string.IsNullOrEmpty(WrenOffice.Read("job"))))
         {
-            var destination = BotBrainScenario.PostDestination(Post);
+            var destination = BotPost.Wren.Destination;
             if (position.CellId >> 16 == AcademyExitScenario.AcademyStartCell >> 16)
             {
                 // Jonathan's RecallsDisabled exit awards direct XP (world emote 29324, type 62).
                 // Only Wren uses the bot placement action, after the server confirms the oath.
-                log.Info("wren", "oath verified, leaving the Academy for Koji's post without the exit reward");
+                log.Info("wren", "oath verified, leaving the Academy for Wren's post without the exit reward");
                 _pending = session.Tools.Place(destination, ActionSource.Host);
                 _walkAfter = now + BotBrainScenario.PlaceSettleSeconds;
             }
             else
             {
                 _walk = runner.Run(session, new TravelRequest(destination, TravelPurpose.Spot,
-                    Range: BotBrainScenario.PostMetres / 2), now);
+                    Range: BotPost.WalkRange), now);
             }
         }
         else
         {
             _pending = _workshop.Step(session, now);
-            if (_pending is null && sworn && runner.Body.Placed && state.Self.Position is { } here && BuffBotRule.AtPost(here))
+            if (_pending is null && sworn && runner.Body.Placed && runner.Body.Walker is { } walker &&
+                BotPost.Wren.Contains(walker.Position) && _workshop.ActiveJob is null)
             {
                 // Let the initial Leadership round finish. Never leave while a transfer is outstanding.
                 if (double.IsNaN(_shopAfter)) _shopAfter = now + BuffBotRule.AnswerSeconds(BuffBotWire.Leadership);
                 if (now >= _shopAfter && WrenStorage.Order(state) is not null && string.IsNullOrEmpty(WrenOffice.Read("job")))
                 {
-                    _shopping = new BotShopTrip(runner.Run, BotBrainScenario.PostDestination(Post),
-                        BotBrainScenario.PostMetres / 2, line => log.Info("wren", line), runner.Dats)
+                    _shopping = new BotShopTrip(runner.Run, BotPost.Wren.Destination,
+                        BotPost.WalkRange, line => log.Info("wren", line), runner.Dats)
                     {
                         Order = new(WrenStorage.Shop, WrenStorage.Order),
                     };
                     return ScenarioStatus.Running;
                 }
+
+                BotPost.Wren.FaceWhenIdle(walker.Controller);
             }
             _pending ??= Spend(q, actions);
         }
@@ -188,10 +186,32 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
 
     private ActionHandle? Spend(PlayerQualities q, IActionApi actions)
     {
+        if (NextSpend(q, xp) is not { } pick) return null;
+        return pick.Attribute ? actions.RaiseAttribute(pick.Id, pick.Cost, ActionSource.Host)
+            : actions.RaiseSkill(pick.Id, pick.Cost, ActionSource.Host);
+    }
+
+    internal const uint LeadershipLimit = 100_000_000;
+
+    internal static (uint Id, bool Attribute, uint Cost)? NextSpend(PlayerQualities q, XpTableData xp)
+    {
         if (q.AvailableExperience <= 0) return null;
+        // Wren starts at zero XP. Count each incoming point once across small awards and reconnects.
+        // ACE confirms partial skill purchases by XP spent, so the final payment can land exactly at 100M.
+        var buildingLeadership = q.TryGetSkill(Leadership, out var leadership) && leadership.Experience < LeadershipLimit;
+        if (buildingLeadership && leadership.AdvancementClass == HeadlessCharacter.SpecializedSkill &&
+            leadership.Ranks + 1 < xp.SpecializedSkillXpList.Count)
+        {
+            var budget = Math.Min(q.TotalExperience / 4, LeadershipLimit);
+            var target = Math.Min(budget, xp.SpecializedSkillXpList[leadership.Ranks + 1]);
+            if (target > leadership.Experience)
+                return (Leadership, false, (uint)Math.Min(q.AvailableExperience, target - leadership.Experience));
+        }
+
         (uint Id, bool Attribute, uint Cost, double Score)? best = null;
         foreach (var (id, attribute, weight) in Priorities)
         {
+            if (id == Leadership && buildingLeadership) continue;
             uint spent;
             IReadOnlyList<uint> costs;
             int rank;
@@ -215,8 +235,6 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
                 best = (id, attribute, cost, score);
         }
 
-        if (best is not { } pick) return null;
-        return pick.Attribute ? actions.RaiseAttribute(pick.Id, pick.Cost, ActionSource.Host)
-            : actions.RaiseSkill(pick.Id, pick.Cost, ActionSource.Host);
+        return best is { } pick ? (pick.Id, pick.Attribute, pick.Cost) : null;
     }
 }

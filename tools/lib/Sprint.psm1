@@ -56,6 +56,18 @@ function Get-SprintPlan {
     )
 }
 
+function Assert-SprintDailyGround {
+    param([string] $Ready, [string] $Key, [string] $WalkCode)
+    $folder = Join-Path $Ready $Key
+    foreach ($name in "$Key.json", "$Key.proof.json", "$Key.travel.json") {
+        if (-not (Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf)) { throw "Missing daily map file $name in $folder" }
+    }
+    $proof = Get-Content -LiteralPath (Join-Path $folder "$Key.proof.json") -Raw | ConvertFrom-Json
+    if (!$WalkCode -or $proof.walk_code -ne $WalkCode -or @($proof.refusals | Where-Object { $_ }).Count) {
+        throw "Daily map $Key needs a successful walk on this build. Check grounds-ready before resetting."
+    }
+}
+
 function Get-SprintPreflight {
     <# Read-only. One object per need: Name, Ok, Detail, Fix. Warns (Ok true, Fix set) for what is only recommended. #>
     param([Parameter(Mandatory)] [string] $RepoRoot, [Parameter(Mandatory)] [string] $Platform)
@@ -78,12 +90,13 @@ function Get-SprintPreflight {
         & $add 'Godot 4.7.2 .NET' $false ($_.Exception.Message.Split("`n")[0]) "Download Godot 4.7.2 (the .NET edition) from the godotengine/godot releases and unzip it into a Tools folder beside this checkout (Tools/$folder), or set LIFESTONE_GODOT to its executable."
     }
 
-    # The game and the server read the dats from client/ of this checkout or of an enclosing one.
-    $checkouts = @(Get-LifestoneCheckouts -RepoRoot $RepoRoot)
+    $folders = if ($env:LIFESTONE_DAT_DIR) { $env:LIFESTONE_DAT_DIR } else {
+        Get-LifestoneCheckouts -RepoRoot $RepoRoot | ForEach-Object { Join-Path $_ 'client' }
+    }
     foreach ($dat in @(@('client_portal.dat', $true), @('client_cell_1.dat', $true), @('client_local_English.dat', $true), @('client_highres.dat', $false))) {
-        $found = $checkouts | Where-Object { Test-Path -LiteralPath (Join-Path (Join-Path $_ 'client') $dat[0]) -PathType Leaf } | Select-Object -First 1
+        $found = $folders | Where-Object { Test-Path -LiteralPath (Join-Path $_ $dat[0]) -PathType Leaf } | Select-Object -First 1
         $fix = "Copy $($dat[0]) from your own Asheron's Call folder (the one with acclient.exe) into the client folder of this checkout. Lifestone includes none of the game's files."
-        if ($dat[1]) { & $add $dat[0] ([bool]$found) $(if ($found) { Join-Path (Join-Path $found 'client') $dat[0] } else { 'not found' }) $fix }
+        if ($dat[1]) { & $add $dat[0] ([bool]$found) $(if ($found) { Join-Path $found $dat[0] } else { 'not found' }) $fix }
         elseif (-not $found) { & $add "$($dat[0]) (recommended)" $true 'not found: the game runs, with lower-resolution textures' $fix $true }
     }
 
@@ -100,4 +113,4 @@ function Get-SprintPreflight {
     return $results.ToArray()
 }
 
-Export-ModuleMember -Function Get-SprintPlatform, Get-SprintClimbArguments, Get-SprintPlan, Get-SprintPreflight, Get-SprintBackendAction
+Export-ModuleMember -Function Get-SprintPlatform, Get-SprintClimbArguments, Get-SprintPlan, Get-SprintPreflight, Get-SprintBackendAction, Assert-SprintDailyGround

@@ -230,6 +230,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>start_only_lines</c> setting: the buff lines cast only at a pass's start, by name; every other line is kept up in a fight. Empty is none.</summary>
     public List<string> StartOnlyLines { get; } = [];
 
+    /// <summary>The level at which the climber budgets 2% of lifetime XP for Loyalty. Null keeps the ordinary skill floor.</summary>
+    public int? LoyaltyFromLevel { get; set; }
+
     /// <summary>The <c>taper_keep_with_bot</c> setting: the Prismatic Taper keep while she works with the buff bot.</summary>
     public int TaperKeepWithBot { get; set; } = DefaultTaperKeepWithBot;
 
@@ -1049,6 +1052,7 @@ public static partial class AutopilotSettingsFile
         settings.PlaysAs = AutopilotPlaysAs.Climber;
         settings.EnduranceForCoordination = true; // the owner's ruling of 2026-11-18: Endurance 100 and Coordination 10 at creation
         settings.Look = Scenarios.ClimberLooks.AuburnPigtails; // the owner's choice of 2026-11-28
+        settings.LoyaltyFromLevel = SprintLoyaltyLevel;
         settings.Loot = true;
         // Qwinnie's replenishable stock for Wren. See docs/wren.md for the roll and pack budgets.
         settings.SalvageWants.Clear();
@@ -1719,6 +1723,26 @@ public static partial class AutopilotSettingsFile
 
     /// <summary>True for a file with no <c>[Salvage]</c> section, one written before it: the start saves it, so its materials and the <c>salvage</c> key are there to edit.</summary>
     public static bool LacksSalvage(string? text) => text is not null && !Scan(text, null, []).Any(l => l.Header == SalvageSection);
+
+    private const int SprintLoyaltyLevel = 80;
+
+    /// <summary>Bring an existing sprint file forward on resume. Preserve an explicit level or none and all other lines.</summary>
+    public static string? AddSprintLoyalty(string file, string text)
+    {
+        if (!string.Equals(file, FileName(Scenarios.Journey.JourneyPlans.ModelClimber.Character), StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var lines = Scan(text, null, []);
+        if (lines.Any(l => l.IsEntry && l.Content.TrimStart().StartsWith(LoyaltyFromLevelKey, StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        var at = InsertAt(lines, "Settings");
+        if (at < 0) return null;
+        var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
+        var offset = lines.Take(at).Sum(l => l.Content.Length + l.Ending.Length);
+        var prefix = lines[at - 1].Ending.Length == 0 ? newline : "";
+        return text.Insert(offset, string.Create(CultureInfo.InvariantCulture, $"{prefix}{LoyaltyFromLevelKey} = {SprintLoyaltyLevel}{newline}"));
+    }
 
     /// <summary>The canonical text of a word: KEEP and DROP upper-case, every other word lower-case.</summary>
     public static string Word<T>(T value)

@@ -14,13 +14,23 @@ The climb runs the headless host with `--scenario=wren-run --account=wren` and a
 
 The headless and game hosts share a file adapter for the workshop records. The climb gives both hosts the same directory and launch token. Work orders survive a resume, while the readiness, stop, caster pack, next caster and workshop status records use the current launch token.
 
-Wren begins as an Aluvian woman with specialized Leadership and all four tinkering skills trained. She raises Leadership, Armor Tinkering and Focus first, with smaller shares for the remaining skills and supporting attributes. She receives no kit or XP grants. Augmentation gems remain a future task through normal gameplay.
+Wren begins as an Aluvian woman with specialized Leadership and all four tinkering skills trained. She receives no kit or XP grants. Augmentation gems remain a future task through normal gameplay.
 
-Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach Koji's post. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
+## Spending XP
+
+From level 80, Qwinnie budgets 2% of lifetime XP for Loyalty, including what she spent before level 80. She buys whole ranks within that budget. Koji's temporary bonuses do not count as XP spent.
+
+Wren puts 25% of incoming XP into Leadership until she has spent 100,000,000 XP on it. She compares a quarter of her lifetime earnings with the server's recorded Leadership spending, so small awards accumulate and restarts preserve progress. ACE accepts a partial rank, including the final payment between ranks 186 and 187.
+
+The remaining XP goes to her usual skills and attributes, with Armor Tinkering and Focus first. At 100M the special allocation ends and Leadership returns to its ordinary weight alongside those two. It can still rise through normal spending.
+
+Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach her spot beside Koji. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
 
 ## Workshop
 
-Wren stays at Koji's post and checks his actual distance before whispering. She requests `leadership` on arrival and hourly, retrying a missed cast. Before an armor job she whispers `armor-tinkering` and checks for Focus, Endurance and Armor Tinkering Expertise. For a caster she whispers `weapon-tinkering` and checks for Focus, Strength and Weapon Tinkering Expertise (Koga's Boon). Koji waives his fee for these three requests from Wren alone. The spell identities and durations are checked against the retail spell table in BuffBotSpellsDatTests.
+In Holtburg, Koji stands at (74.5, 6.0) and Wren at (74.5, 3.5) in cell `0xA9B40019`. Both face 50° northeast toward the lifestone. Wren is 2.5 metres behind and to Koji's right, clear of his two portal locations. After work or shopping each returns to their own spot and heading.
+
+Wren checks Koji's actual distance before whispering. She requests `leadership` on arrival and hourly, retrying a missed cast. Before an armor job she whispers `armor-tinkering` and checks for Focus, Endurance and Armor Tinkering Expertise. For a caster she whispers `weapon-tinkering` and checks for Focus, Strength and Weapon Tinkering Expertise (Koga's Boon). Koji waives his fee for these three requests from Wren alone. The spell identities and durations are checked against the retail spell table in BuffBotSpellsDatTests.
 
 At Koji's stop, Qwinnie gives Wren full bags. She keeps overflow and partial bags. Bag IDs count once across both characters. Other banking is unchanged. The pair records an outstanding transfer before unequipping an item and records the attempt before applying salvage. On an interrupted attempt, inspect the item before returning it and never repeat the roll.
 

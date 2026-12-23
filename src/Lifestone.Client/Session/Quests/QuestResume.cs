@@ -245,15 +245,17 @@ public static class QuestResume
     }
 
     /// <summary>
-    /// The weenie classes <paramref name="quest"/> uses: every step's inputs (<see cref="InputsOf"/>) and products (<see cref="ProductOf"/>). The one read of "a quest uses it": the villa's storage rule keeps these in her packs
-    /// (<c>StorageRule</c>), so this resume's pack count is the whole count.
+    /// The weenie classes <paramref name="quest"/> needs kept in her packs for the sale and villa storage rules.
+    /// A route that buys its own lockpicks reserves that grade only during the run. An earlier lock still needs a pick from home.
     /// </summary>
     /// <param name="quest">The quest.</param>
-    public static IReadOnlySet<uint> Uses(Quest quest)
+    /// <param name="running">Whether she is running this quest now.</param>
+    public static IReadOnlySet<uint> Uses(Quest quest, bool running = false)
     {
         ArgumentNullException.ThrowIfNull(quest);
         var uses = new HashSet<uint>();
         var bought = quest.Steps.Where(s => s.Kind == QuestStepKind.Buy && s.Item?.Wcid is not null).Select(s => s.Item!.Wcid!.Value).ToHashSet();
+        var picksSupplied = false;
         foreach (var step in quest.Steps)
         {
             foreach (var (wcid, _) in InputsOf(step))
@@ -268,10 +270,19 @@ public static class QuestResume
 
             if (ProductOf(step) is { } product)
             {
+                if (step.Kind == QuestStepKind.Buy && Lockpicks.Of(product.Wcid) is not null && quest.Steps.Any(s => s.Kind == QuestStepKind.Unlock))
+                {
+                    picksSupplied = true;
+                    if (!running)
+                    {
+                        continue;
+                    }
+                }
+
                 uses.Add(product.Wcid);
             }
 
-            if (step.Kind == QuestStepKind.Unlock)
+            if (step.Kind == QuestStepKind.Unlock && !picksSupplied)
             {
                 uses.UnionWith(Lockpicks.All.Select(p => p.Wcid)); // any pick she holds opens the lock
             }

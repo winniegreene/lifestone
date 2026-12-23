@@ -53,6 +53,9 @@ public enum LearnNeedKind
 /// <param name="Power">The spell's power (ACE's cast difficulty), or null when neither the catalog nor the climber's profile holds the spell.</param>
 public readonly record struct ShopLevel(uint SpellId, uint? Power);
 
+/// <summary>A spell required at the next opening of an enabled daily hunt.</summary>
+public sealed record DailySpell(string Quest, string Line, int Level, int Opens);
+
 /// <summary>One line's answer of the plan: the line, the target level and its spell (null when none), the kind and the numbers, and the towns that sell the target.</summary>
 /// <param name="Line">The catalog line.</param>
 /// <param name="Target">The target level (0 when none).</param>
@@ -62,6 +65,8 @@ public readonly record struct ShopLevel(uint SpellId, uint? Power);
 /// <param name="Towns">The towns whose catalog scriveners sell the target (empty when none).</param>
 public sealed record LearnNeed(ScrivenerLine Line, int Target, ScrivenerSpell? Spell, LearnNeedKind Kind, string Why, IReadOnlyList<string> Towns)
 {
+    internal int? VisitTier { get; init; }
+
     /// <summary>
     /// M6 sprint (<c>m6-gate-learn-floor</c>, docs/session.md section 194): the rung whose gate wants this line learned at a level at or under the plan's (a gate due at her level whose line her book holds at no level at or over the
     /// gate's), or null. The plan's level and order are unchanged; the counters ask such needs first and pay them from the whole purse (<see cref="LogisticsCounters.LearnDue"/>), and the trip buys them from the whole purse.
@@ -275,7 +280,8 @@ public static class ScrivenerLearnPlan
     /// </param>
     /// <param name="orderLines">M6 item 14: the travel lines an order adds, read first (<see cref="DenRunLines"/>), or null: none.</param>
     /// <param name="casters">M6 14 (<c>m6-caster</c>): what the caster auras add to the casters she holds (<see cref="CasterGain.Of"/>), or null: not read, so none of the three is bought (named).</param>
-    public static IReadOnlyList<LearnNeed> Needs(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder? ladder = null, BuffBotProfile? botCovers = null, IReadOnlyList<string>? orderLines = null, CasterGain? casters = null)
+    /// <param name="dailySpells">Missing prerequisites read on this town visit. They never call a recall from the field.</param>
+    public static IReadOnlyList<LearnNeed> Needs(HuntingGround ground, LadderRung rung, double chance, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, Ladder? ladder = null, BuffBotProfile? botCovers = null, IReadOnlyList<string>? orderLines = null, CasterGain? casters = null, IReadOnlyList<DailySpell>? dailySpells = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(q);
@@ -339,6 +345,45 @@ public static class ScrivenerLearnPlan
             var need = line.Kind is ScrivenerLineKind.Attack or ScrivenerLineKind.ItemArmor or ScrivenerLineKind.CasterAura ? HomeFirstNeed(ground, rung, chance, q, book, catalog, line, ladder, reach, stable) : Need(ground, rung, chance, q, book, catalog, line, ladder, reach, 0, stable);
             need = GateFloor(ground, rung, chance, q, book, catalog, line, ladder, reach, stable, need); // M6 sprint (m6-gate-learn-floor): tagged with the gate that wants it, its own level the fallback
             needs.Add(line.Kind == ScrivenerLineKind.CasterAura && casters is not null ? need with { Why = need.Why + "; it adds to her caster: " + casters.On(line.Name) } : need);
+        }
+
+        if (dailySpells is { Count: > 0 })
+        {
+            // Only one remote town is visited per trip. Put newly due daily spells
+            // before optional remote upgrades, preserving the home gate order.
+            var nextRemote = needs.FindIndex(n => n.Kind == LearnNeedKind.OffHome);
+            if (nextRemote < 0) nextRemote = needs.Count;
+            foreach (var daily in dailySpells.OrderBy(d => d.Opens))
+            {
+                if (catalog.Line(daily.Line) is not { } line ||
+                    catalog.LineSpells(daily.Line).FirstOrDefault(s => s.Level == daily.Level) is not { } spell ||
+                    !GearCasts.TryCurrentSkill(q, GearCasts.SkillOf(line.School), out var skill, out _) ||
+                    SpellPlan.Chance(standing?.SkillOf(line.School) ?? skill, spell.Power) < chance)
+                {
+                    continue;
+                }
+
+                var why = $"daily {daily.Quest} at level {daily.Opens} needs {spell.Name} or higher";
+                var existing = needs.FindIndex(n => n.Line == line && n.Target >= daily.Level &&
+                    (n.VisitTier is not null || n.Kind is LearnNeedKind.Due or LearnNeedKind.OffHome or LearnNeedKind.Known));
+                if (existing >= 0)
+                {
+                    var planned = needs[existing];
+                    needs[existing] = planned with { Why = $"{why}. {planned.Why}" };
+                    continue;
+                }
+
+                var need = Need(ground, rung, chance, q, book, catalog, line, ladder, reach, daily.Level, stable);
+                if (need.Kind is not (LearnNeedKind.Due or LearnNeedKind.OffHome)) continue;
+
+                // Earlier than the level before it opens, only use an already funded visit to this seller.
+                if (daily.Opens > q.Level + 1)
+                {
+                    need = need with { Kind = LearnNeedKind.Later, VisitTier = daily.Level };
+                }
+
+                needs.Insert(need.Kind == LearnNeedKind.OffHome ? nextRemote++ : needs.Count, need with { Why = $"{why}. {need.Why}" });
+            }
         }
 
         var sorted = ByValue(needs, ground, book, catalog);

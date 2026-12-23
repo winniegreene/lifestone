@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -95,16 +96,18 @@ public sealed class SkillFloorTests(DatSetFixture fixture, ITestOutputHelper out
         _ => 0,
     };
 
-    private (Server Server, XpSpendRule Rule, ActionHarness H) Spend(XpTableData table, long pool)
+    private (Server Server, XpSpendRule Rule, ActionHarness H) Spend(XpTableData table, long pool,
+        int level = 74, ulong earned = Earned, OwnerFigures? figures = null, int loyalty = 0)
     {
         var h = new ActionHarness();
         h.Present();
+        h.State.OwnerFigures = figures ?? OwnerFigures.Defaults;
         var server = new Server(
             h,
-            Earned,
+            earned,
             pool,
-            start: t => (t.Kind == S && t.Id == MageTemplate.MeleeDefense ? 0 : Ranks(t), t.Kind == S && t.Id == MageTemplate.MeleeDefense),
-            ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = 74 },
+            start: t => (t.Kind == S && t.Id == MageTemplate.Loyalty ? loyalty : Ranks(t), t.Kind == S && t.Id == MageTemplate.MeleeDefense),
+            ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = level },
             table: table,
             classOf: t => t.Kind != S ? 0u : t.Id == MageTemplate.MeleeDefense ? 1u : t.Id is MageTemplate.WarMagic or MageTemplate.LifeMagic ? 3u : 2u,
             attributeStart: id => id is MageTemplate.Strength or MageTemplate.Quickness or MageTemplate.Coordination ? 10u : 100u,
@@ -152,6 +155,31 @@ public sealed class SkillFloorTests(DatSetFixture fixture, ITestOutputHelper out
         Assert.Contains("untrained, skipped: ", rule.SkillsNote, StringComparison.Ordinal);
         Assert.Contains("Alchemy", rule.SkillsNote!.Split("untrained, skipped: ")[1], StringComparison.Ordinal);
         Assert.Equal(0, rule.OffListed);
+    }
+
+    [RequiresDatsFact]
+    public void The_sprint_switches_at_80_and_buys_only_the_remaining_whole_Loyalty_ranks()
+    {
+        var table = XpTableData.Load(fixture.Dats);
+        var sprint = OwnerFigures.Of(AutopilotSettingsFile.Sprint());
+        var total = table.CharacterLevelXpList[80];
+        var (_, before, _) = Spend(table, 50_000_000, 79, total - 1, sprint);
+        Assert.Null(before.Plan!.LoyaltyBudget);
+        var (server, rule, h) = Spend(table, 50_000_000, 80, total, sprint, loyalty: 110);
+        Assert.Null(rule.Failure);
+        Assert.Equal(total / 50, rule.Plan!.LoyaltyBudget);
+        Assert.Equal(127u, server.RanksOf(S, MageTemplate.Loyalty));
+        Assert.Equal(17, server.Raised.Count(r => r.Id == MageTemplate.Loyalty));
+        Assert.Contains(h.Log.Lines, l => l.Contains("Loyalty budget: up to 2%", StringComparison.Ordinal));
+        Assert.True(rule.Plan.Spent <= total);
+
+        var (again, resumed, _) = Spend(table, 50_000_000, 80, total, sprint, loyalty: 127);
+        Assert.Equal(127u, again.RanksOf(S, MageTemplate.Loyalty));
+        Assert.DoesNotContain(resumed.Plan!.SkillFloors, t => t.Id == MageTemplate.Loyalty);
+        var (later, _, _) = Spend(table, 50_000_000, 89, 850_468_970, sprint, loyalty: 117);
+        Assert.Equal(135u, later.RanksOf(S, MageTemplate.Loyalty));
+        var (_, other, _) = Spend(table, 50_000_000, 80, total, OwnerFigures.Of(AutopilotSettingsFile.FirstClimber()));
+        Assert.Null(other.Plan!.LoyaltyBudget);
     }
 
     [RequiresDatsFact]

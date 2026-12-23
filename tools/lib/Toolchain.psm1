@@ -62,7 +62,7 @@ function Find-LifestoneServerRuntime {
         server\setup-server.ps1 creates) of the main checkout. The backend runs only from the main checkout, so every git
         worktree of it, nested or not, gets that one folder.
     .DESCRIPTION
-        Tried in order, the first with a server\runtime folder wins: the git repository's main worktree (read from the
+        An explicit LIFESTONE_SERVER_RUNTIME selects the same local backend as the client. Otherwise try the git repository's main worktree (read from the
         '.git' file, no git command runs), then every enclosing Lifestone checkout from the outermost in, the repository
         root itself last. Returns the full path. When none has one (the backend was never set up) it throws, listing what
         was tried, or with -AllowMissing returns $null.
@@ -71,6 +71,13 @@ function Find-LifestoneServerRuntime {
         [Parameter(Mandatory)] [string] $RepoRoot,
         [switch] $AllowMissing
     )
+    if ($env:LIFESTONE_SERVER_RUNTIME) {
+        $explicit = $env:LIFESTONE_SERVER_RUNTIME
+        if (-not [IO.Path]::IsPathFullyQualified($explicit) -or -not (Test-Path -LiteralPath $explicit -PathType Container)) {
+            throw "LIFESTONE_SERVER_RUNTIME must name an existing absolute runtime directory: $explicit"
+        }
+        return [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($explicit))
+    }
     $checkouts = [Collections.Generic.List[string]]::new()
     $main = Get-LifestoneMainCheckout -RepoRoot $RepoRoot
     if ($main) { $checkouts.Add($main) }
@@ -81,11 +88,15 @@ function Find-LifestoneServerRuntime {
     }
 
     $tried = [Collections.Generic.List[string]]::new()
+    $unconfigured = $null
     foreach ($checkout in $checkouts) {
         $runtime = Join-Path (Join-Path $checkout 'server') 'runtime'
-        if (Test-Path -LiteralPath $runtime -PathType Container) { return $runtime }
+        # A downloads-only cache is enough for SQL tests. It must not shadow a configured server.
+        if (Test-Path -LiteralPath (Join-Path $runtime 'secrets.json') -PathType Leaf) { return $runtime }
+        if (!$unconfigured -and (Test-Path -LiteralPath $runtime -PathType Container)) { $unconfigured = $runtime }
         $tried.Add($runtime)
     }
+    if ($unconfigured) { return $unconfigured }
     if ($AllowMissing) { return $null }
     throw ("The local backend's runtime folder (server\runtime) was not found. Tried:`n  " + ($tried -join "`n  ") +
         "`nSet the backend up once from the main checkout: pwsh -NoProfile -File server\setup-server.ps1 (server\README.md).")
@@ -96,6 +107,10 @@ function Get-LifestoneServerRoot {
     param([Parameter(Mandatory)] [string] $RepoRoot)
     $main = Get-LifestoneMainCheckout -RepoRoot $RepoRoot
     $runtime = Find-LifestoneServerRuntime -RepoRoot $RepoRoot -AllowMissing
+    if ($env:LIFESTONE_SERVER_RUNTIME) {
+        if ((Split-Path -Leaf $runtime) -ne 'runtime') { throw 'LIFESTONE_SERVER_RUNTIME must point to the server/runtime folder.' }
+        return Split-Path -Parent $runtime
+    }
     if ($main) {
         $server = Join-Path $main 'server'
         if ($runtime -and $runtime -ne (Join-Path $server 'runtime')) {
@@ -105,6 +120,21 @@ function Get-LifestoneServerRoot {
     }
     if ($runtime) { return Split-Path -Parent $runtime }
     return Join-Path $RepoRoot 'server'
+}
+
+function Find-LifestoneWorldArchive {
+    <# Use the checkout's pinned release even if an upgrade left older SQL zips alongside it. #>
+    param([Parameter(Mandatory)] [string] $RepoRoot)
+    $pin = (Get-Content -LiteralPath (Join-Path $RepoRoot 'server/versions.json') -Raw | ConvertFrom-Json).world
+    $runtime = Find-LifestoneServerRuntime -RepoRoot $RepoRoot
+    $path = Join-Path $runtime "downloads/ace-world-$($pin.tag)/$($pin.assetName)"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "World data $($pin.tag) missing at $path. Check LIFESTONE_SERVER_RUNTIME and the server download cache."
+    }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $pin.sha256) {
+        throw "World data at $path does not match server/versions.json ($($pin.tag))."
+    }
+    return $path
 }
 
 function Find-LifestoneDotnetRoot {
@@ -206,4 +236,4 @@ function Split-LifestoneArguments {
     return $arguments
 }
 
-Export-ModuleMember -Function Split-LifestoneArguments, Find-LifestoneDotnetRoot, Find-LifestoneGodot, Find-LifestoneServerRuntime, Get-LifestoneServerRoot, Get-LifestoneCheckouts, Get-LifestoneMainCheckout, Get-LifestoneExe
+Export-ModuleMember -Function Split-LifestoneArguments, Find-LifestoneDotnetRoot, Find-LifestoneGodot, Find-LifestoneServerRuntime, Find-LifestoneWorldArchive, Get-LifestoneServerRoot, Get-LifestoneCheckouts, Get-LifestoneMainCheckout, Get-LifestoneExe

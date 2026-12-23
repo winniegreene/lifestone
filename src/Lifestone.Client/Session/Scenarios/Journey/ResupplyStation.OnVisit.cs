@@ -20,14 +20,15 @@ public sealed partial class ResupplyRun
     {
         foreach (var need in plan)
         {
-            if (need.Line.OnVisitTier is not { } tier || !tiers.Contains(tier)
+            if ((need.VisitTier ?? need.Line.OnVisitTier) is not { } tier || !tiers.Contains(tier)
                 || !(need.Kind == LearnNeedKind.Later || (need.Kind == LearnNeedKind.Known && need.Target == tier - 1)))
             {
                 continue;
             }
 
             var line = catalog.LineSpells(need.Line.Name);
-            if (!line.Any(s => s.Level >= tier && knows(s.SpellId))
+            // A daily already checked whether a higher rank can be cast reliably.
+            if (!line.Any(s => (s.Level == tier || (need.VisitTier is null && s.Level > tier)) && knows(s.SpellId))
                 && line.FirstOrDefault(s => s.Level == tier && s.Sellers.Any(v => v.VendorWcid == vendor)) is { } spell)
             {
                 yield return spell;

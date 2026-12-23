@@ -30,6 +30,7 @@ public sealed class AutopilotSettingsEditTests
         "recall_dance = report\n" +
         "press_waits_for_best = on\n" +
         "start_only_lines = none\n" +
+        "loyalty_from_level = none\n" +
         "taper_keep_with_bot = 750\n" +
         "taper_keep_self_buffed = 1500\n" +
         "taper_trip_under = 25\n" +

@@ -1,15 +1,12 @@
 using System.Globalization;
-using System.Numerics;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Diagnostics;
-using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
-using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Motion;
 using Lifestone.Data.World;
@@ -72,10 +69,10 @@ public sealed partial class BotBrainScenario : IScenario
     public const string LogCategory = "bot-brain";
 
     /// <summary>His post (<see cref="BuffBotWire.Cell"/>, <see cref="BuffBotWire.X"/>, <see cref="BuffBotWire.Y"/>, <see cref="BuffBotWire.Z"/>).</summary>
-    public static readonly CellFrame Post = new(BuffBotWire.Cell, new AcFrame(new Vector3(BuffBotWire.X, BuffBotWire.Y, BuffBotWire.Z), Quaternion.Identity));
+    public static readonly CellFrame Post = BotPost.Koji.Frame;
 
     /// <summary>How far off its post the bot may stand before it walks back, in metres.</summary>
-    public const double PostMetres = 2.0;
+    public const double PostMetres = BotPost.Radius;
 
     /// <summary>How far off its post (or off its landblock) the bot is placed there instead of walking, in metres.</summary>
     public const double PlaceMetres = 60.0;
@@ -354,10 +351,10 @@ public sealed partial class BotBrainScenario : IScenario
             return PlaceAtPost(session, string.Create(CultureInfo.InvariantCulture, $"it is in cell 0x{at.CellId:X8}, off its landblock or {Metres(at, Post):0.0} m from its post"));
         }
 
-        if (Metres(at, Post) > PostMetres && _host.Body.Placed)
+        if (_host.Body.Placed && !BotPost.Koji.Contains(_host.Body.Walker!.Position))
         {
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{Metres(at, Post):0.0} m off its post: it walks back"));
-            _walk = _host.Run(session, new TravelRequest(PostDestination(Post), TravelPurpose.Spot, Range: PostMetres / 2), now);
+            _walk = _host.Run(session, new TravelRequest(BotPost.Koji.Destination, TravelPurpose.Spot, Range: BotPost.WalkRange), now);
             return ScenarioStatus.Running;
         }
 
@@ -379,6 +376,10 @@ public sealed partial class BotBrainScenario : IScenario
         if (_job is not null)
         {
             CastStep(session, now);
+        }
+        else if (_host.Body.Placed && _host.Body.Walker is { } walker)
+        {
+            BotPost.Koji.FaceWhenIdle(walker.Controller);
         }
 
         return ScenarioStatus.Running;
@@ -770,16 +771,10 @@ public sealed partial class BotBrainScenario : IScenario
     {
         _places++;
         _log.Info(LogCategory, $"placed at its post by the mod's place (a granted kit, D143): {why}");
-        _placing = session.Tools.Place(PostDestination(Post, LifestoneHeading(session.State, Post) ?? 0), ActionSource.Host);
+        _placing = session.Tools.Place(BotPost.Koji.Destination, ActionSource.Host);
         Stage = "post";
         return ScenarioStatus.Running;
     }
-
-    /// <summary>Its post as a place's destination, facing <paramref name="heading"/> (the lifestone's, read live; 0 when it is not in view).</summary>
-    /// <param name="post">The post.</param>
-    /// <param name="heading">The compass heading.</param>
-    internal static TeleportDestination PostDestination(CellFrame post, float heading = 0) =>
-        new("Koji's post", [], new WorldLocation("Koji's post", new CellPosition(post.CellId, post.Origin), HasHeight: true, HeadingDegrees: heading), "BotBrainScenario.Post (BuffBotWire)");
 
     /// <summary>The compass heading from <paramref name="post"/> to the nearest lifestone in view within <see cref="PlaceMetres"/>, read live, or null when none is in view.</summary>
     /// <param name="state">The read model.</param>
@@ -945,7 +940,7 @@ public sealed partial class BotBrainScenario : IScenario
                 case BuffBotActKind.Leave:
                     _walk?.Dispose();
                     _walk = null;
-                    _trip = new BotShopTrip(_host.Run, PostDestination(Post), PostMetres / 2, line => _log.Info(LogCategory, line), _host.Dats);
+                    _trip = new BotShopTrip(_host.Run, BotPost.Koji.Destination, BotPost.WalkRange, line => _log.Info(LogCategory, line), _host.Dats);
                     Stage = "shop";
                     break;
                 case BuffBotActKind.Log:

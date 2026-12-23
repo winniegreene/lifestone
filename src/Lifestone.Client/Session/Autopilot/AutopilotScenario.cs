@@ -569,6 +569,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.DeferCorpse = DeferCorpseRule; // her body first, the vitae burnt off after a failed try (AutopilotScenario.BodyAct.cs)
         _context.Facts.EverySpell = options.EverySpell && options.Job == AutopilotJob.LevelUp; // M6 14 (the owner, 2026-11-16): the climb's trips learn every spell she can cast
         _context.Facts.VisitScrolls = options.VisitScrolls && options.Job == AutopilotJob.LevelUp;
+        _context.Facts.DailySpells = DailiesOn && options.DailyQuests == DailyQuestMode.On ? DailyShopping : null;
         _context.Facts.LightTownStock = options.LightTownStock;
         _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs

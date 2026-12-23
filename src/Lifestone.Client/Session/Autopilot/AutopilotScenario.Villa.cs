@@ -541,7 +541,7 @@ public sealed partial class AutopilotScenario
         var ladder = _options.LadderQuests
             ? (TrophyQuests ?? QuestCatalog.All).Where(q => Picks().Keeps(q.Key) && (q.Ladder is not null || q.Steps.Any(st => st.Kind == QuestStepKind.HuntUntil && st.Ground is not null)) && QuestMaterials.StillToRun(q, timers))
             : [];
-        return QuestMaterials.Of(ladder.Concat(_context.OrderQuests.All));
+        return QuestMaterials.Of(ladder.Concat(_context.OrderQuests.All), QuestRunning?.Key);
     }
 
     /// <summary>The owned house this file knows, or null.</summary>

@@ -213,7 +213,8 @@ public sealed partial class ResupplyRun
         });
 
     /// <summary>The spell plan's needs on this trip's ground and rung (the arguments <see cref="PlanLines"/> gives them).</summary>
-    private IReadOnlyList<LearnNeed> PlanNeeds(HuntingGround ground, LadderRung rung) => EverySpellKeep.PlanNeeds(S.State, ground, rung, Context.Facts.LearnTravelLines);
+    private IReadOnlyList<LearnNeed> PlanNeeds(HuntingGround ground, LadderRung rung) =>
+        EverySpellKeep.TripNeeds(S.State, ground, rung, Context.Facts);
 
     /// <summary>The every-spell step's after-check of one read: a learn counted, a refusal remembered and logged loud (the scroll is kept and never bought again).</summary>
     private void EverySpellRead(LearnLine learn, LearnReason refused, string why)

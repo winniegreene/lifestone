@@ -474,8 +474,7 @@ public sealed partial class ResupplyRun
 
         var cover = BuffBotCover.For(S.State);
         var covered = 0;
-        var casters = CasterGain.Of(S.State, rung.Element is { } rungElement && SelfEquipJudge.ElementBits.TryGetValue(rungElement, out var bits) ? bits : 0); // M6 14 (m6-caster): the caster auras pay only on a caster she holds
-        _planNeeds = [.. ladder.LearnNeeds(ground, rung, q, S.State.Self.Spellbook, ScrivenerCatalog.Default, cover.Covering, Context.Facts.LearnTravelLines, casters)]; // M6 14: the every-spell step defers to these
+        _planNeeds = [.. PlanNeeds(ground, rung)];
         var gateFloor = GateLevels(ground, rung, q.Level); // M6 sprint (m6-gate-learn-floor): the gates' plan levels, or their own when only those are paid
         foreach (var need in _planNeeds.Select(n => gateFloor && n is { Kind: LearnNeedKind.Due, Gate: not null, GateSpell: { } g } ? n with { Target = g.Level, Spell = g } : n))
         {

@@ -20,8 +20,8 @@ public static class LadderPlan
         AutopilotScenario.BoltLevel(rung, line, knows, skill, ladder.PlanCastChance, out live, out why);
 
     /// <summary><see cref="ScrivenerLearnPlan.Needs"/> at the ladder's plan chance, with the ladder as its ladder.</summary>
-    public static IReadOnlyList<LearnNeed> LearnNeeds(this Ladder ladder, HuntingGround ground, LadderRung rung, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, BuffBotProfile? botCovers = null, IReadOnlyList<string>? orderLines = null, CasterGain? casters = null) =>
-        ScrivenerLearnPlan.Needs(ground, rung, ladder.PlanCastChance, q, book, catalog, ladder, botCovers, orderLines, casters);
+    public static IReadOnlyList<LearnNeed> LearnNeeds(this Ladder ladder, HuntingGround ground, LadderRung rung, PlayerQualities q, Spellbook book, ScrivenerCatalog catalog, BuffBotProfile? botCovers = null, IReadOnlyList<string>? orderLines = null, CasterGain? casters = null, IReadOnlyList<DailySpell>? dailySpells = null) =>
+        ScrivenerLearnPlan.Needs(ground, rung, ladder.PlanCastChance, q, book, catalog, ladder, botCovers, orderLines, casters, dailySpells);
 
     /// <summary><see cref="ScrollKeepRule.Evaluate"/> at the ladder's plan chance.</summary>
     public static ScrollKeepVerdict KeepVerdict(this Ladder ladder, WorldObject item, IReadOnlyList<ScrollLine> lines, Spellbook book, PlayerQualities q, IReadOnlyDictionary<uint, SpellInfo>? spells = null) =>

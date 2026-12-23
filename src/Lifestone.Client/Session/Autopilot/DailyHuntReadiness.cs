@@ -14,6 +14,62 @@ internal static class DailyHuntReadiness
     private static readonly string[] Protections =
         ["Armor Self", "Bludgeon Protection Self", "Impenetrability", "Bludgeon Bane", .. ArmourBanes.Names];
 
+    // Shopping can prepare for an early hunt. Only the home pass can authorize it.
+    private static IEnumerable<(string Name, uint School, IReadOnlyList<uint> Ids)> Required(EarlyHunt hunt)
+    {
+        yield return (SpellPlan.BoltLineNames[hunt.BoltElement], MageTemplate.WarMagic, WarSpellData.BoltLineIds[hunt.BoltElement]);
+        yield return ("Heal Self", MageTemplate.LifeMagic, VitalsMeans.HealSelf);
+    }
+
+    private static IEnumerable<string> Missing(EarlyHunt hunt, GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, double chance)
+    {
+        var self = state.Self;
+        foreach (var (name, school, ids) in Required(hunt))
+        {
+            if (!GearCasts.TryCurrentSkill(self.Qualities, school, out var skill, out _) ||
+                !ids.Skip(hunt.SpellLevel - 1).Any(id => self.Spellbook.Knows(id) && spells.TryGetValue(id, out var spell) && SpellPlan.Chance(skill, spell.Power) >= chance))
+            {
+                yield return name;
+            }
+        }
+    }
+
+    internal static IReadOnlyList<DailySpell> Shopping(AutopilotOptions options, QuestTimers timers, DateTimeOffset now,
+        GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, double chance)
+    {
+        if (options.DailyQuests != DailyQuestMode.On || options.Job != AutopilotJob.LevelUp || options.Task.Kind != AutopilotTaskKind.Job)
+        {
+            return [];
+        }
+
+        var level = state.Self.Qualities.Level;
+        int Completions(string key) => timers.Get(key)?.Completions ?? 0;
+        var needs = new List<DailySpell>();
+        foreach (var task in options.KillTasks)
+        {
+            if (task.InRound || !DailyQuests.Is(task.Key) || task.Quest.Level is not { EarlyHunt: { } hunt } band)
+            {
+                continue;
+            }
+
+            var opens = Math.Max(level, band.Min);
+            if (options.QuestsByFile)
+            {
+                opens = Math.Max(opens, options.QuestPicks(level, Completions).WaitsForLevel(task.Key) ?? level);
+                if (!options.QuestPicks(opens, Completions).Allows(task.Key)) continue;
+            }
+
+            // An unchecked early hunt reaches NotReady only after its timer, band and route pass.
+            if (opens >= hunt.BeforeLevel || DailyQuests.Judge(task.Quest, opens, timers, now).Call != DailyCall.NotReady) continue;
+            foreach (var line in Missing(hunt, state, spells, chance))
+            {
+                needs.Add(new DailySpell(task.Key, line, hunt.SpellLevel, opens));
+            }
+        }
+
+        return needs;
+    }
+
     internal static string? Refusal(EarlyHunt hunt, GameState state, BuffCycle cycle, double now, IReadOnlyDictionary<uint, SpellInfo> spells, double chance)
     {
         var self = state.Self;
@@ -29,19 +85,9 @@ internal static class DailyHuntReadiness
             return "she needs a full set of checked armour";
         }
 
-        bool CanCast(uint school, IReadOnlyList<uint> line) =>
-            GearCasts.TryCurrentSkill(self.Qualities, school, out var skill, out _) &&
-            line.Skip(hunt.SpellLevel - 1).Any(id => self.Spellbook.Knows(id) && spells.TryGetValue(id, out var spell) && SpellPlan.Chance(skill, spell.Power) >= chance);
-
-        var rank = ScrivenerLearnPlan.Numeral(hunt.SpellLevel);
-        if (!CanCast(MageTemplate.WarMagic, WarSpellData.BoltLineIds[hunt.BoltElement]))
+        if (Missing(hunt, state, spells, chance).FirstOrDefault() is { } name)
         {
-            return $"she needs a reliable {SpellPlan.BoltLineNames[hunt.BoltElement]} {rank} or higher";
-        }
-
-        if (!CanCast(MageTemplate.LifeMagic, VitalsMeans.HealSelf))
-        {
-            return $"she needs a reliable Heal Self {rank} or higher";
+            return $"she needs a reliable {name} {ScrivenerLearnPlan.Numeral(hunt.SpellLevel)} or higher";
         }
 
         return ProtectionRefusal(hunt, cycle, now);

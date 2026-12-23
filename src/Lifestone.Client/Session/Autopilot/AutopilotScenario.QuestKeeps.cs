@@ -20,7 +20,7 @@ public sealed partial class AutopilotScenario
     private QuestMaterials QuestMaterialsInUse()
     {
         var timers = _context.QuestTimersInUse;
-        return QuestMaterials.Of((TrophyQuests ?? QuestCatalog.All).Where(q => QuestMaterials.StillToRun(q, timers)));
+        return QuestMaterials.Of((TrophyQuests ?? QuestCatalog.All).Where(q => QuestMaterials.StillToRun(q, timers)), QuestRunning?.Key);
     }
 
     /// <summary>Publishes <see cref="QuestMaterialsInUse"/> for the session's sale, logged when it changes.</summary>

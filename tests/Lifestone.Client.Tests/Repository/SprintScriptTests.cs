@@ -127,6 +127,45 @@ public sealed class SprintScriptTests
     }
 
     [Fact]
+    public void Daily_maps_use_the_configured_server_and_the_pinned_world_even_with_an_old_download()
+    {
+        var result = Pwsh("-Command", $"$lib = Split-Path '{Module}'; " + """
+            $ErrorActionPreference = 'Stop'
+            Import-Module "$lib/Toolchain.psm1" -DisableNameChecking
+            Import-Module "$lib/Sprint.psm1" -DisableNameChecking
+            $tmp = [IO.Directory]::CreateTempSubdirectory('daily world ').FullName
+            try {
+                $client = Join-Path $tmp 'candidate'
+                $server = Join-Path $tmp 'backend/server'
+                $runtime = Join-Path $server 'runtime'
+                $cache = Join-Path $runtime 'downloads/ace-world-v2'
+                $map = Join-Path $tmp 'daily'
+                New-Item -ItemType Directory -Path $cache,$map,(Join-Path $client 'server/runtime/downloads') -Force | Out-Null
+                $env:LIFESTONE_SERVER_RUNTIME = $runtime
+                $zip = Join-Path $cache 'v2.sql.zip'
+                Set-Content $zip 'world'
+                Set-Content (Join-Path $cache 'old.sql.zip') 'old'
+                @{ world = @{ tag = 'v2'; assetName = 'v2.sql.zip'; sha256 = (Get-FileHash $zip).Hash } } |
+                    ConvertTo-Json | Set-Content (Join-Path $client 'server/versions.json')
+                if ((Get-LifestoneServerRoot $client) -ne $server -or (Find-LifestoneWorldArchive $client) -ne $zip) { throw 'wrong world' }
+                Set-Content $zip 'broken'
+                try { Find-LifestoneWorldArchive $client; throw 'bad archive accepted' }
+                catch { if ($_.Exception.Message -notlike '*does not match*') { throw } }
+                try { Assert-SprintDailyGround $tmp daily current; throw 'missing map accepted' }
+                catch { if ($_.Exception.Message -notlike 'Missing daily map*') { throw } }
+                foreach ($suffix in 'json','travel.json') { Set-Content (Join-Path $map "daily.$suffix") '{}' }
+                foreach ($case in @(@{walk_code='old';refusals=@()}, @{walk_code='current';refusals=@('blocked')}, @{walk_code='current';refusals=@()})) {
+                    $case | ConvertTo-Json | Set-Content (Join-Path $map 'daily.proof.json')
+                    $ok = $true
+                    try { Assert-SprintDailyGround $tmp daily current } catch { $ok = $false }
+                    if ($ok -ne ($case.walk_code -eq 'current' -and !$case.refusals.Count)) { throw 'daily proof verdict' }
+                }
+            } finally { [IO.Directory]::Delete($tmp, $true) }
+            """);
+        Assert.True(result.ExitCode == 0, result.Output);
+    }
+
+    [Fact]
     public void Linked_sprints_use_one_main_backend_from_initial_setup_through_reuse()
     {
         var result = Pwsh("-Command", $"$lib = Split-Path '{Module}'; " + """
@@ -261,6 +300,8 @@ public sealed class SprintScriptTests
         foreach (var shell in new[] { "pwsh", "powershell" })
         {
             var info = new ProcessStartInfo(shell) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            info.Environment.Remove("LIFESTONE_DAT_DIR");
+            info.Environment.Remove("LIFESTONE_SERVER_RUNTIME");
             info.ArgumentList.Add("-NoProfile");
             info.ArgumentList.Add("-NonInteractive");
             foreach (var argument in arguments)

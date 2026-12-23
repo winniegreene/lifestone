@@ -39,7 +39,7 @@ function Test-AutopilotAutomaticUse([string] $Use) {
 
 # Preparing a kill task's map leaves its ordinary hunt permissions alone. The game checks the level and proof.
 function Get-AutopilotGeneratedGround {
-    param([hashtable] $File)
+    param([hashtable] $File, [switch] $DailyOnly)
     if (-not $File) { return }
     $pattern = '^auto-[a-z0-9]+(-[a-z0-9]+)*-[a-f0-9]{4}$'
     $keys = foreach ($key in $File.Grounds.Keys) {
@@ -60,6 +60,7 @@ function Get-AutopilotGeneratedGround {
             }
         }
     }
+    if ($DailyOnly) { $tasks | Where-Object { $_ } | Sort-Object -Unique; return }
     @($keys) + @($tasks) | Where-Object { $_ } | Sort-Object -Unique
 }
 

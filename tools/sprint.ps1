@@ -154,6 +154,29 @@ else {
     if ((Get-SprintBackendAction $state) -ne 'reuse') { Stop-Sprint 'the server did not come up with the Lifestone mod ready (server/runtime/logs)' }
 }
 
+# Resolve the same world as the client and prepare generated routes before touching the bank or either character.
+$world = Find-LifestoneWorldArchive -RepoRoot $repoRoot
+$read = Invoke-LsSql -Cfg $cfg -Cnf $cfg.AceCnf -Database 'ace_world' -Sql 'SELECT 1 FROM weenie_properties_string WHERE type = 45 LIMIT 1' -TimeoutSec 30
+if ($read.StdOut.Trim() -ne '1') { Stop-Sprint 'No kill-task data was found in ace_world.' }
+Write-Sprint "World database and kill tasks readable. Verified $world"
+Import-Module (Join-Path $PSScriptRoot 'lib/AutopilotSettings.psm1') -DisableNameChecking
+$settings = Read-AutopilotSettingsFile -Path (Join-Path $PSScriptRoot 'templates/Autopilot-Qwinnie.ini')
+$dailyMaps = @(Get-AutopilotGeneratedGround -File $settings -DailyOnly)
+$climbArguments = Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir
+if ($dailyMaps.Count) {
+    $maps = @(Get-AutopilotGeneratedGround -File $settings)
+    Invoke-SprintCommand 'prepare daily maps' $pwshExe @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'grounds-ready.ps1'), '-Her', 'Qwinnie', '-Discover', '-Only', ($maps -join ','))
+    Import-Module (Join-Path $PSScriptRoot 'lib/DoraLists.psm1') -DisableNameChecking
+    $walkCode = Get-DoraWalkCode -ClientProject (Join-Path $repoRoot 'src/Lifestone.Client/Lifestone.Client.csproj')
+    $common = (& git -C $repoRoot rev-parse --path-format=absolute --git-common-dir).Trim()
+    $ready = Join-Path (Split-Path -Parent $common) 'cache/auto-ground/ready/Qwinnie'
+    foreach ($key in $dailyMaps) {
+        Assert-SprintDailyGround -Ready $ready -Key $key -WalkCode $walkCode
+        Write-Sprint "Verified daily map $key"
+    }
+    $climbArguments += @('-GroundsDir', $ready)
+}
+
 # --- 6 and 7. Koji ---
 Import-Module (Join-Path $PSScriptRoot 'lib/SprintKoji.psm1') -Force -DisableNameChecking
 New-Item -ItemType Directory -Path $OutDir | Out-Null
@@ -165,7 +188,6 @@ try {
     Write-Sprint "Koji verified on this build (pid $($koji.Id)). Qwinnie's bank is empty and his kit is stocked."
 
     # --- 8. climb ---
-    $climbArguments = Get-SprintClimbArguments -Platform $Platform -TargetLevel $TargetLevel -OutDir $climbDir
     $file = $pwshExe
     if ($Platform -eq 'macos') { $climbArguments = @('-dimsu', $pwshExe) + $climbArguments; $file = 'caffeinate' }
     $console = Join-Path $OutDir 'climb-console.txt'
