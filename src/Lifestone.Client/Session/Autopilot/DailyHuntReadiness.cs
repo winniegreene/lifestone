@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -35,7 +36,7 @@ internal static class DailyHuntReadiness
     }
 
     internal static IReadOnlyList<DailySpell> Shopping(AutopilotOptions options, QuestTimers timers, DateTimeOffset now,
-        GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, double chance)
+        GameState state, IReadOnlyDictionary<uint, SpellInfo> spells, HuntingGround ground, Ladder ladder)
     {
         if (options.DailyQuests != DailyQuestMode.On || options.Job != AutopilotJob.LevelUp || options.Task.Kind != AutopilotTaskKind.Job)
         {
@@ -47,21 +48,32 @@ internal static class DailyHuntReadiness
         var needs = new List<DailySpell>();
         foreach (var task in options.KillTasks)
         {
-            if (task.InRound || !DailyQuests.Is(task.Key) || task.Quest.Level is not { EarlyHunt: { } hunt } band)
+            if (task.InRound || !DailyQuests.Is(task.Key))
             {
                 continue;
             }
 
-            var opens = Math.Max(level, band.Min);
+            var opens = Math.Max(level, task.Quest.Level?.Min ?? level);
             if (options.QuestsByFile)
             {
                 opens = Math.Max(opens, options.QuestPicks(level, Completions).WaitsForLevel(task.Key) ?? level);
                 if (!options.QuestPicks(opens, Completions).Allows(task.Key)) continue;
             }
 
+            var call = DailyQuests.Judge(task.Quest, opens, timers, now).Call;
+            if (call == DailyCall.Take && opens <= level + 1)
+            {
+                // Outside an early hunt the preferred element comes from the creatures.
+                // Its rank changes with skill, so quote it close to departure.
+                foreach (var bolt in JobBolt.Missing(state, ground, ladder, JobBolt.Needs([task.Quest])))
+                {
+                    needs.Add(new DailySpell(task.Key, bolt.Line.Name, bolt.Target, opens));
+                }
+            }
+
             // An unchecked early hunt reaches NotReady only after its timer, band and route pass.
-            if (opens >= hunt.BeforeLevel || DailyQuests.Judge(task.Quest, opens, timers, now).Call != DailyCall.NotReady) continue;
-            foreach (var line in Missing(hunt, state, spells, chance))
+            if (call != DailyCall.NotReady || task.Quest.Level?.EarlyHunt is not { } hunt) continue;
+            foreach (var line in Missing(hunt, state, spells, ladder.PlanCastChance))
             {
                 needs.Add(new DailySpell(task.Key, line, hunt.SpellLevel, opens));
             }

@@ -1230,6 +1230,12 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     kill task and passes the ready directory to the client. An explicit directory still has to contain the ground.
     Keeping Malignant Tabernacle out of automatic ordinary hunts does not prevent Zahir's task. A `never` entry
     excludes the ground from automatic preparation.
+  - **Daily bolt shopping follows the hunt.** Outside an early hunt's special requirements, the
+    creatures on the route determine the preferred bolt. Starting one level before the daily opens,
+    a normal shopping trip checks that bolt the same way the departure check does. Both include
+    Koji's buffs while he covers her. A higher rank she can cast at the planned chance counts,
+    including VII and VIII learned from loot. For example, a reliable Force Bolt VI lets her
+    leave for Zahir without buying Force Bolt V.
   - **Oorjit's daily is by command in Qwinnie's template.** She takes the Resonant Portal, speaks to Oorjit,
     kills 100 roaming wisps and returns on foot. The reward is 20% of the XP between levels at turn-in, capped at
     20M (ACE World v0.9.296, emote 57708). Level 50 opens the portal. See [Outdoor hunting](outdoor-hunting.md)

@@ -863,9 +863,21 @@ public static class ScrivenerLearnPlan
 
         var spell = spells[target - 1];
         var why = string.Create(c, $"{numbers}: target {spell.Name} (power {spell.Power}, chance {SpellPlan.Chance(skill, spell.Power):0.000})");
-        var levels = ShopLevels(catalog, line.Name);
-        var heldTop = alone ? target : stable?.Skills.LevelOf(line.Name) ?? TopAtChance(levels, skill, chance); // a bootstrap line's top is the level her own pass climbs to over her book (the pass sweeps the three again, BuffCycle.BootstrapSweep)
-        if (HeldLevel(book.Knows, levels, static l => l.SpellId, target, heldTop) is var held and > 0)
+        int held;
+        if (!alone && line.Kind == ScrivenerLineKind.Bolt && line.Element is { } element &&
+            WarSpellData.BoltLineIds.TryGetValue(element, out var bolts) && bolts.Count >= target && bolts[target - 1] == spell.SpellId)
+        {
+            // Shops stop at VI. The combat line includes the named VII and VIII spells too.
+            held = HeldLevel(book.Knows, bolts, static id => id, target, SpellPlan.LevelAt(Math.Max(currentSkill, skill), chance));
+        }
+        else
+        {
+            var levels = ShopLevels(catalog, line.Name);
+            var heldTop = alone ? target : stable?.Skills.LevelOf(line.Name) ?? TopAtChance(levels, skill, chance);
+            held = HeldLevel(book.Knows, levels, static l => l.SpellId, target, heldTop);
+        }
+
+        if (held > 0)
         {
             return new LearnNeed(line, target, spell, LearnNeedKind.Known, why + (held == target ? ": the book holds it" : string.Create(c, $": the book holds level {Numeral(held)}, over it and at the plan's chance: no lower level is bought")), []);
         }

@@ -16,6 +16,7 @@ public sealed class DailyShoppingTests
 {
     private const string Key = "massein-mosswart-kill-task";
     private const string Bolt = "Lightning Bolt";
+    private static readonly JobBoltNeed ZahirBolt = new("zahir-elemental-kill-task", "auto-malignant-tabernacle-536c", "pierce", "Force Bolt", "pierce");
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
     private static readonly ScrivenerCatalog Catalog = ScrivenerCatalog.Default;
     private readonly QuestTimers _timers = new("Test");
@@ -59,7 +60,7 @@ public sealed class DailyShoppingTests
     }
 
     private IReadOnlyList<DailySpell> Shopping(AutopilotOptions options) =>
-        DailyHuntReadiness.Shopping(options, _timers, Now, _state, _spells, LadderLoader.WarMage.PlanCastChance);
+        DailyHuntReadiness.Shopping(options, _timers, Now, _state, _spells, GroundCatalog.Get("tusker-quarters"), LadderLoader.WarMage);
 
     private IReadOnlyList<LearnNeed> Plan(int level, string selection = "35-126")
     {
@@ -82,6 +83,73 @@ public sealed class DailyShoppingTests
         Assert.Contains(Key, bolt.Why, StringComparison.Ordinal);
         Assert.Single(needs, n => n.Line.Name == "Heal Self" && n.Target == 5);
         Assert.False(DailyQuests.Judge(QuestCatalog.Get(Key), level, _timers, Now).Takes);
+    }
+
+    [Fact]
+    public void Zahirs_preferred_bolt_uses_the_same_cover_for_departure_as_for_shopping()
+    {
+        var ground = GroundCatalog.Get("tusker-armory");
+        // Candidate 2's level 55 save. The book has Focus V and VI but cannot bootstrap
+        // War Magic Mastery VI alone. The shop reads Koji's cover for the trip.
+        var q = _state.Self.Qualities;
+        q.Ints[PlayerQualities.LevelProperty] = 55;
+        foreach (var id in new[] { MageTemplate.Focus, MageTemplate.Self })
+        {
+            q.Attributes[id] = new AttributeDesc(id, 112, 100, 0);
+        }
+        q.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, 163, 1, 3u, 0, 10u, 0, 0);
+        q.Skills[MageTemplate.CreatureEnchantment] = new SkillDesc(MageTemplate.CreatureEnchantment, 122, 1, 2u, 0, 0u, 0, 0);
+        foreach (var (line, level) in new[] { ("Focus Self", 5), ("Focus Self", 6), ("War Magic Mastery Self", 6), ("Force Bolt", 1) })
+        {
+            _state.Self.Spellbook.Learn(Catalog.LineSpells(line).Single(s => s.Level == level).SpellId);
+        }
+        IReadOnlyList<LearnNeed> Missing() => JobBolt.Missing(_state, ground, LadderLoader.WarMage, [ZahirBolt]);
+
+        Assert.Equal(5, Assert.Single(Missing()).Target);
+        BuffBotCover.For(_state).Set(true, "Koji");
+        Assert.Equal(6, Assert.Single(Missing()).Target);
+        _state.Self.Spellbook.Learn(Catalog.LineSpells(ZahirBolt.Line).Single(s => s.Level == 6).SpellId);
+        Assert.Empty(Missing());
+        BuffBotCover.For(_state).Set(false, "solo");
+        Assert.Equal(5, Assert.Single(Missing()).Target);
+    }
+
+    [Theory]
+    [InlineData(7, 300)]
+    [InlineData(8, 400)]
+    public void Looted_bolts_above_the_shop_ranks_count_only_when_reliable(int rank, int power)
+    {
+        var ground = GroundCatalog.Get("tusker-quarters");
+        _state.Self.Spellbook.Learn(WarSpellData.BoltLineIds[ZahirBolt.Element][rank - 1]);
+        IReadOnlyList<LearnNeed> Missing() => JobBolt.Missing(_state, ground, LadderLoader.WarMage, [ZahirBolt]);
+        Assert.Equal(5, Assert.Single(Missing()).Target);
+
+        _state.Self.Qualities.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, (ushort)power, 1, 2u, 0, 0u, 0, 0);
+        Assert.Empty(Missing());
+    }
+
+    [Fact]
+    public void A_daily_without_an_early_gate_shops_for_the_hunts_preferred_bolt_on_a_normal_visit()
+    {
+        var quest = QuestCatalog.Get("zahir-elemental-kill-task");
+        // Use a built-in hunt with a known preferred element instead of the generated Tabernacle.
+        var task = new LadderKillTask(quest with
+        {
+            Steps = [.. quest.Steps.Select(s => s.Kind == QuestStepKind.Kill ? s with { Ground = "crater-caves", HuntDepth = null } : s)],
+        });
+        var options = Options("45-126", quest.Key) with { KillTasks = [task] };
+        _state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 43;
+        Assert.Empty(Shopping(options));
+        _state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 44;
+        var shopping = Shopping(options);
+        Assert.Equal(new DailySpell(quest.Key, Bolt, 5, 45), Assert.Single(shopping));
+        var ground = GroundCatalog.Get("tusker-quarters");
+        var rung = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, _state)!;
+        var plan = EverySpellKeep.PlanNeeds(_state, ground, rung, [], shopping);
+        var bolt = Assert.Single(plan, n => n.Line.Name == Bolt);
+        Assert.Equal((5, LearnNeedKind.OffHome), (bolt.Target, bolt.Kind));
+        _timers.Complete(quest, Now, QuestTimers.HowReply);
+        Assert.Empty(Shopping(options));
     }
 
     [Fact]
@@ -226,7 +294,7 @@ public sealed class DailyShoppingTests
         Assert.Empty(Shopping(Options("off")));
         Assert.Empty(Shopping(Options("command")));
         Assert.Empty(Shopping(Options("45-126")));
-        Assert.DoesNotContain(Plan(45), n => n.Line.Name == Bolt);
+        Assert.DoesNotContain(Plan(45), n => n.Line.Name == "Piercing Bane" && n.Why.Contains(Key, StringComparison.Ordinal));
         _timers.Complete(QuestCatalog.Get(Key), Now, QuestTimers.HowReply);
         Assert.Empty(Shopping(options));
     }

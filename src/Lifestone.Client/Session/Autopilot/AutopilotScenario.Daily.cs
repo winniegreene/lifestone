@@ -33,7 +33,7 @@ public sealed partial class AutopilotScenario
 
     private IReadOnlyList<DailySpell> DailyShopping() => _session is { } session
         ? DailyHuntReadiness.Shopping(_options, _context.QuestTimersInUse, session.Clock.Time.GetUtcNow(),
-            session.State, _context.Spells, (_ladder ??= LadderLoader.WarMage).PlanCastChance)
+            session.State, _context.Spells, _ground, _ladder ??= LadderLoader.WarMage)
         : [];
 
     /// <summary>The home pass: each daily judged (<see cref="DailyQuests.Judge"/>) and logged; under on, the go-ahead set and each change of a call told on the HUD.</summary>

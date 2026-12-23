@@ -299,20 +299,12 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool ErrandWaitsForLearn(string key, bool atTrip)
     {
-        if (_session is not { } session || (_ladder ?? LadderLoader.WarMage) is not { } ladder || QuestCatalog.All.FirstOrDefault(q => q.Key == key) is not { } quest || JobBolt.Needs([quest]) is not { Count: > 0 } bolts)
+        if (_session is not { } session || QuestCatalog.All.FirstOrDefault(q => q.Key == key) is not { } quest)
         {
             return false;
         }
 
-        var state = session.State;
-        if (!state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || ScrivenerLearnPlan.RungOf(ladder, _ground.Key, state) is not { } rung)
-        {
-            return false;
-        }
-
-        var lacking = ladder.LearnNeeds(_ground, rung, state.Self.Qualities, state.Self.Spellbook, ScrivenerCatalog.Default, null, [.. bolts.Select(b => b.Line)])
-            .Where(n => bolts.Any(b => b.Line == n.Line.Name) && n.Kind is LearnNeedKind.Due or LearnNeedKind.OffHome)
-            .ToList();
+        var lacking = JobBolt.Missing(session.State, _ground, _ladder ?? LadderLoader.WarMage, JobBolt.Needs([quest]));
         if (lacking.Count == 0)
         {
             return false;
