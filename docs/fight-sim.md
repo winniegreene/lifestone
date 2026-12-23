@@ -19,8 +19,8 @@ corpus".
 - **Each number is a call into ACE:**
   - a spell's strike: `SpellProjectile.CalculateDamage` (the resist roll, the critical roll, the skill bonus, the
     wand's modifiers, the target's resistance), then the ratings step of `SpellProjectile.DamageTarget`;
-  - a physical attack: `DamageEvent.CalculateDamage` (the evade roll, the body part, the armour on it, the
-    resistances);
+  - a physical attack, a creature's or the character's own swing: `DamageEvent.CalculateDamage` (the evade roll, the
+    body part, the armour on it, the resistances);
   - a monster's choice of attack: `GetNextAttackType`, `GetCombatManeuver`;
   - timing: the dats' animation lengths through ACE's `MotionTable`;
   - spawns: the world database's placements, the generators rolled by ACE's own `SelectAProfile`.
@@ -39,6 +39,7 @@ pwsh -File tools\fight-sim.ps1 cast "Flame Bolt VI"       # one cast, timed piec
 pwsh -File tools\fight-sim.ps1 matchup 22593              # her against one creature
 pwsh -File tools\fight-sim.ps1 matchup 22593 --explain    # with ACE's working for its attacks
 pwsh -File tools\fight-sim.ps1 matchup 1628 --wield "Minor Smoldering Atlan Wand"   # as if she held that caster of her packs
+pwsh -File tools\fight-sim.ps1 matchup 1629 --her "Holtburg Brawler" --wield "wcid:12750;wcid:93"   # his swings with a fresh sword and shield
 pwsh -File tools\fight-sim.ps1 matchup 11540 --wear "wcid:48"   # as if she wore a fresh Studded Leather Coat
 pwsh -File tools\fight-sim.ps1 matchup 11 --at-once 9     # the fight with her heals for nine on her too
 pwsh -File tools\fight-sim.ps1 matchup --pack "11x3,22510x2,236x1"   # a mixed pack on her at once, with her heals
@@ -55,7 +56,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
 ```
 
 - **`her`** answers "what does she have": base and buffed skills, vitals, every enchantment on her and its time left,
-  what she wields, the attack spells in her book. Read it before stating anything about her.
+  what she wields, the attack spells in her book. For one who swings, also his melee skills, his weapon and shield as
+  ACE reads them in a fight, and the time and stamina of every swing. Read it before stating anything about her.
 - **`creature`** answers "what is it": health, stamina and mana, what a heartbeat gives its health and how far apart
   its heartbeats are, its Run skill, its scale, how near it sees a player
   and hears its kind call, its tolerance, its defences, the damage it takes by type, its attacks, its spell book and
@@ -80,10 +82,14 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - all in: the rate with the health lost and the mana spent paid back between pulls, for one to six at once; then
     the same with the fight played with her heals ("ALL IN WITH HER HEALS"), whose rate is the one to read: a pull
     earns only while no more than one fight in ten ends with her dead or out of mana.
+  - For one who swings: every height and power in place of her spells, its attacks with his shield counted, and the race
+    with his stamina and his own regeneration counted. There are no heals in it, and no recovery between pulls ("The
+    swing", below).
 - **`matchup --pack "11x3,22510x2,236x1"`** answers "what does this mix do to her": the creatures named (a weenie class
   id or an exact name, then `x` and how many) on her at once, each with her bolt on it and its damage a second, the
   kill order, and the fight with her heals beside the same fight with bolts only and with the vitals policy's fills
-  left out ("no fills": not a client rule, a measure of what the fills add or cost).
+  left out ("no fills": not a client rule, a measure of what the fills add or cost). For one who swings it plays the race
+  alone.
 - **`--trace`** (on `matchup`) prints every cast, its reason, its outcome and her bars of the first fight with her
   heals of each pack: the way to check a verdict by eye.
 - **`matchup --with "Frost Bolt VI;Force Bolt VI"`** answers "what would a scroll buy": the named spells are tried
@@ -115,7 +121,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
 - **`--healed`** (on `kills` and `packs`) makes the death figure the spot ranking reads the share of fights with her
   heals that are not won: she died, ran out of mana or stalled. These are 200 fights at each size by default
   (`--healed-fights`); `kills` plays one to six on her, and `packs` plays each mixed pack. The bolts-only figure stays
-  beside it (`death_bolts_only`), and the file's `death_bar` becomes `rank`'s healed bar of 1 in 100.
+  beside it (`death_bolts_only`), and the file's `death_bar` becomes `rank`'s healed bar of 1 in 100. It changes nothing
+  for one who swings, and the file says so.
 - **`--distance M`, `--hands-wait S`, `--send-wait S`, `--turn-degrees D`** (on `matchup`, `matchup --pack`, `rank`
   and `kills`) are the inputs of a kill's two ends that only play knows ("The kill", below). Each defaults to 0: the
   target at contact, no wait and no turn, and `matchup` says which were given.
@@ -141,7 +148,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
 - **`kills` rows** also hold `magic_defense`, the creature's Magic Defense as ACE reads it with its buffs in
   (`GetEffectiveMagicDefense`), and `land`, the chance her chosen bolt is not resisted. That chance is ACE's resist
   roll on her War Magic (WorldObject_Magic.cs `MagicDefenseCheck`). Resisted bolts are already counted in
-  `seconds_per_kill` and `mana_per_kill`; fizzles are a separate roll. dungeon-fit's report shows both fields.
+  `seconds_per_kill` and `mana_per_kill`; fizzles are a separate roll. dungeon-fit's report shows both fields. For one
+  who swings, `land` is null and `swing_lands` and `melee_defense` stand in their place ("The swing", below).
 - `kills` and `packs` take `--set`, `--enchant`, `--bars`, `--wield`, `--wear` and `--with` (bolts as if known). Both restore her afresh from
   the shard when a creature leaves her changed, and the file lists each restore under `her_restored`. `rank`'s own
   drift only reports (`TODO(fight-sim-rank-her-drift)`).
@@ -152,11 +160,15 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - First use (2026-11-22, level 73, the Nubilous Golem of the Atlan wand's hunt): its Lightning Bolt IV hits her for a mean of 25.2
     (most 46) under the buff bot's Lightning Protection VII, 25.5 (most 46) under her own VI, and 59.6 (most 96) under level I, the weakest
     line standing for none. The live log's hits after the bot's line lapsed were 94 and 136.
-- **`--wield "<caster>"`** (on `her`, `cast`, `matchup` and `rank`) answers "what if she held that caster": the caster
-  of her packs named (by its name, or its object id as `0x...` when two share a name) goes into her hands in place of
-  the one she holds, in memory only, by ACE's own calls: the unwield takes the old caster's spells off her, the wield
-  casts the new one's when it has mana and she meets its activation requirement. Its wield requirement is printed and
-  not checked. Run the command with and without it and compare.
+- **`--wield "<item>;<item>"`** (on every command) answers "what if she held that": each caster, melee weapon or shield
+  named goes into her hands in order, in memory only, by ACE's own calls (`tools/fight-sim/Wield.cs`). An item is one of
+  hers by its name, or by its object id as `0x...` when two share a name. It can also be `wcid:N`, made fresh from the
+  world weenie. The option may be given more than once.
+  - What ACE refuses it beside comes off first: the item in the same slot, and one in the other hand it cannot stand
+    beside (`Player.CheckWeaponCollision`: no shield beside a caster or a two-handed weapon).
+  - The unwield takes the old item's spells off her. The wield casts the new one's when it has mana and she meets its
+    activation requirement. Its wield requirement is printed and not checked. Run the command with and without it and
+    compare.
   - `her` lists what ACE reads of the caster in her hands: its own elemental bonus, Mana Conversion bonus and melee
     defence; a quest weapon's resistance cleaving (an Atlan weapon strikes as if its target had a vulnerability of
     1 + its ResistanceModifier to its element); whether she has mastered it (the x1.05 on every spell, which a
@@ -165,6 +177,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - First use (2026-11-18, level 82, a Tusker Slave): her fire line's level VII hits for a mean of 169.2 holding the
     Piercing Sceptre and 381.5 holding the Minor Smoldering Atlan Wand; a kill takes 2.93 casts and 9.9 s against
     1.58 casts and 5.3 s.
+- **`--power P`** (for one who swings) tries his swings at the power `P` too, 0 to 1, beside the three always tried ("The
+  swing", below).
 - **`--wear "<piece>;<piece>"`** (on every command, after `--wield`) answers "what if she wore that outfit": each piece
   goes on her in order, in memory only, by ACE's own calls (`tools/fight-sim/Wear.cs`). A piece is one of her items
   (armour, clothing or jewellery) by its name, or by its object id as `0x...` when two share a name. It can also be
@@ -212,6 +226,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
     her heals (no such creature ended more than 1 fight in 100 against its own pack with her dead or out of mana).
   - Every existing column keeps its place; the healed ones come last on each row and in each `.tsv`
     (`dies_pack_healed`, `out_of_mana_pack`; the grounds' `.tsv` adds `worst_not_won_healed`).
+  - For one who swings, the time ranked is his swinging time with the wait after each kill in it. The healed columns are
+    empty, and the creatures' `.tsv` ends with his swing's own columns.
   - The full tables go to `cache\fight-sim\rank-<name>-<levels>.tsv` (every creature class) and `.grounds.tsv` (every
     landblock).
 
@@ -583,6 +599,95 @@ are the emergency's and the vitals policy's alone); walking and arrival (every c
 rest and dance pay back what a fight ended without (`TODO(fight-sim-between-pulls)`: a rule that moves fills out of a
 fight shows its saving here and not its cost there).
 
+## The swing
+
+A character who holds a melee weapon and no caster swings it (`tools/fight-sim/Swings.cs`). `her`, `matchup` (with
+`--pack` too), `rank`, `kills` and `packs` then give his swings in place of bolts, with no option to ask for it.
+
+**What ACE works out.** Each of these is the return of ACE's own function on the real objects:
+
+- **The strike** is `DamageEvent.CalculateDamage` with the player as the attacker and the creature as the defender:
+  - the evade roll: his attack skill with the weapon's attack bonus, against the creature's Melee Defense;
+  - the weapon's damage, then his attribute (`GetAttributeMod`), the power (`Player_Combat.cs` `GetPowerMod`: the
+    power + 0.5) and the critical roll;
+  - the body part that the height can hit, its armour, the creature's shield and its resistance.
+- **The kind of swing** follows from the weapon, the stance and the power: the attack type (`WorldObject_Weapon.cs`
+  `GetAttackType`), the damage type (`Player_Combat.cs` `GetDamageType`) and the animation (`Player_Melee.cs`
+  `GetSwingAnimation`). A sword that slashes and pierces thrusts for pierce under power 0.33 and slashes from there
+  on. Beside a shield, a weapon with a double thrust thrusts twice from 0.33 on, and under it too when it has no single
+  thrust. One with a single thrust and a double slash alone thrusts once at every power.
+- **The time of a swing**, from its start to the next one's, is the animation and then the power bar.
+  - The animation's length is `MotionTable.GetAnimationLength` at the speed his Quickness and the weapon's time give
+    (`Creature_Combat.cs` `GetAnimSpeed`). Its strikes fall at its attack frames (`GetAttackFrames`).
+  - The bar's refill is the power in seconds, a fifth less with two weapons (`Player_Melee.cs` `Attack`).
+- **The stamina of a swing** comes from the power's range and the burden in both his hands (`GetAttackStamina`,
+  `StaminaTable.cs`). A heavy shield can double it.
+- **His shield** takes its part of every attack from in front of him (`Creature_Combat.cs` `GetShieldMod`). His Shield
+  skill caps its armour level: the whole skill when it is specialized, else half of it.
+- **Auras and masteries** stood on him by `--enchant` count in all of this, because ACE reads them off the objects:
+  Blood Drinker in the damage, Heart Seeker and the weapon's mastery in the evade roll, Swift Killer in the speed,
+  Defender in his Melee Defense.
+
+**What the tool plays around it**, in the order of `Player_Melee.cs` `HandleActionTargetedMeleeAttack` and `Attack`:
+
+- **Three powers at each height:** 0.32, 0.65 and 1.00, the top of each of ACE's ranges (`GetPowerRange`: low under
+  0.33, medium under 0.66). More power in the same range costs no more stamina, and it pays while the animation lasts
+  over half a second.
+- **Two marks.** `*` is the swing with the most damage a second. `+` is the one that costs the least stamina of those
+  the best beats by under 12 %; no `+` means none is cheaper. The 12 % is Lifestone's own figure. `rank`, `kills` and
+  `packs` fight with the `*` swing. Which swing he uses in play is the client's rule, not this tool's.
+- **World passes.** A wait in ACE ends on a pass of its world loop, and it makes at most 60 a second
+  (`WorldManager.cs` `UpdateWorld`). So the wait for each strike, for the animation's end and for the bar each end on
+  the first pass at or past them. `her` prints the swing with the passes and without them (`untimed`).
+- **Where they stand.** ACE reads two directions from their places and never the distance: which side of the creature
+  he strikes, for the body part (`WorldObject.cs` `GetRelativeDir`), and whether an attacker is in front of a shield.
+  The tool puts the creature a metre ahead of him and turned to him. Half of his strikes come from a centimetre to one
+  side of its heading and half from the other, since each side has its own table of body parts.
+- **The sample.** ACE's evade chance is read off one strike at each of the creature's 20 spawns. The rest are made
+  with Overpower, which passes ACE's evade roll by and changes nothing else, so all `--casts` strikes land. Every
+  height and power meets the same rolls: two swings differ by what they do and not by their draws.
+- **The attacks on him** are sampled as those on a caster are, with his stamina full and again at 0. With Recklessness
+  trained they are sampled a third time, with a power it counts at on his bar: ACE adds it to the hits on him as it
+  does to his own (`Player_Combat.cs` `GetRecklessnessMod`). A fight reads the sample that fits the swing he is using
+  and the stamina he has.
+- **His stamina** pays for each swing as it starts, 1 for each hit on him and 1 for each evade that his Endurance does
+  not spare (`Player_Combat.cs` `TakeDamage`, `OnEvade`). At 0 ACE reads his power and his Melee and Missile Defense as
+  0, and the fight goes on with samples taken that way.
+- **His heartbeat**, every 5 s, gives him health and stamina back at the rate of a combat mode (`Creature_Vitals.cs`
+  `VitalHeartBeat`).
+- **The race** has no heals. He kills the creatures one after another, and each attacks him from the first second
+  until it falls. Each regains health at its own heartbeat. He dies when his health runs out before the last one falls.
+  The health lost is what their attacks took, with his regeneration not taken off. After a kill he waits out the
+  animation and the bar before he swings at the next. His first swing starts at once, after `--hands-wait`,
+  `--send-wait` and the turn of `--turn-degrees`: he comes rested, so the last refill is over (`NextRefillTime`), and
+  ACE takes the power as the client sends it.
+
+**In the files.** `kills` and `packs` keep every field of a caster's file, so dungeon-fit and the dungeon maps read
+them as they are. A field that only a bolt or a heal fills is null. So is each figure of a kill for a creature he does
+not kill, and `swing_lands` when no swing of his hurts it. `swings.null_fields` gives the reason for each. `reach_m`
+is the 4.0 m within which ACE starts a swing with no walk when nothing is between them (`Player_Melee.cs`
+`StickyDistance`). His own fields come last in a row: `swing`, `swing_lands`, `melee_defense`, `swings_per_kill`,
+`stamina_per_kill` and `swing_recovery_s`.
+
+**What is not played** (printed under every report, each gap that applies to him):
+
+- his heals, so every death chance of his is that of a man who never heals (`TODO(fight-sim-swing-heals)`): the fights
+  with heals are the client's casting rules, and it has none for a swordsman;
+- an attacker behind him, where his shield does not count (`TODO(fight-sim-swing-behind)`);
+- fists and kicks: a character with an empty main hand gets the caster's report, under a line that says so
+  (`TODO(fight-sim-swing-unarmed)`);
+- his run to a creature (`TODO(fight-sim-swing-approach)`);
+- a creature's debuffs on him, in his own swings (`TODO(fight-sim-swing-debuffed)`): they count in its attacks on him
+  only. `matchup` and `kills` say it at each creature that lays one, `rank` and `packs` once for all of them;
+- the swings of a second weapon (`TODO(fight-sim-swing-dual-wield)`), the other targets of a cleaving one
+  (`TODO(fight-sim-swing-cleave)`), the spells cast on a strike (`TODO(fight-sim-swing-procs)`) and Dirty Fighting
+  (`TODO(fight-sim-swing-dirty-fighting)`).
+
+First use (2026-12-23): the Holtburg Brawler set to a level 40 swordsman's sheet, with the Academy Dirk (12750), a
+Round Shield (93), the Pathwarden plate and the buff bot's sword round, against the Tusker Guard (1629). A thrust low
+at 0.32 lands 88.2 % and does 42.62 damage a second, 9.3 s a kill; its plain hits are 46.3 on average. The same thrust
+high does 23.54, because the Guard's legs and feet wear less armour than its head and body. A full slash low does 27.28.
+
 ## The bestiary
 
 `bestiary` writes the client's creature tables again from the world database (M6 item 16,
@@ -717,6 +822,27 @@ One difference is the log's, not the simulator's: the game prints no damage line
 under-counts big hits and criticals. Her bolts are critical 5.2% of the time; the log shows 2.5%, and the simulator
 predicts 3.0% for the hits that are printed.
 
+### The swing against life
+
+Two gate characters swing a mace and have logs to set beside the simulator. The swing's time is the Holtburg Hunter's
+(`cache/m4/1-2/capture-run1.log`, from one 0x01B8 event to the next, and from his motion's 0xF74C to the strike's 0x01B1
+or 0x01AD): medium height, power 0.5, Quickness 10, a weapon time of 40. The hits are 30 kills of level 8 to 20
+creatures by the Holtburg Brawler at level 40 (`cache/gate`, runs `g2`, `g3` and `g4`). The misses are of every hunt in
+`cache/gate` and `cache/m4` whose log names its creatures:
+
+| What | Simulated | Measured live |
+|---|---|---|
+| From one swing's start to the next's | 2.400 s | 2.387, 2.403 and 2.417 s |
+| The strike, after the swing's start | 0.617 s | 0.611 to 0.629 s |
+| Mean hit, the lethal one left out | 12.98 | 12.67 (93 hits) |
+| Hits before the lethal one, 30 kills | 87.4 ± 4.6 | 93 |
+| Critical hits among them | 5.0 | 5 |
+| Misses in 733 swings | 2.7 to 4.3 | 4 |
+
+No logged hit was outside the simulator's range for its creature. The creatures of those hunts were all struck 95 to
+100 % of the time, so a low chance to land has no live check yet, and neither has a sword, a thrust, a shield or an
+aura.
+
 ### Damage on her as the measure reads it
 
 Dora's measure reads a creature's damage on her from the log over spans that start on its first hit and end at its
@@ -773,7 +899,7 @@ another draw moves a pack's verdict little more than its fights' count allows.
 - **Over many spawns.** ACE rolls a spawn's wielded treasure as it builds it. An Augmented Tumerok (10807), for one,
   holds nothing, a Heavy Crossbow, a Yumi or a melee weapon. Each creature's attacks are sampled over 20 spawns
   (`Blows.Spawns`), each its own roll, and matchup's notes name what they held. Her bolts, its health and its defences
-  are worked out on the first spawn.
+  are worked out on the first spawn. A swordsman's strikes are sampled on all 20.
 - **`--seed N`** draws every sample again, for measuring how far a figure moves with its draw.
 - **A kind of few outcomes moves most with the draw.** On Dora's level 100 build (2026-12-06), a Raider Juggernaut
   (36836) read 23.73 to 38.45 a second over seeds 0 to 7. Seed 0's 20 spawns held an axe 11 times and nothing 3 times,
@@ -836,6 +962,8 @@ Each gap is named where it bites, in the output, never papered over.
 - **Her healing inside a fight is played only in the fights with her heals** ("With her heals", above): the race's
   death chances stay "from full health with no healing", and say so. What those fights do not play is printed under
   every table of them and listed in that section ("What is not played").
+- **A swordsman's fights** have no heals, no recovery and no walk, and leave out what "The swing" lists above under "What
+  is not played".
 - **`rank` ranks by casting time,** not all in: her recovery is in `matchup` only. Its healed columns are verdicts,
   not part of the rate.
 - **A creature has to reach her.** The simulator starts every fight with the creature already attacking, which is
@@ -852,8 +980,8 @@ Each gap is named where it bites, in the output, never papered over.
 - **A creature's own heartbeat is not played.** 139 creature weenies state a HeartbeatInterval that is not ACE's 5 s
   (from 1 s to 480 s; one states 0 and has no heartbeat). `creature` and `matchup` print the creature's own interval;
   the kill times, the race and a creature's stamina and mana in its attacks still tick every 5 s, and `matchup` says so
-  for such a creature (`TODO(fight-sim-heartbeat)`). The bestiary's table and the client's reader hold the real
-  interval.
+  for such a creature (`TODO(fight-sim-heartbeat)`). Only a swordsman's kill times and race use its own interval for its
+  health. The bestiary's table and the client's reader hold the real interval.
 - **The opener uses the live decision with initial estimates** ("The opener", above).
   A saved character alone lacks the live fight's evolving timing, mana and incoming damage measurements.
   The target's distance is one figure for every decision, where the live fight reads it anew, and her vitals are full
