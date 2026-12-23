@@ -160,6 +160,51 @@ What the server does with a swing, which every choice below follows:
 
 So a tusker is thrust at and a drudge is slashed.
 
+**How a swing is chosen** (`Session/Fighter/SwingChoice.cs`). Nine swings are worked out for the creature: high, middle
+and low, each at 0.32, 0.65 and 1.00 of the bar. Those are the tops of ACE's three stamina ranges (`Player_Melee.cs`
+`GetPowerRange`), and inside a range a fuller bar always does more a second. Each has:
+
+- its chance to land and what it takes when it does, through the armour of the parts that height reaches and the
+  creature's resistance (`SwingMath.Blow`, after `DamageEvent.cs`);
+- its seconds: the animation out of the dats at his speed, then the bar's refill (`SwingMath.Clock`);
+- its stamina: by the power's range and the burden in his hands (`SwingMath.Stamina`).
+
+He takes the swing with the most damage a second. A swing that costs less stamina is taken in its place while the best
+does under 12 percent more (`SwingChoice.Margin`). Over his four sheets below and twelve creatures of his ladder that is
+40 of 96 choices, each for 1 stamina and not 2. They give up 7.3 percent of the damage a second on average, 9.9 at most.
+The full bar would drain him by 0.21 to 0.67 stamina a second, net of what comes back in a fight; the cheaper swing
+takes 0.28 at most, and at some sheets he gains.
+
+The answer is the swing, the runner-up, his mean kill in swings and seconds, and one plain sentence of why. The kill is
+counted with stamina to spare, so whoever plans with it holds its stamina (`SwingAnswer.KillStamina`) against his own.
+
+**What it reads.** The creature is the bestiary's ([fight-sim.md](fight-sim.md), "The bestiary"). His side is the live
+state's and nothing else's (`SwingSheetLive`): his skill, his attributes, what is on him and what is in his hands. ACE
+shows a weapon in his hand with the auras he had at that moment folded in, so those are taken out and the ones he has
+now put in. What is not known is a named `TODO` in the log and in the answer, never a figure:
+
+- a weapon that has not been appraised in his hand gives no swing;
+- a creature the bestiary does not hold is swung at as bare skin;
+- one whose build may hold armour, a shield or an item for its Melee Defense gets a swing, and no kill figure.
+
+**One example.** Him at level 35 with the Sword of Lost Light, the Superior Shield and the buff bot's round, before a
+Tusker Guard (1629):
+
+| Swing | Lands | Takes on average | Seconds | Health a second | Stamina |
+|---|---|---|---|---|---|
+| light thrust, low | 77.9% | 68.2 | 1.167 | 45.5 | 1 |
+| light thrust, middle | 77.9% | 48.7 | 1.200 | 31.6 | 1 |
+| full slash, low | 77.9% | 73.7 | 1.933 | 29.7 | 2 |
+
+The sword does 44 at most with the round's aura. Times 2.87 for a Strength of 225, 0.82 for the bar and 1.05 for a
+weapon he has mastered, that is 108.7 before armour. The low parts wear 50 and 60, which pierce meets at 0.8 of that, so
+0.591 of it comes through: 48.2 on average, and 128.2 for the critical this sword makes one time in four. The full slash
+starts at 198.9, but the guard resists half of it and the swing takes two thirds longer. So he thrusts low and lightly:
+a kill in 8.4 swings, 8.9 seconds and 8.4 stamina.
+
+The simulator prints 77.9%, 45.73 a second, 8.3 swings and 8.8 seconds for the same thrust. `SwingSimulatorTests` holds
+such rows for four sheets (levels 6, 12, 35 and 60, with the round and without it), each with the command that made it.
+
 ## Where he climbs
 
 His ladder is `src/Lifestone.Client/Session/Grounds/ladder/fighter.json`. A band starts no lower than every portal on the
