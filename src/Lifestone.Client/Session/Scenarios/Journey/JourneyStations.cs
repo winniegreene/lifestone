@@ -759,8 +759,8 @@ public static class JourneyStations
                 StationKinds.Corpses => new CorpsesStation(spec.Arguments.ContainsKey(JourneyPlans.NoItemWaitArgument)),
                 StationKinds.Resupply => new ResupplyStation(SessionVisit),
                 StationKinds.TownSale => new ResupplyStation(SessionVisit with { Stop = spec.Name }),
-                StationKinds.Pathwarden => new PathwardenStation(),
-                StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey),
+                StationKinds.Pathwarden => new PathwardenStation(spec.Resumed),
+                StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey, spec.Resumed),
                 StationKinds.Quest => QuestStation.Of(spec, Create), // M6 5 Q3: the quest station, its kill and hunt-until fights this factory's own den-fight
                 StationKinds.Logistics => new LogisticsStation(forced: TripForced(spec), trigger: TripTrigger(spec), resupply: SessionVisit, accountName: _kitAccount), // M6 1 w: the login name, not the key
                 StationKinds.BuyTrip => new BuyTripStation(back: !spec.Arguments.ContainsKey(BuyTripStation.NoBackArgument), accountName: _kitAccount, fee: spec.Arguments.ContainsKey(BuyTripStation.FeeArgument)),

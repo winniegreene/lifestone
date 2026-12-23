@@ -509,7 +509,7 @@ internal static class Program
                     // Her attributes and look are her settings file's (endurance_for_coordination, look): the file is named by --settings-file, and a creation with none is refused (nothing is created from a guessed policy).
                     var creationPolicy = filePolicy ?? throw new ArgumentException("--scenario=climber-create reads her creation (endurance_for_coordination, look) from her settings file: give --settings-file");
                     var climber = JourneyPlans.ClimberAt(options.Session.Account) ?? throw new ArgumentException($"--scenario=climber-create: no climber lives on this account ({JourneyPlans.ClimberAccounts}): nothing is made or deleted");
-                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(creationPolicy.Role, dats, options.Autopilot.BuffBot), log, climber: climber.Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.OrderLine(creationPolicy.Role, options.Autopilot.BuffBot));
+                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(creationPolicy.Role, dats, options.Autopilot.BuffBot), log, climber: climber.Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.OrderLine(creationPolicy.Role, options.Autopilot.BuffBot), start: options.ClimberRecreate ? ClimberStartKind.Recreate : ClimberStartKind.Create);
                 }
                 else if (options.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotSpells)
                 {

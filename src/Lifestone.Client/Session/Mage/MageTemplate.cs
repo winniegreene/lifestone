@@ -787,12 +787,14 @@ public static class MageTemplate
     /// <param name="policy">How the character plays (its creation values, <see cref="ClimberCreationValue"/>).</param>
     /// <param name="qualities">The character's read model.</param>
     /// <param name="plan">What the credits paid for.</param>
-    public static TemplateCheck ClimberCheck(CharacterPolicy policy, PlayerQualities qualities, ClimberCreationPlan plan)
+    /// <param name="resumed">True for a character whose first journey is gone on with: the Academy's award may have raised its level, so the check is that it has spent no experience. The first journey spends none, and the level up job does.</param>
+    public static TemplateCheck ClimberCheck(CharacterPolicy policy, PlayerQualities qualities, ClimberCreationPlan plan, bool resumed = false)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(qualities);
         ArgumentNullException.ThrowIfNull(plan);
-        var checks = new List<StatCheck> { new(null, "level", qualities.Level, 1, qualities.Level == 1) };
+        var spent = qualities.TotalExperience - qualities.AvailableExperience; // ACE's Player.UpdateXpAndLevel raises both by the same amount, and only a spending lowers the second
+        var checks = new List<StatCheck> { resumed ? new(null, "experience spent", spent, 0, spent == 0) : new(null, "level", qualities.Level, 1, qualities.Level == 1) };
         for (uint id = Strength; id <= Self; id++)
         {
             long start = qualities.TryGetAttribute(id, out var attribute) ? attribute.Start : -1;

@@ -156,6 +156,9 @@ internal sealed record HeadlessOptions
     /// <summary><c>--fresh-character</c> (M4 fresh B1, D44/D45): <c>--scenario=fighter-build</c> on the Brawler or the Archer, or <c>--scenario=mage-build</c>, deletes the live character from the character list, creates and builds the template's, and purges the old copies with the mod.</summary>
     internal bool FreshCharacter { get; init; }
 
+    /// <summary><c>--climber-recreate</c>: <c>--scenario=climber-create</c> deletes a living climber that a start keeps (<see cref="ClimberStartRule"/>) and makes it again.</summary>
+    internal bool ClimberRecreate { get; init; }
+
     /// <summary><c>--mage-level</c> (M5 7 F3, D87): the level <c>--scenario=mage-build</c> builds the mage to; <see cref="MageTemplate.TargetLevel"/> (126) by default.</summary>
     internal int MageLevel { get; init; } = MageTemplate.TargetLevel;
 
@@ -529,12 +532,27 @@ internal sealed record HeadlessOptions
             fresh = false;
         }
 
+        var climberRecreate = false;
+        foreach (var argument in arguments)
+        {
+            if (argument.Name == "--climber-recreate")
+            {
+                climberRecreate = OptionValues.Switch(argument, errors, false);
+            }
+        }
+
+        if (climberRecreate && o.Scenario != HeadlessScenario.ClimberCreate)
+        {
+            errors.Add("--climber-recreate: only --scenario=climber-create takes it");
+            climberRecreate = false;
+        }
+
         if (o.Scenario == HeadlessScenario.ClimberCreate)
         {
-            // M6 D7: the standing job's Winnie is never re-created without the owner's word, so the re-create is asked for in words; the character is always Winnie (BSD Mage's runs are another scenario's).
+            // The re-create is asked for in words. The character is the account's climber (JourneyPlans.ClimberAt); BSD Mage's runs are another scenario's.
             if (!fresh)
             {
-                errors.Add("--scenario=climber-create: it deletes the live Winnie and creates a new one, so it needs --fresh-character");
+                errors.Add("--scenario=climber-create: it deletes the account's living climber, unless a start keeps it, and creates a new one, so it needs --fresh-character");
             }
 
             if (session.Character is not null || o.CreateCharacter is not null)
@@ -663,7 +681,7 @@ internal sealed record HeadlessOptions
             }
         }
 
-        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
+        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, ClimberRecreate = climberRecreate, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
     }
 
     private static string? Required(CommandLineArgument argument, List<string> errors, string what)

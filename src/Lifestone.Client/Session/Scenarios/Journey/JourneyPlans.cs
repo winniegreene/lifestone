@@ -29,6 +29,9 @@ public sealed record StationSpec(string Name, string Kind, StationNeeds? NeedsOv
     /// </summary>
     public string? BesideBot { get; init; }
 
+    /// <summary>True for the station a first journey goes on with after a run was cut short (<see cref="JourneyResume"/>): it starts from the middle.</summary>
+    public bool Resumed { get; init; }
+
     private static readonly IReadOnlyDictionary<string, string> Empty = new Dictionary<string, string>(StringComparer.Ordinal);
 }
 

@@ -79,6 +79,7 @@ public sealed partial class ClimberStartRunner : Node
     private HuntingGround _ground = null!;
     private string? _waitFile;
     private string? _optionError;
+    private ClimberStartKind _start;
     private bool _buffBot;
     private CharacterPolicy _policy = CharacterPolicy.Other;
     private Task<(IReadOnlyList<uint> Classes, MageTemplate.ClimberCreationPlan Plan)>? _creationLoad;
@@ -121,7 +122,11 @@ public sealed partial class ClimberStartRunner : Node
         errors.AddRange(autopilot.Errors);
         if (plan is null)
         {
+            // No climber's plan stands in for another's: a run that knows no climber makes and deletes nobody.
             errors.Add($"--login-check=climber-start: the account is not a climber's ({JourneyPlans.ClimberAccounts})");
+            Log.Error(LogCategory, LinePrefix + string.Join("; ", errors));
+            main.GetTree().Quit(1);
+            return;
         }
 
         string? waitFile = null;
@@ -137,16 +142,23 @@ public sealed partial class ClimberStartRunner : Node
             }
         }
 
+        // The creation's attributes and look are her settings file's (endurance_for_coordination, look): read here, from the store the level up job reads afterwards. A file not there yet is written as the first file, which names no role: it creates
+        // her as the traditional mage, and the start rule refuses it for a climber of another role.
+        var layouts = ui.Manager?.Services.ScreenLayouts;
+        var policy = layouts is not null
+            ? CharacterPolicy.Of(Lifestone.Game.Preferences.AutopilotSettingsHost.Load(layouts, AutopilotSettingsFile.NameFor(plan.Character, parsed)).Settings)
+            : CharacterPolicy.Other;
+        var start = services.Options.Play.ClimberStart;
+        if (ClimberStartRule.Refusal(plan, policy, start) is { } refusal)
+        {
+            errors.Add(refusal);
+        }
+
         foreach (var error in errors)
         {
             Log.Error(LogCategory, LinePrefix + error);
         }
 
-        // The creation's attributes and look are her settings file's (endurance_for_coordination, look): read here, from the store the level up job reads afterwards. A file not there yet is written as the first file, which creates her as the traditional mage.
-        var layouts = ui.Manager?.Services.ScreenLayouts;
-        var policy = layouts is not null && plan is not null
-            ? CharacterPolicy.Of(Lifestone.Game.Preferences.AutopilotSettingsHost.Load(layouts, AutopilotSettingsFile.NameFor(plan.Character, parsed)).Settings)
-            : CharacterPolicy.Other;
         var runner = new ClimberStartRunner
         {
             _policy = policy,
@@ -158,7 +170,8 @@ public sealed partial class ClimberStartRunner : Node
             _mode = mode,
             _ui = ui,
             _dats = dats,
-            _plan = plan ?? JourneyPlans.Climber,
+            _plan = plan,
+            _start = start,
             _arguments = arguments,
             _ground = JourneyLimits.FightOf(arguments).GroundProfile,
             _waitFile = waitFile,
@@ -169,9 +182,15 @@ public sealed partial class ClimberStartRunner : Node
         runner._creationLoad = Task.Run(() => ((IReadOnlyList<uint>)HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(policy.Role, dats, runner._buffBot)));
         (runner._spells, runner._den) = JourneyLegRunner.StartLoads(dats, runner._plan, runner._ground);
         main.AddChild(runner);
+        var what = !plan.KeepsLiving ? "is re-created through the retail screens, her journey" : start switch
+        {
+            ClimberStartKind.Resume => "is entered as it stands, what is left of the journey",
+            ClimberStartKind.Recreate => "is deleted and made again through the retail screens, the journey",
+            _ => "is made through the retail screens unless one lives, the journey",
+        };
         Log.Info(
             LogCategory,
-            LinePrefix + $"installed: {runner._plan.Character} on the account '{runner._plan.Account}' is re-created through the retail screens, her journey '{runner._plan.Name}' runs in this session, and the level up job follows in this window only when the gate allows",
+            LinePrefix + $"installed: {plan.Character} on the account '{plan.Account}' {what} '{plan.Name}' runs in this session, and the level up job follows in this window only when the gate allows",
             ("wait_file", waitFile is null ? "none" : "given"),
             ("autopilot_start", AutopilotHostOptions.FromArguments(parsed).StartAtLogin),
             ("journey_limit_s", runner._journeyLimit),
@@ -268,7 +287,7 @@ public sealed partial class ClimberStartRunner : Node
         }
 
         var (classes, plan) = load.Result;
-        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.OrderLine(_policy.Role, _buffBot), screens: new ClimberScreens(_ui, session));
+        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.OrderLine(_policy.Role, _buffBot), screens: new ClimberScreens(_ui, session), start: _start);
         Go(Phase.List, "list");
     }
 
@@ -364,6 +383,7 @@ public sealed partial class ClimberStartRunner : Node
 
     private void BeginJourney(IGameSessionView session)
     {
+        _plan = _creation!.Journey; // a resume plays what is left of the journey
         // A climber that banks with the buff bot has its policy laid by the level up job alone: laid here, the journey's stop at the bot would ask for its bank too (BuffBotStation).
         if (!_policy.BanksWithBuffBot)
         {
