@@ -376,6 +376,19 @@ public sealed class SwingRunTests
     }
 
     [Fact]
+    public void A_kill_whose_end_message_never_comes_is_a_kill_after_one_cancel()
+    {
+        _rig.Blows.Enqueue(Blow.Kill);
+        Assert.True(Start());
+        Until(() => !_rig.Lives(SwingScriptRig.Target));
+        _rig.Forgets();
+        var at = _rig.Now;
+        Until(() => _run.State == SwingState.Ended, 20);
+        Assert.Equal((SwingEnd.Killed, 1, 1), (_run.Report.End, _rig.Asks, _rig.Cancels));
+        Assert.Equal(HuntScenario.KillDoneSeconds + ActionPolicy.CancelAttackSeconds, _rig.Now - at, 0.3);
+    }
+
+    [Fact]
     public void Nothing_is_sent_from_where_the_server_would_not_swing()
     {
         (string Why, Action Set, Action Clear)[] cases =
@@ -383,6 +396,7 @@ public sealed class SwingRunTests
             ("melee stance", () => _rig.A.Mode(1), () => _rig.A.Mode(2)),
             ("in the air", () => _rig.Me.Airborne = true, () => _rig.Me.Airborne = false),
             ("a walk is under way", () => _rig.Me.Moving = true, () => _rig.Me.Moving = false),
+            ("not this run's", () => _rig.A.OwnMotion(AttackRig.SlashMed), () => _rig.A.Done(AttackRig.Over)),
             ("the server swings from 4.0 m", () => _rig.Step(SwingScriptRig.Target, 4.1f), () => _rig.Step(SwingScriptRig.Target, 3f)),
             ("something stands between", () => _rig.LineClear = false, () => _rig.LineClear = true),
             ("TODO(swing-reach-unknown)", () => _rig.BodiesKnown = false, () => _rig.BodiesKnown = true),

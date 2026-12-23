@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -132,6 +133,14 @@ public sealed class CombatArchitectureTests
         Requires(Hunt, typeof(CastElement), nameof(CastElement.LinesOn));
         Requires(typeof(WarBoltPick), typeof(CastElement), nameof(CastElement.LinesOn));
         Requires(Journey, typeof(WarBoltPick), nameof(WarBoltPick.ChooseCastableFor));
+    }
+
+    /// <summary>An attack sent while the server holds a target is swallowed without an answer, so the one class that knows what it holds sends them all; the hunt's own loop keeps its own count.</summary>
+    [Fact]
+    public void Only_the_swing_run_and_the_hunts_loop_send_an_attack()
+    {
+        Owners(typeof(IActionApi), nameof(IActionApi.Attack), typeof(SwingRun), typeof(HuntScenario));
+        Requires(typeof(SwingRun), typeof(SwingReach), nameof(SwingReach.Read));
     }
 
     [Fact]

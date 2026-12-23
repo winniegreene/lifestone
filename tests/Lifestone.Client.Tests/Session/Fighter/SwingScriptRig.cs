@@ -221,6 +221,9 @@ internal sealed class SwingScriptRig : IGameSessionView
         return handle;
     }
 
+    /// <summary>The server never does what it was about to do: no end message comes by itself.</summary>
+    public void Forgets() => _due.Clear();
+
     /// <summary>The server holds a target the client knows nothing of.</summary>
     public void HoldsUnseen(uint guid)
     {
@@ -250,7 +253,8 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     private bool IsBusy => Now < _busyUntil;
 
-    private bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && c.Alive;
+    /// <summary>Whether a creature is alive on the server.</summary>
+    public bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && c.Alive;
 
     private bool InReach(uint guid) => State.Objects.TryGet(guid, out var o) && o.Position is { } at && at.Origin.Y - _body.Y - (2 * BodyRadius) <= SwingReach.StickyMetres;
 
