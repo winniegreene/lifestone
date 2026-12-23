@@ -57,6 +57,9 @@ internal sealed class SwingScriptRig : IGameSessionView
     public const double ChargeSeconds = 1.5;
     public const float BodyRadius = 0.3f;
     private const uint Cell = 0x860201AD;
+    private const ushort Ready = 0x03;
+    private const uint Kit = 0x80000501;
+    private const uint Potion = 0x80000502;
     private const uint YoureTooBusy = 0x1D;
     private const uint YouChargedTooFar = 0x3D;
 
@@ -80,6 +83,9 @@ internal sealed class SwingScriptRig : IGameSessionView
         A = new AttackRig();
         A.Api.Move.Bind(_body, runByDefault: false);
         A.Api.UseShots(_shots);
+        A.W.Describe(pack: [new ContentDesc(Kit, 0), new ContentDesc(Potion, 0)]);
+        A.W.Item(Kit, ReducerHarness.PlayerGuid);
+        A.W.Item(Potion, ReducerHarness.PlayerGuid);
         A.Mode(2);
         Place(Target, TargetName, 3.0f);
     }
@@ -121,6 +127,15 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     /// <summary>The client gets a second end message this many seconds after the server sent it.</summary>
     public double LateEndDelay { get; set; }
+
+    /// <summary>The server is slow: an attack it took shows no sign until this is false again.</summary>
+    public bool Silent { get; set; }
+
+    /// <summary>Second end messages the client has got.</summary>
+    public int LateEndsRead { get; private set; }
+
+    /// <summary>At the end of the swing under way the server sees the target out of its reach, for that moment only.</summary>
+    public bool StepsOff { get; set; }
 
     /// <summary>Attacks the server swallowed without an answer.</summary>
     public int Swallowed { get; private set; }
@@ -179,6 +194,24 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     /// <summary>He is busy on the server: a kit's or a drink's motion (<c>Healer.DoHealMotion</c>, <c>Player.ApplyConsumable</c>).</summary>
     public void Busy(double seconds) => _busyUntil = Now + seconds;
+
+    /// <summary>He uses a healing kit on himself, and its motion keeps him busy.</summary>
+    public ActionHandle UseKit(double seconds) => Use(seconds, () => A.Api.UseWithTarget(Kit, ReducerHarness.PlayerGuid, ActionSource.Automation));
+
+    /// <summary>He drinks a potion, and its motion keeps him busy.</summary>
+    public ActionHandle Drink(double seconds) => Use(seconds, () => A.Api.Drink(Potion, ActionSource.Automation));
+
+    private ActionHandle Use(double seconds, Func<ActionHandle> use)
+    {
+        var handle = use();
+        Busy(seconds);
+        After(seconds, () =>
+        {
+            A.W.UseDone();
+            A.OwnMotion(Ready);
+        });
+        return handle;
+    }
 
     /// <summary>The server holds a target the client knows nothing of.</summary>
     public void HoldsUnseen(uint guid)
@@ -290,6 +323,12 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     private void Begin(uint target, int sequence)
     {
+        if (Silent)
+        {
+            After(StepSeconds, () => Begin(target, sequence));
+            return;
+        }
+
         var way = Ways.TryDequeue(out var next) ? next : Way.Turn;
         if (way == Way.Turn)
         {
@@ -343,7 +382,11 @@ internal sealed class SwingScriptRig : IGameSessionView
         if (_held == 0)
         {
             SecondEnds++;
-            After(LateEndDelay, () => A.Done(AttackRig.Over));
+            After(LateEndDelay, () =>
+            {
+                A.Done(AttackRig.Over);
+                LateEndsRead++;
+            });
             return;
         }
 
@@ -366,7 +409,9 @@ internal sealed class SwingScriptRig : IGameSessionView
             _attacking = false;
             var power = FetchPower();
             _refillAt = Now + power;
-            if (Lives(target) && InReach(target) && !IsBusy && !_cancelled)
+            var near = InReach(target) && !StepsOff;
+            StepsOff = false;
+            if (Lives(target) && near && !IsBusy && !_cancelled)
             {
                 A.Done(0);
                 After(power, () => Swing(target, sequence, again: true));
