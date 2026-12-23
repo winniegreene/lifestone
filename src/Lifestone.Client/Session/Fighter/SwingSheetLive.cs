@@ -125,7 +125,7 @@ public static class SwingSheetLive
             cuts[bit] = Math.Max(cleaves, Has(SwingMath.RendingOf(bit)) ? SwingMath.Rending(attack.Base) : 1);
         }
 
-        var criticalRating = Rating(q, CriticalRating) + Own(q, AugmentationCritical) + gearCritical;
+        var criticalRating = Own(q, CriticalRating) + Enchanted(q, CriticalRating) + Own(q, AugmentationCritical) + gearCritical;
         var weapon = new SwingWeapon(
             main.Name,
             w.DamageType,
@@ -148,9 +148,8 @@ public static class SwingSheetLive
                 burden,
                 SwingMath.StaminaShare((uint)endurance))
             {
-                DamageRating = Rating(q, DamageRating) - Rating(q, WeaknessRating) + (3 * Own(q, AugmentationDamage)) + Own(q, LuminanceDamage) + gearDamage
-                    + (a.LongDescription?.Contains(GearScore.ToughToMaster, StringComparison.OrdinalIgnoreCase) == true ? 0 : Mastery),
-                CriticalDamageRating = Rating(q, CriticalDamageRating) + (3 * Own(q, AugmentationCriticalDamage)) + Own(q, LuminanceCriticalDamage) + gearCriticalDamage,
+                DamageRating = Own(q, DamageRating) + Enchanted(q, DamageRating) - Enchanted(q, WeaknessRating) + (3 * Own(q, AugmentationDamage)) + Own(q, LuminanceDamage) + gearDamage + (CasterWar.IsTough(a) ? 0 : Mastery),
+                CriticalDamageRating = Own(q, CriticalDamageRating) + Enchanted(q, CriticalDamageRating) + (3 * Own(q, AugmentationCriticalDamage)) + Own(q, LuminanceCriticalDamage) + gearCriticalDamage,
             },
             unknown);
     }
@@ -173,8 +172,8 @@ public static class SwingSheetLive
 
     private static int Own(PlayerQualities q, uint id) => q.TryGetInt(id, out var value) ? value : 0;
 
-    /// <summary>A rating of his own and what the enchantments on him add to it (<c>EnchantmentManager.GetRating</c>).</summary>
-    private static int Rating(PlayerQualities q, uint id) => Own(q, id) + (int)Math.Round(EnchantmentRules.Adds(q.Enchantments, EnchantmentRules.IntKind, id));
+    /// <summary>What the enchantments on him add to a rating (<c>EnchantmentManager.GetRating</c>).</summary>
+    private static int Enchanted(PlayerQualities q, uint id) => (int)Math.Round(EnchantmentRules.Adds(q.Enchantments, EnchantmentRules.IntKind, id));
 
     /// <summary>
     /// What his auras add to a weapon's damage, time and offence (<c>EnchantmentManager.GetDamageBonus</c>, <c>GetWeaponSpeedMod</c>, <c>GetAttackMod</c>). ACE reads each from two properties, and the spell table uses

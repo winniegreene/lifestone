@@ -72,9 +72,10 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
         }
 
         var answer = him is null || _motions is null
-            ? new SwingAnswer(null, null, null, "No swing can be chosen yet: the weapon in hand, the skill with it or the animations are not known.", unknown)
-            : Of(him, SwingTarget.Of(wcid, skills, unknown), _motions, margin) with { Unknown = unknown };
-        foreach (var todo in unknown.Where(_said.Add))
+            ? new SwingAnswer(null, null, null, "No swing can be chosen yet: the weapon in hand, the skill with it or the animations are not known.", [])
+            : Of(him, SwingTarget.Of(wcid, skills, unknown), _motions, margin);
+        answer = answer with { Unknown = [.. unknown, .. answer.Unknown] };
+        foreach (var todo in answer.Unknown.Where(_said.Add))
         {
             log.Warn(LogCategory, todo);
         }
