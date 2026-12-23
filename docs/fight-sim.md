@@ -142,8 +142,8 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
 - **`--packs-reuse`** (on `packs`) keeps the rows an existing packs file holds and fights only the packs it lacks.
 - **`--build FILE`** (every command) fights as a build grown on the base character: the build file's six starting
   attributes, grown to `--build-level` (default the base's level) by the climber's own spending rules, with her buffs
-  re-cast at the grown skills (`--build-buffs self`, the default) or kept as saved (`--build-buffs base`). **`grow
-  --build FILE`** prints the grown build stat by stat beside the base as saved. See
+  re-cast at the grown skills (`--build-buffs self`, the default), kept as saved (`--build-buffs base`), or the buff
+  bot's round and what it does not hold (`--build-buffs bot`). **`grow --build FILE`** prints the grown build stat by stat beside the base as saved. See
   [dungeon-fit.md](dungeon-fit.md), "A build at any level".
 - **`kills` rows** also hold `magic_defense`, the creature's Magic Defense as ACE reads it with its buffs in
   (`GetEffectiveMagicDefense`), and `land`, the chance her chosen bolt is not resisted. That chance is ACE's resist

@@ -55,8 +55,9 @@ internal static class Program
           have no heals in them (TODO(fight-sim-swing-heals)): his death chances are those of a man who never heals.
 
           --build FILE        every command: fight as the build of FILE grown to --build-level (default: the base's level) on the base character, in memory (docs/dungeon-fit.md, "A build at any level")
-          --build-buffs self|base
-                              with --build: her buffs as she casts them herself at the build's skills (self, the default), or the base's as saved (base, the buff bot's included)
+          --build-buffs self|base|bot
+                              with --build: her buffs as she casts them herself at the build's skills (self, the default), the base's as saved (base, the buff bot's included), or the round
+                              the build's kind asks the buff bot for, with her own lines the round does not hold (bot)
 
           --her NAME          the character (default: the character that logged in last)
           --her-sheet FILE    every command: her built from a sheet file's save (fight-sim sheet wrote it) instead of the shard: her rows through ACE's own restore, checked against the figures the file records
@@ -310,8 +311,8 @@ internal sealed record Options
     /// <summary>dungeon-fit: the level the build is grown to (null: the base's level).</summary>
     public int? BuildLevel { get; init; }
 
-    /// <summary>dungeon-fit: keep the base's buffs as saved on the build (bot buffs included), instead of her own at the build's skills.</summary>
-    public bool BuildBaseBuffs { get; init; }
+    /// <summary>dungeon-fit: what stands on the build (<see cref="Lifestone.FightSim.Build.Buffs"/>).</summary>
+    public Lifestone.FightSim.Build.Buffs BuildBuffs { get; init; }
 
     /// <summary>Spells to stand on her as enchantments, by name, separated by semicolons: each replaces whatever of its category is on her (<see cref="World.SetEnchantments"/>).</summary>
     public string? Enchant { get; init; }
@@ -451,7 +452,7 @@ internal sealed record Options
                 "--round-trip" => o with { RoundTrip = true },
                 "--build" => o with { Build = Path.GetFullPath(Next()) },
                 "--build-level" => o with { BuildLevel = Int() },
-                "--build-buffs" => o with { BuildBaseBuffs = Next() switch { "base" => true, "self" => false, var v => throw new ArgumentException($"--build-buffs takes self or base, not '{v}'") } },
+                "--build-buffs" => o with { BuildBuffs = Next() switch { "self" => Lifestone.FightSim.Build.Buffs.Self, "base" => Lifestone.FightSim.Build.Buffs.Base, "bot" => Lifestone.FightSim.Build.Buffs.Bot, var v => throw new ArgumentException($"--build-buffs takes self, base or bot, not '{v}'") } },
                 "--quests" => o with { Quests = Next() },
                 "--enchant" => o with { Enchant = Next() },
                 "--at-once" => o with { AtOnce = Int() },

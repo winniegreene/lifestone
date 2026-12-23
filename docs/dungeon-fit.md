@@ -307,7 +307,8 @@ How the figures are applied:
 - A skill she has not trained is trained in memory, and the printed line says so.
 - Nothing is saved: the shard is never written.
 
-`-Bars`, `-Wield`, `-With` and `-Quests` are the simulator's `--bars`, `--wield`, `--with` and `--quests`.
+`-Bars`, `-Wield`, `-Wear`, `-Enchant`, `-With` and `-Quests` are the simulator's `--bars`, `--wield`, `--wear`,
+`--enchant`, `--with` and `--quests`.
 
 ## A build at any level (`-Build`)
 
@@ -332,6 +333,9 @@ pwsh -File tools\fight-sim.ps1 grow --her Qwinnie --build cache\dungeon-fit\buil
   credits (PlayerFactory.ValidateAttributeCredits; 330 for her heritage, from the CharGen dat).
 - `-Her` is the base: it gives her heritage, the skills she chose at creation, her spell book, what she wears and
   wields. The run's folder is named after the build file.
+- `"plays_as": "fighter"` makes the build a swordsman, by the word of the settings file. Without it, or with `climber`,
+  it is a war mage. The base must have the skills specialised that the kind's creation specialises, or the build is
+  refused.
 
 **Growing it** (`BuildGrowth`, in the client beside the spending rules). It makes the same projection the ladder
 already makes of the climber (`SpellPlan`'s planned War Magic), for any starting attributes:
@@ -340,7 +344,7 @@ already makes of the climber (`SpellPlan`'s planned War Magic), for any starting
   each skill trained once the credits cover it;
 - the spend is the climber's planner (`MageSpendingPlanner.Compute`) with her shares, the ladder's caps, the Strength
   floor, the health floor bought on her way to the level from the build's own Endurance, and the buff pushes;
-- given a role, the credit order, the shares and the buffs are that role's. A swordsman's build also counts the ranks his
+- the credit order, the shares and the buffs are those of the build's kind. A swordsman's build also counts the ranks his
   creation gives for nothing and the every-attribute and every-skill floors ([hazzard.md](hazzard.md)); a mage's does not
   (`TODO(dungeon-fit-build-floors)`).
 
@@ -377,6 +381,9 @@ Every rank is within 3 of hers.
   - `TODO(dungeon-fit-build-components)`: the cycle casts a level only when her pack holds its components, and her
     pack is a moment of a run too. The build counts every level's components as held.
 - `base`: her buffs as saved, the buff bot's included.
+- `bot`: the round the build's kind asks the buff bot for (`CharacterRole.BuffBotRound`), every line at its own level VII,
+  then each line of its own cycle whose level is above the round's or that the round does not hold. A kind that buys its
+  own buffs' ranks buys none for a line the bot covers.
 - Her book on 2026-11-22 holds level VII of 26 of the 31 lines, and her own build at 73 casts all 31: 26 at VII and 5
   at VI (`fight-sim grow --her Qwinnie --build qwinnie.json --build-level 73`). Her own passes in sprint 16 cast level
   VII of 23 lines (the run's level-up log, "You cast ... on yourself").

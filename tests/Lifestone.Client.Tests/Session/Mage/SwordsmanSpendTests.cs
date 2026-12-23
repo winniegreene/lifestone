@@ -432,12 +432,12 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         var table = XpTableData.Load(fixture.Dats);
         var creation = ClimberCreateScenario.PlanOf(His, fixture.Dats, buffBot: false);
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot: null);
-        var build = new CharacterBuild("a swordsman", null, climb.Qualities.Attributes.ToDictionary(a => a.Key, a => a.Value.Start));
+        var build = new CharacterBuild("a swordsman", null, climb.Qualities.Attributes.ToDictionary(a => a.Key, a => a.Value.Start)) { Role = His };
         for (var level = 2; level <= Top; level++)
         {
             climb.To(level);
             var q = climb.Qualities;
-            var grown = BuildGrowth.Grow(table, HisLadder, build, level, creation, strengthWant: 0, static (_, _) => false, role: His, prices: new CastPrices(climb.View.Spell, SpendClimb.Pieces(level)));
+            var grown = BuildGrowth.Grow(table, HisLadder, build, level, creation, strengthWant: 0, static (_, _) => false, prices: new CastPrices(climb.View.Spell, SpendClimb.Pieces(level)));
             Assert.Equal(climb.TrainedAt.Keys, grown.Trained);
             Assert.Equal(grown.Plan.Targets.Count, grown.Plan.Targets.DistinctBy(t => (t.Kind, t.Id)).Count());
             if (level >= LastBuffPaid)

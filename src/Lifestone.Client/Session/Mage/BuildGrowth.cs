@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
@@ -18,6 +20,9 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Start">Each attribute's starting value, by id (<see cref="MageTemplate.Strength"/> to <see cref="MageTemplate.Self"/>).</param>
 public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictionary<uint, uint> Start)
 {
+    /// <summary>The kind of climber it is, whose credits, shares and buffs it grows by: the build file's <c>plays_as</c>, a war mage without one.</summary>
+    public CharacterRole Role { get; init; } = CharacterRole.WarMage;
+
     /// <summary>ACE's bounds on one starting attribute (PlayerFactory.ValidateAttributeCredits, PlayerFactory.cs:622 @95ef426d).</summary>
     public const uint LowestStart = 10, HighestStart = 100;
 
@@ -27,6 +32,7 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 
     /// <summary>
     /// Reads a build file: <c>{"name": "...", "base": "Qwinnie", "start": {"Strength": 10, "Endurance": 10, ...}}</c>. Every attribute must be given; "Willpower" is read as Self (the attribute's retail name).
+    /// <c>"plays_as": "fighter"</c> makes it a swordsman, by the settings file's word (<see cref="AutopilotPlaysAs"/>).
     /// </summary>
     /// <param name="json">The file's text.</param>
     public static CharacterBuild Parse(string json)
@@ -35,6 +41,12 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
         var root = doc.RootElement;
         var name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "a build" : "a build";
         var baseName = root.TryGetProperty("base", out var b) ? b.GetString() : null;
+        var playsAs = AutopilotPlaysAs.Climber;
+        if (root.TryGetProperty(AutopilotSettingsFile.PlaysAsKey, out var plays) && !(Enum.TryParse(plays.GetString(), ignoreCase: true, out playsAs) && playsAs is AutopilotPlaysAs.Climber or AutopilotPlaysAs.Fighter))
+        {
+            throw new FormatException($"the build's {AutopilotSettingsFile.PlaysAsKey} is '{plays}', and a build is a climber or a fighter");
+        }
+
         if (!root.TryGetProperty("start", out var start) || start.ValueKind != JsonValueKind.Object)
         {
             throw new FormatException("a build file needs \"start\": the six starting attributes, e.g. {\"Strength\": 10, \"Endurance\": 100, ...}");
@@ -59,7 +71,7 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
             throw new FormatException("the build's start lacks " + string.Join(", ", missing));
         }
 
-        return new CharacterBuild(name, baseName, values);
+        return new CharacterBuild(name, baseName, values) { Role = CharacterRole.Of(playsAs) };
     }
 
     /// <summary>
@@ -129,9 +141,9 @@ public static class BuildGrowth
     /// <param name="strengthWant">The base Strength her load needs (<see cref="StrengthFloor"/>'s want): the floor buys the ranks from the build's start to it.</param>
     /// <param name="knows">Whether she knows a buff line's level (her spell book), for the pushes.</param>
     /// <param name="creditNeeded">Whether a skill the creation's last lines hold is needed (the ladder's own test); null: none of them.</param>
-    /// <param name="role">The role the build plays. Null (the default): the war mage's.</param>
+    /// <param name="bot">The buff bot's profile that covers its lines, for a role that buys its own buffs' ranks. Null: no bot.</param>
     /// <param name="prices">What its casts cost in mana, for a role that buys its own buffs' ranks (<see cref="SpendSplit.OwnBuffs"/>). Null: that is not known, the experience alone decides, and each push says so.</param>
-    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, CharacterRole? role = null, CastPrices? prices = null)
+    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, BuffBotProfile? bot = null, CastPrices? prices = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -139,7 +151,7 @@ public static class BuildGrowth
         ArgumentNullException.ThrowIfNull(creation);
         ArgumentNullException.ThrowIfNull(knows);
         ArgumentOutOfRangeException.ThrowIfLessThan(level, 1);
-        role ??= CharacterRole.WarMage;
+        var role = build.Role;
         var split = SpendSplit.At(role, level, ladder.StatCap is not null, MageBuild.Traditional);
 
         // The credits: what the creation left and each level's from 2 up (ACE adds the XpTable's entry at each level a gain crosses, Player_Xp.cs:295-296 @95ef426d), spent on the order while they cover its next line.
@@ -190,7 +202,7 @@ public static class BuildGrowth
             q.IsKnown = true; // a skill of a sheet that is not known reads as nothing (SkillRules.TryBase), its ranks too: a mage's push below is made on such a sheet, and her recorded builds rest on it
             q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
             q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
-            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot: null, prices);
+            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot, prices);
             plan = pushes.Count == 0 ? plan : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
         }
         else

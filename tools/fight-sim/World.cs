@@ -149,7 +149,7 @@ internal static class World
 
         // dungeon-fit: a build grown to a level on the base (Build.Apply), after her caster and before the stand-in enchantments, the what-if sheet and the bars, so each stands on the build (its own buffs take every other off).
         var her = RestoreHer(options.Her, options.Wield, wear: options.Wear);
-        Console.WriteLine(Build.Apply(her, options.Build!, options.BuildLevel ?? her.Level ?? 1, options.BuildBaseBuffs));
+        Console.WriteLine(Build.Apply(her, options.Build!, options.BuildLevel ?? her.Level ?? 1, options.BuildBuffs));
         if (options.Enchant is not null)
         {
             Console.WriteLine(SetEnchantments(her, options.Enchant));

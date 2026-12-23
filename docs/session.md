@@ -7055,7 +7055,7 @@ all: her kills 24 minutes, the first pack round 25,773 packs in 13 minutes over 
 - `BuildGrowth` (client, `Session/Mage`) grows it to a level by the climber's own rules: the XpTable's experience, the
   creation's credits on the climber's order, and the planner with her shares, caps, Strength floor, health floor from
   the build's Endurance, and buff pushes.
-- `fight-sim --build FILE [--build-level N] [--build-buffs self|base]` puts it on the base character through ACE's
+- `fight-sim --build FILE [--build-level N] [--build-buffs self|base|bot]` puts it on the base character through ACE's
   fields.
   - `self` (the default) takes off every enchantment but her gear's and her vitae, then casts each line of her buff
     cycle that lands on her (`BuffProfiles.Climber`), in its order, as the cycle chooses: the highest level her book holds
