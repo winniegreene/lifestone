@@ -508,7 +508,7 @@ internal static class Program
                     // M6 item 14 S3: the credits are planned in the order of the buff bot's option (--autopilot-buff-bot, on by default), the order the level up job then trains by.
                     // Her attributes and look are her settings file's (endurance_for_coordination, look): the file is named by --settings-file, and a creation with none is refused (nothing is created from a guessed policy).
                     var creationPolicy = filePolicy ?? throw new ArgumentException("--scenario=climber-create reads her creation (endurance_for_coordination, look) from her settings file: give --settings-file");
-                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, options.Autopilot.BuffBot), log, climber: JourneyPlans.ClimberOn(options.Session.Account).Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.ClimberOrderLine(options.Autopilot.BuffBot));
+                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(creationPolicy.Role, dats, options.Autopilot.BuffBot), log, climber: JourneyPlans.ClimberOn(options.Session.Account).Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.OrderLine(creationPolicy.Role, options.Autopilot.BuffBot));
                 }
                 else if (options.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotSpells)
                 {

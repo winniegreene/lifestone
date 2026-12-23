@@ -127,7 +127,7 @@ public sealed class AutopilotGroundRules
     /// <summary>The rules of <paramref name="settings"/> over <paramref name="committed"/>.</summary>
     /// <param name="file">The file's name.</param>
     /// <param name="settings">The file's values.</param>
-    /// <param name="committed">The committed ladder (<see cref="LadderLoader.WarMage"/>).</param>
+    /// <param name="committed">The committed ladder of the character's role (<see cref="LadderLoader.For(Mage.CharacterRole)"/>).</param>
     /// <param name="catalog">The keys of every ground with a profile (<see cref="GroundCatalog.All"/>).</param>
     /// <param name="holdOverride"><c>--autopilot-hold-grounds</c>'s grounds when it was given, else null.</param>
     /// <param name="policy">How the character plays: its <see cref="Mage.CharacterPolicy.CheatFree"/> refuses <c>restock = grant</c>. Null: the file's own (<see cref="Mage.CharacterPolicy.Of"/>).</param>
@@ -141,14 +141,14 @@ public sealed class AutopilotGroundRules
         return new AutopilotGroundRules(file, settings, committed, catalog.ToHashSet(StringComparer.Ordinal), holdOverride?.ToHashSet(StringComparer.Ordinal), policy ?? Mage.CharacterPolicy.Of(settings), questOverride);
     }
 
-    /// <summary>The rules of the war mage's ladder and the ground catalog.</summary>
+    /// <summary>The rules of the character's role's ladder and the ground catalog.</summary>
     /// <param name="file">The file's name.</param>
     /// <param name="settings">The file's values.</param>
     /// <param name="holdOverride"><c>--autopilot-hold-grounds</c>'s grounds when it was given, else null.</param>
     /// <param name="policy">How the character plays: its <see cref="Mage.CharacterPolicy.CheatFree"/> refuses <c>restock = grant</c>. Null: the file's own (<see cref="Mage.CharacterPolicy.Of"/>).</param>
     /// <param name="questOverride"><c>--autopilot-ladder-quests</c>'s value when it was given, else null.</param>
     public static AutopilotGroundRules Of(string file, AutopilotSettings settings, IEnumerable<string>? holdOverride = null, Mage.CharacterPolicy? policy = null, string? questOverride = null) =>
-        Of(file, settings, LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), holdOverride, policy, questOverride);
+        Of(file, settings, LadderLoader.For((policy ?? Mage.CharacterPolicy.Of(settings)).Role), GroundCatalog.All.Select(g => g.Key), holdOverride, policy, questOverride);
 
     /// <summary>
     /// The quest's word in force at <paramref name="level"/>: the file's (levels are <c>auto</c> there, <c>command</c> elsewhere), or today's word for a quest the file does not name (<see cref="AutopilotSettingsFile.QuestDefaults()"/>);

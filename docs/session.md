@@ -3629,7 +3629,7 @@ The sprint file allows Lodge from 10, Cave from 15 and Abode from 20. The first 
 
 **The wear rule.** ACE refuses a clothing piece while a worn piece's `ClothingPriority` overlaps it (`Creature_Equipment.cs:50-58` and `:93-101` @95ef426d). The pinned world SQL gives the Robe 40439 the priority 0x17F00 (outerwear, head and feet), the Gauntlets 33606 0x8000, the Sollerets 33605 0x10000 (feet), and the Trinket 41513 none (ValidLocations 0x04000000). A new character wears starter shoes (`PlayerFactory.cs:109-130` @95ef426d), which block the robe and the sollerets. The station takes off a starter piece in the way (Unwield, then check), wears the robe, gauntlets and trinket, and leaves the sollerets in the pack while the robe covers the feet: the verdict's `blocked=1`, a WARN line, and `TODO(m6-pathwarden-robe-covers-feet)` (robe or sollerets is the owner's choice; the robe carries five spells and armour level 50 over the whole body, the sollerets 120 over the feet). `pathwarden_done=yes` needs the stamp, the trinket worn and every piece worn or blocked by name; `trinket_worn` reads the trinket alone. The chest's carry gate and the clothing the station sheds are section 64's, and the hand armour's coverage rule section 102's.
 
-**The climber is never granted or placed.** The player tools' one send path refuses every item, experience, place, spell-learn and corpses-rot request while the character in the world is cheat-free: its own settings file says `plays_as = climber` and `cheat_free = on` (`GameState.Policy`, `CharacterPolicy.CheatFree`; section 220, "Who she is"), whatever its name. The outcome is Refused, its text names the two keys, one WARNING goes to the session log, and nothing is sent or counted. `quest has`, `status`, `where` and the character purge are not refused. There is no opt-in.
+**The climber is never granted or placed.** The player tools' one send path refuses every item, experience, place, spell-learn and corpses-rot request while the character in the world is cheat-free: its own settings file says `plays_as = climber` or `fighter`, and `cheat_free = on` (`GameState.Policy`, `CharacterPolicy.CheatFree`; section 220, "Who she is"), whatever its name. The outcome is Refused, its text names the two keys, one WARNING goes to the session log, and nothing is sent or counted. `quest has`, `status`, `where` and the character purge are not refused. There is no opt-in.
 
 ## 60. The Academy by play (AcademyStation, QuestStepLeg, quests/academy.json, quests/academy-skip.json)
 
@@ -9817,7 +9817,7 @@ that name not there yet is written as a first file.
 
 ```ini
 [Settings]
-plays_as = other         ; other | climber: she is built and played by the war mage's ladder
+plays_as = other         ; other | climber | fighter: who climbs the ladder, a war mage or a swordsman
 cheat_free = on          ; on | off: for a climber, the server mod never grants her anything
 banks_with_buff_bot = on ; on | off: for a climber, she gives the buff bot pieces to hold
 endurance_for_coordination = off ; on | off: at creation, Endurance 100 and Coordination 10
@@ -9944,7 +9944,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 
 | Section | Key | Value |
 |---|---|---|
-| `[Settings]` | `plays_as` | `other` \| `climber` (default `other`; read at the start, no option; "Who she is" below) |
+| `[Settings]` | `plays_as` | `other` \| `climber` \| `fighter` (default `other`; read at the start, no option; "Who she is" below) |
 | | `cheat_free` | `on` \| `off` (default `on`; read for a climber only) |
 | | `banks_with_buff_bot` | `on` \| `off` (default `on`; read for a climber only) |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |
@@ -10129,12 +10129,13 @@ by name until the file says `plays_as = climber`.
 
 **Who she is** (`CharacterPolicy.Of`, `GameState.Policy`, `AutopilotHostLogic.PolicyRefusal`; `CharacterPolicyTests`, `AutopilotCharacterKeysTests`). How a character plays is the settings file's, and no
 site asks her name. `plays_as = climber` makes her the war mage's ladder's character: the one word the policies of the ladder follow (her mana picks by the sum, the ladder's experience spend, the starter foci, the buff profile learned
-by play, the scroll supplies, the scenarios that act for a mage and the keep-aside default), each a property of the policy so a later key can split one from the others. Beside it `cheat_free` (the server mod never grants her an item, experience
-or a place; a failed way home is a loud stop; `restock = grant` reads as `trip`) and `banks_with_buff_bot` are read for a climber only; `endurance_for_coordination` and `look` are the creation's, read by the climber's creation
+by play, the scroll supplies, the scenarios that act for a mage and the keep-aside default), each a property of the policy so a later key can split one from the others. `plays_as = fighter` makes the character a swordsman, who climbs his own
+ladder: `CharacterPolicy.Role` (`CharacterRole`) holds what differs between the two, as data ([hazzard.md](hazzard.md)), and `CharacterPolicy.PlaysLadder` is true for both. Beside the word `cheat_free` (the server mod never grants her an item, experience
+or a place; a failed way home is a loud stop; `restock = grant` reads as `trip`) and `banks_with_buff_bot` are read for a character that climbs a ladder only; `endurance_for_coordination` and `look` are the creation's, read by the climber's creation
 (`MageTemplate.ClimberCreationValue`, `ClimberChargenPlan.From`). The policy is made once, when the host reads the file (`AutopilotSettingsHost.Rules`: `AutopilotGroundRules.Policy`, which a line edited in play does not change; the
 headless host reads `--settings-file`, `Program.SettingsFilePolicy`), and laid on the session's state (`GameState.Policy`) by the host at its start, by the press of the dial and by the autopilot's every step, so a
-reconnect keeps it. A character with no file, and any file without `plays_as = climber`, is `CharacterPolicy.Other`: BSD Mage, the fighters and the test characters. `--autopilot-climber=<name>` only names the character the level up job
-plays and whose file is read; it is any name. The level up job plays only a character whose file says `plays_as = climber`: with no file read (a host with no store and no `--settings-file`), a missing file or a file without the key (an
+reconnect keeps it. A character with no file, and any file whose `plays_as` is `other` or absent, is `CharacterPolicy.Other`: BSD Mage, the gate's fighters and the test characters. `--autopilot-climber=<name>` only names the character the level up job
+plays and whose file is read; it is any name. The level up job plays only a character whose file says `plays_as = climber` or `plays_as = fighter`: with no file read (a host with no store and no `--settings-file`), a missing file or a file without the key (an
 older file reads `other`), it stops at once, by name, naming the file and the key, in place of a guessed policy (`PolicyRefusal`: the play host's press ends an unattended run with exit code 1; the headless climb fails). A file
 written before the keys, Qwinnie's of the sprint included, fails that stop on a reload of a build with them, and a fresh run gets the template: the line is added to such a file by hand. The climb launcher gives the headless creation and
 journey `--settings-file` (the file the game plays her by, `tools/climb.ps1`); `tools/dora.ps1` puts her keys in her file (`Set-DoraPlayKeys`) and gives her build the same.

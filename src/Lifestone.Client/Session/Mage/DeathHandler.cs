@@ -1574,7 +1574,7 @@ public sealed partial class DeathHandler : IDisposable
 
         _corpseRunAsked = true;
         var state = session.State;
-        var ladder = _options.CorpseLadder ?? (state.Policy.WarLadder ? LadderLoader.WarMage : null);
+        var ladder = _options.CorpseLadder ?? (state.Policy.PlaysLadder ? LadderLoader.For(state.Policy.Role) : null);
         if (ladder is null || !state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
             return null;
@@ -1641,7 +1641,7 @@ public sealed partial class DeathHandler : IDisposable
         var facts = _options.Facts ?? _options.Journey?.Facts;
         var costWhy = string.Empty;
         _approachLine.Times = CreatureAttackTimes.For(_options.Journey?.Dats); // M6 14 attack timing: the camps' hits at their own timing from the dats
-        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.WarMage, _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
+        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.For(session.State.Policy.Role), _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
         if (verdict is { Cost: null, Abandoned: null } && costWhy.Length > 0)
         {
             _log.Info(LogCategory, $"handler: corpse approach: the crossing's cost is not judged: {costWhy}");

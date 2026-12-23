@@ -307,7 +307,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     public HuntingGround Ground => _ground;
 
     private IReadOnlyDictionary<uint, IReadOnlyList<string>> _floorOnly; // M5 7 P7s (D148): the carried lines whose floor drops spells, with the spells
-    private int _floorFoci = AccountFormula.StarterFoci; // the foci _floorOnly was planned on (AccountFormula.FociHeld's bits)
+    private int _floorFoci; // the foci _floorOnly was planned on (AccountFormula.FociHeld's bits)
     private readonly List<uint> _fociScratch = [];
     private ulong _floorAnnounced; // M5 7 P7s (D148): the floor-only lines at their floor that were last said in chat
     private readonly List<string> _lines = [];
@@ -529,11 +529,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 : (AutomaticHunt() ? options.FirstPick.PlanFor(key) : null, null)
             : null;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
-        _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, AccountFormula.StarterFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
+        _floorFoci = options.Role.StarterFociMask;
+        _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, _floorFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
         _counters = Quartermaster.TripDesk.Stated(_ground, _floorOnly.Keys); // M6 16 E5d: the job's statement; the session's trip desk adopts it at the first step (AutopilotScenario.Trips.cs)
         _checkpoints = checkpoints;
         _host = host;
-        _watchdogs = new AutopilotWatchdogs(options.WatchdogScale, options.WatchdogRecoveries, AutopilotWatchdogs.FightBaseSeconds(_ground), options.Job == AutopilotJob.LevelUp ? AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals) : 0);
+        _watchdogs = new AutopilotWatchdogs(options.WatchdogScale, options.WatchdogRecoveries, AutopilotWatchdogs.FightBaseSeconds(_ground), options.Job == AutopilotJob.LevelUp ? AutopilotWatchdogs.ClimberPassSeconds(options.RoleLadder.Vitals) : 0);
         _context.Facts.Clock = () => _clock;
         _options.ApproachHolds.Clock = () => _clock;
         _context.Facts.Holds = _options.ApproachHolds; // the walks' and the lost races' give-ups are the process's
@@ -3924,7 +3925,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>The owner of her pass before the trip reads the rung again (<see cref="IGatePassOwner"/>, <see cref="GateScrollRule.PassBeforeReadAgain"/>): the home arrow's own bounds, as <see cref="BotStop"/>'s.</summary>
     private sealed class GatePassOwner(AutopilotScenario autopilot) : IGatePassOwner
     {
-        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals);
+        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(autopilot._options.RoleLadder.Vitals);
 
         public IStationRun? Begin(IGameSessionView session) => autopilot.GatePassBegin(session);
 

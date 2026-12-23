@@ -75,6 +75,11 @@ public sealed class ClimberCreateScenario : IScenario
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _arrivalSeconds = arrivalSeconds;
         _name = climber ?? throw new ArgumentNullException(nameof(climber));
+        if (policy.Role.CreationRefusal(plan) is { } refusal)
+        {
+            throw new ArgumentException($"{climber} is not created: {refusal}", nameof(plan)); // before the delete of the one that stands
+        }
+
         _purge = new FreshPurge(_name, log, LogCategory);
         _screens = screens;
         _chargen = screens is null ? null : ClimberChargenPlan.From(_name, retailClasses, plan, policy); // the screens are set to the very intent the Action API would send
@@ -85,13 +90,20 @@ public sealed class ClimberCreateScenario : IScenario
     /// </summary>
     /// <param name="dats">The opened dats.</param>
     /// <param name="buffBot">M6 item 14 S3: the buff bot's option (<c>--autopilot-buff-bot</c>, <see cref="Autopilot.AutopilotOptions.BuffBot"/>): the order the credits are planned in (<see cref="MageTemplate.ClimberOrder"/>).</param>
-    public static MageTemplate.ClimberCreationPlan PlanFromDats(DatSet dats, bool buffBot)
+    public static MageTemplate.ClimberCreationPlan PlanFromDats(DatSet dats, bool buffBot) => PlanOf(CharacterRole.WarMage, dats, buffBot);
+
+    /// <summary><see cref="PlanFromDats"/> for a role (<see cref="CharacterPolicy.Role"/>).</summary>
+    /// <param name="role">What kind of climber is created.</param>
+    /// <param name="dats">The opened dats.</param>
+    /// <param name="buffBot">The buff bot's option.</param>
+    public static MageTemplate.ClimberCreationPlan PlanOf(CharacterRole role, DatSet dats, bool buffBot)
     {
         ArgumentNullException.ThrowIfNull(dats);
         var charGen = CharGenData.Load(dats);
         var skills = SkillTableData.Load(dats);
         var heritage = charGen.GetHeritage(HeadlessCharacter.Heritage);
-        return MageTemplate.PlanClimberCreation(
+        return MageTemplate.PlanCreation(
+            role,
             (int)heritage.SkillCredits,
             id => charGen.GetSkillTrainedCost(id, HeadlessCharacter.Heritage, skills),
             id => charGen.GetSkillSpecializedCost(id, HeadlessCharacter.Heritage, skills),

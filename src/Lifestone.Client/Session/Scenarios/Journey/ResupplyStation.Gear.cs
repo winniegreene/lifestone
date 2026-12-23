@@ -818,7 +818,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private bool PlanFloor(HuntingGround ground)
     {
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(S.State.Policy.Role));
         var unread = new List<string>();
         var plan = GearFloor.Plan(ground, GearFloor.StateOf(S.State, FloorPurse()), floorLevel, _casterWant, SelfEquipJudge.Worn(S.State));
         FloorPlan = plan;

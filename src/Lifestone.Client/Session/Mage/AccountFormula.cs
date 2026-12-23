@@ -71,9 +71,6 @@ internal static class AccountFormula
     /// <summary>The four schools a mage casts that have a focus item, in the order of the bits of <see cref="FociHeld"/>.</summary>
     internal static IReadOnlyList<MagicSchool> FociSchools { get; } = [MagicSchool.CreatureEnchantment, MagicSchool.ItemEnchantment, MagicSchool.LifeMagic, MagicSchool.WarMagic];
 
-    /// <summary>The bits of <see cref="FociHeld"/> for the climber's starter foci, War and Life (<c>starterGear.json</c>, ACE's PlayerFactory.cs 225-300 @95ef426d).</summary>
-    internal static int StarterFoci { get; } = Bit(MagicSchool.LifeMagic) | Bit(MagicSchool.WarMagic);
-
     /// <summary>
     /// A bit for each school of <see cref="FociSchools"/> whose focus item the player holds now (<see cref="GearInventory.CountOf"/>: worn, the main pack, the side packs and beside them, where ACE lists a focus), or null while the pack's
     /// lists are not in. Allocation-free over <paramref name="scratch"/>.
@@ -117,20 +114,22 @@ internal static class AccountFormula
         }
     }
 
-    /// <summary>The starter foci (<see cref="StarterFoci"/>) that <paramref name="held"/> (<see cref="FociHeld"/>) lacks, each by the focus item's name and its school in words, for the player's line.</summary>
+    /// <summary>The starter foci of <paramref name="role"/> that <paramref name="held"/> (<see cref="FociHeld"/>) lacks, each by the focus item's name and its school in words, for the player's line.</summary>
+    /// <param name="role">What kind of climber the character is.</param>
     /// <param name="held">The foci held.</param>
-    internal static List<(string Focus, string School)> StarterFociLost(int held)
+    internal static List<(string Focus, string School)> StarterFociLost(CharacterRole role, int held)
     {
         var lost = new List<(string Focus, string School)>();
         foreach (var school in FociSchools)
         {
-            if (MaskHolds(StarterFoci, school) && !MaskHolds(held, school))
+            if (role.StarterFoci.Contains(school) && !MaskHolds(held, school))
             {
                 var wcid = LevelFloor.FocusOf(school);
                 lost.Add((Grounds.ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == wcid)?.Name ?? "focus", school switch
                 {
                     MagicSchool.LifeMagic => "Life Magic",
                     MagicSchool.WarMagic => "War Magic",
+                    MagicSchool.ItemEnchantment => "Item Enchantment",
                     _ => school.ToString(),
                 }));
             }

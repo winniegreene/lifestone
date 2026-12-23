@@ -358,7 +358,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The name of the ground behind a rung's gate, for the player's sentence: the rung's own name (the ladder file's), else a plain stand-in.</summary>
     private string GatePlace(string gate) =>
-        (_ladder ??= Grounds.LadderLoader.WarMage).Rungs.FirstOrDefault(r => string.Equals(r.Key, gate, StringComparison.Ordinal))?.Name ?? "the next hunting ground";
+        (_ladder ??= _options.RoleLadder).Rungs.FirstOrDefault(r => string.Equals(r.Key, gate, StringComparison.Ordinal))?.Name ?? "the next hunting ground";
 
     /// <summary>
     /// M6 sprint (<c>m6-trip-before-way-out</c>, docs/session.md section 149): the way out from home asks the trigger's counters once a stay at home, when <see cref="GateScrollRule.AtWayOut"/> says so: a fight

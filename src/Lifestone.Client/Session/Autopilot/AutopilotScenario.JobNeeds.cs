@@ -159,7 +159,7 @@ public sealed partial class AutopilotScenario
     /// errand's band, so the errand's band is not asked.
     /// </summary>
     private WieldSpendFacts? LadderWieldFacts(Lifestone.Data.CharacterCreation.XpTableData table) =>
-        _options.LadderQuests ? WieldSpend.Goal(table, LadderLoader.WarMage, q => Picks().Keeps(q.Key)) : null;
+        _options.LadderQuests ? WieldSpend.Goal(table, _options.RoleLadder, q => Picks().Keeps(q.Key)) : null;
 
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 
@@ -304,7 +304,7 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        var lacking = JobBolt.Missing(session.State, _ground, _ladder ?? LadderLoader.WarMage, JobBolt.Needs([quest]));
+        var lacking = JobBolt.Missing(session.State, _ground, _ladder ?? _options.RoleLadder, JobBolt.Needs([quest]));
         if (lacking.Count == 0)
         {
             return false;

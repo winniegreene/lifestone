@@ -216,7 +216,7 @@ public sealed partial class FightScenario
     /// </summary>
     /// <param name="school">The spell's school.</param>
     private bool HoldsFocusNow(DatReaderWriter.Enums.MagicSchool school) =>
-        _fociKnown ? AccountFormula.MaskHolds(_fociHeld, school) : AccountFormula.MaskHolds(AccountFormula.StarterFoci, school) || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null;
+        _fociKnown ? AccountFormula.MaskHolds(_fociHeld, school) : CharacterRole.WarMage.StarterFoci.Contains(school) || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null;
 
     /// <summary>
     /// Every <see cref="FloorCheckSeconds"/>, the foci the climber's pack holds (<see cref="AccountFormula.FociHeld"/>): ACE casts a school without its focus on the account's full formula, so a focus lost (a death's drop, a sale) or bought plans the
@@ -264,7 +264,7 @@ public sealed partial class FightScenario
         var mask = 0;
         foreach (var school in AccountFormula.FociSchools)
         {
-            mask |= AccountFormula.MaskHolds(AccountFormula.StarterFoci, school) || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null ? AccountFormula.Bit(school) : 0;
+            mask |= CharacterRole.WarMage.StarterFoci.Contains(school) || _kit.ItemOf(LevelFloor.FocusOf(school)) is not null ? AccountFormula.Bit(school) : 0;
         }
 
         return mask;

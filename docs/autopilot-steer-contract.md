@@ -505,7 +505,7 @@ record is open, and null otherwise (no record, no character yet, or the record s
 
 The climber is a hard-coded name: `MageTemplate.ClimberName` and `AutopilotOptions.LadderCharacter` are both `"Winnie"`. It's used in two ways, and each needs its own fix.
 
-**As a gate: does this character get climber behaviour?** This was one table of roles read by name; it is now the character's own settings file (`plays_as = climber`, [session.md](session.md) section 220, "Who she is"), made into a policy
+**As a gate: does this character get climber behaviour?** This was one table of roles read by name; it is now the character's own settings file (`plays_as = climber` or `fighter`, [session.md](session.md) section 220, "Who she is"), made into a policy
 (`CharacterPolicy.Of`) carried on the state (`GameState.Policy`), with `EngineRatchetTests` (`RoleAskedByName`, `NameAsMode`) and `ClimberIdentityTests` so no name check creeps back. The gates, now each a read of the policy:
 
 | Area | Where |
@@ -525,7 +525,7 @@ lists it, `HeadlessOptions` refuses `--character` for climber-create, and the se
 Stock lists built for account `test` must also be derived per account, because the component formula hashes the account name. The new account touches `TestAccounts.cs`,
 `Play.psm1` and CLAUDE.md's accounts rule, and `-AddAccount` needs the owner's go-ahead.
 
-**Built so far.** The policy is the character's file's (`CharacterPolicy.Of`, laid on `GameState.Policy` by the host that read the file), and `GearScenario.WrongCharacter`, the grant gate and every other gate read it, with repository tests that fail any comparison to the climber name or a role asked by name. `--autopilot-climber=NAME` names the character the level up job plays and whose file is read (any name; the job stops by name unless the file says `plays_as = climber`), `--journey=qwinnie` is her journey, `--scenario=climber-create --account=qwinnie` creates her, and the accounts rule, `TestAccounts`, `Play.psm1`, `climb.ps1 -Climber` and the purge lists know her. Not built: per-account stock lists. The profiles' lists are sized on the account `test`'s formula, so components for schools she has no focus for may be wrong until they are derived for her account. The foci schools (War, Life) don't depend on it.
+**Built so far.** The policy is the character's file's (`CharacterPolicy.Of`, laid on `GameState.Policy` by the host that read the file), and `GearScenario.WrongCharacter`, the grant gate and every other gate read it, with repository tests that fail any comparison to the climber name or a role asked by name. `--autopilot-climber=NAME` names the character the level up job plays and whose file is read (any name; the job stops by name unless the file says `plays_as = climber` or `fighter`), `--journey=qwinnie` is her journey, `--scenario=climber-create --account=qwinnie` creates her, and the accounts rule, `TestAccounts`, `Play.psm1`, `climb.ps1 -Climber` and the purge lists know her. Not built: per-account stock lists. The profiles' lists are sized on the account `test`'s formula, so components for schools she has no focus for may be wrong until they are derived for her account. The foci schools (War, Life) don't depend on it.
 
 ## 11. Testing without the model
 

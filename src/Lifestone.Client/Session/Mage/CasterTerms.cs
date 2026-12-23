@@ -194,7 +194,7 @@ public sealed record CasterTerms(LadderCasterScore Weights, CasterBolt? Bolt, Ca
     }
 
     /// <summary>
-    /// The terms of the war mage's ladder for <paramref name="state"/>: its <see cref="Ladder.CasterScore"/> and her settings file's plan cast chance (<see cref="OwnerFigures.PlanCastChance"/>; <see cref="Read"/>), logged by the caller with <paramref name="why"/>.
+    /// The terms of the role's ladder for <paramref name="state"/>: its <see cref="Ladder.CasterScore"/> and her settings file's plan cast chance (<see cref="OwnerFigures.PlanCastChance"/>; <see cref="Read"/>), logged by the caller with <paramref name="why"/>.
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="spells">The SpellTable, or null.</param>
@@ -203,7 +203,7 @@ public sealed record CasterTerms(LadderCasterScore Weights, CasterBolt? Bolt, Ca
     /// <param name="chance">The chance the job's fight casts at (<c>Wardrobe.KeepCastChance</c>), so the bolt is the level the gear keeps count; null: her settings file's.</param>
     public static CasterTerms OfLadder(GameState state, IReadOnlyDictionary<uint, SpellInfo>? spells, uint element, out string why, double? chance = null)
     {
-        var ladder = LadderLoader.WarMage;
+        var ladder = LadderLoader.For(state.Policy.Role);
         return Read(state, spells, element, ladder.CasterScore, chance ?? state.OwnerFigures.PlanCastChance, out why);
     }
 

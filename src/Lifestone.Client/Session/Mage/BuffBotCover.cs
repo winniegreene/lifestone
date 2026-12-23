@@ -35,7 +35,7 @@ public sealed class BuffBotCover
     /// <param name="profile">The bot's profile.</param>
     public static IReadOnlySet<string> LinesOf(BuffBotProfile profile) => ByProfile.GetOrAdd(
         profile ?? throw new ArgumentNullException(nameof(profile)),
-        static p => p.Lines.SelectMany(l => new[] { l.Line, BuffProfiles.Climber.LineNamed(l.Line)?.DatRoot ?? l.Line }).ToFrozenSet(StringComparer.Ordinal));
+        static p => p.Lines.SelectMany(l => new[] { l.Line, (BuffProfiles.Climber.LineNamed(l.Line) ?? BuffProfiles.Swordsman.LineNamed(l.Line))?.DatRoot ?? l.Line }).ToFrozenSet(StringComparer.Ordinal));
 
     /// <summary>The cover of the session behind <paramref name="state"/>.</summary>
     /// <param name="state">The session's read model.</param>

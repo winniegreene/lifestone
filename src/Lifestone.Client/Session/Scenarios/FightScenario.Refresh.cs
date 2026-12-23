@@ -388,7 +388,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
         var horizon = _buffOptions.LookaheadMarginSeconds; // M6 7 AZ: only lines really about to lapse (the margin alone); the fight's mean no longer widens it: a full pass belongs at home before the trip (AW), not in a fight
         if (PickBatchLine(clock, horizon, false, chain: true, ref _lullBatchEnd, out var due))
         {
-            var reserve = LadderLoader.WarMage.Vitals.RefreshManaReserve;
+            var reserve = LadderLoader.For(session.State.Policy.Role).Vitals.RefreshManaReserve;
             if (session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) && mana < reserve)
             {
                 if (!_refreshReserveLogged)

@@ -248,6 +248,9 @@ public static class MageTemplate
         Salvaging => "Salvaging",
         Alchemy => "Alchemy",
         Lockpick => "Lockpick",
+        Fighter.FighterTemplate.HeavyWeapons => "Heavy Weapons",
+        Fighter.FighterTemplate.Shield => "Shield",
+        Fighter.FighterTemplate.Healing => "Healing",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "TODO(m3-template-credits): a skill the mage template has no name for"),
     };
 
@@ -591,12 +594,18 @@ public static class MageTemplate
 
     /// <summary>The one line that says which order is in force and why (the creation's and the ladder's start).</summary>
     /// <param name="buffBot">The option (<c>--autopilot-buff-bot</c>).</param>
-    public static string ClimberOrderLine(bool buffBot) =>
-        $"skill order: {(buffBot ? "bot" : "own")}: War Magic, {string.Join(", ", ClimberOrder(buffBot).Select(SkillName))}, then the credits bank ({string.Join(", ", ClimberCreditsOnNeed.Select(SkillName))} on a need only): "
-        + (buffBot
-            ? "--autopilot-buff-bot is on (the default): the buff bot casts her creature lines at level VII, so Item Enchantment (her armour lines and Lifestone Recall) and Mana Conversion come before Creature Enchantment, which comes after them"
-            : "--autopilot-buff-bot=off: she casts her own creature lines, so Creature Enchantment comes first after Life Magic (the order of before item 14, D43)")
-        + "; Alchemy is trained from the banked credits only when a job needs it (M6 14 D136, amending D132; the creation trains none)";
+    public static string ClimberOrderLine(bool buffBot) => OrderLine(CharacterRole.WarMage, buffBot);
+
+    /// <summary><see cref="ClimberOrderLine"/> for a role.</summary>
+    /// <param name="role">What kind of climber it is.</param>
+    /// <param name="buffBot">The option (<c>--autopilot-buff-bot</c>).</param>
+    public static string OrderLine(CharacterRole role, bool buffBot)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return $"skill order: {(buffBot ? "bot" : "own")}: {string.Join(", ", role.SpecializedAtCreation.Concat(role.CreditOrderFor(buffBot)).Select(SkillName))}, then the credits bank ({string.Join(", ", ClimberCreditsOnNeed.Select(SkillName))} on a need only): "
+            + (buffBot ? role.CreditOrderWithBotWhy : role.CreditOrderWhy)
+            + "; Alchemy is trained from the banked credits only when a job needs it (M6 14 D136, amending D132; the creation trains none)";
+    }
 
     /// <summary>One skill the climber's credits pay for at creation.</summary>
     /// <param name="Skill">The skill id.</param>
@@ -652,8 +661,18 @@ public static class MageTemplate
     /// <param name="buffBot">True: the order of a climber built for the buff bot
     /// (<see cref="ClimberCreationOrderWithBot"/>); false (the default): <see cref="ClimberCreationOrder"/>. The hosts
     /// pass the option (<see cref="ClimberOrder"/>).</param>
-    public static ClimberCreationPlan PlanClimberCreation(int heritageCredits, Func<uint, int> trainedCost, Func<uint, int> specializedCost, bool buffBot = false)
+    public static ClimberCreationPlan PlanClimberCreation(int heritageCredits, Func<uint, int> trainedCost, Func<uint, int> specializedCost, bool buffBot = false) =>
+        PlanCreation(CharacterRole.WarMage, heritageCredits, trainedCost, specializedCost, buffBot);
+
+    /// <summary><see cref="PlanClimberCreation"/> for a role: its <see cref="CharacterRole.SpecializedAtCreation"/>, then its credit order as far as the credits go.</summary>
+    /// <param name="role">What kind of climber is created.</param>
+    /// <param name="heritageCredits">The heritage's skill credits.</param>
+    /// <param name="trainedCost">The credits to train a skill.</param>
+    /// <param name="specializedCost">The total credits to specialise a skill.</param>
+    /// <param name="buffBot">The buff bot's option (<see cref="CharacterRole.CreditOrderFor"/>).</param>
+    public static ClimberCreationPlan PlanCreation(CharacterRole role, int heritageCredits, Func<uint, int> trainedCost, Func<uint, int> specializedCost, bool buffBot)
     {
+        ArgumentNullException.ThrowIfNull(role);
         ArgumentNullException.ThrowIfNull(trainedCost);
         ArgumentNullException.ThrowIfNull(specializedCost);
         var left = heritageCredits;
@@ -680,10 +699,14 @@ public static class MageTemplate
             return true;
         }
 
-        Take(WarMagic, HeadlessCharacter.SpecializedSkill);
-        foreach (var skill in ClimberOrder(buffBot))
+        foreach (var skill in role.SpecializedAtCreation)
         {
-            if (TraditionalSpecializedAtCreation.Contains(skill) && Take(skill, HeadlessCharacter.SpecializedSkill))
+            Take(skill, HeadlessCharacter.SpecializedSkill);
+        }
+
+        foreach (var skill in role.CreditOrderFor(buffBot))
+        {
+            if (role.SpecializedIfItFits.Contains(skill) && Take(skill, HeadlessCharacter.SpecializedSkill))
             {
                 continue;
             }
@@ -697,10 +720,9 @@ public static class MageTemplate
     }
 
     /// <summary>
-    /// The climber's creation intent: the traditional mage's attributes (Strength, Endurance and Quickness 10;
-    /// Coordination, Focus and Self 100; the model climber's Endurance and Coordination swapped,
-    /// <see cref="ClimberCreationValue"/>), the heritage's free skill classes (<paramref name="retailClasses"/>), the
-    /// plan's picks and no Melee Defense (untrained). The character is created at level 1 and gains only what it earns.
+    /// The climber's creation intent: its role's attributes (<see cref="ClimberCreationValue"/>), the heritage's free
+    /// skill classes (<paramref name="retailClasses"/>), the plan's picks and its role's
+    /// <see cref="CharacterRole.UntrainedAtCreation"/>. The character is created at level 1 and gains only what it earns.
     /// </summary>
     /// <param name="name">The character's name.</param>
     /// <param name="retailClasses"><see cref="HeadlessCharacter.RetailSkillClasses"/> of the dats.</param>
@@ -722,7 +744,11 @@ public static class MageTemplate
             classes[pick.Skill] = pick.Class;
         }
 
-        classes[MeleeDefense] = HeadlessCharacter.UntrainedSkill;
+        foreach (var skill in policy.Role.UntrainedAtCreation)
+        {
+            classes[skill] = HeadlessCharacter.UntrainedSkill;
+        }
+
         return HeadlessCharacter.Intent(name, classes) with
         {
             Strength = ClimberCreationValue(policy, Strength),
@@ -735,13 +761,13 @@ public static class MageTemplate
     }
 
     /// <summary>
-    /// The creation value of an attribute for a climber. A character whose policy says so
-    /// (<see cref="CharacterPolicy.EnduranceForCoordination"/>: its file's <c>endurance_for_coordination</c>) is created with Endurance 100 and
-    /// Coordination 10 (the traditional mage's two swapped; Strength and Quickness 10, Focus and Self 100: the same 330
-    /// credits, each attribute inside the heritage's 10 to 100, CharGenState.AttributeMin and AttributeMax). Endurance
-    /// is her health (Endurance / 2) and her stamina (Endurance) (GameAttributesTab's retail formulas; ACE
-    /// AttributeFormula.GetFormula @95ef426d); Coordination's part of Melee Defense ((Coordination + Quickness) / 3)
-    /// and of Alchemy goes down. Every other character keeps <see cref="CreationValue"/>. Nothing
+    /// The creation value of an attribute for a climber: its role's (<see cref="CharacterRole.CreationAttributes"/>). A
+    /// character whose policy says so (<see cref="CharacterPolicy.EnduranceForCoordination"/>: its file's
+    /// <c>endurance_for_coordination</c>) is created with the two swapped: for the mage Endurance 100 and Coordination
+    /// 10 (the same 330 credits, each attribute inside the heritage's 10 to 100, CharGenState.AttributeMin and
+    /// AttributeMax). Endurance is her health (Endurance / 2) and her stamina (Endurance) (GameAttributesTab's retail
+    /// formulas; ACE AttributeFormula.GetFormula @95ef426d); Coordination's part of Melee Defense
+    /// ((Coordination + Quickness) / 3) and of Alchemy goes down. Nothing
     /// after creation reads these values: the live health rule reads her Endurance's start from the character
     /// (XpSpendRule), and the plan's projection (ClimberHealthRule.ProjectedBuy) stays the traditional climber's, the
     /// lower bound the ladder's move-on compares against (SpellPlan.ProjectedWarBase).
@@ -749,13 +775,14 @@ public static class MageTemplate
     /// <param name="policy">How the character plays.</param>
     /// <param name="attributeId">The attribute id (1 to 6).</param>
     public static uint ClimberCreationValue(CharacterPolicy policy, uint attributeId) =>
-        policy.EnduranceForCoordination && attributeId is Endurance or Coordination
-            ? (attributeId == Endurance ? HighAttribute : LowAttribute)
-            : CreationValue(attributeId);
+        policy.Role.CreationAttributes[policy.EnduranceForCoordination
+            ? attributeId switch { Endurance => Coordination, Coordination => Endurance, _ => attributeId }
+            : attributeId];
 
     /// <summary>
     /// The climber's template check: level 1 (a fresh character that has earned nothing), the six attributes' creation
-    /// values, each skill the plan bought in its class and Melee Defense untrained. It reads the model only.
+    /// values, each skill the plan bought in its class and each its role is created without untrained. It reads the
+    /// model only.
     /// </summary>
     /// <param name="policy">How the character plays (its creation values, <see cref="ClimberCreationValue"/>).</param>
     /// <param name="qualities">The character's read model.</param>
@@ -779,8 +806,12 @@ public static class MageTemplate
             checks.Add(new StatCheck(null, $"{SkillName(pick.Skill)} class", cls, pick.Class, cls == pick.Class));
         }
 
-        long melee = qualities.TryGetSkill(MeleeDefense, out var m) ? m.AdvancementClass : HeadlessCharacter.UntrainedSkill;
-        checks.Add(new StatCheck(null, "Melee Defense class (untrained)", melee, HeadlessCharacter.UntrainedSkill, melee == HeadlessCharacter.UntrainedSkill));
+        foreach (var id in policy.Role.UntrainedAtCreation)
+        {
+            long cls = qualities.TryGetSkill(id, out var skill) ? skill.AdvancementClass : HeadlessCharacter.UntrainedSkill;
+            checks.Add(new StatCheck(null, $"{SkillName(id)} class (untrained)", cls, HeadlessCharacter.UntrainedSkill, cls == HeadlessCharacter.UntrainedSkill));
+        }
+
         return new TemplateCheck(checks);
     }
 }

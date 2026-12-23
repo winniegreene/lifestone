@@ -138,6 +138,12 @@ public sealed record AutopilotOptions
 
     private readonly Mage.CharacterPolicy? _characterPolicy;
 
+    /// <summary>What kind of climber the run plays, for a reader that has no session state yet; a reader with one asks <see cref="Contracts.GameState.Policy"/>.</summary>
+    public Mage.CharacterRole Role => (CharacterPolicy ?? Mage.CharacterPolicy.Other).Role;
+
+    /// <summary>The committed ladder of <see cref="Role"/>, before the settings file's bands (<see cref="AutopilotGroundRules.Ladder"/>).</summary>
+    public Grounds.Ladder RoleLadder => Grounds.LadderLoader.For(Role);
+
     /// <summary>The settings file while she plays (<see cref="AutopilotSettingsLive"/>): changed by the steer desk's <c>settings</c> order and read again at her safe point; null: the rules, if any, are fixed for the run.</summary>
     public AutopilotSettingsLive? SettingsLive { get; init; }
 

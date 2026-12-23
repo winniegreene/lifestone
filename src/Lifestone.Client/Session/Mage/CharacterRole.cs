@@ -1,0 +1,150 @@
+using DatReaderWriter.Enums;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Scenarios;
+
+namespace Lifestone.Client.Session.Mage;
+
+/// <summary>What a character attacks with, and so what its hands hold.</summary>
+public enum RoleAttack
+{
+    /// <summary>War spells, with a caster in hand.</summary>
+    WarBolt,
+
+    /// <summary>Melee swings, with a weapon and a shield in hand.</summary>
+    Swing,
+}
+
+/// <summary>
+/// The kind of climber a character is, as data: its ladder, what its credits buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
+/// (docs/hazzard.md). The settings word <c>plays_as</c> picks the role. Nothing here follows the character's gender or name.
+/// </summary>
+public sealed record CharacterRole
+{
+    private readonly Func<IBuffProfile> _buffs;
+
+    private CharacterRole(Func<IBuffProfile> buffs) => _buffs = buffs;
+
+    /// <summary>The war mage (<c>plays_as = climber</c>). Also what a character that climbs no ladder carries, since the engine's plans were written for it.</summary>
+    public static CharacterRole WarMage { get; } = new(static () => BuffProfiles.Climber)
+    {
+        LadderKey = LadderLoader.WarMageKey,
+        Attack = RoleAttack.WarBolt,
+        CreationAttributes = new FighterCreation(
+            Strength: MageTemplate.CreationValue(MageTemplate.Strength),
+            Endurance: MageTemplate.CreationValue(MageTemplate.Endurance),
+            Quickness: MageTemplate.CreationValue(MageTemplate.Quickness),
+            Coordination: MageTemplate.CreationValue(MageTemplate.Coordination),
+            Focus: MageTemplate.CreationValue(MageTemplate.Focus),
+            Self: MageTemplate.CreationValue(MageTemplate.Self)),
+        SpecializedAtCreation = [MageTemplate.WarMagic],
+        SpecializedIfItFits = MageTemplate.TraditionalSpecializedAtCreation,
+        CreditOrder = MageTemplate.ClimberCreationOrder,
+        CreditOrderWithBot = MageTemplate.ClimberCreationOrderWithBot,
+        CreditOrderWhy = "--autopilot-buff-bot=off: she casts her own creature lines, so Creature Enchantment comes first after Life Magic (the order of before item 14, D43)",
+        CreditOrderWithBotWhy = "--autopilot-buff-bot is on (the default): the buff bot casts her creature lines at level VII, so Item Enchantment (her armour lines and Lifestone Recall) and Mana Conversion come before Creature Enchantment, which comes after them",
+        UntrainedAtCreation = [MageTemplate.MeleeDefense],
+        TrainedAtCreation = [],
+        StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
+        KeepAside = KeepAsideRule.ClimberDefault,
+    };
+
+    /// <summary>The swordsman (<c>plays_as = fighter</c>): Melee Defense and Heavy Weapons, a shield, and Item, Life and Creature magic for his own buffs.</summary>
+    public static CharacterRole Fighter { get; } = new(static () => BuffProfiles.Swordsman)
+    {
+        LadderKey = LadderLoader.FighterKey,
+        Attack = RoleAttack.Swing,
+        CreationAttributes = new FighterCreation(
+            Strength: MageTemplate.HighAttribute,
+            Endurance: MageTemplate.LowAttribute,
+            Quickness: MageTemplate.LowAttribute,
+            Coordination: MageTemplate.HighAttribute,
+            Focus: MageTemplate.HighAttribute,
+            Self: MageTemplate.LowAttribute),
+        SpecializedAtCreation = [FighterTemplate.MeleeDefense, FighterTemplate.HeavyWeapons],
+        SpecializedIfItFits = [],
+        CreditOrder = FighterCreditOrder,
+        CreditOrderWithBot = FighterCreditOrder,
+        CreditOrderWhy = FighterCreditOrderWhy,
+        CreditOrderWithBotWhy = FighterCreditOrderWhy,
+        UntrainedAtCreation = [],
+        TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
+        StarterFoci = [MagicSchool.ItemEnchantment],
+        KeepAside = KeepAsideRule.FighterDefault,
+    };
+
+    private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
+
+    /// <summary>The embedded ladder the character climbs (<see cref="LadderLoader.For(CharacterRole)"/>). The key, never the ladder: <see cref="CharacterPolicy.Other"/> is static, and a ladder held here would load every ground with the first session's state.</summary>
+    public required string LadderKey { get; init; }
+
+    /// <summary>What it attacks with.</summary>
+    public required RoleAttack Attack { get; init; }
+
+    /// <summary>The six attributes it is created with, before its file's <c>endurance_for_coordination</c>.</summary>
+    public required FighterCreation CreationAttributes { get; init; }
+
+    /// <summary>The skills the creation's credits buy first, specialised, in this order.</summary>
+    public required IReadOnlyList<uint> SpecializedAtCreation { get; init; }
+
+    /// <summary>The skills of the credit order that are specialised at creation when the credits cover it, and trained when they do not.</summary>
+    public required IReadOnlyList<uint> SpecializedIfItFits { get; init; }
+
+    /// <summary>The skills the credits train after <see cref="SpecializedAtCreation"/>, in order, with <c>--autopilot-buff-bot=off</c>: at creation as far as they go, then at each level-up.</summary>
+    public required IReadOnlyList<uint> CreditOrder { get; init; }
+
+    /// <summary>The same with the buff bot's option on.</summary>
+    public required IReadOnlyList<uint> CreditOrderWithBot { get; init; }
+
+    /// <summary>Why <see cref="CreditOrder"/> is the order, for the log.</summary>
+    public required string CreditOrderWhy { get; init; }
+
+    /// <summary>Why <see cref="CreditOrderWithBot"/> is the order, for the log.</summary>
+    public required string CreditOrderWithBotWhy { get; init; }
+
+    /// <summary>The skills it is created without, whatever the heritage gives.</summary>
+    public required IReadOnlyList<uint> UntrainedAtCreation { get; init; }
+
+    /// <summary>The skills a creation must train beside <see cref="SpecializedAtCreation"/>, or it is refused (<see cref="CreationRefusal"/>): the starter pack follows them, and no later level gives it. Empty: none is asked.</summary>
+    public required IReadOnlyList<uint> TrainedAtCreation { get; init; }
+
+    /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
+    public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }
+
+    /// <summary>The great cantrips and weapon bonus it keeps aside on a ground with no <c>keep_aside</c> of its own.</summary>
+    public required GroundKeepAside KeepAside { get; init; }
+
+    /// <summary>The lines it casts on itself, each learned by play.</summary>
+    public IBuffProfile Buffs => _buffs();
+
+    /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
+    internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));
+
+    /// <summary>The role a settings file's <c>plays_as</c> names.</summary>
+    /// <param name="playsAs">The word.</param>
+    public static CharacterRole Of(AutopilotPlaysAs playsAs) => playsAs == AutopilotPlaysAs.Fighter ? Fighter : WarMage;
+
+    /// <summary>The credit order for the buff bot's option.</summary>
+    /// <param name="buffBot">The option (<c>--autopilot-buff-bot</c>).</param>
+    public IReadOnlyList<uint> CreditOrderFor(bool buffBot) => buffBot ? CreditOrderWithBot : CreditOrder;
+
+    /// <summary>Why <paramref name="plan"/> is not a creation of this role, or null when it is one: a character is re-created only by deleting it, so a wrong build is refused before anything is sent.</summary>
+    /// <param name="plan">What the creation's credits pay for.</param>
+    public string? CreationRefusal(MageTemplate.ClimberCreationPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (TrainedAtCreation.Count == 0)
+        {
+            return null;
+        }
+
+        var wrong = SpecializedAtCreation.Where(s => plan.ClassOf(s) != HeadlessCharacter.SpecializedSkill).Select(s => MageTemplate.SkillName(s) + " specialised")
+            .Concat(TrainedAtCreation.Where(s => plan.ClassOf(s) != HeadlessCharacter.TrainedSkill).Select(s => MageTemplate.SkillName(s) + " trained"))
+            .ToList();
+        return wrong.Count == 0 ? null : $"the creation's credits do not buy what '{LadderKey}' is created with: {string.Join(", ", wrong)}";
+    }
+
+    /// <summary>Shield and Healing come first because their gear is in the starter pack of the creation alone (<see cref="FighterCreditOrderWhy"/>).</summary>
+    private static IReadOnlyList<uint> FighterCreditOrder => [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment, FighterTemplate.LifeMagic, FighterTemplate.CreatureEnchantment];
+}

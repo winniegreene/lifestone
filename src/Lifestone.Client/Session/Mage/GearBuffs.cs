@@ -30,8 +30,8 @@ internal sealed class GearBuffs
 
         var result = new GearBuffs(q.Copy());
         var rows = Active(q, now).ToList();
-        var profile = BuffProfiles.Climber;
-        var bar = LadderLoader.WarMage.PlanBuffChance;
+        var profile = state.Policy.Role.Buffs;
+        var bar = LadderLoader.For(state.Policy.Role).PlanBuffChance;
         Grow(state, profile.BuffOrder, spell, bar, rows, statsOnly: false);
         result.Qualities.Enchantments = [.. rows];
 

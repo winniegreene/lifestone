@@ -196,7 +196,7 @@ internal static class EverySpellKeep
 
         var input = new Lazy<EverySpellInput>(() =>
         {
-            IReadOnlyList<LearnNeed> needs = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, state) is { } rung ? TripNeeds(state, ground, rung, facts) : [];
+            IReadOnlyList<LearnNeed> needs = ScrivenerLearnPlan.RungOf(LadderLoader.For(state.Policy.Role), ground.Key, state) is { } rung ? TripNeeds(state, ground, rung, facts) : [];
             return InputOf(state, ground, spells, memory, needs, new HashSet<uint>(), GearNeedsLore(state, null, out _));
         });
         return item => Reason(state, memory, item, () => input.Value);

@@ -167,7 +167,7 @@ public sealed partial class ClimberStartRunner : Node
             _optionError = errors.Count == 0 ? null : string.Join("; ", errors),
         };
         runner._journeyLimit = JourneyLegRunner.WholeSecondsFor(runner._plan, JourneyLimits.FightOf(arguments));
-        runner._creationLoad = Task.Run(() => ((IReadOnlyList<uint>)HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, runner._buffBot)));
+        runner._creationLoad = Task.Run(() => ((IReadOnlyList<uint>)HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(policy.Role, dats, runner._buffBot)));
         (runner._spells, runner._den) = JourneyLegRunner.StartLoads(dats, runner._plan, runner._ground);
         main.AddChild(runner);
         Log.Info(
@@ -269,7 +269,7 @@ public sealed partial class ClimberStartRunner : Node
         }
 
         var (classes, plan) = load.Result;
-        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.ClimberOrderLine(_buffBot), screens: new ClimberScreens(_ui, session));
+        _creation = new ClimberCreateScenario(classes, plan, GodotLogSink.Instance, climber: _plan.Character, policy: _policy, orderLine: MageTemplate.OrderLine(_policy.Role, _buffBot), screens: new ClimberScreens(_ui, session));
         Go(Phase.List, "list");
     }
 

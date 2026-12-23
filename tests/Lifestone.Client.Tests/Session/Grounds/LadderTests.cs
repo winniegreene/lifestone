@@ -88,6 +88,29 @@ public sealed class LadderTests
         Assert.Equal(3, GroundCatalog.Get(groundKey).PlanFor(first)?.SpellLevel);
     }
 
+    /// <summary>The swordsman's ladder: a climber's first quests, the Redoubt on foot from Holtburg, then the tusker grounds. Every level of a band has a route and an entry that admit it: the island's own portal (43002) refuses a character under 10.</summary>
+    [Fact]
+    public void The_swordsmans_ladder_loads_and_a_route_and_the_entry_admit_every_level_of_every_band()
+    {
+        var ladder = LadderLoader.For(Lifestone.Client.Session.Mage.CharacterRole.Fighter);
+        Assert.Equal(LadderLoader.FighterKey, ladder.Key);
+        Assert.Equal(
+            [("academy-and-chest", 1), ("outskirts", 5), ("lodge", 10), ("cave", 12), ("abode", 20), ("habitat", 30), ("quarters", 35), ("barracks", 40), ("armory", 60)],
+            ladder.Rungs.Select(r => (r.Key, r.Band.From)));
+        Assert.Empty(ladder.Gates); // a gate asks for a caster's lines
+        Assert.Empty(ladder.FirstScrolls);
+        foreach (var rung in ladder.Rungs.Where(r => r.Kind == LadderRungKind.Ground))
+        {
+            var ground = GroundCatalog.Get(rung.GroundKey!);
+            Assert.All(Enumerable.Range(rung.Band.From, rung.Band.To - rung.Band.From + 1), level =>
+            {
+                Assert.True(ground.AdmitsLevel(level), $"{rung.Key}: {ground.Key} refuses level {level}");
+                var route = Lifestone.Client.Session.Travel.TravelRoutes.Default.ForHunt(ground, level);
+                Assert.True(route.Outcome == Lifestone.Client.Session.Travel.TravelOutcome.Admitted, $"{rung.Key}: {route}");
+            });
+        }
+    }
+
     /// <remarks>
     /// M6 barracks and armory (the owner's decision, 2026-11-21): one live alternate admits less than its rung's band: the Holding (entry MinLevel 60) on the Armory's 50-126. Its levels under the entry's minimum are refused by name where
     /// an alternate is taken (<see cref="Lifestone.Client.Session.Autopilot.RungOwner.AlternateRefusal"/>: portal), and above it the whole rest of the band is admitted; a rung's own ground admits its whole band, and every other alternate too.

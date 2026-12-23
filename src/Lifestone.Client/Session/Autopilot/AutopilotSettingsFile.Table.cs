@@ -362,7 +362,7 @@ public static partial class AutopilotSettingsFile
     public const int MaxStopMinutes = (int)AutopilotOptions.MaxMinutes;
 
     // The keys' notes in Template. Keys that share a line share its note.
-    private const string PlaysAsHelp = "; plays_as: other | climber. climber = she is built and played by the war mage's ladder, the level up job's character: its experience spend, spells, buffs, foci, supplies and mana are hers, and the level up job plays only a file that says so; other = any other character.\r\n";
+    private const string PlaysAsHelp = "; plays_as: other | climber | fighter. climber = she is built and played by the war mage's ladder, the level up job's character: its experience spend, spells, buffs, foci, supplies and mana are hers; fighter = the same for a swordsman with a shield, by the fighter's ladder; the level up job plays only a file that says climber or fighter; other = any other character.\r\n";
     private const string CheatFreeHelp = "; cheat_free: on | off. For a climber. on = the server mod never grants her an item, experience or a place, a failed way home is a loud stop, and she restocks by the town trip; off = for the test character whose build scenario grants her what she needs.\r\n";
     private const string BanksWithBuffBotHelp = "; banks_with_buff_bot: on | off. For a climber. on = she gives the buff bot pieces to hold and asks them back; off = she never does (his reset drops only the climbers' pieces).\r\n";
     private const string EnduranceForCoordinationHelp = "; endurance_for_coordination: on | off. Read when she is created. on = Endurance 100 and Coordination 10, the traditional mage's two swapped; off = the traditional mage's.\r\n";

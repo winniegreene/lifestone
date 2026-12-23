@@ -117,14 +117,14 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     }
 
     /// <summary>
-    /// Why the level up job may not start under <paramref name="options"/>, naming the file and the key, or null when it may (the other jobs have no such rule): the job plays the war mage's ladder, and only a character whose own settings file says
-    /// <c>plays_as = climber</c> is one. A host with no store (no file read), a missing file and a file written before the key (a line absent reads <c>other</c>) refuse at once: no policy is guessed for a character that plays the ladder.
+    /// Why the level up job may not start under <paramref name="options"/>, naming the file and the key, or null when it may (the other jobs have no such rule): the job plays a role's ladder, and only a character whose own settings file names a
+    /// role (<c>plays_as</c>) climbs one. A host with no store (no file read), a missing file and a file written before the key (a line absent reads <c>other</c>) refuse at once: no policy is guessed for a character that plays the ladder.
     /// </summary>
     /// <param name="options">The parsed options, with the character's settings file's rules when the host read it.</param>
     public static string? PolicyRefusal(AutopilotOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.Job != AutopilotJob.LevelUp || options.CharacterPolicy is { WarLadder: true })
+        if (options.Job != AutopilotJob.LevelUp || options.CharacterPolicy is { PlaysLadder: true })
         {
             return null;
         }
@@ -195,7 +195,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     public static HuntingGround? StartGround(IGameSessionView view, out string why, ILogSink? log = null, AutopilotOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(view);
-        var read = options is { BuffBot: true, Job: AutopilotJob.LevelUp } && RungGateRule.Due(LadderLoader.WarMage, LevelOf(view)) ? StartRead(view, log, options.BuffBotProfile) : null; // a level with no gate in its band asks none: nothing to read
+        var read = options is { BuffBot: true, Job: AutopilotJob.LevelUp } && RungGateRule.Due(options.RoleLadder, LevelOf(view)) ? StartRead(view, log, options.BuffBotProfile) : null; // a level with no gate in its band asks none: nothing to read
         return Asked(view, null, "start", out why, log, start: read, trial: options is { Job: AutopilotJob.LevelUp } ? options.Trial : null, killTask: options is { Job: AutopilotJob.LevelUp } ? ActivityDirector.Steering(options.KillTasks) : null, holds: options?.ApproachHolds, ordered: options is { Job: AutopilotJob.LevelUp } ? options.Leases.Steering : null, holdsReportOnly: options?.RungHoldsReportOnly ?? false, grounds: options?.GroundRules, solo: options?.BuffBot == false); // M6 item 14: a trial's rules are read at the start, its gate at the run's way out; M6 14 guard task: an armed kill task likewise
     }
 
@@ -227,16 +227,17 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         }
 
         var now = view.Clock.Now;
+        var role = view.State.Policy.Role;
         var reads = new List<BuffBotLineRead>();
         BuffBotRule.Read(profile, qualities, now, reads);
         var stands = new Dictionary<string, string>(StringComparer.Ordinal);
         var standing = new List<string>();
         var not = new List<string>();
         var left = new List<string>();
-        foreach (var name in LadderLoader.WarMage.Gates.SelectMany(g => g.Lines).Select(l => l.Line).Distinct(StringComparer.Ordinal))
+        foreach (var name in LadderLoader.For(role).Gates.SelectMany(g => g.Lines).Select(l => l.Line).Distinct(StringComparer.Ordinal))
         {
             var bot = reads.FindIndex(r => string.Equals(r.Line.Line, name, StringComparison.Ordinal));
-            if (bot < 0 && ArmourLine(name))
+            if (bot < 0 && ArmourLine(role, name))
             {
                 left.Add(name);
             }
@@ -265,11 +266,11 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         log?.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: start: the gates are read with what stands on her now (her enchantments in the state, the buff bot's spells with at least {StartStandsSeconds:0} s left; no run has read anything yet): {string.Join("; ", standing)}; not standing: {(not.Count == 0 ? "none" : string.Join("; ", not))}; left to the way out's check: {leftText}"));
         return new GateStartRead(
             (line, level) => level <= BuffReach.BotLevel && stands.TryGetValue(line, out var text) ? text : null,
-            line => ArmourLine(line) ? ArmourLineUnread : null);
+            line => ArmourLine(role, line) ? ArmourLineUnread : null);
     }
 
-    /// <summary>True for a gate line cast on the worn pieces (the climber's profile says so): its spells are in no registry the server sends at a login.</summary>
-    private static bool ArmourLine(string name) => RungGateRule.LineOf(BuffProfiles.Climber, name).Role == ProfileRole.ItemBuffArmor;
+    /// <summary>True for a gate line cast on the worn pieces (the role's profile says so): its spells are in no registry the server sends at a login.</summary>
+    private static bool ArmourLine(CharacterRole role, string name) => RungGateRule.LineOf(role.Buffs, name).Role == ProfileRole.ItemBuffArmor;
 
     /// <summary>
     /// M6 7 AW: the ground of a move-on restart: <see cref="RungOwner"/>'s answer with the rung the run's stop named, whose buffs that run read live. A stop that names no rung is asked as a start: buffs unknown, never the book alone
@@ -312,7 +313,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
             }
         }
 
-        var ladder = grounds?.Ladder ?? LadderLoader.WarMage;
+        var ladder = grounds?.Ladder ?? LadderLoader.For(view.State.Policy.Role);
         return Asked(view, RungOwner.NamedRung(ladder, stop), "move-on", out why, log, stands, trial: trial, killTask: ActivityDirector.Steering(killTasks), holds: holds, namedGround: RungOwner.NamedGround(ladder, stop), ordered: leases?.Steering, holdsReportOnly: holdsReportOnly, grounds: grounds, solo: solo);
     }
 
@@ -350,7 +351,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
     {
         ArgumentNullException.ThrowIfNull(view);
         var ask = new RungAsk(LevelOf(view), view.State.Self.Position?.CellId, view.State.Self.Qualities, AutopilotScenario.GateKnows(view), null, named) { Solo = solo, StandsByAnother = stands, StartRead = start, Trial = trial, Now = view.Clock.Now, PlanWar = SpellPlan.PlanWarOf(view.XpTable), KillTask = killTask, AheadHeld = holds is null ? null : holds.IsHeld, SetAsideOf = holds is null ? null : holds.GivenUpOf, VitaeHeld = holds is null || holdsReportOnly ? null : holds.Vitae.HeldWhy, HoldsReportOnly = holdsReportOnly, NamedGround = namedGround, Ordered = ordered, Grounds = grounds }; // M6 sprint: the vitae burn's hold
-        var choice = RungOwner.Decide(LadderLoader.WarMage, ask);
+        var choice = RungOwner.Decide(LadderLoader.For(view.State.Policy.Role), ask);
         trial?.Note(choice.Trial, ask.Level, path, log ?? NullLogSink.Instance); // M6 item 14: the trial's start or its refusal, by name
         if (start is not null && log is not null)
         {

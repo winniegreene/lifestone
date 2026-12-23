@@ -1,0 +1,587 @@
+{
+  "key": "fighter",
+  "name": "the swordsman's ladder: the tusker road",
+  "sources": {
+    "ladder": "docs/hazzard.md, \"Where he climbs\": the tusker dungeons in the order their portals open to him, each until the next one pays more experience an hour for a sword and shield.",
+    "top_level": "126, the war mage's ladder's.",
+    "bands": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+    "move_on_rule": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+    "vitals": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "plan_buff_chance": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "corpse_coin": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "big_pack": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "first_scrolls": "none: his first scrolls are his own armour lines, bought by the learn plan in its own order.",
+    "rung_gate": "none: a gate asks for a caster's lines. What holds him is the portal's level and his fight's own lines.",
+    "health_hits": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "health_pay_percent": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "stat_cap": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "survival": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "vitals_policy": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "caster_score": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "wear_score": "war-mage.json's value and its source: the rule reads the same facts for either role.",
+    "pending": "none: every ground of the ladder has its profile."
+  },
+  "top_level": 126,
+  "plan_buff_chance": 0.75,
+  "vitals": {
+    "drain_under_percent": 50,
+    "mana_loop_under": 45,
+    "mana_loop_stamina_percent": 50,
+    "stamina_drain_min_give": 30,
+    "mana_press_min_bolts": 0.5,
+    "stamina_drain_min_bolts": 1.0,
+    "mana_loop_max_attackers": 2,
+    "mana_loop_bolt_first_hits": 1,
+    "mana_loop_bolts_between": 2,
+    "stamina_keep_percent": 80,
+    "stamina_drain_max_attackers": 4,
+    "mana_press_fill_percent": 90,
+    "buff_pass_wait_seconds": 900,
+    "pass_home_over_lines": 4,
+    "refresh_mana_reserve": 60
+  },
+  "survival": {
+    "wait_health_percent": 50,
+    "back_health_percent": 80,
+    "wait_mana_percent": 25,
+    "back_mana_percent": 60,
+    "wait_stamina_percent": 15,
+    "back_stamina_percent": 40,
+    "leave_health_percent": 50,
+    "leave_mana_percent": 15,
+    "start_health_percent": 80,
+    "start_mana_percent": 50,
+    "start_stamina_percent": 0
+  },
+  "vitals_policy": {
+    "on": true,
+    "bolt_first_chance": 0.5,
+    "health_burst_factor": 2.0,
+    "seed_overhead_seconds": 6.5,
+    "seed_kills": 3,
+    "cast_seconds_self": [
+      1.74,
+      2.16,
+      2.6,
+      3.4,
+      3.37,
+      3.64,
+      4.07,
+      4.5
+    ],
+    "cast_seconds_other": [
+      2.71,
+      3.17,
+      3.47,
+      3.54,
+      3.95,
+      4.35,
+      4.75,
+      5.15
+    ],
+    "cast_seconds_bolt": [
+      1.19,
+      2.4,
+      2.76,
+      3.14,
+      3.53,
+      3.92,
+      4.31,
+      4.7
+    ]
+  },
+  "caster_score": {
+    "damage": 0.5,
+    "mana": 0.1,
+    "melee_defence": 0.02,
+    "magic_defence": 0.02,
+    "swap_margin": 0.1
+  },
+  "wear_score": {
+    "life_magic": 0.005,
+    "creature_enchantment": 0.002,
+    "item_enchantment": 0.002,
+    "mana_pool": 0.01,
+    "mana_regen_a_second": 0.43,
+    "mana_point_seconds": 0.023,
+    "attacks_a_second": 0.4,
+    "health_point_seconds": 0.018,
+    "burden": 0.01,
+    "swap_margin": 0.1
+  },
+  "ground_gates": [],
+  "first_scrolls": [],
+  "corpse_coin": {
+    "coin_on_corpse": true,
+    "min_coin": 2000,
+    "min_item_value": 20000,
+    "trip_stall_seconds": 90,
+    "trip_stall_metres": 10
+  },
+  "big_pack": {
+    "awake": 5,
+    "reach_m": 24,
+    "deaths": 2,
+    "mana_grows": 20
+  },
+  "health_hits": 2,
+  "health_pay_percent": 5,
+  "stat_cap": {
+    "aim_percent": 5,
+    "max_percent": 10,
+    "grace_xp": 277
+  },
+  "rungs": [
+    {
+      "key": "academy-and-chest",
+      "name": "the Training Academy and the Pathwarden chest",
+      "kind": "quest",
+      "band": {
+        "from": 1,
+        "to": 4
+      },
+      "ground": null,
+      "quests": [
+        "academy-skip",
+        "pathwarden"
+      ],
+      "landblock": null,
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": null,
+        "casts_a_kill_ceiling": null
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": null,
+      "target_margin": null,
+      "route": "start:character-creation",
+      "health": null,
+      "sources": {
+        "health": "none: a quest rung hunts nothing of its own.",
+        "band": "war-mage.json's: the Training Academy takes a character from 1 to 5, and the chest is in Holtburg.",
+        "ground": "none: a quest rung.",
+        "alternates": "none (a quest rung).",
+        "move_on": "level 5: a quest rung moves on by level only.",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "none: the quest names none.",
+        "target_margin": "none: a quest rung hunts nothing of its own.",
+        "route": "war-mage.json's: the quest starts at character creation."
+      }
+    },
+    {
+      "key": "outskirts",
+      "name": "The Holtburg Redoubt",
+      "kind": "ground",
+      "band": {
+        "from": 5,
+        "to": 9
+      },
+      "ground": "holtburg-redoubt",
+      "quests": [],
+      "landblock": "0x0163",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [
+        {
+          "ground": "holtburg-outskirts",
+          "landblock": null,
+          "pending": false,
+          "pending_reason": null
+        }
+      ],
+      "move_on": {
+        "kills_an_hour_floor": 30,
+        "casts_a_kill_ceiling": 4.9
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "slash",
+      "target_margin": 5,
+      "route": "walk:holtburg",
+      "health": {
+        "hitter": {
+          "name": "Drudge Prowler",
+          "wcid": 192,
+          "d_val": 5,
+          "d_var": 0.75,
+          "strength": 60
+        },
+        "road_hitter": {
+          "name": "Goldenback Tusker",
+          "wcid": 235,
+          "d_val": 40,
+          "d_var": 0.75,
+          "strength": 220
+        },
+        "pack": 2
+      },
+      "sources": {
+        "health": "war-mage.json's hitter and pack for this ground, with their SELECTs. The road hitter is the burrow rung's: below level 15 the road runs the island.",
+        "band": "5 to 9, war-mage.json's: the Redoubt's portal 4935 stands on foot from Holtburg and admits levels 1 to 20, and no portal to the island admits a character under 10.",
+        "ground": "holtburg-redoubt: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "holtburg-outskirts, war-mage.json's outdoor fallback of this ground (RungFallback).",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "slash: a drudge takes 0.86 of it and 0.75 of a thrust (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "lodge",
+      "name": "Tusker Lodge",
+      "kind": "ground",
+      "band": {
+        "from": 10,
+        "to": 11
+      },
+      "ground": "tusker-lodge",
+      "quests": [],
+      "landblock": "0x5749",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 75,
+        "casts_a_kill_ceiling": 5.2
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 10,
+      "route": "town-network:oolutanga-refuge",
+      "health": {
+        "hitter": {
+          "name": "Male Tusker",
+          "wcid": 11,
+          "d_val": 25,
+          "d_var": 0.75,
+          "strength": 170
+        },
+        "road_hitter": {
+          "name": "Goldenback Tusker",
+          "wcid": 235,
+          "d_val": 40,
+          "d_var": 0.75,
+          "strength": 220
+        },
+        "pack": 3
+      },
+      "sources": {
+        "health": "war-mage.json's hitter and pack for this ground, with their SELECTs. The road hitter is the burrow rung's: below level 15 the road runs the island.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-lodge: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "cave",
+      "name": "Tusker Cave",
+      "kind": "ground",
+      "band": {
+        "from": 12,
+        "to": 19
+      },
+      "ground": "tusker-cave",
+      "quests": [],
+      "landblock": "0x5B46",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 112,
+        "casts_a_kill_ceiling": 5.6
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 18,
+      "route": "town-network:oolutanga-refuge",
+      "health": {
+        "hitter": {
+          "name": "Tusker Crimsonback",
+          "wcid": 1627,
+          "d_val": 40,
+          "d_var": 0.75,
+          "strength": 200
+        },
+        "road_hitter": {
+          "name": "Goldenback Tusker",
+          "wcid": 235,
+          "d_val": 40,
+          "d_var": 0.75,
+          "strength": 220
+        },
+        "pack": 5
+      },
+      "sources": {
+        "health": "war-mage.json's hitter and pack for this ground, with their SELECTs. The road hitter is the burrow rung's: below level 15 the road runs the island.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-cave: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "abode",
+      "name": "Tusker Abode",
+      "kind": "ground",
+      "band": {
+        "from": 20,
+        "to": 29
+      },
+      "ground": "tusker-abode",
+      "quests": [],
+      "landblock": "0x5C45",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 86,
+        "casts_a_kill_ceiling": 7.3
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 40,
+      "route": "town-network:oolutanga-refuge",
+      "health": {
+        "hitter": {
+          "name": "Tusker Redeemer",
+          "wcid": 22520,
+          "d_val": 50,
+          "d_var": 0.75,
+          "strength": 200
+        },
+        "road_hitter": null,
+        "pack": 1
+      },
+      "sources": {
+        "health": "war-mage.json's hitter and pack for this ground, with their SELECTs.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-abode: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "habitat",
+      "name": "Tusker Habitat",
+      "kind": "ground",
+      "band": {
+        "from": 30,
+        "to": 34
+      },
+      "ground": "tusker-habitat",
+      "quests": [],
+      "landblock": "0x5B47",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 86,
+        "casts_a_kill_ceiling": 7.3
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 30,
+      "route": "town-network:oolutanga-refuge",
+      "health": {
+        "hitter": {
+          "name": "Tusker Liberator",
+          "wcid": 22519,
+          "d_val": 55,
+          "d_var": 0.75,
+          "strength": 200
+        },
+        "road_hitter": null,
+        "pack": 1
+      },
+      "sources": {
+        "health": "Tusker Liberator: war-mage.json's abode rung names its DVal 55 and hit 90. SELECT d_Val, d_Var FROM weenie_properties_body_part WHERE object_Id=22519 and init_Level of Strength.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-habitat: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "quarters",
+      "name": "Tusker Quarters",
+      "kind": "ground",
+      "band": {
+        "from": 35,
+        "to": 39
+      },
+      "ground": "tusker-quarters",
+      "quests": [],
+      "landblock": "0x5B4A",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 80,
+        "casts_a_kill_ceiling": 7.6
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 45,
+      "route": "town-network:facility-hub-barracks",
+      "health": {
+        "hitter": {
+          "name": "Tusker Slave",
+          "wcid": 1628,
+          "d_val": 60,
+          "d_var": 0.75,
+          "strength": 210
+        },
+        "road_hitter": null,
+        "pack": 1
+      },
+      "sources": {
+        "health": "Tusker Slave: war-mage.json's barracks rung names its DVal 60 and Strength 210, hit 102.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-quarters: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "barracks",
+      "name": "Tusker Barracks",
+      "kind": "ground",
+      "band": {
+        "from": 40,
+        "to": 59
+      },
+      "ground": "tusker-barracks",
+      "quests": [],
+      "landblock": "0x5A48",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 80,
+        "casts_a_kill_ceiling": 7.6
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 40,
+      "route": "town-network:facility-hub-barracks",
+      "health": {
+        "hitter": {
+          "name": "Tusker Guard",
+          "wcid": 1629,
+          "d_val": 60,
+          "d_var": 0.75,
+          "strength": 210
+        },
+        "road_hitter": null,
+        "pack": 1
+      },
+      "sources": {
+        "health": "war-mage.json's hitter and pack for this ground, with their SELECTs.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-barracks: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    },
+    {
+      "key": "armory",
+      "name": "Tusker Armory",
+      "kind": "ground",
+      "band": {
+        "from": 60,
+        "to": 126
+      },
+      "ground": "tusker-armory",
+      "quests": [],
+      "landblock": "0x5948",
+      "pending": false,
+      "pending_reason": null,
+      "alternates": [],
+      "move_on": {
+        "kills_an_hour_floor": 86,
+        "casts_a_kill_ceiling": 7.3
+      },
+      "spell_level": {
+        "min": 1,
+        "max": 1
+      },
+      "element": "pierce",
+      "target_margin": 40,
+      "route": "town-network:facility-hub-barracks",
+      "health": {
+        "hitter": {
+          "name": "Armored Tusker",
+          "wcid": 11540,
+          "d_val": 90,
+          "d_var": 0.75,
+          "strength": 230
+        },
+        "road_hitter": null,
+        "pack": 1
+      },
+      "sources": {
+        "health": "war-mage.json's hitter and pack for this ground, with their SELECTs.",
+        "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Habitat 25, the Quarters 30, the Barracks 40, the Armory 50.",
+        "ground": "tusker-armory: war-mage.json, sources of the rung that hunts it.",
+        "alternates": "none",
+        "move_on": "war-mage.json's figure for this ground: TODO(fighter-ladder-figures), until the simulator prices his swing there (docs/fight-sim.md, matchup).",
+        "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
+        "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
+        "target_margin": "war-mage.json's margin for this ground, widened where the band starts lower: the creature's level less the band's first level.",
+        "route": "war-mage.json's route to this ground."
+      }
+    }
+  ]
+}

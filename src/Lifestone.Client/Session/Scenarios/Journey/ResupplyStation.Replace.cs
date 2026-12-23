@@ -16,7 +16,7 @@ public sealed partial class ResupplyRun
     private IEnumerable<ActionHandle?> ReplaceScript(HuntingGround ground)
     {
         Stage = "replace-plan";
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(S.State.Policy.Role));
         var plan = DeathReplace.Plan(ground, S.State, FloorPurse(), floorLevel);
         FloorPlan = plan;
         Log(plan.Why);

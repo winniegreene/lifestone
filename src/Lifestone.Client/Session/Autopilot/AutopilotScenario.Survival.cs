@@ -61,7 +61,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The ladder's own job only: other runs keep the guard alone (their lines are not written).</summary>
     private bool SurvivalOn() => _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job; // no rung needed: the start audit's trip runs before the first rung is read
 
-    private LadderSurvival SurvivalLines => (_ladder ??= LadderLoader.WarMage).Survival;
+    private LadderSurvival SurvivalLines => (_ladder ??= _options.RoleLadder).Survival;
 
     /// <summary>One frame of the layer for a running station. Null: go, the station is stepped. Running: held. Any other status: the leave's.</summary>
     private ScenarioStatus? SurvivalFrame(IGameSessionView session, double now)

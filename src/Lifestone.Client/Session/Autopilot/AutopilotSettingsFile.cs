@@ -42,8 +42,11 @@ public enum AutopilotPlaysAs
     /// <summary>Any other character: BSD Mage, a fighter, a test character. The default of a file with no such line.</summary>
     Other,
 
-    /// <summary>She is built and played by the war mage's ladder (the level up job's character).</summary>
+    /// <summary>A war mage, built and played by the war mage's ladder (the level up job's character).</summary>
     Climber,
+
+    /// <summary>A swordsman with a shield, built and played by the fighter's ladder (the level up job's character too).</summary>
+    Fighter,
 }
 
 /// <summary>What she does when a supply runs low (<c>restock</c>).</summary>

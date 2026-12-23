@@ -539,7 +539,7 @@ public sealed class LogisticsCounters
     private long FociReserveOf(GameState state, IReadOnlySet<uint> fociRefused) =>
         _ladder is null || !state.Policy.StarterFoci
             ? 0
-            : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _)?.Price ?? 0;
+            : FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out _, state.Policy.Role)?.Price ?? 0;
 
     /// <summary>Use the same session's focus and spell refusals for both shopping and the quest quote.</summary>
     private static SaleMemory ShopHistory(GameState state) => SaleDesk.For(state).Memory;
@@ -574,7 +574,7 @@ public sealed class LogisticsCounters
         var memory = ShopHistory(state);
         var refused = memory.FociRefused;
         var focus = state.Policy.StarterFoci
-            ? FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, refused, out _)
+            ? FociPlan.Next(_ground, ScrivenerCatalog.Default, state.Self.Qualities, w => _fociHeld.Contains(w) ? 1 : 0, refused, out _, state.Policy.Role)
             : null;
         var rung = ladder.Rungs.FirstOrDefault(r => r.Band.Holds(beforeLevel));
         if (rung?.GroundKey is not { } key || GroundCatalog.TryGet(key) is not { } destination)
@@ -798,7 +798,7 @@ public sealed class LogisticsCounters
 
         _fociKey = key;
         _fociDue = null;
-        var need = FociPlan.Next(_ground, ScrivenerCatalog.Default, q, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out var why);
+        var need = FociPlan.Next(_ground, ScrivenerCatalog.Default, q, w => _fociHeld.Contains(w) ? 1 : 0, fociRefused, out var why, state.Policy.Role);
         if (need is null)
         {
             _fociNote = "foci: not due: " + why;

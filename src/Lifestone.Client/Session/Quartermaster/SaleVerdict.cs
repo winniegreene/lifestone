@@ -209,7 +209,7 @@ public sealed record SaleContext
         var leather = new Lazy<(List<uint> Worn, List<(uint Guid, uint Wcid)> Carried)>(() => (WornWcids(state), LeatherSwap.Carried(state)));
         var scrolls = new Lazy<Func<WorldObject, string?>>(() =>
         {
-            var rule = ScrollKeepRule.Hook(LadderLoader.WarMage, ground.Key, spells, () => state.Self.Spellbook, () => state.Self.Qualities, () => state.Policy.WarLadder, () => state.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(state).Covering, carry: false);
+            var rule = ScrollKeepRule.Hook(LadderLoader.For(state.Policy.Role), ground.Key, spells, () => state.Self.Spellbook, () => state.Self.Qualities, () => state.Policy.WarLadder, () => state.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(state).Covering, carry: false);
             var everySpell = EverySpellKeep.Hook(state, ground, spells, memory, SaleDesk.For(state).Facts);
             return item => rule(item) ?? everySpell?.Invoke(item) ?? CarriedScrolls.KeepReason(item, state.Self.Spellbook, state.Self.Qualities, spells); // M6 16 E5c2: the every-spell rule's keeps, outside a trip too
         });

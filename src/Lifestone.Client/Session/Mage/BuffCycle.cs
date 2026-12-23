@@ -564,11 +564,11 @@ public sealed class BuffCycle
         // M6 0 lead (live probe 6: the climber's buff station cast the arena's lines, Focus Self among them, which her spellbook lacks): no profile given is the character's own
         // (BuffProfiles.For: Winnie's every line learned by play), else the mage's arena profile as before; BSD Mage's is the arena profile either way.
         Profile = profile ?? (state.Policy.BuffsByPlay ? BuffProfiles.For(state.Self.Name, state.Policy) : null) ?? ArenaProfile.Buffs;
-        var climbing = ReferenceEquals(Profile, BuffProfiles.Climber);
+        var climbing = ReferenceEquals(Profile, BuffProfiles.Climber) || (state.Policy.BuffsByPlay && ReferenceEquals(Profile, state.Policy.Role.Buffs));
         _climbing = climbing;
         FieldDamageTypes = options.FieldDamageTypes;
         LeftToBot = options.LeftToBot;
-        _buffBar = climbing ? Grounds.LadderLoader.WarMage.PlanBuffChance : options.CastChance; // M6 7 AK (the owner, 2026-11-06): 0.75 is the bar during buffing, read on the live skill; 0.95 stays for combat
+        _buffBar = climbing ? Grounds.LadderLoader.For(state.Policy.Role).PlanBuffChance : options.CastChance; // M6 7 AK (the owner, 2026-11-06): 0.75 is the bar during buffing, read on the live skill; 0.95 stays for combat
         _bootstrapLines = climbing ? BuffReach.Bootstrap.Count : 0;
 
         var lines = Profile.BuffOrder;
@@ -1860,7 +1860,7 @@ public sealed class BuffCycle
             return Fail(now, string.Create(CultureInfo.InvariantCulture, $"{info.Name} costs up to {need} mana and the maximum is {max} (current {mana})"));
         }
 
-        if (_climbing && now - _passStart > Grounds.LadderLoader.WarMage.Vitals.BuffPassWaitSeconds)
+        if (_climbing && now - _passStart > Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds)
         {
             return PassLimit(now, info.Name, mana, max); // M6 7 AN: the pass's named limit: it goes on with what stands
         }
@@ -3294,7 +3294,7 @@ public sealed class BuffCycle
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _passWaitHealth, out _);
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _passWaitStamina, out _);
         self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _passWaitMana, out _);
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: waiting {(Vitals.RestPolicy.PostureOf(_state) == Vitals.RestPosture.Lie ? "lying down where nothing is in reach" : "on her feet")} in peace: check before: peace, health {_passWaitHealth}, stamina {_passWaitStamina}, mana {_passWaitMana}; the rest policy's posture; ACE standing in peace: {Vitals.VitalsPolicy.StaminaAtOne:0.##} stamina and {Vitals.VitalsPolicy.HealthAtOne:0.##} health a second before her enchantments; at most {Grounds.LadderLoader.WarMage.Vitals.BuffPassWaitSeconds:0} s from the pass's start"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: waiting {(Vitals.RestPolicy.PostureOf(_state) == Vitals.RestPosture.Lie ? "lying down where nothing is in reach" : "on her feet")} in peace: check before: peace, health {_passWaitHealth}, stamina {_passWaitStamina}, mana {_passWaitMana}; the rest policy's posture; ACE standing in peace: {Vitals.VitalsPolicy.StaminaAtOne:0.##} stamina and {Vitals.VitalsPolicy.HealthAtOne:0.##} health a second before her enchantments; at most {Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds:0} s from the pass's start"));
     }
 
     private Vitals.RestPose PassPose => _passPoseMade ??= new Vitals.RestPose(_log, LogCategory, "buff: pass:");
@@ -3328,7 +3328,7 @@ public sealed class BuffCycle
             return BeginMode(CombatMode.Magic, Phase.ModeBack);
         }
 
-        var limit = Grounds.LadderLoader.WarMage.Vitals.BuffPassWaitSeconds;
+        var limit = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
         _ledger.PassLeft.Clear();
         foreach (var w in _order)
         {

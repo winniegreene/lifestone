@@ -220,7 +220,7 @@ public sealed partial class AutopilotScenario
         }
 
         var (first, last) = StepRange(steps, quest.Steps.Count);
-        var ladder = _ladder ??= LadderLoader.WarMage;
+        var ladder = _ladder ??= _options.RoleLadder;
         RungBuffRead? buffs = null;
         for (var i = first; i <= last; i++)
         {

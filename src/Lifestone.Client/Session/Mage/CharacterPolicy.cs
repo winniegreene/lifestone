@@ -11,37 +11,46 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(bool climber, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null)
+    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null)
     {
+        var ladder = playsAs != AutopilotPlaysAs.Other;
+        var mage = playsAs == AutopilotPlaysAs.Climber;
+        Role = CharacterRole.Of(playsAs);
         LootFloors = lootFloors;
-        BanksWithBuffBot = climber && banksWithBuffBot;
+        BanksWithBuffBot = ladder && banksWithBuffBot;
         EnduranceForCoordination = enduranceForCoordination;
         Look = look;
         // Every policy below follows the one file key plays_as; each is named for the decision it answers so a later key can split one from the others.
-        ManaBySum = climber;
-        WarLadder = climber;
-        StarterFoci = climber;
-        BuffsByPlay = climber;
-        SuppliesScrolls = climber;
-        CheatFree = climber && cheatFree;
-        ScenarioMage = climber;
-        KeepAsideDefault = climber ? KeepAsideRule.ClimberDefault : null;
+        PlaysLadder = ladder;
+        ManaBySum = mage;
+        WarLadder = mage;
+        StarterFoci = ladder;
+        BuffsByPlay = ladder;
+        SuppliesScrolls = ladder;
+        CheatFree = ladder && cheatFree;
+        ScenarioMage = mage;
+        KeepAsideDefault = ladder ? Role.KeepAside : null;
     }
 
     /// <summary>Any character whose file does not say it plays the ladder, and a character with no file (BSD Mage, the fighters, a test character): every policy off.</summary>
-    public static CharacterPolicy Other { get; } = new(false, false, null, false, false);
+    public static CharacterPolicy Other { get; } = new(AutopilotPlaysAs.Other, false, null, false, false);
 
     /// <summary>The policy a character's settings file gives it.</summary>
     /// <param name="settings">The file's values (<see cref="AutopilotSettings.PlaysAs"/> and the keys beside it).</param>
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs == AutopilotPlaysAs.Climber, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf());
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf());
     }
 
+    /// <summary>What kind of climber the character is (<see cref="CharacterRole"/>); the war mage for a character that climbs no ladder.</summary>
+    public CharacterRole Role { get; }
+
+    /// <summary>The character climbs its role's ladder by itself (<see cref="Grounds.LadderLoader.For(CharacterRole)"/>), whatever the role: the level up job plays only such a character.</summary>
+    public bool PlaysLadder { get; }
+
     /// <summary>
-    /// The owner's ruling of 2026-11-18, for the sprint: the character is created with the traditional mage's Endurance and Coordination swapped,
-    /// Endurance 100 and Coordination 10 (<see cref="MageTemplate.ClimberCreationValue"/>), when its file says <c>endurance_for_coordination = on</c>; every other mage keeps the template.
+    /// The character is created with its role's Endurance and Coordination swapped (<see cref="MageTemplate.ClimberCreationValue"/>), when its file says <c>endurance_for_coordination = on</c>: for the mage, Endurance 100 and Coordination 10.
     /// </summary>
     public bool EnduranceForCoordination { get; }
 
@@ -64,13 +73,13 @@ public sealed class CharacterPolicy
     public bool WarLadder { get; }
 
     /// <summary>
-    /// Her starter pack holds the War and Life foci (<c>starterGear.json</c>, ACE's PlayerFactory.cs 225-300 @95ef426d), so the foci audit looks for them without a worn kit, a lost one is replaced (<c>AutopilotScenario.Foci.cs</c>), the
+    /// Her starter pack holds her role's foci (<see cref="CharacterRole.StarterFoci"/>), so the foci audit looks for them without a worn kit, a lost one is replaced (<c>AutopilotScenario.Foci.cs</c>), the
     /// floors and the war pick read her foci from the pack, and the foci plan (the trip's, the counters' due check) buys the rest. Any other character holds the foci its ground's kit lists, and the fighters cast no foci formula.
     /// </summary>
     public bool StarterFoci { get; }
 
     /// <summary>
-    /// Her buff profile is <see cref="BuffProfiles.Climber"/>: every line learned by play (her book holds only the levels she has earned), the armour banes among them. The buff cycle given no profile takes it, and the rebuff host's profile
+    /// Her buff profile is her role's (<see cref="CharacterRole.Buffs"/>): every line learned by play (her book holds only the levels she has earned), the armour banes among them. The buff cycle given no profile takes it, and the rebuff host's profile
     /// lookup returns it. Any other character has the profile its own table gives it (BSD Mage's arena profile, a fighter's) or the arena profile as before.
     /// </summary>
     public bool BuffsByPlay { get; }
@@ -78,7 +87,7 @@ public sealed class CharacterPolicy
     /// <summary>The learn trip buys the components of the scrolls she learns (the shopping list, the kits): BSD Mage's kit carries its own and the fighters learn no scrolls by trip.</summary>
     public bool SuppliesScrolls { get; }
 
-    /// <summary>The keep-aside a ground without a block of its own gives her (<see cref="KeepAsideRule.ClimberDefault"/>: Major, Epic and Legendary cantrips of the listed lines and a War Magic bonus of three percent); null for any other character, whose ground states its own or none.</summary>
+    /// <summary>The keep-aside a ground without a block of its own gives her (<see cref="CharacterRole.KeepAside"/>); null for any other character, whose ground states its own or none.</summary>
     public GroundKeepAside? KeepAsideDefault { get; }
 
     /// <summary>

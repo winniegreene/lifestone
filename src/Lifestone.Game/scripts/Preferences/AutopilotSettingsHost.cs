@@ -142,7 +142,7 @@ public static class AutopilotSettingsHost
         var noted = rules.NoteHolds(options.ApproachHolds);
         Log.Info("autopilot", "autopilot settings: where she may hunt", ("file", rules.File), ("ladder_held", noted.Count == 0 ? "none" : string.Join(",", noted)),
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
-            ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.WarMage)));
+            ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.For(rules.Policy.Role))));
         return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, settings => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, policy, questOverride), rules);
     }
 

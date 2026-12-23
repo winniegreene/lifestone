@@ -449,7 +449,7 @@ public sealed class StartupAudit
         var caster = (ware.ItemType & SelfEquipJudge.CasterType) != 0;
         var worn = SelfEquipJudge.Worn(state);
 
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(state.Policy.Role));
         var level = state.Self.Qualities.Level;
         if (level < floorLevel)
         {
@@ -491,7 +491,7 @@ public sealed class StartupAudit
 
         var held = GearFloor.CastersHeld(state);
         var level = state.Self.Qualities.Level;
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(state.Policy.Role));
         if (level < floorLevel || held >= GearFloor.CastersWanted)
         {
             return (null, null, null);
@@ -562,14 +562,12 @@ public sealed class StartupAudit
     public static long FloorPurse(GameState state) => Quartermaster.PurseView.EverythingHeldUnreadAsZero(state);
 
     /// <summary>
-    /// The foci a character starts with although its ground has no worn kit: the climber's (War and Life, the schools its starter pack holds the foci of, <c>starterGear.json</c> = ACE's PlayerFactory.cs 225-300 @95ef426d). Any other character: none
+    /// The foci a character starts with although its ground has no worn kit: a climber's role's (<see cref="CharacterRole.StarterFoci"/>). Any other character: none
     /// (BSD Mage's foci are audited with its kit; the fighters cast no foci formula). A missing one is named, never a stop: the plans read the pack's foci as held.
     /// </summary>
     /// <param name="state">The session's state (the character's name).</param>
     internal static IReadOnlyList<uint> AssumedFoci(GameState state) =>
-        state.Policy.StarterFoci
-            ? [LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.WarMagic), LevelFloor.FocusOf(DatReaderWriter.Enums.MagicSchool.LifeMagic)]
-            : [];
+        state.Policy.StarterFoci ? [.. state.Policy.Role.StarterFoci.Select(LevelFloor.FocusOf)] : [];
 
     /// <summary>How many items of weenie <paramref name="wcid"/> the player holds (worn or wielded, in the main pack, as side packs or foci, and inside the side packs).</summary>
     private static int CountHeld(GameState state, uint wcid)

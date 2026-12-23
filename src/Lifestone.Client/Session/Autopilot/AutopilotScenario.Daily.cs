@@ -33,7 +33,7 @@ public sealed partial class AutopilotScenario
 
     private IReadOnlyList<DailySpell> DailyShopping() => _session is { } session
         ? DailyHuntReadiness.Shopping(_options, _context.QuestTimersInUse, session.Clock.Time.GetUtcNow(),
-            session.State, _context.Spells, _ground, _ladder ??= LadderLoader.WarMage)
+            session.State, _context.Spells, _ground, _ladder ??= _options.RoleLadder)
         : [];
 
     /// <summary>The home pass: each daily judged (<see cref="DailyQuests.Judge"/>) and logged; under on, the go-ahead set and each change of a call told on the HUD.</summary>
@@ -62,7 +62,7 @@ public sealed partial class AutopilotScenario
             var read = _options.QuestsByFile && Picks(level).Refusal(key) is { } word
                 ? new DailyRead(quest, DailyCall.Settings, word, null) // her file's word for the daily (off, command, or once and done) comes before the rule's own reads
                 : DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now,
-                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= LadderLoader.WarMage).PlanCastChance));
+                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= _options.RoleLadder).PlanCastChance));
             _log.Info(LogCategory, $"{read.Line(mode, level)} ({why}; her ground {_ground.Key})");
             if (mode != DailyQuestMode.On)
             {

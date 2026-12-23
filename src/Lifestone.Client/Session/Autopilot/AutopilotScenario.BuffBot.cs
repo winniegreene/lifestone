@@ -266,7 +266,7 @@ public sealed partial class AutopilotScenario
         _selfBuffReadAt = _clock + BotTripReadSeconds;
         // Loyalty helps the allegiance. It is not a hunting spell she must replace to become self-sufficient.
         var verdict = _context.Spells is { Count: > 0 } spells
-            ? SelfBuffRule.Read(new SelfBuffInput(_options.BuffBotProfile, session.State, spells, BuffProfiles.Climber, LadderLoader.WarMage.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
+            ? SelfBuffRule.Read(new SelfBuffInput(_options.BuffBotProfile, session.State, spells, session.State.Policy.Role.Buffs, _options.RoleLadder.PlanBuffChance, _options.Buff?.AccountName, w => SelfBuffRule.SoldOn(_ground, w)))
             : new SelfBuffVerdict([], "the run has no spell table");
         if (verdict.Doubt is { } doubt)
         {
