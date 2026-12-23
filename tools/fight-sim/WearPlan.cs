@@ -15,27 +15,29 @@ internal static class WearPlan
     public sealed record Worn(uint Guid, string Name, uint ClothingPriority, uint Location);
 
     /// <summary>The pieces of <paramref name="wear"/>, separated by semicolons: <c>wcid:N</c>, <c>0x</c> and a hex object id, or a name.</summary>
-    public static IReadOnlyList<Pick> Parse(string wear)
+    /// <param name="wear">The pieces.</param>
+    /// <param name="option">The option they were given to, for its errors.</param>
+    public static IReadOnlyList<Pick> Parse(string wear, string option = "--wear")
     {
         var picks = new List<Pick>();
         foreach (var text in wear.Split(';', StringSplitOptions.TrimEntries))
         {
             if (text.Length == 0)
             {
-                throw new ArgumentException($"--wear '{wear}' has an empty piece; name each piece once, separated by semicolons");
+                throw new ArgumentException($"{option} '{wear}' has an empty piece; name each piece once, separated by semicolons");
             }
 
             if (text.StartsWith("wcid:", StringComparison.OrdinalIgnoreCase))
             {
                 picks.Add(uint.TryParse(text.AsSpan(5).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var wcid) && wcid > 0
                     ? new Pick(text, null, null, wcid)
-                    : throw new ArgumentException($"--wear: '{text}' is not wcid: and a weenie class number"));
+                    : throw new ArgumentException($"{option}: '{text}' is not wcid: and a weenie class number"));
             }
             else if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
             {
                 picks.Add(uint.TryParse(text.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var guid)
                     ? new Pick(text, null, guid, null)
-                    : throw new ArgumentException($"--wear: '{text}' is not 0x and an object id in hex"));
+                    : throw new ArgumentException($"{option}: '{text}' is not 0x and an object id in hex"));
             }
             else
             {

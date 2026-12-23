@@ -27,6 +27,23 @@ internal static class Kills
     /// <summary>With <c>--healed</c>: the fights with her heals at each of one to six on her (<c>--healed-fights</c>); 200 resolve the 1-in-100 bar to two fights.</summary>
     public const int DefaultHealedFights = 200;
 
+    /// <summary>Why a swordsman's rows hold null in the fields only a bolt or a heal fills.</summary>
+    private static readonly Dictionary<string, string> NoBolt = new(StringComparer.Ordinal)
+    {
+        ["spell"] = "he swings, he casts no bolt: swing names the height, the power and the animation",
+        ["land"] = "the chance a bolt is not resisted: swing_lands is the chance a strike lands, against melee_defense",
+        ["opener"] = "no spell opens his fight",
+        ["opener_casts_per_kill"] = "no spell opens his fight",
+        ["bolt_m_per_s"] = "a swing has no flight",
+        ["death_bolts_only"] = "he has no bolt: death is his race with no heals",
+        ["dies_healed"] = "TODO(fight-sim-swing-heals)",
+        ["out_of_mana_healed"] = "TODO(fight-sim-swing-heals)",
+        ["mana_per_kill"] = "a swing costs no mana: stamina_per_kill",
+        ["health_per_s"] = "TODO(fight-sim-swing-heals): how he heals between kills is not known, so a reader counts no rest for him",
+        ["mana_per_health"] = "TODO(fight-sim-swing-heals)",
+        ["mana_per_s"] = "a swing costs no mana",
+    };
+
     public static int Run(Options options)
     {
         var list = options.WcidList ?? throw new ArgumentException("kills needs --wcid-list FILE (the maps run's wcids.txt) and --kills-file FILE");
@@ -38,7 +55,8 @@ internal static class Kills
         }
 
         var her = World.RestoreHer(options);
-        var herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
+        var fighter = Swings.Wields(her) ? SwingFighter.Of(her) : null;
+        var herFight = options.Healed && fighter is null ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
         var xpModifier = her.GetXPAndLuminanceModifier(XpType.Kill) * PropertyManager.GetDouble("xp_modifier").Item;
         var war = her.GetCreatureSkill(Skill.WarMagic);
         var initPlusRanks = war.InitLevel + war.Ranks;
@@ -59,9 +77,10 @@ internal static class Kills
             var now = Ranking.HerState(her);
             if (now != herState)
             {
-                drift.Add(Line($"her state changed after the creature before weenie {wcid}: maximum health {herState.Health} -> {now.Health}, stamina {herState.Stamina} -> {now.Stamina}, mana {herState.Mana} -> {now.Mana}, enchantments {herState.Enchantments} -> {now.Enchantments}; restored afresh"));
+                drift.Add(Line($"her state changed after the creature before weenie {wcid}: {Ranking.Changed(herState, now)}; restored afresh"));
                 her = World.RestoreHer(options);
-                herFight = options.Healed ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
+                fighter = fighter is null ? null : SwingFighter.Of(her);
+                herFight = options.Healed && fighter is null ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null;
                 var fresh = Ranking.HerState(her);
                 if (fresh != herState)
                 {
@@ -89,13 +108,20 @@ internal static class Kills
                     continue;
                 }
 
+                // Its death animation (Creature_Death.cs:94-136: from Ready to Dead in the NonCombat stance, the motion table's own length), after which the slot's delay starts.
+                var deathSeconds = monster.MotionTableId != 0 ? MotionTable.GetAnimationLength(monster.MotionTableId, MotionStance.NonCombat, MotionCommand.Ready, MotionCommand.Dead) : (float?)null;
+                if (fighter is not null)
+                {
+                    rows.Add(SwingRow(Ranking.EvaluateSwing(her, monster, options, xpModifier, fighter), deathSeconds));
+                    monster.Destroy(false);
+                    continue;
+                }
+
                 var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand); // the client's war pick at this creature (WarCap.LiveSpells)
                 var v = Ranking.Evaluate(her, monster, bolts, options, xpModifier, herFight, healedSizes: herFight is null ? 0 : 6);
 
-                // Her recovery between kills (matchup's all-in: her heals on it and their mana, her own regeneration and the stamina-to-mana dance) and its death animation (Creature_Death.cs:94-136: from Ready to Dead in the
-                // NonCombat stance, the motion table's own length), after which the slot's delay starts.
+                // Her recovery between kills (matchup's all-in): her heals on it and their mana, her own regeneration and the stamina-to-mana dance.
                 var (_, healthPerSecond, manaPerHealth, manaPerSecond) = Economy.Report(her, monster);
-                var deathSeconds = monster.MotionTableId != 0 ? MotionTable.GetAnimationLength(monster.MotionTableId, MotionStance.NonCombat, MotionCommand.Ready, MotionCommand.Dead) : (float?)null;
                 monster.Destroy(false);
                 var spell = bolts.FirstOrDefault(b => b.Name == v.Spell);
                 var reach = spell is null ? (double?)null : Math.Min(spell.BaseRangeConstant + (initPlusRanks * spell.BaseRangeMod), Player.MaxRadarRange_Outdoors);
@@ -137,23 +163,37 @@ internal static class Kills
 
         var stand = string.Join(string.Empty, new[] { ("--set", options.Set), ("--bars", options.Bars), ("--wield", options.Wield), ("--wear", options.Wear), ("--with", options.With), ("--quests", options.Quests), ("--in-hand", options.InHand) }.Where(o => o.Item2 is not null).Select(o => Line($" {o.Item1} \"{o.Item2}\"")))
             + string.Join(string.Empty, new[] { ("--distance", options.Distance), ("--hands-wait", options.HandsWait), ("--send-wait", options.SendWait), ("--turn-degrees", options.TurnDegrees) }.Where(o => o.Item2 > 0).Select(o => Line($" {o.Item1} {o.Item2}")));
-        var file = new
+        var healed = !options.Healed ? string.Empty : fighter is null ? Line($" --healed ({options.HealedFights} fights with her heals at one to six on her, InFight.cs)") : " --healed (no heal is played: TODO(fight-sim-swing-heals))";
+        var evaluated = fighter is null ? Line($"Ranking.Evaluate; War Magic init+ranks {initPlusRanks}") : Line($"Ranking.EvaluateSwing; {SwingReport.Held(her)} in his hands, each swing sampled with {options.Casts} strikes");
+        var file = JsonSerializer.SerializeToNode(new
         {
             character = her.Name,
             level, // as --set leaves it: the spot ranking opens a portal's level limits by it
             run_skill = runSkill, // her Run and Jump as ACE holds them now, buffs in (CreatureSkill.Current): the maps' spot ranking turns them into her jump's flight
             jump_skill = jumpSkill,
             max_health = maxHealth, // her health as ACE holds it, buffs in: the maps' ranking judges a drop's falling damage against it
-            source = Line($"fight-sim kills --her {her.Name}{stand}{(options.Healed ? Line($" --healed ({options.HealedFights} fights with her heals at one to six on her, InFight.cs)") : string.Empty)} (ACE's combat code offline, Ranking.Evaluate; War Magic init+ranks {initPlusRanks}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"),
+            source = Line($"fight-sim kills --her {her.Name}{stand}{healed} (ACE's combat code offline, {evaluated}; each creature's attacks over {options.Fights} fights of {options.FightSeconds:0} s on {Blows.Spawns} spawns, ACE's rolls seeded, seed {options.Seed})"),
             kill_ends = options.Ends.Describe(), // seconds_per_kill runs from the client's first try to the killing strike (docs/fight-sim.md, "The kill")
-            death_model = options.Healed ? "healed: the share of fights not won with her heals (dead, out of mana or stalled)" : "bolts only: the race with no heal and no mana count",
-            death_bar = options.Healed ? HealedBar : DeathBar,
+            death_model = fighter is not null ? "no heals: the race with his stamina counted; " + SwingReport.NoHeals
+                : options.Healed ? "healed: the share of fights not won with her heals (dead, out of mana or stalled)" : "bolts only: the race with no heal and no mana count",
+            death_bar = options.Healed && fighter is null ? HealedBar : DeathBar,
             quests, // the spot ranking opens a quest-held portal by these (World.PortalQuests)
             her_restored = drift,
             creatures = rows,
-        };
+        })!;
+        if (fighter is not null)
+        {
+            file["swings"] = JsonSerializer.SerializeToNode(new
+            {
+                reach_m = Line($"within {Player.StickyDistance:0.0} m of the creature, body to body (GetCylinderDistance), and with nothing between them ACE starts his swing with no walk (Player_Melee.cs StickyDistance; under {Player.MeleeDistance:0.0} m, MeleeDistance, whatever stands between); farther, the server walks him to it first"),
+                null_fields = NoBolt,
+                not_played = SwingReport.Gaps(her, options),
+            });
+            Console.WriteLine(SwingReport.NoHeals);
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        File.WriteAllText(path, JsonSerializer.Serialize(file, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(path, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         foreach (var line in drift)
         {
             Console.WriteLine("TODO(fight-sim-her-drift): " + line);
@@ -161,6 +201,45 @@ internal static class Kills
 
         Console.WriteLine(Line($"kills: {her.Name} level {level}: {rows.Count} creature classes written to {path}; her restored afresh {drift.Count} times"));
         return 0;
+    }
+
+    /// <summary>A swordsman's row: a bolt row's fields, null where only a bolt or a heal fills one (<see cref="NoBolt"/>), and his swing's own after them.</summary>
+    private static object SwingRow(Verdict v, float? deathSeconds)
+    {
+        static double? Finite(double value) => double.IsFinite(value) ? value : null;
+        var swing = v.Swing!;
+        return new
+        {
+            wcid = v.Wcid,
+            name = v.Name,
+            level = v.Level,
+            xp = v.Xp,
+            spell = (string?)null,
+            magic_defense = v.MagicDefense,
+            land = (double?)null,
+            seconds_per_kill = Finite(v.SecondsPerKill), // to the strike that kills it, as a bolt's: swing_recovery_s is apart
+            opener = (string?)null,
+            opener_casts_per_kill = (double?)null,
+            reach_m = Player.StickyDistance,
+            bolt_m_per_s = (double?)null,
+            death = v.Death,
+            death_bolts_only = (double[]?)null,
+            dies_healed = (double[]?)null,
+            out_of_mana_healed = (double[]?)null,
+            mana_per_kill = (double?)null,
+            loss_per_kill = Finite(v.LossPerKill),
+            health_per_s = (double?)null,
+            mana_per_health = (double?)null,
+            mana_per_s = (double?)null,
+            death_anim_s = deathSeconds,
+            notes = v.Notes,
+            swing = swing.Name,
+            swing_lands = swing.Lands,
+            melee_defense = swing.MeleeDefense,
+            swings_per_kill = Finite(swing.PerKill),
+            stamina_per_kill = Finite(swing.StaminaPerKill),
+            swing_recovery_s = swing.Recovery,
+        };
     }
 
     private static string Line(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

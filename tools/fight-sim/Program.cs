@@ -225,6 +225,9 @@ internal sealed record Options
     /// <summary>matchup: her vitals at the start of each fight with her heals in turn (<see cref="HerFight.Starts"/>); empty: every fight from the three above.</summary>
     public IReadOnlyList<(uint Health, uint Stamina, uint Mana)> Starts { get; init; } = [];
 
+    /// <summary>her, matchup: a power to swing at beside the three every report has (<see cref="Swings.Powers"/>), 0 to 1.</summary>
+    public float? Power { get; init; }
+
     /// <summary>The kill's ends and the fight's turns.</summary>
     public KillEnds Ends => new() { Distance = Distance, HandsWait = HandsWait, SendWait = SendWait, TurnDegrees = TurnDegrees, SwitchDegrees = SwitchDegrees };
     public int MinLevel { get; init; }
@@ -261,7 +264,7 @@ internal sealed record Options
     /// <summary>M7 maps, packs: the JSON file to write.</summary>
     public string? PacksFile { get; init; }
 
-    /// <summary>M6 16 E5e3: a caster she carries, by name or object id (0x...), to put in her hands before the command runs (<see cref="Wield.Swap"/>).</summary>
+    /// <summary>What to put in her hands before the command runs, separated by semicolons: a caster, a melee weapon or a shield she carries by name or object id (0x...), or wcid:N made fresh (<see cref="Wield.Swap"/>).</summary>
     public string? Wield { get; init; }
 
     /// <summary>Armour, clothing and jewellery to put on her before the command runs, separated by semicolons: a name or 0x id of her items, or wcid:N made fresh (<see cref="Wear.PutOn(ACE.Server.WorldObjects.Player, string)"/>).</summary>
@@ -413,6 +416,7 @@ internal sealed record Options
                 "--turn-degrees" => o with { TurnDegrees = NotNegative("--turn-degrees", Double()) },
                 "--switch-degrees" => o with { SwitchDegrees = NotNegative("--switch-degrees", Double()) },
                 "--contact-spans" => o with { ContactSpans = Spans("--contact-spans", Next()) },
+                "--power" => o with { Power = Double() is >= 0 and <= 1 and var power ? (float)power : throw new ArgumentException("--power takes the power bar's place, 0 to 1") },
                 "--start-health" => o with { StartHealth = uint.Parse(Next(), CultureInfo.InvariantCulture) },
                 "--start-stamina" => o with { StartStamina = uint.Parse(Next(), CultureInfo.InvariantCulture) },
                 "--start-mana" => o with { StartMana = uint.Parse(Next(), CultureInfo.InvariantCulture) },
@@ -428,7 +432,7 @@ internal sealed record Options
                 "--arms-check" => o with { ArmsCheck = Int() },
                 "--weenie" => o with { Weenie = Next() },
                 "--with" => o with { With = Next() },
-                "--wield" => o with { Wield = Next() },
+                "--wield" => o with { Wield = o.Wield is null ? Next() : o.Wield + ";" + Next() },
                 "--wear" => o with { Wear = Next() },
                 "--bars" => o with { Bars = Next() },
                 "--set" => o with { Set = Next() },
