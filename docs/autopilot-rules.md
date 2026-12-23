@@ -93,6 +93,22 @@ section of [session.md](session.md).
   An existing sprint file gets the setting on its next launch if missing. An explicit `none` keeps the
   ordinary floor, as in the default Winnie and Dora files.
 
+## The swordsman
+
+Every rule in this file holds for Hazzard too, unless a line here says otherwise; "she" is the character. His design and
+its figures are [hazzard.md](hazzard.md).
+
+- **What he is** (the owner, 2026-12-23): an Aluvian man with a sword and a shield. He starts with 100 Strength, 100
+  Coordination and 100 Focus. Melee Defense and Heavy Weapons are specialised at his creation. The other skills come in
+  this order: Shield, Healing, Item Enchantment, Life Magic, Creature Enchantment. The first three are trained at his
+  creation, and the last two as soon as his levels pay for them ("What his credits buy").
+- **His experience goes to Heavy Weapons first, then to Melee Defense** (the owner, 2026-12-23). The limit of 10% of the
+  experience for Maximum Health, and for any one attribute, is his too. His plan aims at that limit and hers at 5%, since
+  a swing and a blow taken lean on both ("How he spends experience").
+- **The buff bot gives him buffs and nothing else** (the owner, 2026-12-23). He asks for the fighter's round, `sword`. He
+  banks nothing with the bot and asks for no banked piece.
+- **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
+
 ## Staying alive
 
 - **Survival sits above every activity** (2026-11-09; M6 D119; [automation-engine.md](automation-engine.md)). One

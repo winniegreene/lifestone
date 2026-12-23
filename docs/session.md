@@ -47,6 +47,7 @@ A section with several subjects is listed under each.
 - **Fights on a travel leg: the run past, chasers, the lost route, the wake reach, the line before a bolt:** 85, 123, 151, 196, 200, 215
 - **Characters and builds (the mage, the fighters, the level-80 mage, the climber):** 29, 34, 40, 42, 56, 59, 63
 - **Dora, the live test character (her build, her launcher, her batches and their measure):** 219, 221
+- **The swordsman: what a second kind of climber changes:** 220, and his own page [hazzard.md](hazzard.md)
 - **A character's autopilot settings file (grounds, the ladder, items, gates, restock):** 220
 - **The level-up spend: experience, skill credits, the health floor:** 29, 61, 67, 90, 131, 201
 - **The spell plan, scrolls and learning:** 66, 68, 70, 78, 91, 149, 194
