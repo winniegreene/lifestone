@@ -95,7 +95,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
         var floors = climb.H.Log.Lines.Where(l => l.Contains("xp: health: now=", StringComparison.Ordinal)).ToList();
         Assert.NotEmpty(floors);
         Assert.All(floors, l => Assert.Contains(" pay_limit=10%", l, StringComparison.Ordinal));
-        Assert.InRange(sword, 57, 61);
+        Assert.InRange(sword, 57, 62);
         Assert.Equal(new Dictionary<uint, int> { [FighterTemplate.LifeMagic] = 9, [FighterTemplate.CreatureEnchantment] = 26 }, climb.TrainedAt);
     }
 

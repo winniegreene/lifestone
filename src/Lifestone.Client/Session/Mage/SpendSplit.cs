@@ -207,18 +207,19 @@ public sealed record SpendSplit
     public static SpendSplit Climber { get; } = Of(MageShares.Climber, MageBuild.Traditional);
 
     /// <summary>
-    /// The swordsman's, one stat a share (docs/hazzard.md, "How he spends experience"). <c>TODO(fighter-spend-figures)</c>: the parts come from an offline model of his fights, and the two limits of his own buffs were set from the price of
-    /// their ranks. The simulator's sword figures are to replace them.
+    /// The swordsman's, one stat a share (docs/hazzard.md, "How he spends experience"). Max Stamina's part, and that no more goes to Strength, are the simulator's figures. <c>TODO(fighter-spend-figures)</c>: the other parts come
+    /// from an offline model of his fights, and the two limits of his own buffs from the price of their ranks. The simulator's figures are to replace them.
     /// </summary>
     public static SpendSplit Swordsman { get; } = WrittenOut(
         [
             new(240, [Skill(FighterTemplate.HeavyWeapons, specialized: true)]),
-            new(170, [Skill(FighterTemplate.MeleeDefense, specialized: true)]),
+            new(150, [Skill(FighterTemplate.MeleeDefense, specialized: true)]),
             new(160, [Attribute(FighterTemplate.Strength, "Strength")]),
             new(100, [Attribute(FighterTemplate.Coordination, "Coordination")]),
             new(80, [Attribute(FighterTemplate.Quickness, "Quickness")]),
-            new(80, [Vital(FighterTemplate.MaxHealth, "Max Health")]),
+            new(70, [Vital(FighterTemplate.MaxHealth, "Max Health")]),
             new(70, [Attribute(FighterTemplate.Endurance, "Endurance")]),
+            new(30, [Vital(FighterTemplate.MaxStamina, "Max Stamina")]),
             new(30, [Skill(FighterTemplate.ItemEnchantment, specialized: false)]),
             new(30, [Skill(FighterTemplate.LifeMagic, specialized: false)]),
             new(20, [Skill(FighterTemplate.Healing, specialized: false)]),
@@ -229,7 +230,7 @@ public sealed record SpendSplit
         trainedLater: [FighterTemplate.LifeMagic, FighterTemplate.CreatureEnchantment],
         ownBuffs: new(["Impenetrability", "Heavy Weapon Mastery Self", "Armor Self"], FirstPercent: 30, NextPercent: 10)) with
     {
-        Open = "TODO(fighter-spend-figures): the swordsman's shares come from an offline model of his fights, and the two limits on what his own buffs' ranks may cost from the price of those ranks: the simulator's sword figures are to replace them",
+        Open = "TODO(fighter-spend-figures): the swordsman's shares but Max Stamina's come from an offline model of his fights, and the two limits on what his own buffs' ranks may cost from the price of those ranks: the simulator's sword figures are to replace them",
     };
 
     /// <summary>A split whose shares name every stat the experience may go to.</summary>

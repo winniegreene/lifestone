@@ -21,7 +21,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Attributes at creation | Coordination, Focus and Self 100, the rest 10 (`endurance_for_coordination` swaps two) | Strength, Coordination and Focus 100, the rest 10 |
 | Specialised at creation | War Magic, and Life Magic when the credits cover it | Melee Defense and Heavy Weapons |
 | Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
-| Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | twelve shares, his weapon skills first ("How he spends experience") |
+| Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
 | Starter foci | War, Life | Item |
 | Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
@@ -69,15 +69,23 @@ every level from 2 to 126 on the dats' tables and prints his sheet.
 
 | Share | Percent | Share | Percent |
 |---|---|---|---|
-| Heavy Weapons | 24 | Endurance | 7 |
-| Melee Defense | 17 | Item Enchantment | 3 |
+| Heavy Weapons | 24 | Max Stamina | 3 |
+| Melee Defense | 15 | Item Enchantment | 3 |
 | Strength | 16 | Life Magic | 3 |
 | Coordination | 10 | Healing | 2 |
 | Quickness | 8 | Creature Enchantment | 1.5 |
-| Max Health | 8 | Shield | 0.5 |
+| Max Health | 7 | Shield | 0.5 |
+| Endurance | 7 | | |
 
-- **They are a model's figures,** until the simulator prices his swing. The log warns of them once a session
-  (`TODO(fighter-spend-figures)`).
+- **Most of them are a model's figures.** The log warns of them once a session (`TODO(fighter-spend-figures)`). Two
+  questions are settled by the simulator (`fight-sim matchup` on a build of his, `--build-buffs bot`, no heals):
+  - **Max Stamina pays.** At 0 stamina his Melee Defense counts as 0 (`Creature_Combat.cs` `GetEffectiveDefenseSkill`).
+    At level 20, with five Tusker Redeemers (22520) on him, 3% of his experience moved there from Melee Defense and Max
+    Health takes the fights in which he runs out from 64.0% to 0.6% and his deaths from 9.3% to 0.7%. With six it takes
+    his deaths from 92.0% to 40.3%. His experience a second while he swings stays the same.
+  - **More Strength than the limit below allows does not.** At level 20, 10% of his experience moved from Heavy Weapons to
+    Strength is 12 more Strength and 8 less attack skill: 4.6% more experience from Tusker Crimsonbacks (1627), which he
+    hits 99.9% of the time, and 0.4% more from Redeemers.
 - **What a share cannot spend goes to Heavy Weapons and Melee Defense,** the cheaper next rank first: the share of a
   skill not trained yet, of a stat at its limit or its end, and the rest that does not pay a next rank.
 - **No attribute and not Max Health costs over 10% of the experience earned.** `aim_percent` is 10 for him and 5 for the
@@ -129,8 +137,8 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 **What waits for a figure.**
 
 - **His sword's own requirement.** A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT `weenie_properties_int`
-  types 158 to 160 of 46091). The shares bring it at level 61, whatever the bot casts. No rule buys toward it, as one does
-  for a mage's wand (`TODO(fighter-wield-spend)`).
+  types 158 to 160 of 46091). The shares bring it at level 62 under a round of the bot's and at 61 without one. No
+  rule buys toward it, as one does for a mage's wand (`TODO(fighter-wield-spend)`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
@@ -139,7 +147,7 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
   and his whole mana is 108 there (`SwordsmanBuffPassTests` has the pass at 40). Impenetrability and Bludgeon Bane come
   first in the pass.
 
-The same data grows a build of his offline (`BuildGrowth.Grow` given his role, [dungeon-fit.md](dungeon-fit.md)) and
+The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
 
 ## How he fights
