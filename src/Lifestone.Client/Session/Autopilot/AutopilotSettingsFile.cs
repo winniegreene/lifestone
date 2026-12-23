@@ -194,6 +194,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot</c> setting: whether she stops at the buff bot at home; on is <c>--autopilot-buff-bot</c>'s default.</summary>
     public bool BuffBot { get; set; } = true;
 
+    /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
+    public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 
@@ -988,10 +991,13 @@ public static partial class AutopilotSettingsFile
         return settings;
     }
 
-    /// <summary>The first file from the war mage's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults()"/>, with her loot floors: <see cref="FirstLootLines"/>.</summary>
-    public static AutopilotSettings First()
+    /// <summary>The first file the game writes for a character with none, which plays as <c>other</c>: <see cref="First(Mage.CharacterRole)"/> of the role that word reads as.</summary>
+    public static AutopilotSettings First() => First(Mage.CharacterRole.Of(AutopilotPlaysAs.Other));
+
+    /// <summary>The first file from the role's ladder, the ground catalog, <see cref="AutopilotComponentDrops"/> and <see cref="QuestDefaults(Mage.CharacterRole)"/>, with the loot floors of <see cref="FirstLootLines"/>.</summary>
+    public static AutopilotSettings First(Mage.CharacterRole role)
     {
-        var settings = First(LadderLoader.WarMage, GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults());
+        var settings = First(LadderLoader.For(role), GroundCatalog.All.Select(g => g.Key), AutopilotComponentDrops.Names, QuestDefaults(role));
         foreach (var (ground, line) in FirstLootLines)
         {
             settings.LootLines[ground] = Mage.LootFloorLine.Parse(line)!;
@@ -1005,7 +1011,15 @@ public static partial class AutopilotSettingsFile
     /// (<see cref="PickedByHerself"/>: a ladder errand or a trophy turn-in, all of which the default runs when their own rules allow); <c>command</c> for a kill task, which has never run unprompted, and for an on-demand quest
     /// (a skill downgrade, a stone, the full Academy route), which only an order runs.
     /// </summary>
-    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage);
+    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(Mage.CharacterRole.Of(AutopilotPlaysAs.Other));
+
+    /// <summary><see cref="QuestDefaults()"/> for a role: less the quest rungs of its own ladder, and every quest <c>command</c> for one that swings, since a quest's fight does not swing yet (TODO(swing-quest-fights)).</summary>
+    public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(Mage.CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        var words = QuestDefaults(QuestCatalog.All, LadderLoader.For(role));
+        return role.Attack == Mage.RoleAttack.Swing ? [.. words.Select(q => KeyValuePair.Create(q.Key, AutopilotQuestUse.Command))] : words;
+    }
 
     /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/>. The dailies (<see cref="DailyQuests"/>) and the villa's four stone fetches are among them: each has its own word, and <c>daily_quests</c> stays the master switch of the dailies.</summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(IEnumerable<Quest> quests, Ladder ladder)
@@ -1016,7 +1030,10 @@ public static partial class AutopilotSettingsFile
         return [.. quests.Where(q => !rungs.Contains(q.Key)).Select(q => KeyValuePair.Create(q.Key, PickedByHerself(q) ? AutopilotQuestUse.Auto : AutopilotQuestUse.Command))];
     }
 
-    /// <summary>The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are.</summary>
+    /// <summary>
+    /// The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are. Asked before a file has said its role,
+    /// so every role's ladder has the same quest rungs.
+    /// </summary>
     public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -1121,7 +1138,7 @@ public static partial class AutopilotSettingsFile
     public const long SprintSmallestCoinPile = Mage.MageLootThresholds.NoCoin;
 
     /// <summary>
-    /// The <c>[Loot]</c> lines of a first file, Qwinnie's, Winnie's and Dora's alike: <c>tools\loot-table.ps1 floors</c> over the 25,000-corpse tables (seed 0) with run m6r18's measured inputs, the main pack filled to 80% in an
+    /// The <c>[Loot]</c> lines of every first file, all from a war mage's runs: <c>tools\loot-table.ps1 floors</c> over the 25,000-corpse tables (seed 0) with run m6r18's measured inputs, the main pack filled to 80% in an
     /// hour, and, for the three grounds of her last levels, in four hours once she buffs herself (docs/loot-table.md, "Her loot floors"). A ground with no rate of its own takes a measured one: the Cavern the Cave's, the Habitat
     /// the Abode's, the Quarters and Temple Fort Tethana the Barracks', the Holding and the Black Spawn Den the Armory's. Too few corpses were measured on the Redoubt, the Outskirts, the Retreat, the Burrow and the Sho den, so
     /// their lines are their old ground figures, converted as <see cref="LootComment"/> says. The Crater Caves line uses a full recorded mote hunt (docs/loot-table.md).
@@ -1171,11 +1188,33 @@ public static partial class AutopilotSettingsFile
         return settings;
     }
 
+    /// <summary>
+    /// The first file of the swordsman (<c>tools/templates/Autopilot-Hazzard.ini</c>, the climb launcher's copy): <see cref="First(Mage.CharacterRole)"/> of his role, looting on and his word for the buff bot written out.
+    /// Off: the bot's bank, the villa, a scroll for every spell and the early end of the bot's visits.
+    /// </summary>
+    public static AutopilotSettings FirstSwordsman()
+    {
+        var role = Mage.CharacterRole.Fighter;
+        var settings = First(role);
+        settings.PlaysAs = AutopilotPlaysAs.Fighter;
+        settings.BanksWithBuffBot = false;
+        settings.Loot = true;
+        settings.BuffBotWord = role.BuffBotRound;
+        settings.EverySpell = false;
+        settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
+        settings.Villa = false;
+        settings.PcWindow = new AutopilotWindow(800, 600);
+        return settings;
+    }
+
     /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
     public static string FirstClimberText() => Write(null, FirstClimber());
 
     /// <summary>The text of <see cref="FirstTestClimber"/> over <see cref="Template"/>.</summary>
     public static string FirstTestClimberText() => Write(null, FirstTestClimber());
+
+    /// <summary>The text of <see cref="FirstSwordsman"/> over <see cref="Template"/>.</summary>
+    public static string FirstSwordsmanText() => Write(null, FirstSwordsman());
 
     /// <summary>The ground Qwinnie's file holds: <c>command</c>, so only an order sends her there.</summary>
     public const string SprintHeldGround = "tusker-holding";
@@ -1646,7 +1685,8 @@ public static partial class AutopilotSettingsFile
         Check(settings);
         var lines = Scan(text ?? Template, null, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
-        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults);
+        var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
+            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
         var written = new HashSet<(string Section, string Key)>();
         var output = new List<ScannedLine>();
         foreach (var line in lines)
@@ -1813,11 +1853,11 @@ public static partial class AutopilotSettingsFile
 
     private static string BandKey(int from, int to) => string.Create(CultureInfo.InvariantCulture, $"{from}-{to}");
 
-    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one.
-    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys)
+    // lootKeys: the [Loot] section's two keys are written; a file without the section, whose values are at their defaults, is not given one. optional: the rows of OptionalRows to write.
+    private static Dictionary<(string Section, string Key), string> Wanted(AutopilotSettings settings, bool lootKeys, IEnumerable<SettingRow> optional)
     {
         var wanted = new Dictionary<(string, string), string>();
-        foreach (var row in SettingRows)
+        foreach (var row in SettingRows.Concat(optional))
         {
             wanted[("Settings", row.Key)] = row.Value.Text(settings);
         }
@@ -1870,7 +1910,7 @@ public static partial class AutopilotSettingsFile
 
     private static void Check(AutopilotSettings settings)
     {
-        foreach (var row in SettingRows.Concat(DisplayRows))
+        foreach (var row in RowByKey.Values)
         {
             var text = row.Value.Text(settings);
             if (row.Value.Read(row.Key, text).Canonical != text)

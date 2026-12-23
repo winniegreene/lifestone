@@ -2,8 +2,10 @@ using System.Text.RegularExpressions;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Tests;
 using Lifestone.Client.Options;
+using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Headless;
 
 namespace Lifestone.Loopback.Tests.Session;
@@ -63,6 +65,52 @@ public sealed class FreshClimberOptionsTests
         Assert.Contains(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--character=BSD Mage"]).Errors, e => e.Contains("--scenario=climber-create creates the climber only", StringComparison.Ordinal));
         Assert.Contains(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--create-character=BSD Mage"]).Errors, e => e.Contains("--scenario=climber-create creates the climber only", StringComparison.Ordinal));
         Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--mage-level=80"]).Errors);
+    }
+
+    [Fact]
+    public void Climber_create_runs_on_each_climbers_own_account_and_on_no_other()
+    {
+        foreach (var account in TestAccounts.Keys.Append("play"))
+        {
+            var errors = HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", $"--account={account}"]).Errors;
+            if (JourneyPlans.ClimberAt(account) is not null)
+            {
+                Assert.Empty(errors);
+            }
+            else
+            {
+                Assert.Contains(errors, e => e.Contains(JourneyPlans.ClimberAccounts, StringComparison.Ordinal));
+            }
+        }
+
+        var journey = HeadlessOptions.Parse(["--scenario=journey", "--journey=hazzard"]);
+        Assert.Empty(journey.Errors);
+        Assert.Equal(("Hazzard", "hazzard"), (journey.Journey!.Character, journey.Session.Account));
+    }
+
+    /// <summary>The creation alone deletes a climber that a start keeps, and only when asked. This host goes on with no first journey that was cut short.</summary>
+    [Fact]
+    public void Only_the_creation_takes_the_re_creation_of_a_kept_climber()
+    {
+        var plain = HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--account=hazzard"]);
+        Assert.Empty(plain.Errors);
+        Assert.False(plain.ClimberRecreate);
+
+        foreach (var (given, asked) in new[] { ("--climber-recreate", true), ("--climber-recreate=on", true), ("--climber-recreate=off", false) })
+        {
+            var creation = HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--account=hazzard", given]);
+            Assert.Empty(creation.Errors);
+            Assert.Equal(asked, creation.ClimberRecreate);
+        }
+
+        foreach (var scenario in new[] { new[] { "--scenario=journey", "--journey=hazzard" }, ["--scenario=login"], ["--scenario=mage-build", "--fresh-character"] })
+        {
+            var other = HeadlessOptions.Parse([.. scenario, "--climber-recreate"]);
+            Assert.Contains(other.Errors, e => e.Contains("--climber-recreate: only --scenario=climber-create takes it", StringComparison.Ordinal));
+            Assert.False(other.ClimberRecreate);
+        }
+
+        Assert.NotEmpty(HeadlessOptions.Parse(["--scenario=climber-create", "--fresh-character", "--account=hazzard", "--climber-resume"]).Errors);
     }
 
     [Fact]
