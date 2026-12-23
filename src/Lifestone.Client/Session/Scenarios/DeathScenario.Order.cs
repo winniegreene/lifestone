@@ -325,7 +325,7 @@ public sealed partial class DeathScenario
         {
             _log.Info(LogCategory, $"death: the buff bot's stop ended {status}: {_botRun.VerdictFields()}: her own pass for what the bot does not cover");
         }
-        else if (!BuffBotRule.NoScarab(_botRun.Failure) && ++_botTry < session.State.OwnerFigures.TriesBeforeMovingOn && _options.Journey is { } again) // no-scarab: the stop's own fee stop could not cure it, and a try again at once cannot change the pack
+        else if (!BuffBotRule.NoScarab(_botRun.Failure) && !BuffBotRule.NoTurn(_botRun.Failure) && ++_botTry < session.State.OwnerFigures.TriesBeforeMovingOn && _options.Journey is { } again) // no-scarab: the stop's own fee stop could not cure it, and a try again at once cannot change the pack
         {
             // M6 audit (fix 1, the owner's decision of 2026-11-19): she asks the bot again before her own pass takes its place
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: the buff bot's stop failed ({_botRun.VerdictFields()}): try {_botTry + 1} of {session.State.OwnerFigures.TriesBeforeMovingOn} now (m6-audit-bot-retry)"));

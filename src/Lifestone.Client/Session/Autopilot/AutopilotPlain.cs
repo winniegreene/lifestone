@@ -47,6 +47,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="ErrandAfterHome">For the way home an errand called on the ground waits for: the quest in a player's words, or null.</param>
 /// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
+/// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its role casts nothing in the field.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -84,7 +85,8 @@ public readonly record struct PlainFacts(
     bool TiesPortal = false,
     string? ErrandAfterHome = null,
     string? LearnSchool = null,
-    int? KillTripGoal = null);
+    int? KillTripGoal = null,
+    bool OwnPassSkipped = false);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -310,6 +312,9 @@ public static partial class AutopilotPlain
                 var to = Place(f.Destination ?? f.Ground);
                 return new($"Moving to {to}.", "A better hunting ground for her level.", $"Moving on to {to}.");
             }
+
+            case StationKinds.Buff when f.OwnPassSkipped:
+                return new("Going on without casting buffs.", "No spell can be cast with a sword and a shield in hand.", "Cast no buffs: a sword and a shield are in hand.");
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep

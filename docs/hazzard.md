@@ -25,6 +25,9 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Starter foci | War, Life | Item |
 | Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
+| Wands held | two, one of them in the hand | one, in the pack |
+| First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
+| Casts in the field | yes | not yet (`TODO(fighter-own-buffs)`, "What his hands hold") |
 | Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
 
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
@@ -168,6 +171,89 @@ What the server does with a swing, which every choice below follows:
 
 So a tusker is thrust at and a drudge is slashed.
 
+## What his hands hold
+
+One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
+(`HandsRun`). For a war mage it is her caster. For him it is the best one-handed weapon of his weapon skill that he may
+wield, and the best shield. The start audit, a recovery, a death, the worn restore and a town trip all run it.
+
+- **The hands are emptied first, in peace.** The server refuses a caster beside a weapon or a shield, and takes no piece
+  off by itself (`Player_Inventory.cs` `CheckWeaponCollision`).
+- **The weapon** is the one with the highest mean hit times swing speed (`WeaponJudge`). A hit is drawn evenly between the
+  least and the most (`DamageEvent.cs`). The speed is 1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and
+  2 (`Creature.GetAnimSpeed`). The auras on him count. The creature, the strikes in a swing and the item's own spells do
+  not.
+- **The shield** is the one with the highest armour level, then the lighter one.
+- **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
+  passed over by name and the next best goes on. A pinned piece in the hand stays there.
+- **After a death** the same two go back. Under level 35 a death takes nothing from the hands, and a bonded weapon stays at
+  any level (`Player.CalculateDeathItems`). When no weapon is left he fetches the corpse with bare hands, and they are
+  filled from what it gives back.
+
+**The Academy's two oils are used at the end of his first journey** (`OilCraft`), on the dirk and then on the wand. The
+crafts are recipes 2465 and 2470 (SELECT `recipe` with `cook_book`, source 12711): no skill, no difficulty, and the oil and
+the weapon are used up. A craft that fails is named, and he goes on with the dirk he has. A mage's oil is used on her first
+town trip.
+
+| Weapon | A hit | Weapon time | Swing speed at Quickness 10 | Mean hit times speed |
+|---|---|---|---|---|
+| Training Dirk (12739) | 5 to 10 | 25 | 0.88 | 6.6 |
+| Academy Dirk (12750) | 9 to 18 | 15 | 0.94 | 12.7 |
+
+The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
+Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
+
+**One wand stays in the pack** (`CharacterRole.CastersWanted`), for the buffs he is to cast himself. He does not cast them
+yet: the magic mode asks for a caster in the hand, and no rule puts the dirk and the shield away for one
+(`TODO(fighter-own-buffs)`). `CharacterRole.CastsInTheField` is the one switch. While it is off:
+
+- his own buff pass is passed over, the log says so once a visit, and the buff bot's lines stand alone;
+- no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason still buys the scrolls.
+  The Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
+
+Three more things ask for a caster in the hand and fail by name for him: a quest's own fights, lighting a piece of gear,
+and a recall he has learned.
+
+## His first armour
+
+The starting chest in Holtburg gives plate or a robe. A mage takes the robe. His role names the plate
+(`CharacterRole.ArmourBlock`, the block `armour_plate_off` of `quests/pathwarden.json`):
+
+| Piece | Armour level | Burden | Its own spells beside Impenetrability II |
+|---|---|---|---|
+| Plate Hauberk (33597) | 120 | 2,500 | Strength II |
+| Plate Leggings (33601) | 120 | 2,000 | Endurance II |
+| Helm (33607) | 120 | 600 | Focus II, Willpower II |
+| Gauntlets (33606) | 120 | 900 | Coordination II |
+| Sollerets (33605) | 120 | 540 | Quickness II |
+
+The robe (40439) has armour level 50 and burden 200. The figures are SELECTs of `weenie_properties_int` types 28 and 5 and
+of `weenie_properties_spell_book`. Every piece is bonded and asks for no skill or level.
+
+**The buff bot's round comes before the chest** (`PathwardenStation`), as it does for any set of armour. Then the coat and
+the boots he was made with are dropped, and the pieces are lifted and put on in the table's order. `JourneyResumeTests`
+holds what he carries at each step, with his whole starter pack on him:
+
+| After | Burden |
+|---|---|
+| the coat and the boots are dropped | 1,632 |
+| the hauberk | 4,132 |
+| the leggings | 6,132 |
+| the helm | 6,732 |
+| the gauntlets | 7,632 |
+| the sollerets | 8,172 |
+| the trinket (41513) | 8,232 |
+
+His capacity is 150 a point of Strength (`Player.GetEncumbranceCapacity`), and a load under it does not slow him
+(`EncumbranceSystem.GetBurdenMod`). In the plate he is at 39% of it with the bot's Strength line on him (21,000) and at 47%
+with the hauberk's own alone (17,250).
+
+**The plate stays on** (`CharacterRole.KeepsFirstArmour`). Every rule that would take a worn piece off asks one question
+first, whether it is pinned (`Wardrobe.IsPinned`), and the answer for these five is yes. Those rules weigh armour, burden
+and spells for a mage: a town trip's own wear, the outfit swap, the armour found on a hunt, a quest's wear plan and a
+sale. So he wears no better piece in their place until a judge of his own stands there (`TODO(fighter-armour-judge)`). The
+leather set a mage's town trip can buy is not for him (`CharacterRole.BuysLeatherSet`).
+
 ## Where he climbs
 
 His ladder is `src/Lifestone.Client/Session/Grounds/ladder/fighter.json`. A band starts no lower than every portal on the
@@ -207,6 +293,11 @@ pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -Recreate   # delete him 
 without it his settings file decides, and that names none.
 
 - **His window** stands off the desktop at 800x600, so he can play beside another game.
+- **Beside another climber** he takes his turn at the buff bot, which serves one character at a time:
+  `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then says nothing to the bot until that file has been
+  written within the last minute, by whoever watches the other climber finish a round. It waits up to 75 minutes and then
+  ends by name (`no-turn`). The wait counts in no limit of a station or of the first journey (`BuffBotTurn`). A run with
+  `-Minutes` counts it, and its hard stop allows the first journey 2,400 s: give it `-HeadlessTimeoutSeconds 6900`.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey

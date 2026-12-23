@@ -37,6 +37,25 @@ public sealed partial class AutopilotScenario
     private double _botTripLeast;
     private double _botTripReadAt = double.NegativeInfinity;
 
+    private double _botTurnWaitedAt = double.NegativeInfinity;
+
+    /// <summary>A visit that waits its turn at the bot (<see cref="BuffBotTurn"/>), from whichever state it was made, is not stuck: the wait has its own bound. The story tells each wait once.</summary>
+    private void BotTurnWatch()
+    {
+        if (_context.Facts.BuffBotTurn is not { } turn || turn.WaitedAt <= _botTurnWaitedAt)
+        {
+            return;
+        }
+
+        if (turn.WaitedAt - _botTurnWaitedAt > BuffBotTurn.SayEverySeconds) // its last frame was another wait's
+        {
+            _story.Add(_clock, AutopilotPlain.KojiTurnWaits);
+        }
+
+        _botTurnWaitedAt = turn.WaitedAt;
+        _watchdogs.Progress(_clock);
+    }
+
     /// <summary>The seconds between two reads of the bot's lines in a fight.</summary>
     public const double BotTripReadSeconds = 15;
 

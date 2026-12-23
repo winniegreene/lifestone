@@ -148,9 +148,13 @@ public static class BuffBotRule
     /// <param name="failure">The stop's failure, or null.</param>
     public static bool NoScarab(string? failure) => string.Equals(FailureToken(failure), NoScarabToken, StringComparison.Ordinal);
 
+    /// <summary>True when the visit's turn did not come (<see cref="BuffBotTurn"/>): a second visit would wait as long again.</summary>
+    /// <param name="failure">The stop's failure, or null.</param>
+    public static bool NoTurn(string? failure) => string.Equals(FailureToken(failure), BuffBotTurn.NoTurnToken, StringComparison.Ordinal);
+
     /// <summary>Busy payments already retry at the desk. Never repeat the whole visit to resend an uncertain payment.</summary>
     public static bool RetryStop(string? failure, int attempt, int limit) =>
-        attempt < limit && FailureToken(failure) is not ("absent" or NoScarabToken or "give-refused" or "no-credit-after-give");
+        attempt < limit && FailureToken(failure) is not ("absent" or NoScarabToken or "give-refused" or "no-credit-after-give" or BuffBotTurn.NoTurnToken);
 
     /// <summary>D138: true when a character of <paramref name="level"/> pays the bot's fee (a credit a round from <see cref="BuffBotWire.FeeLevel"/>); under it a round is free and no credit is asked for.</summary>
     /// <param name="level">Her level.</param>
@@ -273,6 +277,7 @@ public static class BuffBotRule
 /// <list type="number">
 /// <item>before: the bot stands in view (<see cref="BuffBotRule.FindBot"/>); the profile's lines as her enchantments hold them, one line;</item>
 /// <item>the walk to within <see cref="BuffBotWire.ReachMetres"/> of it (the journey's travel seam, an object goal);</item>
+/// <item>in a test run beside another climber (<see cref="BuffBotTurn"/>), the wait for the character's turn, before anything is said: past its bound the visit fails <c>no-turn</c>;</item>
 /// <item>D138, from <see cref="BuffBotWire.FeeLevel"/> (her level as she knows it; under it a round is free and this step is skipped): the credit count, asked by <see cref="BuffBotWire.CreditWord"/> and read from the bot's
 /// <see cref="BuffBotWire.Credits"/>; with none, one <see cref="BuffBotWire.FeeName"/> handed to it by the player's give (ACE takes one of a stack), its give line read and then a count of one or more. With none and under the
 /// fee line's trip line, the stop for them comes first (<c>FeeStop</c>, <see cref="BuffBotFee"/>; <c>fee_stop= fee_bought=</c> on the verdict). Named failures:
@@ -513,6 +518,14 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
+            if (!bankOnly || S.State.Policy.BanksWithBuffBot) // else the visit says nothing to him
+            {
+                foreach (var h in Turn())
+                {
+                    yield return h;
+                }
+            }
+
             if (_pays && !bankOnly)
             {
                 foreach (var h in Credit())
@@ -727,6 +740,49 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             {
                 yield return h;
             }
+        }
+
+        /// <summary>The wait for the character's turn (<see cref="BuffBotTurn"/>), where the run has one: a file just written lets the visit go on at once, any other makes it wait for the next writing.</summary>
+        private IEnumerable<ActionHandle?> Turn()
+        {
+            if (Context.Facts.BuffBotTurn is not { } turn)
+            {
+                yield break;
+            }
+
+            var c = CultureInfo.InvariantCulture;
+            var free = turn.Free;
+            if (free)
+            {
+                Log($"turn: no wait: {turn.Words()}");
+                yield break;
+            }
+
+            Stage = "turn";
+            var since = S.Clock.Now;
+            var (frame, looked, said) = (since, since, since);
+            Log(string.Create(c, $"turn: the wait begins: {BuffBotWire.Name} serves one character at a time, and nothing is said to him until the file is written ({turn.Words()}); at most {BuffBotTurn.MostSeconds / 60:0} min"));
+            foreach (var h in Until(() => free, BuffBotTurn.MostSeconds))
+            {
+                yield return h;
+                var now = S.Clock.Now;
+                turn.Waited(now, frame);
+                frame = now;
+                if (now - looked >= BuffBotTurn.PollSeconds)
+                {
+                    looked = now;
+                    free = turn.Free;
+                }
+
+                if (!free && now - said >= BuffBotTurn.SayEverySeconds)
+                {
+                    said = now;
+                    Log(string.Create(c, $"turn: waited {(now - since) / 60:0} of at most {BuffBotTurn.MostSeconds / 60:0} min: {turn.Words()}"));
+                }
+            }
+
+            Require(free, string.Create(c, $"buff-bot: {BuffBotTurn.NoTurnToken}: the turn at the bot did not come within {BuffBotTurn.MostSeconds / 60:0} min: {turn.Words()}; nothing was said to him"));
+            Log(string.Create(c, $"turn: it came after {S.Clock.Now - since:0} s: {turn.Words()}"));
         }
 
         /// <summary>

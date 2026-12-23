@@ -19,7 +19,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// A first journey that goes on after a run was cut short (<see cref="JourneyResume"/>): what is left of it by where the character stands and what it holds, and each station played from its middle over the quest's stand-in ACE
 /// (<see cref="QuestRig"/>). Cells, weenies, replies and stamps are <c>quests/academy-skip.json</c>'s and <c>quests/pathwarden.json</c>'s; the guids are test arguments.
 /// </summary>
-public sealed class JourneyResumeTests
+public sealed partial class JourneyResumeTests
 {
     private const uint CallingStone = 5084;
     private const uint ExitToken = 29335;
@@ -152,12 +152,17 @@ public sealed class JourneyResumeTests
         /// <summary>The stamps asked for, in order.</summary>
         public List<string> Asked { get; } = [];
 
-        /// <summary>A piece in the pack, or worn.</summary>
-        public void Piece(uint guid, uint wcid, string name, uint coverage, uint locations, ushort burden, bool worn = false)
+        /// <summary>A piece in the pack, or worn, or in the open chest.</summary>
+        public void Piece(uint guid, uint wcid, string name, uint coverage, uint locations, ushort burden, bool worn = false, bool inChest = false)
         {
             var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: coverage == 0 ? 0x8u : 0x4u);
             var header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Priority | WeenieHeaderFlags.Burden;
-            Rig.R.H.R.Reducer.OnCreateObject(Rig.R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = header, Name = name, WeenieClassId = wcid, ContainerId = WorldActionRig.Player, ValidLocations = locations, Priority = coverage, Burden = burden } }, isUpdate: false);
+            Rig.R.H.R.Reducer.OnCreateObject(Rig.R.H.R.Context, basis with { Weenie = basis.Weenie with { Header = header, Name = name, WeenieClassId = wcid, ContainerId = inChest ? Chest : WorldActionRig.Player, ValidLocations = locations, Priority = coverage, Burden = burden } }, isUpdate: false);
+            if (inChest)
+            {
+                return;
+            }
+
             Rig.R.Server((p, seq) => AceM3Writers.PutObjInContainer(p, seq, guid, WorldActionRig.Player, 0, 0));
             if (worn)
             {
@@ -172,7 +177,7 @@ public sealed class JourneyResumeTests
         public IEnumerable<uint> Sent(FakeSendKind kind) => Rig.R.H.Net.Sends.Where(s => s.Kind == kind).Select(s => s.Guid);
 
         /// <summary>The server's side the quest rig does not play: the quest verb and the wields.</summary>
-        private void Serve()
+        public void Serve()
         {
             var sends = Rig.R.H.Net.Sends;
             for (; _seen < sends.Count; _seen++)

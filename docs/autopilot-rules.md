@@ -107,6 +107,13 @@ its figures are [hazzard.md](hazzard.md).
   a swing and a blow taken lean on both ("How he spends experience").
 - **The buff bot gives him buffs and nothing else** (the owner, 2026-12-23). He asks for the fighter's round, `sword`. He
   banks nothing with the bot and asks for no banked piece.
+- **His hands hold a weapon and a shield** after every start, death and town trip: the best of his weapon skill that he may
+  wield and the best shield, by one rule ("What his hands hold"). He keeps one wand in the pack where she keeps two.
+- **His first armour is the starting chest's plate, and it stays on** ("His first armour"). The robe and the leather set are
+  hers. A better piece takes its place when a judge of his own can weigh it (`TODO(fighter-armour-judge)`).
+- **He casts no buffs of his own yet** (`TODO(fighter-own-buffs)`): the bot's round is all he has. No trip is made for
+  tapers, scarabs, mana potions or a scroll.
+- **A healing kit stays with him,** since his Healing is trained ([pack-rules.md](pack-rules.md)).
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 
 ## Staying alive

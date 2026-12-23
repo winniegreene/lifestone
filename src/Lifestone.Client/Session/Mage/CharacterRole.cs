@@ -48,6 +48,14 @@ public sealed record CharacterRole
         CreditOrderWithBotWhy = "--autopilot-buff-bot is on (the default): the buff bot casts her creature lines at level VII, so Item Enchantment (her armour lines and Lifestone Recall) and Mana Conversion come before Creature Enchantment, which comes after them",
         UntrainedAtCreation = [MageTemplate.MeleeDefense],
         TrainedAtCreation = [],
+        WeaponSkill = null,
+        CastersWanted = GearFloor.CastersWanted,
+        CastsInTheField = true,
+        OilCrafts = [OilCraft.Wand],
+        OilsOnFirstJourney = false,
+        ArmourBlock = ArmourSet.Block,
+        BuysLeatherSet = true,
+        KeepsFirstArmour = false,
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
         BuffBotRound = BuffBotWire.All,
@@ -75,6 +83,14 @@ public sealed record CharacterRole
         CreditOrderWithBotWhy = FighterCreditOrderWhy,
         UntrainedAtCreation = [],
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
+        WeaponSkill = FighterTemplate.HeavyWeapons,
+        CastersWanted = 1,
+        CastsInTheField = false,
+        OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
+        OilsOnFirstJourney = true,
+        ArmourBlock = ArmourSet.PlateOffBlock,
+        BuysLeatherSet = false,
+        KeepsFirstArmour = true,
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
         BuffBotRound = BuffBotWire.Sword,
@@ -118,6 +134,36 @@ public sealed record CharacterRole
 
     /// <summary>The skills a creation must train beside <see cref="SpecializedAtCreation"/>, or it is refused (<see cref="CreationRefusal"/>): the starter pack follows them, and no later level gives it. Empty: none is asked.</summary>
     public required IReadOnlyList<uint> TrainedAtCreation { get; init; }
+
+    /// <summary>The skill of the weapon its hands hold (<see cref="RoleHands"/>), or null for a role that fights with a caster.</summary>
+    public required uint? WeaponSkill { get; init; }
+
+    /// <summary>The casters it holds from the gear floor's level (<see cref="GearFloor"/>): the one in the hand and a spare for a war mage; for a swordsman the one in the pack that his own buffs are cast with.</summary>
+    public required int CastersWanted { get; init; }
+
+    /// <summary>
+    /// True when it can cast as it stands in the field. False for a swordsman: ACE refuses the magic mode without a caster in hand, and a caster beside a weapon or a shield (Player_Inventory.cs <c>CheckWeaponCollision</c> @95ef426d),
+    /// and his hands do not swap for a cast yet: <c>TODO(fighter-own-buffs)</c>. While it is false his own buff pass is passed over and no trip is made for what only casts burn.
+    /// </summary>
+    public required bool CastsInTheField { get; init; }
+
+    /// <summary>What the Academy's Oils of Rendering are used on, in this order.</summary>
+    public required IReadOnlyList<OilCraft> OilCrafts { get; init; }
+
+    /// <summary>True when the oils are used at the end of the first journey, before the first fight; else a town trip's gear phase uses them.</summary>
+    public required bool OilsOnFirstJourney { get; init; }
+
+    /// <summary>The block of the Pathwarden quest's file that names its first armour (<see cref="ArmourSet"/>). The file has no <see cref="ArmourSet.Block"/>, so a role that names it wears the quest's own pieces: the robe.</summary>
+    public required string ArmourBlock { get; init; }
+
+    /// <summary>True when a town trip buys the leather set and wears it in the robe's place (<see cref="LeatherSet"/>).</summary>
+    public required bool BuysLeatherSet { get; init; }
+
+    /// <summary>
+    /// True when the pieces of <see cref="ArmourBlock"/> stay on whatever a wear judge answers (<see cref="Quartermaster.Wardrobe.IsPinned"/>): the judges price armour, burden and spells for a mage.
+    /// <c>TODO(fighter-armour-judge)</c>: a judge of his own replaces it, and until then he wears no better piece in their place.
+    /// </summary>
+    public required bool KeepsFirstArmour { get; init; }
 
     /// <summary>The schools whose focus is in its starter pack (<c>starterGear.json</c>, ACE PlayerFactory.cs 225-300 @95ef426d).</summary>
     public required IReadOnlyList<MagicSchool> StarterFoci { get; init; }

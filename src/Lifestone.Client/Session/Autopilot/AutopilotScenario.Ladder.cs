@@ -854,32 +854,17 @@ public sealed partial class AutopilotScenario
     /// The bolt cap, the target band and the buff lines the spellbook lacks for this cycle's rung; each missing line and each unknown is logged once by name. M6 item 1 a: the rung's element names its bolt line
     /// (<see cref="SpellPlan.BoltLine"/>; closes <c>m6-ladder-element-line</c>): a line the ladder cannot name stops the run (<c>failed:rung-bolt-line:&lt;rung&gt;</c>), with no recall (nothing was fought). M6 14: the fight casts every
     /// element's line (the stop <c>rung-element-line</c> is gone with <c>TODO(m6-fight-element-line)</c>). The cap is D41's rule on the current
-    /// War Magic (<see cref="BoltLevel"/>), and the ladder's plan chance reaches the fight (<see cref="LadderFightSpec"/>).
+    /// War Magic (<see cref="BoltLevel"/>), and the ladder's plan chance reaches the fight (<see cref="LadderFightSpec"/>). A role that swings a weapon has no bolt to cap (<see cref="CharacterRole.Attack"/>).
     /// </summary>
     private ScenarioStatus? LadderNotes(IGameSessionView session, Ladder ladder, LadderRung rung, int level)
     {
         var book = session.State.Self.Spellbook;
         _ladderBolt = 0; // M6 0 a5: no cap until this cycle's rung gives one
         _ladderChance = null;
-        if (SpellPlan.BoltLine(rung.Element, _context.Spells, out var lineWhy) is not { } line)
+        if (session.State.Policy.Role.Attack == RoleAttack.WarBolt && LadderBolt(session, ladder, rung) is { } unnamed)
         {
-            return Stop("failed:rung-bolt-line:" + rung.Key, ok: false, $"rung {rung.Key}'s element '{rung.Element ?? "none"}' names no bolt line: {lineWhy}");
+            return unnamed;
         }
-
-        var lineName = SpellPlan.BoltLineNames[rung.Element!]; // a line was found, so the element is one of the vocabulary's
-        // M6 14 the element line (TODO(m6-fight-element-line) closed): the fight casts every element's line, at each target the one that hits it hardest (FightScenario.Element.cs), so a rung's element is no stop
-
-        var c = CultureInfo.InvariantCulture;
-        var q = session.State.Self.Qualities;
-        uint? skill = GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : null; // the fight's own read (FightScenario.ChooseLevel)
-        var bolt = ladder.BoltLevel(rung, line, book.Knows, skill, out var live, out var why);
-        _ladderBoltLine = line; // Keep the selected spells for the HUD between fights, including a later increase to the cap.
-        _ladderBolt = bolt; // M6 0 a5: the fight's cap (LadderFightSpec)
-        _ladderChance = ladder.PlanCastChance; // M6 1 a (D41): the fight casts at the plan's chance on the current skill
-        var chance = skill is { } s && bolt > 0 ? SpellPlan.Chance(s, line[bolt - 1].Power).ToString("0.0000", c) : "n/a";
-        _log.Info(LogCategory, string.Create(
-            c,
-            $"ladder: bolt: {rung.Element} {lineName} plan={rung.SpellLevel.Min}-{rung.SpellLevel.Max} live={(skill is null ? "n/a" : live.ToString(c))} skill={(skill is { } s3 ? s3.ToString(c) : "n/a")} chance={chance} plan_chance={ladder.PlanCastChance.ToString(c)} cap={bolt}: {why}{(skill is null ? "; the War Magic skill is not read: " + skillWhy : string.Empty)}{(bolt == 0 ? " (the fight stops by its own rule when it has no level to cast)" : string.Empty)}"));
 
         // The rung's margin is a fact of her rung's own ground. A kill task's hunt is on the quest's ground, chosen for the kind its giver names, and the daily's floor is proved by the simulator against that kind
         // (quest `level`), so no margin bands it: Rothe's level-80 Gladiators would be skipped under the abode rung's 35 at levels 25 to 39 and she would stand among them.
@@ -919,6 +904,32 @@ public sealed partial class AutopilotScenario
                 _log.Info(LogCategory, $"ladder: buff: the spellbook holds no level of '{name}': not cast until a level is learned (logged once)");
             }
         }
+
+        return null;
+    }
+
+    /// <summary>The bolt cap of this cycle's rung (<see cref="LadderNotes"/>), or the stop when the rung's element names no bolt line.</summary>
+    private ScenarioStatus? LadderBolt(IGameSessionView session, Ladder ladder, LadderRung rung)
+    {
+        if (SpellPlan.BoltLine(rung.Element, _context.Spells, out var lineWhy) is not { } line)
+        {
+            return Stop("failed:rung-bolt-line:" + rung.Key, ok: false, $"rung {rung.Key}'s element '{rung.Element ?? "none"}' names no bolt line: {lineWhy}");
+        }
+
+        var lineName = SpellPlan.BoltLineNames[rung.Element!]; // a line was found, so the element is one of the vocabulary's
+        // the fight casts every element's line, at each target the one that hits it hardest (FightScenario.Element.cs), so a rung's element is no stop
+
+        var c = CultureInfo.InvariantCulture;
+        var q = session.State.Self.Qualities;
+        uint? skill = GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var current, out var skillWhy) ? current : null; // the fight's own read (FightScenario.ChooseLevel)
+        var bolt = ladder.BoltLevel(rung, line, session.State.Self.Spellbook.Knows, skill, out var live, out var why);
+        _ladderBoltLine = line; // Keep the selected spells for the HUD between fights, including a later increase to the cap.
+        _ladderBolt = bolt; // the fight's cap (LadderFightSpec)
+        _ladderChance = ladder.PlanCastChance; // the fight casts at the plan's chance on the current skill
+        var chance = skill is { } s && bolt > 0 ? SpellPlan.Chance(s, line[bolt - 1].Power).ToString("0.0000", c) : "n/a";
+        _log.Info(LogCategory, string.Create(
+            c,
+            $"ladder: bolt: {rung.Element} {lineName} plan={rung.SpellLevel.Min}-{rung.SpellLevel.Max} live={(skill is null ? "n/a" : live.ToString(c))} skill={(skill is { } s3 ? s3.ToString(c) : "n/a")} chance={chance} plan_chance={ladder.PlanCastChance.ToString(c)} cap={bolt}: {why}{(skill is null ? "; the War Magic skill is not read: " + skillWhy : string.Empty)}{(bolt == 0 ? " (the fight stops by its own rule when it has no level to cast)" : string.Empty)}"));
 
         return null;
     }

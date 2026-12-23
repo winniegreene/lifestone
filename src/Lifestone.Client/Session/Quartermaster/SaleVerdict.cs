@@ -129,6 +129,9 @@ public sealed record SaleContext
     /// <summary>The components rule's verdict on an item (<see cref="FociComponents.Judge"/>), or null for no component.</summary>
     public required Func<uint, WorldObject, PackVerdict?> Component { get; init; }
 
+    /// <summary>True when Healing is trained: the vitals keeper heals with a kit then, and ACE refuses one to an untrained healer (<c>Healer.HandleActionUseOnTarget</c>, WeenieError 0x04FC).</summary>
+    public bool KitsInUse { get; init; }
+
     /// <summary>
     /// M6 16 E5c2: true when the guard <c>unsellable-class</c> is not asked: the item of a class ACE refuses (<see cref="VendorStock.UnsellableClass"/>: Bread, Arrow) is offered as its row says. Only the town trip's sale and its drink
     /// surplus read set it: the trip offers such an item, ACE refuses it, and two trips' refusals stop the offers (<see cref="SaleMemory.Dropped"/>). False everywhere else: the guard stands.
@@ -253,8 +256,9 @@ public sealed record SaleContext
             ScrollKeep = item => scrolls.Value(item),
             Memory = memory,
             Packs = packs,
-            LeatherKeeps = (guid, wcid) => LeatherSet.Default is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
+            LeatherKeeps = (guid, wcid) => LeatherSet.For(state.Policy.Role) is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
             DrinkSurplus = static _ => false,
+            KitsInUse = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out _, out _) == HealingSkillState.Read,
             OrderKept = OrderKeptRead(state),
             SalvageKeeps = item => SalvageGoals.For(state).Keeps(state, item),
             OrderPinned = Wardrobe.For(state).IsPinned, // and its pins
@@ -694,7 +698,8 @@ public static class SaleVerdict
             BuyerTakes: book.Ground.Vendors.Any(v => v.Buys(item.ItemType)),
             Component: component,
             Shed: shed,
-            WearReview: !keepJudged && book.Packs.WearReview.Contains(guid)));
+            WearReview: !keepJudged && book.Packs.WearReview.Contains(guid),
+            KitInUse: book.KitsInUse));
         if (verdict.Action == PackAction.Drop && GearScore.Attuned(book.Appraisal(guid)))
         {
             // M6 sprint (m6-drop-refused, docs/session.md section 149): no drop row offers an item ACE refuses to drop: an attuned one (Player.HandleActionDropItem, Player_Inventory.cs:1389-1393 @95ef426d, WeenieError 0x0426)

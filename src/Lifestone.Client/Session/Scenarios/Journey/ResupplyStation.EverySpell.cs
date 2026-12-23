@@ -182,7 +182,7 @@ public sealed partial class ResupplyRun
         }
 
         long leather = 0;
-        if (LeatherTrip && LeatherSet.Default is { } set)
+        if (LeatherTrip && LeatherSet.For(S.State.Policy.Role) is { } set)
         {
             var (worn, held) = LeatherHeld();
             if (LeatherSwap.Applies(set, worn))

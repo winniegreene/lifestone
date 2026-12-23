@@ -517,6 +517,7 @@ public sealed partial class DeathHandler : IDisposable
         _recall = null;
         _looter?.Abandon(why);
         _shop = null;
+        _hands = null;
         _pending = null;
         (_healCast, _tripHealing) = (null, false);
         if (_healOpen)
@@ -577,6 +578,11 @@ public sealed partial class DeathHandler : IDisposable
     /// </summary>
     private ScenarioStatus BeginRearm(IGameSessionView session, double now)
     {
+        if (session.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            return BeginHands(now);
+        }
+
         var wielded = CombatModeGuard.Read(session.State);
         if (wielded.Caster is not null || wielded.Unknown != 0)
         {
@@ -643,6 +649,11 @@ public sealed partial class DeathHandler : IDisposable
 
     private ScenarioStatus RearmStep(IGameSessionView session, double now)
     {
+        if (_hands is { } hands)
+        {
+            return HandsStep(session, now, hands);
+        }
+
         if (_shop is { } shop)
         {
             var status = shop.Step(session, now);
@@ -782,6 +793,17 @@ public sealed partial class DeathHandler : IDisposable
 
         if (_inner is null)
         {
+            if (session.State.Policy.Role is { CastsInTheField: false } role)
+            {
+                if (!relines)
+                {
+                    Rebuffed = RebuffedPretrip = DeathLegVerdict.RebuffedSkipped;
+                    _log.Info(LogCategory, $"handler: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: no rebuff of its own, the buff bot's lines stand alone; rebuffed=skipped");
+                }
+
+                return relines ? BeginFight(session, now) : Enter("heal", now);
+            }
+
             if (!_options.Rebuff || (relines && _rebuffAllUp && Rewielded == 0))
             {
                 if (!relines)
@@ -1735,7 +1757,8 @@ public sealed partial class DeathHandler : IDisposable
             }
         }
 
-        return new DeathDropInput(level, retained, lost, linesRead, before, missing, Rearm == DeathRearm.None);
+        var kept = Rearm == DeathRearm.None || (state.Policy.Role.Attack == RoleAttack.Swing && (Rearm == DeathRearm.Pack || missing > 0)); // a swordsman's weapon and shield are in the worn memory: a lost one is counted there
+        return new DeathDropInput(level, retained, lost, linesRead, before, missing, kept);
     }
 
     private ScenarioStatus NoCorpse(double now, string outcome, string abort, string why)
@@ -2591,8 +2614,8 @@ public sealed partial class DeathHandler : IDisposable
         var wand = true;
         if (lines.Count == 0)
         {
-            // M6 0 F3: no kit plan to count against: the check after is the state against what the character wore before the death (the memory the restorer wore it back from) and a caster wielded again.
-            wand = CombatModeGuard.Read(session.State).Caster is not null;
+            // No kit plan to count against: the check after is the state against what the character wore before the death (the memory the restorer wore it back from) and the hands holding what the role fights with.
+            wand = RoleHands.Armed(session.State);
             foreach (var guid in _wornBefore!.Keys)
             {
                 if (_leftOnCorpse.Contains(guid))
@@ -2636,6 +2659,11 @@ public sealed partial class DeathHandler : IDisposable
         WornFields = string.Create(CultureInfo.InvariantCulture, $"gear={(wand ? "wielded" : "missing")} worn={worn}");
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: worn_restored={WornRestored} (the worn set, the free-coverage clothing, the cantrip pieces and the best caster held, M5 7 S2d)"));
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the items back: items_back={ItemsBack}, {Rewielded} wielded or worn again from the pack; {WornFields}"));
+        if (!wand && _restorer.HandsWhy is { } hands)
+        {
+            return RearmFailed("after the corpse trip " + hands);
+        }
+
         return Enter("relines", now);
     }
 

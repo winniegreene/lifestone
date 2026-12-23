@@ -54,6 +54,16 @@ public sealed class AutopilotHeadlessOptionsTests
         Assert.Contains("only --scenario=autopilot takes them", Assert.Single(HeadlessOptions.Parse(["--autopilot-test-death"]).Errors), StringComparison.Ordinal);
     }
 
+    /// <summary>The headless hosts read no turn file, so a run that names one is refused and never asks the bot out of its turn.</summary>
+    [Theory]
+    [InlineData("--scenario=autopilot")]
+    [InlineData("--scenario=journey", "--journey=hazzard")]
+    public void A_turn_at_the_buff_bot_is_refused_by_the_headless_host(params string[] run)
+    {
+        Assert.Contains(HeadlessOptions.Parse([.. run, "--autopilot-buff-bot-turn-file=cache/turn"]).Errors, e => e == "--autopilot-buff-bot-turn-file: only the game's window waits for a turn at the buff bot");
+        Assert.DoesNotContain(HeadlessOptions.Parse(run).Errors, e => e.Contains("turn", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_hosts_limits_are_lifted_the_stop_rules_end_the_run()
     {

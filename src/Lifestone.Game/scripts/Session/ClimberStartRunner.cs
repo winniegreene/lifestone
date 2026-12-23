@@ -176,6 +176,11 @@ public sealed partial class ClimberStartRunner : Node
             }
         }
 
+        if (BuffBotTurn.Refusal(autopilot.BuffBotTurnFile, Diagnostics.ScreenshotWriter.RepositoryRoot) is { } turnRefusal)
+        {
+            errors.Add(turnRefusal);
+        }
+
         // The creation's attributes and look are her settings file's (endurance_for_coordination, look): read here, from the store the level up job reads afterwards. A file not there yet is written as the first file, which names no role: it creates
         // her as the traditional mage, and the start rule refuses it for a climber of another role.
         var layouts = ui.Manager?.Services.ScreenLayouts;
@@ -430,7 +435,7 @@ public sealed partial class ClimberStartRunner : Node
     private void StepJourney(IGameSessionView session)
     {
         var journey = _journey!;
-        if (_runSeconds - _phaseStart > _journeyLimit)
+        if (_runSeconds - _phaseStart > _journeyLimit + journey.TurnWaited)
         {
             PrintNewLines(journey);
             Fail(string.Create(CultureInfo.InvariantCulture, $"the journey took more than {_journeyLimit:0} s (stage {journey.Stage})"));
