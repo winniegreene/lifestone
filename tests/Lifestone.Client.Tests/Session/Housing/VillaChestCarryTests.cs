@@ -15,7 +15,7 @@ public sealed class VillaChestCarryTests
     private const uint HerGuid = 0x5000010B;
     private const uint Mote = 6353; // atlan-wand.json step 4's item
     private static readonly DateTimeOffset Utc0 = new(2026, 11, 24, 10, 0, 0, TimeSpan.Zero);
-    private static readonly VillaHouse House = VillaFacts.HouseAt(0xCB64)!; // housevilla1423, its two chests
+    private static readonly VillaHouse House = VillaFacts.HouseAt(0xCB640127)!; // housevilla1423, its two chests
 
     private static uint ChestA => House.Chests[0].Guid;
 

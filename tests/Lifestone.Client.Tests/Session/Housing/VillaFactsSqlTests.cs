@@ -18,21 +18,22 @@ public sealed class VillaFactsSqlTests
     [RequiresPinnedWorldSqlFact]
     public void Every_villa_fact_is_what_the_pinned_world_SQL_holds()
     {
-        var things = VillaFacts.Block1401.Houses.SelectMany(h => new[] { h.House, h.Guardian, h.HousePortal }.Concat(h.Chests))
+        var things = VillaFacts.Houses.SelectMany(h => new[] { h.House, h.Guardian, h.HousePortal }.Concat(h.Chests))
             .Append(LockpickFacts.Merchant).Append(WritFacts.HoltburgAgent)
             .Concat(WritFacts.Caves.Select(c => new PlacedThing(c.StoneGuid, c.StoneWcid, c.StoneName, c.StoneCell, c.StonePoint)))
             .ToList();
         var guids = things.Select(t => t.Guid).ToHashSet();
-        var basements = VillaFacts.Block1401.Houses.Select(h => (long)h.House.Guid).ToHashSet();
-        var houseIds = VillaFacts.Block1401.Houses.Select(h => (long)h.HouseId).ToHashSet();
-        var houseWcids = VillaFacts.Block1401.Houses.Select(h => (long)h.House.Wcid).ToHashSet();
-        var houseLandblocks = VillaFacts.Block1401.Houses.SelectMany(h => new[] { h.House.Cell >> 16, h.BasementArrival.Cell >> 16 }).ToHashSet();
+        var basements = VillaFacts.Houses.Select(h => (long)h.House.Guid).ToHashSet();
+        var houseIds = VillaFacts.Houses.Select(h => (long)h.HouseId).ToHashSet();
+        var houseWcids = VillaFacts.Houses.Select(h => (long)h.House.Wcid).ToHashSet();
+        var houseLandblocks = VillaFacts.Houses.SelectMany(h => new[] { h.House.Cell >> 16, h.BasementArrival.Cell >> 16 }).ToHashSet();
+        var housePortal = (long)VillaFacts.Houses[0].HousePortal.Wcid;
         var stoneWcids = WritFacts.StoneWcids.Select(w => (long)w).ToHashSet();
         var agentSets = new HashSet<long>();
         using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
         {
-            ["landblock_instance"] = r => guids.Contains((uint)r.L("guid")) || houseWcids.Contains(r.L("weenie_Class_Id")),
+            ["landblock_instance"] = r => guids.Contains((uint)r.L("guid")) || houseWcids.Contains(r.L("weenie_Class_Id")) || (r.L("weenie_Class_Id") == housePortal && houseLandblocks.Contains((uint)r.L("obj_Cell_Id") >> 16)),
             ["landblock_instance_link"] = r => houseLandblocks.Contains((uint)((r.L("parent_GUID") >> 12) & 0xFFFF)),
             ["house_portal"] = r => houseIds.Contains(r.L("house_Id")),
             ["weenie_properties_create_list"] = r => r.L("object_Id") is VillaFacts.VillaGuardianWcid or 1387,
@@ -53,13 +54,15 @@ public sealed class VillaFactsSqlTests
 
         var links = tables["landblock_instance_link"].View().ToLookup(r => (uint)r.L("parent_GUID"), r => (uint)r.L("child_GUID"));
         var portals = tables["house_portal"].View().ToLookup(r => r.L("house_Id"));
-        foreach (var h in VillaFacts.Block1401.Houses)
+        foreach (var h in VillaFacts.Houses)
         {
             Assert.Contains(h.Guardian.Guid, links[h.House.Guid]);
             Assert.Contains(h.HousePortal.Guid, links[h.House.Guid]);
             Assert.Contains(portals[h.HouseId], r => (uint)r.L("obj_Cell_Id") == h.BasementArrival.Cell && Math.Abs(r.F("origin_X") - h.BasementArrival.Point.X) < 0.001 && Math.Abs(r.F("origin_Y") - h.BasementArrival.Point.Y) < 0.001);
             var basementHouse = tables["landblock_instance"].View().Single(r => (uint)r.L("obj_Cell_Id") >> 16 == h.BasementArrival.Cell >> 16 && r.L("weenie_Class_Id") == h.House.Wcid);
             Assert.Equal(h.Chests.Select(c => c.Guid).Order(), links[(uint)basementHouse.L("guid")].Where(g => h.Chests.Any(c => c.Guid == g)).Order());
+            var wayOut = rows.Values.Single(r => r.L("weenie_Class_Id") == h.HousePortal.Wcid && (uint)r.L("obj_Cell_Id") >> 16 == h.BasementArrival.Cell >> 16); // the basement's own House Portal
+            Assert.Equal((h.BasementArrival.Cell, h.BasementArrival.Point), ((uint)wayOut.L("obj_Cell_Id"), new Vector3((float)wayOut.F("origin_X"), (float)wayOut.F("origin_Y"), (float)wayOut.F("origin_Z"))));
         }
 
         var creates = tables["weenie_properties_create_list"].View().ToLookup(r => r.L("object_Id"));
@@ -107,7 +110,7 @@ public sealed class VillaFactsSqlTests
     [RequiresPinnedWorldSqlFact]
     public void A_placed_thing_is_generated_exactly_when_a_generator_links_it()
     {
-        var things = VillaFacts.Block1401.Houses.SelectMany(h => new[] { h.House, h.Guardian, h.HousePortal }.Concat(h.Chests))
+        var things = VillaFacts.Houses.SelectMany(h => new[] { h.House, h.Guardian, h.HousePortal }.Concat(h.Chests))
             .Append(LockpickFacts.Merchant).Append(WritFacts.HoltburgAgent)
             .Concat(WritFacts.Caves.Select(c => new PlacedThing(c.StoneGuid, c.StoneWcid, c.StoneName, c.StoneCell, c.StonePoint, Generated: true))) // found by class (QuestStepLeg.NearestFloor)
             .ToList();

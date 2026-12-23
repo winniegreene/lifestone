@@ -60,7 +60,7 @@ public sealed class StorageKindTests
         Assert.Null(kind.LineRefusal!(["0x80001234,0x80005678"]));
     }
 
-    private static readonly VillaHouse House = VillaFacts.HouseAt(0xCB64)!;
+    private static readonly VillaHouse House = VillaFacts.HouseAt(0xCB640127)!;
 
     private const uint Ring = 0x80003001, Sword = 0x80003002, Stored = 0x80003003, Bot = 0x0BA00005, Unknown = 0x80009999, Held = 0x80003004, HeldMote = 0x80003005;
 
@@ -103,14 +103,14 @@ public sealed class StorageKindTests
         [
             ("carried, no villa", Judge(true, [Held], HouseOwnership.None), StorageOrderAnswer.Run, "run", "1 piece(s) she carries, to drop where she stands: 0x80003004 'Bracelet' in her packs already"),
             ("carried, the house status unread", Judge(true, [Held], HouseOwnership.Unknown), StorageOrderAnswer.Run, "run", "she carries, to drop where she stands"),
-            ("carried, a house whose walk is not established", Judge(true, [Held], house: VillaFacts.HouseAt(0x038B)), StorageOrderAnswer.Run, "run", "she carries"),
+            ("carried, a house whose walk is not established", Judge(true, [Held], house: VillaFacts.HouseAt(0x038B011F)), StorageOrderAnswer.Run, "run", "she carries"),
             ("a pinned piece she carries", Judge(true, [Held, HeldPinned], HouseOwnership.None), StorageOrderAnswer.Refuse, "pinned", "0x80003006 'Amuli Coat' is pinned: send its unpin first (/unpin 0x80003006"),
             ("a piece she does not hold, no villa", Judge(true, [Held, Unknown], HouseOwnership.None), StorageOrderAnswer.Refuse, "not-held", "0x80009999 is not in her packs, and the account owns no villa to take it from"),
             ("a piece she does not hold, the house status unread", Judge(true, [Held, Unknown], HouseOwnership.Unknown), StorageOrderAnswer.Hold, "status-unread", "the house status is unread"),
             ("a quest material she carries, no villa", Judge(true, [HeldMote], HouseOwnership.None), StorageOrderAnswer.Refuse, "quest-material", "is a quest material"),
             ("the bot's piece, no villa", Judge(true, [Held, Bot], HouseOwnership.None), StorageOrderAnswer.Refuse, "koji-holds", "his own drop order discards it"),
             ("a retrieve of a pinned piece she holds", Judge(false, [HeldPinned]), StorageOrderAnswer.Run, "run", "to take from house 1423"), // a pin limits a discard only
-            ("a mixed discard reads the house", Judge(true, [Held, Ring], house: VillaFacts.HouseAt(0x038B)), StorageOrderAnswer.Refuse, "walk-missing", "is not established"),
+            ("a mixed discard reads the house", Judge(true, [Held, Ring], house: VillaFacts.HouseAt(0x038B011F)), StorageOrderAnswer.Refuse, "walk-missing", "is not established"),
         ];
         foreach (var row in table)
         {
@@ -133,7 +133,7 @@ public sealed class StorageKindTests
         [
             ("the house status unread", Judge(false, [Ring], HouseOwnership.Unknown), StorageOrderAnswer.Hold, "status-unread", "the house status is unread"),
             ("no house", Judge(false, [Ring], HouseOwnership.None), StorageOrderAnswer.Refuse, "no-villa", "the account owns no villa"),
-            ("a house whose portal walk is not established", Judge(false, [Ring], house: VillaFacts.HouseAt(0x038B)), StorageOrderAnswer.Refuse, "walk-missing", "is not established"),
+            ("a house whose portal walk is not established", Judge(false, [Ring], house: VillaFacts.HouseAt(0x038B011F)), StorageOrderAnswer.Refuse, "walk-missing", "is not established"),
             ("a guid no view lists", Judge(true, [Ring, Unknown]), StorageOrderAnswer.Refuse, "not-in-storage", "0x80009999 is in no chest of house 1423"),
             ("a retrieve of the bot's piece", Judge(false, [Bot]), StorageOrderAnswer.Refuse, "not-built", "TODO(m7-retrieve-koji): 0x0BA00005 'Gold Ring' is held by the buff bot"),
             ("a discard of the bot's piece", Judge(true, [Ring, Bot]), StorageOrderAnswer.Refuse, "koji-holds", "his own drop order discards it"),

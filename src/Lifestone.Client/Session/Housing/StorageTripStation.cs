@@ -205,7 +205,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                     yield break;
                 }
 
-                if (VillaFacts.HouseAt(owned.Position.CellId >> 16) is not { } house)
+                if (VillaReads.OwnedVilla(S.State) is not { } house)
                 {
                     Fail("house-unknown", string.Create(CultureInfo.InvariantCulture, $"the owned house at 0x{owned.Position.CellId:X8} is in no block this file knows (TODO(villa-more-houses))"));
                     yield break;

@@ -197,9 +197,9 @@ public sealed class VillaRulesTests
         Assert.Equal([0xCB64u, 0x9DAFu, 0x9DAFu], block.Houses.Select(h => h.Guardian.Cell >> 16));
         Assert.All(block.Houses, h => Assert.Equal(VillaFacts.VillaGuardianWcid, h.Guardian.Wcid));
         Assert.All(block.Houses, h => Assert.Equal(2, h.Chests.Count));
-        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0xCB64));
-        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0x0389)); // the basement's landblock
-        Assert.Same(block.Houses[1], VillaFacts.HouseAt(0x9DAF));
+        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0xCB640127));
+        Assert.Same(block.Houses[0], VillaFacts.HouseAt(0x0389011F)); // the basement's landblock
+        Assert.Same(block.Houses[1], VillaFacts.HouseAt(0x9DAF0127));
         Assert.Same(block.Houses[1], VillaFacts.HouseOf(block, 0x79DAF03A));
 
         Assert.Equal([6318u, 6319u, 6320u, 6321u], WritFacts.StoneWcids.Order());

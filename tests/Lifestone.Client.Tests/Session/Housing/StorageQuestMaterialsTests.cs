@@ -73,7 +73,7 @@ public sealed class StorageQuestMaterialsTests
         Assert.Equal([a], takes); // 98 + 1 fits, then 99 + 4 is past the capacity
         Assert.Equal("too-heavy", refused.Single().Token);
 
-        var house = VillaFacts.HouseAt(0xCB64)!;
+        var house = VillaFacts.HouseAt(0xCB640127)!;
         var memory = new VillaChestMemory();
         var materials = MaterialsWith(wandDone: false);
         Assert.Equal("chest-unread", StorageRule.FetchDue(house, memory, materials, lookUnread: true).Token);
@@ -85,7 +85,7 @@ public sealed class StorageQuestMaterialsTests
         Assert.Equal("in-chest", due.Token);
         Assert.Contains("the chest 0x70389000 holds 'Pyreal Mote' x2: the quest atlan-wand uses it", due.Why, StringComparison.Ordinal);
         Assert.Equal("no-quest-material", StorageRule.FetchDue(house, memory, MaterialsWith(wandDone: true), lookUnread: true).Token); // the wand done for good: nothing is kept, so nothing is fetched
-        Assert.Equal("walk-missing", StorageRule.FetchDue(VillaFacts.HouseAt(0x038B), memory, materials, lookUnread: true).Token);
+        Assert.Equal("walk-missing", StorageRule.FetchDue(VillaFacts.HouseAt(0x038B011F), memory, materials, lookUnread: true).Token);
         Assert.Equal("no-house", StorageRule.FetchDue(null, memory, materials, lookUnread: true).Token);
 
         var spec = VillaStations.Spec(VillaStep.Storage, items: [0x80001234u], materials: materials, fetch: true);
@@ -104,7 +104,7 @@ public sealed class StorageQuestMaterialsTests
     [Fact]
     public void The_fetch_before_an_errand_is_due_only_when_her_packs_are_short_of_the_quest()
     {
-        var house = VillaFacts.HouseAt(0xCB64)!;
+        var house = VillaFacts.HouseAt(0xCB640127)!;
         var materials = QuestMaterials.Of([WandQuest]);
         Dictionary<uint, int> covers = new() { [Mote] = 4, [Sliver] = 1, [Nugget] = 1, [Bar] = 1 }, shortOf = new() { [Mote] = 4, [Sliver] = 1, [Nugget] = 1 }, ingot = new() { [Ingot] = 1 };
         VillaChestMemory OneUnseen() { var m = new VillaChestMemory(); m.Saw(house.Chests[0].Guid, []); return m; }
@@ -163,7 +163,7 @@ public sealed class StorageQuestMaterialsTests
         {
             Rig = new VendorRig(1000);
             Shops = new ScriptedShop(Rig) { AnswersIdentify = true };
-            House = VillaFacts.HouseAt(0xCB64)!;
+            House = VillaFacts.HouseAt(0xCB640127)!;
             Chest = House.Chests[0];
             var state = Rig.State;
             state.House = new OwnedHouse(new HouseDataMsg(1_700_000_000, 1_700_000_000, (uint)HouseType.Villa, false, [], [], new AcPosition(House.House.Cell, House.House.Point, Quaternion.Identity)), 0);

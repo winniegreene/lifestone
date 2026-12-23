@@ -15,8 +15,8 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <summary>
 /// M6 villa, on the retail dats: the walks the villa's steps make, each planned and confirmed as the journey's leg plans it (<see cref="Walk"/>): the three minor-stone runs from their portal's drop to the stone
 /// (the Smoldering one is <see cref="The_run_from_the_yinar_drop_reaches_the_minor_smoldering_stones_cave"/>), Holtburg's lifestone to the Agent of the Arcanum and to the Crude Lockpick's Merchant, Holtburg's
-/// lifestone to the Crude Lockpick's Merchant, the purchase's last walk to each listed house's guardian, and each house's storage walks: the guardian (the house recall's arrival) to the house portal, and the basement's
-/// arrival to its two storage chests. A walk no plan reaches is green only while it is pinned with its TODO (<see cref="VillaKnown"/>, or the house's own <see cref="VillaHouse.PortalWalkTodo"/>); a pin fails once the walk
+/// lifestone to the Crude Lockpick's Merchant, the purchase's last walk to each listed house's guardian, and each house's storage walks: the guardian (the house recall's arrival) to the house portal, the basement's
+/// arrival to its two storage chests, and each chest back to the basement's way out. A walk no plan reaches is green only while it is pinned with its TODO (<see cref="VillaKnown"/>, or the house's own <see cref="VillaHouse.PortalWalkTodo"/>); a pin fails once the walk
 /// reaches, so a fix removes it.
 /// </summary>
 public sealed partial class TownNetworkWalkDatTests
@@ -104,15 +104,18 @@ public sealed partial class TownNetworkWalkDatTests
         }
     }
 
-    /// <summary>Every listed house of the block, for the tables below.</summary>
-    public static IEnumerable<object[]> VillaHouses() => VillaFacts.Block1401.Houses.Select(h => new object[] { h.HouseId });
+    /// <summary>Every listed house, for the tables below.</summary>
+    public static IEnumerable<object[]> VillaHouses() => VillaFacts.Houses.Select(h => new object[] { h.HouseId });
 
     /// <summary>Every listed house with each of its storage walks.</summary>
     public static IEnumerable<object[]> VillaStorageWalks() =>
-        VillaFacts.Block1401.Houses.SelectMany(h => new[] { "recall-to-house-portal", "basement-to-chest-0", "basement-to-chest-1" }.Select(w => new object[] { h.HouseId, w }));
+        VillaFacts.Houses.SelectMany(h => new[] { "recall-to-house-portal", "basement-to-chest-0", "basement-to-chest-1" }.Select(w => new object[] { h.HouseId, w }));
+
+    /// <summary>Every listed house with each of its storage chests.</summary>
+    public static IEnumerable<object[]> VillaChests() => VillaFacts.Houses.SelectMany(h => h.Chests.Select((_, n) => new object[] { h.HouseId, n }));
 
     /// <summary>
-    /// The purchase's last walk, to the guardian within the use reach, from where <c>HouseLeg.TripToPlaceOf</c> leaves the body: the drop of the travel file's hop into the guardian's place (1423: the Mire Hill Portal's), or
+    /// The purchase's last walk, to the guardian within the use reach, from where <c>HouseLeg.TripToPlaceOf</c> leaves the body: the drop of the travel file's hop into the guardian's place (1423 and 1422: the Mire Hill Portal's), or
     /// Holtburg's lifestone for a house no place holds (the 0x9DAF houses, about 2.5 km WSW of Holtburg).
     /// </summary>
     /// <param name="houseId">The house.</param>
@@ -120,7 +123,7 @@ public sealed partial class TownNetworkWalkDatTests
     [MemberData(nameof(VillaHouses))]
     public void The_purchase_walks_to_the_guardian_from_the_trips_end(uint houseId)
     {
-        var house = VillaFacts.Block1401.Houses.Single(h => h.HouseId == houseId);
+        var house = VillaFacts.Houses.Single(h => h.HouseId == houseId);
         var guardian = house.Guardian;
         var into = Routes.PlaceAt((ushort)(guardian.Cell >> 16)) is { } place ? Routes.Edges.Single(e => e.To == place.Key) : null;
         var (fromCell, fromAt) = into is null ? (Routes.StartLifestone.Cell, Routes.StartLifestone.Origin) : (into.DestCell, into.DestOrigin);
@@ -147,7 +150,7 @@ public sealed partial class TownNetworkWalkDatTests
     [MemberData(nameof(VillaStorageWalks))]
     public void The_storage_trip_walks_reach_the_house_portal_and_the_chests(uint houseId, string name)
     {
-        var house = VillaFacts.Block1401.Houses.Single(h => h.HouseId == houseId);
+        var house = VillaFacts.Houses.Single(h => h.HouseId == houseId);
         var (fromCell, fromAt, guid, cell, at, range) = name switch
         {
             "recall-to-house-portal" => (house.Guardian.Cell, house.Guardian.Point, house.HousePortal.Guid, house.HousePortal.Cell, house.HousePortal.Point, DenTravelStation.PortalRangeMetres),
@@ -183,6 +186,29 @@ public sealed partial class TownNetworkWalkDatTests
         {
             Assert.True(Vector2.Distance(new Vector2(walk.End.Origin.X, walk.End.Origin.Y), new Vector2(at.X, at.Y)) <= range + 0.5, $"the walk ended at {walk.End}");
         }
+    }
+
+    /// <summary>
+    /// From each storage chest, where the walk to it ends, back to the basement's way out: a House Portal stands on the point the body arrives at (<c>VillaFactsSqlTests</c> holds it against the world's rows).
+    /// </summary>
+    /// <param name="houseId">The house.</param>
+    /// <param name="chest">The chest's place in the house's list.</param>
+    [RequiresDatsTheory]
+    [MemberData(nameof(VillaChests))]
+    public void A_storage_chest_walks_back_to_the_basements_way_out(uint houseId, int chest)
+    {
+        var house = VillaFacts.Houses.Single(h => h.HouseId == houseId);
+        var (cell, at) = (house.BasementArrival.Cell, house.BasementArrival.Point);
+        var start = new CellFrame(cell, new AcFrame(at, Quaternion.Identity));
+        using var rig = Rig(start);
+        start = rig.RealRoom(start);
+        var toChest = Walk(rig, start, rig.ObjectGoal(house.Chests[chest].Guid, house.Chests[chest].Cell, house.Chests[chest].Point, PathwardenRun.UseRange));
+        Assert.True(toChest.Ok, toChest.Why);
+
+        var back = Walk(rig, toChest.End, rig.PointGoal(start.CellId, at));
+        var name = string.Create(CultureInfo.InvariantCulture, $"chest-{chest}-to-the-way-out");
+        Pinned(name, string.Create(CultureInfo.InvariantCulture, $"villa-walk house={houseId} name={name} from=0x{toChest.End.CellId:X8} to=0x{start.CellId:X8} metres={back.Metres:0.0} pass={(back.Ok ? "yes" : "no")}"), back);
+        Assert.True(Vector2.Distance(new Vector2(back.End.Origin.X, back.End.Origin.Y), new Vector2(at.X, at.Y)) <= DenTravelStation.PortalRangeMetres, $"the walk ended at {back.End}");
     }
 
     /// <summary>

@@ -28,7 +28,7 @@ public sealed class SteerPictureGoalsTests(ITestOutputHelper output)
     private const uint Sliver = 6355; // step 6's product
     private const uint Ingot = 6331; // step 9's product, the Quality Pyreal Ingot
     private const int HuntStep = 4; // atlan-wand.json: "hunt-until 16 Pyreal Motes in the Crater Caves"
-    private const ushort MireHill = 0xCB64; // housevilla1423 (VillaFacts.Block1401)
+    private const uint MireHill = 0xCB640127; // housevilla1423 (VillaFacts.Block1401)
 
     private static Quest WandQuest => QuestCatalog.Get(Wand);
 

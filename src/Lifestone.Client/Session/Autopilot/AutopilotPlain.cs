@@ -923,6 +923,12 @@ public static partial class AutopilotPlain
     public static string SetAsideFor(string what, int minutes) =>
         string.Create(CultureInfo.InvariantCulture, $"Could not finish {what}. Trying again in {minutes} {(minutes == 1 ? "minute" : "minutes")}.");
 
+    /// <summary>The one villa the settings file names belongs to somebody else: the why first, then when it is looked at again.</summary>
+    /// <param name="house">The villa's number.</param>
+    /// <param name="minutes">The whole minutes until it is weighed again.</param>
+    public static string VillaTaken(uint house, int minutes) =>
+        string.Create(CultureInfo.InvariantCulture, $"Villa {house} belongs to somebody else, and no other is wanted. Looking again in {minutes} {(minutes == 1 ? "minute" : "minutes")}.");
+
     /// <summary>An order that asked for several tries lost one and has tries left: the why first, then that she goes back to it.</summary>
     /// <param name="what">The hunt or the way in a player's words.</param>
     /// <param name="failed">The tries lost so far.</param>
