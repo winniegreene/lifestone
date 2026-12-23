@@ -926,7 +926,7 @@ public static class JourneyStations
                 {
                     var f = (FightScenario)s;
                     var t = f.Tally;
-                    var measures = new FightLegMeasures(t.Kills, t.DamageDealt, t.Casts, t.Misses, t.XpGained, t.DamageTaken, t.HitsTaken, t.Evades, null, null, null, null, double.IsNaN(f.FightSeconds) ? null : f.FightSeconds, BlockedPicks: t.BlockedPicks, WallHits: t.WallHits);
+                    var measures = new FightLegMeasures(t.Kills, t.DamageDealt, t.Casts, t.Misses, t.XpGained, t.DamageTaken, t.HitsTaken, t.Evades, null, null, null, null, double.IsNaN(f.FightSeconds) ? null : f.FightSeconds, BlockedPicks: t.BlockedPicks, WallHits: t.WallHits, SwingKills: t.SwingKills);
                     return status == ScenarioStatus.Succeeded && FightLegVerdict.Compose(f.Failure, measures).Ok;
                 },
                 sample: c => physics.Sample((c.Runners as IJourneyWalks)?.PhysicsCost),
