@@ -49,7 +49,7 @@ public sealed record BotTrain(uint Skill, string Name, int Cost);
 /// <param name="Picks">The skills the creation credits buy, in order.</param>
 /// <param name="CreditsLeft">The creation credits left.</param>
 /// <param name="Raises">The raises, in the order bought.</param>
-/// <param name="Spells">The spells it learns (<see cref="BuffBotWire.AllSpells"/>).</param>
+/// <param name="Spells">The full player spellbook, starting with the spells Koji casts.</param>
 /// <param name="Items">The items it holds.</param>
 public sealed record BotKitPlan(CharacterCreateIntent Intent, IReadOnlyList<MageTemplate.ClimberPick> Picks, int CreditsLeft, IReadOnlyList<BotRaise> Raises, IReadOnlyList<uint> Spells, IReadOnlyList<BotGrant> Items)
 {
@@ -147,8 +147,10 @@ public static class BotKit
             [BuffBotPortalSide.Left] = BotPortals.Summon(spells, BuffBotPortalSide.Left, skill),
             [BuffBotPortalSide.Right] = BotPortals.Summon(spells, BuffBotPortalSide.Right, skill),
         };
-        IReadOnlyList<uint> learn = [.. BuffBotWire.AllSpells, BotPortals.PrimaryTie, BotPortals.SecondaryTie, .. summons.OrderBy(k => k.Key).Select(k => k.Value.Id)];
-        return new BotKitPlan(Intent(TestAccounts.BuffBotCharacter, retailClasses, picks), picks, left, Raises(xp), learn, Items(spells, learn))
+        IReadOnlyList<uint> rotation = [.. BuffBotWire.AllSpells, BotPortals.PrimaryTie, BotPortals.SecondaryTie, .. summons.OrderBy(k => k.Key).Select(k => k.Value.Id)];
+        // Learning a spell doesn't add it to a round or require carrying its reagents.
+        return new BotKitPlan(Intent(TestAccounts.BuffBotCharacter, retailClasses, picks), picks, left, Raises(xp),
+            BotSpellbook.Complete(rotation, spells.ContainsKey), Items(spells, rotation))
         {
             Trains = [new BotTrain(MageTemplate.ItemEnchantment, MageTemplate.SkillName(MageTemplate.ItemEnchantment), train)],
             Summons = summons,

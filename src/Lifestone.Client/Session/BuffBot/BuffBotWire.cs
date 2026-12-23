@@ -4,7 +4,20 @@ namespace Lifestone.Client.Session.BuffBot;
 /// <param name="SpellId">The spell the bot casts: the Other spell of the line at level VII.</param>
 /// <param name="Spell">Its name, for the logs.</param>
 /// <param name="Line">The line it covers, by the name the climber's own buff pass gives its Self line (<c>Focus Self</c>, <c>Armor Self</c>); for a line she does not hold, the dat's name of the Self line (<c>Sprint Self</c>).</param>
-public sealed record BuffBotLine(uint SpellId, string Spell, string Line);
+public sealed record BuffBotLine(uint SpellId, string Spell, string Line)
+{
+    /// <summary>The same category's level VII Self spell. Later families group their ranks differently.</summary>
+    public uint SelfSpellId => SpellId switch
+    {
+        3512 => 3505, // Salvaging
+        5849 or 5801 or 5777 or 5825 or 5873 => SpellId + 8, // melee masteries
+        5996 => 2096, // Blood Drinker
+        6005 => 2101, // Defender
+        6013 => 2106, // Heart Seeker
+        6030 => 2116, // Swift Killer
+        _ => SpellId + 1,
+    };
+}
 
 /// <summary>A buff bot profile: the words that ask for it and the lines it casts, in the order cast.</summary>
 /// <param name="Key">The profile's key (its first word).</param>
@@ -24,13 +37,10 @@ public sealed record BuffBotProfile(string Key, IReadOnlyList<string> Words, str
 /// <see cref="RestockUnder"/> tapers, after a round and <see cref="LeaveDelaySeconds"/> quiet seconds, it says <see cref="AwayAnnouncement"/>, walks to Archmage Cindrue's shop, buys and walks back (<see cref="BackAnnouncement"/>). Every line both sides read is here.</para>
 /// <para><b>What it casts (D127).</b> Only what one player can cast on another: the Other spell of each line at level VII, each for the spell's own hour. An Impenetrability or a bane cast at another
 /// player lands on a shield and on nothing else, so the bot casts none and the climber's armour lines stay her own.</para>
-/// <para><b>The ids.</b> Each line's two level VII spells sit side by side in the spell table; the higher id is the Self spell the climber's own profile lists (ArenaProfile), the lower the Other spell.
-/// Run and Jump (Sprint, Jumping Mastery) are lines the climber does not hold: their Self spells (2301, 2257) are the dat's alone.
-/// <c>BuffBotSpellsDatTests</c> proves each from the dat: not self-targeted, the line's category, power 300, an hour, not resistable.</para>
-/// <para><b>Two profiles (an owner ruling, 2026-11-12).</b> <see cref="Tusker"/> holds one protection, the tuskers' (Bludgeoning). <see cref="All"/> is every line of it, in its order, and then the six other elemental
-/// protections, Magic Resistance, Impregnability and Arcane Enlightenment: the profile for a ground where every damage type is met. It is the one the client asks for by default (<see cref="Default"/>); the tuskers'
-/// stays, by its word. A line has one spell in every profile that holds it (<see cref="LineNamed"/>), and every profile begins with the tuskers' lines, so whatever reads a line of the tuskers' finds it in each.
-/// A profile by ground and by element is still <c>TODO(m6-buffbot-profiles)</c>.</para>
+/// <para><c>BuffBotSpellsDatTests</c> verifies each Other spell against its Self category, including families
+/// whose spell ids are far apart. A line has the same spell in every profile that holds it.</para>
+/// <para><see cref="All"/> is the default hunting round. <see cref="Tusker"/> and <see cref="Wasp"/>
+/// tailor its protections to a ground. <see cref="Sword"/> trades the mage lines for melee skills and weapon auras.</para>
 /// </remarks>
 public static class BuffBotWire
 {
@@ -149,7 +159,27 @@ public static class BuffBotWire
         [.. Tusker.Lines.Where(l => l.Line is "Focus Self" or "Endurance Self"),
             new(2196, "Jibril's Boon", "Armor Tinkering Expertise Self")]);
 
-    public static IReadOnlyList<BuffBotProfile> Profiles { get; } = [Tusker, All, Wasp];
+    /// <summary>The Heavy Weapons sword user. Keep the hunting defences and movement buffs,
+    /// and cover both shield and dual wield builds. These are ACE's level VII Other spells.</summary>
+    public static BuffBotProfile Sword { get; } = new("sword", ["sword", "melee"], "sword combat",
+        [
+            .. All.Lines.Where(l => l.Line is not ("Creature Enchantment Mastery Self" or "Life Magic Mastery Self"
+                or "War Magic Mastery Self" or "Item Enchantment Mastery Self" or "Mana Mastery Self" or "Mana Renewal Self")),
+            new(2308, "Heavy Weapon Mastery Other VII", "Heavy Weapon Mastery Self"),
+            new(2240, "Avalenne's Boon", "Healing Mastery Self"),
+            new(5849, "Shield Mastery Other VII", "Shield Mastery Self"),
+            new(5801, "Dual Wield Mastery Other VII", "Dual Wield Mastery Self"),
+            new(5777, "Dirty Fighting Mastery Other VII", "Dirty Fighting Mastery Self"),
+            new(5825, "Recklessness Mastery Other VII", "Recklessness Mastery Self"),
+            new(5873, "Sneak Attack Mastery Other VII", "Sneak Attack Mastery Self"),
+            // These auras target the fighter directly. No gear exchange or item selection is required.
+            new(5996, "Aura of Blood Drinker Other VII", "Aura of Blood Drinker Self"),
+            new(6013, "Aura of Heart Seeker Other VII", "Aura of Heart Seeker Self"),
+            new(6030, "Aura of Swift Killer Other VII", "Aura of Swift Killer Self"),
+            new(6005, "Aura of Defender Other VII", "Defender"),
+        ]);
+
+    public static IReadOnlyList<BuffBotProfile> Profiles { get; } = [Tusker, All, Wasp, Sword];
     /// <summary>Weapon Tinkering uses Focus and Strength. Koga's Boon is the level VII Other spell.</summary>
     public static BuffBotProfile WeaponTinkering { get; } = new("weapon-tinkering", ["weapon-tinkering"], "Weapon Tinkering",
         [.. Tusker.Lines.Where(l => l.Line is "Focus Self" or "Strength Self"),
@@ -160,13 +190,16 @@ public static class BuffBotWire
 
     // ACE world spell 2232 is Fealty Other VII, +40 to Loyalty (skill 36). Its Self spell is 2233.
     private static readonly BuffBotLine Loyalty = new(2232, "Odif's Boon", "Fealty Self");
-    private static readonly Dictionary<BuffBotProfile, BuffBotProfile> WithLoyalty =
-        Profiles.ToDictionary(p => p, p => p with { Lines = [.. p.Lines, Loyalty] });
+    // ACE world spell 3512 adds 40 Salvaging (skill 40). Its Self counterpart is 3505.
+    // Keep Loyalty last so a climber waiting for the previous round stays through Salvaging.
+    private static readonly BuffBotLine Salvaging = new(3512, "Arcanum Enlightenment VII", "Arcanum Salvaging Self");
+    private static readonly Dictionary<BuffBotProfile, BuffBotProfile> QwinnieRounds =
+        Profiles.ToDictionary(p => p, p => p with { Lines = [.. p.Lines, Salvaging, Loyalty] });
 
     /// <summary>Koji and the receiver use the same lines for the same name and hunting word.
-    /// Qwinnie's Loyalty is part of the round, including when a request has waited in the queue.</summary>
+    /// Qwinnie's Salvaging and Loyalty are included even when her request waited in the queue.</summary>
     public static BuffBotProfile ForRecipient(BuffBotProfile profile, string? character) =>
-        string.Equals(character, "Qwinnie", StringComparison.OrdinalIgnoreCase) && WithLoyalty.TryGetValue(profile, out var extended)
+        string.Equals(character, "Qwinnie", StringComparison.OrdinalIgnoreCase) && QwinnieRounds.TryGetValue(profile, out var extended)
             ? extended : profile;
 
     /// <summary>The profile the client asks for when no word is named (the owner, 2026-11-12: she says <c>all</c>): <see cref="All"/>.</summary>
@@ -479,7 +512,7 @@ public static class BuffBotWire
     public static IReadOnlyList<uint> SelfBook { get; } = [.. SelfLines.Select(l => l.SpellId), StaminaToManaSpell, RevitalizeSpell];
 
     /// <summary>Every spell the bot casts: each profile's lines (the Other spells it casts on a teller), then its own book; each once, in that order.</summary>
-    public static IReadOnlyList<uint> AllSpells { get; } = [.. Profiles.Concat(WorkshopProfiles).SelectMany(p => p.Lines).Select(l => l.SpellId).Append(Loyalty.SpellId).Concat(SelfBook).Distinct()];
+    public static IReadOnlyList<uint> AllSpells { get; } = [.. Profiles.Concat(WorkshopProfiles).Concat(QwinnieRounds.Values).SelectMany(p => p.Lines).Select(l => l.SpellId).Concat(SelfBook).Distinct()];
 }
 
 /// <summary>A school of magic the bot casts in (ACE's <c>MagicSchool</c>, by name, so the shared facts need nothing from ACE).</summary>

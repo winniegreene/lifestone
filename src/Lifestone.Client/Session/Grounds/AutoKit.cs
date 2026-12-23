@@ -228,7 +228,7 @@ public static class AutoKit
     }
 
     /// <summary>
-    /// The buff bot's lines against her book: a line is hers when her book holds its level VII Self spell (the id after the bot's Other spell, <c>BuffBotWire</c>) and her skill of its school as saved casts it at
+    /// A line is hers when her book holds its level VII Self spell and her skill of its school as saved casts it at
     /// <paramref name="buffChance"/>. The bot's buffs last the shortest duration of its spells in the SpellTable: ACE lengthens a player's cast only by the caster's spell duration augmentation
     /// (AddEnchantmentResult.cs:96-99 @95ef426d), which is the caller's to add.
     /// </summary>
@@ -249,7 +249,7 @@ public static class AutoKit
             }
 
             seconds = Math.Min(seconds, other.Duration);
-            if (!(her.Book.Contains(line.SpellId + 1) && her.Spells.TryGetValue(line.SpellId + 1, out var self) && her.Skills.TryGetValue(self.School, out var skill) && GearCasts.Chance(skill, self.Power) >= buffChance))
+            if (!(her.Book.Contains(line.SelfSpellId) && her.Spells.TryGetValue(line.SelfSpellId, out var self) && her.Skills.TryGetValue(self.School, out var skill) && GearCasts.Chance(skill, self.Power) >= buffChance))
             {
                 missing.Add(line.Line);
             }

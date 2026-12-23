@@ -751,6 +751,8 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Same(BuffBotWire.All, new AutopilotOptions().BuffBotProfile);
         Assert.Equal("all", Parse().BuffBotProfile.Key);
         Assert.Same(BuffBotWire.All, Parse("--autopilot-buff-bot-word=all").BuffBotProfile);
+        Assert.Same(BuffBotWire.Sword, Parse("--autopilot-buff-bot-word=sword").BuffBotProfile);
+        Assert.Same(BuffBotWire.Sword, Parse("--autopilot-buff-bot-word=melee").BuffBotProfile);
         Assert.Same(BuffBotWire.Tusker, Parse("--autopilot-buff-bot-word=tusker").BuffBotProfile); // the profile of before, still accepted
         Assert.Same(BuffBotWire.Tusker, Parse("--autopilot-buff-bot-word=Tuskers").BuffBotProfile); // any word the bot knows, as the bot hears it
         Assert.Empty(Parse("--autopilot-buff-bot-word=tusker").Errors);
@@ -758,7 +760,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.True(Parse("--autopilot-buff-bot-word=tusker").BuffBot); // the word and the switch are apart
 
         var bad = Parse("--autopilot-buff-bot-word=olthoi");
-        Assert.Equal("--autopilot-buff-bot-word: 'olthoi' is not a word the buff bot knows (tusker, tuskers, all, wasp, wasps, phyntos)", Assert.Single(bad.Errors));
+        Assert.Equal("--autopilot-buff-bot-word: 'olthoi' is not a word the buff bot knows (tusker, tuskers, all, wasp, wasps, phyntos, sword, melee)", Assert.Single(bad.Errors));
         Assert.Same(BuffBotWire.All, bad.BuffBotProfile); // the default stands
         Assert.Single(Parse("--autopilot-buff-bot-word").Errors); // no word is no word
         Assert.Same(BuffBotWire.Tusker, Parse("--autopilot-buff-bot-word=tusker", "--autopilot-buff-bot-word=olthoi").BuffBotProfile); // a bad value changes nothing
@@ -771,6 +773,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         var option = Assert.Single(OptionCatalog.Autopilot().Options, o => o.Name == "--autopilot-buff-bot-word");
         Assert.Contains("default all", option.Help, StringComparison.Ordinal);
         Assert.Contains("tusker", option.Help, StringComparison.Ordinal);
+        Assert.Contains("sword", option.Help, StringComparison.Ordinal);
         Assert.Contains("--autopilot-buff-bot-word", OptionCatalog.HelpText(), StringComparison.Ordinal);
         Assert.True(OptionCatalog.Registry.IsKnown("--autopilot-buff-bot-word"));
     }
@@ -813,7 +816,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Qwinnie", true)]
     [InlineData("Dora", false)]
-    public void The_same_hunting_buffs_need_a_stop_for_missing_Loyalty_only_on_Qwinnie(string name, bool needStop)
+    public void The_same_hunting_buffs_need_a_stop_for_missing_Salvaging_and_Loyalty_only_on_Qwinnie(string name, bool needStop)
     {
         var w = AtHome(output);
         w.Trip.Vendor.State.Self.Name = name;
@@ -831,7 +834,8 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(needStop, home.Order.Contains("buff-bot"));
         if (needStop)
         {
-            Assert.Contains(w.Lines, l => l.Contains("28 of 29 lines of 'all' are up", StringComparison.Ordinal));
+            Assert.Contains(w.Lines, l => l.Contains("28 of 30 lines of 'all' are up", StringComparison.Ordinal));
+            Assert.Contains(w.Trip.Vendor.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == 3512);
             Assert.Contains(w.Trip.Vendor.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == 2232);
         }
     }

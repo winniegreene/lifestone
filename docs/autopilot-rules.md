@@ -367,9 +367,22 @@ section of [session.md](session.md).
   `giveback` and words of a piece's inscription. Words that name exactly one of the teller's pieces give it; none or
   several are answered so, and nothing is given. His list and his notebook show each label. Pieces banked before stay
   unlabelled.
-- **Koji adds Loyalty for Qwinnie** (2026-12-21). His hunting rounds for her include Odif's Boon
-  (Fealty Other VII, +40 Loyalty) for the same fee. The extra spell does not raise the threshold for
-  switching to self-buffs. She checks that threshold again before starting a round.
+- **Koji adds Salvaging and Loyalty for Qwinnie.** His hunting rounds for her end with Arcanum
+  Enlightenment VII (+40 Salvaging) and Odif's Boon (+40 Loyalty) for the usual fee. Neither extra
+  spell raises the threshold for switching to self-buffs. When she buffs herself she uses the highest
+  reliable Arcanum Salvaging Self she knows. An active stronger spell still counts.
+- **Sword fighters** can tell Koji `sword` or `melee`. For an automated visit use
+  `--autopilot-buff-bot-word=sword` and read `BuffBotWire.Sword` for the expected spells.
+  This round uses Heavy Weapons, the existing melee fighter's skill. It adds Healing, Shield,
+  Dual Wield, Dirty Fighting, Recklessness and Sneak Attack. It retains all six attributes, all
+  seven protections, Armor, the three defenses, health and stamina recovery, Run, Jump and Arcane Lore.
+  Koji also casts the level VII Blood Drinker, Heart Seeker, Swift Killer and Defender auras on the
+  fighter. The sword stays in the fighter's hands. Armor enchantments remain the fighter's job.
+  The usual price applies. Other hunters still get `all` by default.
+- **Koji's spellbook** includes ACE's player spells and those taught by world scrolls. His kit
+  supplies components only for his configured rounds, his own buffs and portal work. On an existing
+  Koji, `--scenario=bot-spells --account=buffbot` teaches missing spells while his desk is offline
+  and leaves his bank, skills, equipment and portal ties alone.
 - **Paying Koji** (2026-12-21). When he reports zero credits, Koji waits eight seconds before starting
   another buff on himself. He can serve a customer immediately. If the server says either player is busy,
   she waits two seconds before trying again, up to four attempts in total. A response from Koji, a

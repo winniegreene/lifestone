@@ -2,7 +2,7 @@
 
 Wren is Qwinnie's monarch and tinkerer. Koji remains the caster. The paired run uses three separate Player accounts.
 
-Koji includes Odif's Boon (Fealty Other VII) in each of Qwinnie's hunting buff rounds. It adds 40 Loyalty for an hour at the usual round price. The default `all` round checks all 29 spells, including Loyalty. Other hunters keep the ordinary 28. Wren asks separately for Leadership. The switch to self-buffing still counts the ordinary hunting spells. The spell and bonus come from ACE world spell 2232, skill 36. The client spell table gives its duration.
+Koji ends Qwinnie's hunting rounds with Arcanum Enlightenment VII and Odif's Boon (Fealty Other VII). They add 40 Salvaging and 40 Loyalty for an hour at the usual round price. Her `all` round checks 30 spells. Other hunters keep the ordinary 28. Wren asks separately for Leadership. The switch to self-buffing still counts the ordinary hunting spells. The bonuses come from ACE world spells 3512 and 2232, skills 40 and 36. The client spell table gives their duration.
 
 ## Startup
 

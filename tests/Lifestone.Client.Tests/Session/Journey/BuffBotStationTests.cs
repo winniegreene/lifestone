@@ -194,7 +194,7 @@ public sealed partial class BuffBotStationTests
         /// <summary>The bot's spell on her as ACE's 0x02C2 carries it: an hour from now, layer 1 (a recast by the same caster renews the entry).</summary>
         public void Enchant(BuffBotLine line, double duration = 3600)
         {
-            var category = (ushort)(1000 + BuffBotWire.All.Lines.ToList().IndexOf(line)); // a category a line: every profile begins with the tuskers' lines
+            var category = (ushort)(1000 + line.SpellId); // one distinct category per line, including melee-only buffs
             T.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 300, 0.0, duration, BotTestId.Guid, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
         }
 
@@ -534,7 +534,7 @@ public sealed partial class BuffBotStationTests
         var (run, status, f) = bot.Run(new BuffBotStation("olthoi"));
 
         Assert.Equal(ScenarioStatus.Failed, status);
-        Assert.Contains("buff-bot: no-profile: the bot knows no word 'olthoi' (its words: tusker, tuskers, all, wasp, wasps, phyntos; a profile by ground is TODO(m6-buffbot-profiles))", run.Failure, StringComparison.Ordinal);
+        Assert.Contains("buff-bot: no-profile: the bot knows no word 'olthoi' (its words: tusker, tuskers, all, wasp, wasps, phyntos, sword, melee; a profile by ground is TODO(m6-buffbot-profiles))", run.Failure, StringComparison.Ordinal);
         Assert.Equal((0, 0, 0, 0, "no"), Counts(f));
         Assert.Empty(bot.Heard);
         Assert.Empty(bot.T.Travel.Requests);
@@ -696,6 +696,18 @@ public sealed partial class BuffBotStationTests
     }
 
     // ------------------------------------------------------------------------------------------------ (g) the word: 'all' unless the run names another (the owner, 2026-11-12)
+
+    [Fact]
+    public void A_melee_visit_asks_for_sword_and_finishes_with_all_skills_and_weapon_auras_active()
+    {
+        var bot = new Bot { Profile = BuffBotWire.ProfileOf("melee") };
+        var (run, status, f) = bot.Run();
+
+        Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure + " / " + run.VerdictFields());
+        Assert.Equal("sword", Assert.Single(bot.Heard).Text);
+        Assert.Equal((33, 33, 1, 0, "yes"), Counts(f));
+        Assert.All(BuffBotWire.Sword.Lines, l => Assert.Contains(bot.T.R.H.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == l.SpellId));
+    }
 
     [Fact]
     public void On_a_run_that_names_no_word_she_tells_all_and_the_stop_is_done_when_its_28_lines_are_up()

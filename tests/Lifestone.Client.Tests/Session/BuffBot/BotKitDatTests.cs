@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
@@ -85,12 +86,19 @@ public sealed class BotKitDatTests(DatSetFixture fixture, ITestOutputHelper outp
     }
 
     [RequiresDatsFact]
-    public void Every_spell_it_learns_is_in_the_table_and_its_foci_formulas_need_only_the_outfit()
+    public void Koji_learns_all_player_spells_and_outfits_only_his_rotation()
     {
         var spells = SpellTableData.Load(fixture.Dats).Spells;
         var plan = Plan();
         Assert.All(plan.Spells, id => Assert.True(spells.ContainsKey(id), $"spell {id}"));
         Assert.Equal(plan.Spells.Count, plan.Spells.Distinct().Count());
+        Assert.All(ScrollSpells.Default.Ids, id => Assert.Contains(id, plan.Spells));
+        Assert.All(BuffBotWire.AllSpells, id => Assert.Contains(id, plan.Spells));
+        Assert.Contains(3512u, plan.Spells);
+        Assert.Contains(4499u, plan.Spells);
+        Assert.Contains(4500u, plan.Spells);
+        Assert.Contains(8u, plan.Spells); // Harm Self I is in ACE's player list but has no scroll.
+        Assert.True(plan.Spells.Count > PlayerTools.MaxSpellIds);
 
         var own = plan.Items.Where(i => i.Own).ToDictionary(i => i.Wcid, i => i.Count);
         Assert.Equal(1, own[15268]); // the Foci of Enchantment: Creature Enchantment

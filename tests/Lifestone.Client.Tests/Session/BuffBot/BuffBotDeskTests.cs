@@ -18,6 +18,30 @@ public sealed class BuffBotDeskTests
 
     // ------------------------------------------------------------------------------------------------ credits and the fee
 
+    [Theory]
+    [InlineData("sword")]
+    [InlineData(" Melee ")]
+    public void A_sword_request_covers_the_fighter_without_changing_the_default(string word)
+    {
+        var desk = new BuffBotDesk(BuffBotLedger.Outfit());
+        var profile = BuffBotWire.ProfileOf(word);
+        Assert.Same(BuffBotWire.Sword, profile);
+        var acts = desk.Hear(At(20, Other), Word(profile), 0);
+        var round = Assert.Single(acts, a => a.Kind == BuffBotActKind.Round).Profile;
+        Assert.NotNull(round);
+        Assert.Same(BuffBotWire.Sword, round);
+        Assert.Same(BuffBotWire.All, BuffBotWire.Default);
+        var ids = round.Lines.Select(l => l.SpellId).ToHashSet();
+        Assert.Equal(round.Lines.Count, ids.Count);
+        foreach (var id in new uint[] { 2308, 2240, 5849, 5801, 5777, 5825, 5873, 5996, 6013, 6030, 6005, 2244, 2242, 2280, 2052, 2184, 2186 })
+        {
+            Assert.Contains(id, ids);
+        }
+        Assert.DoesNotContain(2322u, ids); // War Magic Mastery
+        Assert.DoesNotContain(3512u, ids); // Qwinnie's extra Salvaging
+        Assert.Equal([BuffBotWire.Done(round)], Tells(desk.RoundEnded(BuffBotRoundEnd.Completed, null, 120)));
+    }
+
     [Fact]
     public void A_zero_balance_leaves_time_to_pay_before_the_next_self_cast_and_never_delays_service()
     {

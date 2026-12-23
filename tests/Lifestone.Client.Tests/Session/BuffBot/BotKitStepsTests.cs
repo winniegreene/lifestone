@@ -37,6 +37,25 @@ public sealed class BotKitStepsTests
     private static BotKitSnapshot Raised(BotKitPlan plan, params BotHeld[] held) => new(Bot, 0, Stats(plan, top: true), plan.Spells.ToHashSet(), held, 0);
 
     [Fact]
+    public void The_full_spellbook_is_taught_in_bounded_batches_and_resumes_at_the_first_missing_spell()
+    {
+        var plan = Plan() with { Spells = BotSpellbook.Complete(BuffBotWire.AllSpells, _ => true) };
+        var known = BuffBotWire.AllSpells.ToHashSet();
+        var snapshot = Bare(plan) with { Known = known };
+        while (known.Count < plan.Spells.Count)
+        {
+            var step = BotKitSteps.SpellsOnly(plan, snapshot);
+            Assert.Equal(BotKitStepKind.Learn, step.Kind);
+            Assert.NotNull(step.Spells);
+            Assert.InRange(step.Spells.Count, 1, PlayerTools.MaxSpellIds);
+            Assert.Equal(plan.Spells.Where(id => !known.Contains(id)).Take(PlayerTools.MaxSpellIds), step.Spells);
+            known.UnionWith(step.Spells);
+        }
+
+        Assert.Equal(BotKitStepKind.Done, BotKitSteps.SpellsOnly(plan, snapshot).Kind);
+    }
+
+    [Fact]
     public void Spells_only_leaves_XP_supplies_and_equipment_unchanged_even_on_a_bare_bot()
     {
         var plan = Plan();

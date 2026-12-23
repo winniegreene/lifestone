@@ -3,7 +3,7 @@ using DatReaderWriter.Enums;
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// The owner's ruling of 2026-11-22 (she recasts every buff the bot gives her that she knows): the eight lines of the bot's <c>all</c> profile that were no line of her own profile, as lines of hers (<see cref="BuffProfiles.Climber"/>,
+/// She recasts the buffs she knows, including Qwinnie's Salvaging line and the following eight from the bot's <c>all</c> profile (<see cref="BuffProfiles.Climber"/>,
 /// each learned by play): Sprint Self and Jumping Mastery Self, and the Blade, Piercing, Fire, Cold, Acid and Lightning Protections. Live, sprint 15 (2026-11-22, the Atlan wand's two Nubilous Golem fights): the bot's level VII of
 /// each lapsed 45 minutes into the fight and the errand's lapse rule let it go (<c>m6-line-lapse-uncovered</c>, "no line of her own profile") while her book held level VI of all eight (a read-only SELECT of her spell book).
 /// </summary>
@@ -16,7 +16,7 @@ public static class OwnCoverLines
     private static readonly uint[] Powers = [1, 50, 100, 150, 200, 250, 300, 400];
     private static readonly double[] Durations = [1800, 1800, 1800, 1800, 1800, 2700, 3600, 5400];
 
-    /// <summary>The eight lines, in the order her pass casts them after her own: the six protections, then the run and the jump.</summary>
+    /// <summary>Additional buffs learned by play, in the order the climber casts them.</summary>
     public static IReadOnlyList<ProfileLine> Lines { get; } =
     [
         Line("Blade Protection Self", MagicSchool.LifeMagic, ProfileRole.LifeBuff, [(1109, "Blade Protection Self I"), (1110, "Blade Protection Self II"), (1111, "Blade Protection Self III"), (1112, "Blade Protection Self IV"), (1113, "Blade Protection Self V"), (1114, "Blade Protection Self VI"), (2151, "Blessing of the Blade Turner"), (4462, "Incantation of Blade Protection Self")]),
@@ -27,9 +27,14 @@ public static class OwnCoverLines
         Line("Lightning Protection Self", MagicSchool.LifeMagic, ProfileRole.LifeBuff, [(1066, "Lightning Protection Self I"), (1067, "Lightning Protection Self II"), (1068, "Lightning Protection Self III"), (1069, "Lightning Protection Self IV"), (1070, "Lightning Protection Self V"), (1071, "Lightning Protection Self VI"), (2159, "Storm's Blessing"), (4470, "Incantation of Lightning Protection Self")]),
         Line("Sprint Self", MagicSchool.CreatureEnchantment, ProfileRole.CreatureBuff, [(982, "Sprint Self I"), (983, "Sprint Self II"), (984, "Sprint Self III"), (985, "Sprint Self IV"), (986, "Sprint Self V"), (987, "Sprint Self VI"), (2301, "Saladur's Blessing"), (4616, "Incantation of Sprint Self")]),
         Line("Jumping Mastery Self", MagicSchool.CreatureEnchantment, ProfileRole.CreatureBuff, [(970, "Jumping Mastery Self I"), (971, "Jumping Mastery Self II"), (972, "Jumping Mastery Self III"), (973, "Jumping Mastery Self IV"), (974, "Jumping Mastery Self V"), (975, "Jumping Mastery Self VI"), (2257, "Jahannan's Blessing"), (4572, "Incantation of Jumping Mastery Self")]),
+        // ACE world spells 3499–3505 and 4499. The VII Self and Other ids are seven apart.
+        Line("Arcanum Salvaging Self", MagicSchool.CreatureEnchantment, ProfileRole.CreatureBuff,
+            [(3499, "Arcanum Salvaging Self I"), (3500, "Arcanum Salvaging Self II"), (3501, "Arcanum Salvaging Self III"),
+             (3502, "Arcanum Salvaging Self IV"), (3503, "Arcanum Salvaging Self V"), (3504, "Arcanum Salvaging Self VI"),
+             (3505, "Arcanum Salvaging VII"), (4499, "Incantation of Arcanum Salvaging Self")]),
     ];
 
-    /// <summary>The eight lines' names, in <see cref="Lines"/>' order.</summary>
+    /// <summary>The line names in <see cref="Lines"/> order.</summary>
     public static IReadOnlyList<string> Names { get; } = [.. Lines.Select(l => l.Name)];
 
     private static ProfileLine Line(string name, MagicSchool school, ProfileRole role, (uint Id, string Name)[] spells) =>

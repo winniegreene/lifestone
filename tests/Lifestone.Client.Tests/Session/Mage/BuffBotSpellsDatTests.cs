@@ -22,7 +22,10 @@ public sealed class BuffBotSpellsDatTests(DatSetFixture fixture) : IClassFixture
     /// </summary>
     private static readonly HashSet<string> NotHers = new(StringComparer.Ordinal)
     {
-        "Sprint Self", "Jumping Mastery Self", "Fealty Self", "Leadership Mastery Self", "Armor Tinkering Expertise Self", "Weapon Tinkering Expertise Self",
+        "Sprint Self", "Jumping Mastery Self", "Arcanum Salvaging Self", "Fealty Self", "Leadership Mastery Self", "Armor Tinkering Expertise Self", "Weapon Tinkering Expertise Self",
+        "Heavy Weapon Mastery Self", "Healing Mastery Self", "Shield Mastery Self", "Dual Wield Mastery Self",
+        "Dirty Fighting Mastery Self", "Recklessness Mastery Self", "Sneak Attack Mastery Self",
+        "Aura of Blood Drinker Self", "Aura of Heart Seeker Self", "Aura of Swift Killer Self",
         "Blade Protection Self", "Piercing Protection Self", "Fire Protection Self", "Cold Protection Self", "Acid Protection Self", "Lightning Protection Self",
     };
 
@@ -41,22 +44,34 @@ public sealed class BuffBotSpellsDatTests(DatSetFixture fixture) : IClassFixture
                 Assert.False(dat.Flags.HasFlag(SpellFlags.Resistable), $"{line.Spell} is never resisted (ACE WorldObjects/WorldObject_Magic.cs 122-124)");
                 Assert.Equal(SpellType.Enchantment, dat.MetaSpellType);
                 Assert.Equal((300u, 3600.0), (dat.Power, dat.Duration));
-                Assert.True(dat.School is MagicSchool.CreatureEnchantment or MagicSchool.LifeMagic, $"{line.Spell}: an item spell at another player takes only a shield (D127)");
+                if (dat.School == MagicSchool.ItemEnchantment)
+                {
+                    // ACE redirects banes to a shield. Only character-targeted auras belong in a round.
+                    Assert.Equal(0x10u, dat.NonComponentTargetType); // Creature
+                    Assert.StartsWith("Aura of ", dat.Name, StringComparison.Ordinal);
+                }
+                else
+                {
+                    Assert.True(dat.School is MagicSchool.CreatureEnchantment or MagicSchool.LifeMagic, line.Spell);
+                }
                 Assert.NotEqual(0u, dat.NonComponentTargetType); // it has a target: ACE's emote cast gives it the teller (Managers/EmoteManager.cs 1889-1901)
 
-                // The Self spell of the line at level VII: her own profile's when she holds the line, else the dat's one id over (the two level VII spells of a line sit side by side: the Other, then the Self).
+                // The older families alternate Other and Self. Later families group the ranks together.
                 var own = ArenaProfile.LineNamed(line.Line);
                 Assert.Equal(!NotHers.Contains(line.Line), own is not null); // the lines she holds none of are named here, so a third is a decision and not a silent pass
-                var selfId = own?.Spells.Single(s => s.Power == 300).Id ?? line.SpellId + 1;
-                Assert.Equal(line.SpellId + 1, selfId);
-                var self = table[selfId];
+                if (BuffProfiles.Climber.LineNamed(line.Line) is { } known)
+                {
+                    Assert.Equal(known.Spells.Single(s => s.Power == 300).Id, line.SelfSpellId);
+                }
+
+                var self = table[line.SelfSpellId];
                 Assert.True(self.Flags.HasFlag(SpellFlags.SelfTargeted), self.Name);
                 Assert.Equal((300u, 3600.0), (self.Power, self.Duration));
                 Assert.Equal(self.Category, dat.Category);
                 Assert.Equal(self.School, dat.School);
 
                 // The line's name is the Self line's in the dat (her profile's own name for it when it differs: its DatRoot): the line's first spell, by that name, is self-targeted and of the bot's spell's category.
-                var root = own?.DatRoot ?? line.Line;
+                var root = line.Line == "Defender" ? "Aura of Defender Self" : own?.DatRoot ?? line.Line;
                 var first = Assert.Single(table.Values, s => s.Name == root + " I");
                 Assert.True(first.Flags.HasFlag(SpellFlags.SelfTargeted), first.Name);
                 Assert.Equal((dat.Category, dat.School), (first.Category, first.School));

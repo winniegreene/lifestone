@@ -7,26 +7,30 @@ namespace Lifestone.Client.Tests.Session.BuffBot;
 public sealed class BuffBotWireTests
 {
     [Fact]
-    public void Qwinnie_gets_Fealty_once_per_hunting_round_without_changing_other_callers_or_Wrens_requests()
+    public void Qwinnie_gets_Salvaging_and_Fealty_once_per_hunting_round_without_changing_other_callers_or_Wrens_requests()
     {
         var loyalty = new BuffBotLine(2232, "Odif's Boon", "Fealty Self");
+        var salvage = new BuffBotLine(3512, "Arcanum Enlightenment VII", "Arcanum Salvaging Self");
+        Assert.Single(BuffBotWire.AllSpells, spell => spell == salvage.SpellId);
         Assert.Single(BuffBotWire.AllSpells, spell => spell == loyalty.SpellId);
         foreach (var basic in BuffBotWire.Profiles)
         {
             var round = BuffBotWire.ForRecipient(basic, "Qwinnie");
             Assert.Equal(basic.Key, round.Key);
-            Assert.Equal(basic.Lines.Append(loyalty), round.Lines);
+            Assert.Equal(basic.Lines.Append(salvage).Append(loyalty), round.Lines);
             Assert.Same(round, BuffBotWire.ForRecipient(round, "Qwinnie"));
             Assert.Same(round, BuffBotWire.ForRecipient(basic, "QWINNIE"));
             Assert.Same(basic, BuffBotWire.ForRecipient(basic, "Dora"));
             Assert.Same(basic, BuffBotWire.ForRecipient(basic, "Wren the Blurry"));
             Assert.DoesNotContain(loyalty, basic.Lines);
+            Assert.DoesNotContain(salvage, basic.Lines);
         }
 
         foreach (var profile in BuffBotWire.WorkshopProfiles)
         {
             Assert.Same(profile, BuffBotWire.ForRecipient(profile, "Qwinnie"));
             Assert.DoesNotContain(loyalty, profile.Lines);
+            Assert.DoesNotContain(salvage, profile.Lines);
         }
     }
 
@@ -51,7 +55,9 @@ public sealed class BuffBotWireTests
         Assert.Same(BuffBotWire.All, BuffBotWire.ProfileOf(" ALL "));
         Assert.Null(BuffBotWire.ProfileOf("alls"));
         Assert.Null(BuffBotWire.ProfileOf("all please"));
-        Assert.Equal([BuffBotWire.Tusker, BuffBotWire.All, BuffBotWire.Wasp], BuffBotWire.Profiles);
+        Assert.Equal([BuffBotWire.Tusker, BuffBotWire.All, BuffBotWire.Wasp, BuffBotWire.Sword], BuffBotWire.Profiles);
+        Assert.Same(BuffBotWire.Sword, BuffBotWire.ProfileOf(" Sword "));
+        Assert.Same(BuffBotWire.Sword, BuffBotWire.ProfileOf("MELEE"));
         Assert.Same(BuffBotWire.Wasp, BuffBotWire.ProfileOf("Wasps"));
         Assert.Same(BuffBotWire.Wasp, BuffBotWire.ProfileOf("phyntos"));
         Assert.Same(BuffBotWire.All, BuffBotWire.Default); // the owner, 2026-11-12: the client says the word all when no word is named
@@ -176,7 +182,7 @@ public sealed class BuffBotWireTests
         Assert.All(done, d => Assert.Single(done, other => other.Contains(d, StringComparison.Ordinal)));
         Assert.Equal("Stand by me: 25 spells for the wasps, an hour each.", BuffBotWire.Begins(BuffBotWire.Wasp));
         Assert.Equal("Done: 25 spells for the wasps. Come back within the hour.", BuffBotWire.Done(BuffBotWire.Wasp));
-        Assert.Equal("Tell me one of these words and I will buff you: tusker, tuskers, all, wasp, wasps, phyntos. From level 60 a round costs a credit: hand me a Platinum Scarab for each. Tell me credits for your count. I do not cast on armour: only a shield takes a bane from another's hand.", BuffBotWire.Help);
+        Assert.Equal("Tell me one of these words and I will buff you: tusker, tuskers, all, wasp, wasps, phyntos, sword, melee. From level 60 a round costs a credit: hand me a Platinum Scarab for each. Tell me credits for your count. I do not cast on armour: only a shield takes a bane from another's hand.", BuffBotWire.Help);
         Assert.StartsWith(BuffBotWire.HelpStart, BuffBotWire.Help, StringComparison.Ordinal); // the client's sign of a word the bot did not know: the start of the line, whatever words it lists
         Assert.All(BuffBotWire.Profiles, p => Assert.DoesNotContain(BuffBotWire.HelpStart, BuffBotWire.Begins(p) + BuffBotWire.Done(p), StringComparison.Ordinal));
     }
