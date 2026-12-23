@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Animation;
+using Lifestone.Data.Terrain;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 using Lifestone.Data.World.Cells;
@@ -51,6 +52,16 @@ public sealed partial class TownNetworkWalkDatTests
 
         Assert.Equal(["minor-shivering-stone", "minor-stinging-stone", "minor-smoldering-stone", "minor-sparking-stone"], WritFacts.Caves.Where(c => c.RouteTodo is null).Select(c => c.QuestKey));
     }
+
+    /// <summary>
+    /// Each villa's house object stands in the cell its row names. The HouseData names the cell the server's physics put the object in (ACE <c>WorldObject.SyncLocation</c>), and <see cref="VillaFacts.HouseAt"/> looks it up by the row's.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Each_villas_house_object_stands_in_the_cell_its_row_names() => Assert.All(VillaFacts.Houses, house =>
+    {
+        var cells = LandblockCellSet.Load(new CellStructureLibrary(Dats), LandblockCoord.FromId(house.House.Cell));
+        Assert.Equal(house.House.Cell, Assert.Single(cells.Ids, id => cells.Contains(cells.GetCell(id)!, house.House.Point)));
+    });
 
     /// <summary>The run from each stone's drop (its travel edge's destination) to the stone (<see cref="WritFacts.Caves"/>), planned and confirmed outdoors and into the cave's room.</summary>
     /// <param name="key">The stone's fetch key.</param>
