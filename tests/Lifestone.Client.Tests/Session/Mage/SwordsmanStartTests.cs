@@ -217,6 +217,27 @@ public sealed partial class SwordsmanStartTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void On_a_full_account_a_re_creation_is_refused_before_the_delete(bool onScreen)
+    {
+        using var run = new Run(onScreen, lives: true, ClimberStartKind.Recreate);
+        while (run.Server.Characters.Count < 11) // the slots the scripted server's list names
+        {
+            run.Server.Characters.Add(new Lifestone.Tests.Shared.Net.AceCharacter(OldGuid + 0x100 + (uint)run.Server.Characters.Count, Swordsman, 1));
+        }
+
+        var result = run.Finish();
+
+        Assert.False(result.Ok);
+        Assert.Contains("no free character slot (11 of 11 used)", run.Scenario.Failure, StringComparison.Ordinal);
+        Assert.Contains("the living Hazzard is not deleted", run.Scenario.Failure, StringComparison.Ordinal);
+        Assert.Equal([ActionKind.Login], run.Asked);
+        Assert.Empty(run.Screens.Calls);
+        Assert.Contains(run.Server.Characters, c => c.Guid == OldGuid && c.DeleteField == 0);
+    }
+
+    [Theory]
     [InlineData(false, ClimberStartKind.Create)]
     [InlineData(true, ClimberStartKind.Create)]
     [InlineData(false, ClimberStartKind.Recreate)] // asked for with nobody to delete: the same first creation

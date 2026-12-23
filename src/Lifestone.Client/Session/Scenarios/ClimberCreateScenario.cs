@@ -435,6 +435,11 @@ public sealed class ClimberCreateScenario : IScenario
                     return Go(session, "entering");
                 }
 
+                if (NoFreeSlot(characters) is { } none)
+                {
+                    return Fail(session, $"{none}, and a deleted copy keeps its slot until the server drops it: the living {_name} is not deleted, since no new one could be made");
+                }
+
                 // M4 D44: the live copy is never entered. It is deleted through the retail delete and the new copy purges it once created and checked (D45).
                 _decided = true;
                 _oldGuid = c.Guid;
@@ -464,9 +469,9 @@ public sealed class ClimberCreateScenario : IScenario
             return Fail(session, "choosing: the character the server confirmed is not in the character list");
         }
 
-        if (characters.SlotCount > 0 && characters.Entries.Count >= characters.SlotCount)
+        if (NoFreeSlot(characters) is { } full)
         {
-            return Fail(session, string.Create(CultureInfo.InvariantCulture, $"choosing: the account has no free character slot ({characters.Entries.Count} of {characters.SlotCount} used), so {_name} was not created; no other character is touched"));
+            return Fail(session, $"{full}, so {_name} was not created; no other character is touched");
         }
 
         _createTried = true;
@@ -487,6 +492,11 @@ public sealed class ClimberCreateScenario : IScenario
         _pending = session.Actions.CreateCharacter(MageTemplate.ClimberCreationIntent(_name, _retailClasses, _plan, _policy), ActionSource.Host);
         return Go(session, "creating");
     }
+
+    /// <summary>Said when the account can take no new character, else null. The server's list counts a copy that is pending deletion (ACE <c>GameMessageCharacterList</c>).</summary>
+    private static string? NoFreeSlot(CharacterListState characters) => characters.SlotCount > 0 && characters.Entries.Count >= characters.SlotCount
+        ? string.Create(CultureInfo.InvariantCulture, $"choosing: the account has no free character slot ({characters.Entries.Count} of {characters.SlotCount} used)")
+        : null;
 
     private ScenarioStatus Checking(IGameSessionView session)
     {
