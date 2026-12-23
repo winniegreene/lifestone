@@ -17,7 +17,7 @@ public enum RoleAttack
 }
 
 /// <summary>
-/// The kind of climber a character is, as data: its ladder, what its credits buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
+/// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
 /// (docs/hazzard.md). The settings word <c>plays_as</c> picks the role. Nothing here follows the character's gender or name.
 /// </summary>
 public sealed record CharacterRole
@@ -48,6 +48,7 @@ public sealed record CharacterRole
         TrainedAtCreation = [],
         StarterFoci = [MagicSchool.WarMagic, MagicSchool.LifeMagic],
         KeepAside = KeepAsideRule.ClimberDefault,
+        Split = SpendSplit.Climber,
     };
 
     /// <summary>The swordsman (<c>plays_as = fighter</c>): Melee Defense and Heavy Weapons, a shield, and Item, Life and Creature magic for his own buffs.</summary>
@@ -72,6 +73,7 @@ public sealed record CharacterRole
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
         StarterFoci = [MagicSchool.ItemEnchantment],
         KeepAside = KeepAsideRule.FighterDefault,
+        Split = SpendSplit.Swordsman,
     };
 
     private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
@@ -114,6 +116,9 @@ public sealed record CharacterRole
 
     /// <summary>The great cantrips and weapon bonus it keeps aside on a ground with no <c>keep_aside</c> of its own.</summary>
     public required GroundKeepAside KeepAside { get; init; }
+
+    /// <summary>Where its experience goes: the shares, and the stats it may be raised in.</summary>
+    public required SpendSplit Split { get; init; }
 
     /// <summary>The lines it casts on itself, each learned by play.</summary>
     public IBuffProfile Buffs => _buffs();
