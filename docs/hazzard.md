@@ -202,9 +202,11 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
 - **Nothing of it starts under level 50** (`villa_from_level`).
 - **Taken by somebody else, it is waited for.** He buys no other, and looks again a buff cycle (45 minutes) later. Each
   look is a trip to Mire Hill.
-- **It is off in his first file:** `villa = off`, and `command` for the four stone fetches, since each is a quest and a
-  quest's fight does not swing yet (`TODO(swing-quest-fights)`). `villa = on` with `auto` for `minor-shivering-stone`,
-  `minor-stinging-stone`, `minor-smoldering-stone` and `minor-sparking-stone` lets him go for it.
+- **It is off in his first file:** `villa = off`, and `command` for the four stone fetches. Two things are missing. Each
+  fetch is a quest, and a quest's fight does not swing yet (`TODO(swing-quest-fights)`). And no portal leads home from
+  Mire Hill or a cave, so a character with no recall it can cast is refused each of these trips
+  (`TownNetworkTrip.Judge`, `no-way-back`). With both built, `villa = on` and `auto` for `minor-shivering-stone`,
+  `minor-stinging-stone`, `minor-smoldering-stone` and `minor-sparking-stone` switch it on.
 
 **All four caves are open to a sword at 50:** with every guard that can come at him together on him at once and no heal,
 his chance of dying stays under 1%. The table gives the health he loses of his 191, and that chance (`fight-sim matchup`
