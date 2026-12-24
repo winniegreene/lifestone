@@ -631,7 +631,7 @@ public sealed partial class AutopilotScenario
         if (clear)
         {
             _safePointAt = _clock;
-            if (_session is { } view)
+            if (fight is not FightScenario && _session is { } view)
             {
                 ReadSettings(view, lull: true);
             }

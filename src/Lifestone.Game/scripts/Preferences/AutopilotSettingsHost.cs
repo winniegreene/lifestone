@@ -145,7 +145,12 @@ public static class AutopilotSettingsHost
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
             ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.WarMage)));
         return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, Build, rules,
-            store is RetailUi.GodotScreenLayoutStore ? Sessions.GeneratedGroundsHost.Read : null);
+            store is RetailUi.GodotScreenLayoutStore ? Sessions.GeneratedGroundsHost.Read : null)
+        {
+            LaunchOptions = store is RetailUi.GodotScreenLayoutStore
+                ? Lifestone.Client.Options.CommandLineArgument.ParseAll(Godot.OS.GetCmdlineUserArgs()).Select(a => a.Name).ToHashSet(StringComparer.Ordinal)
+                : null,
+        };
     }
 
     /// <summary>

@@ -7,7 +7,13 @@
 2. Save your edits there. Use `/auto check` to see changed values, errors with line numbers and the
    keys marked **Next launch**. Checking leaves the game and any queued revision alone.
 3. Type `/auto reload` to queue the saved settings. Chat confirms the revision when the autopilot
-   next assesses its situation or reaches a quiet break in a hunt. If stopped, it waits for you to resume.
+   next assesses its situation or finishes a target. If stopped, it waits for you to resume.
+
+The **Gear** page offers the same preview and reload. During a hunt or a quest, the current cast,
+kill notice and pickup finish first. A 500-kill order keeps its count and continues under the
+new settings even when another target is already in range. Healing, buffs, loot, gear, supplies
+and level or time limits can change this way. Shopping choices apply at the next opportunity.
+Explicit launch switches keep precedence. A lower time limit counts time already spent.
 
 The same commands check the character's generated grounds in `user://grounds/<character>` and
 `cache/auto-ground/ready/<character>`, or the folders selected by `--autopilot-grounds-dir`.

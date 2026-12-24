@@ -544,6 +544,8 @@ public static class JourneyStations
 
     internal static FightOptions? CombatOptionsFor(IStationFactory factory) => (factory as Factory)?.CombatOptions;
 
+    internal static void Retune(IStationFactory factory, Autopilot.AutopilotTuning tuning) => (factory as Factory)?.Retune(tuning);
+
     /// <summary>True when no problem of a leg verdict is left once those starting with one of <paramref name="unjudged"/> are set aside (each one logged).</summary>
     /// <param name="problems">The verdict's problems.</param>
     /// <param name="unjudged">The prefixes left out.</param>
@@ -651,8 +653,10 @@ public static class JourneyStations
 
             return null;
         }
-        private readonly BuffOptions _buff;
-        private readonly FightOptions _fight;
+        private BuffOptions _buff;
+        private FightOptions _fight;
+
+        internal void Retune(Autopilot.AutopilotTuning tuning) => (_fight, _buff) = (tuning.Apply(_fight), tuning.Apply(_buff));
 
         public FightOptions CombatOptions => _fight;
         private readonly DeathOptions _death;

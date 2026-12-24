@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -40,14 +41,55 @@ public sealed partial class AutopilotScenario
         }
     }
 
-    // Refresh all consumers in the same decision, without replacing the current station or job.
-    private void ReadSettings(IGameSessionView session, bool lull = false)
+    private void ApplyTuning(AutopilotTuning tuning, FightScenario? active)
     {
+        var buff = tuning.Apply(_options.Buff!);
+        var load = _options.HourLoad with { On = tuning.For(AutopilotSettingsFile.HourLoadKey)?.HourLoad ?? _options.HourLoad.On };
+        _options = _options with { Buff = buff, HourLoad = load };
+        _context.Facts.Buff = _buffOptions = buff;
+        if (_session is { } session)
+        {
+            BuffPasses.For(session.State).Retune(tuning);
+        }
+        JourneyStations.Retune(_factory, tuning);
+        _context.Facts.Retune(tuning);
+        _context.Keeper?.Retune(tuning);
+        _context.Facts.KillLoot = _options.LootOn ? Lifestone.Client.Session.Fighter.LootRules.Default : null;
+        _context.Facts.VisitScrolls = _options.VisitScrolls && _options.Job == AutopilotJob.LevelUp;
+        _context.Facts.LightTownStock = _options.LightTownStock;
+        _manaWatch.Memory.ChargesAtOnce = _options.ManaChargesAtOnce;
+        HourLoad?.SetEnabled(load.On);
+        active?.Retune(tuning);
+    }
+
+    private bool ReadBetweenFights(IGameSessionView session, FightScenario fight) =>
+        !_deathSeen && _stopAsked is null && _finalStop is null && _keeperBack is null &&
+        !_survivalHeld && !_survivalKeeper && !_survivalModeBack && _context.Keeper?.Busy != true &&
+        session.State.Self.Travel == SelfTravel.Present && ReadSettings(session, lull: true, active: fight);
+
+    // Refresh all consumers in the same decision, without replacing the current station or job.
+    private bool ReadSettings(IGameSessionView session, bool lull = false, FightScenario? active = null)
+    {
+        var previous = _options.SettingsLive?.Tuning;
         if (_options.SettingsLive is not { HasPending: true } live ||
             live.ApplyPending(_log, LogCategory, lull, out var fromChat, _ground.Key,
                 atHome: !lull && !_deathSeen && session.State.Self.Travel == SelfTravel.Present && Classify(session.State, _ground) == AutopilotPlace.Home) is not { } rules)
         {
-            return;
+            return false;
+        }
+
+        if (live.Tuning is { } tuning && !ReferenceEquals(previous, tuning))
+        {
+            if (previous?.For(AutopilotSettingsFile.StopAtLevelKey)?.StopAtLevel != tuning.For(AutopilotSettingsFile.StopAtLevelKey)?.StopAtLevel)
+            {
+                _levelStopDue = false;
+                _finishStartRead = false;
+                _finish = null;
+            }
+
+            ApplyTuning(tuning, active);
+            _wardrobeState = null;
+            BindWardrobe(session);
         }
 
         _options.FirstPick.Invalidate();
@@ -69,6 +111,8 @@ public sealed partial class AutopilotScenario
         {
             live.ConfirmReload();
         }
+
+        return true;
     }
 
     /// <summary>The grant in place running now, or null (the tests).</summary>

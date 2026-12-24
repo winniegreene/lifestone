@@ -2,6 +2,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Vitals;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -13,11 +14,11 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
     private const string Legacy = "[Settings]\nplays_as = climber\ncheat_free = on\nbanks_with_buff_bot = on\nopener_tries = 4\n";
     private const string Collection = "salvage = on\nsalvage_from_level = 40\nmelee_defense_from_level = 80\nlockpick_from_level = 110\n[Salvage]\nsteel = 8, 16\nperidot = off\n";
 
-    private static AutopilotSettingsLive Open(string initial, Func<string?> read)
+    internal static AutopilotSettingsLive Open(string initial, Func<string?> read, IReadOnlySet<string>? launch = null)
     {
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         AutopilotGroundRules Build(AutopilotSettings settings) => AutopilotGroundRules.Of(File, settings);
-        return new(File, read, _ => Assert.Fail("A local reload must not write the file"), catalog, Build, Build(AutopilotSettingsFile.Parse(initial, catalog).Settings));
+        return new(File, read, _ => Assert.Fail("A local reload must not write the file"), catalog, Build, Build(AutopilotSettingsFile.Parse(initial, catalog).Settings)) { LaunchOptions = launch };
     }
 
     [Fact]
@@ -66,6 +67,102 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Live_tuning_updates_the_current_run_and_its_next_stations_and_can_be_reversed()
+    {
+        const string start = "[Settings]\nloot = on\noutfit_score = on\ngear_spares = on\n";
+        var text = start;
+        var live = Open(start, () => text);
+        var options = new AutopilotOptions().WithSettings(live);
+        var world = new ApWorld(Den, output, sidePacks: 3);
+        world.OwnKit();
+        var context = world.Context();
+        var scenario = new AutopilotScenario(options, world.Factory, context);
+        world.Run(scenario, a => a.State == AutopilotState.Fight);
+        text = """
+            [Settings]
+            loot = off
+            loot_walk_seconds = 17
+            loot_aggro_metres = 9
+            travel_light = off
+            outfit_score = off
+            gear_spares = off
+            visit_scrolls = off
+            light_town_stock = off
+            mana_charges_at_once = on
+            rebuff_margin_seconds = 179
+            buff_transfer_tries = 4
+            heal_below_percent = 83
+            heal_until_percent = 76
+            heal_kit_chance_percent = 81
+            stop_after_minutes = 87
+            stop_at_level = 92
+            """;
+        Assert.Contains("queued", live.Reload(false)[0], StringComparison.Ordinal);
+        Assert.True(options.TravelLight);
+        world.Run(scenario, _ => live.ReadRevision == 1, frames: 100);
+        Assert.Equal(1, live.ReadRevision);
+        Assert.Equal(AutopilotState.Fight, scenario.State);
+        var state = world.Trip.View.State;
+        Assert.False(ReserveGear.For(state).TravelLight);
+        Assert.Equal(GearJudgeMode.Off, OutfitScoreDesk.For(state).Mode);
+        Assert.Equal(GearJudgeMode.Off, options.GearSpares);
+        Assert.False(context.Facts.LightTownStock);
+        Assert.False(context.Facts.VisitScrolls);
+        Assert.True(options.ManaChargesAtOnce);
+        Assert.Equal(179, context.Facts.Buff.RebuffMarginSeconds);
+        Assert.Equal(4, context.Facts.Buff.TransferTries);
+        Assert.Null(context.Facts.KillLoot);
+        Assert.Equal(17, context.Facts.CombatOptions.LootWalkSeconds);
+        Assert.Equal(9, context.Facts.CombatOptions.LootAggroMetres);
+        Assert.Equal(87, options.Minutes);
+        Assert.Equal(92, options.Level);
+        var recovery = live.Tuning!.Apply(new VitalsOptions()).Recovery;
+        Assert.Equal(83, recovery.BelowPercent);
+        Assert.Equal(83, recovery.UntilPercent);
+        Assert.Equal(0.81, recovery.Chance, 4);
+        text = start;
+        live.Reload(false);
+        world.Run(scenario, _ => live.ReadRevision == 2, frames: 100);
+        Assert.Equal(2, live.ReadRevision);
+        Assert.True(ReserveGear.For(state).TravelLight);
+        Assert.True(options.LootOn);
+        Assert.NotNull(context.Facts.KillLoot);
+        Assert.Equal(0, options.Minutes);
+        Assert.Equal(0, options.Level);
+    }
+
+    [Fact]
+    public void Changing_the_minutes_limit_counts_elapsed_time_before_and_after_a_handoff()
+    {
+        var text = Legacy;
+        var live = Open(Legacy, () => text);
+        var options = new AutopilotOptions().WithSettings(live);
+        var carry = new AutopilotCarry(1, new(), new(), 600);
+        var run = carry.Remaining(options);
+        text += "stop_after_minutes = 17\n";
+        live.Reload(false);
+        Assert.NotNull(live.TakeChange(new RecordingLogSink(), "test"));
+        Assert.Equal(7, run.Minutes);
+        Assert.Equal(17, options.Minutes);
+        Assert.Equal(7, carry.Remaining(options).Minutes);
+        text = Legacy + "stop_after_minutes = none\n";
+        live.Reload(false);
+        Assert.NotNull(live.TakeChange(new RecordingLogSink(), "test"));
+        Assert.Equal(0, run.Minutes);
+    }
+
+    [Fact]
+    public void A_launch_override_wins_while_an_unrelated_value_updates()
+    {
+        var live = Open(Legacy, () => Legacy + "stop_at_level = 91\nloot = on\n", new HashSet<string> { AutopilotDisplay.LevelOption });
+        var options = new AutopilotOptions { Level = 75, LootOn = false }.WithSettings(live);
+        Assert.Contains(live.Reload(false), line => line.Contains("Launch override: --autopilot-level", StringComparison.Ordinal));
+        Assert.NotNull(live.TakeChange(new RecordingLogSink(), "test"));
+        Assert.Equal(75, options.Level);
+        Assert.True(options.LootOn);
+    }
+
+    [Fact]
     public void A_climber_applies_the_saved_profile_on_the_first_decision_without_starting_a_new_job()
     {
         var live = Open(Legacy, () => Legacy + Collection + "white sapphire = 6, 9\n");
@@ -83,21 +180,22 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Mixed_edits_keep_identity_pairing_and_job_switches_and_report_them_on_every_preview()
+    public void Mixed_edits_keep_identity_and_pairing_but_change_the_stop_level()
     {
         var text = Legacy.Replace("= on", "= off", StringComparison.Ordinal) + "stop_at_level = 90\ngates = ignore\n" + Collection;
         var live = Open(Legacy, () => text);
         var options = new AutopilotOptions().WithSettings(live);
         var lines = live.Reload(preview: false);
-        Assert.Equal(3, lines.Count(l => l.StartsWith("Next launch:", StringComparison.Ordinal)));
+        Assert.Equal(2, lines.Count(l => l.StartsWith("Next launch:", StringComparison.Ordinal)));
         Assert.False(options.RungHoldsReportOnly);
         var applied = live.TakeChange(new RecordingLogSink(), "test")!;
         Assert.True(options.RungHoldsReportOnly);
         Assert.True(applied.Policy.CheatFree);
         Assert.True(applied.Policy.BanksWithBuffBot);
-        Assert.Null(applied.Settings.StopAtLevel);
+        Assert.Equal(90, applied.Settings.StopAtLevel);
+        Assert.Equal(90, options.Level);
         Assert.Equal(80, applied.Settings.MeleeDefenseFromLevel);
-        Assert.Equal(3, live.Reload(preview: true).Count(l => l.StartsWith("Next launch:", StringComparison.Ordinal)));
+        Assert.Equal(2, live.Reload(preview: true).Count(l => l.StartsWith("Next launch:", StringComparison.Ordinal)));
         Assert.Contains("No live changes", live.Reload(preview: false)[0], StringComparison.Ordinal);
         Assert.Equal(1, live.Revision);
     }

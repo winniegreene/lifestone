@@ -95,7 +95,7 @@ public sealed class AutopilotSettingsFigureKeysTests
         foreach (var f in Figures)
         {
             var row = AutopilotSettingsFile.SettingRows.Single(r => r.Key == f.Key);
-            Assert.True(row.AtStart);
+            Assert.Equal(f.Key == "watchdog_recoveries", row.AtStart);
             Assert.Equal(f.Option, row.Run!.Option);
             Assert.True(OptionCatalog.Registry.IsKnown(f.Option), f.Option);
         }

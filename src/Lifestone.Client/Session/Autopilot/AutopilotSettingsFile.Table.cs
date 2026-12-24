@@ -565,7 +565,7 @@ public static partial class AutopilotSettingsFile
         PlateCrossingHelp +
         VitalsInFightPotionHelp +
         TriesBeforeMovingOnHelp +
-        "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, stop_at_level, stop_after_minutes, loot, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gear_keep, outfit_armour, outfit_outdoor, gate_first, quest_exit_recall, mana_charges_at_once, every_spell, early_supply_visit, trophy_descent, visit_scrolls, gate_scrolls_first, hour_load, hour_trip, travel_light, light_town_stock, self_buff_cutover, town_sale, villa, rebuff_margin_seconds, buff_hard_margin_seconds, buff_lookahead_margin_seconds, buff_mana_wait_seconds, buff_transfer_tries, defend_forget_seconds, defend_hold_seconds, loot_walk_seconds, loot_aggro_metres, drain_until_percent, heal_below_percent, heal_until_percent, heal_kit_chance_percent, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_survival_mana, fight_ignore_line, death_rebuff, death_recover_corpse, gear_spares, outfit_score, outfit_search, outfit_field, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells, plate_crossing and vitals_infight_potion are read when the game starts.\r\n" + // the rows with AtStart
+        "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gate_first, quest_exit_recall, every_spell, trophy_descent, gate_scrolls_first, self_buff_cutover, villa, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_ignore_line, death_rebuff, death_recover_corpse, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells and plate_crossing are read when the game starts.\r\n" + // the rows with AtStart
         "\r\n" +
         "[Grounds]\r\n" +
         "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = eligible for automatic selection if its gate allows.\r\n" +
@@ -610,15 +610,13 @@ public static partial class AutopilotSettingsFile
         new(RestockKey, OneOf(s => s.Restock, (s, v) => s.Restock = v), RestockHelp),
         new(StopAtLevelKey, CountOrNone(1, MaxStopLevel, "a level", s => s.StopAtLevel, (s, v) => s.StopAtLevel = v), StopHelp)
         {
-            AtStart = true,
             Run = new(1, AutopilotDisplay.LevelOption, s => (s.StopAtLevel ?? 0).ToString(CultureInfo.InvariantCulture)),
         },
         new(StopAfterMinutesKey, CountOrNone(1, MaxStopMinutes, "minutes", s => s.StopAfterMinutes, (s, v) => s.StopAfterMinutes = v), StopHelp)
         {
-            AtStart = true,
             Run = new(2, AutopilotDisplay.MinutesOption, s => (s.StopAfterMinutes ?? 0).ToString(CultureInfo.InvariantCulture)),
         },
-        new(LootKey, OnOff(s => s.Loot, (s, v) => s.Loot = v), LootAndBuffBotHelp) { AtStart = true, Run = new(3, AutopilotDisplay.LootOption) },
+        new(LootKey, OnOff(s => s.Loot, (s, v) => s.Loot = v), LootAndBuffBotHelp) { Run = new(3, AutopilotDisplay.LootOption) },
         new(BuffBotKey, OnOff(s => s.BuffBot, (s, v) => s.BuffBot = v), LootAndBuffBotHelp) { AtStart = true, Run = new(4, AutopilotDisplay.BuffBotOption) },
         new(PickKey, OneOf(s => s.Pick, (s, v) => s.Pick = v), PickHelp)
         {
@@ -658,59 +656,57 @@ public static partial class AutopilotSettingsFile
         new(DailyQuestsKey, OneOf(s => s.DailyQuests, (s, v) => s.DailyQuests = v), DailyQuestsHelp) { AtStart = true, Run = new(8, AutopilotOptions.DailyQuestsOption) },
         new(VillaFromLevelKey, Count(1, MaxStopLevel, "a level", s => s.VillaFromLevel, (s, v) => s.VillaFromLevel = v), VillaFromLevelHelp),
         new(VillaStoneHoursKey, Count(1, MaxVillaStoneHours, "hours", s => s.VillaStoneHours, (s, v) => s.VillaStoneHours = v), VillaStoneHoursHelp),
-        new(GearKeepKey, OneOf(s => s.GearKeep, (s, v) => s.GearKeep = v), GearKeepHelp) { AtStart = true, Run = new(9, AutopilotOptions.GearKeepOption) },
-        new(OutfitArmourKey, OneOf(s => s.OutfitArmour, (s, v) => s.OutfitArmour = v), OutfitArmourHelp) { AtStart = true, Run = new(10, AutopilotOptions.OutfitArmourOption) },
-        new(OutfitOutdoorKey, OneOf(s => s.OutfitOutdoor, (s, v) => s.OutfitOutdoor = v), OutfitOutdoorHelp) { AtStart = true, Run = new(11, AutopilotOptions.OutfitOutdoorOption) },
+        new(GearKeepKey, OneOf(s => s.GearKeep, (s, v) => s.GearKeep = v), GearKeepHelp) { Run = new(9, AutopilotOptions.GearKeepOption) },
+        new(OutfitArmourKey, OneOf(s => s.OutfitArmour, (s, v) => s.OutfitArmour = v), OutfitArmourHelp) { Run = new(10, AutopilotOptions.OutfitArmourOption) },
+        new(OutfitOutdoorKey, OneOf(s => s.OutfitOutdoor, (s, v) => s.OutfitOutdoor = v), OutfitOutdoorHelp) { Run = new(11, AutopilotOptions.OutfitOutdoorOption) },
         new(GateFirstKey, OnOff(s => s.GateFirst, (s, v) => s.GateFirst = v), GateFirstHelp) { AtStart = true, Run = new(12, GateFirstRule.Option) },
         new(QuestExitRecallKey, OnOff(s => s.QuestExitRecall, (s, v) => s.QuestExitRecall = v), QuestExitRecallHelp) { AtStart = true, Run = new(13, Scenarios.Journey.QuestExitRecallRule.Option) },
-        new(ManaChargesAtOnceKey, OnOff(s => s.ManaChargesAtOnce, (s, v) => s.ManaChargesAtOnce = v), ManaChargesAtOnceHelp) { AtStart = true, Run = new(14, AutopilotOptions.ManaChargesAtOnceOption) },
+        new(ManaChargesAtOnceKey, OnOff(s => s.ManaChargesAtOnce, (s, v) => s.ManaChargesAtOnce = v), ManaChargesAtOnceHelp) { Run = new(14, AutopilotOptions.ManaChargesAtOnceOption) },
         new(SalvageKey, OneOf(s => s.Salvage, (s, v) => s.Salvage = v), SalvageHelp),
         new(SalvageFromLevelKey, Count(1, MaxStopLevel, "a level", s => s.SalvageFromLevel, (s, v) => s.SalvageFromLevel = v), SalvageHelp),
         new(EverySpellKey, OnOff(s => s.EverySpell, (s, v) => s.EverySpell = v), EverySpellHelp) { AtStart = true, Run = new(15, AutopilotOptions.EverySpellOption) },
-        new(EarlySupplyVisitKey, OnOff(s => s.EarlySupplyVisit, (s, v) => s.EarlySupplyVisit = v), EarlySupplyVisitHelp) { AtStart = true, Run = new(62, AutopilotOptions.EarlySupplyVisitOption) },
+        new(EarlySupplyVisitKey, OnOff(s => s.EarlySupplyVisit, (s, v) => s.EarlySupplyVisit = v), EarlySupplyVisitHelp) { Run = new(62, AutopilotOptions.EarlySupplyVisitOption) },
         new(TrophyDescentKey, OnOff(s => s.TrophyDescent, (s, v) => s.TrophyDescent = v), TrophyDescentHelp) { AtStart = true, Run = new(63, AutopilotOptions.TrophyDescentOption) },
-        new(VisitScrollsKey, OnOff(s => s.VisitScrolls, (s, v) => s.VisitScrolls = v), VisitScrollsHelp) { AtStart = true, Run = new(64, AutopilotOptions.VisitScrollsOption) },
+        new(VisitScrollsKey, OnOff(s => s.VisitScrolls, (s, v) => s.VisitScrolls = v), VisitScrollsHelp) { Run = new(64, AutopilotOptions.VisitScrollsOption) },
         new(GateScrollsFirstKey, OnOff(s => s.GateScrollsFirst, (s, v) => s.GateScrollsFirst = v), GateScrollsFirstHelp) { AtStart = true, Run = new(16, GateScrollRule.Option) },
-        new(HourLoadKey, OnOff(s => s.HourLoad, (s, v) => s.HourLoad = v), HourLoadHelp) { AtStart = true, Run = new(17, AutopilotOptions.HourLoadOption) },
-        new(HourTripKey, OnOff(s => s.HourTrip, (s, v) => s.HourTrip = v), HourTripHelp) { AtStart = true, Run = new(18, AutopilotOptions.HourTripOption) },
-        new(TravelLightKey, OnOff(s => s.TravelLight, (s, v) => s.TravelLight = v), TravelLightHelp) { AtStart = true, Run = new(65, AutopilotOptions.TravelLightOption) },
-        new(LightTownStockKey, OnOff(s => s.LightTownStock, (s, v) => s.LightTownStock = v), LightTownStockHelp) { AtStart = true, Run = new(19, AutopilotOptions.LightTownStockOption) },
+        new(HourLoadKey, OnOff(s => s.HourLoad, (s, v) => s.HourLoad = v), HourLoadHelp) { Run = new(17, AutopilotOptions.HourLoadOption) },
+        new(HourTripKey, OnOff(s => s.HourTrip, (s, v) => s.HourTrip = v), HourTripHelp) { Run = new(18, AutopilotOptions.HourTripOption) },
+        new(TravelLightKey, OnOff(s => s.TravelLight, (s, v) => s.TravelLight = v), TravelLightHelp) { Run = new(65, AutopilotOptions.TravelLightOption) },
+        new(LightTownStockKey, OnOff(s => s.LightTownStock, (s, v) => s.LightTownStock = v), LightTownStockHelp) { Run = new(19, AutopilotOptions.LightTownStockOption) },
         new(SelfBuffCutoverKey, OneOf(s => s.SelfBuffCutover, (s, v) => s.SelfBuffCutover = v), SelfBuffCutoverHelp) { AtStart = true, Run = new(20, AutopilotOptions.SelfBuffCutoverOption) },
-        new(TownSaleKey, OneOf(s => s.TownSale, (s, v) => s.TownSale = v), TownSaleHelp) { AtStart = true, Run = new(21, AutopilotOptions.TownSaleOption) },
+        new(TownSaleKey, OneOf(s => s.TownSale, (s, v) => s.TownSale = v), TownSaleHelp) { Run = new(21, AutopilotOptions.TownSaleOption) },
         new(VillaKey, OnOff(s => s.Villa, (s, v) => s.Villa = v), VillaHelp) { AtStart = true, Run = new(22, AutopilotOptions.VillaOption) },
-        new(RebuffMarginSecondsKey, Count(0, MaxBuffSeconds, "a count of seconds", s => s.RebuffMarginSeconds, (s, v) => s.RebuffMarginSeconds = v), RebuffMarginSecondsHelp) { AtStart = true, Run = new(23, Mage.BuffOptions.RebuffMarginOption) },
-        new(BuffHardMarginSecondsKey, Count(0, MaxBuffSeconds, "a count of seconds", s => s.BuffHardMarginSeconds, (s, v) => s.BuffHardMarginSeconds = v), BuffHardMarginSecondsHelp) { AtStart = true, Run = new(24, Mage.BuffOptions.HardMarginOption) },
-        new(BuffLookaheadMarginSecondsKey, Count(0, MaxBuffSeconds, "a count of seconds", s => s.BuffLookaheadMarginSeconds, (s, v) => s.BuffLookaheadMarginSeconds = v), BuffLookaheadMarginSecondsHelp) { AtStart = true, Run = new(25, Mage.BuffOptions.LookaheadMarginOption) },
-        new(BuffManaWaitSecondsKey, Count(1, MaxBuffSeconds, "a count of seconds", s => s.BuffManaWaitSeconds, (s, v) => s.BuffManaWaitSeconds = v), BuffManaWaitSecondsHelp) { AtStart = true, Run = new(26, Mage.BuffOptions.ManaWaitOption) },
-        new(BuffTransferTriesKey, Count(1, MaxBuffTransferTries, "a count of casts", s => s.BuffTransferTries, (s, v) => s.BuffTransferTries = v), BuffTransferTriesHelp) { AtStart = true, Run = new(27, Mage.BuffOptions.TransferTriesOption) },
-        new(DefendForgetSecondsKey, Count(0, (int)Scenarios.FightOptions.MaxDefendForgetSeconds, "a count of seconds", s => s.DefendForgetSeconds, (s, v) => s.DefendForgetSeconds = v), DefendForgetSecondsHelp) { AtStart = true, Run = new(28, Scenarios.FightOptions.DefendForgetOption) },
-        new(DefendHoldSecondsKey, Count(0, (int)Scenarios.FightOptions.MaxDefendForgetSeconds, "a count of seconds", s => s.DefendHoldSeconds, (s, v) => s.DefendHoldSeconds = v), DefendHoldSecondsHelp) { AtStart = true, Run = new(29, Scenarios.FightOptions.DefendHoldOption) },
-        new(LootWalkSecondsKey, Count(1, (int)Scenarios.FightOptions.MaxLootBound, "a count of seconds", s => s.LootWalkSeconds, (s, v) => s.LootWalkSeconds = v), LootWalkSecondsHelp) { AtStart = true, Run = new(31, Scenarios.FightOptions.LootWalkOption) },
-        new(LootAggroMetresKey, Count(0, (int)Scenarios.FightOptions.MaxLootBound, "a count of metres", s => s.LootAggroMetres, (s, v) => s.LootAggroMetres = v), LootAggroMetresHelp) { AtStart = true, Run = new(32, Scenarios.FightOptions.LootAggroOption) },
-        new(DrainUntilPercentKey, Count(0, 100, "a percent", s => s.DrainUntilPercent, (s, v) => s.DrainUntilPercent = v), DrainUntilPercentHelp) { AtStart = true, Run = new(33, Scenarios.FightOptions.DrainUntilOption) },
-        new(HealBelowPercentKey, Count(1, 100, "a percent", s => s.HealBelowPercent, (s, v) => s.HealBelowPercent = v), HealBelowPercentHelp) { AtStart = true, Run = new(34, Fighter.RecoveryOptions.BelowOption) },
+        new(RebuffMarginSecondsKey, Count(0, MaxBuffSeconds, "a count of seconds", s => s.RebuffMarginSeconds, (s, v) => s.RebuffMarginSeconds = v), RebuffMarginSecondsHelp) { Run = new(23, Mage.BuffOptions.RebuffMarginOption) },
+        new(BuffHardMarginSecondsKey, Count(0, MaxBuffSeconds, "a count of seconds", s => s.BuffHardMarginSeconds, (s, v) => s.BuffHardMarginSeconds = v), BuffHardMarginSecondsHelp) { Run = new(24, Mage.BuffOptions.HardMarginOption) },
+        new(BuffLookaheadMarginSecondsKey, Count(0, MaxBuffSeconds, "a count of seconds", s => s.BuffLookaheadMarginSeconds, (s, v) => s.BuffLookaheadMarginSeconds = v), BuffLookaheadMarginSecondsHelp) { Run = new(25, Mage.BuffOptions.LookaheadMarginOption) },
+        new(BuffManaWaitSecondsKey, Count(1, MaxBuffSeconds, "a count of seconds", s => s.BuffManaWaitSeconds, (s, v) => s.BuffManaWaitSeconds = v), BuffManaWaitSecondsHelp) { Run = new(26, Mage.BuffOptions.ManaWaitOption) },
+        new(BuffTransferTriesKey, Count(1, MaxBuffTransferTries, "a count of casts", s => s.BuffTransferTries, (s, v) => s.BuffTransferTries = v), BuffTransferTriesHelp) { Run = new(27, Mage.BuffOptions.TransferTriesOption) },
+        new(DefendForgetSecondsKey, Count(0, (int)Scenarios.FightOptions.MaxDefendForgetSeconds, "a count of seconds", s => s.DefendForgetSeconds, (s, v) => s.DefendForgetSeconds = v), DefendForgetSecondsHelp) { Run = new(28, Scenarios.FightOptions.DefendForgetOption) },
+        new(DefendHoldSecondsKey, Count(0, (int)Scenarios.FightOptions.MaxDefendForgetSeconds, "a count of seconds", s => s.DefendHoldSeconds, (s, v) => s.DefendHoldSeconds = v), DefendHoldSecondsHelp) { Run = new(29, Scenarios.FightOptions.DefendHoldOption) },
+        new(LootWalkSecondsKey, Count(1, (int)Scenarios.FightOptions.MaxLootBound, "a count of seconds", s => s.LootWalkSeconds, (s, v) => s.LootWalkSeconds = v), LootWalkSecondsHelp) { Run = new(31, Scenarios.FightOptions.LootWalkOption) },
+        new(LootAggroMetresKey, Count(0, (int)Scenarios.FightOptions.MaxLootBound, "a count of metres", s => s.LootAggroMetres, (s, v) => s.LootAggroMetres = v), LootAggroMetresHelp) { Run = new(32, Scenarios.FightOptions.LootAggroOption) },
+        new(DrainUntilPercentKey, Count(0, 100, "a percent", s => s.DrainUntilPercent, (s, v) => s.DrainUntilPercent = v), DrainUntilPercentHelp) { Run = new(33, Scenarios.FightOptions.DrainUntilOption) },
+        new(HealBelowPercentKey, Count(1, 100, "a percent", s => s.HealBelowPercent, (s, v) => s.HealBelowPercent = v), HealBelowPercentHelp) { Run = new(34, Fighter.RecoveryOptions.BelowOption) },
         new(HealUntilPercentKey, Count(1, 100, "a percent", s => s.HealUntilPercent, (s, v) => s.HealUntilPercent = v), HealUntilPercentHelp)
         {
-            AtStart = true,
             Run = new(35, Fighter.RecoveryOptions.UntilOption, s => Math.Max(s.HealUntilPercent, s.HealBelowPercent).ToString(CultureInfo.InvariantCulture)), // the option refuses an until under its below
         },
         new(HealKitChancePercentKey, Count(0, 100, "a percent", s => s.HealKitChancePercent, (s, v) => s.HealKitChancePercent = v), HealKitChancePercentHelp)
         {
-            AtStart = true,
             Run = new(36, Fighter.RecoveryOptions.ChanceOption, s => (s.HealKitChancePercent / 100.0).ToString("0.##", CultureInfo.InvariantCulture)), // the option takes a share of 1
         },
         new(WatchdogRecoveriesKey, Count(0, AutopilotOptions.MaxWatchdogRecoveries, "a count", s => s.WatchdogRecoveries, (s, v) => s.WatchdogRecoveries = v), WatchdogRecoveriesHelp) { AtStart = true, Run = new(37, AutopilotOptions.WatchdogRecoveriesOption) },
         new(FightHoldSpotKey, OneOf(s => s.FightHoldSpot, (s, v) => s.FightHoldSpot = v), FightHoldSpotHelp) { AtStart = true, Run = new(38, Scenarios.FightOptions.HoldSpotOption) },
         new(FightWalkWorthKey, OneOf(s => s.FightWalkWorth, (s, v) => s.FightWalkWorth = v), FightWalkWorthHelp) { AtStart = true, Run = new(39, Scenarios.FightOptions.WalkWorthOption) },
         new(FightLifeThroughKey, OnOff(s => s.FightLifeThrough, (s, v) => s.FightLifeThrough = v), FightLifeThroughHelp) { AtStart = true, Run = new(40, Scenarios.FightOptions.LifeThroughOption) },
-        new(FightSurvivalManaKey, OnOff(s => s.FightSurvivalMana, (s, v) => s.FightSurvivalMana = v), FightSurvivalManaHelp) { AtStart = true, Run = new(41, Scenarios.FightOptions.SurvivalManaOption) },
+        new(FightSurvivalManaKey, OnOff(s => s.FightSurvivalMana, (s, v) => s.FightSurvivalMana = v), FightSurvivalManaHelp) { Run = new(41, Scenarios.FightOptions.SurvivalManaOption) },
         new(FightIgnoreLineKey, OnOff(s => s.FightIgnoreLine, (s, v) => s.FightIgnoreLine = v), FightIgnoreLineHelp) { AtStart = true, Run = new(42, Scenarios.FightOptions.IgnoreLineOption) },
         new(DeathRebuffKey, OnOff(s => s.DeathRebuff, (s, v) => s.DeathRebuff = v), DeathRebuffHelp) { AtStart = true, Run = new(43, Scenarios.DeathOptions.RebuffOption) },
         new(DeathRecoverCorpseKey, OnOff(s => s.DeathRecoverCorpse, (s, v) => s.DeathRecoverCorpse = v), DeathRecoverCorpseHelp) { AtStart = true, Run = new(44, Scenarios.DeathOptions.RecoverCorpseOption) },
-        new(GearSparesKey, OneOf(s => s.GearSpares, (s, v) => s.GearSpares = v), GearSparesHelp) { AtStart = true, Run = new(45, AutopilotOptions.GearSparesOption) },
-        new(OutfitScoreKey, OneOf(s => s.OutfitScore, (s, v) => s.OutfitScore = v), OutfitScoreHelp) { AtStart = true, Run = new(46, AutopilotOptions.OutfitScoreOption) },
-        new(OutfitSearchKey, OneOf(s => s.OutfitSearch, (s, v) => s.OutfitSearch = v), OutfitSearchHelp) { AtStart = true, Run = new(47, AutopilotOptions.OutfitSearchOption) },
-        new(OutfitFieldKey, OneOf(s => s.OutfitField, (s, v) => s.OutfitField = v), OutfitFieldHelp) { AtStart = true, Run = new(48, AutopilotOptions.OutfitFieldOption) },
+        new(GearSparesKey, OneOf(s => s.GearSpares, (s, v) => s.GearSpares = v), GearSparesHelp) { Run = new(45, AutopilotOptions.GearSparesOption) },
+        new(OutfitScoreKey, OneOf(s => s.OutfitScore, (s, v) => s.OutfitScore = v), OutfitScoreHelp) { Run = new(46, AutopilotOptions.OutfitScoreOption) },
+        new(OutfitSearchKey, OneOf(s => s.OutfitSearch, (s, v) => s.OutfitSearch = v), OutfitSearchHelp) { Run = new(47, AutopilotOptions.OutfitSearchOption) },
+        new(OutfitFieldKey, OneOf(s => s.OutfitField, (s, v) => s.OutfitField = v), OutfitFieldHelp) { Run = new(48, AutopilotOptions.OutfitFieldOption) },
         new(HubGemKey, OnOff(s => s.HubGem, (s, v) => s.HubGem = v), HubGemHelp) { AtStart = true, Run = new(49, AutopilotOptions.HubGemOption) },
         new(TravelAggroKey, OneOf(s => s.TravelAggro, (s, v) => s.TravelAggro = v), TravelAggroHelp) { AtStart = true, Run = new(50, SessionOptions.TravelAggroOption) },
         new(WalkPortalRunKey, OneOf(s => s.WalkPortalRun, (s, v) => s.WalkPortalRun = v), WalkPortalRunHelp) { AtStart = true, Run = new(51, SessionOptions.WalkPortalRunOption) },
@@ -723,7 +719,7 @@ public static partial class AutopilotSettingsFile
         new(LeaveByRecallKey, OnOff(s => s.LeaveByRecall, (s, v) => s.LeaveByRecall = v), LeaveByRecallHelp) { AtStart = true, Run = new(58, Grounds.LeaveByRecall.Option) },
         new(ExitPortalCellsKey, OneOf(s => s.ExitPortalCells, (s, v) => s.ExitPortalCells = v), ExitPortalCellsHelp) { AtStart = true, Run = new(59, Grounds.ExitPortalCells.Option) },
         new(PlateCrossingKey, OneOf(s => s.PlateCrossing, (s, v) => s.PlateCrossing = v), PlateCrossingHelp) { AtStart = true, Run = new(60, Grounds.PlateCrossingPrice.Option) },
-        new(VitalsInFightPotionKey, OnOff(s => s.VitalsInFightPotion, (s, v) => s.VitalsInFightPotion = v), VitalsInFightPotionHelp) { AtStart = true, Run = new(61, VitalsOptions.InFightPotionOption) },
+        new(VitalsInFightPotionKey, OnOff(s => s.VitalsInFightPotion, (s, v) => s.VitalsInFightPotion = v), VitalsInFightPotionHelp) { Run = new(61, VitalsOptions.InFightPotionOption) },
         new(TriesBeforeMovingOnKey, Count(1, AutopilotSettings.MaxTriesBeforeMovingOn, "a count of tries", s => s.TriesBeforeMovingOn, (s, v) => s.TriesBeforeMovingOn = v), TriesBeforeMovingOnHelp),
     ];
 

@@ -10424,8 +10424,12 @@ options as a holder (`AutopilotOptions.SettingsLive`); `AutopilotOptions.GroundR
   The settings table's `AtStart` rows and a new quest request of `now` are listed for next launch.
 - **Applying a revision.** A revision with ground or path changes waits for a known state at home. Updating the
   current ground requires switching away first or restarting. The game checks again at publication. It swaps the
-  catalog and routes together, refreshes the rating and leaves an unlisted ground at `command`. Settings alone
-  can also take effect during a safe lull in a hunt. Later disk edits cannot change the queued snapshot.
+  catalog and routes together, refreshes the rating and leaves an unlisted ground at `command`. For settings alone,
+  a local reload from chat or Gear can also apply between targets in a hunt or a quest. The fighter finishes its
+  current action and settles the kill and loot before choosing another target. Nearby creatures do not delay
+  this check. The station, quest counter and combat totals carry on. Later disk edits leave the queued snapshot intact.
+  `AutopilotTuning` updates healing, buff timing and retries, loot, gear selection, supplies and stop limits in
+  the current run and subsequent stations. Explicit command-line overrides retain precedence.
   `AutopilotScenario.ReadSettings` refreshes the ladder, journey settings, loot policy, owner figures and salvage
   goals before the next decision. Enabling a ground again lifts the file's hold. Command-line holds and failures
   remain independent. A chat reload neither starts a job nor enables orders.
