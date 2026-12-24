@@ -331,6 +331,39 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.InRange(seconds, 0, LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds + 5);
     }
 
+    /// <summary>The memory of the worn set is asked at every frame of a pass, and after one that was cut: it holds his weapon and his shield throughout, and the restore gives both back with the caster out of the way first.</summary>
+    [Fact]
+    public void The_worn_sets_memory_keeps_his_weapon_and_shield_through_a_swap_and_the_restore_takes_them_back()
+    {
+        var t = new SwordsmanPassRig();
+        var memory = new WornMemory();
+        memory.Snapshot(t.State);
+        var worn = memory.Entries();
+        Assert.Contains(new WornEntry(t.Dirk, (uint)EquipMask.MeleeWeapon), worn);
+        Assert.Contains(new WornEntry(t.Shield, (uint)EquipMask.Shield), worn);
+        Assert.Equal(BuffStatus.Done, t.Run(t.Pass(), each: () =>
+        {
+            memory.Snapshot(t.State);
+            Assert.Equal(worn, memory.Entries());
+        }));
+
+        var cut = new SwordsmanPassRig(held: false);
+        var (dirk, shield) = (cut.Hands.Give(HandItem.AcademyDirk), cut.Hands.Give(HandItem.RoundShield));
+        cut.Hands.Wear(HandItem.TrainingWand);
+        cut.Hands.Ops.Clear();
+        List<WornEntry> his = [new WornEntry(dirk, (uint)EquipMask.MeleeWeapon), new WornEntry(shield, (uint)EquipMask.Shield)];
+        memory = new WornMemory();
+        memory.Seed(his);
+        memory.Snapshot(cut.State);
+        Assert.Equal(his, memory.Entries());
+
+        var restore = new WornRestorer(GroundCatalog.Get("holtburg-redoubt"), 5, cut.Caster.Table, cut.R.H.Log, "test", "the start-up audit", memory);
+        Assert.True(cut.While(_ => restore.Step(cut.View), 120), "the restore did not end");
+        Assert.Equal(["pack:Training Wand", "wield:Academy Dirk", "wield:Round Shield"], cut.Moves);
+        Assert.Equal(Armed, cut.Hands.Hands);
+        Assert.All(his, piece => Assert.Contains(piece, memory.Entries()));
+    }
+
     /// <summary>What the pass's casts burn on average with their schools' foci held, by component (<see cref="GearCasts.SlotBurnChance"/>).</summary>
     private static SortedDictionary<string, double> MeanBurn(SwordsmanPassRig t)
     {
