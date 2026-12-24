@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Autopilot;
+using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -178,6 +179,33 @@ public sealed class RemedyLinesTests
         Assert.Equal((80, 3), (him.Counters.RemedyLines!.Amount(RemedyKind.Kit), him.Counters.RemedyLines!.Choice(RemedyKind.Kit)!.Value.Held));
     }
 
+    /// <summary>No floor of value leaves them, and what he does not use stays: the mana potion always, and all of it once his pack holds what a sale would leave him. A mage takes none for this.</summary>
+    [Fact]
+    public void He_takes_a_kit_and_a_drink_off_a_corpse_until_his_stock_is_full()
+    {
+        var him = new Him();
+        him.Check();
+        Assert.Equal([Peerless, Tincture, PotionOfHealing], him.TakesOffACorpse());
+
+        him.Drinks(Tincture, 8);
+        him.Drinks(PotionOfHealing, 3);
+        for (var kit = 0; kit < 8; kit++)
+        {
+            him.Kit(Adept, 25);
+        }
+
+        him.Check();
+        Assert.Equal([PotionOfHealing], him.TakesOffACorpse());
+        him.Drinks(PotionOfHealing, 1);
+        him.Check();
+        Assert.Empty(him.TakesOffACorpse());
+
+        var mage = new Him();
+        mage.Check();
+        mage.State.Policy = Policies.Climber();
+        Assert.Empty(mage.TakesOffACorpse());
+    }
+
     /// <summary>The swordsman at level 12 on a ground, and what he carries.</summary>
     private sealed class Him
     {
@@ -220,6 +248,22 @@ public sealed class RemedyLinesTests
             }
 
             return guid;
+        }
+
+        /// <summary>What he takes of a corpse with a kit, two drinks that help him and a mana potion on it, each worth less than the floor of value.</summary>
+        public uint[] TakesOffACorpse()
+        {
+            uint[] corpse = [Peerless, Tincture, PotionOfHealing, ManaPotionRule.Wcid];
+            var items = corpse.Select(wcid =>
+            {
+                var guid = 0x90000000 + wcid;
+                var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "ware " + wcid, itemType: 0x80);
+                var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, WeenieClassId = wcid, Value = 1, Burden = 50, ObjectDescriptionFlags = wcid == Peerless ? 0 : MageLootRules.ConsumableFlag };
+                _r.H.R.Reducer.OnCreateObject(_r.H.R.Context, basis with { Weenie = weenie }, isUpdate: false);
+                return MageLootRules.ItemOf(State.Objects.TryGet(guid, out var item) ? item : throw new InvalidOperationException(), null, held: false);
+            }).ToList();
+            var plan = new MageLootRules().Plan("Corpse of Tusker Guard", "Hazzard", MageLootRules.WithPackMarks(items, State), burden: 0, capacity: 20_000, freeSlots: 50);
+            return [.. plan.Kept.Select(guid => guid - 0x90000000)];
         }
 
         public uint Drinks(uint wcid, int count) => count == 0 ? 0 : Give(wcid, count);

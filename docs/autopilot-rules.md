@@ -116,10 +116,10 @@ its figures are [hazzard.md](hazzard.md).
   scroll: a visit made for another reason buys what those buffs burn, and nothing for a bolt or for mana. The Platinum Scarab
   is only the buff bot's fee to him, from level 60.
 - **He heals with kits and drinks and does not run short of them** ("What he carries"). He buys the kit and the drinks of his
-  home town's healer that give back the most a second where he heals, their chance counted, of those his money pays. One out
-  of a corpse counts like a bought one. He carries what his own hunts use between two trips, and never less than a model's
-  hour takes. `healing_kits_to_carry`, `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`)
-  name another count, and 0 is none.
+  home town's healer that give back the most a second where he heals, their chance counted, of those his money pays. He takes
+  them off corpses too, whatever their value, while he holds less than a sale leaves him, and they count like bought ones. He
+  carries what his own hunts use between two trips, and never less than a model's hour takes. `healing_kits_to_carry`,
+  `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`) name another count, and 0 is none.
 - **Less than half a kit's uses calls a trip,** and with no kit and no health drink left it does not wait, when his hunts there
   ask for heals. A trip his purse and his loot cannot use is not made. In town what heals him is bought before a focus and a
   scroll.

@@ -220,6 +220,13 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
         return lines;
     }
 
+    /// <summary>True for a kit or a drink on a corpse that he takes for himself: his pack holds less of its kind than a sale leaves him (<see cref="Surplus"/>).</summary>
+    public bool Wants(GameState state, WorldObject item) =>
+        KindOf(state, item, out _) is { } kind && Choice(kind) is { } choice && Amount(kind) < (long)TripsKept * choice.Keep * UnitOf(choice.Ware);
+
+    /// <summary>What one of <paramref name="ware"/> comes to: a kit's uses, or what a drink gives back.</summary>
+    private static int UnitOf(RemedyWare ware) => ware.Kind == RemedyKind.Kit ? ware.Uses : ware.Boost;
+
     /// <summary>
     /// The kits and the drinks of the pack that each line does without: from the worst of its kind on, and of two alike the emptier first, every one that leaves <see cref="TripsKept"/> times the keep in uses or points.
     /// </summary>
@@ -236,7 +243,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
 
             var kit = kind == RemedyKind.Kit;
             var items = held.Where(i => i.Kind == kind).Select(i => (i.Guid, Amount: (long)UnitsOf(state, i.Item) * (kit ? 1 : i.Boost), Worth: WorthOf(state, i.Item))).ToList();
-            var spare = items.Sum(i => i.Amount) - ((long)TripsKept * choice.Keep * (kit ? choice.Ware.Uses : choice.Ware.Boost));
+            var spare = items.Sum(i => i.Amount) - ((long)TripsKept * choice.Keep * UnitOf(choice.Ware));
             foreach (var (guid, amount, _) in items.OrderBy(i => i.Worth).ThenBy(i => i.Amount).ThenBy(i => i.Guid))
             {
                 if (amount <= spare)

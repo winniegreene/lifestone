@@ -1647,7 +1647,11 @@ public sealed class LogisticsCounters
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
         ApplyPotionLine(state);
         ApplyScarabLines(state);
-        _remedies?.Apply(state, TripShare(PurseOf(state)), _lines, _profile, _held, _groundStock.Count, _keepBeforeCut);
+        if (_remedies is not null)
+        {
+            _remedies.Apply(state, TripShare(PurseOf(state)), _lines, _profile, _held, _groundStock.Count, _keepBeforeCut);
+            TripDesk.For(state).Remedies = _remedies;
+        }
 
         for (var i = 0; i < _lines.Length; i++)
         {

@@ -535,8 +535,8 @@ the one that gives back the most a second by the rules his fight heals by, its c
 health: with a Healing of 160 and 171 health the Gifted kit gives 23.6 a second and the Peerless kit 23.3. Only a ware counts
 that the trip's money pays clear of the trip line. While it pays none, he buys the one that costs the least for what it
 gives. In Holtburg that is the Handy kit, and the Adept kit once a trip may spend 204 pyreals. The log says the choice and its
-reason whenever it changes. A kit or a drink out of a corpse counts as much as a bought one, and his fight takes the best
-first, wherever it is from.
+reason whenever it changes. He takes kits and drinks off a corpse whatever they are worth, until he holds what a sale would
+leave him (`RemedyLines.Wants`). They count as much as bought ones, and his fight takes the best first, wherever it is from.
 
 **How many.** As many as last to the next trip that is due anyway (`PackBudgetRule.SupplyMinutes`, 75 minutes). Each visit
 measures what the hunt used (`PackRoomMemory`), a kit by its uses. Until then, and however little it measures, his stock

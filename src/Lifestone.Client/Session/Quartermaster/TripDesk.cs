@@ -62,6 +62,9 @@ public sealed partial class TripDesk
         return PerSession.GetValue(state, static s => new TripDesk(s));
     }
 
+    /// <summary>The kits and the drinks as the pack was last counted, on whichever ground; null for a role that carries none.</summary>
+    public RemedyLines? Remedies { get; internal set; }
+
     /// <summary>The one construction of the counters: the deciding set and its reading twin, from one statement.</summary>
     private static LogisticsCounters Build(HuntingGround ground, uint[] floorOnly, LearnHolds? holds, bool readOnly) => new LogisticsCounters(ground, floorOnly, holds) { ReadOnly = readOnly };
 
