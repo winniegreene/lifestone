@@ -20,6 +20,8 @@ public static class RoleHands
 {
     private const uint MeleeWeaponType = 0x1;
     private const uint OneHanded = (uint)EquipMask.MeleeWeapon, ShieldSlot = (uint)EquipMask.Shield;
+    private const uint WeaponType = 353; // ACE's PropertyInt.WeaponType, sent with an appraisal
+    private const int Sword = 2; // ACE's WeaponType.Sword
 
     /// <summary>The slots of the main hand: one item holds one of them at a time (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
     internal const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
@@ -90,7 +92,26 @@ public static class RoleHands
     private static bool MayBeOf(GearCandidate c, uint? skill) => c.Appraisal is not { IsNotFound: false } a || (uint?)a.WeaponSkill == skill;
 
     /// <summary>
-    /// The best weapon of the role's skill it may wield (<see cref="WeaponJudge"/>) and the best shield (the highest armour level, then the lighter). A pinned one in the hand stays. One with no appraisal is named and in no choice.
+    /// True for a weapon the role takes before any other of its skill (<see cref="CharacterRole.TakesSwords"/>): a sword, or what its Academy made it. The world's data gives the Atlan Swords no WeaponType, nor the Isparian staves
+    /// that thrust and slash alike, so a weapon without one goes by its name.
+    /// </summary>
+    private static bool ComesFirst(GameState state, GearCandidate c)
+    {
+        if (!state.Policy.Role.TakesSwords || IsHisOwn(state, c))
+        {
+            return true;
+        }
+
+        return c.Appraisal?.Int(WeaponType) is { } kind ? kind == Sword : c.Name.Contains("Sword", StringComparison.Ordinal);
+    }
+
+    /// <summary>True for the weapon the role's Academy gave it, before the oil or after (<see cref="CharacterRole.OilCrafts"/>).</summary>
+    private static bool IsHisOwn(GameState state, GearCandidate c) => IsWeapon(c) && state.Objects.TryGet(c.Guid, out var o)
+        && state.Policy.Role.OilCrafts.Any(craft => o.Weenie.WeenieClassId == craft.Target || o.Weenie.WeenieClassId == craft.Made);
+
+    /// <summary>
+    /// The best weapon of the role's skill it may wield (<see cref="WeaponJudge"/>), a swordsman's a sword or his own dirk while he may wield one, and the best shield (the highest armour level, then the lighter). A pinned one in the
+    /// hand stays. One with no appraisal is named and in no choice.
     /// ACE folds the wielder's auras into the weapon in the hand alone, so its appraisal must be read there (<see cref="HandsRun"/> does).
     /// </summary>
     /// <param name="state">The read model.</param>
@@ -98,8 +119,8 @@ public static class RoleHands
     internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
 
     /// <summary>
-    /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, and every one that is not read yet. A refused wield or a pinned piece in the
-    /// way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
+    /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, the weapon its Academy made it, and every one that is not read yet. A
+    /// refused wield or a pinned piece in the way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
     /// </summary>
     /// <param name="state">The read model.</param>
     internal static IReadOnlyDictionary<uint, string> Keeps(GameState state)
@@ -134,6 +155,11 @@ public static class RoleHands
             keeps[shield.Guid] = "the best shield it may wield";
         }
 
+        if (Candidates(state).Where(c => IsHisOwn(state, c)).MaxBy(c => c.Appraisal?.WeaponDamage ?? 0) is { } own)
+        {
+            keeps.TryAdd(own.Guid, "the weapon it falls back on: bonded, so no death takes it"); // ace_world.weenie_properties_int 33 of 12750
+        }
+
         return keeps;
     }
 
@@ -152,16 +178,18 @@ public static class RoleHands
         var weapon = Best(
             [.. candidates.Where(c => IsWeapon(c) && MayBeOf(c, skill))],
             string.Create(CultureInfo.InvariantCulture, $"no one-handed weapon of skill {skill} is held"),
-            c => WeaponJudge.Of(c.Appraisal!, InHand(state, c.Guid), auras, quickness) is { } w ? (w.Score, w.ToString()) : null);
+            c => WeaponJudge.Of(c.Appraisal!, InHand(state, c.Guid), auras, quickness) is { } w ? (w.Score, w.ToString()) : null,
+            c => ComesFirst(state, c));
         var shield = Best(
             [.. candidates.Where(IsShield)],
             "no shield is held",
-            c => c.Appraisal!.ArmorLevel is { } level ? (level, string.Create(CultureInfo.InvariantCulture, $"armour level {level}, burden {c.Burden}")) : null);
+            c => c.Appraisal!.ArmorLevel is { } level ? (level, string.Create(CultureInfo.InvariantCulture, $"armour level {level}, burden {c.Burden}")) : null,
+            static _ => true);
         return new HandsPick(weapon.Item, weapon.Why, shield.Item, shield.Why);
 
-        (GearCandidate? Item, string Why) Best(List<GearCandidate> held, string none, Func<GearCandidate, (double Score, string Text)?> judge)
+        (GearCandidate? Item, string Why) Best(List<GearCandidate> held, string none, Func<GearCandidate, (double Score, string Text)?> judge, Func<GearCandidate, bool> first)
         {
-            var usable = new List<(GearCandidate Item, double Score, string Text)>();
+            var usable = new List<(GearCandidate Item, bool First, double Score, string Text)>();
             var passed = new List<string>();
             foreach (var c in held)
             {
@@ -185,7 +213,8 @@ public static class RoleHands
                 }
                 else if (judge(c) is { } score)
                 {
-                    usable.Add((c, score.Score, $"{name} ({score.Text})"));
+                    var ahead = first(c);
+                    usable.Add((c, ahead, score.Score, $"{name} ({score.Text}{(ahead ? string.Empty : ", no sword")})"));
                 }
                 else
                 {
@@ -193,7 +222,7 @@ public static class RoleHands
                 }
             }
 
-            var order = usable.OrderByDescending(u => u.Score).ThenBy(u => u.Item.Burden).ThenBy(u => u.Item.Guid).ToList();
+            var order = usable.OrderByDescending(u => u.First).ThenByDescending(u => u.Score).ThenBy(u => u.Item.Burden).ThenBy(u => u.Item.Guid).ToList();
             var rest = order.Skip(1).Select(u => "before " + u.Text).Concat(passed.Select(p => "passed over: " + p));
             return (order.Count == 0 ? null : order[0].Item, string.Join("; ", rest.Prepend(order.Count == 0 ? none + (passed.Count == 0 ? string.Empty : " that it can wield") : order[0].Text)));
         }

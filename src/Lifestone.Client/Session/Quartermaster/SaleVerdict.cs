@@ -273,7 +273,9 @@ public sealed record SaleContext
             ArmourSetSaves = ArmourStore.Saves(state, id => spells.TryGetValue(id, out var info) ? info.Name : null, FillerScorer(state, ground, character, spells)),
             GearKeep = GearKeepMemory.Deciding(state), // --gear-keep=on: a great piece the keep does not hold is sold
             OutfitHolds = OutfitScoreDesk.For(state).SearchMode != GearJudgeMode.Off ? GearKeepMemory.For(state).OutfitHold : static _ => null,
-            OutfitUnweighed = OutfitScoreDesk.For(state) is { SearchMode: not GearJudgeMode.Off, Rating: not null } ? guid => Weighable(state, guid) ? GearKeepMemory.For(state).Unweighed(guid) : null : static _ => null,
+            OutfitUnweighed = state.Policy.Role.Attack != RoleAttack.Swing && OutfitScoreDesk.For(state) is { SearchMode: not GearJudgeMode.Off, Rating: not null } // no search weighs an outfit for a role that swings: TODO(fighter-armour-judge)
+                ? guid => Weighable(state, guid) ? GearKeepMemory.For(state).Unweighed(guid) : null
+                : static _ => null,
             Component = (_, o) =>
             {
                 var wcid = o.Weenie.WeenieClassId;
