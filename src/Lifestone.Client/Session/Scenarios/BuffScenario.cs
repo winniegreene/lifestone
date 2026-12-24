@@ -661,7 +661,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <summary>The fighters' swap in: the weapon aside, the caster wielded, the magic mode (the cycle needs it at its start).</summary>
     private ScenarioStatus BeginSwapIn(IGameSessionView session, double clock)
     {
-        _swap = CasterSwap.For(_fighter, session.Actions, session.State, _log);
+        _swap = CasterSwap.For(session.Actions, session.State, _fighter, _log);
         if (_swap is null || !_swap.Begin(SwapDirection.In, clock))
         {
             return Fail(session, "swap-in: it did not start");
