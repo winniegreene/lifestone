@@ -513,11 +513,14 @@ internal sealed class ScriptedAceSession : IAcSession
         return ticket;
     }
 
+    /// <summary>The share of its health a creature answers a query with; one half when null.</summary>
+    public Func<uint, float>? HealthHook { get; set; }
+
     /// <inheritdoc/>
     public OutboundTicket SendQueryHealth(uint guid)
     {
         var ticket = Action(GameActionTypes.QueryHealth, w => w.Write(guid));
-        Message(AceWireWriters.UpdateHealth(PlayerGuid!.Value, ++_serverEventSequence, guid, 0.5f));
+        Message(AceWireWriters.UpdateHealth(PlayerGuid!.Value, ++_serverEventSequence, guid, HealthHook?.Invoke(guid) ?? 0.5f));
         return ticket;
     }
 

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -30,7 +31,8 @@ internal sealed partial class HuntScriptRig
     /// <param name="run">The run, over the journey it is handed.</param>
     /// <param name="ready">What stands there when he comes.</param>
     /// <param name="policy">Who he is; a swordsman by default.</param>
-    public static HuntScriptRig OnTheRoad(Func<HuntScriptRig, JourneyContext, IStationRun> run, Action<HuntScriptRig>? ready = null, CharacterPolicy? policy = null)
+    /// <param name="outdoors">On flat land in the open instead, where a walk also publishes its route.</param>
+    public static HuntScriptRig OnTheRoad(Func<HuntScriptRig, JourneyContext, IStationRun> run, Action<HuntScriptRig>? ready = null, CharacterPolicy? policy = null, bool outdoors = false)
     {
         OnARoad? road = null;
         var rig = new HuntScriptRig(log => road = new OnARoad(log, run, ready), FighterTemplate.BrawlerName, 4000)
@@ -39,9 +41,20 @@ internal sealed partial class HuntScriptRig
             PlaceLifestone = false,
         };
         rig._road = road!;
+        if (outdoors)
+        {
+            rig.CellAt = static at =>
+            {
+                var (cell, local) = (FloorCell & 0xFFFF0000 | 1, at);
+                AcCoordinates.AdjustToOutside(ref cell, ref local);
+                return cell;
+            };
+        }
+
         road!.Rig = rig;
         rig.Session.State.Policy = policy ?? Policies.Swordsman();
         rig.Session.Actions.UseShots(new SeenFloor(rig));
+        rig.Server.HealthHook = guid => rig._creatures.TryGetValue(guid, out var creature) ? creature.Fraction : 1;
         Assert.True(rig.RunUntil(() => road.Arrived, 60), rig.Tail());
         return rig;
     }
@@ -84,7 +97,7 @@ internal sealed partial class HuntScriptRig
     /// <summary>The run, once he stands on the floor and the client has told the server that it is there.</summary>
     private sealed class OnARoad(RecordingLogSink log, Func<HuntScriptRig, JourneyContext, IStationRun> run, Action<HuntScriptRig>? ready) : IScenario
     {
-        private static readonly AcePosition Floor = new(FloorCell, 100, 20, 0);
+        private static readonly Vector3 Start = new(100, 20, 0);
         private ActionHandle? _login;
         private ActionHandle? _enter;
         private bool _asked;
@@ -125,13 +138,13 @@ internal sealed partial class HuntScriptRig
 
             if (!_asked)
             {
-                (_asked, Rig._where, Rig._teleportDue) = (true, Floor, true);
+                (_asked, Rig._where, Rig._teleportDue) = (true, new AcePosition(Rig.CellAt(Start), Start.X, Start.Y, Start.Z), true);
                 return ScenarioStatus.Running;
             }
 
             if (!Arrived)
             {
-                if (session.State.Self.Travel != SelfTravel.Present || session.State.Self.Position is not { CellId: FloorCell } || session.Actions.BusyReason is not null)
+                if (session.State.Self.Travel != SelfTravel.Present || session.State.Self.Position?.CellId != Rig.CellAt(Start) || session.Actions.BusyReason is not null)
                 {
                     return ScenarioStatus.Running;
                 }
@@ -261,6 +274,13 @@ internal sealed partial class HuntScriptRig
         public ITravelLeg GoTo(IGameSessionView session, TravelRequest request, double now)
         {
             Requests.Add(request);
+            if (AcCoordinates.IsOutdoorCell(rig.Here.CellId))
+            {
+                var goal = request.Destination.Location.Position;
+                var end = new CellFrame(goal.CellId, new AcFrame(goal.Local, Quaternion.Identity));
+                session.State.Objects.WalkAwareness.PublishRoute(this, new NavPath(NavPathStatus.Found, [new NavWaypoint(rig.Here, false), new NavWaypoint(end, false)], null, []));
+            }
+
             return new Leg(this, rig, request, Refuses(request));
         }
 

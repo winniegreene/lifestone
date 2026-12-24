@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -36,14 +37,15 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
 
     public void Dispose() => output.WriteLine(_rig?.Tail(600) ?? "no rig");
 
-    private HuntScriptRig On(Host host, Action<HuntScriptRig> ready) => _rig = HuntScriptRig.OnTheRoad(
+    private HuntScriptRig On(Host host, Action<HuntScriptRig> ready, bool outdoors = false) => _rig = HuntScriptRig.OnTheRoad(
         (r, context) => host switch
         {
             Host.Trip => new Walk(context, r.Floors(30)),
             Host.Quest => new QuestRun(context, WalkQuest(r.Floors(30)), JourneyPlans.FromHome, null),
             _ => new HarmHealStation().Start(context),
         },
-        ready);
+        ready,
+        outdoors: outdoors);
 
     private static Quest WalkQuest(CellFrame goal) => QuestRig.Quest(
         "test-go",
@@ -59,8 +61,8 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         _ => ": the harm begins",
     };
 
-    private static void Slave(HuntScriptRig r, uint guid, double north, double east = 0, uint health = 100, uint? cell = null, string name = "Tusker Slave") =>
-        r.PlaceCreature(guid, name, north, health, HuntScriptRig.TuskerSlave, eastMetres: east, inCell: cell);
+    private static void Slave(HuntScriptRig r, uint guid, double north, double east = 0, uint health = 100, uint? cell = null) =>
+        r.PlaceCreature(guid, "Tusker Slave", north, health, HuntScriptRig.TuskerSlave, eastMetres: east, inCell: cell);
 
     /// <summary>How far off an attacker stands that he must walk to. A trip runs past what hits him from afar and stops only for one that keeps within 5 m (<see cref="RunPast.MeleeReachMetres"/>, centre to centre); he swings from 4 m between the bodies.</summary>
     private static double Off(Host host) => host == Host.Trip ? 4.95 : 12;
@@ -245,6 +247,29 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         Assert.Equal(1, rig.Kills);
         Assert.True(rig.Now - began > 2 * Skirmish.FightBackDecisionSeconds, rig.Tail(20));
         Assert.False(rig.Logged("runs past"), rig.Tail(60));
+    }
+
+    /// <summary>An Armored Tusker (weenie 11540) sleeps in the way; it wakes from 25 m, by the world database. The guard answers that he wins against it.</summary>
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void In_the_open_he_stops_short_of_a_sleeper_in_the_way_and_goes_up_to_it(Host host)
+    {
+        using var rig = On(
+            host,
+            r =>
+            {
+                r.PlaceCreature(First, "Armored Tusker", 29, 100, 11540, eastMetres: 2);
+                var race = new LosingRaceInput(245, 0, 0, 9.4, 3.8, RecallWayOut.Seconds) { KillUnknown = "no attacker read on him" };
+                r.Journey.Facts.WakeRace = (_, _) => (race, LosingRace.Decide(in race));
+                r.Journey.Facts.WakeRead = (_, _, guid, at, heard, why) => new ComingCreature(guid, "Armored Tusker", at, heard, 2.96, 11, 517, 22.6, why);
+            },
+            outdoors: true);
+
+        Plays(rig, host);
+
+        Assert.Equal(1, rig.Kills);
+        Assert.True(rig.Logged("m off with his swings (a swing reaches 4 m; the spots keep within 2.5 m of it)"), rig.Tail(60));
     }
 
     [Fact]
