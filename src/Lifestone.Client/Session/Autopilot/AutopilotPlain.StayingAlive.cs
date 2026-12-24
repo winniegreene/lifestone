@@ -67,6 +67,12 @@ public static partial class AutopilotPlain
     public static string GoesHomeAnyway(bool fought, CharacterRole role) =>
         $"{(fought ? "Fighting back did not help" : "Nothing in reach to fight")}: taking the lifestone command, though {His(role)} health may not last it.";
 
+    /// <summary>A quest's way out of a dungeon on foot, where the lifestone command would be faster: with something on him his health does not last it.</summary>
+    /// <param name="dungeon">The dungeon's name.</param>
+    /// <param name="role">Whose words they are.</param>
+    public static string WalksOutUnderAttack(string dungeon, CharacterRole role) =>
+        $"Under attack, and {His(role)} health would not last the lifestone command: walking out of {dungeon} instead.";
+
     private static string He(CharacterRole? role) => (role ?? CharacterRole.WarMage).Pronoun;
 
     private static string His(CharacterRole? role) => He(role) == "he" ? "his" : "her";
