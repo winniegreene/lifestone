@@ -92,6 +92,33 @@ public sealed class SwordsmanSuppliesTests
         }
     }
 
+    /// <summary>
+    /// The two lines that give stamina and health have no set count: they burn what the mana of the stretch leaves beside his armour lines. By hand: 60 mana and 900 back in 75 minutes (1 in 5 s), less four casts of Impenetrability II on
+    /// four pieces (36) and at the shield (20), leave 736, and one cast of each of the two at II costs 40. With no focus of Life Magic nothing is counted for them.
+    /// </summary>
+    [Fact]
+    public void His_stamina_spell_and_his_heal_burn_what_the_mana_of_the_stretch_leaves_beside_his_armour_lines()
+    {
+        SpellInfo Two(string line) => CharacterRole.Fighter.Buffs.LineNamed(line) is { } his
+            ? WorldActionRig.Spell(his.Spells[1].Id, SpellType.Enchantment) with
+            {
+                School = his.School, Power = his.Spells[1].Power, Duration = his.Spells[1].DurationSeconds, Category = his.IsBuff ? 160u : 1, BaseMana = 20, ManaMod = 4, Formula = [BurnPlanTests.CopperScarabId], // the spell table's mana at II
+            }
+            : throw new InvalidOperationException(line);
+        SpellInfo[] book = [Two("Impenetrability"), Two("Health to Stamina Self"), Two("Heal Self")];
+        BurnPlan Read(bool life, double mana) => BurnPlan.Read(new BurnPlanInput(CharacterRole.Fighter.Buffs, book.ToDictionary(s => s.Id), _ => true, school => life || school == MagicSchool.ItemEnchantment, null, _ => 80, 0.75, new HashSet<string>(), [], BuffOptions.DefaultRebuffMarginSeconds)
+        {
+            OwnBuffsOnly = true,
+            CycleMana = mana,
+            ArmourPieces = 4,
+        });
+        Assert.Equal(4, BurnPlan.CastsPerCycle(book[0].Duration, BuffOptions.DefaultRebuffMarginSeconds, PackBudgetRule.SupplyMinutes));
+        var armour = Read(life: false, 960).FloorOf(CopperScarab);
+        Assert.Equal(8, armour);
+        Assert.Equal(armour + (2 * 18), Read(life: true, 960).FloorOf(CopperScarab)); // 736 / 40
+        Assert.Equal(armour, Read(life: true, 224).FloorOf(CopperScarab)); // the armour lines take it all
+    }
+
     [Fact]
     public void The_bots_fee_line_stands_from_the_fees_level_and_a_role_that_casts_keeps_every_line()
     {
