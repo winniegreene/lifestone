@@ -189,6 +189,40 @@ the portals' `MinLevel` (SELECT `weenie_properties_int` type 86).
 The move-on figures in the file are the war mage's for the same grounds, marked `TODO(fighter-ladder-figures)` until the
 simulator prices his swing there.
 
+## His goals
+
+### The villa beside Qwinnie's
+
+He wants villa 1422 at Mire Hill and no other (the owner, 2026-12-23): `villa_house = 1422` in his settings file. Its
+guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept is every climber's
+([session.md](session.md) sections 117 and 118). For him:
+
+- **The price** is 2,000,000 pyreals, 5 Writs of Refuge and a Crude Lockpick, and 7 writs with the first rent. Two minor
+  stones buy a writ, and four caves give a stone an hour each.
+- **Nothing of it starts under level 50** (`villa_from_level`).
+- **Taken by somebody else, it is waited for.** He buys no other, and looks again a buff cycle (45 minutes) later. Each
+  look is a trip to Mire Hill.
+- **It is off in his first file:** `villa = off`, and `command` for the four stone fetches, since each is a quest and a
+  quest's fight does not swing yet (`TODO(swing-quest-fights)`). `villa = on` with `auto` for `minor-shivering-stone`,
+  `minor-stinging-stone`, `minor-smoldering-stone` and `minor-sparking-stone` lets him go for it.
+
+**All four caves are open to a sword at 50:** with every guard that can come at him together on him at once and no heal,
+his chance of dying stays under 1%. The table gives the health he loses of his 191, and that chance (`fight-sim matchup`
+on a build of his in the Pathwarden plate, under the `sword` round; the guards are `landblock_instance`'s).
+
+| Cave | Guards | Sword of Lost Light, Superior Shield | Academy Dirk, Round Shield |
+|---|---|---|---|
+| Shivering | 8 Glacial Golems (14521) | 18.5, 0.0% | 23.4, 0.0% |
+| Stinging | 11 Sewer Rats (7106) | 0.2, 0.0% | 1.3, 0.0% |
+| | 3 Mosswart Soul Trappers (8430) | 0.4, 0.0% | 0.6, 0.0% |
+| | 2 Mosswart Zealots (8429) | 0.0, 0.0% | 0.0, 0.0% |
+| Sparking | 8 Sufut Zefirs (7128) | 47.2, 0.2% | 51.6, 0.0% |
+| Smoldering | the 5 Gouts (21164) that can come together | 48.0, 0.0% | 65.3, 0.5% |
+| | all 7 Gouts | 96.6, 3.3% | 124.5, 9.8% |
+
+A Gout sees him, and wakes for its kind, within 20 m (`weenie_properties_float` type 31, `Creature.AlertFriendly`). The
+three at the mouth stand 16.8 to 17.2 m from two of the room's four, and 23.7 to 24.4 m from the other two.
+
 ## Starting him
 
 He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run

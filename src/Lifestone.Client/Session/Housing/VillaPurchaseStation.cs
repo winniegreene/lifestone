@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Housing;
 /// (<c>price-short</c>, every short line named). A refusal is a named stop.</item>
 /// <item>For each dwelling of the block in order: the way to its guardian's place (<see cref="HouseLeg.TripToPlaceOf"/>: for 1423 at Mire Hill, the Town Network, Sawato and the Mire Hill Portal), the walk to the guardian
 /// and the Use (the window opens); an owned dwelling is passed by (<c>recovery=next-house</c>), and so is one whose way a creature she cannot beat stands on (the walk's <c>deadly-on-route</c>; on the last dwelling it fails the
-/// step by that name, <c>hop:aggro:deadly-on-route</c>); all owned is the stop <c>block-owned</c> (<c>TODO(villa-more-houses)</c>: the file lists three of the block's houses). A block of one house is the one the character
+/// step by that name, <c>hop:aggro:deadly-on-route</c>); all owned is the stop <c>block-owned</c> (<c>TODO(villa-more-houses)</c>: the order holds three of the block's houses). A block of one house is the one the character
 /// wants (<see cref="VillaFacts.BlockFor"/>): owned, it is the stop <see cref="HouseOwned"/>, and no other is bought. The pane filled from the packs, its lines logged; Buy pressed.</item>
 /// <item>After: the server's line ("Congratulations!  You now own this dwelling."), then within <see cref="HouseLeg.AfterSeconds"/> the HouseData (else one HouseQuery, <c>recovery=query-after-buy</c>): owned, a villa, at the
 /// dwelling's own cell; the writs fell by the price's and the lockpick is gone. Then Lifestone Recall home unless <c>back</c> is false.</item>

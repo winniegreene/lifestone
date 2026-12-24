@@ -107,6 +107,8 @@ its figures are [hazzard.md](hazzard.md).
   a swing and a blow taken lean on both ("How he spends experience").
 - **The buff bot gives him buffs and nothing else** (the owner, 2026-12-23). He asks for the fighter's round, `sword`. He
   banks nothing with the bot and asks for no banked piece.
+- **His villa is 1422 at Mire Hill, beside Qwinnie's, and never another** (the owner, 2026-12-23; `villa_house` in his
+  settings file). While somebody else owns it he waits and buys none ("The villa beside Qwinnie's").
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 
 ## Staying alive
