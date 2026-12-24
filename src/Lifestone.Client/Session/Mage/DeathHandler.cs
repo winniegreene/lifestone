@@ -1489,7 +1489,7 @@ public sealed partial class DeathHandler : IDisposable
         }
 
         var age = now - _facts.DiedAt;
-        var rotLevel = (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
+        var rotLevel = RotLevel(session);
         var rot = DeathScenario.PlayerCorpseRotSeconds(rotLevel);
         if (double.IsNaN(age) || age >= rot)
         {
@@ -1579,6 +1579,14 @@ public sealed partial class DeathHandler : IDisposable
         _log.Warn(LogCategory, $"handler: corpse_recovered={DeathCorpse.Deferred} trip_abort={DeathLegVerdict.TripAbortVitaeFirst}: {why}; no trip now: the handler ends where the body stands");
         return Enter("wear", now);
     }
+
+    /// <summary>The level at the death, which sets the corpse's rot time.</summary>
+    private int RotLevel(IGameSessionView session) =>
+        (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
+
+    /// <summary>The session time by which the trip for this death's corpse has to begin (<see cref="VitaeBurn.FetchBy"/>), or null when no corpse is fetched: none was seen, or nothing that is owed lies on it.</summary>
+    public double? FetchBy(IGameSessionView session) =>
+        !_options.RecoverCorpse || _facts.CorpseGuid == 0 || double.IsNaN(_facts.DiedAt) || NoneOwed(session) ? null : VitaeBurn.FetchBy(_facts.DiedAt, RotLevel(session));
 
     /// <summary>M6 7 AY: nothing is owed and no coin is fetched: the drop rule's none-needed, unless the coin rule said fetch.</summary>
     private bool NoneOwed(IGameSessionView session) => DropCheck(session).NoneNeeded && !_coinFetch;

@@ -304,7 +304,8 @@ public static class BuffBotRule
 /// <param name="whenBotOn">True: the stop applies only while the run's bot is on (<see cref="WhenBotOn"/>), else it steps aside by name.</param>
 /// <param name="bankOnly">True for a stop with no word told and no credit paid, the bank alone: past the self-buff cut-over, and the town visit's bank touch.</param>
 /// <param name="beforeSale">True when a vendor follows this stop on the same visit (the town visit's bank touch, docs/rating.md, "The gear keep", "The visit"): every banked piece the gear keep does not hold is asked back for the sale.</param>
-public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool bankOnly = false, bool beforeSale = false) : IStation
+/// <param name="turnBy">The session time at which a wait for the character's turn ends at the latest, for a visit something else cannot wait behind (a corpse that rots). Only a run with a <see cref="BuffBotTurn"/> reads it.</param>
+public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool bankOnly = false, bool beforeSale = false, double turnBy = double.PositiveInfinity) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "buff-bot";
@@ -414,7 +415,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), bankOnly, beforeSale);
+        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), bankOnly, beforeSale, turnBy);
     }
 
     /// <summary>The stop of a start-up whose run has the bot off (<see cref="WhenBotOn"/>): nothing is walked or told; the line says why.</summary>
@@ -445,7 +446,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         return held > 0;
     }
 
-    private sealed class Run(JourneyContext context, string word, bool bankOnly, bool beforeSale) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context, string word, bool bankOnly, bool beforeSale, double turnBy) : TravelLeg(StationName, context)
     {
         private readonly List<BuffBotLineRead> _reads = [];
         private readonly HashSet<uint> _landed = [];
@@ -776,9 +777,10 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             var stage = Stage;
             Stage = "turn";
             var since = S.Clock.Now;
+            var most = Math.Clamp(turnBy - since, 0, BuffBotTurn.MostSeconds);
             var (frame, looked, said) = (since, since, since);
-            Log(string.Create(c, $"turn: the wait begins: {BuffBotWire.Name} serves one character at a time, and nothing is said to him until the file is written ({turn.Words()}); at most {BuffBotTurn.MostSeconds / 60:0} min"));
-            foreach (var h in Until(() => free, BuffBotTurn.MostSeconds))
+            Log(string.Create(c, $"turn: the wait begins: {BuffBotWire.Name} serves one character at a time, and nothing is said to him until the file is written ({turn.Words()}); at most {most / 60:0} min"));
+            foreach (var h in Until(() => free, most))
             {
                 BesideStep();
                 yield return h;
@@ -794,7 +796,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 if (!free && now - said >= BuffBotTurn.SayEverySeconds)
                 {
                     said = now;
-                    Log(string.Create(c, $"turn: waited {(now - since) / 60:0} of at most {BuffBotTurn.MostSeconds / 60:0} min: {turn.Words()}"));
+                    Log(string.Create(c, $"turn: waited {(now - since) / 60:0} of at most {most / 60:0} min: {turn.Words()}"));
                 }
             }
 
@@ -803,7 +805,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
-            Require(free, string.Create(c, $"buff-bot: {BuffBotTurn.NoTurnToken}: the turn at the bot did not come within {BuffBotTurn.MostSeconds / 60:0} min: {turn.Words()}; nothing was said to him without it"));
+            Require(free, string.Create(c, $"buff-bot: {BuffBotTurn.NoTurnToken}: the turn at the bot did not come within {most / 60:0} min: {turn.Words()}; nothing was said to him without it"));
             Log(string.Create(c, $"turn: it came after {S.Clock.Now - since:0} s: {turn.Words()}"));
             _turn = turn.Written;
             _landed.Clear(); // the wait may outlast the lines of a round before it: the next round is counted anew

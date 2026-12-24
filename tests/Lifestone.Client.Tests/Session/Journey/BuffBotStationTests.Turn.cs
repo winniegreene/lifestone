@@ -131,6 +131,21 @@ public sealed partial class BuffBotStationTests
         Assert.InRange(bot.Facts!.BuffBotTurn!.WaitedSeconds, 1, Again); // no limit counts the later wait either
     }
 
+    /// <summary>A visit something else cannot wait behind ends its wait at the time it is given, before the wait's own bound.</summary>
+    [Fact]
+    public void A_visit_given_a_time_waits_no_longer_than_that_for_its_turn()
+    {
+        var bot = new Bot();
+        var started = bot.Now;
+        WrittenAt(bot, 1000);
+        var (run, status, _) = bot.Run(new BuffBotStation(turnBy: started + 600));
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.StartsWith("turn: buff-bot: no-turn: the turn at the bot did not come within 10 min: cache/x/turn does not exist", run.Failure, StringComparison.Ordinal);
+        Assert.InRange(bot.Now - started, 600, 602);
+        Assert.Empty(bot.Heard);
+    }
+
     [Fact]
     public void A_turn_that_does_not_come_for_the_word_told_again_ends_the_visit_by_name()
     {
