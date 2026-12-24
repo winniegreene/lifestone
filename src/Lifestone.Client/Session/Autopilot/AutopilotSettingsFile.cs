@@ -197,6 +197,18 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
     public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
 
+    /// <summary>The default of <see cref="CheaperSwingPercent"/>: <see cref="Fighter.SwingChoice.Margin"/> as a percent.</summary>
+    public const int DefaultCheaperSwingPercent = (int)(((Fighter.SwingChoice.Margin - 1) * 100) + 0.5);
+
+    /// <summary>The <c>cheaper_swing_percent</c> setting: a character that swings takes a swing of less stamina while the best one does less than this many percent more a second.</summary>
+    public int CheaperSwingPercent { get; set; } = DefaultCheaperSwingPercent;
+
+    /// <summary>The default of <see cref="SwingSearchMetres"/>: the melee hunt's own (<see cref="Scenarios.HuntScenario.MeleeRange"/>).</summary>
+    public const int DefaultSwingSearchMetres = (int)Scenarios.HuntScenario.MeleeRange;
+
+    /// <summary>The <c>swing_search_metres</c> setting: how far off a creature may stand for a character that swings to walk to it.</summary>
+    public int SwingSearchMetres { get; set; } = DefaultSwingSearchMetres;
+
     /// <summary>The <c>pull_rest_stamina_percent</c> setting; null (<c>own</c>, the default) is the role's (<see cref="Mage.CharacterRole.PullRest"/>).</summary>
     public int? PullRestStaminaPercent { get; set; }
 

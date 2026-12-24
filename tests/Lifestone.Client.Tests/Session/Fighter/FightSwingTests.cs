@@ -1,0 +1,490 @@
+using System.Numerics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Tests;
+using Lifestone.Tests.Shared;
+using Xunit.Abstractions;
+
+namespace Lifestone.Client.Tests.Session.Fighter;
+
+/// <summary>The level up job's fight played by a character of the swinging role (<see cref="FightScenario"/>, <c>FightScenario.Swing.cs</c>), against the scripted melee of <see cref="HuntScriptRig"/>.</summary>
+public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output) : IClassFixture<DatSetFixture>
+{
+    private const uint First = 0x80001001, Second = 0x80001002;
+
+    private static FightOptions Hunt(int kills = 1) => new() { Kills = kills, Seconds = 600 };
+
+    private static void Slave(HuntScriptRig r, uint guid, double north, double east = 0, uint health = 100, uint? cell = null, string name = "Tusker Slave") =>
+        r.PlaceCreature(guid, name, north, health, HuntScriptRig.TuskerSlave, eastMetres: east, inCell: cell);
+
+    /// <summary>What holds in every fight of his: the server never swallowed an attack, and he never walked while it held a target.</summary>
+    private void Clean(HuntScriptRig rig)
+    {
+        output.WriteLine(rig.Tail(400));
+        Assert.True(rig.SwallowedAttacks == 0, "an attack was sent while the server held a target" + rig.Tail(60));
+        Assert.True(rig.Walk.UnderHold == 0, "he walked while the server held a target" + rig.Tail(60));
+    }
+
+    [Fact]
+    public void From_an_idle_start_he_walks_to_a_creature_swings_until_it_falls_and_loots_its_corpse()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt() with { Loot = true }, ready: r =>
+        {
+            r.CorpseLoot = [("Pyreal", 273, 0x40, 50)];
+            Slave(r, First, 20);
+        });
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal(1, rig.Kills);
+        Assert.All(rig.Attacks, a => Assert.Equal(First, a.Target));
+        Assert.True(rig.Logged("stage mode-melee"), rig.Tail(60));
+        Assert.True(rig.LineCount("role: the bolt and its pick, ") == 1, "what only a caster does is named once" + rig.Tail(60));
+        Assert.True(rig.Held(273, out _), "the coins of the corpse are in his pack" + rig.Tail(60));
+    }
+
+    [Fact]
+    public void Two_attackers_fall_one_after_the_other_and_he_keeps_the_one_he_swings_at_while_the_other_hits_him()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(kills: 2), ready: r =>
+        {
+            Slave(r, First, 3);
+            Slave(r, Second, 2.5, east: 2.5);
+            r.AttacksPlayer(First);
+            r.AttacksPlayer(Second);
+        });
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal(2, rig.Kills);
+        var turns = rig.Attacks.Select(a => a.Target).ToList();
+        Assert.Equal(1, turns.Zip(turns.Skip(1)).Count(pair => pair.First != pair.Second)); // the first until it fell, then the other
+        Assert.True(rig.LineAt("nothing has started", rig.LineAt("asks for swings")) < 0, "his swings are something started" + rig.Tail(60));
+        Assert.True(rig.Logged(FormattableString.Invariant($" swings={rig.Swings} swing_hits=")), rig.Tail(60));
+        Assert.True(rig.Logged(" swing_kills=2 swing_runs=2 swing_asides=0 swing_walks=0"), rig.Tail(60));
+    }
+
+    [Fact]
+    public void A_target_that_runs_is_followed_and_the_way_to_it_is_planned_again_as_it_moves()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 12));
+        var runs = 0;
+
+        // it runs 15 m at half his speed, and then stands
+        Assert.True(rig.RunUntil(() =>
+        {
+            if (rig.Walk.Legs.Count > 0 && runs++ < 150)
+            {
+                rig.MoveCreature(First, new Vector3(0.05f, 0.1f, 0));
+            }
+
+            return rig.Status != ScenarioStatus.Running;
+        }, 120), rig.Tail(60));
+
+        Clean(rig);
+        Assert.True(rig.Status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.InRange(rig.Walk.Legs.Count, 4, 12);
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    public void One_that_comes_to_him_is_swung_at_when_it_is_there(int metres)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, metres));
+
+        // it runs at him 3 m a second until it stands beside him
+        Assert.True(rig.RunUntil(() =>
+        {
+            if (rig.Walk.Legs.Count > 0 && rig.Swings == 0 && rig.MetresTo(First) > 1)
+            {
+                rig.MoveCreature(First, new Vector3(0, -0.15f, 0));
+            }
+
+            return rig.Status != ScenarioStatus.Running;
+        }, 60), rig.Tail(60));
+
+        Clean(rig);
+        Assert.True(rig.Status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Logged(" swing_asides=0 "), rig.Tail(60));
+    }
+
+    [Fact]
+    public void Far_off_the_way_to_a_target_that_moves_is_not_planned_again_at_every_metre()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 40));
+
+        // it walks 1 m a second to the side, and he runs 4
+        _ = rig.RunUntil(() =>
+        {
+            if (rig.Walk.Legs.Count > 0 && rig.MetresTo(First) > 20)
+            {
+                rig.MoveCreature(First, new Vector3(0.05f, 0, 0));
+            }
+
+            return rig.MetresTo(First) <= 20;
+        }, 60);
+
+        Assert.InRange(rig.Walk.Legs.Count, 1, 2);
+        Assert.True(rig.Run(60) == ScenarioStatus.Succeeded, rig.Tail(60));
+        Clean(rig);
+    }
+
+    [Fact]
+    public void What_he_sees_but_is_far_round_on_foot_is_left_to_the_tour_until_he_is_near_it()
+    {
+        const uint Below = HuntScriptRig.FloorCell + 1;
+        var near = false;
+        var tour = new Listener();
+        using var rig = HuntScriptRig.InAFight(Hunt(kills: 2), ready: r =>
+        {
+            Slave(r, First, 7, cell: Below); // the nearest, and one floor down
+            Slave(r, Second, 9, east: 14);
+            r.Walk.Round = (_, to) => to == Below && !near;
+            r.Walk.Tour = tour;
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Kills == 1 && rig.Walk.Legs.Count > 6, 120), rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Second, a.Target));
+        Assert.Equal([First], tour.Left);
+        Assert.True(rig.LineCount("0x80001001 in 0x01050376 is 7 m off but far round on foot from 0x01050375: left to the tour") == 1, rig.Tail(60));
+
+        near = true;
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Contains(rig.Attacks, a => a.Target == First);
+        Assert.Empty(tour.Left);
+        Assert.True(rig.Logged(" swing_asides=0 "), rig.Tail(60));
+    }
+
+    /// <summary>A tour that offers nothing and hears what the fight leaves to it.</summary>
+    private sealed class Listener : IGroundTour
+    {
+        public IReadOnlySet<uint> Left { get; private set; } = new HashSet<uint>();
+
+        public int Waypoints => 0;
+
+        public uint? Next(uint from, double now) => null;
+
+        public void LeaveFar(IReadOnlySet<uint> creatures, Func<uint, uint, bool> farRound) => Left = creatures;
+    }
+
+    [Fact]
+    public void One_that_keeps_away_is_set_aside_by_name_and_not_run_after_again_while_it_runs()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 10));
+        rig.RunUntil(() =>
+        {
+            if (rig.Walk.Legs.Count > 0 && rig.MetresTo(First) < 50)
+            {
+                rig.MoveCreature(First, new Vector3(0, 0.25f, 0)); // 5 m a second, and he runs 4
+            }
+
+            return rig.Now > 60;
+        }, 60);
+
+        Clean(rig);
+        Assert.Equal(0, rig.Swings);
+        Assert.Equal(1, rig.LineCount("is set aside: it keeps away from him"));
+    }
+
+    [Fact]
+    public void One_that_steps_behind_a_wall_is_gone_round_to_and_he_swings_only_with_a_clear_line()
+    {
+        const float WallNorth = 26;
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 10, east: 6); // seen past the wall's end
+            r.Passes = Wall(WallNorth, 90, 103);
+        });
+        Assert.True(rig.RunUntil(() => rig.Walk.Legs.Count > 0, 30), rig.Tail(60));
+        rig.MoveCreature(First, new Vector3(-6, -1.5f, 0)); // 2.5 m behind the wall
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Walk.Legs[^1].Frame.Origin.Y > WallNorth, "he stands on its side of the wall" + rig.Tail(60));
+        Assert.Single(rig.Attacks);
+    }
+
+    [Theory]
+    [InlineData(true, "no floor beside it has a clear line to it")]
+    [InlineData(false, "no way to it: no way leads there")]
+    public void One_he_sees_and_can_not_come_to_is_set_aside_by_name_and_the_next_one_is_fought(bool chasm, string why)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 10);
+            Slave(r, Second, 18, east: 14);
+            if (chasm)
+            {
+                r.CellAt = at => Metres(at) is > 1 and < 6 ? 0 : HuntScriptRig.FloorCell;
+            }
+            else
+            {
+                r.Walk.Leads = goal => Metres(goal.Frame.Origin) > 6;
+            }
+        });
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Second, a.Target));
+        Assert.True(rig.LineCount("0x80001001 is set aside: " + why) == 1, rig.Tail(60));
+        Assert.True(rig.Logged(" swing_asides=1 "), rig.Tail(60));
+
+        static float Metres(Vector3 at) => Vector2.Distance(new Vector2(at.X, at.Y), new Vector2(100, 30));
+    }
+
+    [Theory]
+    [InlineData(3.5, 23)] // it stands beside him: he swings from where he is
+    [InlineData(8.0, 27)] // 1 m past the border: he steps up to it
+    public void An_attacker_in_a_forbidden_cell_is_swung_at_from_a_floor_he_may_stand_on(double north, float border)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => InForbiddenCell(r, north, border));
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Walk.Legs, leg => Assert.Equal(HuntScriptRig.FloorCell, leg.CellId));
+        Assert.Equal(north > 4, rig.Logged("a step to a spot with a line to Tusker Guard 0x80001001"));
+    }
+
+    [Theory]
+    [InlineData(16, 26)] // out of reach from every allowed floor
+    [InlineData(3.5, 22)] // near enough, but a swing would carry him over the border
+    public void An_attacker_in_a_forbidden_cell_he_can_not_swing_at_is_dropped_by_name_and_the_hunt_goes_on(double north, float border)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => InForbiddenCell(r, north, border));
+        Assert.True(rig.RunUntil(() => rig.Logged("self-defence: Tusker Guard 0x80001001 could not be swung at for "), 120), rig.Tail(60));
+        Slave(rig, Second, -12);
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Second, a.Target));
+        Assert.All(rig.Walk.Legs, leg => Assert.Equal(HuntScriptRig.FloorCell, leg.CellId));
+    }
+
+    [Fact]
+    public void A_target_that_steps_over_the_border_of_a_forbidden_cell_is_let_go_before_a_swing_carries_him_in()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.CellAt = at => at.Y > 23 ? HuntScriptRig.ForbiddenCell : HuntScriptRig.FloorCell;
+            Slave(r, First, 3);
+            Slave(r, Second, -8);
+        });
+        Assert.True(rig.RunUntil(() => rig.Swings == 1, 30), rig.Tail(60));
+        rig.MoveCreature(First, new Vector3(0, 2.5f, 0));
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Logged("over, Stopped: the next swing would carry him into the cell 0x01050120, where the walk may not go; 1 swing(s)"), rig.Tail(60));
+        Assert.Equal(Second, rig.Attacks[^1].Target);
+    }
+
+    private static void InForbiddenCell(HuntScriptRig r, double north, float border)
+    {
+        r.CellAt = at => at.Y > border ? HuntScriptRig.ForbiddenCell : HuntScriptRig.FloorCell;
+        Slave(r, First, north, cell: HuntScriptRig.ForbiddenCell, name: "Tusker Guard"); // named apart: its blows are its own
+        r.AttacksPlayer(First);
+    }
+
+    [Fact]
+    public void One_the_server_refuses_twice_is_set_aside_by_name_and_the_next_one_is_fought()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.PlaceCreature(First, "Tusker Guard", 2, 100, HuntScriptRig.TuskerSlave, refuses: true);
+            Slave(r, Second, 3.5);
+        });
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal([First, First, Second], rig.Attacks.Select(a => a.Target));
+        Assert.True(rig.LineCount("swing: Tusker Guard 0x80001001 is set aside: ") == 1, rig.Tail(60));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_server_that_does_not_answer_gets_peace_and_the_stance_again_once_and_then_the_fight_ends_by_name(bool thatHelps)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.Deaf = true;
+            Slave(r, First, 3);
+        });
+        Assert.True(rig.RunUntil(() => rig.Logged("recovery: peace, then the stance again"), 60), rig.Tail(60));
+        Assert.True(rig.RunUntil(() => rig.Session.State.Self.Qualities.CombatMode == CombatModes.NonCombat, 5), rig.Tail(60));
+        rig.Deaf = !thatHelps;
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == (thatHelps ? ScenarioStatus.Succeeded : ScenarioStatus.Failed), rig.Tail(60));
+        Assert.Equal(thatHelps, rig.Fight.Failure is null);
+        Assert.Equal(!thatHelps, rig.Fight.Failure?.StartsWith(FightScenario.SwingStalled, StringComparison.Ordinal) ?? false);
+        Assert.Equal(1, rig.LineCount("recovery: peace"));
+    }
+
+    [Fact]
+    public void He_walks_to_no_creature_farther_off_than_his_settings_say()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), Policies.Of("plays_as = fighter", "swing_search_metres = 12"), r => Slave(r, First, 30));
+
+        _ = rig.RunUntil(() => rig.Walk.Legs.Count >= 5, 60);
+        Assert.False(rig.Logged("target 0x80001001"), "it stands at 26 m at the nearest" + rig.Tail(60));
+        Slave(rig, Second, 9);
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Second, a.Target));
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(null, 0.32f)] // a light thrust: a full slash takes 3% more a second for five times the stamina
+    [InlineData(0, 1f)] // his settings spare no stamina
+    public void The_weapon_is_appraised_before_the_first_swing_and_the_swing_is_the_choice_s_with_the_margin_of_his_settings(int? cheaper, float power)
+    {
+        const uint SwarmWorker = 24306;
+        var policy = cheaper is { } percent ? Policies.Of("plays_as = fighter", FormattableString.Invariant($"cheaper_swing_percent = {percent}")) : Policies.Swordsman();
+        using var rig = HuntScriptRig.InAFight(Hunt(), policy, r =>
+        {
+            r.Session.UseSpellsFrom(dats.Dats);
+            r.Session.UseStatTables(null, SkillTableData.Load(dats.Dats));
+            r.WeaponShows = SwingRig.Profile(22, 30, 1.05); // the Sword of Lost Light's (weenie_properties_int 44 and 49, _float 62)
+            r.WeaponWeighs(1600); // past every row of ACE's StaminaTable: a full bar costs more than a part of one
+            r.PlaceCreature(First, "Olthoi Swarm Worker", 3, 100, SwarmWorker);
+            r.AttacksPlayer(First);
+        });
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 30), rig.Tail(60));
+        var choice = new SwingChoice(dats.Dats, new RecordingLogSink(), policy.Swings.Margin).At(rig.Session.State, rig.Session.SkillTable, SwarmWorker).Choice!;
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal(power, (float)choice.Power, 2);
+        Assert.All(rig.Attacks, a => Assert.Equal((First, (uint)choice.Height, (float)choice.Power), a));
+        Assert.Single(rig.Identified);
+    }
+
+    [Fact]
+    public void A_heal_in_the_middle_comes_first_and_he_swings_again_when_it_is_over()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 3, health: 300));
+        Assert.True(rig.RunUntil(() => rig.Swings > 1, 30), rig.Tail(60));
+        rig.HitsHim("Tusker Slave", 120);
+        var before = rig.Attacks.Count;
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Drinks > 0, "he drank" + rig.Tail(60));
+        Assert.True(rig.Attacks.Count > before, "he asked for swings again" + rig.Tail(60));
+        Assert.True(rig.LineAt("over, Interrupted") > 0, rig.Tail(60));
+    }
+
+    [Fact]
+    public void A_fight_is_won_by_a_kill_of_one_blow_though_the_server_sends_no_damage_for_it()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 3, health: 5));
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Logged("the fight is won"), rig.Tail(60));
+        Assert.True(rig.Logged("damage_dealt=0"), rig.Tail(60));
+    }
+
+    [Fact]
+    public void Without_stamina_he_swings_on_with_an_empty_bar()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(kills: 2), ready: r =>
+        {
+            Slave(r, First, 3, health: 60);
+            Slave(r, Second, 3, east: 3, health: 60);
+            r.HasStamina(3);
+        });
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Attacks[0].Power > 0, rig.Tail(60));
+        Assert.Equal(0, rig.Attacks[^1].Power);
+    }
+
+    [Fact]
+    public void A_retreat_ends_the_run_of_swings_first()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 3, health: 5000));
+        Assert.True(rig.RunUntil(() => rig.Swings > 1, 30), rig.Tail(60));
+
+        rig.Fight.RequestStop(FightStopReason.ForcedTrip);
+        var held = false;
+        rig.RunUntil(() =>
+        {
+            held |= rig.ServerHolds && rig.Logged("the fight ended");
+            return rig.Status != ScenarioStatus.Running;
+        }, 30);
+
+        Clean(rig);
+        Assert.True(rig.Status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.False(rig.ServerHolds);
+        Assert.False(held, "the fight ended while the server held its target" + rig.Tail(60));
+        Assert.True(rig.LineAt("over, Stopped") > 0, rig.Tail(60));
+    }
+
+    [Fact]
+    public void A_death_ends_the_fight_and_nothing_is_sent_after_it()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 3, health: 5000));
+        Assert.True(rig.RunUntil(() => rig.Swings > 1, 30), rig.Tail(60));
+        var before = rig.Attacks.Count;
+
+        rig.HeDies("Tusker Slave");
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Failed, rig.Tail(60));
+        Assert.Equal(before, rig.Attacks.Count);
+        Assert.Contains("died", rig.Fight.Failure, StringComparison.Ordinal);
+    }
+
+    /// <summary>A wall along a line of the floor at <paramref name="north"/>, from one place east to another.</summary>
+    private static Func<Vector3, Vector3, bool> Wall(float north, float west, float east) => (from, to) =>
+    {
+        if ((from.Y - north) * (to.Y - north) >= 0)
+        {
+            return true;
+        }
+
+        var at = from.X + ((to.X - from.X) * ((north - from.Y) / (to.Y - from.Y)));
+        return at < west || at > east;
+    };
+}

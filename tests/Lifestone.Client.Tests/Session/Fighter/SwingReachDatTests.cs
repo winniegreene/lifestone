@@ -2,6 +2,7 @@ using System.Numerics;
 using Lifestone.Client.Avatars;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Models;
 using Lifestone.Data.Physics;
@@ -10,6 +11,7 @@ using Lifestone.Data.Terrain;
 using Lifestone.Data.Tests;
 using Lifestone.Data.Textures;
 using Lifestone.Data.World;
+using Lifestone.Data.World.Cells;
 using Lifestone.Net.Types;
 using Xunit.Abstractions;
 
@@ -54,6 +56,25 @@ public sealed class SwingReachDatTests(DatSetFixture fixture, ITestOutputHelper 
 
         rig.Put(Target, new AcPosition(0x016301AC, new Vector3(140, -38, 0), Quaternion.Identity));
         Assert.True(SwingReach.Read(rig, Target).InReach);
+    }
+
+    /// <summary>In the Holtburg Redoubt a bridge runs over a hall. A drudge down there is seen 7 m off and is 88 m away on foot.</summary>
+    [RequiresDatsFact]
+    public void What_is_seen_from_a_bridge_on_the_floor_below_is_far_round_on_foot()
+    {
+        const uint Bridge = 0x0163019B, Next = 0x016301A3, Below = 0x01630185, HallsNext = 0x01630183;
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        var graph = GroundRooms.GraphOf(LandblockCellSet.Load(new CellStructureLibrary(fixture.Dats), GroundRooms.CoordOf(ground)), ground);
+        var metres = GroundTour.RoomMetres(graph);
+        var round = GroundTour.FarRound(graph);
+        foreach (var (from, to) in new[] { (Bridge, Next), (Bridge, Below), (Below, HallsNext) })
+        {
+            output.WriteLine($"0x{from:X8} at {graph.RoomFrame(from)?.Origin} (its cell {graph.Cells.GetCell(from)?.Frame.Origin}) to 0x{to:X8} at {graph.RoomFrame(to)?.Origin}: {metres(from, to):0.0} m on foot, far round {round(from, to)}");
+        }
+
+        Assert.True(round(Bridge, Below) && round(Below, Bridge));
+        Assert.False(round(Bridge, Next) || round(Below, HallsNext) || round(Bridge, Bridge));
+        Assert.False(round(Bridge, 0x01050100), "no way is known to a room of another place");
     }
 
     /// <summary>On a hillside he swings down at a target as he swings up at one, and he is sent to a place on his own side of it. The line follows the ground: a flight level with the target's feet runs into the hill.</summary>

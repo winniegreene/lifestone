@@ -297,12 +297,6 @@ public sealed partial class FightScenario
     private readonly AttacksOnHim _attacksOnHim = new();
     private FieldHeal? _fieldStamina;
 
-    /// <summary>
-    /// What <see cref="SwingChoice.At"/> answered for the creature he swings at: the phase that swings sets it with each choice, and clears it when he swings at nothing. Null: only the last of his
-    /// stamina calls for a drink, as nothing says how many swings are left.
-    /// </summary>
-    internal SwingAnswer? SwingNow { get; set; }
-
     /// <summary>The stamina of a role that casts nothing in the field: a stamina kit or a stamina drink of the pack before it is gone, and where it does not last until the creature falls (<see cref="StaminaNeed"/>).</summary>
     private bool FieldStaminaStep(IGameSessionView session, double clock, FieldHeal pack)
     {

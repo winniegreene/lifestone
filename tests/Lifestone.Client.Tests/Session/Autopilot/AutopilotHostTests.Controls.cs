@@ -125,16 +125,13 @@ public sealed partial class AutopilotHostTests
     }
 
     /// <summary>A failure's own text names stages and classes: the log keeps it, and the chat says the same in a player's words.</summary>
-    [Theory]
-    [InlineData(true, "Hunting with a weapon in hand is not built yet")]
-    [InlineData(false, "Autopilot could not recover from an error")]
-    public void A_run_that_fails_says_why_in_the_chat_in_a_players_words(bool noSwing, string why)
+    [Fact]
+    public void A_run_that_fails_says_why_in_the_chat_in_a_players_words()
     {
-        var raw = noSwing ? JourneyStations.Create(JourneyPlans.Mage, [], null).Refuses(AutopilotScenario.FightSpec, CharacterRole.Fighter)! : "scripted: TODO(m6-x) in the buff station";
+        const string raw = "scripted: TODO(m6-x) in the buff station";
         Assert.NotNull(AutopilotPlain.Jargon(raw));
         var rig = new Rig(output, Den, new AutopilotOptions());
-        rig.World.Factory.Refusal = (spec, _) => noSwing && spec.Kind == StationKinds.DenFight ? raw : null;
-        rig.World.Factory.FailWith = spec => !noSwing && spec.Kind == StationKinds.Buff ? raw : null;
+        rig.World.Factory.FailWith = spec => spec.Kind == StationKinds.Buff ? raw : null;
         var chat = new List<string>();
         rig.Host.ChatNotice += chat.Add;
 
@@ -142,7 +139,7 @@ public sealed partial class AutopilotHostTests
         Assert.True(rig.RunUntil(() => rig.Host.Mode == AutopilotMode.Done));
 
         var line = Assert.Single(chat.FindAll(static l => l.StartsWith("Lifestone:", StringComparison.Ordinal)));
-        Assert.Equal($"Lifestone: the autopilot stopped (failed: {why}); the controls are yours. Type /auto to start it again.", line);
+        Assert.Equal($"Lifestone: the autopilot stopped (failed: Autopilot could not recover from an error); the controls are yours. Type /auto to start it again.", line);
         Assert.Null(AutopilotPlain.Jargon(line));
         Assert.Contains(rig.World.Lines, l => l.Contains("the run ended by itself (failed: failed:", StringComparison.Ordinal) && l.Contains("TODO(", StringComparison.Ordinal));
         rig.Host.Dispose();

@@ -2419,6 +2419,10 @@ public sealed partial class DeathHandler : IDisposable
 
         public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description) => inner.BeginLegTo(session, now, in goal, out description); // M5 7 P7b (D139 j)
 
+        public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description) => inner.BeginLegBeside(session, now, in goal, creature, out description);
+
+        public bool FarRound(uint from, uint to) => inner.FarRound(from, to);
+
         // M6 6 C1 (map-death section 6): the corpse trip's fight keeps the ground walk's whole seam, not only BeginLegTo: the approach trace, the defence spots and the avoided spot are the inner walk's (a default here would read "not traced" and "no spots").
         public bool AvoidSpot(in CellFrame at, double until, out string description) => inner.AvoidSpot(in at, until, out description);
 

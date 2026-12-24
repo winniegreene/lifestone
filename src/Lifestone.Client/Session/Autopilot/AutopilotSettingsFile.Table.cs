@@ -60,6 +60,18 @@ public static partial class AutopilotSettingsFile
     /// <summary>The word for the role's own round, and its own figure.</summary>
     public const string OwnWord = "own";
 
+    /// <summary>The <c>cheaper_swing_percent</c> key: 0 to 100 (<see cref="AutopilotSettings.CheaperSwingPercent"/>).</summary>
+    public const string CheaperSwingKey = "cheaper_swing_percent";
+
+    /// <summary>The <c>swing_search_metres</c> key: <see cref="MinSwingSearchMetres"/> to <see cref="MaxSwingSearchMetres"/> (<see cref="AutopilotSettings.SwingSearchMetres"/>).</summary>
+    public const string SwingSearchKey = "swing_search_metres";
+
+    /// <summary>The least <c>swing_search_metres</c>: a creature this near is swung at without a walk (<see cref="Fighter.SwingReach.StickyMetres"/>).</summary>
+    public const int MinSwingSearchMetres = (int)Fighter.SwingReach.StickyMetres;
+
+    /// <summary>The most <c>swing_search_metres</c>: a landblock's side.</summary>
+    public const int MaxSwingSearchMetres = 192;
+
     /// <summary>The <c>pick</c> key: <c>file</c>, <c>report</c> or <c>rating</c>; replaces <c>--rating-in-play</c>, which overrides it for one release.</summary>
     public const string PickKey = "pick";
 
@@ -390,6 +402,7 @@ public static partial class AutopilotSettingsFile
     private const string StopHelp = "; stop_at_level: none | a level: the run stops when she reaches it. stop_after_minutes: none | minutes: the run's own time limit.\r\n";
     private const string LootAndBuffBotHelp = "; loot: on | off: whether she loots her kills. buff_bot: on | off: whether she stops at the buff bot at home.\r\n";
     private const string BuffBotWordHelp = "; buff_bot_word: own | tusker | all | wasp | sword: the round she asks the buff bot for, by any word he knows. own, or no such line = her role's round (all with plays_as = climber, sword with plays_as = fighter). Read when the game starts.\r\n";
+    private const string SwingHelp = "; cheaper_swing_percent, swing_search_metres: how a character that fights with a weapon fights (plays_as = fighter). It takes a swing that costs less stamina while the best one does less than cheaper_swing_percent more damage a second (0 to 100, 12 with no such line), and it walks to a creature up to swing_search_metres off (4 to 192, 60 with no such line). Read when the game starts.\r\n";
     private const string PullRestHelp = "; pull_rest_stamina_percent, pull_rest_health_percent, pull_rest_until_percent: own | 1 to 100. A character that fights with a weapon rests before the next fight with its stamina under the first or its health under the second, and stops at the third, which is raised to the higher of the two when under it. own, or no such line = 30, 50 and 75 with plays_as = fighter; with plays_as = climber they do nothing, as her rests follow her ground and her mana. Read when the game starts.\r\n";
     private const string OwnBuffsHelp = "; own_buffs: on | off. on, or no such line = the character casts its own buffs: the lines the buff bot's round does not hold, and every line without him (a swordsman puts sword and shield away for it and takes them back); off = it casts none, and the bot's round is all it has. Read when the game starts.\r\n";
     private const string PickHelp = "; Automatic hunting always rates the allowed grounds. The legacy pick setting is ignored for level-up hunts.\r\n";
@@ -747,6 +760,8 @@ public static partial class AutopilotSettingsFile
     internal static IReadOnlyList<SettingRow> OptionalRows { get; } =
     [
         new(BuffBotWordKey, BotWord(s => s.BuffBotWord, (s, v) => s.BuffBotWord = v), BuffBotWordHelp) { AtStart = true },
+        new(CheaperSwingKey, Count(0, 100, "a percent", s => s.CheaperSwingPercent, (s, v) => s.CheaperSwingPercent = v), SwingHelp) { AtStart = true },
+        new(SwingSearchKey, Count(MinSwingSearchMetres, MaxSwingSearchMetres, "metres", s => s.SwingSearchMetres, (s, v) => s.SwingSearchMetres = v), SwingHelp) { AtStart = true },
         new(PullRestStaminaKey, PercentOrOwn(s => s.PullRestStaminaPercent, (s, v) => s.PullRestStaminaPercent = v), PullRestHelp) { AtStart = true },
         new(PullRestHealthKey, PercentOrOwn(s => s.PullRestHealthPercent, (s, v) => s.PullRestHealthPercent = v), PullRestHelp) { AtStart = true },
         new(PullRestUntilKey, PercentOrOwn(s => s.PullRestUntilPercent, (s, v) => s.PullRestUntilPercent = v), PullRestHelp) { AtStart = true },

@@ -161,10 +161,12 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// <summary>D126 (a): the walks dropped for a line under the hard floor (or inside a pending trip's horizon).</summary>
     public int WalksDroppedForBuffs { get; private set; }
 
+    private bool RefreshPassedOver => _hookSession is { } session && OnlyACasterDoes(session, "the recast of its buffs in the field");
+
     /// <inheritdoc />
     public void RequestLeaveRefresh(double horizonSeconds, double reachMetres, string detail)
     {
-        if (LeaveRefreshAsked)
+        if (LeaveRefreshAsked || RefreshPassedOver)
         {
             return;
         }
@@ -182,7 +184,7 @@ public sealed partial class FightScenario : IBuffRefreshFight
     /// <inheritdoc />
     public void RequestBuffRefresh(double marginSeconds, double reachMetres, string detail)
     {
-        if (BuffRefreshAsked || _phase == Phase.Refresh)
+        if (BuffRefreshAsked || _phase == Phase.Refresh || RefreshPassedOver)
         {
             return;
         }

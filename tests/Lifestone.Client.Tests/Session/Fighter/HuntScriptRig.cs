@@ -126,14 +126,14 @@ internal sealed partial class HuntScriptRig : IDisposable
         public List<(uint Guid, uint Wcid, string Name, uint ItemType, uint Value, ushort Burden)> Items { get; } = [];
     }
 
-    private HuntScriptRig(Func<RecordingLogSink, HuntScenario> make, string character, double quitAfter)
+    private HuntScriptRig(Func<RecordingLogSink, IScenario> make, string character, double quitAfter)
     {
         Table = ScriptedMage.SyntheticTable();
         Log = new RecordingLogSink();
-        Scenario = make(Log);
+        Played = make(Log);
         Runner = HeadlessRunner.StartWith(
             new HeadlessRunOptions { Session = new SessionOptions { Account = "test" }, QuitAfterSeconds = quitAfter },
-            Scenario,
+            Played,
             SessionTestData.SecretsV2(),
             SessionTestData.PidsReady(),
             () => SessionTestData.EndOfRetail,
@@ -178,7 +178,9 @@ internal sealed partial class HuntScriptRig : IDisposable
 
     public RecordingLogSink Log { get; }
 
-    public HuntScenario Scenario { get; }
+    public HuntScenario Scenario => (HuntScenario)Played;
+
+    private IScenario Played { get; }
 
     public ManualTimeProvider Time { get; } = new();
 
@@ -377,10 +379,10 @@ internal sealed partial class HuntScriptRig : IDisposable
     // ------------------------------------------------------------------------------------------------------------------------------------------------------------------- the world
 
     /// <summary>Places a creature <paramref name="metres"/> north of the hunter (AC +Y), as a CreateObject.</summary>
-    public void PlaceCreature(uint guid, string name, double metres, uint health = 40, uint wcid = 7990, bool refuses = false, double eastMetres = 0)
+    public void PlaceCreature(uint guid, string name, double metres, uint health = 40, uint wcid = 7990, bool refuses = false, double eastMetres = 0, uint? inCell = null)
     {
         var here = Session.State.Self.Position ?? throw new InvalidOperationException("the hunter has no position yet");
-        var cell = here.CellId;
+        var cell = inCell ?? here.CellId;
         var local = here.Frame.Origin + new Vector3((float)eastMetres, (float)metres, 0f);
         if (AcCoordinates.IsOutdoorCell(cell))
         {
@@ -643,6 +645,8 @@ internal sealed partial class HuntScriptRig : IDisposable
             case GameActionTypes.ChangeCombatMode:
                 At(0.05, () => Private(PrivateUpdateKind.PropertyInt, CombatModes.Property, first));
                 break;
+            case GameActionTypes.TargetedMeleeAttack when Deaf:
+                break;
             case GameActionTypes.TargetedMeleeAttack:
                 At(0.05, () => BeginAttack(AttackKind.Melee, first, second));
                 break;
@@ -708,6 +712,13 @@ internal sealed partial class HuntScriptRig : IDisposable
 
     private void BeginAttack(AttackKind kind, uint target, uint height)
     {
+        if (BusyCounts && Busy)
+        {
+            WeenieError(YoureTooBusy);
+            AttackDone(ActionCancelled);
+            return;
+        }
+
         if (Session.State.Self.Qualities.CombatMode != (kind == AttackKind.Melee ? CombatModes.Melee : CombatModes.Missile) || !TargetLives(target) || (kind == AttackKind.Missile && !TryAmmo(out _, out _)))
         {
             AttackDone(ActionCancelled); // Player_Melee.cs 52-66, 105-134: a wrong mode, a missing, dead or non-attackable target: OnAttackDone only
@@ -716,6 +727,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
         if (_attack != AttackKind.None)
         {
+            SwallowedAttacks++;
             return;
         }
 
@@ -940,7 +952,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
     private void Swing(int serial, bool subsequent)
     {
-        if (Interrupted || Session.State.Self.Qualities.CombatMode != CombatModes.Melee)
+        if (Interrupted || Session.State.Self.Qualities.CombatMode != CombatModes.Melee || (BusyCounts && Busy))
         {
             Finish();
             return;

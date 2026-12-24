@@ -44,7 +44,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { PullRest = RestOf(settings) };
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { Swings = Fighter.SwingFigures.Of(settings), PullRest = RestOf(settings) };
     }
 
     private static RoleRest? RestOf(AutopilotSettings settings)
@@ -125,6 +125,9 @@ public sealed class CharacterPolicy
 
     /// <summary>The round the character asks the buff bot for: its file's <c>buff_bot_word</c>, else its role's (<see cref="CharacterRole.BuffBotRound"/>). <c>--autopilot-buff-bot-word</c> overrides both (<see cref="AutopilotOptions.BuffBotProfile"/>).</summary>
     public BuffBotProfile BuffBotRound { get; }
+
+    /// <summary>How the character swings where its file has a say (<see cref="Fighter.SwingFigures"/>); a role that casts reads none of it.</summary>
+    public Fighter.SwingFigures Swings { get; private init; } = Fighter.SwingFigures.Defaults;
 
     /// <summary>Null for a character that casts buffs of its own: what the bot's round does not hold, and every line without him. Else why it casts none, for the log (its file's <c>own_buffs</c>), and each place that begins a pass passes it over.</summary>
     public string? NoOwnBuffs { get; }

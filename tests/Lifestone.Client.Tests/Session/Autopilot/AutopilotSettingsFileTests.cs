@@ -251,6 +251,9 @@ public sealed class AutopilotSettingsFileTests
     [InlineData("[Loot]\ndefault = 12500.5, 10", 2, AutopilotSettingsProblemKind.NotAWord)]
     [InlineData("[Loot]\ntusker-armory = 1, 1\nTusker-Armory = 2, 2", 3, AutopilotSettingsProblemKind.Duplicate)]
     [InlineData("[Loot]\nsmallest_coin_pile = 300\nSmallest_Coin_Pile = 0", 3, AutopilotSettingsProblemKind.Duplicate)]
+    [InlineData("[Settings]\ncheaper_swing_percent = 101", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Settings]\nswing_search_metres = 3", 2, AutopilotSettingsProblemKind.NotACount)]
+    [InlineData("[Settings]\nswing_search_metres = 193", 2, AutopilotSettingsProblemKind.NotACount)]
     public void A_bad_line_is_kept_out_and_named_with_its_number(string text, int line, AutopilotSettingsProblemKind kind)
     {
         var read = AutopilotSettingsFile.Parse(text, Known);

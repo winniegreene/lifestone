@@ -10,6 +10,7 @@ using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.RetailUi.Screens;
@@ -368,7 +369,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("She has no lifestone to recall to.", AutopilotPlain.StopReason(LastResortRule.Stop("no-sanctuary")));
         Assert.Equal("She could not reconnect to the game.", AutopilotPlain.StopReason(AutopilotScenario.ReconnectFailedStop));
         Assert.Equal("Autopilot could not recover from an error.", AutopilotPlain.StopReason("failed:fight:factory"));
-        Assert.Equal("Hunting with a weapon in hand is not built yet.", AutopilotPlain.StopReason(AutopilotScenario.NoSwingStop));
+        Assert.Equal(AutopilotPlain.SwingsUnanswered, AutopilotPlain.StopReason("failed:fight:" + FightScenario.SwingStalled + ":_the_server_did_not_answer"));
         Assert.Equal("The run ended.", AutopilotPlain.StopReason(null));
 
         Assert.Equal("Black Spawn Den", AutopilotPlain.Place("Black Spawn Den (Sho, the entrance at 60.0S 57.6W)"));
@@ -465,6 +466,20 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal(AutopilotHudPlace.MaxWidth, AutopilotHudPlace.Band(AutopilotHudPlace.WideFrom, 720, (4, 4, 120, 12), null, null, 0)!.Value.Width);
         Assert.Equal(600 - 20 - 4, AutopilotHudPlace.Band(800, 600, (4, 4, 120, 12), (600, 300, 200, 300), null, 0)!.Value.Height); // a chat moved to the right is not under the band
         Assert.Null(AutopilotHudPlace.Band(800, 600, (4, 4, 120, 12), (0, 100, 410, 500), null, 0)); // 76 px: too short
+    }
+
+    [Theory]
+    [InlineData(AttackHeight.High, "high swings")]
+    [InlineData(AttackHeight.Medium, "swings at the middle")]
+    [InlineData(AttackHeight.Low, "low swings")]
+    public void A_fight_with_a_weapon_in_hand_names_the_swings_and_the_walk_up_to_the_creature(AttackHeight height, string swings)
+    {
+        var input = Input(AutopilotMode.Running) with { TargetName = "Armored Tusker", TargetHealth = 0.62f, SpellName = AutopilotPlain.SwingsAt(height) };
+        var fighting = AutopilotHudModel.Format(input).Now;
+        var walking = AutopilotHudModel.Format(input with { ClosesIn = true, SpellName = null }).Now;
+        Assert.Equal($"Hunting in Crater Caves.\nFighting an Armored Tusker (62%) with {swings}.", fighting);
+        Assert.Equal("Hunting in Crater Caves.\nWalking up to an Armored Tusker (62%), to swing at it.", walking);
+        Assert.All([fighting, walking, AutopilotPlain.SwingsUnanswered], text => Assert.Null(AutopilotPlain.Jargon(text)));
     }
 
     [Fact]

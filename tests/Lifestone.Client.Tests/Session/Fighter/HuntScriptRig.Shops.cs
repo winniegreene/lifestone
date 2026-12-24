@@ -535,9 +535,11 @@ internal sealed partial class HuntScriptRig
         var known = Session.State.Objects.TryGet(guid, out var item);
         var empty = ImmutableDictionary<uint, int>.Empty;
         var ints = known ? empty.Add(19, (int)(item?.Weenie.Value ?? 0)) : empty; // PropertyInt 19: Value
+        var weapon = Fighter.At(EquipMask.MeleeWeapon).Any(i => i.Guid == guid) ? WeaponShows : null;
+        ints = weapon is null ? ints : ints.Add(47, 6); // AttackType: Thrust and Slash, as a sword's
         Sink.OnIdentifyResponse(Ctx, Header(0x00C9), new IdentifyResponseMsg(
             guid,
-            known ? IdentifyResponseFlags.IntStatsTable : IdentifyResponseFlags.None,
+            (known ? IdentifyResponseFlags.IntStatsTable : IdentifyResponseFlags.None) | (weapon is null ? 0 : IdentifyResponseFlags.WeaponProfile),
             known,
             ints,
             ImmutableDictionary<uint, long>.Empty,
@@ -548,7 +550,7 @@ internal sealed partial class HuntScriptRig
             [],
             null,
             null,
-            null,
+            weapon,
             null,
             null,
             null,

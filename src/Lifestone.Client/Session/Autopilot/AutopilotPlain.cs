@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -666,13 +667,16 @@ public static partial class AutopilotPlain
         {
             case AutopilotScenario.NoBindStop:
                 return "Lifestone Recall still failed after binding again.";
-            case AutopilotScenario.NoSwingStop:
-                return "Hunting with a weapon in hand is not built yet.";
             case AutopilotScenario.ReconnectFailedStop:
                 return "She could not reconnect to the game.";
             case AutopilotScenario.SessionClosedStop:
             case AutopilotScenario.NoReconnectStop:
                 return "The game session ended.";
+        }
+
+        if (stop.StartsWith("failed:fight:" + FightScenario.SwingStalled, StringComparison.Ordinal))
+        {
+            return SwingsUnanswered;
         }
 
         if (stop.StartsWith("failed", StringComparison.Ordinal))

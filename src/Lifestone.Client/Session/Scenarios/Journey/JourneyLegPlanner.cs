@@ -292,7 +292,7 @@ public sealed class JourneyLegPlanner
             return NavGoal.ToObject(request.ObjectGuid, point, (float)Math.Max(0, request.Range), request.NeedSight, goalCell);
         }
 
-        var goal = NavGoal.ToPoint(point, goalCell) with { OpenWithin = goalCell is null ? (float)Math.Max(0, request.OpenWithin) : 0f }; // outdoors only: a room's goal is the room graph's
+        var goal = NavGoal.ToPoint(point, goalCell) with { OpenWithin = goalCell is null ? (float)Math.Max(0, request.OpenWithin) : 0f, Beside = request.Beside }; // outdoors only: a room's goal is the room graph's
         return request.Range > 0 ? goal with { StopTolerance = (float)request.Range, PassTolerance = Math.Max((float)request.Range, NavGoal.DefaultPassTolerance) } : goal;
     }
 

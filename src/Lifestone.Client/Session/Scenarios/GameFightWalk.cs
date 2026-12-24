@@ -115,7 +115,13 @@ public sealed class GameFightWalk : IFightWalk
     public bool JumpInFlight => _legs.JumpInFlight;
 
     /// <inheritdoc/>
-    public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description)
+    public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description) => BeginLegBeside(session, now, in goal, 0, out description);
+
+    /// <inheritdoc/>
+    public bool FarRound(uint from, uint to) => _legs.FarRound(from, to);
+
+    /// <inheritdoc/>
+    public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description)
     {
         if (Ready(session, out var from) is { } notReady)
         {
@@ -123,7 +129,7 @@ public sealed class GameFightWalk : IFightWalk
             return false;
         }
 
-        return _legs.BeginTo(_runner!, in from, in goal, now, session.Clock.Now, out description);
+        return _legs.BeginTo(_runner!, in from, in goal, now, session.Clock.Now, out description, creature);
     }
 
     /// <inheritdoc/>

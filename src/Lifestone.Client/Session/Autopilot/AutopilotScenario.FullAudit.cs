@@ -629,7 +629,7 @@ public sealed partial class AutopilotScenario
             {
                 audit.Stance = mode == (int)wanted ? wantedName : "left";
                 var fix = mode == (int)wanted ? "none"
-                    : audit.Place != "ground" ? "none: not on the ground: the next station sets its own mode " + (swings ? "(a vendor peace; no fight of the job enters melee yet: TODO(swing-fight))" : "(the buff and the travels enter magic, a vendor peace)")
+                    : audit.Place != "ground" ? "none: not on the ground: the next station sets its own mode " + (swings ? "(the fight melee, a vendor peace)" : "(the buff and the travels enter magic, a vendor peace)")
                     : swings ? "none: no weapon is in the hands (the hands check names it)"
                     : "none: no caster is held, and the magic mode needs one (the caster check names it)";
                 _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(mode), fix));

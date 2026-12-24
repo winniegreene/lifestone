@@ -45,9 +45,6 @@ public interface IStationFactory
     /// <summary>The station's limit in seconds before the journey ends it <c>timeout:&lt;stage&gt;</c> (M5 1 fix B: a factory that knows the fight options raises the den fight's; the default is <see cref="JourneyLimits.DefaultStationSeconds"/>).</summary>
     /// <param name="spec">The station's spec.</param>
     double StationLimitSeconds(StationSpec spec) => JourneyLimits.DefaultStationSeconds(spec);
-
-    /// <summary>Why the station for <paramref name="spec"/> cannot do its work for a character of <paramref name="role"/>, or null when it can. The job asks before it walks the character there.</summary>
-    string? Refuses(StationSpec spec, CharacterRole role) => null;
 }
 
 /// <summary>The station kinds (lanes.md contract 2's table; each kind's owner builds the station class, J4 the catalog).</summary>

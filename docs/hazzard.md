@@ -191,11 +191,12 @@ and low, each at 0.32, 0.65 and 1.00 of the bar. Those are the tops of ACE's thr
 - its stamina: by the power's range and the burden in his hands (`SwingMath.Stamina`).
 
 He takes the swing with the most damage a second. A swing that costs less stamina is taken in its place while the best
-does under 12 percent more (`SwingChoice.Margin`). Over his four sheets below and twelve creatures (ten of his ladder, the
-Silver Tusker and the Olthoi Swarm Worker) that is 40 of 96 choices, each for 1 stamina and not 2. They give up 7.3
-percent of the damage a second on average, 9.9 at most. By the simulator's rows of the 36 where he does at least 1 health a
-second, a kill takes 0.4 seconds longer and 2.8 stamina in place of 4.7. The full bar would drain him by 0.21 to 0.67
-stamina a second, net of what comes back in a fight; the cheaper swing takes 0.28 at most, and at some sheets he gains.
+does under 12 percent more (`cheaper_swing_percent` in his settings file). Over his four sheets below and twelve creatures
+(ten of his ladder, the Silver Tusker and the Olthoi Swarm Worker) that is 40 of 96 choices, each for 1 stamina and not 2.
+They give up 7.3 percent of the damage a second on average, 9.9 at most. By the simulator's rows of the 36 where he does at
+least 1 health a second, a kill takes 0.4 seconds longer and 2.8 stamina in place of 4.7. The full bar would drain him by
+0.21 to 0.67 stamina a second, net of what comes back in a fight; the cheaper swing takes 0.28 at most, and at some sheets
+he gains.
 
 The answer is the swing, the runner-up, his mean kill in swings, seconds and stamina, what the swing takes of his stamina a
 second (`SwingAnswer.Drain`), and one plain sentence of why. The kill starts with the stamina he has. Out of it, ACE reads
@@ -236,15 +237,8 @@ The simulator prints 77.9%, 45.73 a second, 8.3 swings and 8.8 seconds for the s
 such rows for four sheets (levels 6, 12, 35 and 60, with the round and without it), each with the command that made it, and
 kills in which his stamina runs out.
 
-**The level up job has no swing yet** (`TODO(swing-fight)`). Its fight enters the magic mode and casts war spells
-(`FightScenario`, the stage `mode-magic`), so on the ground it would fail by name and leave him there. The job therefore
-asks the fight station before the way out and before any fight of its own (`IStationFactory.Refuses`), and the run ends in
-town as `failed:fight:no-swing`. The stops before it are made: the bind, the buff bot's round and a town trip that is due.
-A run that starts in the ground, with a hostile on him or not, begins no fight and goes home first.
-
-**Two fights do not ask and are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk
-(`Skirmish`). Each asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name. Both get
-the swing with the job's fight, and no rule of their own before it (`TODO(swing-fight)`).
+**Two fights are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk (`Skirmish`). Each
+asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name.
 
 ### A run of swings
 
@@ -281,6 +275,67 @@ that asked for it: a run left behind counts and stops nothing of the next one's.
   counts such kills apart (`FightTally.SwingKills`).
 - **The height and the power** stay for the whole run. A second request would change them, but one that crosses the end
   message on the wire begins a run nobody knows of.
+
+### How a hunt goes
+
+He hunts in the level up job's own fight (`FightScenario`). What a swing needs beside it is in `FightScenario.Swing.cs`. The
+tour, the size of the groups he goes to, the wall behind him, the emergency, the corpses, the loot and the storeys are a
+mage's rules, with his reach and his kill time in them.
+
+- **He looks** for creatures within 60 m (`swing_search_metres`), where a mage looks as far as her bolt flies. Before his
+  first swing with a weapon whose figures are not known he has it appraised, and waits 3 s for the answer at most.
+- **He walks up to one** by a planned walk, to 3 m in a clear line. The way is planned again when the creature has moved a
+  quarter of the distance between them, a metre at least. The way does not keep clear of the creature he goes to. He gives
+  one up that eight plans in a row bring him no nearer to.
+- **What is far round on foot he leaves to the tour.** From a bridge he sees a drudge 6 m below that is 88 m away on
+  foot. When the way between two rooms is over twice the line between them (`GroundTour.FarRound`), the pick passes the
+  creature over, unless he can hit it where he stands. The tour goes to it in its turn, the nearest on foot first, and
+  waits for no respawn that is far round.
+- **He swings** with the swing chosen for that creature, chosen anew at each start of a run. He keeps a target while he can
+  hit it. A change of target first stops the run and waits for its end. So does every end of the fight.
+- **The emergency is read each frame,** also in the middle of a run: a heal, a drink, a way out and a death come before the
+  next swing. While the server holds a target nothing else attacks, begins a walk or changes his hands.
+
+Each end of a run has one answer:
+
+| The run ended because | What he does |
+|---|---|
+| the target died | waits for the server's notice, counts the kill, then the corpse as ever |
+| the target is gone | looks for the next one |
+| a kit, a drink or a change of target came between | looks again, and swings on when his hands are free |
+| the target went out of reach | walks after it. After two runs without a swing he sets it aside |
+| the server refused twice | sets it aside |
+| the server did not answer | peace and the stance again, once. The second time the fight fails by name (`swing-stalled`) |
+
+**What he sets aside** he does not pick again until it moves a metre or stands in his reach, for 120 s at most. After three
+times without a swing at it only his reach brings it back. The log gives the reason.
+
+**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health, for as long as
+he takes to kill them one after another. `SwingPackTests` holds it with his kill times. The deaths are the simulator's
+(`fight-sim packs`), with the bot's round and no heal:
+
+| Level | Creature | Kill, s | The rule takes on | He dies in | And in |
+|---|---|---|---|---|---|
+| 12 | Tusker Crimsonback (1627) | 5.6 | 6 | 0.8% | 77.1% of 8 |
+| 12 | Goldenback Tusker (235) | 7.0 | 4 | 0.7% | 14.1% of 5 |
+| 35 | Olthoi Swarm Worker (24306) | 16.4 | 4 | 0.0% | 9.6% of 5 |
+| 35 | Tusker Guard (1629) | 8.9 | 10 | 60.8% | 0.0% of 8 |
+| 35 | Armored Tusker (11540) | 71.8 | 3 | 47.4% | 0.0% of 2 |
+
+In the last two his stamina ends before the pack does, and his defence with it. The rule counts no stamina, so there it takes
+on too many.
+
+**A swing carries him.** Its motion holds the target (`Player_Melee.cs` 420, `StickToObject`), and the client glides his body
+up to it, as retail's does. A swing from 4 m at a creature inside a cell the walk may not enter would carry him in. So one
+that stands there is swung at only when the glide stays out of that cell (`FightScenario.CarriedInto`). Else he steps to
+where it does, or drops the creature by name.
+
+**What only a caster does is passed over,** and the log says so once a fight: the choice of a bolt, a vulnerability, the
+drains, stamina turned into mana, a pull by a bolt, a second bolt in flight and buffs cast in the field.
+
+**He leaves town for a hunt by order:** `pwsh -File tools\order.ps1 -Run hazzard hunt <ground> kills <n>`
+([commands.md](commands.md)). By himself he does not yet: the ground rating prices war bolts and no swing (`KindRating`), so
+it names him no ground.
 
 ## How he stays alive
 
@@ -585,10 +640,9 @@ without it his settings file decides, and that names none.
   included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
   (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
-  ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
-  swing (`KindRating`), so only an order (`hunt`) names him a hunting ground, and until the job has a swing that order ends
-  the run in town ("How he fights"). No quest starts without an order either: a quest's fight does not swing yet, and each
-  run's log says so once (`TODO(swing-quest-fights)`).
+  ([commands.md](commands.md)), given in the checkout he was started from. Only an order (`hunt`) takes him
+  to a hunting ground ("How a hunt goes"). No quest starts without an order either: a quest's fight does not swing yet, and
+  each run's log says so once (`TODO(swing-quest-fights)`).
 
 ### What a start refuses
 

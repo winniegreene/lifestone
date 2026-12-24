@@ -609,18 +609,22 @@ public sealed partial class FightScenario
             }
 
             var distance = p.ToGlobal().DistanceTo(origin);
-            if (!announce && ShotDropHoldsAt(a.Guid, clock, in here, in p))
+            if ((!announce || Swings(session)) && ShotDropHoldsAt(a.Guid, clock, in here, in p))
             {
                 continue; // the walk phase's check answers as the pick does: the pick leaves an attacker under a standing shot drop alone, so it drops no walk (DefenceDropsWalk)
             }
 
-            if (distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
+            var inReach = true;
+            if (Swings(session) ? SwingsAt(session, clock, a.Guid, in p, distance, out inReach)
+                : distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
             {
                 a.HoldSince = double.NaN;
                 if (announce)
                 {
                     _castableAttackers.Add((a.Guid, distance));
                 }
+
+                distance += inReach ? 0 : _range; // one he can swing at from where he stands comes before one he must walk to
 
                 if (distance < castDistance)
                 {
@@ -635,6 +639,7 @@ public sealed partial class FightScenario
 
         if (cast is not null)
         {
+            KeepThoseInReach(session, castDistance <= _range);
             guid = cast.Guid;
             return DefenceMove.Cast;
         }
@@ -685,7 +690,7 @@ public sealed partial class FightScenario
                 // M5 7 F15 (7-F5): an attacker the fight cannot cast at and will not walk to (a no-go cell, no line) is held for at most this long; then the profile's targets resume and it is not fought back at again.
                 _attackers.Remove(other);
                 _defenceDropped.Add(other.Guid);
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {other.Name} 0x{other.Guid:X8} could not be cast at for {_options.DefendHoldSeconds:0.#} s (no-go cell 0x{otherCell:X8}, no line); dropped, the targets resume"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {other.Name} 0x{other.Guid:X8} could not be {(Swings(session) ? "swung" : "cast")} at for {_options.DefendHoldSeconds:0.#} s (no-go cell 0x{otherCell:X8}, no line); dropped, the targets resume"));
                 guid = 0;
                 return DefenceMove.None;
             }
@@ -737,9 +742,10 @@ public sealed partial class FightScenario
 
         _stepSpots.Sort(static (a, b) => a.Me.CompareTo(b.Me));
         var swept = 0;
+        var near = _view is { } view && Swings(view) ? Fighter.SwingReach.StickyMetres : _range; // where he can fight it from: the server charges him at anything farther off, into its cell
         foreach (var (me, away, i) in _stepSpots)
         {
-            if (away > _range)
+            if (away > near)
             {
                 continue;
             }
@@ -751,7 +757,7 @@ public sealed partial class FightScenario
 
             swept++;
             var s = spots[i];
-            if (_options.IgnoreLine || LineIsClearTo(in s, in attacker))
+            if ((_options.IgnoreLine || LineIsClearTo(in s, in attacker)) && (_view is not { } seen || !Swings(seen) || CarriedInto(seen, in s, who.Guid) == 0))
             {
                 spot = s;
                 note = string.Create(CultureInfo.InvariantCulture, $"a step to a spot with a line to {who.Name} 0x{who.Guid:X8} in the no-go cell 0x{cell:X8}: 0x{s.CellId:X8} [{s.Origin.X:0.#} {s.Origin.Y:0.#} {s.Origin.Z:0.#}], {me:0.#} m off, {away:0.#} m from it (the cast range {_range:0.#} m; step {who.Steps} of {MaxDefenceSteps})");
@@ -857,7 +863,7 @@ public sealed partial class FightScenario
     private bool DefenceLineSpot(IGameSessionView session, double clock, Attacker who, in CellFrame here, in CellFrame it)
     {
         (_walkToReady, _walkToSearched, _walkToNone) = (0, 0, string.Empty);
-        if (_walk is null || CrossingOwed(session, clock, out _) || who.WalksTo >= MaxDefenceWalksTo)
+        if (_walk is null || OnlyACasterDoes(session, "the step to a place with a line for a bolt") || CrossingOwed(session, clock, out _) || who.WalksTo >= MaxDefenceWalksTo)
         {
             return false; // no walk, the crossing's ground, or the bound spent: the life rule, then StartDefenceWalk names which
         }

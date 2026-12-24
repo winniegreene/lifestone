@@ -1090,7 +1090,10 @@ public sealed class AvatarBody : IMotionInterpHost, IMoveToHost
             : AnchorFrame;
         var frame = AcFrame.Combine(anchor, child.HoldingFrame);
         child.AnchorCellId = AnchorCellId;
-        child.Position = new CellFrame(AnchorCellId, frame);
+
+        // In the holder's own cell, as its enter_cell (0x005119A0) takes each child along: the anchor's is the one it was last placed in, and an interior object shows with its cell.
+        var cell = Position.CellId;
+        child.Position = cell == 0 ? new CellFrame(0, frame) : new CellFrame(cell, frame with { Origin = frame.Origin - LandDefs.GetBlockOffset(AnchorCellId, cell) });
         child.Time = Time;
         child.PoseParts();
         child.Effects.Update(Time, child.AnchorFrame, child._partFrames);

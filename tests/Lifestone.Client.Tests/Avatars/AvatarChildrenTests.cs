@@ -3,6 +3,7 @@ using Lifestone.Client.Avatars;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Motion;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Tests.Avatars;
 
@@ -39,6 +40,63 @@ public sealed class AvatarChildrenTests
 
         Assert.True(hands.Count > 1, "the hand part never moved relative to the body");
         Assert.Equal(0, sword.Steps); // a held object is not stepped on its own (update_object returns for a child)
+    }
+
+    [Theory]
+    [InlineData(0x01630101u, 0x01630108u)] // from one room of a dungeon into another
+    [InlineData(AvatarRig.HoltburgCell, 0xA9B40101u)] // through a house's door
+    [InlineData(0xA9B40038u, 0xAAB40001u)] // over a landblock's edge
+    public void A_held_item_is_drawn_in_the_cell_its_holder_walked_into(uint from, uint to)
+    {
+        const uint player = 0x50000001;
+        var set = new AvatarSet(AvatarRig.Sources());
+        set.Create(AvatarRig.HumanAt(player, new Vector3(30, 30, 0), cell: from) with { IsSelf = true }, now: 0);
+        var body = new KinematicPlayerBody(set.Player!, set);
+        body.Place(AvatarRig.At(new Vector3(30, 30, 0), cell: from));
+        set.PlayerBody = body;
+        set.Create(new AvatarCreate { Guid = 9, SetupId = AvatarRig.Sword, ParentGuid = player, ParentLocation = 1 }, now: 0);
+        set.Advance(0.1, Viewer, long.MaxValue);
+        Assert.Equal(from, Drawn(set, 9).CellId);
+
+        body.Place(AvatarRig.At(new Vector3(31, 30, 0), cell: to));
+        set.Advance(0.2, Viewer, long.MaxValue);
+
+        var (holder, sword) = (set.Player!.Body, set.All[1].Body);
+        Assert.Equal(from, holder.AnchorCellId); // near enough that the frames stay in the space of the first cell's landblock
+        Assert.Equal((to, LandDefs.IsEnvCell(to)), (Drawn(set, 9).CellId, Drawn(set, 9).InEnvCell));
+        var hand = AcFrame.Combine(holder.PartFrames[2], new AcFrame(AvatarRig.HandOffset, Quaternion.Identity));
+        AvatarAssert.Near(hand.Origin, sword.AnchorFrame.Origin);
+        AvatarAssert.Near(hand.Origin - AvatarAssert.Block(from, to), sword.Position.Origin);
+    }
+
+    [Fact]
+    public void A_creatures_weapon_goes_with_it_into_the_next_room()
+    {
+        var set = new AvatarSet(AvatarRig.Sources());
+        set.Create(AvatarRig.HumanAt(7, new Vector3(30, 30, 0), cell: 0x01630101), now: 0);
+        set.Create(new AvatarCreate { Guid = 9, SetupId = AvatarRig.Sword, ParentGuid = 7, ParentLocation = 1 }, now: 0);
+        var next = AvatarRig.At(new Vector3(32, 30, 0), cell: 0x01630108);
+        Assert.Equal(AvatarApply.Applied, set.Apply(new ObjectMoved(7, next, PositionVerdict.Remote, TeleportAdvanced: false, HasContact: true, null, null), now: 0));
+        for (var i = 1; i <= 60; i++)
+        {
+            set.Advance(i / 30.0, Viewer, long.MaxValue);
+        }
+
+        Assert.Equal(0x01630108u, set.All[0].Body.Position.CellId);
+        Assert.Equal(0x01630108u, Drawn(set, 9).CellId);
+    }
+
+    private static AvatarDraw Drawn(AvatarSet set, uint guid)
+    {
+        foreach (var draw in set.Frame.Avatars)
+        {
+            if (draw.Guid == guid)
+            {
+                return draw;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException($"0x{guid:X8} has no row in the frame");
     }
 
     [Fact]

@@ -33,6 +33,7 @@ public sealed partial class FightScenario
     private ManaPhase _stillManaPhase;
     private uint _stillMana;
     private int _stillPotions;
+    private int _stillSwings;
     private double _stillSince = double.NaN;
     private double _stillSaidAt;
 
@@ -41,15 +42,15 @@ public sealed partial class FightScenario
 
     /// <summary>
     /// M6 8 (live 2026-11-11 19:37:34 UTC: eight seconds with a tusker on her, mana 5, and not one line of the log; she died half a minute later and the cause is still not known): the fight says what it waits for.
-    /// With an attacker on her, when the phase, the mana order's phase, the potions drunk and the mana spent have all stood still for <see cref="StillSeconds"/> while she is choosing or waiting (<see cref="StillBusySeconds"/> while something is under way), one line names them, and again each
+    /// With an attacker on her, when the phase, the mana order's phase, the potions drunk, the mana spent and the swings made have all stood still and he walks to no target for <see cref="StillSeconds"/> while she is choosing or waiting (<see cref="StillBusySeconds"/> while something is under way), one line names them, and again each
     /// <see cref="StillAgainSeconds"/> (m6-fight-idle). Report-only: it changes nothing she does.
     /// </summary>
     private void IdleWatch(IGameSessionView session, double clock)
     {
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        var moved = _phase != _stillPhase || _manaPhase != _stillManaPhase || mana < _stillMana || _potionsDrunk != _stillPotions;
-        (_stillPhase, _stillManaPhase, _stillMana, _stillPotions) = (_phase, _manaPhase, mana, _potionsDrunk);
+        var moved = _phase != _stillPhase || _manaPhase != _stillManaPhase || mana < _stillMana || _potionsDrunk != _stillPotions || SwingsMade != _stillSwings || ClosesIn;
+        (_stillPhase, _stillManaPhase, _stillMana, _stillPotions, _stillSwings) = (_phase, _manaPhase, mana, _potionsDrunk, SwingsMade);
         if (moved || double.IsNaN(_stillSince) || !AttackerOn(session, clock))
         {
             (_stillSince, _stillSaidAt) = (clock, 0);

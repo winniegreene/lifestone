@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -6,7 +7,14 @@ using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Client.World;
+using Lifestone.Data.Dat;
+using Lifestone.Data.Magic;
+using Lifestone.Data.Physics.World;
+using Lifestone.Data.Tests;
+using Lifestone.Data.World;
 using Lifestone.Net.Types;
+using Lifestone.Tests.Shared;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -59,16 +67,33 @@ public sealed partial class AutopilotSwordsmanTests
         NothingOfAMages(w, hands, held);
     }
 
-    /// <summary>The job's fight casts and cannot swing, so the real station refuses him and he does not walk out to it, by the ladder's own choice or by an order: the run ends in town by name, after the stops that need no fight.</summary>
-    [Theory]
+    /// <summary>The job's own fight station on the ground he walked out to, by the ladder's choice or by an order: it takes the melee stance and swings at what stands beside him. The rest of such a fight is <c>FightSwingTests</c>'.</summary>
+    [RequiresDatsTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void With_no_swing_in_the_jobs_fight_he_does_not_walk_out_and_the_run_ends_at_home_by_name(bool ordered)
+    public void He_walks_out_and_the_jobs_fight_swings_at_the_creature_beside_him(bool ordered)
     {
-        var real = JourneyStations.Create(JourneyPlans.Mage, [], null);
+        const uint Creature = 0x80001001;
+        using var dats = DatSet.Open();
         var (w, hands) = AfterHisFirstJourney();
+        var catalog = JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, w.Trip.Vendor.State.Policy);
         var held = hands.Held;
-        w.Factory.Refusal = real.Refuses;
+        var script = w.Factory.Script!;
+        w.Spells = SpellTableData.Load(dats).Spells; // the station works out a mage's supplies from them, whoever fights
+        w.Factory.Script = spec =>
+        {
+            if (spec.Kind != StationKinds.DenFight)
+            {
+                return script(spec);
+            }
+
+            var arrival = w.Ground.ArrivalDestination().Location.Position;
+            var harness = w.Trip.Vendor.R.H.R;
+            var basis = ReducerHarness.Create(Creature, ReducerHarness.Stamps(), ReducerHarness.Position(arrival.CellId, arrival.Local.X, arrival.Local.Y + 2, arrival.Local.Z), name: "Drudge Slinker");
+            harness.Reducer.OnCreateObject(harness.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = w.Ground.Targets[0].Wcid, ItemType = 0x10, ObjectDescriptionFlags = 0x10 } }, isUpdate: false);
+            w.Trip.Vendor.R.Api.UseShots(new OpenFloor());
+            return catalog.Create(spec).Start(w.Context());
+        };
         var options = Climb;
         if (ordered)
         {
@@ -76,16 +101,27 @@ public sealed partial class AutopilotSwordsmanTests
         }
 
         var autopilot = w.Autopilot(options);
+        var sent = w.Trip.Vendor.R.H.Net.Sends;
 
-        w.Run(autopilot, frames: 6000, perFrame: _ => hands.Pump());
+        w.Run(autopilot, _ => sent.Any(s => s.Kind == FakeSendKind.MeleeAttack), 9000, _ => hands.Pump());
 
-        Assert.Equal((AutopilotScenario.NoSwingStop, false), (autopilot.StopName, autopilot.Ok));
-        Assert.Equal(["bind", "buff-bot", "buff"], Started(w));
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot stop=failed:fight:no-swing: TODO(swing-fight): ", StringComparison.Ordinal));
+        Assert.Null(autopilot.StopName);
+        Assert.Equal(["bind", "buff-bot", "buff", "rung-change", "den-fight"], Started(w));
+        Assert.Equal(Creature, Assert.Single(sent, s => s.Kind == FakeSendKind.MeleeAttack).Guid);
+        Assert.Contains(w.Lines, l => l.Contains("stage mode-melee", StringComparison.Ordinal));
         NothingOfAMages(w, hands, held);
+    }
 
-        Assert.Null(real.Refuses(AutopilotScenario.FightSpec, CharacterRole.WarMage));
-        Assert.Null(real.Refuses(AutopilotScenario.BuffBotSpec, CharacterRole.Fighter));
+    /// <summary>Bodies on an open floor: nothing stands between two places.</summary>
+    private sealed class OpenFloor : IShotCheck
+    {
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => new(ShotAnswer.NotChecked, "not asked");
+
+        public ShotBody? Body(WorldObject o) => new ShotBody(1.8f, 0.4f, 0.4f);
+
+        public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) => new BoltSweepResult(Lifestone.Data.Physics.World.BoltLine.Clear, to);
+
+        public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => at;
     }
 
     /// <summary>Hands the audit's first look could not fill and a later one did are said once in the chat, as they are at its end.</summary>
@@ -111,35 +147,6 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal("Academy Dirk + Round Shield", hands.Hands);
         Assert.Contains("'Academy Dirk' and 'Round Shield' in the hands", Said(), StringComparison.Ordinal);
         Assert.DoesNotContain("no weapon in the hands", Said(), StringComparison.Ordinal);
-    }
-
-    /// <summary>A run that starts in the ground, with nothing near or with a hostile on him, begins no fight either: he goes home first and the run ends there by the same name.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void With_no_swing_in_the_jobs_fight_a_start_in_the_ground_begins_none_and_goes_home_to_end_by_name(bool attacked)
-    {
-        var (w, hands) = Swordsman(Redoubt, atHome: false);
-        DirkAndShieldInHand(hands);
-        ReadHisBook(w);
-        w.Factory.Refusal = JourneyStations.Create(JourneyPlans.Mage, [], null).Refuses;
-        w.Factory.Script = spec => spec.Kind != StationKinds.RecallHome ? null : new ScriptedRun(
-            spec.Name,
-            _ => { w.Trip.Vendor.StandAt(w.Ground.Home.LifestoneCell, w.Ground.Home.LifestonePoint); return ScenarioStatus.Succeeded; },
-            () => $"ground={Redoubt} ok=yes fail=none direction=home");
-        if (attacked)
-        {
-            AutopilotFullAuditTests.Hostile(w, 0x80000F45, 6);
-        }
-
-        var autopilot = w.Autopilot(new AutopilotOptions());
-        w.Run(autopilot, frames: 6000, perFrame: _ => hands.Pump());
-
-        Assert.Equal((AutopilotScenario.NoSwingStop, false), (autopilot.StopName, autopilot.Ok));
-        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
-        Assert.Equal(StationKinds.RecallHome, w.Factory.Made[^1].Kind);
-        Assert.Contains(w.Lines, l => l.StartsWith("autopilot stop=failed:fight:no-swing: TODO(swing-fight): ", StringComparison.Ordinal));
-        Assert.Equal(attacked, w.Lines.Any(l => l.StartsWith("autopilot audit hostiles: in-reach: ", StringComparison.Ordinal)));
     }
 
     /// <summary>The rating prices war bolts alone, so it rates no ground for him: he waits at home for the next assessment, and without any assessment the run ends by name.</summary>
