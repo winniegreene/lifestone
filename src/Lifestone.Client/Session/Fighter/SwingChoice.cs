@@ -37,7 +37,7 @@ public sealed record SwingAnswer(SwingOption? Choice, SwingOption? RunnerUp, Swi
 
 /// <summary>
 /// Which swing he takes at a creature: the height and the power that take the most of its health a second, or a cheaper one that takes nearly as much. The rule and a worked example are in docs/hazzard.md, "How he fights".
-/// An instance logs each choice and each thing not known once.
+/// An instance logs each choice and each thing not known once, and belongs to one thread.
 /// </summary>
 /// <param name="dats">The user's dats, for the animations.</param>
 /// <param name="log">Where it says what it chose and what is not known.</param>

@@ -171,9 +171,10 @@ and low, each at 0.32, 0.65 and 1.00 of the bar. Those are the tops of ACE's thr
 
 He takes the swing with the most damage a second. A swing that costs less stamina is taken in its place while the best
 does under 12 percent more (`SwingChoice.Margin`). Over his four sheets below and twelve creatures of his ladder that is
-40 of 96 choices, each for 1 stamina and not 2. They give up 7.3 percent of the damage a second on average, 9.9 at most.
-The full bar would drain him by 0.21 to 0.67 stamina a second, net of what comes back in a fight; the cheaper swing
-takes 0.28 at most, and at some sheets he gains.
+40 of 96 choices, each for 1 stamina and not 2. They give up 7.3 percent of the damage a second on average, 9.9 at most;
+by the simulator's rows a kill takes 0.4 seconds longer and 2.8 stamina in place of 4.7. The full bar would drain him by
+0.21 to 0.67 stamina a second, net of what comes back in a fight; the cheaper swing takes 0.28 at most, and at some
+sheets he gains.
 
 The answer is the swing, the runner-up, his mean kill in swings and seconds, and one plain sentence of why. The kill is
 counted with stamina to spare, so whoever plans with it holds its stamina (`SwingAnswer.KillStamina`) against his own.

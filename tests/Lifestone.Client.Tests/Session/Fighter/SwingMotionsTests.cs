@@ -10,7 +10,8 @@ public sealed class SwingMotionsTests(DatSetFixture fixture) : IClassFixture<Dat
 {
     private const uint ThrustAndSlash = 0x6, DoubleThrust = 0x80, Slash = 0x4;
 
-    private const uint ThrustHigh = 0x1000005A, ThrustMed = 0x10000058, ThrustLow = 0x10000059, SlashHigh = 0x1000005B, SlashMed = 0x1000005C, SlashLow = 0x1000005D;
+    private const uint ThrustHigh = 0x1000005A, ThrustMed = 0x10000058, ThrustLow = 0x10000059, SlashHigh = 0x1000005B, SlashMed = 0x1000005C, SlashLow = 0x1000005D,
+        BackhandHigh = 0x1000005E, BackhandMed = 0x1000005F, BackhandLow = 0x10000060;
 
     private SwingMotion Of(uint weapon, AttackHeight height, float power, uint stance = CombatStances.SwordShieldCombat) => SwingMotions.For(fixture.Dats)!.Of(stance, height, weapon, power)!;
 
@@ -20,6 +21,7 @@ public sealed class SwingMotionsTests(DatSetFixture fixture) : IClassFixture<Dat
         // fight-sim her, "his swings", at an animation speed of 1 (level 6 with the Academy Dirk and no round): 1.533 s high, 1.517 medium and 1.450 low for a thrust and 1.633 s for a slash, each cut on world passes
         Assert.Equal([(ThrustHigh, 1.5278), (ThrustMed, 1.5), (ThrustLow, 1.4444)], new[] { AttackHeight.High, AttackHeight.Medium, AttackHeight.Low }.Select(h => Of(ThrustAndSlash, h, 0.32f)).Select(m => (m.Motion, Math.Round(m.Seconds, 4))));
         Assert.Equal([(SlashHigh, 1.6111), (SlashMed, 1.6111), (SlashLow, 1.6111)], new[] { AttackHeight.High, AttackHeight.Medium, AttackHeight.Low }.Select(h => Of(ThrustAndSlash, h, 1)).Select(m => (m.Motion, Math.Round(m.Seconds, 4))));
+        Assert.Equal([BackhandHigh, BackhandMed, BackhandLow, SlashLow], new[] { (AttackHeight.High, 0.65f), (AttackHeight.Medium, 0.65f), (AttackHeight.Low, 0.65f), (AttackHeight.Low, 0.66f) }.Select(s => Of(ThrustAndSlash, s.Item1, s.Item2).Motion));
         Assert.All(new[] { Of(ThrustAndSlash, AttackHeight.Low, 0.32f), Of(ThrustAndSlash, AttackHeight.Low, 1) }, m => Assert.InRange(m.Strikes.Single(), 0.01, 0.99));
         Assert.Equal((Slash, 0x2u), (Of(ThrustAndSlash, AttackHeight.Low, 0.33f).AttackType, Of(ThrustAndSlash, AttackHeight.Low, 0.3299f).AttackType));
     }

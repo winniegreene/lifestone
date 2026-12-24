@@ -8,7 +8,10 @@ namespace Lifestone.Client.Tests.Session.Fighter;
 /// <summary>The terms of a swing one by one, each against the ACE function its method names (ACEmulator/ACE@95ef426d). The whole of them against the simulator is <see cref="SwingSimulatorTests"/>'.</summary>
 public sealed class SwingMathTests
 {
-    private const uint Slash = 0x4, Thrust = 0x2, SwordShield = CombatStances.SwordShieldCombat, TuskerGuard = 1629;
+    private const uint Slash = 0x4, Thrust = 0x2, SwordShield = CombatStances.SwordShieldCombat, TuskerGuard = 1629, DranithMenacet = 15272;
+
+    /// <summary>What comes through an armour of this level (<c>SkillFormula.CalcArmorMod</c>).</summary>
+    private static double Through(double level) => 66.667 / (level + 66.667);
 
     private static readonly SwingWeapon Sword = new("Sword", 0x3, Thrust | Slash, 40, 0.5);
 
@@ -75,7 +78,6 @@ public sealed class SwingMathTests
     public void A_blow_goes_through_the_armour_the_resistance_and_the_ratings_of_what_it_hits()
     {
         // the Tusker Guard's low parts: base armour 50 (0.22) and 60 (0.78); it multiplies them by 0.8 against pierce and 0.5 against slash (weenie_properties_body_part and weenie_properties_float types 13 and 14 of 1629)
-        static double Armour(double level) => 66.667 / (level + 66.667);
         var chance = SwingMath.HitChance(300, 200);
         var thrust = SwingMath.Blow(Him, It(), Thrust, AttackHeight.Low, 0.32f);
         var slash = SwingMath.Blow(Him, It(resist: e => e == "slash" ? 0.5 : 1), Slash, AttackHeight.Low, 1);
@@ -83,10 +85,10 @@ public sealed class SwingMathTests
         Assert.Equal(1, thrust.Hits.Sum(), 9);
 
         // 20 to 40 x 2 x 0.82, a tenth of them criticals of 40 x 2 x 0.82 x 2
-        var passes = (0.22 * Armour(40)) + (0.78 * Armour(48));
+        var passes = (0.22 * Through(40)) + (0.78 * Through(48));
         Assert.Equal(((0.9 * 30) + (0.1 * 80)) * 2 * 0.82 * passes, thrust.Mean, 0.1);
-        Assert.Equal(((int)Math.Round(40 * 2 * 0.82 * Armour(40)), (int)Math.Round(80 * 2 * 0.82 * Armour(40))), (thrust.Top, thrust.CriticalTop));
-        Assert.Equal(((0.9 * 30) + (0.1 * 80)) * 2 * 1.5 * 0.5 * ((0.22 * Armour(25)) + (0.78 * Armour(30))), slash.Mean, 0.1);
+        Assert.Equal(((int)Math.Round(40 * 2 * 0.82 * Through(40)), (int)Math.Round(80 * 2 * 0.82 * Through(40))), (thrust.Top, thrust.CriticalTop));
+        Assert.Equal(((0.9 * 30) + (0.1 * 80)) * 2 * 1.5 * 0.5 * ((0.22 * Through(25)) + (0.78 * Through(30))), slash.Mean, 0.1);
 
         // his ratings, a weapon that ignores armour, one that rends what it deals, and a critical every time
         double Of(SwingSheet him) => SwingMath.Blow(him, It(), Thrust, AttackHeight.Low, 0.32f).Mean;
@@ -94,6 +96,17 @@ public sealed class SwingMathTests
         Assert.Equal(1 / passes, Of(Him with { Weapon = Sword with { ArmourLeft = 0 } }) / thrust.Mean, 0.01);
         Assert.Equal(2, Of(Him with { Weapon = Sword with { Cuts = new Dictionary<uint, double> { [0x2] = 2, [0x1] = 9 } } }) / thrust.Mean, 0.01);
         Assert.Equal(40 * 3 * 1.3 / 35, Of(Him with { CriticalDamageRating = 30, Weapon = Sword with { CriticalChance = 1, CriticalMultiplier = 2 } }) / thrust.Mean, 0.01);
+    }
+
+    [Fact]
+    public void A_strike_meets_the_left_and_the_right_of_a_creature_s_front_as_often()
+    {
+        // SELECT `key`, base_Armor, l_l_f, l_r_f FROM weenie_properties_body_part WHERE object_Id=15272: a low strike meets 460 on average on one side and 370 on the other
+        var body = Bestiary.ArmourOf(DranithMenacet)!;
+        double Side(StruckSide side) => body.Struck(AttackHeight.Low, side).Sum(s => s.Share * Through(s.BaseArmour * body.Versus("pierce")));
+        var (left, right) = (Side(StruckSide.LeftFront), Side(StruckSide.RightFront));
+        Assert.True(right > 1.1 * left);
+        Assert.Equal(1, SwingMath.Blow(Him, It() with { Body = body }, Thrust, AttackHeight.Low, 0.32f).Mean / (35 * 2 * 0.82 * (left + right) / 2), 0.02);
     }
 
     [Theory] // DamageTypeExtensions.SelectDamageType: a weapon of several types strikes with its physical ones under 0.33 and with the others from there on, evenly among them
