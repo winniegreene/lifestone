@@ -1,7 +1,7 @@
 namespace Lifestone.Client.Session.Fighter;
 
 /// <summary>
-/// How long a fight has tried each creature in vain: the seconds in which he was turned to it, since he last asked for a swing at it and since the way to it last brought him nearer. docs/hazzard.md, "How he fights".
+/// How long a fight has gone after each creature in vain: the seconds in which he was turned to one out of his reach and came no nearer to it, since the server last took a swing at it up. docs/hazzard.md, "How he fights".
 /// </summary>
 internal sealed class SwingPatience
 {
@@ -12,7 +12,7 @@ internal sealed class SwingPatience
     private uint _target;
     private double _seenAt;
 
-    /// <summary>The seconds he has tried <paramref name="target"/> in vain. The time since the last look counts when he looked at the same creature.</summary>
+    /// <summary>The seconds he has gone after <paramref name="target"/> in vain. The time since the last look counts when that was at the same creature, out of his reach.</summary>
     /// <param name="target">The creature he is turned to.</param>
     /// <param name="way">How far off it stands when he has to walk to it, in metres, or NaN when it is in his reach.</param>
     /// <param name="now">The time in seconds, without the time in which he was held.</param>
@@ -29,11 +29,11 @@ internal sealed class SwingPatience
         }
 
         _tries[target] = (vain, nearest);
-        (_target, _seenAt) = (target, now);
+        (_target, _seenAt) = (double.IsNaN(way) ? 0 : target, now);
         return vain;
     }
 
-    /// <summary>He asks for a swing at <paramref name="target"/>, or leaves it: the next look at it begins a new try.</summary>
+    /// <summary>He swings at <paramref name="target"/>, or leaves it: the next look at it begins a new try.</summary>
     /// <param name="target">The creature.</param>
     public void BeginAgain(uint target)
     {

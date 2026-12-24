@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -126,6 +127,27 @@ public sealed partial class SwingFightBackTests
         rig.Run(Held);
         rig.RunIsHeld = null;
         ((IStationHeld)rig.Station).NoteHeld(Held);
+
+        Plays(rig, host);
+
+        Assert.Equal(1, rig.Kills);
+        Assert.False(rig.Logged("runs past"), rig.Tail(60));
+    }
+
+    /// <summary>The server never answers his use of a thing, so he is busy for longer than the window (<c>ActionPolicy.UseSeconds</c>). One in his reach is not run past for that.</summary>
+    [Theory]
+    [InlineData(Host.Trip, false)]
+    [InlineData(Host.Trip, true)] // he had swung at it before
+    [InlineData(Host.Quest, true)]
+    [InlineData(Host.Station, true)]
+    public void The_seconds_he_is_busy_with_one_in_his_reach_are_no_part_of_the_window(Host host, bool swungAt)
+    {
+        using var rig = StoppedBy(host, health: 200);
+        Until(rig, () => !swungAt || rig.Swings == 1);
+        rig.Server.UseHook = static _ => true;
+        _ = rig.Session.Actions.Use(rig.Fighter.Items.First(i => i.Kind.Wcid == FighterKit.PotionWcid).Guid, ActionSource.Host);
+        rig.Run(1.5 * Skirmish.FightBackDecisionSeconds);
+        Assert.NotNull(rig.Session.Actions.BusyReason);
 
         Plays(rig, host);
 

@@ -91,7 +91,7 @@ internal sealed partial class Skirmish
         return fell;
     }
 
-    /// <summary>True when he has tried <paramref name="guid"/>, to which he is turned, in vain for <see cref="FightBackDecisionSeconds"/>. What he gives another attacker or a heal is not counted.</summary>
+    /// <summary>True when he has gone after <paramref name="guid"/>, to which he is turned, in vain for <see cref="FightBackDecisionSeconds"/>. What he gives another attacker or a heal is not counted.</summary>
     private bool InVain(uint guid) =>
         _patience.Look(guid, SwingReachOf(guid).InReach ? double.NaN : PlanarMetres(guid, double.NaN), S.Clock.Now - host.HeldSeconds) > FightBackDecisionSeconds;
 
@@ -193,7 +193,6 @@ internal sealed partial class Skirmish
             yield break;
         }
 
-        _patience.BeginAgain(guid);
         foreach (var h in RunOfSwings(run, _hand.Request(S, guid, answer), answer, () => ends(guid, name), Accepted))
         {
             yield return h;
@@ -229,6 +228,7 @@ internal sealed partial class Skirmish
         void Accepted(uint target)
         {
             Tell(target, name, walksUp: false);
+            _patience.BeginAgain(target);
             accepted();
         }
     }
@@ -268,7 +268,7 @@ internal sealed partial class Skirmish
 
     /// <summary>
     /// The way to an attacker out of his reach: to a place from where the server swings at it (<see cref="SwingReach.StandFor"/>). It ends when he can swing, when another attacker comes into his reach, when the target went elsewhere, when
-    /// he has tried it in vain for long enough (<see cref="InVain"/>), and at what ends the fight. An attacker he can not get to is run past.
+    /// he has gone after it in vain for long enough (<see cref="InVain"/>), and at what ends the fight. An attacker he can not get to is run past.
     /// </summary>
     private IEnumerable<ActionHandle?> WalkUpTo(uint guid, string name, bool retreating, SwingReading reach, Func<string?> ends)
     {
@@ -282,12 +282,12 @@ internal sealed partial class Skirmish
             Tell(guid, name, walksUp: true);
             var (began, lookAt, stop) = (S.Clock.Now, S.Clock.Now + SwingLookSeconds, false);
             var result = new LineStepResult();
-            foreach (var h in host.StepForLine(spot!.Value, $"to swing at '{name}' 0x{guid:X8} ({reach.Why})", FightBackSeconds, result, Arrived))
+            foreach (var h in host.StepForLine(spot!.Value, $"to swing at '{name}' 0x{guid:X8} ({reach.Why})", LineStepSeconds, result, Arrived))
             {
                 yield return h;
             }
 
-            none = result.Failure is { } failure ? "no way to it: " + failure : null;
+            none = result.Failure is { } failure && S.Clock.Now - began < LineStepSeconds ? "no way to it: " + failure : null; // at the step's bound the next turn plans the way again, or runs past it
 
             bool Arrived()
             {
