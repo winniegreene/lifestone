@@ -103,7 +103,7 @@ public sealed partial class FightScenario
     private int _approachVainPlans;
     private int _approachVainArrivals;
 
-    /// <summary>What <see cref="SwingChoice"/> answered for the creature he swings at, or null while he swings at none.</summary>
+    /// <summary>What <see cref="SwingChoice"/> answered for the creature he swings at, or null while he swings at none: then only the last of his stamina calls for a drink, as nothing says how many swings are left.</summary>
     internal SwingAnswer? SwingNow { get; set; }
 
     private static bool Swings(IGameSessionView session) => session.State.Policy.Role.Attack == RoleAttack.Swing;

@@ -388,6 +388,8 @@ public sealed partial class AutopilotScenario
         return null;
     }
 
+    private const string NoWeaponNote = "no weapon in the hands";
+
     /// <summary>
     /// The caster step of a role that swings: the weapon and the shield in its hands (<see cref="HandsRun"/>, which checks each after). Hands it cannot fight with are a named gap and no stop: the fight's own refusal goes to the recovery table.
     /// </summary>
@@ -412,15 +414,17 @@ public sealed partial class AutopilotScenario
         if (status == HandsStatus.Failed)
         {
             audit.Hands = "gap";
-            audit.Note("no weapon in the hands");
+            audit.Note(NoWeaponNote);
             _log.Error(LogCategory, StartupAudit.Line("hands", run.Why, "failed: no stop here: the fight's own refusal goes to the recovery table, which tries the hands again"));
             return null;
         }
 
         audit.Hands = run.Gap is not null ? "gap" : run.Changed ? "set" : "right";
+        var holds = $"{RoleHands.Names(session.State)} in the hands";
+        audit.Renote(NoWeaponNote, holds); // an earlier pass of this audit found none, and that is no longer so
         if (run.Changed)
         {
-            audit.Note($"{RoleHands.Names(session.State)} in the hands");
+            audit.Note(holds);
         }
 
         if (run.Gap is { } gap)
@@ -828,6 +832,24 @@ public sealed partial class AutopilotScenario
         }
 
         _log.Info(LogCategory, HitLine(session.State, text, amount, critical, _clock));
+    }
+
+    /// <summary>One line for each landed blow of a weapon, with the creature it was on and the weapon held.</summary>
+    private void NoteBlow(in CombatEvent e)
+    {
+        if (e.Kind == CombatEventKind.AttackLanded && _session is { } session)
+        {
+            _log.Info(LogCategory, HitLine(session, in e));
+        }
+    }
+
+    /// <summary>The line of a weapon's landed blow: <c>autopilot hit: blow damage=9 critical=no target='Drudge Skulker' target_guid=0x80001234 weapon='Dirk' wcid=12750 guid=0x80005678</c>; the target's guid is 0 when it is not known (<see cref="Fighter.BlowLog.TargetOf"/>).</summary>
+    public static string HitLine(IGameSessionView session, in CombatEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var weapon = CombatModeGuard.Read(session.State).Other;
+        var held = weapon is null ? "weapon=none wcid=0 guid=0x00000000" : string.Create(CultureInfo.InvariantCulture, $"weapon='{weapon.Name}' wcid={weapon.Weenie.WeenieClassId} guid=0x{weapon.Guid:X8}");
+        return string.Create(CultureInfo.InvariantCulture, $"{HitLinePrefix}blow damage={e.Damage} critical={(e.Critical ? "yes" : "no")} target='{e.Who}' target_guid=0x{Fighter.BlowLog.TargetOf(session, e.Who):X8} {held}");
     }
 
     /// <summary>The per-hit line (see <see cref="NoteHit"/>): <c>autopilot hit: spell='Flame Bolt VI' damage=123 critical=no target='Tusker Guard' caster='Fire Sceptre' wcid=1234 guid=0x80001234 spirit_drinker=up level=4 left_s=1620</c>.</summary>

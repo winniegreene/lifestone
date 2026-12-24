@@ -89,7 +89,9 @@ public sealed class FightEmergency
     /// <summary>The line now at the measured damage rate, kept in <see cref="LineHealth"/>.</summary>
     /// <param name="incomingPerSecond">The measured damage a second.</param>
     /// <param name="healthMax">The maximum health.</param>
-    public double LineFor(double incomingPerSecond, uint healthMax) => LineHealth = Line(incomingPerSecond, CastSeconds, healthMax, FloorPercent, MarginPercent, SafePercent);
+    /// <param name="biggestHit">The most one hit can take, where a hit can be a large share of the health; 0 leaves it out. A line under one hit is no line: this one stands over that hit and what lands while the heal is on its way.</param>
+    public double LineFor(double incomingPerSecond, uint healthMax, double biggestHit = 0) =>
+        LineHealth = Math.Max(Line(incomingPerSecond, CastSeconds, healthMax, FloorPercent, MarginPercent, SafePercent), biggestHit > 0 ? Math.Min(healthMax, biggestHit + (incomingPerSecond * CastSeconds) + 1) : 0);
 
     /// <summary>
     /// True while the emergency holds at <paramref name="clock"/>: the health under the line starts it and it holds until the health is at the safe line (the hysteresis), unless it is set aside. No allocation.
@@ -98,19 +100,20 @@ public sealed class FightEmergency
     /// <param name="healthMax">The maximum health.</param>
     /// <param name="incomingPerSecond">The measured damage a second.</param>
     /// <param name="clock">The session clock.</param>
-    public bool Wanted(uint health, uint healthMax, double incomingPerSecond, double clock)
+    /// <param name="biggestHit">The most one hit can take, or 0 (<see cref="LineFor"/>).</param>
+    public bool Wanted(uint health, uint healthMax, double incomingPerSecond, double clock, double biggestHit = 0)
     {
         if (!Enabled || healthMax == 0)
         {
             return false;
         }
 
-        var line = LineFor(incomingPerSecond, healthMax);
+        var line = LineFor(incomingPerSecond, healthMax, biggestHit);
         if (!_active && health < line)
         {
             _active = true;
         }
-        else if (_active && (ulong)health * 100 >= (ulong)healthMax * (uint)SafePercent)
+        else if (_active && health >= line && (ulong)health * 100 >= (ulong)healthMax * (uint)SafePercent)
         {
             _active = false;
             _fails = 0;

@@ -24,6 +24,9 @@ public static class RoleHands
     /// <summary>The slots of the main hand: one item holds one of them at a time (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
     internal const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
 
+    /// <summary>The slots of both hands: <see cref="MainHand"/> and the shield's.</summary>
+    internal const uint BothHands = MainHand | ShieldSlot;
+
     /// <summary>The combat mode the role fights in.</summary>
     /// <param name="role">The role.</param>
     public static CombatMode FightMode(CharacterRole role)
@@ -42,20 +45,20 @@ public static class RoleHands
             : HeldCaster.Held(state);
     }
 
+    /// <summary>False for a role that swings while its main hand holds no weapon though one is held, so a swap for a cast is open or was cut. An empty hand with nothing to fill it is what the character has.</summary>
+    /// <param name="state">The read model.</param>
+    public static bool Settled(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.Attack != RoleAttack.Swing || Armed(state) || !HoldsWeapon(state);
+    }
+
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
     /// <param name="state">The read model.</param>
     public static string Names(GameState state)
     {
         var names = SelfEquipJudge.Worn(state).Where(p => (p.Location & (MainHand | ShieldSlot)) != 0).OrderBy(p => (p.Location & ShieldSlot) != 0).Select(p => $"'{p.Name}'").ToList();
         return names.Count == 0 ? "nothing" : string.Join(" and ", names);
-    }
-
-    /// <summary>The weapon and the shield in the hands in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when they hold neither.</summary>
-    /// <param name="state">The read model.</param>
-    public static string? InWords(GameState state)
-    {
-        var names = SelfEquipJudge.Worn(state).Where(p => (p.Location & (OneHanded | ShieldSlot)) != 0).OrderBy(p => (p.Location & ShieldSlot) != 0).Select(p => "the " + p.Name).ToList();
-        return names.Count == 0 ? null : string.Join(" and ", names);
     }
 
     /// <summary>The one-handed melee weapons and the shields a role that swings holds, in its packs and in its hands.</summary>
@@ -92,7 +95,49 @@ public static class RoleHands
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="refused">The candidates the server refused, with its answer: in no choice.</param>
-    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused)
+    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
+
+    /// <summary>
+    /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, and every one that is not read yet. A refused wield or a pinned piece in the
+    /// way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    internal static IReadOnlyDictionary<uint, string> Keeps(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var keeps = new Dictionary<uint, string>();
+        if (state.Policy.Role.Attack != RoleAttack.Swing)
+        {
+            return keeps;
+        }
+
+        var judged = new HandsSkills(state.Self.Qualities).CurrentAttribute(FighterTemplate.Quickness) is not null;
+        foreach (var c in Candidates(state))
+        {
+            if (!IsWeapon(c) || MayBeOf(c, state.Policy.Role.WeaponSkill))
+            {
+                if (!judged || c.Appraisal is not { IsNotFound: false })
+                {
+                    keeps[c.Guid] = "not judged yet: the hands may need it";
+                }
+            }
+        }
+
+        var pick = Choose(state, new Dictionary<uint, string>(), pins: false);
+        if (pick.Weapon is { } weapon)
+        {
+            keeps[weapon.Guid] = "the best weapon it may wield";
+        }
+
+        if (pick.Shield is { } shield)
+        {
+            keeps[shield.Guid] = "the best shield it may wield";
+        }
+
+        return keeps;
+    }
+
+    private static HandsPick Choose(GameState state, IReadOnlyDictionary<uint, string> refused, bool pins)
     {
         var skills = new HandsSkills(state.Self.Qualities);
         if (skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness)
@@ -121,7 +166,7 @@ public static class RoleHands
             foreach (var c in held)
             {
                 var name = string.Create(CultureInfo.InvariantCulture, $"'{c.Name}' 0x{c.Guid:X8}");
-                if (Wardrobe.For(state).IsPinned(c.Guid) && InHand(state, c.Guid))
+                if (pins && Wardrobe.For(state).IsPinned(c.Guid) && InHand(state, c.Guid))
                 {
                     return (c, name + " is pinned in the hand");
                 }

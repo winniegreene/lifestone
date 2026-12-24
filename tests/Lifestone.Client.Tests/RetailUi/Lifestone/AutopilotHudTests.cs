@@ -4,6 +4,7 @@ using Lifestone.Client.RetailUi.Screens;
 using Lifestone.Client.RetailUi.Text;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
@@ -64,15 +65,14 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         }
     }
 
-    /// <summary>A passed-over buff pass is told with what the hands hold, and with nothing about them when they hold neither a weapon nor a shield.</summary>
     [Theory]
-    [InlineData("the Academy Dirk", "No spell can be cast with the Academy Dirk in hand.", "Cast no buffs with the Academy Dirk in hand.")]
-    [InlineData(null, "This character does not cast its own buffs yet.", "Cast no buffs: this character does not cast its own yet.")]
-    public void A_buff_pass_passed_over_says_why_with_what_the_hands_hold(string? hands, string why, string story)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_buff_pass_passed_over_says_that_it_is_turned_off_whatever_the_role(bool swings)
     {
-        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff) with { OwnPassSkipped = true, InHand = hands });
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff) with { OwnPassSkipped = true, Role = swings ? CharacterRole.Fighter : null });
 
-        Assert.Equal(new PlainNow("Going on without casting buffs.", why, story), plain);
+        Assert.Equal(new PlainNow("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character."), plain);
         Assert.All(new[] { plain.Doing, plain.Why, plain.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
     }
 
@@ -81,6 +81,37 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     [InlineData(false, "Getting ready to leave for the hunt.")]
     public void Casting_her_buffs_says_whether_she_is_already_where_she_hunts(bool inGround, string why) =>
         Assert.Equal(new PlainNow("Casting her buffs.", why, "Started casting her buffs."), AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff, inGround: inGround)));
+
+    /// <summary>A character that puts its weapon away to cast is told of as he is, and the story waits for what his hands do.</summary>
+    [Theory]
+    [InlineData(AutopilotState.Buff, true, "Getting ready to resume the hunt.")]
+    [InlineData(AutopilotState.Buff, false, "Getting ready to leave for the hunt.")]
+    [InlineData(AutopilotState.Upkeep, true, "Some were about to wear off.")]
+    public void His_own_buffs_say_why_he_casts_them_now(AutopilotState state, bool inGround, string why) =>
+        Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { Role = CharacterRole.Fighter }));
+
+    [Fact]
+    public void Each_move_of_his_hands_for_a_buff_pass_is_told_with_its_why()
+    {
+        const string Hands = "the Academy Dirk and the Round Shield";
+        PlainNow?[] told =
+        [
+            AutopilotPlain.Hands(HandsMove.PuttingAway, Hands, resting: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.Aside, Hands, resting: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.Aside, Hands, resting: true, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, resting: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, resting: false, cut: true),
+            new PlainNow("Hunting.", AutopilotPlain.BuffsWaitWhy, null),
+        ];
+
+        Assert.Equal(["Putting away " + Hands + ".", "Casting his buffs.", "Waiting for mana.", "Taking back " + Hands + ".", "Taking back " + Hands + "."], told.SkipLast(1).Select(p => p!.Value.Doing));
+        Assert.Equal(["Put away " + Hands + " to cast his buffs.", "Took back " + Hands + ".", "Took back " + Hands + " with buffs still to cast: something could attack him."], told.Select(p => p!.Value.Story).OfType<string>());
+        Assert.Null(AutopilotPlain.Hands(HandsMove.None, Hands, resting: false, cut: false));
+        foreach (var text in told.SelectMany(p => new[] { p!.Value.Doing, p.Value.Why, p.Value.Story ?? string.Empty }))
+        {
+            Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");
+        }
+    }
 
     [Fact]
     public void The_town_stops_sale_says_why_first_with_her_load_and_the_burden_read_at_the_move()

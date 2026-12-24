@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
@@ -61,6 +63,34 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Contains(" hands=gap stance=left ", autopilot.LastAudit, StringComparison.Ordinal);
     }
 
+    /// <summary>The start audit's reads of the sale (its stop in town and its gear floor's gate) offer neither the weapon nor the shield his hands could not take.</summary>
+    [Theory]
+    [InlineData(EmptyHands.Refused)]
+    [InlineData(EmptyHands.Unread)]
+    [InlineData(EmptyHands.PinnedWand)]
+    public void The_start_audit_sells_neither_the_weapon_nor_the_shield_his_hands_could_not_take(EmptyHands why)
+    {
+        var (w, hands) = Swordsman("holtburg-outskirts", atHome: true);
+        hands.Give(HandItem.AcademyDirk);
+        hands.Give(HandItem.RoundShield);
+        var options = new AutopilotOptions();
+        if (hands.StayEmpty(why, w.Trip.Vendor.State) is not 0 and var wand)
+        {
+            options.Policy.Bind(w.Trip.Vendor.State.Self.Guid);
+            options.Policy.Pin(wand, "o1", DateTimeOffset.UnixEpoch); // the run states the pins of its own policy
+        }
+
+        hands.Give(SwordsmanSheet.FociOfArtifice);
+        var autopilot = w.Autopilot(options);
+
+        w.Run(autopilot, a => a.Audits >= 1 || a.StopName is not null || w.Lines.Any(l => l.StartsWith("town sale: ", StringComparison.Ordinal)), perFrame: _ => hands.Pump());
+
+        Assert.DoesNotContain("Dirk", hands.Hands, StringComparison.Ordinal);
+        Assert.Empty(StartupAudit.SaleOffers(w.Trip.Vendor.State, w.Ground));
+        Assert.Contains("the verdict sells nothing", TownSale.Read(w.Trip.Vendor.State, w.Ground, "test").NoSale, StringComparison.Ordinal);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("town sale: ", StringComparison.Ordinal) && l.Contains(": sells ", StringComparison.Ordinal));
+    }
+
     /// <summary>He wants one caster (<see cref="CharacterRole.CastersWanted"/>), kept in the pack: a mage at this level and purse is sent to buy a second (<c>AutopilotDressLineTests</c>).</summary>
     [Theory]
     [InlineData(1, 10_000, "right", null)]
@@ -93,13 +123,13 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>His own pass needs the magic mode: it is passed over at home behind the buff bot's stop, and what follows a pass follows (<see cref="CharacterRole.CastsInTheField"/>).</summary>
+    /// <summary>With his own buffs turned off in his settings the pass is passed over at home behind the buff bot's stop, and what follows a pass follows.</summary>
     [Theory]
     [InlineData(null, 1)]
     [InlineData("buffs: buff-bot: lines-missing: 40 of 42 lines landed after 2 tell(s): Armor Self, Mana Renewal Self", AutopilotSettings.DefaultTriesBeforeMovingOn)]
-    public void At_home_the_bots_round_stands_alone_and_he_goes_out(string? botFailure, int stops)
+    public void With_his_own_buffs_off_the_bots_round_stands_alone_and_he_goes_out(string? botFailure, int stops)
     {
-        var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (w, hands) = Swordsman(Outskirts, atHome: true, ownBuffs: false);
         DirkAndShieldInHand(hands);
         var rounds = 0;
         w.Factory.Script = spec => spec.Kind != StationKinds.BuffBot ? null : new ScriptedRun(
@@ -117,7 +147,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
             },
             () => "word=sword")
         { Failure = botFailure };
-        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(ownBuffs: false), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
         var said = new List<PlainNow>();
 
         w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
@@ -129,20 +159,22 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Null(autopilot.StopName);
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         Assert.Equal(stops, rounds);
+        Assert.DoesNotContain(w.Lines, l => Regex.IsMatch(l, "her own (whole )?(pass|spells)")); // no line promises a pass he has not
+        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: ", StringComparison.Ordinal) && l.Contains(Policies.Swordsman(ownBuffs: false).NoOwnBuffs!, StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {CharacterRole.Fighter.BuffBotRound.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot chat: ", StringComparison.Ordinal) && l.EndsWith("; the buff bot first, then the way to Holtburg's outskirts.", StringComparison.Ordinal));
         Assert.DoesNotContain(said, p => p.Doing == "Casting her buffs.");
         Assert.Contains(said, p => p.Doing == "Going on without casting buffs."); // true after a round that failed as well
-        Assert.All(said.Where(p => p.Doing == "Going on without casting buffs."), p => Assert.Equal("No spell can be cast with the Training Dirk and the Round Shield in hand.", p.Why));
+        Assert.All(said.Where(p => p.Doing == "Going on without casting buffs."), p => Assert.Equal("Casting this character's own buffs is turned off.", p.Why));
         Assert.All(said.SelectMany(p => new[] { p.Doing, p.Why, p.Story ?? string.Empty }).Distinct(), text => Assert.Null(AutopilotPlain.Jargon(text)));
         PassedOver(w, hands);
     }
 
     /// <summary>In the ground with nothing up the pass before the first fight is passed over by the same rule.</summary>
     [Fact]
-    public void In_the_ground_with_no_buff_up_he_fights_without_a_pass()
+    public void In_the_ground_with_no_buff_up_and_his_own_off_he_fights_without_a_pass()
     {
-        var (w, hands) = Swordsman(Den, atHome: false);
+        var (w, hands) = Swordsman(Den, atHome: false, ownBuffs: false);
         DirkAndShieldInHand(hands);
         var autopilot = w.Autopilot(new AutopilotOptions());
 
@@ -151,6 +183,110 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Null(autopilot.StopName);
         Assert.Contains(w.Lines, l => l.Contains("-> buff (cycle 1): ", StringComparison.Ordinal));
         PassedOver(w, hands);
+    }
+
+    /// <summary>The /lifestone command binds his hands for its whole motion: with blows coming that his health does not last he fights on, and he leaves once they stop.</summary>
+    [Fact]
+    public void A_retreat_waits_until_his_health_lasts_the_way_home()
+    {
+        var (w, hands) = Swordsman(Temple, atHome: false);
+        DirkAndShieldInHand(hands);
+        var state = w.Trip.Vendor.State;
+        byte sequence = 0;
+        void Health(uint points) => w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(++sequence, 2, points));
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        var (frames, hits) = (0, 0);
+        w.Run(
+            autopilot,
+            _ => arrows.Any(a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal)),
+            6000,
+            a =>
+            {
+                hands.Pump();
+                if (a.State != AutopilotState.Fight || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max))
+                {
+                    return;
+                }
+
+                Health(Math.Max(1, max * 40 / 100));
+                if (++frames % 10 == 1 && hits < 40)
+                {
+                    hits++;
+                    w.Trip.Vendor.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Tusker Guard", 4, 0.1, 6, 4, false, 0));
+                }
+            });
+
+        Assert.Single(w.Lines, l => l.StartsWith("retreat: the way out cannot be made now: /lifestone binds the hands for ", StringComparison.Ordinal));
+        Assert.Equal(40, hits); // the blows were over before he left
+    }
+
+    /// <summary>
+    /// A walk asks what the hunt asks. Under blows his health does not last, the leave rule keeps him on the walk and the leg's own retreat is told why; the mage's way home is a spell, and a leg reads nothing of it here.
+    /// </summary>
+    [Fact]
+    public void A_walk_waits_until_his_health_lasts_the_way_home()
+    {
+        var (w, hands) = Swordsman(Temple, atHome: false);
+        JourneyContext? context = null;
+        var prime = w.Prime;
+        w.Prime = c =>
+        {
+            prime?.Invoke(c);
+            context = c;
+        };
+        DirkAndShieldInHand(hands);
+        var state = w.Trip.Vendor.State;
+        byte sequence = 0;
+        var (frames, hits, asked) = (0, 0, false);
+        string? leaves = "unasked", tooShort = null, hers = "unasked";
+        w.Run(
+            w.Autopilot(new AutopilotOptions()),
+            _ => asked,
+            6000,
+            a =>
+            {
+                hands.Pump();
+                if (asked || a.State != AutopilotState.Fight || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max))
+                {
+                    return;
+                }
+
+                w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(++sequence, 2, Math.Max(1, max * 40 / 100)));
+                if (++frames % 10 == 1)
+                {
+                    hits++;
+                    w.Trip.Vendor.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Tusker Guard", 4, 0.1, 6, 4, false, 0));
+                }
+
+                if (hits == 30)
+                {
+                    tooShort = context!.Facts.WayHomeShort!(w.Trip.View);
+                    leaves = context.Facts.WalkLeave!(w.Trip.View, 50, "the walk's line");
+                    var policy = state.Policy;
+                    state.Policy = Policies.Climber();
+                    hers = context.Facts.WayHomeShort(w.Trip.View);
+                    state.Policy = policy;
+                    asked = true;
+                }
+            });
+
+        Assert.True(asked);
+        Assert.StartsWith("/lifestone binds the hands for 15.1 s", tooShort, StringComparison.Ordinal);
+        Assert.Equal((null, null), (leaves, hers));
+        Assert.Single(w.Lines, l => l.StartsWith("retreat: the way out cannot be made now: /lifestone binds the hands for ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void What_he_heals_and_drinks_with_is_named_once_as_not_counted()
+    {
+        var (w, hands) = Swordsman(Den, atHome: false);
+        DirkAndShieldInHand(hands);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, _ => w.Factory.Made.Count(m => m.Kind == StationKinds.DenFight) > 1, 6000, _ => hands.Pump()); // the counters are read as a fight ends
+
+        Assert.Single(w.Lines, l => l.Contains("TODO(fighter-supplies): the swordsman's healing kits, health drinks and stamina drinks", StringComparison.Ordinal));
     }
 
     /// <summary>Under the emergency line with no drink to take, the vitals guard starts no cast, asks no magic mode and holds no state.</summary>
@@ -175,7 +311,35 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
 
         Assert.Equal((0, false), (guard.Casts, guard.Holding));
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind == FakeSendKind.ChangeCombatMode);
-        Assert.Single(rig.Log.Lines, l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("the swordsman casts nothing in the field", StringComparison.Ordinal));
+        Assert.Single(rig.Log.Lines, l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("the swordsman casts no heal in the field", StringComparison.Ordinal));
+    }
+
+    /// <summary>The panel and the chat call every character she. That is said by its name, once a run, when the server says the character is a man, whichever way he plays.</summary>
+    /// <param name="gender">The server's gender (ACE's Gender.cs: 1 a man, 2 a woman), or null while it has not said.</param>
+    /// <param name="mage">The war mage's role in place of his.</param>
+    /// <param name="warnings">How often the run says it.</param>
+    [Theory]
+    [InlineData(1, false, 1)]
+    [InlineData(1, true, 1)]
+    [InlineData(2, false, 0)]
+    [InlineData(null, false, 0)]
+    public void That_the_sentences_call_a_man_she_is_warned_of_once_a_run(int? gender, bool mage, int warnings)
+    {
+        var (w, hands) = Swordsman(Den, atHome: false);
+        DirkAndShieldInHand(hands);
+        if (mage)
+        {
+            w.Trip.Vendor.State.Policy = Policies.Climber();
+        }
+
+        if (gender is { } said)
+        {
+            w.Trip.Vendor.State.Self.Qualities.Ints[StatHeaderRules.GenderProperty] = said;
+        }
+
+        w.Run(w.Autopilot(new AutopilotOptions()), _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => hands.Pump());
+
+        Assert.Equal(warnings, w.Lines.Count(l => l.StartsWith("TODO(hud-pronouns): ", StringComparison.Ordinal)));
     }
 
     private static void PassedOver(ApWorld w, HandsServer hands)
@@ -208,7 +372,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
     private static string AuditLine(ApWorld w, string check) => Assert.Single(w.Lines, l => l.StartsWith($"autopilot audit {check}: ", StringComparison.Ordinal));
 
     /// <summary>The ground's scripted world with the swordsman in it (<see cref="SwordsmanSheet"/>, his own settings file, an empty pack), his bind and portal tie proven, and ACE's side of his hands.</summary>
-    private (ApWorld World, HandsServer Hands) Swordsman(string key, bool atHome, int coins = 0)
+    private (ApWorld World, HandsServer Hands) Swordsman(string key, bool atHome, int coins = 0, bool ownBuffs = true)
     {
         var w = new ApWorld(key, output, atHome: atHome)
         {
@@ -218,7 +382,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
                 c.Facts.SetPortalTie(key, PortalTie.Tied);
             },
         };
-        w.Trip.Vendor.State.Policy = Policies.Swordsman();
+        w.Trip.Vendor.State.Policy = Policies.Swordsman(ownBuffs);
         w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 5, coins: coins));
         return (w, new HandsServer(w.Trip.Vendor.R));
     }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Mage;
@@ -215,7 +216,7 @@ public sealed class HandsRun
                 return true;
             }
 
-            var into = PackView.MainPackFree(state) > 0 ? state.Self.Guid : PackLayout.SidePacks(state).FirstOrDefault(p => p.Free > 0).Guid;
+            var into = PackLayout.PackWithRoom(state);
             if (into == 0)
             {
                 _refused[weapon.Guid] = $"cannot go on: no pack has a free slot for {name} in the hand";
@@ -261,6 +262,7 @@ public sealed class HandsRun
         Gap = pick.Weapon is null ? "weapon: " + pick.WeaponWhy
             : pick.Shield is null && RoleHands.Candidates(state).Any(RoleHands.IsShield) ? "shield: " + pick.ShieldWhy
             : null;
+        HandsAside.Of(state).Clear(); // what a cut swap put aside is judged with the rest: the hands hold the rule's choice now
         return End(HandsStatus.Done, $"the hands hold {RoleHands.Names(state)}: {done}; {choice}");
     }
 

@@ -44,7 +44,7 @@ public sealed class AutopilotFullAuditTests(ITestOutputHelper output)
     }
 
     /// <summary>A living target creature of the ground <paramref name="metres"/> from the mage (as <see cref="AutopilotF23Tests"/>).</summary>
-    private static void Hostile(ApWorld w, uint guid, float metres)
+    internal static void Hostile(ApWorld w, uint guid, float metres)
     {
         var at = w.Trip.View.State.Self.Position!.Value;
         var r = w.Trip.Vendor.H.R;

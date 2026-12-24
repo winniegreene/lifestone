@@ -221,6 +221,9 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
         : null;
 
     /// <inheritdoc/>
+    public bool EndsForAttacker => _cycle is { HandsOut: true };
+
+    /// <inheritdoc/>
     public string? Failure { get; private set; }
 
     /// <inheritdoc/>
@@ -290,7 +293,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// </summary>
     private string BarsField() => _bars is null ? string.Empty : " bars=" + _bars.Note;
 
-    private string SwapVerdict() => _fighter is null ? string.Empty : " " + (_swap?.Fields ?? "swapped=no swap_s=0.0");
+    private string SwapVerdict() => _fighter is null ? _first?.SwapFields is { } own ? " " + own : string.Empty : " " + (_swap?.Fields ?? "swapped=no swap_s=0.0");
 
     private string DriverFields() =>
         DriverOn
@@ -410,14 +413,10 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
                         _log.Info(LogCategory, "gear done (" + _gearFields + "): " + (_bars is null ? "magic combat mode next" : "the spell bars next"));
                         if (_bars is null)
                         {
-                            _pending = actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
-                            Stage = "mode-magic";
-                        }
-                        else
-                        {
-                            Stage = "bars";
+                            return BeforeCycle(session, clock);
                         }
 
+                        Stage = "bars";
                         break;
                 }
 
@@ -429,9 +428,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
                     case ScenarioStatus.Failed:
                         return Fail(session, "bars: " + _bars.Failure);
                     case ScenarioStatus.Succeeded:
-                        _pending = actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
-                        Stage = "mode-magic";
-                        break;
+                        return BeforeCycle(session, clock);
                 }
 
                 break;
@@ -456,6 +453,11 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
             case "cycle":
                 switch (_cycle!.Step(clock))
                 {
+                    case BuffStatus.Failed when _cycle.Result is { EndsWithWhatStands: true, SwapFailure: { } swap } && EndPass == BuffEndPass.Driver && _options.DriverUnattended:
+                        _final = _first = _cycle.Result;
+                        _unattendedEnd = true;
+                        _log.Warn(LogCategory, $"the pass ended at its swap ({swap}): the station ends with what stands, and the hands are filled before the next one");
+                        return Judge() is { } wrong ? Fail(session, wrong) : ToPeace(session, clock);
                     case BuffStatus.Failed:
                         _first = _cycle.Result;
                         return Fail(session, "cycle: " + _cycle.Result?.Failure);
@@ -667,7 +669,7 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
     /// <summary>The fighters' swap in: the weapon aside, the caster wielded, the magic mode (the cycle needs it at its start).</summary>
     private ScenarioStatus BeginSwapIn(IGameSessionView session, double clock)
     {
-        _swap = CasterSwap.For(_fighter, session.Actions, session.State, _log);
+        _swap = CasterSwap.For(session.Actions, session.State, _fighter, _log);
         if (_swap is null || !_swap.Begin(SwapDirection.In, clock))
         {
             return Fail(session, "swap-in: it did not start");
@@ -675,6 +677,20 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
 
         _log.Info(LogCategory, $"{_fighter!.Name}: the caster swap first (the weapon to the pack, the caster wielded, the magic combat mode); no gear step");
         Stage = "swap-in";
+        return ScenarioStatus.Running;
+    }
+
+    /// <summary>What comes before the pass: the magic mode, or nothing when the cycle's own swap brings the caster and the mode with it.</summary>
+    private ScenarioStatus BeforeCycle(IGameSessionView session, double clock)
+    {
+        _cycle ??= BuffPasses.Pass(session, _spells, _options, _log, _store, _profile);
+        if (_cycle.Swap is not null)
+        {
+            return StartCycle(session, clock) is { } notStarted ? Fail(session, notStarted) : ScenarioStatus.Running;
+        }
+
+        _pending = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+        Stage = "mode-magic";
         return ScenarioStatus.Running;
     }
 
@@ -691,9 +707,14 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
         return null;
     }
 
-    /// <summary>After the passes: the mage returns to non-combat; a fighter runs the swap's Out half (peace, the caster to the pack, the weapon back).</summary>
+    /// <summary>After the passes: the mage returns to non-combat; a cycle that swapped the hands itself has ended in peace; a fighter runs the swap's Out half (peace, the caster to the pack, the weapon back).</summary>
     private ScenarioStatus ToPeace(IGameSessionView session, double clock)
     {
+        if (_swap is null && _cycle?.Swap is not null)
+        {
+            return Conclude(session);
+        }
+
         if (_swap is null && _options.DriverUnattended && !_endSession)
         {
             // M5 7 F25 (D93): the autopilot's own station; the next station on the ground wants the magic mode again, so the stance holds

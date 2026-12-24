@@ -48,7 +48,7 @@ public static class SwingSheetLive
     private const uint AttackType = 47, SlayerCreatureType = 166, ImbuedEffect = 179, CriticalMultiplier = 136, CriticalFrequency = 147, IgnoreArmor = 155;
 
     /// <summary>The melee skills ACE retired: a weapon of one swings with the highest of Light, Heavy and Finesse Weapons (<c>SkillExtensions.RetiredMelee</c>, <c>Player_Combat.GetHighestMeleeSkill</c>).</summary>
-    private static readonly uint[] Retired = [1, 4, 5, 9, 10, 11, 13], InTheirPlace = [45, 44, FinesseWeapons];
+    internal static readonly IReadOnlyList<uint> RetiredMelee = [1, 4, 5, 9, 10, 11, 13], InTheirPlace = [45, 44, FinesseWeapons];
 
     private const uint FinesseWeapons = 46, SneakAttack = 51, Recklessness = 50;
 
@@ -221,7 +221,7 @@ public static class SwingSheetLive
     private static (uint Current, uint Base)? Skill(PlayerQualities q, SkillTableData? skills, uint weaponSkill)
     {
         (uint Current, uint Base)? best = null;
-        foreach (var id in Retired.Contains(weaponSkill) ? InTheirPlace : [weaponSkill])
+        foreach (var id in RetiredMelee.Contains(weaponSkill) ? InTheirPlace : [weaponSkill])
         {
             if (skills is not null && skills.TryGetSkill(id, out var entry) && SkillRules.TryCurrentOver(q, id, entry.Formula, entry.MinLevel, q.Enchantments, out var current)
                 && SkillRules.TryBase(q, id, entry.Formula, entry.MinLevel, out var own) && (best is not { } held || current > held.Current))

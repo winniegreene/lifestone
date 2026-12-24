@@ -1,10 +1,24 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
+
+/// <summary>What keeps a weapon and a shield out of the hands (<see cref="HandsServer.StayEmpty"/>).</summary>
+public enum EmptyHands
+{
+    /// <summary>The server refuses each wield.</summary>
+    Refused,
+
+    /// <summary>The server answers each appraisal with "no such object".</summary>
+    Unread,
+
+    /// <summary>A pinned wand is in the hand.</summary>
+    PinnedWand,
+}
 
 /// <summary>An item of the hands as the world database has it.</summary>
 /// <param name="Damage">PropertyInt 44, or null for no weapon profile.</param>
@@ -59,6 +73,12 @@ internal sealed class HandsServer
     /// <summary>The items whose wield the server refuses.</summary>
     public HashSet<string> Refuses { get; } = [];
 
+    /// <summary>The items the server refuses to move to a pack.</summary>
+    public HashSet<string> RefusesPack { get; } = [];
+
+    /// <summary>The combat modes the server answers with peace.</summary>
+    public HashSet<int> RefusesMode { get; } = [];
+
     /// <summary>The items the server answers an appraisal of with "no such object".</summary>
     public HashSet<string> Unknown { get; } = [];
 
@@ -70,6 +90,20 @@ internal sealed class HandsServer
 
     /// <summary>Everything it holds, worn or carried, by name.</summary>
     public string Held => string.Join(", ", _items.Values.Select(i => i.Item.Name).Order(StringComparer.Ordinal));
+
+    /// <summary>Nothing it holds now goes into the hands. The pinned wand's guid, or 0.</summary>
+    public uint StayEmpty(EmptyHands why, GameState state)
+    {
+        if (why == EmptyHands.PinnedWand)
+        {
+            var wand = Wear(HandItem.TrainingWand);
+            Wardrobe.For(state).StatePins(new HashSet<uint> { wand }, 1);
+            return wand;
+        }
+
+        (why == EmptyHands.Refused ? Refuses : Unknown).UnionWith(_items.Values.Select(i => i.Item.Name));
+        return 0;
+    }
 
     /// <summary>An item in the pack.</summary>
     public uint Give(HandItem item, uint? container = null)
@@ -141,7 +175,7 @@ internal sealed class HandsServer
                 case FakeSendKind.ChangeCombatMode:
                     var asked = (int)send.Amount;
                     var caster = Holds(EquipMask.Held);
-                    var mode = (asked == CombatModes.Magic && !caster) || (asked == CombatModes.Melee && caster) ? CombatModes.NonCombat : asked;
+                    var mode = (asked == CombatModes.Magic && !caster) || (asked == CombatModes.Melee && caster) || RefusesMode.Contains(asked) ? CombatModes.NonCombat : asked;
                     Ops.Add(string.Create(CultureInfo.InvariantCulture, $"mode:{mode}"));
                     _r.CombatModeIs(mode);
                     break;
@@ -162,6 +196,10 @@ internal sealed class HandsServer
 
                     Wield(send.Guid, send.Amount);
                     Shuffle(send.Amount == (uint)EquipMask.Held ? CombatModes.Magic : CombatModes.Melee);
+                    break;
+                case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var stays) && RefusesPack.Contains(stays.Item.Name):
+                    Ops.Add("kept:" + stays.Item.Name);
+                    _r.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, send.Guid, 0));
                     break;
                 case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var put):
                     Ops.Add("pack:" + put.Item.Name);

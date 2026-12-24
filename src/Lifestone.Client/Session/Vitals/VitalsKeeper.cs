@@ -230,7 +230,7 @@ public sealed partial class VitalsKeeper
     /// <param name="spells">The SpellTable's spells (<c>SpellTableData.Spells</c>): the utility lines' power, school and cost.</param>
     /// <param name="options">The keeper's options.</param>
     /// <param name="log">The log.</param>
-    /// <param name="swap">The fighter's caster swap (<see cref="CasterSwap.ForCharacter"/>), or null: with it the keeper's casts run inside one swap (In, the casts, Out) instead of <c>cast=needs-swap</c> (<c>TODO(m4-keeper-swap)</c>, closed).</param>
+    /// <param name="swap">The fighter's caster swap (<see cref="CasterSwap.InTheField"/>), or null: with it the keeper's casts run inside one swap (In, the casts, Out) instead of <c>cast=needs-swap</c> (<c>TODO(m4-keeper-swap)</c>, closed).</param>
     public VitalsKeeper(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsOptions options, ILogSink log, CasterSwap? swap = null)
     {
         _swap = swap;
@@ -399,9 +399,14 @@ public sealed partial class VitalsKeeper
     /// <param name="needs">The station's needs.</param>
     public bool NeedsFor(VitalsNeeds needs)
     {
+        if (!_session.State.Policy.Role.CastsInTheField)
+        {
+            needs = needs with { MinManaPercent = 0, NextCastMana = 0, NextCastFloor = 0 };
+        }
+
         Needs = needs;
         Why = null;
-        _actions = 0;
+        (_actions, _packUses) = (0, 0);
         _postureFailed = false; // M6 7 AO: a posture that failed is named and tried again once a pass, never in a loop
         _postureLost = 0;
         _healActive = false;
@@ -495,9 +500,9 @@ public sealed partial class VitalsKeeper
 
         _unknownSince = double.NaN;
         Note(h, hMax, s, sMax, m, mMax);
-        if (_actions >= MaxActionsPerPass)
+        if (Math.Max(_actions, _packUses) >= MaxActionsPerPass)
         {
-            return Block("actions-cap", $"{_actions} actions were sent in one pass and a need is still not met ({Shares()})");
+            return Block("actions-cap", $"{Math.Max(_actions, _packUses)} actions were sent in one pass and a need is still not met ({Shares()})");
         }
 
         // A Mana or Stamina Potion was confirmed: the next look waits for the vital's update (bounded, named on failure).
@@ -542,7 +547,7 @@ public sealed partial class VitalsKeeper
         {
             _staminaActive = true;
             var at = string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% ({stamina.Words})");
-            if (VitalPotionStep(false, s, at) is { } staminaPotion)
+            if ((_session.State.Policy.Role.CastsInTheField ? VitalPotionStep(false, s, at) : FieldStaminaStep(now, s, sMax)) is { } staminaPotion)
             {
                 return staminaPotion;
             }
@@ -909,6 +914,11 @@ public sealed partial class VitalsKeeper
 
     private VitalsKeeperState? HealthStep(double now, uint h, uint hMax)
     {
+        if (!_session.State.Policy.Role.CastsInTheField)
+        {
+            return FieldHealthStep(now, h, hMax);
+        }
+
         if (_lostRolls > 0 && h != _lostRollsAt)
         {
             _lostRolls = 0; // a lost roll changes nothing, so the chance stands until the health moves
@@ -971,6 +981,81 @@ public sealed partial class VitalsKeeper
         }
     }
 
+    // The health of a role that casts nothing in the field: the kit or the drink its fights use, else the rest
+    private VitalsKeeperState? FieldHealthStep(double now, uint h, uint hMax)
+    {
+        _fieldHeal ??= new FieldHeal(_log, LogCategory) { KitChance = (_recovery.Chance, _recovery.FloorChance) };
+        var nothing = default(IncomingRead);
+        if ((_fieldHeal.Pending && _fieldHeal.Step(_session, now, in nothing, "vitals")) || (_fieldStamina is { Pending: true } && _fieldStamina.Step(_session, now, in nothing, "vitals")))
+        {
+            return State;
+        }
+
+        _fieldHeal.Learn(_session, now);
+        var pct = 100.0 * h / hMax;
+        if (pct >= (_healActive ? _recovery.UntilPercent : _recovery.BelowPercent))
+        {
+            _healActive = false;
+            return null;
+        }
+
+        _healActive = true;
+        var at = string.Create(CultureInfo.InvariantCulture, $"health {pct:0}% ({hMax - h} missing; below {_recovery.BelowPercent}%, until {_recovery.UntilPercent}%)");
+        if (_fieldHeal.Aside(now) || _fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
+        {
+            if (_fieldHeal.Asking)
+            {
+                return State = VitalsKeeperState.Working; // he does not lie down for the moment the server takes to describe what he holds
+            }
+
+            if (pct < _recovery.BelowPercent)
+            {
+                return RestFor(Rest.Health, now, at);
+            }
+
+            _healActive = false; // the recovery rule's tail: with nothing to use, the rest ends at the start trigger
+            return null;
+        }
+
+        if (StandFirst())
+        {
+            return State;
+        }
+
+        return UseFromPack(_fieldHeal, now);
+    }
+
+    // And its stamina: null with nothing to restore it, for the rest
+    private VitalsKeeperState? FieldStaminaStep(double now, uint s, uint sMax)
+    {
+        _fieldStamina ??= new FieldHeal(_log, LogCategory, Remedies.Stamina) { KitChance = (_recovery.Chance, _recovery.FloorChance) };
+        var nothing = default(IncomingRead);
+        _fieldStamina.Learn(_session, now);
+        if (_fieldStamina.Aside(now) || _fieldStamina.Look(_session, s, sMax, in nothing).Use is null)
+        {
+            return _fieldStamina.Asking ? State = VitalsKeeperState.Working : null;
+        }
+
+        if (StandFirst())
+        {
+            return State;
+        }
+
+        return UseFromPack(_fieldStamina, now);
+    }
+
+    // The uses have the pass's cap to themselves, so one refused over and over ends the pass by name; he rests while the pack is set aside
+    private VitalsKeeperState UseFromPack(FieldHeal pack, double now)
+    {
+        var before = pack.Sent;
+        _ = pack.Step(_session, now, default, "vitals");
+        _packUses += pack.Sent - before;
+        return State = VitalsKeeperState.Working;
+    }
+
+    private FieldHeal? _fieldHeal, _fieldStamina;
+    private int _packUses;
+
     private VitalsKeeperState UseKit(uint kit, int uses, double chance, string at)
     {
         if (StandFirst())
@@ -1022,7 +1107,7 @@ public sealed partial class VitalsKeeper
     private bool CanCast(VitalsLine line, uint mana, out SpellInfo? info, bool forDance = false)
     {
         info = null;
-        if (_castOff is not null || _lineAside[(int)line])
+        if (_castOff is not null || _lineAside[(int)line] || !_session.State.Policy.Role.CastsInTheField)
         {
             return false;
         }

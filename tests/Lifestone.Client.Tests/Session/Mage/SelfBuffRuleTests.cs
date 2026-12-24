@@ -105,19 +105,19 @@ public sealed class SelfBuffRuleTests
     /// The owner's ruling of 2026-11-27 (<see cref="SelfBuffRule.CutOverShare"/>): she is past the cut-over with at least 21 of the bot's 28 lines hers at level VII. Each row holds the first <c>short</c> lines of the
     /// profile at level VI only; the last row's mage then loses her Life Magic (a drain, a lost skill) and falls short again.
     /// </summary>
-    /// <summary>The same book, skills and pack in a role that casts nothing in the field: the bot is not given up for a pass that is passed over.</summary>
+    /// <summary>The same book, skills and pack with its own buffs turned off in the settings: the bot is not given up for a pass that is passed over.</summary>
     [Fact]
-    public void A_role_with_no_pass_of_its_own_covers_no_line_whatever_it_knows()
+    public void A_character_with_no_pass_of_its_own_covers_no_line_whatever_it_knows()
     {
         var rig = new Rig();
         Assert.True(rig.Read() is { Holds: true, CutsOver: true });
 
-        rig.State.Policy = Policies.Swordsman();
+        rig.State.Policy = Policies.Swordsman(ownBuffs: false);
         var verdict = rig.Read();
 
         Assert.Null(verdict.Doubt);
         Assert.Equal((0, BuffBotWire.All.Lines.Count, false, false), (verdict.Covered, verdict.Total, verdict.Holds, verdict.CutsOver));
-        Assert.Equal("every line: no-pass: TODO(fighter-own-buffs): no buff pass of its own: the swordsman casts nothing in the field", verdict.Missing);
+        Assert.Equal("every line: no-pass: no buff pass of its own: the settings file says own_buffs = off", verdict.Missing);
     }
 
     [Theory]

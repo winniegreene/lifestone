@@ -28,9 +28,12 @@ public sealed partial class FightScenario
     private bool _emergencyUnavailableNoted;
     private readonly MeasuredHeals _heals = new();
     private readonly EmergencyHealing _healing = new();
+    private FieldHeal? _fieldHeal;
+    private readonly HitsInFront _hitsInFront = new();
     private string _emergencyName = string.Empty;
     private readonly HashSet<uint> _drainedSinceAnswer = [];
     private IDisposable? _healChatSubscription;
+    private IDisposable? _blowSubscription;
     private readonly Dictionary<uint, (ActionHandle Handle, double At)> _healthAsks = [];
     private uint _finishGuid;
     private int _emergencyUndrainable;
@@ -103,7 +106,7 @@ public sealed partial class FightScenario
         return _emergencyPreempt.Step("the emergency's drink or heal", clock);
     }
 
-    private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax)
+    private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax, double biggestHit = 0)
     {
         health = healthMax = 0;
         if (!_emergency.Enabled || _options.ArenaHere || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out health, out healthMax))
@@ -112,7 +115,7 @@ public sealed partial class FightScenario
         }
 
         var incoming = Picker.Rates.Read(clock).PerSecond; // M6 7 Y: the recent hits, the retreat rule's number
-        var wanted = _emergency.Wanted(health, healthMax, incoming, clock);
+        var wanted = _emergency.Wanted(health, healthMax, incoming, clock, biggestHit);
         if (_emergency.LineNote(healthMax, incoming) is { } note)
         {
             _log.Info(LogCategory, note);
@@ -128,6 +131,11 @@ public sealed partial class FightScenario
     /// </summary>
     private bool EmergencyStepOwn(IGameSessionView session, double clock, in CellFrame here) // M6 16 E3.0: the old EmergencyStep, unchanged; the name is now its wrapper with the survival layer's ask beside it (FightScenario.SurvivalShadow.cs)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return FieldHealStep(session, clock);
+        }
+
         if (!EmergencyWanted(session, clock, out var health, out var healthMax))
         {
             // M6 8: set aside after failed casts, the health still under its line: a held health drink goes all the same (it is no cast and costs no mana)
@@ -251,6 +259,63 @@ public sealed partial class FightScenario
         return true;
     }
 
+    /// <summary>The emergency of a role that casts nothing in the field: the same line, and a kit or a drink of the pack for the heal (<see cref="FieldHeal"/>). True while one is in his hands.</summary>
+    private bool FieldHealStep(IGameSessionView session, double clock)
+    {
+        var (heal, stamina) = Remedies(session, clock);
+        var read = Picker.Rates.Read(clock);
+        if (heal.Pending)
+        {
+            return heal.Step(session, clock, in read, "emergency");
+        }
+
+        if (stamina.Pending)
+        {
+            return stamina.Step(session, clock, default, StaminaPlace);
+        }
+
+        if (EmergencyWanted(session, clock, out _, out _, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock))) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
+        {
+            return true;
+        }
+
+        return FieldStaminaStep(session, clock, stamina);
+    }
+
+    /// <summary>What his pack restores his health and his stamina with. Each call asks the server for one more thing it has not described yet, so a rest and a choice of target read the pack before a fight needs it.</summary>
+    private (FieldHeal Health, FieldHeal Stamina) Remedies(IGameSessionView session, double clock)
+    {
+        _fieldHeal ??= new FieldHeal(_log, LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
+        _fieldStamina ??= new FieldHeal(_log, LogCategory, Vitals.Remedies.Stamina);
+        _fieldHeal.Learn(session, clock);
+        _fieldStamina.Learn(session, clock);
+        return (_fieldHeal, _fieldStamina);
+    }
+
+    private const string StaminaPlace = "stamina";
+
+    private readonly AttacksOnHim _attacksOnHim = new();
+    private FieldHeal? _fieldStamina;
+
+    /// <summary>The stamina of a role that casts nothing in the field: a stamina kit or a stamina drink of the pack before it is gone, and where it does not last until the creature falls (<see cref="StaminaNeed"/>).</summary>
+    private bool FieldStaminaStep(IGameSessionView session, double clock, FieldHeal pack)
+    {
+        var attacks = _attacksOnHim.PerSecond(clock, _tally.HitsTaken + _tally.Evades);
+        var q = session.State.Self.Qualities;
+        if ((SwingNow is null && attacks <= 0) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
+        {
+            return false;
+        }
+
+        var gift = pack.Gift(session, stamina, staminaMax, out var seconds);
+        var left = _target != 0 && session.State.Objects.TryGet(_target, out var it) && it.Health is { } share ? Math.Clamp(share, 0, 1) : 1;
+        var input = new StaminaNeedInput(stamina, staminaMax, SwingNow?.Choice?.Stamina ?? LeastSwingCost, SwingNow?.Choice?.Clock.Seconds ?? 0, SwingNow?.Kill is { } kill ? kill.Swings * left : double.NaN, attacks, gift, seconds);
+        return StaminaNeed.Decide(in input) != StaminaCall.Enough && (EmergencyPreempts(session, clock) || pack.Step(session, clock, default, StaminaPlace));
+    }
+
+    /// <summary>The least a swing takes (<see cref="SwingMath.Stamina"/>).</summary>
+    private const int LeastSwingCost = 1;
+
     /// <summary>
     /// M6 7 Y (r2b, level 10: a lone Female Tusker at 35 health, Flame Bolt II's mean 44, and two drains chosen while the mage died one bolt short): the bolt that is expected to kill the only attacker beats the emergency's heal or drain when the mage
     /// is expected to live through the cast, and also when no heal can save her anyway: a dead attacker stops the incoming. The arithmetic is the picker's (<see cref="FightPicker.Finishing"/>) over the emergency's own scores. True when it chose
@@ -371,6 +436,7 @@ public sealed partial class FightScenario
     private void SubscribeHeals(IGameSessionView session)
     {
         _healChatSubscription ??= session.Events.Subscribe<ChatReceived>(OnHealChat);
+        _blowSubscription ??= session.Events.Subscribe<CombatEvent>(OnBlow);
         _liveHealthSubscription ??= session.Events.Subscribe<HealthUpdated>(OnLiveHealth); // M5 7 F20
     }
 
@@ -378,6 +444,8 @@ public sealed partial class FightScenario
     {
         _healChatSubscription?.Dispose();
         _healChatSubscription = null;
+        _blowSubscription?.Dispose();
+        _blowSubscription = null;
         _liveHealthSubscription?.Dispose();
         _liveHealthSubscription = null;
     }
@@ -473,6 +541,15 @@ public sealed partial class FightScenario
         var verbEnd = text.IndexOf(' ', 4);
         var forAt = text.LastIndexOf(" for ", StringComparison.Ordinal);
         return text.StartsWith("You ", StringComparison.Ordinal) && verbEnd > 0 && forAt > verbEnd ? text[(verbEnd + 1)..forAt] : string.Empty;
+    }
+
+    // A weapon's blow takes its damage off the creature's live health, as a war spell's line does.
+    private void OnBlow(in CombatEvent e)
+    {
+        if (e.Kind == CombatEventKind.AttackLanded && e.Damage > 0 && _view is { } view && BlowLog.TargetOf(view, e.Who) is var struck and not 0)
+        {
+            AddDealt(struck, (int)e.Damage);
+        }
     }
 
     /// <summary>

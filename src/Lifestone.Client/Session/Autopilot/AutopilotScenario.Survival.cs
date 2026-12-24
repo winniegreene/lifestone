@@ -90,7 +90,7 @@ public sealed partial class AutopilotScenario
             _log.Info(LogCategory, $"survival: {StateName(_state)}: {report}");
         }
 
-        if (decided.Verdict == SurvivalVerdict.Leave)
+        if (decided.Verdict == SurvivalVerdict.Leave && WayHomeLasts(session))
         {
             return SurvivalLeave(session, in decided);
         }
@@ -146,12 +146,13 @@ public sealed partial class AutopilotScenario
         var manaPercent = mana * 100.0 / manaMax;
         var leaveMode = _options.GroundRules?.Settings.LeaveWithoutMana ?? LeaveWithoutManaMode.Off;
         var payableRead = true;
-        if (attacked && (leaveMode != LeaveWithoutManaMode.Off || manaPercent < lines.LeaveMana) && _guard is { } guard && guard.AssessHeal(session, out _, out var canPay))
+        var noMana = !session.State.Policy.Role.CastsInTheField;
+        if (attacked && (noMana || leaveMode != LeaveWithoutManaMode.Off || manaPercent < lines.LeaveMana) && _guard is { } guard && guard.AssessHeal(session, out _, out var canPay))
         {
             payableRead = canPay;
         }
 
-        var payable = manaPercent < lines.LeaveMana ? payableRead : true; // the mana line's own reading: a heal is assumed payable at or over the line
+        var payable = noMana || manaPercent < lines.LeaveMana ? payableRead : true; // the mana line's own reading: a heal is assumed payable at or over the line
 
         if (attacked)
         {
@@ -180,6 +181,7 @@ public sealed partial class AutopilotScenario
             MayLeaveRace = down is null && RaceLeaveState(),
             MayWait = down is null && !SurvivalRule.KeepsItsOwnBars(_state) && _context.Keeper is not null && _clock >= _survivalAsideUntil,
             ManaWaitAside = _clock < _survivalManaAsideUntil,
+            SpendsNoMana = noMana,
             MayLeave = down is null && _state == AutopilotState.Trip,
             InFight = false,
             Attackers = _survivalAttackers,
@@ -369,9 +371,10 @@ public sealed partial class AutopilotScenario
             case VitalsKeeperState.Resting when !_survivalRestLogged:
                 _survivalRestLogged = true;
                 _log.Info(LogCategory, $"survival: {StateName(_state)}: wait: rest: the keeper's pass is resting for a bar");
-                if (RestPolicy.Applies(session.State) && keeper.RestingFor is { } bar)
+                var role = session.State.Policy.Role;
+                if ((RestPolicy.Applies(session.State) || !role.CastsInTheField) && keeper.RestingFor is { } bar)
                 {
-                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.MayLieDown(session.State)));
+                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.PostureOf(session.State) == RestPosture.Lie, role));
                 }
 
                 break;
@@ -521,7 +524,7 @@ public sealed partial class AutopilotScenario
             if (payable)
             {
                 _retreating = true;
-                _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: {RaceToken}: Lifestone Recall, check before: {paid}; the vitals guard holds off its heals for {AutopilotVitalsGuard.HoldOffSeconds:0.##} s while it is cast (M6 14 the losing race)");
+                _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: {RaceToken}: Lifestone Recall, check before: {paid}; the vitals guard holds off its heals for {_guard?.HoldOffNow ?? AutopilotVitalsGuard.HoldOffSeconds:0.##} s while it is cast (M6 14 the losing race)");
                 return BeginRun(AutopilotState.Travel, RecallHomeSpec, $"retreat: {name}: {why}");
             }
 

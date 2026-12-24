@@ -1,6 +1,7 @@
 using Lifestone.Client.Play;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Play;
 
@@ -121,6 +122,27 @@ public sealed partial class AutopilotHostTests
         Assert.False(failing.Moves.KeyLock.Locked);
         Assert.Contains("the autopilot stopped (failed:", Assert.Single(said.FindAll(static l => l.StartsWith("Lifestone:", StringComparison.Ordinal))), StringComparison.Ordinal);
         failing.Host.Dispose();
+    }
+
+    /// <summary>A failure's own text names stages and classes: the log keeps it, and the chat says the same in a player's words.</summary>
+    [Fact]
+    public void A_run_that_fails_says_why_in_the_chat_in_a_players_words()
+    {
+        const string raw = "scripted: TODO(m6-x) in the buff station";
+        Assert.NotNull(AutopilotPlain.Jargon(raw));
+        var rig = new Rig(output, Den, new AutopilotOptions());
+        rig.World.Factory.FailWith = spec => spec.Kind == StationKinds.Buff ? raw : null;
+        var chat = new List<string>();
+        rig.Host.ChatNotice += chat.Add;
+
+        rig.Host.Toggle(rig.View);
+        Assert.True(rig.RunUntil(() => rig.Host.Mode == AutopilotMode.Done));
+
+        var line = Assert.Single(chat.FindAll(static l => l.StartsWith("Lifestone:", StringComparison.Ordinal)));
+        Assert.Equal($"Lifestone: the autopilot stopped (failed: Autopilot could not recover from an error); the controls are yours. Type /auto to start it again.", line);
+        Assert.Null(AutopilotPlain.Jargon(line));
+        Assert.Contains(rig.World.Lines, l => l.Contains("the run ended by itself (failed: failed:", StringComparison.Ordinal) && l.Contains("TODO(", StringComparison.Ordinal));
+        rig.Host.Dispose();
     }
 
     [Fact]

@@ -185,6 +185,9 @@ internal sealed class ScriptedCaster
     /// <summary>Seconds of the fake clock a cast takes before ACE answers it (the cast gesture's time; 0, the default, answers in the frame the cast arrives; the live buff cycle averaged about 1.9 s a cast, M3 2.1 fix B).</summary>
     public double CastSeconds { get; set; }
 
+    /// <summary>The seconds of each spell's own cast, by its id, or null: every cast takes <see cref="CastSeconds"/>.</summary>
+    public Func<uint, double?>? SecondsOf { get; set; }
+
     /// <summary>The Mana Potions held (M4 P5a C7); set by the constructor's <c>manaPotions</c>, each drink restores <see cref="Lifestone.Client.Session.Fighter.FighterKit.VitalPotionBoost"/> and the potion's use is answered in <see cref="Pump"/>.</summary>
     public uint ManaPotions { get; private set; }
 
@@ -238,6 +241,15 @@ internal sealed class ScriptedCaster
     /// <summary>The combat modes asked for, in order (GameAction 0x0053), each answered at once.</summary>
     public List<int> ModesSent { get; } = [];
 
+    /// <summary>False: another part of the test's server answers the combat modes, by what the hands hold (<see cref="HandsServer"/>).</summary>
+    public bool AnswerModes { get; set; } = true;
+
+    /// <summary>The items an armour line may be aimed at, by guid: such a cast lands on that item alone, at the base mana (Creature_Magic.cs 14-55: the surcharge a piece is for a player target; WorldObject_Magic.cs 2108-2121 @95ef426d).</summary>
+    public Dictionary<uint, string> ItemTargets { get; } = [];
+
+    /// <summary>The casts that landed on one of <see cref="ItemTargets"/>.</summary>
+    public List<(uint Spell, uint Item)> OnItems { get; } = [];
+
     /// <summary>The armour pieces' guids in <see cref="PieceNames"/> order.</summary>
     public IReadOnlyList<uint> PieceGuids { get; } = [.. Enumerable.Range(0, PieceNames.Length).Select(i => FirstPieceGuid + (uint)i)];
 
@@ -249,6 +261,11 @@ internal sealed class ScriptedCaster
 
     /// <summary>Armour the test's own description put on beside <see cref="PieceNames"/>, by name: an armour line is charged for each and names each, as for those.</summary>
     public List<string> MorePieces { get; } = [];
+
+    /// <summary>Of <see cref="PieceNames"/>, what the test's own description left off: no armour line is charged for it or names it.</summary>
+    public List<string> TakenOff { get; } = [];
+
+    private IEnumerable<string> Worn => PieceNames.Except(TakenOff).Concat(MorePieces);
 
     /// <summary>ACE leaves this piece out of the armour cast's chat lines (a piece that is not enchantable, or a server that does not name it).</summary>
     public void SilencePiece(string name) => _silentPieces.Add(name);
@@ -285,7 +302,7 @@ internal sealed class ScriptedCaster
                         break; // M4 P5a C1c: a test answers this spell itself (Lifestone Recall is no spell of the scripted table)
                     }
 
-                    _pending.Enqueue(((uint)send.Guid, 0, now + CastSeconds));
+                    _pending.Enqueue(((uint)send.Guid, 0, now + (SecondsOf?.Invoke((uint)send.Guid) ?? CastSeconds)));
                     break;
                 case FakeSendKind.CastTargetedSpell:
                     if (send.Guid == WorldActionRig.Player && CastHook?.Invoke((uint)send.Index) == true)
@@ -298,7 +315,7 @@ internal sealed class ScriptedCaster
                         break; // M5 3 p1: a test answers this targeted spell itself (Primary Portal Tie is no spell of the scripted table)
                     }
 
-                    _pending.Enqueue(((uint)send.Index, send.Guid, now + CastSeconds));
+                    _pending.Enqueue(((uint)send.Index, send.Guid, now + (SecondsOf?.Invoke((uint)send.Index) ?? CastSeconds)));
                     break;
                 case FakeSendKind.Use when send.Guid == ManaPotionGuid:
                     DrinkManaPotion();
@@ -323,7 +340,11 @@ internal sealed class ScriptedCaster
                 case FakeSendKind.ChangeCombatMode:
                     // ACE changes the mode after the stance animation and tells it with the private int update 0x02CD (Player_Combat.cs HandleActionChangeCombatMode).
                     ModesSent.Add((int)send.Amount);
-                    _rig.CombatModeIs((int)send.Amount);
+                    if (AnswerModes)
+                    {
+                        _rig.CombatModeIs((int)send.Amount);
+                    }
+
                     break;
             }
         }
@@ -643,7 +664,8 @@ internal sealed class ScriptedCaster
         }
 
         Answered.Add((spellId, now, false));
-        var worn = PieceNames.Length + MorePieces.Count;
+        var aimed = ItemTargets.GetValueOrDefault(target);
+        var worn = aimed is null ? Worn.Count() : 0;
         var ceiling = GearCasts.ManaCeiling(info, worn); // ACE: the base mana plus the ManaMod of each worn clothing piece for the armour lines (Creature_Magic.cs 14-60)
         var cost = CeilingCost ? ceiling : CalculateManaUsage(info, ceiling);
         if (Mana < cost)
@@ -657,9 +679,13 @@ internal sealed class ScriptedCaster
         SendVital(MageTemplate.MaxMana, Mana);
         switch (info.MetaSpellType)
         {
+            case SpellType.Enchantment when aimed is not null:
+                OnItems.Add((spellId, target));
+                Chat("You cast " + info.Name + " on " + aimed);
+                break;
             case SpellType.Enchantment when info.School == MagicSchool.ItemEnchantment && (info.Flags & SpellFlags.SelfTargeted) == 0:
                 Assert.Equal(WorldActionRig.Player, target); // the armour lines are cast at the caster (D23)
-                foreach (var piece in PieceNames.Concat(MorePieces))
+                foreach (var piece in Worn)
                 {
                     if (!_silentPieces.Contains(piece))
                     {

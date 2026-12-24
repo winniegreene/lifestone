@@ -389,6 +389,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private int _failureRepeats;
     private TypedRetry? _retry; // M5 7 D141: the typed failure whose one retry is under way (cleared when a station passes, or by the safe stop)
     private IDisposable? _diedSubscription;
+    private IDisposable? _blowSubscription; // a weapon's landed blows, one line each (NoteBlow)
     private IDisposable? _chatSubscription; // M5 7 S2b: the worn items' low and out lines for the mana watch
     private readonly WornManaWatch _manaWatch;
     private StationSpec? _spec;
@@ -577,6 +578,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
         _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
+        _context.Facts.WayHomeShort = WayHomeShort;
         _context.Facts.ComingRead = GuardComing; // M6 fight as they come (docs/session.md section 196): a travel leg's walk prices a creature that will catch her with the guard's own numbers
         _context.Facts.WakeRace = GuardWakeRace; // the wake rule judges a group by the guard's own race, on the quest steps' walks too
         _context.Facts.WakeRead = GuardWakeComing;
@@ -863,6 +865,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _guard ??= new AutopilotVitalsGuard(_context.Spells, _ground, _options, (_options.Buff ?? new BuffOptions()).CastChance, _hostiles, _log)
         {
             Times = Vitals.CreatureAttackTimes.For(_context.Dats),
+            SwingSide = new Fighter.SwingSide(_context.Dats, _log),
             FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
             LeaveRoad = RaceRoad,
@@ -907,6 +910,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _worn.Snapshot(session.State); // M5 7 S2d (M6 6 F2: the run's own memory): the worn set while alive (the death's take-back and the audit wear it again)
         }
 
+        NoteHands(session);
         BindWatch(); // M6 item 14: a respawn is judged against the proven lifestone; the tie follows what the server said
         _manaWatch.Step(session, _clock, _state == AutopilotState.Fight ? LootFight() : null); // M5 7 S2b: each worn item's mana re-read every few minutes (ACE pushes none as it burns)
         AnswerUnasked(session); // M6 5 Q5: the server's unasked Yes/No (m5-6-headless-confirm-reply)
@@ -939,6 +943,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (_phase is RunPhase.Vitals or RunPhase.Peace or RunPhase.Running && PendingStopCut(session) is { } cut)
         {
             return cut; // M6 item 14: a pending stop request cuts a station at home at its safe point; away from home it ends at its own end
+        }
+
+        if (HandsComeBack(session))
+        {
+            return ScenarioStatus.Running; // a swap whose pass is gone: weapon and shield before anything else (AutopilotScenario.OwnPass.cs)
         }
 
         return _phase switch
@@ -994,6 +1003,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _diedSubscription = null;
         _chatSubscription?.Dispose();
         _chatSubscription = null;
+        _blowSubscription?.Dispose();
+        _blowSubscription = null;
         _vitae.Dispose(); // M6 6 F2
         _deathTally?.Dispose();
     }
@@ -1022,6 +1033,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BeginRestartReads(); // M6 item 14: the hand-over and the bind's proof, before the audit reads them
         _diedSubscription = session.Events.Subscribe<PlayerDied>(OnDied);
         _chatSubscription = session.Events.Subscribe<ChatReceived>(OnChat); // M5 7 S2b
+        _blowSubscription = session.Events.Subscribe<CombatEvent>(NoteBlow);
         if (_deathTally is null)
         {
             _deathTally = new DeathTally();
@@ -1570,7 +1582,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus VitalsStep(IGameSessionView session, double now)
     {
         var keeper = _context.Keeper!;
-        if (_healOnly && !_retreatHeal && _state == AutopilotState.Upkeep && RetreatDue(session, "upkeep heal"))
+        if (_healOnly && !_retreatHeal && _state == AutopilotState.Upkeep && RetreatGoes(session, "upkeep heal"))
         {
             NoteWhy(RetreatWhy);
             return TakeRetreat(_retreatWhy); // M6 6 F2: the keeper's pass in place cannot outheal what comes in: home
@@ -3065,7 +3077,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (reason is { } asked)
         {
-            if ((asked == FightStopReason.LogisticsTrip || asked == FightStopReason.ForcedTrip || (asked == OrderStop && _order is { Kind: ScenarioOrderKind.Trip })) && !_tripUrgent && !_botTrip && fight is IBuffRefreshFight leaving) // the bot's trip recasts nothing of her own first: the bot renews it
+            if ((asked == FightStopReason.LogisticsTrip || asked == FightStopReason.ForcedTrip || (asked == OrderStop && _order is { Kind: ScenarioOrderKind.Trip })) && !_tripUrgent && !_botTrip && KeepsItsLines(session, fight) is { } leaving) // the bot's trip recasts nothing of her own first: the bot renews it
             {
                 // D126 (a) (soak round 12, 10:27 UTC: 15 lines came due inside the trip and lapsed in it): the lines due within the trip's expected length are recast before the fight ends for it
                 _buffOptions ??= _options.Buff ?? new BuffOptions();
@@ -3258,7 +3270,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// </summary>
     private void KeeperFightBuffs(IGameSessionView session)
     {
-        if (_clock - _lastUpkeep < UpkeepCheckSeconds || StoppableFight() is not IBuffRefreshFight refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
+        if (_clock - _lastUpkeep < UpkeepCheckSeconds || KeepsItsLines(session, StoppableFight()) is not { } refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
         {
             return;
         }
@@ -3331,13 +3343,14 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         var due = _buffCycle.RebuffDue(_clock, _buffOptions.RebuffMarginSeconds);
+        NoteLack(_buffCycle.HandsLack());
         if (due.Count == 0)
         {
             return null;
         }
 
         var detail = string.Create(CultureInfo.InvariantCulture, $"{string.Join(';', due)} under the {_buffOptions.RebuffMarginSeconds:0.#} s margin");
-        if (StoppableFight() is IBuffRefreshFight refresh)
+        if (KeepsItsLines(session, StoppableFight()) is { } refresh)
         {
             // M5 7 F23: the fight refreshes the lines itself, between kills, when no hostile is in reach; it is never stopped for a buff margin (any ground: only when the buff is cast changes, never what)
             if (!refresh.BuffRefreshAsked && !refresh.BuffsKeptAhead) // M5 7 F25: once armed, the fight keeps the lines itself (the lookahead at each lull): asked once
@@ -3349,12 +3362,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return null;
         }
 
-        if (HostileInReach(out var what))
+        if (PassWaits(session) is { } what)
         {
             // M5 7 F23: never stop the fight for a buff margin while a hostile is in reach or attacking: the upkeep waits until it is clear (a line that runs out is the lesser harm)
             if (!_upkeepDeferLogged)
             {
                 _upkeepDeferLogged = true;
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    Plain = new PlainNow(Plain.Doing, AutopilotPlain.BuffsWaitWhy, null);
+                }
+
                 _log.Info(LogCategory, $"autopilot fight: a buff line is due: {detail}; the upkeep is deferred while {what} (F23: the fight is never stopped with a hostile in reach)");
             }
 
@@ -3435,7 +3453,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _actionsSeen = total;
         }
 
-        return _healOnly is false && _clock - _upkeepLastCastAt >= UpkeepNoCastSeconds && _hostiles is { } watch && watch.InReach(_clock, out hostile);
+        return _healOnly is false && RunWait is not { EndsForAttacker: true } && _clock - _upkeepLastCastAt >= UpkeepNoCastSeconds && _hostiles is { } watch && watch.InReach(_clock, out hostile);
     }
 
     /// <summary>M5 7 F23: the upkeep station is ended by name (<see cref="UpkeepNoCastName"/>) and the fight takes the hostile.</summary>

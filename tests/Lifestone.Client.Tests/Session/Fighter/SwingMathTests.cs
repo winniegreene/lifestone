@@ -42,6 +42,10 @@ public sealed class SwingMathTests
         Assert.Equal([1, 2, 4, 6, 6], skills.Select(SwingMath.CripplingBlow));
         Assert.Equal([1, 1, 0.7, 0.4, 0.4], skills.Select(s => Math.Round(SwingMath.ArmourRending(s), 9)));
         Assert.Equal([1, 1, 1.75, 2.5, 2.5], skills.Select(SwingMath.Rending));
+
+        double[] missile = [40, 144, 280, 360, 500]; // a missile weapon's own figures, 360 at most
+        Assert.Equal([1, 1, 0.6222, 0.4, 0.4], missile.Select(s => Math.Round(SwingMath.ArmourRending(s, missile: true), 4)));
+        Assert.Equal([1, 1, 1.9444, 2.5, 2.5], missile.Select(s => Math.Round(SwingMath.Rending(s, missile: true), 4)));
     }
 
     [Theory] // StaminaTable.cs: what each full 1600, 1200 and 700 of burden costs at a power under 0.33, under 0.66 and from there on; Player_Combat.GetAttackStamina: rounded to even, never under 1

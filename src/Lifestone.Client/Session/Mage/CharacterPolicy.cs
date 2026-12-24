@@ -12,13 +12,14 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null, BuffBotProfile? buffBotWord = null)
+    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null, BuffBotProfile? buffBotWord = null, bool ownBuffs = true)
     {
         var ladder = playsAs != AutopilotPlaysAs.Other;
         var mage = playsAs == AutopilotPlaysAs.Climber;
         PlaysAs = playsAs;
         Role = CharacterRole.Of(playsAs);
         BuffBotRound = buffBotWord ?? Role.BuffBotRound;
+        NoOwnBuffs = ownBuffs ? null : $"no buff pass of its own: the settings file says {AutopilotSettingsFile.OwnBuffsKey} = off";
         LootFloors = lootFloors;
         BanksWithBuffBot = ladder && banksWithBuffBot;
         EnduranceForCoordination = enduranceForCoordination;
@@ -43,8 +44,22 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord) { Swings = Fighter.SwingFigures.Of(settings) };
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { Swings = Fighter.SwingFigures.Of(settings), PullRest = RestOf(settings) };
     }
+
+    private static RoleRest? RestOf(AutopilotSettings settings)
+    {
+        if (CharacterRole.Of(settings.PlaysAs).PullRest is not { } own)
+        {
+            return null;
+        }
+
+        var (stamina, health) = (settings.PullRestStaminaPercent ?? own.StaminaPercent, settings.PullRestHealthPercent ?? own.HealthPercent);
+        return new RoleRest(stamina, health, Math.Max(settings.PullRestUntilPercent ?? own.UntilPercent, Math.Max(stamina, health))); // a rest that stopped under the line it begins at would begin again at once
+    }
+
+    /// <summary>The lines of the rest before a pull: the role's with the file's figures over them, or null for a role that has none (<see cref="CharacterRole.PullRest"/>).</summary>
+    public RoleRest? PullRest { get; private init; }
 
     /// <summary>The file's word the policy was made from, for a line that quotes the file. A decision asks the policy it means.</summary>
     public AutopilotPlaysAs PlaysAs { get; }
@@ -113,6 +128,9 @@ public sealed class CharacterPolicy
 
     /// <summary>How the character swings where its file has a say (<see cref="Fighter.SwingFigures"/>); a role that casts reads none of it.</summary>
     public Fighter.SwingFigures Swings { get; private init; } = Fighter.SwingFigures.Defaults;
+
+    /// <summary>Null for a character that casts buffs of its own: what the bot's round does not hold, and every line without him. Else why it casts none, for the log (its file's <c>own_buffs</c>), and each place that begins a pass passes it over.</summary>
+    public string? NoOwnBuffs { get; }
 
     /// <summary>
     /// The scenarios that act for a mage (the gear and cast-facts character check, the recall-home host) act for her as they do for BSD Mage, with the caster swap left out where she holds no swap kit; any other character (the fighters have their own

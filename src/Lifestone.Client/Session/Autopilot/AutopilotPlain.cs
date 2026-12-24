@@ -48,8 +48,8 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="ErrandAfterHome">For the way home an errand called on the ground waits for: the quest in a player's words, or null.</param>
 /// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
-/// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its role casts nothing in the field.</param>
-/// <param name="InHand">With <paramref name="OwnPassSkipped"/>, the weapon and the shield in the hands (<see cref="RoleHands.InWords"/>), or null when they hold neither.</param>
+/// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
+/// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -89,7 +89,7 @@ public readonly record struct PlainFacts(
     string? LearnSchool = null,
     int? KillTripGoal = null,
     bool OwnPassSkipped = false,
-    string? InHand = null);
+    CharacterRole? Role = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -193,6 +193,30 @@ public static partial class AutopilotPlain
     /// <summary>The why of a move the owner ordered, the same as an ordered quest's.</summary>
     public const string Ordered = "You asked for it.";
 
+    /// <summary>The panel's words while the hands of a role that swings are swapped for its own buffs, or null when no swap is going on.</summary>
+    /// <param name="move">What the swap is doing.</param>
+    /// <param name="hands">The weapon and the shield it moves (<see cref="Fighter.HandsAside.InWords"/>).</param>
+    /// <param name="resting">True while he stands in peace with the caster in his hand.</param>
+    /// <param name="cut">True when they come back because something can attack him, with buffs still to cast.</param>
+    public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool resting, bool cut) => move switch
+    {
+        Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "His buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast his buffs."),
+        Fighter.HandsMove.Aside when resting => new("Waiting for mana.", "His next buff costs more mana than he has.", null),
+        Fighter.HandsMove.Aside => new("Casting his buffs.", $"He takes {hands} back once they are cast.", null),
+        Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack him here, so the rest of his buffs wait.", $"Took back {hands} with buffs still to cast: something could attack him."),
+        Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
+        _ => null,
+    };
+
+    /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>
+    /// <param name="noCaster">True when no wand is held, false when the packs have no room for the weapon and the shield.</param>
+    public static string NoPassWhy(bool noCaster) => noCaster
+        ? "He holds no wand, so he casts no buffs of his own until he has one."
+        : "His packs have no room for his weapon and his shield, so he casts no buffs of his own until they have.";
+
+    /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
+    public const string BuffsWaitWhy = "His buffs are running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
+
     /// <summary>A move in a player's words.</summary>
     /// <param name="f">The move's facts.</param>
     public static PlainNow Describe(in PlainFacts f)
@@ -289,7 +313,7 @@ public static partial class AutopilotPlain
             case StationKinds.RungChange when !string.Equals(f.Direction, "out", StringComparison.Ordinal):
             {
                 var why = HomeReason(f);
-                return new("Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
+                return new(f.Role is { HomeByCommand: true } && f.Kind == StationKinds.RecallHome ? "Heading home by the lifestone command." : "Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
             }
 
             case StationKinds.RungChange when f.Hunt is { Over: null, Self: { } self } picked:
@@ -317,9 +341,11 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Buff when f.OwnPassSkipped:
-                return f.InHand is { } hands
-                    ? new("Going on without casting buffs.", $"No spell can be cast with {hands} in hand.", $"Cast no buffs with {hands} in hand.")
-                    : new("Going on without casting buffs.", "This character does not cast its own buffs yet.", "Cast no buffs: this character does not cast its own yet.");
+                return new("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character.");
+
+            case StationKinds.Buff when f.Role is { CastsInTheField: false }:
+                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? f.RebuffDue is > 0 and var lapsing ? RebuffWhy(lapsing, f.RebuffMarginSeconds) : "Some were about to wear off."
+                    : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep
@@ -330,7 +356,7 @@ public static partial class AutopilotPlain
                 return new("Getting buffs from the buff bot.", "To renew her buffs before she leaves town.", "Went to the buff bot.");
 
             case StationKinds.HarmHeal:
-                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health) : "Her health was low.", "Stopped to heal.");
+                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health, f.Role) : $"{Upper(His(f.Role))} health was low.", "Stopped to heal.");
 
             case StationKinds.Bind:
                 return new("Binding to the lifestone.", "So she comes back here if she dies.", "Started binding to the lifestone.");
@@ -978,8 +1004,9 @@ public static partial class AutopilotPlain
     /// <summary>Her rest to recharge a bar no potion or spell of hers can fill (the vitals policy's rest).</summary>
     /// <param name="bar">The bar: "health", "stamina" or "mana".</param>
     /// <param name="lying">True when she lies down for it.</param>
-    public static string RestsFor(string bar, bool lying) =>
-        lying ? $"Low on {bar} with nothing to restore it: lying down to rest, only until she has enough to go on." : $"Low on {bar} with nothing to restore it: resting on her feet, only until she has enough to go on.";
+    /// <param name="role">Whose words they are; null for the war mage's.</param>
+    public static string RestsFor(string bar, bool lying, CharacterRole? role = null) =>
+        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : $"resting on {His(role)} feet")}, only until {He(role)} has enough to go on.";
 
     /// <summary>A quest's fight ran her out of mana with no drink held and nothing attacking her: she rests until she can cast again, then fights on.</summary>
     /// <param name="lying">True when she lies down for it.</param>

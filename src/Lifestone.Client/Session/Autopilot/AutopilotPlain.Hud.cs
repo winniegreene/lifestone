@@ -156,5 +156,6 @@ public static partial class AutopilotPlain
 
     /// <summary>Why she heals in place: <c>Her health fell to 38%.</c></summary>
     /// <param name="percent">Her health in percent when the fight stopped for it.</param>
-    internal static string HealthFellTo(int percent) => string.Create(CultureInfo.InvariantCulture, $"Her health fell to {percent}%.");
+    /// <param name="role">Whose words they are; null for the war mage's.</param>
+    internal static string HealthFellTo(int percent, CharacterRole? role = null) => string.Create(CultureInfo.InvariantCulture, $"{Upper(His(role))} health fell to {percent}%.");
 }

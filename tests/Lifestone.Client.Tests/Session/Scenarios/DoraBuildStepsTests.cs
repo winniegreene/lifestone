@@ -621,6 +621,22 @@ public sealed class DoraBuildDatTests(Lifestone.Data.Tests.DatSetFixture fixture
         Assert.True(fault is null || (fault.StartsWith("tie: why", StringComparison.Ordinal) && fault.Contains("'" + hop + "'", StringComparison.Ordinal)), fault);
     }
 
+    /// <summary>A hop stands only where the character has a way home from inside the ground. A swordsman casts no recall and walks, so a ground left by recall is refused; a mage from a file has no tie for hers.</summary>
+    [Fact]
+    public void A_hop_is_refused_by_name_where_the_character_has_no_way_home()
+    {
+        var rungs = Lifestone.Client.Session.Grounds.LadderLoader.For(CharacterRole.Fighter).Rungs.Where(r => r.GroundKey is not null).ToList();
+        Assert.NotEmpty(rungs);
+        Assert.All(rungs, r => Assert.Null(DoraBuild.HopFault(Lifestone.Client.Session.Grounds.GroundCatalog.Get(r.GroundKey!), CharacterRole.Fighter, r.Band.From, fromFile: true)));
+
+        var temple = Lifestone.Client.Session.Grounds.GroundCatalog.Get("tusker-temple-fort-tethana");
+        var his = DoraBuild.HopFault(temple, CharacterRole.Fighter, 60, fromFile: false);
+        Assert.StartsWith("the hop to 'tusker-temple-fort-tethana' is refused: the swordsman casts no recall", his, StringComparison.Ordinal);
+        Assert.Contains("tusker-temple-fort-tethana is left by recall", his, StringComparison.Ordinal);
+        Assert.Null(DoraBuild.HopFault(temple, CharacterRole.WarMage, 60, fromFile: false)); // her own build ties her at the end of its buff pass
+        Assert.StartsWith("TODO(dora-copy-tie): the hop to 'tusker-temple-fort-tethana' is refused", DoraBuild.HopFault(temple, CharacterRole.WarMage, 60, fromFile: true), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_creation_garment_of_a_cloned_weenie_comes_off_for_the_clone_and_a_worn_clone_stays()
     {

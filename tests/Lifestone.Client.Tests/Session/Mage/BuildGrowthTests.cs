@@ -62,6 +62,7 @@ public sealed class BuildGrowthDatTests(DatSetFixture fixture, ITestOutputHelper
             Assert.True(grown.Plan.Spent <= grown.TotalXp);
             Assert.Equal(grown.TotalXp - grown.Plan.Spent, grown.Plan.Remainder);
             Assert.Empty(grown.Untrained.Intersect(grown.Trained));
+            Assert.StartsWith("TODO(dungeon-fit-build-floors): ", grown.Open, StringComparison.Ordinal);
         }
 
         // More levels, more credits: what a lower level trains, a higher one has trained too.

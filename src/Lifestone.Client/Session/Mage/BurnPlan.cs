@@ -65,6 +65,12 @@ public sealed record BurnPlanInput(IBuffProfile Her, IReadOnlyDictionary<uint, S
 {
     /// <summary>The minutes to the next planned trip: the 75 minutes of consumables (<see cref="PackBudgetRule.SupplyMinutes"/>, docs/autopilot-rules.md, "Consumables").</summary>
     public double CycleMinutes { get; init; } = PackBudgetRule.SupplyMinutes;
+
+    /// <summary>
+    /// True for a role that casts only its own buffs (<see cref="CharacterRole.CastsInTheField"/> is false): the plan is what those burn on the foci formula, so it reads the schools whose focus is held and no other. An armour line counts
+    /// twice, at what he wears and at the shield in the pack (<see cref="BuffCycle"/>). None of them calls a trip.
+    /// </summary>
+    public bool OwnBuffsOnly { get; init; }
 }
 
 /// <summary>
@@ -144,9 +150,15 @@ public sealed class BurnPlan
         string? unknown = null;
         foreach (var line in input.Her.BuffOrder)
         {
-            if (!line.IsBuff || input.HoldsFocus(line.School) || input.Skill(line.School) is not { } skill || Cast(line, input, skill) is not { } info)
+            if (!line.IsBuff || input.HoldsFocus(line.School) != input.OwnBuffsOnly || input.Skill(line.School) is not { } skill || Cast(line, input, skill) is not { } info)
             {
-                continue; // the foci formula, a school she cannot read, or no level her book holds that her skill casts at the bar
+                continue; // the other formula, a school she cannot read, or no level her book holds that her skill casts at the bar
+            }
+
+            if (input.OwnBuffsOnly)
+            {
+                Add(lines, info, line.Name, CastsPerCycle(info.Duration, input.RebuffMarginSeconds, input.CycleMinutes) * (line.Role == ProfileRole.ItemBuffArmor ? 2 : 1), BurnUse.Skippable, string.Empty, holdsFocus: true);
+                continue;
             }
 
             if (string.IsNullOrEmpty(input.AccountName))
@@ -162,7 +174,7 @@ public sealed class BurnPlan
 
         foreach (var id in input.FightSpells)
         {
-            if (!input.Knows(id) || !input.Spells.TryGetValue(id, out var info) || input.HoldsFocus(info.School) || string.IsNullOrEmpty(input.AccountName))
+            if (input.OwnBuffsOnly || !input.Knows(id) || !input.Spells.TryGetValue(id, out var info) || input.HoldsFocus(info.School) || string.IsNullOrEmpty(input.AccountName))
             {
                 continue;
             }
@@ -194,9 +206,9 @@ public sealed class BurnPlan
         return null;
     }
 
-    private static void Add(Dictionary<uint, List<BurnLine>> lines, SpellInfo info, string name, int casts, BurnUse use, string account)
+    private static void Add(Dictionary<uint, List<BurnLine>> lines, SpellInfo info, string name, int casts, BurnUse use, string account, bool holdsFocus = false)
     {
-        foreach (var (component, slots) in AccountFormula.Counts(info, holdsFocus: false, account))
+        foreach (var (component, slots) in AccountFormula.Counts(info, holdsFocus, account))
         {
             if (!ComponentWeenies.TryGetByComponent(component, out var weenie))
             {
@@ -282,7 +294,8 @@ public sealed class BurnPlan
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spells);
-        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || state.Policy.StarterFoci)
+        var ownBuffsOnly = !state.Policy.Role.CastsInTheField;
+        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (ownBuffsOnly ? state.Policy.NoOwnBuffs is not null : state.Policy.StarterFoci))
         {
             return Empty; // the climber buys no full-formula component (the owner, 2026-12-10): a school without its focus waits, so no keep is sized for it
         }
@@ -301,6 +314,6 @@ public sealed class BurnPlan
             ladder.PlanBuffChance,
             GateLinesOf(ladder, her, q.Level),
             FightSpellsOf(her, spells),
-            rebuffMarginSeconds));
+            rebuffMarginSeconds) { OwnBuffsOnly = ownBuffsOnly });
     }
 }

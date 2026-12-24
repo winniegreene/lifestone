@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Vitals;
 
@@ -24,6 +25,9 @@ public static class RecallWayOut
     /// <summary>The seconds from the recall's send to the teleport: <see cref="CastSeconds"/> plus <see cref="AceDelaySeconds"/>.</summary>
     public const double Seconds = CastSeconds + AceDelaySeconds;
 
+    /// <summary>The seconds the way home of <paramref name="role"/> takes from the order to the teleport: her cast and the server's delay, or the whole motion of /lifestone.</summary>
+    public static double SecondsOf(CharacterRole role) => role.HomeByCommand ? RemedyTimes.Lifestone : Seconds;
+
     /// <summary>
     /// The health the way out needs: the incoming over its seconds and one largest hit, the way out's margin. The one home of the sum that the race's line (<see cref="LosingRace"/>), the retreat lines and the approach check
     /// (<see cref="FightLines"/>, <see cref="ApproachCheck"/>) read against her health.
@@ -35,6 +39,10 @@ public static class RecallWayOut
 
     /// <summary>The way out in words, for the lines that use it.</summary>
     public static string Words => string.Create(CultureInfo.InvariantCulture, $"{Seconds:0.##} s (Lifestone Recall's cast {CastSeconds:0.##} s, the live median, and ACE's recall delay {AceDelaySeconds:0.#} s)");
+
+    /// <summary><see cref="Words"/> for the way home the race was read on.</summary>
+    /// <param name="command">It is /lifestone (<see cref="LosingRaceInput.WayOutBinds"/>).</param>
+    public static string WordsOf(bool command) => command ? string.Create(CultureInfo.InvariantCulture, $"{RemedyTimes.Lifestone:0.##} s (the motion of /lifestone, which holds the hands to its end)") : Words;
 
     /// <summary>The slowest of the same 135 live recall casts less their median (<see cref="CastSeconds"/>): 3.392 s less 2.449 s, to the next tenth. The leave line's margin keeps it for a slow cast.</summary>
     public const double SpreadSeconds = 1.0;
@@ -59,8 +67,9 @@ public static class RecallWayOut
     /// <param name="lossPerSecond">The loss a second: the larger of the measured and the modelled (<see cref="LosingRace.Loss"/>).</param>
     /// <param name="largestHit">The largest single hit that can land.</param>
     /// <param name="busySeconds">The seconds of the cast in flight.</param>
-    public static bool MayMatter(double health, double lossPerSecond, double largestHit, double busySeconds) =>
-        lossPerSecond > 0 && health <= Math.Max(0, largestHit) + (lossPerSecond * (Seconds + Math.Max(0, busySeconds) + Math.Max(MeasuredHeals.DrainSecondsSeed[^1], MeasuredHeals.SelfSecondsSeed[^1]) + SpreadSeconds));
+    /// <param name="wayOutSeconds">The seconds the way out takes (<see cref="SecondsOf"/>).</param>
+    public static bool MayMatter(double health, double lossPerSecond, double largestHit, double busySeconds, double wayOutSeconds = Seconds) =>
+        lossPerSecond > 0 && health <= Math.Max(0, largestHit) + (lossPerSecond * (wayOutSeconds + Math.Max(0, busySeconds) + Math.Max(MeasuredHeals.DrainSecondsSeed[^1], MeasuredHeals.SelfSecondsSeed[^1]) + SpreadSeconds));
 }
 
 /// <summary>One attacker on her, for the kills about to land (<see cref="LosingRace.Decide"/>).</summary>
@@ -114,6 +123,9 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// </summary>
     public bool HealPaid { get; init; } = true;
 
+    /// <summary>Why no heal is paid, in the words of the race; null for a mage's, her mana.</summary>
+    public string? NoHealWhy { get; init; }
+
     /// <summary>
     /// M6 the race against the kills: one bolt's seconds (the mean of her War Magic casts measured over <see cref="KillRate.WindowSeconds"/>, else the fight's derived bolt, <see cref="KillRate.DerivedBoltSeconds"/>), or NaN when not read:
     /// a held race then heals before it lets a bolt go.
@@ -128,6 +140,12 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
 
     /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
     public ReadOnlyMemory<RaceAttacker> Each { get; init; }
+
+    /// <summary>The way out is the /lifestone command (<see cref="CharacterRole.HomeByCommand"/>): nothing can be done in its motion, and no hit ends it (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d).</summary>
+    public bool WayOutBinds { get; init; }
+
+    /// <summary>The way out's own seconds, with nothing in flight before it.</summary>
+    public double WayOutAlone => WayOutBinds ? RemedyTimes.Lifestone : RecallWayOut.Seconds;
 
     /// <summary>
     /// The seconds her hands stay on a cast in flight before the recall can be cast (<see cref="Actions.ActionApi.CastHandsNow"/>), already in <see cref="WayOutSeconds"/>; 0 with none. ACE gives a non-PK player no way to cancel a cast
@@ -214,6 +232,11 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// </summary>
     public bool NotYet { get; init; }
 
+    /// <summary>
+    /// The race is lost and the way out is no answer: /lifestone binds the hands for the whole of its motion (<see cref="LosingRaceInput.WayOutBinds"/>), and the loss over it takes more than the health left. Fighting on is the better chance.
+    /// </summary>
+    public bool NoWayOut { get; init; }
+
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
 
@@ -251,9 +274,12 @@ public static class LosingRace
     {
         var a = Forecast(in i);
         var hits = double.IsNaN(i.HitsPerSecond) ? i.IncomingPerSecond : i.HitsPerSecond;
-        return a.Lost && !RecallWayOut.MayMatter(i.Health, Loss(hits, i.TrendPerSecond), i.BiggestHit, i.BusySeconds)
-            ? a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst }
-            : a;
+        if (a.Lost && !RecallWayOut.MayMatter(i.Health, Loss(hits, i.TrendPerSecond), i.BiggestHit, i.BusySeconds, i.WayOutAlone))
+        {
+            return a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
+        }
+
+        return a.Lost && i.WayOutBinds && (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need ? a with { Lost = false, NoWayOut = true } : a;
     }
 
     /// <summary>
@@ -451,7 +477,7 @@ public static class LosingRace
     /// (the race is held: the heal goes first), <c>losing</c> or <c>lost</c>.
     /// </summary>
     /// <param name="a">The answer.</param>
-    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.FightsOn ? "fights-on" : a.NotYet ? "stays" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
+    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.NoWayOut ? "no-way-out" : a.FightsOn ? "fights-on" : a.NotYet ? "stays" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
 
     /// <summary>The race in words with both sides' numbers, for the guard's and the retreat's lines.</summary>
     /// <param name="i">The inputs.</param>
@@ -485,6 +511,7 @@ public static class LosingRace
             : string.Empty;
         var heal = i.HealPaid
             ? string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}{over}")
+            : i.NoHealWhy is { } none ? string.Create(c, $"{none}, against the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds3 ? " (" + kinds3 + ")" : string.Empty)}{over}")
             : string.Create(c, $"her mana pays no heal (the heal she could sustain, {i.HealPerSecond:0.#}/s, counts nothing) against the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds2 ? " (" + kinds2 + ")" : string.Empty)}");
         var killed = double.IsPositiveInfinity(a.KillSeconds) ? "never" : a.KillSeconds.ToString("0.0", c) + " s";
         var kill = i.KillUnknown is { } why
@@ -492,7 +519,7 @@ public static class LosingRace
             : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? "no incoming" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.Words}{BusyWords(in i)}) need{OutOfTimeWords(in i, in a)}{HeldWords(in i, in a)}{NotYetWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.WordsOf(i.WayOutBinds)}{BusyWords(in i)}) need{OutOfTimeWords(in i, in a)}{HeldWords(in i, in a)}{NotYetWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
     }
 
     /// <summary>The cast in flight's clause of the way out (empty with none).</summary>
@@ -510,7 +537,7 @@ public static class LosingRace
 
         var c = CultureInfo.InvariantCulture;
         var lasts = double.IsPositiveInfinity(a.NetSeconds) ? "with no end" : a.NetSeconds.ToString("0.0", c) + " s";
-        var less = i.HealPaid ? "the incoming less the heal she can sustain" : "the whole incoming: her mana pays no heal";
+        var less = i.HealPaid ? "the incoming less the heal she can sustain" : "the whole incoming: " + (i.NoHealWhy ?? "her mana pays no heal");
         var verdict = double.IsPositiveInfinity(a.KillSeconds)
             ? a.OutlastsKills ? string.Create(c, $"the kills not read, she lasts over the next heal and the way out ({a.SecondsNeeded:0.0} s)") : string.Create(c, $"the kills not read, she lasts under the next heal and the way out ({a.SecondsNeeded:0.0} s)")
             : a.OutlastsKills ? "she outlasts the kills" : "the kills take longer";

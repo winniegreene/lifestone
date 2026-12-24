@@ -27,11 +27,18 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
-| Casts in the field | yes | not yet (`TODO(fighter-own-buffs)`, "What his hands hold") |
+| Casts in the field | yes | no: his own buffs alone, with sword and shield put away ("His own buffs") |
+| Heals in the field | Heal Self, drains and health drinks | healing kits and drinks ("How he stays alive") |
+| Way home | Lifestone Recall | the /lifestone command |
+| Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75% |
 | Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
 
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
 (`CharacterPolicy.PlaysLadder`).
+
+**His panel and his chat call him she.** The sentences are written for one woman, and a role is not a gender. The word is to
+come from the gender the server sends (PropertyInt 113), in one place where a finished sentence leaves for the panel or the
+chat. Until then a man's run says so once in its log (`TODO(hud-pronouns)`).
 
 **A rule asks the role, never the name and never the mage's own ladder.** `EngineRatchetTests` counts the reads of
 `LadderLoader.WarMage` and `BuffProfiles.Climber` that are left (`WarMageNamed`,
@@ -115,8 +122,9 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
 - **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
   the dear one: the server charges it by the clothing, armour and shield he wears (`Creature.CalculateManaUsage`,
   `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With eight pieces on,
-  IV costs 104. No share of his names Self or Max Mana, so his whole mana is small: 51 at level 5 with the `sword` round's
-  Willpower up, 72 at 18, 106 at 31 and 194 at 126.
+  IV costs 104. The shield lies in the pack while he casts, so the rule does not count it. No share of his names Self or
+  Max Mana, so his whole mana is small: 51 at level 5 with the `sword` round's Willpower up, 72 at 18, 106 at 31 and 194
+  at 126.
 - **The price is limited:** a school's ranks may have cost 30% of the experience earned for level II and 10% for each
   level after it. These two are figures to replace, as the shares are.
 
@@ -127,6 +135,9 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 | `sword` | Item at 5 | Item at 18 | Item at 32, or at 26 with his own Item Enchantment Mastery up |
 | `all`, `tusker` | from creation | Item at 13 | Item at 22, Creature at 26 |
 | none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
+
+The test's sheet pays for the shield as for a piece of clothing. With one piece fewer the same test gives IV at 30 under
+`sword`, and III at 10 under `all` and `tusker`.
 
 With no round of the bot his whole mana is his bare Self, 14 at level 9 and 27 at 17. That holds neither Impenetrability
 II (40) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log names each level that waits
@@ -141,14 +152,12 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 
 - **His sword's own requirement.** A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT `weenie_properties_int`
   types 158 to 160 of 46091). The shares bring it at level 62 under a round of the bot's and at 61 without one. No
-  rule buys toward it, as one does for a mage's wand (`TODO(fighter-wield-spend)`).
+  rule buys toward it, as one does for a mage's wand, and the log says so once a session (`TODO(fighter-wield-spend)`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
-- **All eight armour lines in one pass.** From level 32 on, his pass at home ends at its 900 seconds
-  (`buff_pass_wait_seconds`) with three or four of the elemental banes uncast: each line at IV asks for 104 mana or more,
-  and his whole mana is 108 there (`SwordsmanBuffPassTests` has the pass at 40). Impenetrability and Bludgeon Bane come
-  first in the pass.
+- **Every armour line at once.** From level 32 on his mana does not hold them all up at home: 4 to 7 of 20 stand there
+  ("His own buffs"). Impenetrability and Bludgeon Bane come first, on what he wears and then on the shield.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -227,6 +236,9 @@ a kill in 8.4 swings, 8.9 seconds and 8.4 stamina.
 The simulator prints 77.9%, 45.73 a second, 8.3 swings and 8.8 seconds for the same thrust. `SwingSimulatorTests` holds
 such rows for four sheets (levels 6, 12, 35 and 60, with the round and without it), each with the command that made it, and
 kills in which his stamina runs out.
+
+**Two fights are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk (`Skirmish`). Each
+asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name.
 
 ### A run of swings
 
@@ -320,6 +332,91 @@ drains, stamina turned into mana, a pull by a bolt, a second bolt in flight and 
 ([commands.md](commands.md)). By himself he does not yet: the ground rating prices war bolts and no swing (`KindRating`), so
 it names him no ground.
 
+## How he stays alive
+
+The rules that keep a mage alive keep him alive too: the emergency in a fight, the guard on the road, the vitals keeper
+between two states, the rest before a pull and the way home. What differs is what they may use, and that is data on the
+role: he casts nothing in the field, so a healing kit or a drink stands where she casts.
+
+**What heals him** (`FieldHeal`). A kit and a drink are known by what the server says of them (`Remedies`): the Healer or
+the Food flag of the object, and the vital and the boost of its appraisal. There is no list of ids.
+
+| | Chance | Gives | Seconds in peace | Seconds in a combat stance |
+|---|---|---|---|---|
+| Healing kit | his Healing and the kit's boost, times 1.1 trained or 1.5 specialised, against twice what he is missing, 1.1 times that in a combat stance (`HealChance`) | 20 to 50% of his Healing times the kit's share, twice that one time in ten; a fifth of it goes off his stamina | 1.47 | 2.33, and the stance stays |
+| Drink | always | its boost | 0.73, then 0.73 back | 1.34, then 1.34 back: the server takes him to peace and back |
+
+The formulas are `Healer.cs` and `Food.cs`, a drink's order of motions `Player_Use.cs` `ApplyConsumable`, and the lengths
+the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no stamina a kit heals nothing.
+
+- **The pick** takes the kit that heals the most a second, by the rule a mage's heals have (`HealPick.Sustained`). The kit
+  goes first and the drinks are kept, as hers are beside a cast (`HealthDrinks.Reserve`): a drink goes when no kit can heal,
+  when the next hit kills, or when he would not live to the end of the kit's motion. In the last two the kit still goes
+  when it is likelier to save him (`FightHealPick.SaveChance`). Out of a fight a kit under `heal_kit_chance_percent` (70)
+  leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
+- **The last use** of a kit and the last drink are named in the log.
+- **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
+  stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
+  large share of a small health (`HitsInFront`).
+
+What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
+in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
+
+| Level, health | Creature | Its largest hit | Health a second | The same at no stamina | His line |
+|---|---|---|---|---|---|
+| 5, 33 | the Redoubt's drudges (7, 192, 940) | 1 | 0.00 | 0.01 to 0.04 | 19.8 |
+| 10, 51 | Male Tusker (11) | 4 | 0.08 | 0.55 | 30.6 |
+| 12, 61 | Tusker Crimsonback (1627) | 8 | 0.22 | 1.03 | 36.6 |
+| 20, 104 | Tusker Redeemer (22520) | 4 | 0.10 | 0.67 | 62.4 |
+
+Before his first experience is spent his own health is 5, half his Endurance (`ClimberHealthRule.BaseHealth`), and his line
+then 4.25, its top of 85%. In his plate the simulator gives him 25 at level 1, a line of 15, and a drudge's largest hit is 1.
+
+**On the road** the guard uses the same line and the same pick (`AutopilotVitalsGuard`). It does not rest him. That is the
+vitals keeper's, between two states and in the survival layer's wait, which begins under 50% health with nothing hostile
+near and ends at 80% (the ladder's `survival`): it uses a kit or a drink, and with neither, or while the server refuses
+them, it lies him down. ACE gives back three times as much lying as standing (`Creature_Vitals.cs`).
+
+**With an empty pack** he fights on. The guard reads the race with no heal, and only a race that is lost asks for the way
+home: he buys no kit yet, so having none is his usual state and no danger beside a creature that scratches him
+(`RetreatInput.PackHeals`). No line of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
+
+**His stamina.** At none ACE reads his power bar and his defense as 0 (`Player_Melee.cs` `PowerLevel`,
+`Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and each attack on him 1, whether it hits or
+not (`Player.TakeDamage`, `Player.OnEvade`).
+
+- **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
+  `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
+  under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
+  her mana, and he has no mana half.
+- **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, or when the swings his
+  stamina pays for do not finish the creature and the drink fits whole (`StaminaNeed`).
+
+**The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
+of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
+
+- it plays a motion of 15.06 seconds and he can do nothing else in it, no kit, no drink and no swing;
+- a hit does not end it. More than 8 m from where he began, the server answers that he moved too far, and he sends it once
+  more;
+- it takes half his mana, and nothing he does in the field needs that;
+- it is refused while he is busy, after a fight with a player, where recalls are off, and when he is tied to no lifestone.
+
+So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard, the
+keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and the
+panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the
+race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
+needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
+
+**After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
+the bot he goes on as a mage does.
+
+**What his blows take** is read by one rule (`BlowLog`). The server names the creature he hit and not its id. It was the one
+the server holds for him, when the name fits. The fight, the guard and the kill rate all read it there. The killing
+blow sends no damage, so it measures nothing.
+
+**No count yet.** He buys no kit and no drink, and no trip is made for one (`TODO(fighter-supplies)`): the log says so once
+in a session.
+
 ## What his hands hold
 
 One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
@@ -335,6 +432,9 @@ wield, and the best shield. The start audit, a recovery, a death, the worn resto
 - **The shield** is the one with the highest armour level, then the lighter one.
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
+  weapon and the best shield he may wield, and any piece not judged yet. A refused wield, an unanswered appraisal, a pinned
+  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
 - **After a death** the same two go back. Under level 35 a death takes nothing from the hands, and a bonded weapon stays at
   any level (`Player.CalculateDeathItems`). When no weapon is left he fetches the corpse with bare hands, and they are
   filled from what it gives back.
@@ -353,16 +453,74 @@ and he goes on with the dirk he has. A mage's oil is used on her first town trip
 The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
 Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
 
-**One wand stays in the pack** (`CharacterRole.CastersWanted`), for the buffs he is to cast himself. He does not cast them
-yet: the magic mode asks for a caster in the hand, and no rule puts the dirk and the shield away for one
-(`TODO(fighter-own-buffs)`). `CharacterRole.CastsInTheField` is the one switch. While it is off:
-
-- his own buff pass is passed over, the log says so once a visit, and the buff bot's lines stand alone;
-- no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason still buys the scrolls.
-  The Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
+**One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs"). Nothing else of his is
+a cast (`CharacterRole.CastsInTheField`), so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for
+another reason buys the scrolls, and the tapers and scarabs his own buffs burn until the next planned one (`BurnPlan`). The
+Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
 
 Two more things ask for a caster in the hand and fail by name for him: a quest's own fights, and lighting a piece of gear.
 He learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home.
+
+## His own buffs
+
+He casts what the buff bot's round does not hold: the armour lines, on what he wears and on the shield. With no round he
+casts every line his skills allow. The pass is the buff cycle's, as a mage's is: its mana, its rests, the level of each line
+and their order (`BuffCycle`). His own is the way to the wand and back, and the shield.
+
+**The order.** A caster cannot be in the hand beside a weapon or a shield (`Player_Inventory.cs` `CheckWeaponCollision`), so
+`CasterSwap` frames the cycle for every caller of it: at home, in the ground, after a death and on a trip.
+
+1. The run of swings ends, then peace, the shield to the pack, the weapon to the pack, the wand in the hand, the magic mode.
+2. The lines on himself, then the armour lines on what he wears.
+3. Each armour line once more, at the shield in the pack.
+4. Peace, the wand to the pack, the weapon in the hand, the shield on the arm. The fighting stance waits for a fight.
+
+The swap begins at the first line that is really cast, so a pass with nothing due moves nothing. It asks for two free slots
+in his packs and says so by name when they are not there: the server takes a piece off before it looks for the room
+(`Player_Inventory.cs` `DoHandleActionPutItemInContainer`).
+
+**The shield in the pack.** An armour line cast at himself reaches what he wears and nothing else (`WorldObject_Magic.cs`
+`TryCastItemEnchantment_WithRedirects`), and the shield is off his arm by then. A shield in his own pack is a target the
+server takes (`Player_Magic.cs` `GetTargetCategory`, `VerifyNonComponentTargetType`). Such a cast costs the line's bare
+mana, with nothing added for the pieces he wears. Its time runs in the pack as on the arm (`Container_Tick.cs`), and the
+ledger counts it by the shield's own id (`ArmourBuffLedger`).
+
+**What is due.** His fight is stopped only for a line a pass begun then could cast (`BuffCycle.RebuffDue`): a wand is held
+and his packs have room for what comes off, his skill, his maximum mana and his components allow a level of the line, and the
+mana pays for the lines due or is full. With no wand or no room he goes on without the lines, and the log and the panel say why.
+The pass casts what the mana pays for and ends. He never stands with the wand in his hand for mana to come back; the
+lines left are due again when it is back.
+
+**Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
+no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
+it is quiet, and until then the panel says why the buffs wait. What attacks in the middle ends the pass: he takes weapon and
+shield back and fights, and the rest is cast later.
+
+**A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
+an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
+(`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn restore
+and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands ("What his
+hands hold"). A swap the server refuses ends the pass, not the run, and its lines are not due again for 900 s
+(`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open, so the wand is never remembered as
+his gear.
+
+**The cost,** over an hour, two lives of a line (1,800 s), from full mana under the `sword` round, each cast at the server's own
+seconds and none a fizzle. Mana comes back at its base rate of 1 in 5 s, and stamina not at all, for his swings take what does
+(`SwordsmanOwnBuffsTests`). A swap both ways is six moves of the hands and 0.8 s.
+
+| Level | Passes | Seconds in all | The longest | Buff casts | Lines that stand after a pass |
+|---|---|---|---|---|---|
+| 5 | 9 | 35 | 5 | 12 | all 4 from 357 s on |
+| 5 and 10, with no round | 0 | 0 | | 0 | none: no line fits a maximum of 11 or 17 mana |
+| 18 | 10 | 44 | 9 | 15 | all 5 from 454 s on |
+| 18, with no round | 9 | 26 | 3 | 9 | 3 of 5: two fit no level in 32 mana |
+| 32, at home | 9 | 45 | 13 | 18 | 4 to 7 of 20 |
+| 32, in a ground whose creatures bludgeon | 9 | 48 | 13 | 19 | all 8 from 1,173 s to 1,712 s, then 6 or 7 |
+| 32, there, with no round | 17 | 57 | 11 | 22 | 7 or 8 of 8 from 899 s on |
+
+Stamina to Mana pays for part of it at 18 and 32: of his stamina 34 of 112 and 23 of 189 are left at the end of the hour.
+
+`own_buffs = off` in the settings file turns the pass off, and the bot's round then stands alone.
 
 ## His first armour
 
@@ -440,7 +598,8 @@ ground's usual pack kills him with no heal counted.
 - **Matron Hive North** (landblock 0x6347, from 60) ranks above the Barracks: 22.59 M an hour and 0%. It has no ground
   profile yet: `TODO(fighter-matron-hive)`.
 
-Each rung's `move_on` figures come from the same rankings (`sources.move_on` in the file).
+Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
+file).
 
 ## Starting him
 
@@ -473,7 +632,8 @@ without it his settings file decides, and that names none.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
-  included (`JourneyPlan.FirstJourneyUnderPolicy`).
+  included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
+  (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. Only an order (`hunt`) takes him
   to a hunting ground ("How a hunt goes"). No quest starts without an order either: a quest's fight does not swing yet, and

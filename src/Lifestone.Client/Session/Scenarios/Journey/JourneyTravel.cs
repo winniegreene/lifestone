@@ -304,7 +304,7 @@ public sealed partial class JourneyTravel : IJourneyTravel
                     return None(request);
                 }
 
-                var wayHome = _dungeon is null ? null : WayHomeRule.Choose(_dungeon, session.State.Self.Spellbook, Routes);
+                var wayHome = _dungeon is null ? null : WayHomeRule.Choose(_dungeon, session.State.Self.Spellbook, Routes, role: session.State.Policy.Role);
                 var near = session.State.Self.Position is { } stands && _dungeon is not null && WayHomeRule.StandsNear(_dungeon, stands.CellId);
                 if (wayHome is { Kind: WayHomeKind.Walk } && near)
                 {

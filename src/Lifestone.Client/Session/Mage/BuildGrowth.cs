@@ -111,6 +111,9 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 /// <param name="Pushes">The buff pushes the plan raised first.</param>
 public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int Credits, IReadOnlyList<uint> Trained, IReadOnlyList<uint> Untrained, HealthBuy Health, int StrengthFloorRanks, IReadOnlyList<SkillPush> Pushes)
 {
+    /// <summary>What the plan leaves out for a build of this kind, by name, for the report that prints it; null: nothing.</summary>
+    public string? Open { get; init; }
+
     /// <summary>The target ranks of a stat, or 0 when the plan does not raise it.</summary>
     /// <param name="kind">The stat's kind.</param>
     /// <param name="id">Its id.</param>
@@ -175,7 +178,7 @@ public static class BuildGrowth
         var floor = StrengthFloor.Ranks(strengthWant, build.Start[MageTemplate.Strength]);
 
         // What the creation gives for nothing stands before anything is bought, and the live spend's every-attribute and every-skill floors alone raise what no share names: a swordsman's Focus and Self are among it.
-        // TODO(dungeon-fit-build-floors): a mage's recorded builds rest on a plan without the free ranks and the two floors.
+        // A mage's recorded builds rest on a plan without the free ranks and the two floors, which her grown build then says (GrownBuild.Open).
         var floors = split.CountsFreeRanks;
         static StatTarget Held(uint skill, bool specialised, int ranks) => new(MageStatKind.Skill, skill, MageTemplate.SkillName(skill), specialised, ranks);
         StatTarget[] held = !floors ? [] :
@@ -199,19 +202,29 @@ public static class BuildGrowth
         IReadOnlyList<SkillPush> pushes;
         if (split.OwnBuffs is { } own)
         {
-            q.IsKnown = true; // a skill of a sheet that is not known reads as nothing (SkillRules.TryBase), its ranks too: a mage's push below is made on such a sheet, and her recorded builds rest on it
-            q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
-            q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
-            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot, prices);
+            pushes = own.Asked(table, Known(q), role.Buffs, ladder.PlanBuffChance, knows, bot, prices);
             plan = pushes.Count == 0 ? plan : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
         }
         else
         {
-            pushes = BuffReach.Push(q, ladder.PlanBuffChance, knows);
+            pushes = BuffReach.Push(q, ladder.PlanBuffChance, knows); // on a sheet that is not known, where a skill reads as nothing: her recorded builds rest on it
             plan = pushes.Count == 0 ? plan : Plan(pushes, []);
         }
 
-        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes);
+        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes)
+        {
+            Open = floors ? null : "TODO(dungeon-fit-build-floors): the plan counts neither the ranks a creation gives for nothing nor the floors of every attribute and every skill",
+        };
+    }
+
+    /// <summary><see cref="Qualities"/> as the server's description gives them: a skill of a sheet that is not known reads as nothing (<see cref="SkillRules.TryBase"/>), its ranks too.</summary>
+    /// <param name="q">The sheet, which is changed.</param>
+    internal static PlayerQualities Known(PlayerQualities q)
+    {
+        q.IsKnown = true;
+        q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
+        q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share of a swordsman's: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
+        return q;
     }
 
     /// <summary>

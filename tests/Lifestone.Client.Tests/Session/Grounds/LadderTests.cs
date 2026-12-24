@@ -88,6 +88,24 @@ public sealed class LadderTests
         Assert.Equal(3, GroundCatalog.Get(groundKey).PlanFor(first)?.SpellLevel);
     }
 
+    /// <summary>What his ladder takes from the war mage's stands in both files. Where his source says a value is hers it is hers, so a change to hers either reaches him or fails here.</summary>
+    [Fact]
+    public void What_the_swordsmans_ladder_says_is_the_war_mages_is_hers()
+    {
+        static JsonNode Of(string key) => JsonNode.Parse(LadderLoader.ResourceText(key + ".json")!)!;
+        static void Same(JsonNode his, JsonNode hers, string value)
+        {
+            Assert.NotNull(his[value]);
+            Assert.True(JsonNode.DeepEquals(his[value], hers[value]), $"{value} is not war-mage.json's");
+        }
+
+        var (his, hers) = (Of(LadderLoader.FighterKey), Of(LadderLoader.WarMageKey));
+        var taken = his["sources"]!.AsObject().Where(s => s.Value!.ToString().StartsWith("war-mage.json's value", StringComparison.Ordinal)).Select(s => s.Key).ToArray();
+        Assert.NotEmpty(taken);
+        Assert.All([.. taken, "top_level"], section => Same(his, hers, section));
+        Assert.All(["max_percent", "grace_xp"], cap => Same(his["stat_cap"]!, hers["stat_cap"]!, cap));
+    }
+
     /// <summary>The swordsman's ladder: a climber's first quests, the Redoubt on foot from Holtburg, then the tusker grounds. Every level of a band has a route and an entry that admit it: the island's own portal (43002) refuses a character under 10.</summary>
     [Fact]
     public void The_swordsmans_ladder_loads_and_a_route_and_the_entry_admit_every_level_of_every_band()
