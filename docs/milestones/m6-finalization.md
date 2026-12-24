@@ -28,6 +28,15 @@ The sections below preserve the earlier plan and history.
 
 ### M6 Candidate #2
 
+On December 24, 2026, **Qwinnie reached 80 in 29:29:36** on commit `f065b901`. The original
+`climb/one-window.log` recorded 106,176 seconds on the stopped video timer. The
+[other splits](../../README.md#qwinnies-run) use the first matching level message, confirmation of
+dwelling ownership or successful creation of the Minor Smoldering Atlan Wand. Each is measured in
+whole seconds from the timer's character creation timestamp.
+
+The preview continued after a restart. Keep the recorded level-80 time separate from the
+one-window verdict for the full run to 126.
+
 This sprint pairs Qwinnie with Wren. It includes advance shopping for daily spells, separate standing
 positions for Wren and Koji, the Loyalty and Leadership budgets, and buying lockpicks during Lady Aerfalle.
 

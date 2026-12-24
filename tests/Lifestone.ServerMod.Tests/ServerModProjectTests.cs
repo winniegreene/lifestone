@@ -49,7 +49,7 @@ public sealed class ServerModProjectTests
         var core = RepositoryFiles.PathOf("server", "mod", "Lifestone.ServerMod", "Core");
         var files = Directory.EnumerateFiles(core, "*.cs", SearchOption.AllDirectories).ToArray();
         Assert.Equal(
-            ["ArrivalKeepRules.cs", "CharPurgeRules.cs", "ChessEndRules.cs", "CorpseCoinRules.cs", "CorpseRotRules.cs", "HouseAccountAgeRules.cs", "ItemBuildRules.cs", "ItemCreateRules.cs", "OneAnswer.cs", "PlacesBuilder.cs", "PortalTieRules.cs", "QuestChange.cs", "ToolRouting.cs", "XpGrant.cs"],
+            ["ArrivalKeepRules.cs", "CharPurgeRules.cs", "ChessEndRules.cs", "CorpseCoinRules.cs", "CorpseRotRules.cs", "FreshVillaRules.cs", "HouseAccountAgeRules.cs", "ItemBuildRules.cs", "ItemCreateRules.cs", "OneAnswer.cs", "PlacesBuilder.cs", "PortalTieRules.cs", "QuestChange.cs", "ResumeChests.cs", "ToolRouting.cs", "XpGrant.cs"],
             files.Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.All(files, f => Assert.DoesNotMatch(@"\busing\s+ACE\b|\bACE\.\w", File.ReadAllText(f)));
     }

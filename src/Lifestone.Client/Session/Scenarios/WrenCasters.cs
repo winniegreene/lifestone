@@ -75,7 +75,8 @@ internal static class WrenCasters
         (item.ItemType & SelfEquipJudge.CasterType) != 0 && Active(state) &&
         state.Appraisals.TryGet(item.Guid, out var a) && Wanted(state, item, a);
 
-    // ACE 95ef426d RecipeManager.GetTinkerChance and SkillCheck.GetSkillChance, recipe 4452.
+    // ACE 95ef426d RecipeManager.GetTinkerChance and SkillCheck.GetSkillChance.
+    // Peridot (4435) and Red Garnet (4452) both use the default material modifier of 20.
     // Fresh items only. Ignore augmentation bonuses to err on the safe side.
     internal static double Chance(int skill, int work, float bag)
     {

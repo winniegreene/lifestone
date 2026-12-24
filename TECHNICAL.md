@@ -6,10 +6,9 @@ the controls, how it's put together, how to build and test it, and the licences.
 **Asheron's Call, rebuilt for one player: a new Godot client that draws Dereth from your own game files and plays
 against a local ACEmulator server.**
 
-> **Early development.** Milestones 1 to 5 are done and milestone 6 is under way. You can fly or walk anywhere
-> in Dereth, log in through the retail interface, fight, loot and trade, and hand a mage to the autopilot, which
-> plays her by itself: a brand-new mage climbs from level 1 on her own, cheat-free. Milestone 6's goal is level 80
-> with the Atlan wand and a villa, reached with no help; the run goes on to 126.
+> **M6 · The level ladder.** Qwinnie reached level 80 in [29:29:36](README.md#qwinnies-run) with her
+> Atlan wand and villa. The sprint continues to 126 by default. The [verdict](docs/milestones/m6-finalization.md#current-acceptance-criteria)
+> checks the entire run, including the stop and any outside orders.
 
 Lifestone is a new client for Asheron's Call as it stood when the official servers closed in January 2017 (client
 11.6096). It's written in C# on Godot 4.7.2 .NET and reads the `.dat` files from your own copy of the game. The game
@@ -29,27 +28,22 @@ client: everything runs on your computer, the server listens on 127.0.0.1 only, 
 | [M3: Fights and sound](docs/milestones/m3-lights-and-sound.md) | Done | Magic in all three schools, projectiles, lights and the game's own sound |
 | [M4: Fights and loot](docs/milestones/m4-fights-and-loot.md) | Done | Melee and missile, looting, kits and potions, vendors, auto-buff, a wayfinder |
 | [M5: The first dungeon](docs/milestones/m5-first-dungeon.md) | Done | A mage that plays the Black Spawn Den by itself for hours (one run: ten hours, 1,910 kills, no deaths) |
-| [M6: The level ladder](docs/milestones/m6-the-ladder.md) | Under way | A fresh mage climbs from 1 to 80 by herself and gets the Atlan wand and a villa; the sprint run goes on to 126 |
-| Next | Planned | More quests and NPCs, the remaining panels, more automation, larger windows, packaging |
+| [M6: The level ladder](docs/milestones/m6-the-ladder.md) | Level 80 reached | Qwinnie earns her Atlan wand and villa on the climb. The timer freezes at 80. |
+| M7 | Preview | Continue to 126 and try new quests and hunting grounds as they become available |
 
-**What you can do today:** explore Dereth at any time of day, inside buildings and down into dungeons; cast any spell
-in the spell viewer; log in to the local server through retail's character screens; and play in the retail
-interface, with its chat, vitals, inventory, spellbook, map, combat window, vendors and shortcut bar; and use the
-fellowship tab and the house tab with their chat commands. The autopilot's villa purchase is built, but not yet seen
-live.
+**What you can do today.** Explore Dereth at any time of day, cast spells in the spell viewer, log in
+through the character screens, fight, trade and use the fellowship and house tabs. Qwinnie has bought a
+villa on a live climb.
 
-**The climb.** The level up job takes a new mage from the character screen to level 80, with the Atlan wand and a
-villa, and on to 126, with no help from the server.
-She starts at the Training Academy, then works up a ladder of hunting grounds: the Holtburg outskirts first, then
-the tusker dungeons up to the Tusker Holding. She moves to the next ground only when its portal lets her in and her
-own skill says she's ready. She goes home to sell and to buy spells and supplies, does quests along the way (kill
-tasks, tusk turn-ins, fetches and the Atlan wand's whole chain), and uses a buff bot in Holtburg. She casts only from
-her spell bar and drinks only from her hotbar, as a player would. If she dies, she re-arms, re-buffs, and works off
-her vitae one ground down before going back for her corpse. You can steer her by typing orders in the chat.
+**The climb.** Qwinnie starts in the Training Academy and hunts around Holtburg. Her level, travel time,
+equipment, spells and survival estimates influence which quest or dungeon she tries next. Koji buffs her
+and holds deposits. [Wren](docs/wren.md) works on spare equipment. Qwinnie casts from her spell bar,
+drinks from her hotbar and recovers her corpse after a death. In ordinary play, chat commands let you
+steer her. The timed sprint disables outside orders.
 
-**Not there yet:** most quests and NPC conversations, crafting, the rest of fellowships and housing beyond those two
-tabs, and some of retail's panels, which say "Not in Lifestone" for now. Creatures that crowd you can still jump back to where the server has them
-([physics](docs/physics.md)).
+**Still in development.** Many quests, NPC conversations, crafting recipes, housing and fellowship features
+and some interface panels remain unfinished. Creatures that crowd you can still jump back to where the
+server has them ([physics](docs/physics.md)).
 
 ## Highlights
 
@@ -70,11 +64,38 @@ tabs, and some of retail's panels, which say "Not in Lifestone" for now. Creatur
 
 ## Quick start
 
-Clone with Git and run everything from the repository root (written `<repo>` below). A downloaded ZIP works too,
-but run `Unblock-File` on it first, or PowerShell will refuse the scripts.
+Follow the [Windows](README.md#windows) or [Mac](README.md#mac) steps to install Git and PowerShell 7
+and clone the repository. Open **`Start.cmd`** or **`Start.command`** from that checkout. Both use
+[tools/start.ps1](tools/start.ps1). You can also use the launcher from a terminal.
 
-**1. Install** (no administrator rights needed):
+```powershell
+pwsh -NoProfile -File tools/start.ps1 -Mode Check
+pwsh -NoProfile -File tools/start.ps1 -Mode Explore -DatDir "path to your game folder"
+pwsh -NoProfile -File tools/start.ps1 -Mode Play
+pwsh -NoProfile -File tools/start.ps1 -Mode Gear
+pwsh -NoProfile -File tools/start.ps1 -Mode Sprint -PlanOnly
+```
 
+**Check** reports the prerequisites for local play. A missing tool returns a nonzero exit code. Select
+Explore or Play to accept the local SDK and editor downloads. **Gear** needs Git and the SDK only. The
+[package list](tools/first-run.json) pins downloads to hashes from the [.NET release index](https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/10.0/releases.json)
+and [Godot release](https://github.com/godotengine/godot/releases/tag/4.7.2-stable).
+The launcher checks each file before unpacking it into `cache/launcher/`. Tool paths apply to this launch
+and its children. The menu never changes your system PATH.
+
+For a new game folder, pass `-DatDir` to Explore or Play. Otherwise the launcher checks `LIFESTONE_DAT_DIR`,
+then the path saved in `cache/launcher/game-folder.txt`, then `client/`. The client and ACE setup both
+receive the same absolute path. To change the server’s data location, use the new folder on a launch
+with the backend stopped so setup can rewrite its configuration.
+
+### Manual setup
+
+Use these instructions to manage the tools yourself. The direct scripts below need access to the tools
+outside the launcher's private environment. Run commands from the checkout root (`<repo>`).
+
+**1. Install the tools.** Mac users can follow the [Mac guide](docs/macos.md).
+
+- Git for building the server.
 - Windows 10 or 11 (x64) and a GPU with Direct3D 12 or Vulkan.
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows).
 - The [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (see [`global.json`](global.json)). A per-user
@@ -84,8 +105,8 @@ but run `Unblock-File` on it first, or PowerShell will refuse the scripts.
   so it ends up at `<repo>\..\Tools\Godot_v4.7.2-stable_mono_win64\`. Anywhere else, set `$env:LIFESTONE_GODOT` to the
   executable or pass `-GodotExe <path>`.
 
-**2. Add your game files.** Copy these from your Asheron's Call folder (the one with `acclient.exe`) into
-`<repo>\client`, which git ignores:
+**2. Add your game files.** Set `LIFESTONE_DAT_DIR` to the absolute path of your own Asheron’s Call
+folder for this shell, or copy the files to `<repo>/client`. Git ignores that directory.
 
 | File | Needed | Contents |
 |---|---|---|
@@ -97,7 +118,7 @@ but run `Unblock-File` on it first, or PowerShell will refuse the scripts.
 They're opened read-only. At start-up the log's `dats open` line should read `iterations=p2072-c982-l994-h497`; other
 versions are untested.
 
-**3. Explore:**
+**3. Explore Dereth.**
 
 ```powershell
 pwsh -File tools\godot.ps1 -Run                                    # fly around Holtburg
@@ -106,8 +127,7 @@ pwsh -File tools\godot.ps1 -Run -GameArgs:'--scene=spellviewer'    # the spell v
 pwsh -File tools\godot.ps1 -Run -GameArgs:'--help'                 # every option
 ```
 
-**4. Play on the local server.** Set it up once (it builds ACE, unpacks a portable MariaDB and loads the world; see
-[server/README.md](server/README.md)), then play:
+**4. Play on the local server.** [Server setup](server/README.md) builds ACE, prepares MariaDB and loads the world.
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File server\setup-server.ps1
@@ -117,8 +137,15 @@ pwsh -File tools\play.ps1
 `play.ps1` starts the server if it isn't running, signs you in (the password never goes on a command line) and stops
 what it started when you quit.
 
-**5. Watch the climb:** `pwsh -File tools\climb.ps1 -PlanOnly` shows every step without starting anything; drop
-`-PlanOnly` to create a fresh climber and start her.
+**5. Preview the sprint.** `pwsh -File tools/sprint.ps1` prints the plan and checks prerequisites
+without making changes. `-PlanOnly` skips the checks as well. Use `-Platform macos -PlanOnly` to inspect
+the Mac plan on another machine.
+
+**Only in a dedicated world**, use the launcher’s Fresh sprint option to run it. The direct
+`tools/sprint.ps1 -Go` command authorizes the reset without a second prompt. It replaces Qwinnie and Wren,
+resets Koji’s bank for Qwinnie and clears the previous villa’s linked storage. `-TargetLevel 80` ends at
+the timed goal instead of continuing to 126. See [run history](docs/sprint-history.md) and the
+[verdict criteria](docs/milestones/m6-finalization.md#current-acceptance-criteria).
 
 ## Controls
 

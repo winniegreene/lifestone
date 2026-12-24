@@ -1765,13 +1765,18 @@ the caster in her hands. For a ring or bracelet the single-piece judge tries eac
 | Contribution | Points |
 |---|---|
 | Useful cantrip | 100 per tier from Minor (1) through Legendary (4) for an attribute or a useful trained, specialised or planned skill |
+| Melee defense imbue | 20 per piece, the same points per skill point as Minor Invulnerability (ACE spell 2550 gives +5). Each stacks independently of mana and Arcane Lore. |
 | Other defensive cantrip | 30 per tier for armour, wards, vitals and regeneration |
 | Base armour | Up to 10 per covered part, multiplied by `level / (level + ArmorReport.ArmorMod)` using the item's own armour level |
 | Resistances | Base armour points times one quarter of the sum of the mean protection across damage types and the mean on the ground, each protection limited to 0–2 |
 | Workmanship | `2 / sqrt(workmanship)` per armoured part with known positive workmanship. Lower is easier to tinker. |
 | Ordinary beneficial spell | `0.5 × (1 + power / (100 + power))` per built-in line. Even the strongest is worth less than a point because the mage casts her own buffs. |
 
-Only active lines count. An already lit piece keeps its magic. Otherwise the item needs current mana above one and
+The live and projected sheets also add one Melee Defense per imbued piece after the weapon modifier, following
+ACE `Creature.GetEffectiveDefenseSkill` and `GetDefenseImbues`. The [Peridot selection rule](wren.md#choosing-a-peridot-target)
+uses the same scoring for a simulated success as for the returned item.
+
+Only active spell lines count. An already lit piece keeps its magic. Otherwise the item needs current mana above one and
 must meet the activation requirements at the lore being evaluated. The strongest tier of each cantrip line and the
 strongest ordinary buff of each category count once. Item enchantments that act on individual pieces count separately.
 Temporary casts on gear supply no built-in spell points. The armour and resistance terms use the same underlying
@@ -2085,8 +2090,9 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   a class the higher spare goes first, so the k-th spare of any slot goes before the (k-1)-th of every other: with n
   distinct slots the keep holds a first spare of each before a second of any. A piece not counted ranks as a first
   spare. There is one order: the balance is a term of it, not a second ranking.
-- **The bank** (`BankBook.Deposits`): a wearable is banked only when the keep holds it and it casts a Major or better
-  cantrip of use to her, as `BankedKind.Kept`, the best rank first; a pin, a keep or a quest's material stays with
+- **The bank** (`BankBook.Deposits`) takes held pieces with a useful Major or better cantrip and, with
+  `travel_light` on (the default), unworn reserve armour and clothing with burden even without that cantrip.
+  `ReserveGear.MayStore` protects bound items and the current outfit. Pins, keeps and quest materials stay with
   her. With no keep acting (none planned yet this session, or the option off or in report) no wearable is banked or
   asked back but the pieces of the set she puts on. At the stop (`BuffBotStation`), between the held list and the
   gives, the room plan (`GearKeep.Room`) runs on the bot's free slots as read: the banked pieces not held are asked
@@ -2166,13 +2172,13 @@ piece. Casters are not the keep's: `CasterKeep` keeps one caster an element (doc
   a whole visit: the sale of the first visit at level 11 of run m6r10 held 12 pieces for the next visit, and the Foci of
   Artifice waited on the coin they would have brought.
 - **The villa** (`AutopilotScenario.VillaStoreList`, `KeepVillaTake`, `GearKeep.Villa`): gear goes to the chests only
-  when the keep holds it, it casts a Major or better cantrip of use to her (`GearKeep.VillaTakes`, the bank's own
-  test: a plainer piece the keep holds rides with her) and the bank cannot take it (off this trip's way, or the room
+  when the keep holds it, it passes the same storage test as the bank
+  and the bank cannot take it (off this trip's way, or the room
   plan sent it there), jewellery too. The chests keep the same ceiling, 80% of their item slots (`VillaFacts.ChestItems` a chest): a held piece that
   is no spare is always stored; a spare only while the chests stay at the ceiling or under, the highest share first,
   and one the ceiling refuses is the sale's. Villa pieces the keep does not hold join the storage trip's take-back,
-  and over the ceiling the stored spares come out with them, the lowest share first. The fill is read only when every
-  chest was seen this session; until then nothing is refused or trimmed. A piece the keep stores is recorded in the
+  and over the ceiling the stored spares come out with them, the lowest share first. The last complete count can
+  rule out a trip. Deposits require live counts for both chests. A piece the keep stores is recorded in the
   villa's book, and with the keep acting the trip records every weighed wearable it finds in an open chest, so the
   keep judges what the chests hold. With the keep on, gear no keep has judged yet is not stored.
 - **The log:** `gear-keep: holds '<name>' <place> as <reason>, worth <w> equipment points (<ground>)`, `gear-keep: not

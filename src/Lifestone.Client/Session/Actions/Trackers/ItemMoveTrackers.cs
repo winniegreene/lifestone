@@ -219,7 +219,7 @@ internal sealed class PickUpTracker(ActionHandle handle, uint item, uint contain
 
         if (api.State.Containers.Viewed is { } view)
         {
-            foreach (var entry in view.Entries)
+            foreach (var entry in view.AllEntries)
             {
                 if (entry.Guid == Item)
                 {
@@ -242,7 +242,7 @@ internal sealed class PickUpTracker(ActionHandle handle, uint item, uint contain
         var fromContainer = false;
         if (view is not null)
         {
-            foreach (var entry in view.Entries)
+            foreach (var entry in view.AllEntries)
             {
                 if (entry.Guid == Item)
                 {

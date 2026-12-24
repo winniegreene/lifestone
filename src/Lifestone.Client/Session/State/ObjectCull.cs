@@ -371,7 +371,7 @@ public sealed class ObjectCull
             return true;
         }
 
-        if (o.ContainerId is { } container && (container == self || (viewed != 0 && container == viewed)))
+        if (o.ContainerId is { } container && (container == self || state.Containers.Viewed?.HasContentsOf(container) == true))
         {
             return true;
         }

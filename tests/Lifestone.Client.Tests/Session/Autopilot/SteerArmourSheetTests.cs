@@ -101,10 +101,11 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
 
         // worn: the coat with its facts and the Strength its own enchantment gives her
         var coat = Assert.Single(root.GetProperty("worn").EnumerateArray(), w => w.GetProperty("guid").GetString() == SteerJson.Guid(Coat));
-        Assert.Equal(["guid", "name", "coverage", "slot", "icon", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "activates", "part_share", "effects"], Names(coat));
+        Assert.Equal(["guid", "name", "coverage", "slot", "icon", "burden", "examined", "al", "protections", "protections_base", "spells", "spell_ids", "cantrips", "activates", "part_share", "effects"], Names(coat));
         Assert.Equal(["chest", "upper_arm"], coat.GetProperty("coverage").EnumerateArray().Select(c => c.GetString()));
         Assert.Equal("ChestArmor|UpperArmArmor", coat.GetProperty("slot").GetString());
         Assert.Equal(["id", "underlay", "overlay", "type", "effects"], Names(coat.GetProperty("icon")));
+        Assert.Equal(100, coat.GetProperty("burden").GetInt32());
         Assert.Equal(ArmorType, coat.GetProperty("icon").GetProperty("type").GetUInt32());
         Assert.Equal((100, 100), (coat.GetProperty("al").GetProperty("base").GetInt32(), coat.GetProperty("al").GetProperty("now").GetInt32()));
         Assert.Equal(Types, Names(coat.GetProperty("protections")));
@@ -119,6 +120,7 @@ public sealed class SteerArmourSheetTests(ITestOutputHelper output)
 
         // the breastplate takes the coat off: her chest gains 240 - 120 at slash, her upper arms lose the coat's 120, and the coat's Strength goes with it
         var plate = carried[SteerJson.Guid(Plate)];
+        Assert.Equal(100, plate.GetProperty("burden").GetInt32());
         Assert.True(plate.GetProperty("wearable").GetProperty("ok").GetBoolean());
         var ifPlate = plate.GetProperty("if_worn");
         Assert.Equal(["parts", "effects", "effects_unread", "takes_off", "pinned_in_way"], Names(ifPlate));

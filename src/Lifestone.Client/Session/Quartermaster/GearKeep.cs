@@ -69,7 +69,10 @@ public sealed record GearKeepJob(uint Skill, string Name);
 /// <param name="Margin">The swap margin, in percent of the hour (<see cref="Grounds.LadderWearScore.SwapMargin"/>).</param>
 /// <param name="Storable">True for a piece the store may take: a cantrip of Major or better that is of use to her (docs/milestones/m6-finalization.md R8). A piece that is not is no spare.</param>
 /// <param name="Report">True for <c>--gear-spares=report</c>: a piece only the bar or the horizon lets go stays held as the lowest spare, and its line says "would".</param>
-public sealed record GearSpareTerms(int? HorizonLore, string HorizonWhy, double Margin, Func<OwnedArmour, bool> Storable, bool Report);
+public sealed record GearSpareTerms(int? HorizonLore, string HorizonWhy, double Margin, Func<OwnedArmour, bool> Storable, bool Report)
+{
+    internal bool ProjectPeridot { get; init; }
+}
 
 /// <summary>A piece's best showing in her fight score in the place of a piece she plans to wear (<see cref="GearKeep.Fantastics"/>).</summary>
 /// <param name="Backs">The planned piece's name.</param>
@@ -91,6 +94,7 @@ public sealed record FightShowing(string Backs, string Ground, double Share, dou
 public sealed record GearKeepPiece(OwnedArmour Piece, bool Held, GearKeepReason? Reason, double Worth, string Ground, GearLetGo Class, double Key, string Why)
 {
     internal string WorthUnit { get; init; } = "% of the hour";
+    internal PeridotUpgrade? Peridot { get; init; }
 
     /// <summary>The piece's guid (a banked piece's book guid).</summary>
     public uint Guid => Piece.Guid;
@@ -535,6 +539,8 @@ public static class GearKeep
             pieces = SlotSpares(pieces, spares);
             pieces = Fantastics(pieces, p => spares.Storable(p.Piece) ? shows.GetValueOrDefault(p.Guid) : null);
             pieces = [.. pieces.Select(p => shows.TryGetValue(p.Guid, out var shown) ? p with { Showing = shown } : p)];
+            if (spares.ProjectPeridot && !report && rating is not null)
+                PeridotUpgrade.Project(pieces, search, worn, inPool, vectors, context.Pinned, spares.Margin);
         }
 
         if (selected.Fast.Gear.HasValue)

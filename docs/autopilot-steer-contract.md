@@ -391,11 +391,11 @@ Until housing exists, `store` is recorded and acts as `keep`, so nothing is lost
   "dial": { "mode": "running", "state": "fight:den-fight", "decision": "...", "next_trigger": "...",
             "cycle": 3, "job": "level up (rung cave)", "seated_overlay": 7 },
   "place": { "class": "ground", "cell": "0x5C4300F1" },
-  "level": 24, "xp": { "total": 0, "unassigned": 0, "to_next": 0, "to_target": 0 }, "vitae": 1.0,
+  "level": 24, "xp": { "total": 0, "unassigned": 0, "level_share": 0.0, "to_next": 0, "to_target": 0 }, "vitae": 1.0,
   "vitals": { "health": [0, 0], "stamina": [0, 0], "mana": [0, 0] },
   "rung": { "key": "cave", "ground": "tusker-cave", "reason": "band", "held": false },
   "stock": [ { "name": "...", "held": 0, "trip_under": 0, "stop_under": 0, "keep": 0, "rule": "normal", "call": "none" } ],
-  "burden": 0.0, "free_slots": 0, "pyreals": 0,
+  "burden": 0, "capacity": null, "free_slots": 0, "pyreals": 0,
   "buffs": { "up": 0, "due": 0 },
   "overlay": { "version": 7 },
   "desk": { "open": true, "waiting": [ { "id": "o-000143", "kind": "trip", "line": "trip", "name": "waiting" } ], "running": null },
@@ -410,6 +410,10 @@ Until housing exists, `store` is recorded and acts as `keep`, so nothing is lost
   "registry": { "version": null, "built": [ "trip", "sell", "..." ] }
 }
 ```
+
+`xp.level_share` is the fraction of this level earned, from 0 to 1, or null without the XP range.
+`capacity` is her carrying capacity at current Strength with carrying augmentations, or null until
+Strength is available. The armour sheet also gives known item burden on the piece itself.
 
 M7 slice S2 (2026-11-22) adds, besides the fields above: `observe_only`; `place.landblock`, `xyz`, `indoors`, `place_key`, `place_name` and `ground_key`, with no run needed; `free_slots` from the pack's own read whenever the inventory's lists are known whole. `desk.waiting` lists the desk's orders not yet final and `queue` the runner's queue in brief: the active entry, a pause, the count and the next five (the whole queue is the `queue` sheet; `held`, `default` and `lease` fill in S3, S9 and S6). `threat` reads the one threat board: a lull is `recent_hits` 0, whatever list a creature is on. Each `sec` counter rises when the sheet it names would read differently. `state_version` rises with every change of the read model, positions included, so it is not a change signal. `boot` is the client's start, constant for the process: an event is named by `(boot, seq)`, and `seq` starts at 1 in each process. From M7 S4 a desk reopened after a fault keeps the boot and goes on from the closed desk's `seq` with no gap, tells none of the run's lines again, and starts each `sec` counter one above the closed desk's, never back to 0.
 

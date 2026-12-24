@@ -52,6 +52,8 @@ internal sealed partial class GameStateReducer
             return;
         }
 
+        if (ApplyGroundPackView(container, entries)) return;
+
         if (_state.Objects.TryGet(container, out var known))
         {
             if (self.Guid != 0 && known.ContainerId == self.Guid)
@@ -88,6 +90,24 @@ internal sealed partial class GameStateReducer
         {
             _log.Debug(SessionLog.Category, "a CloseGroundContainer for a container that is not viewed", new LogField("container", message.Container));
         }
+    }
+
+    private bool ApplyGroundPackView(uint pack, InventoryEntry[] entries)
+    {
+        // Storage sends all pack lists with the root. Preserve explicit opens of a
+        // subcontainer elsewhere (for example a sack in a corpse).
+        if (_state.Containers.Viewed is not { } root ||
+            !_state.Objects.TryGet(root.Guid, out var chest) || chest.Weenie.WeenieClassId != Housing.VillaFacts.StorageWcid ||
+            !root.Entries.Any(e => e.Guid == pack && e.ContainerType == 1)) return false;
+
+        var child = new ContainerView(pack, isGround: false, contentsNamed: true);
+        foreach (var entry in entries)
+            child.Add(new ContainerViewEntry(entry.Guid, entry.ContainerType, _state.Objects.TryGet(entry.Guid, out _)));
+        root.Packs[pack] = child;
+        _state.Containers.Pending.Remove(pack);
+        Changed();
+        Publish(new ContainerContentsChanged(root.Guid));
+        return true;
     }
 
     private void ApplySidePackView(uint pack, InventoryEntry[] entries)
@@ -139,6 +159,9 @@ internal sealed partial class GameStateReducer
         }
 
         views.Viewed = view;
+        foreach (var entry in entries)
+            if (entry.ContainerType == 1 && views.Pending.TryGetValue(entry.Guid, out var child))
+                ApplyGroundPackView(entry.Guid, child);
         Changed();
         if (wasOpen)
         {
@@ -176,13 +199,13 @@ internal sealed partial class GameStateReducer
 
                 ApplySidePackView(guid, entries);
             }
-            else
+            else if (!ApplyGroundPackView(guid, entries))
             {
                 OpenGround(guid, entries);
             }
         }
 
-        if (views.Viewed is { } viewed && viewed.Resolve(guid))
+        if (views.Viewed is { } viewed && (viewed.Resolve(guid) || viewed.Packs.Values.Any(p => p.Resolve(guid))))
         {
             Changed();
             Publish(new ContainerContentsChanged(viewed.Guid));
@@ -216,12 +239,16 @@ internal sealed partial class GameStateReducer
             return;
         }
 
-        var removed = container != viewed.Guid && viewed.Remove(item);
+        var removed = viewed.RemoveItem(item);
         var added = false;
-        if (container == viewed.Guid)
+        var target = container == viewed.Guid ? viewed : viewed.Packs.GetValueOrDefault(container);
+        if (target is not null)
         {
-            viewed.Remove(item);
-            viewed.Add(new ContainerViewEntry(item, ContainerTypeOfKnown(item), _state.Objects.TryGet(item, out _)), placement);
+            var type = ContainerTypeOfKnown(item);
+            target.Add(new ContainerViewEntry(item, type, _state.Objects.TryGet(item, out _)), placement);
+            if (type == 1 && target == viewed && _state.Self.Inventory.IsKnownContainer(item) &&
+                _state.Self.Inventory.ItemsIn(item).Count == 0)
+                viewed.Packs[item] = new ContainerView(item, isGround: false, contentsNamed: true);
             added = true;
         }
 
@@ -250,7 +277,7 @@ internal sealed partial class GameStateReducer
             Changed();
             Publish(new ContainerClosed(guid));
         }
-        else if (viewed.Remove(guid))
+        else if (viewed.RemoveItem(guid))
         {
             Changed();
             Publish(new ContainerContentsChanged(viewed.Guid));

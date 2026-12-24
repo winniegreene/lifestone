@@ -83,6 +83,7 @@ public static class HerSheetLive
             ManaConversionMod = manaMod,
             Defence = DefenceRead.Over(q, enchantments),
             MeleeDefenceMod = defenceMod,
+            MeleeDefenceImbues = worn.Count(p => p.MeleeImbued),
             HealthMax = Max(skills, MageTemplate.MaxHealth),
             StaminaMax = Max(skills, MageTemplate.MaxStamina),
             ManaMax = Max(skills, MageTemplate.MaxMana),

@@ -25,6 +25,11 @@ public static partial class SteerPicture
         w.WriteNumber("missed", missed);
         w.WriteNumber("retained", retained);
         w.WriteNumber("queued", queued);
+        if (paired && state.Self.Guid != 0)
+        {
+            w.WritePropertyName("tinkers");
+            WrenHistory.WriteStatus(w, state.Self.Guid);
+        }
 
         if (wren is null)
         {
@@ -34,6 +39,7 @@ public static partial class SteerPicture
         {
             w.WriteStartObject("wren");
             w.WriteString("name", TestAccounts.WrenCharacter);
+            w.WriteString("guid", SteerJson.Guid(wren.Owner));
             w.WriteString("at_utc", SteerJson.Utc(wren.AtUtc));
             WriteNullable(w, "level", wren.Level);
             w.WriteString("stage", wren.Stage);

@@ -91,8 +91,7 @@ internal sealed partial class GameStateReducer
             return;
         }
 
-        var viewed = _state.Containers.ViewedGuid;
-        if (into != 0 && viewed != 0 && into == viewed)
+        if (into != 0 && _state.Containers.Viewed?.HasContentsOf(into) == true)
         {
             if (Cull.Restore(guid))
             {

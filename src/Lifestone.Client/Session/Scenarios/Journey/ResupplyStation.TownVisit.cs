@@ -102,7 +102,8 @@ public sealed partial class ResupplyRun
 
         var later = Context.Facts.BuffBotOn?.Invoke() == true;
         var give = later ? 0 : BankBook.Deposits(S.State, id => Context.Spells.TryGetValue(id, out var info) ? info.Name : null, static _ => { }, plan, memory.Released).Count;
-        if (back + worn + give == 0)
+        var deliver = !later && WrenArmor.DeliveryDue(S, ground);
+        if (back + worn + give == 0 && !deliver)
         {
             Log("town visit: no bank touch: the bot holds no piece the gear keep lets go and none this outfit wears" + (later ? string.Empty : ", and she carries none to leave with him"));
             yield break;
@@ -114,7 +115,7 @@ public sealed partial class ResupplyRun
             yield break;
         }
 
-        Log(Text($"town visit: the bank touch before the sale: check before: the bot holds {back} piece(s) the gear keep lets go and {worn} this outfit wears; {give} to leave with him now; her packs have {PackView.ReceiveRoom(S.State)} free slot(s)"));
+        Log(Text($"town visit: the bank touch before the sale: check before: the bot holds {back} piece(s) the gear keep lets go and {worn} this outfit wears; {give} to leave with him now; Wren delivery due: {deliver}; her packs have {PackView.ReceiveRoom(S.State)} free slot(s)"));
         if (OutfitSearchModeOn(ground) == GearJudgeMode.On && _outfit is { } outfit)
         {
             ArmourSetMemory.For(S.State).Plan = outfit.Plan; // the bot gives back the pieces the set names: the visit's answer is the set from here on, as OutfitActs keeps it, so they come back and go on before the sale

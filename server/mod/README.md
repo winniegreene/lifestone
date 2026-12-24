@@ -165,6 +165,13 @@ and answers one reply once ACE has removed the rows. The rules (`Core/CharPurgeR
 | `character-online` | the character is online |
 | `not-pending-deletion` | the character is not marked for deletion: `DeleteTime` is 0 and it is not `IsDeleted` (delete it on the character screen first; the verb never deletes) |
 
+**Fresh Qwinnie only.** Between lookup and deletion bookkeeping, the level-one replacement clears the two
+storage chests of the previous Qwinnie on her own account. ACE drops ownership during deletion, so
+`FreshVilla` observes the original owner and instance before eviction. A missing ownership record after
+eviction, changed house, new owner, open chest or failed verification stops the purge. The mod verifies
+both the loaded inventories and ACE's persisted inventories. This requires the updated mod running before
+deletion. A resume never requests this purge and keeps the contents.
+
 The ACE path (`Verbs/CharVerb.cs`, each step safe while the server runs):
 
 1. **Lookup** through ACE's serialized shard queue (`GetCharacters(accountId, includeDeleted)`): the queue runs in order on one worker, so every save queued earlier, such as the throwaway's logoff saves and the delete's own, has landed before the lookup answers.

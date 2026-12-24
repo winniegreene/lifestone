@@ -304,7 +304,10 @@ public sealed record HerSheet
     }
 
     /// <summary>Her Melee Defense as ACE's evade roll reads it: the skill times the weapon's modifier.</summary>
-    public double? EffectiveMeleeDefence => Defence.Melee is { } melee ? melee * MeleeDefenceMod : null;
+    public double? EffectiveMeleeDefence => Defence.Melee is { } melee ? melee * MeleeDefenceMod + MeleeDefenceImbues : null;
+
+    /// <summary>ACE Creature.GetEffectiveDefenseSkill adds one per melee imbue after weapon modifiers.</summary>
+    public int MeleeDefenceImbues { get; init; }
 
     /// <summary>What her armour leaves of a hit of damage type <paramref name="element"/> on part <paramref name="part"/> of <see cref="ArmorReport.HitShares"/>; 1 when her armour is not read.</summary>
     public double ArmourOn(int element, int part)
@@ -521,6 +524,7 @@ public sealed record HerSheet
             CastCycles = r.CastCycles ?? ImmutableDictionary<uint, double>.Empty,
             Defence = r.Defence,
             MeleeDefenceMod = r.MeleeDefenceMod,
+            MeleeDefenceImbues = r.MeleeDefenceImbues,
             HealthMax = r.HealthMax,
             StaminaMax = r.StaminaMax,
             ManaMax = r.ManaMax,
@@ -571,6 +575,8 @@ internal readonly record struct HerRead(string Name, int Level)
     public DefenceRead Defence { get; init; }
 
     public double MeleeDefenceMod { get; init; } = 1.0;
+
+    public int MeleeDefenceImbues { get; init; }
 
     public uint HealthMax { get; init; }
 

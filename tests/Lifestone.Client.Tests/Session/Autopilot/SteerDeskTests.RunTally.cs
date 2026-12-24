@@ -31,6 +31,8 @@ public sealed partial class SteerDeskTests
         rig.Turn();
         var status = rig.Status;
         Assert.True(status.GetProperty("xp").TryGetProperty("to_target", out _));
+        Assert.True(status.GetProperty("xp").TryGetProperty("level_share", out _));
+        Assert.True(status.TryGetProperty("capacity", out _));
         Assert.Equal(JsonValueKind.String, status.GetProperty("run").ValueKind); // the run folder's name keeps its key
         var run = RunTally(rig);
         Assert.Equal(

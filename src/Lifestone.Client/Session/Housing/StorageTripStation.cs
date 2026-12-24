@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
@@ -34,7 +35,8 @@ namespace Lifestone.Client.Session.Housing;
 /// <param name="materials">The quest materials she keeps (<see cref="QuestMaterials"/>): never stored, taken back when found; null for none.</param>
 /// <param name="fetch">True when the trip is asked to fetch: it goes to the basement with nothing to store when a chest of the house is unseen this session or seen holding a material.</param>
 /// <param name="take">The pieces an order takes out of the chests (guids), or null for none.</param>
-public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = true, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null) : IStation
+/// <param name="fitPacks">Install missing villa packs during a normal storage errand returning home.</param>
+public sealed partial class StorageTripStation(IReadOnlyList<uint> items, bool back = true, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null, bool fitPacks = false) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "villa-storage";
@@ -78,16 +80,18 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return new Run(context, Items, back, Materials, Fetch, Take);
+        return new Run(context, Items, back, Materials, Fetch, Take, fitPacks && back && context.Character == "Qwinnie");
     }
 
-    private sealed class Run(JourneyContext context, IReadOnlyList<uint> items, bool back, QuestMaterials materials, bool fetch, IReadOnlyList<uint> take) : HouseLeg(StationName, context)
+    private sealed partial class Run(JourneyContext context, IReadOnlyList<uint> items, bool back, QuestMaterials materials, bool fetch, IReadOnlyList<uint> take, bool fitPacks) : HouseLeg(StationName, context)
     {
         private readonly List<string> _refused = [];
         private readonly List<string> _noRoom = [];
         private readonly List<uint> _took = [], _takeNoRoom = [], _takeFailed = [];
         private List<uint> _takeMissing = [];
         private VillaHouse? _house;
+        private GroundVendor? _packShop;
+        private int _installed;
         private int _moved, _chests, _taken, _takeRefused, _armourStored, _armourTaken, _keepStored, _bagsStored;
         private List<KeepItem> _left = [];
         private bool _lined;
@@ -136,7 +140,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
         private IEnumerable<ActionHandle?> ReadArmour(PlacedThing chest)
         {
             var read = 0;
-            foreach (var entry in S.State.Containers.Viewed!.Entries.ToList())
+            foreach (var entry in S.State.Containers.Viewed!.AllEntries.Where(e => e.ContainerType == 0).ToList())
             {
                 if (read >= ArmourReadsPerChest || Armour.Knows(entry.Guid) || !S.State.Objects.TryGet(entry.Guid, out var o) || o is null)
                 {
@@ -212,6 +216,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 }
 
                 _house = house;
+                if (fitPacks) _packShop = VillaPacks.Seller(Context);
                 Stage = "appraise";
                 var keep = new List<KeepItem>();
                 foreach (var guid in items)
@@ -234,7 +239,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                     Log($"storage: '{item.Name}' 0x{item.Guid:X8} stays in the packs: {StorageRule.StaysWhy(item, token)}");
                 }
 
-                var wanted = house.Chests.Where(ch => FetchWants(ch) || TakeWants(ch)).ToList();
+                var wanted = house.Chests.Where(ch => FetchWants(ch) || TakeWants(ch) || WantsPack(ch)).ToList();
                 var ordered = take.Count == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"; an order takes {take.Count} piece(s) out ({string.Join(", ", take.Select(g => $"0x{g:X8}"))})");
                 Log(string.Create(CultureInfo.InvariantCulture, $"storage: check before: {planned.Count} of {items.Count} items may go into a chest of house {house.HouseId}; {refusedEarly.Count} stay; {(fetch ? $"a fetch of quest materials asks {wanted.Count} of its {house.Chests.Count} chests ({materials.Count} weenie classes kept)" : "no fetch asked")}{ordered}; {wanted.Count} of its {house.Chests.Count} chests to open for them"));
                 if (planned.Count == 0 && wanted.Count == 0)
@@ -284,9 +289,24 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 }
 
                 var rest = planned.ToList();
-                foreach (var chest in house.Chests)
+                // Read unseen chests before authorizing any deposit. Visit a chest a second
+                // time only if it was surveyed before the shared allowance became known.
+                var survey = rest.Count == 0 ? [] : house.Chests.Where(c => !Memory.Read(c.Guid)).SkipLast(1).ToList();
+                foreach (var chest in survey)
                 {
-                    if (Failure is not null || (rest.Count == 0 && !Wants(chest) && !TakeWants(chest)))
+                    _chests++;
+                    foreach (var h in IntoChest(chest, [])) { yield return h; }
+                    if (Failure is not null) yield break;
+                }
+
+                foreach (var chest in house.Chests.Except(survey).Concat(survey))
+                {
+                    if (survey.Contains(chest))
+                    {
+                        if (rest.Count == 0 || Memory.Occupied(chest.Guid) >= Memory.Capacity(chest.Guid) ||
+                            Allowed(rest).Count == 0) continue;
+                    }
+                    if (Failure is not null || (rest.Count == 0 && !Wants(chest) && !TakeWants(chest) && !WantsPack(chest)))
                     {
                         continue;
                     }
@@ -296,7 +316,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                         Log($"storage: recovery=next-chest: {rest.Count} items left; to the next chest 0x{chest.Guid:X8}");
                     }
 
-                    _chests++;
+                    if (!survey.Contains(chest)) _chests++;
                     foreach (var h in IntoChest(chest, rest)) { yield return h; }
                 }
 
@@ -320,10 +340,12 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
 
                 if (rest.Count > 0)
                 {
-                    Log($"storage: the house's chests are full: {rest.Count} items stay in the packs ({string.Join(", ", rest.Select(r => r.Name))})");
+                    Log($"storage: no more storage room: {rest.Count} items stay in the packs ({string.Join(", ", rest.Select(r => r.Name))})");
                 }
 
-                Reason = rest.Count > 0 ? "chests-full" : planned.Count > 0 ? "stored" : _taken > 0 ? "fetched" : "looked";
+                Reason = rest.Count > 0
+                    ? Memory.Used(house) >= Memory.Capacity(house) ? "chests-full" : "storage-ceiling"
+                    : _moved > 0 ? "stored" : _taken > 0 ? "fetched" : _installed > 0 ? "packs-installed" : planned.Count > 0 ? "move-refused" : "looked";
                 var armour = ArmourSetMemory.For(S.State);
                 armour.Note(ArmourStoreEventKind.Stored, _armourStored);
                 if (_keepStored > 0)
@@ -355,12 +377,29 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 {
                     Stage = "back";
                     foreach (var h in GoHome()) { yield return h; }
+                    if (Failure is null && _installed > 0)
+                        foreach (var h in ReplacePacks()) { yield return h; }
                 }
+
+                if (Failure is null && planned.Count > 0 && _moved == 0 && _taken == 0 && _installed == 0)
+                    Fail(Reason, $"no transfers made for {planned.Count} planned deposits");
             }
             finally
             {
                 Emit();
             }
+        }
+
+        private List<KeepItem> Allowed(List<KeepItem> rest)
+        {
+            if (rest.Count == 0 || Memory.Used(_house, liveOnly: true) is not { } used) return [];
+            var keep = GearKeepMemory.For(S.State);
+            var plan = keep.Acts(OutfitScoreDesk.For(S.State).KeepMode) ? keep.Plan : null;
+            var priority = rest.Where(r => plan?.Of(r.Guid) is { Held: true, IsSpare: false } &&
+                !keep.Released.Contains(r.Guid)).Select(r => r.Guid).ToArray();
+            var byId = rest.ToDictionary(r => r.Guid);
+            return [.. VillaSchedule.Fits(priority, [.. byId.Keys], used, Memory.Capacity(_house))
+                .Select(g => byId[g])];
         }
 
         /// <summary>One chest: the walk, the open, the take-back of quest materials, the moves its room allows (removing the moved and the refused from <paramref name="rest"/>), the close.</summary>
@@ -384,7 +423,14 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 yield break;
             }
 
-            Memory.Saw(chest.Guid, view.Entries.Select(e => ThingOf(e.Guid)), S.Clock.Now);
+            foreach (var h in Until(() => VillaPacks.Ready(S.State, view), MoveSeconds)) { yield return h; }
+            if (!VillaPacks.Ready(S.State, view) || S.State.Containers.Viewed != view)
+            {
+                Fail("chest-unread", $"incomplete inventory for chest 0x{chest.Guid:X8} or its pack");
+                yield break;
+            }
+            Memory.Saw(chest.Guid, view.AllEntries.Select(e => ThingOf(e.Guid) with
+                { PackSlots = view.Packs.ContainsKey(e.Guid) ? VillaPacks.Slots(S.State, e.Guid) : 0 }), S.Clock.Now);
             foreach (var h in ReadArmour(chest)) { yield return h; }
 
             foreach (var h in TakeBack(chest)) { yield return h; }
@@ -395,13 +441,19 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 yield break;
             }
 
-            var inItems = still.Entries.Count(e => e.ContainerType == 0);
-            var inPacks = still.Entries.Count - inItems;
-            var (moves, refused) = StorageRule.Plan(rest, inItems, inPacks);
-            Log(string.Create(CultureInfo.InvariantCulture, $"storage: the chest 0x{chest.Guid:X8} holds {inItems} of {VillaFacts.ChestItems} items and {inPacks} of {VillaFacts.ChestPacks} packs: {moves.Count} moves, {refused.Count} wait"));
+            if (_packShop is not null && still.Entries.All(e => e.ContainerType == 0) && !rest.Any(i => i.IsPack))
+                foreach (var h in FitPack(still)) { yield return h; }
+            if (Failure is not null) yield break;
+            var inItems = still.AllEntries.Count(e => e.ContainerType == 0);
+            var inPacks = still.Entries.Count(e => e.ContainerType != 0);
+            var capacity = Memory.Capacity(chest.Guid);
+            var (moves, refused) = StorageRule.Plan(Allowed(rest), inItems, inPacks, capacity);
+            Log(string.Create(CultureInfo.InvariantCulture, $"storage: the chest 0x{chest.Guid:X8} holds {inItems} of {capacity} items and {inPacks} of {VillaFacts.ChestPacks} packs: {moves.Count} moves, {rest.Count - moves.Count} wait"));
             Stage = "move";
             foreach (var item in moves)
             {
+                var target = VillaPacks.Destination(S.State, still, item.IsPack);
+                if (target == 0 || S.State.Containers.Viewed != still) break;
                 rest.Remove(item);
                 if (!S.State.Self.Inventory.Contains(item.Guid) || S.State.Self.Inventory.TryGetEquipped(item.Guid, out _))
                 {
@@ -413,11 +465,13 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 var thing = ThingOf(item.Guid);
                 var record = S.State.Objects.TryGet(item.Guid, out var stored) && stored is not null ? SelfEquipJudge.CandidateOf(S.State, stored) : null; // read before the move: the chest's view carries no appraisal
                 var bag = S.State.Objects.TryGet(item.Guid, out var moving) && moving is not null && SalvageGoals.For(S.State).StoresBag(moving);
-                var move = S.Actions.MoveToPack(item.Guid, chest.Guid, 0, ActionSource.Automation);
+                var move = S.Actions.MoveToPack(item.Guid, target, 0, ActionSource.Automation);
                 yield return move;
-                foreach (var h in Until(() => !S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.Any(e => e.Guid == item.Guid), MoveSeconds)) { yield return h; }
+                bool Landed() => !S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed == still &&
+                    S.State.Containers.TryGet(target, out var destination) && destination.Contains(item.Guid);
+                foreach (var h in Until(Landed, MoveSeconds)) { yield return h; }
 
-                var landed = !S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } after && after.Entries.Any(e => e.Guid == item.Guid);
+                var landed = Landed();
                 if (move.Outcome is not { Kind: ActionOutcomeKind.Confirmed } || !landed)
                 {
                     _refused.Add("move-refused");
@@ -466,7 +520,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
             var c = CultureInfo.InvariantCulture;
             var found = new List<ChestItem>();
             var neverKeptRoom = PackView.MainPackFree(S.State) - GearKeep.TakeBackFreeSlots; // a note or a caster comes out only while her main pack keeps its free slots: no sale loot is dropped for one
-            foreach (var entry in S.State.Containers.Viewed!.Entries)
+            foreach (var entry in S.State.Containers.Viewed!.AllEntries.Where(e => e.ContainerType == 0))
             {
                 if (!S.State.Objects.TryGet(entry.Guid, out var o))
                 {
@@ -549,7 +603,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                 var mark = S.State.Chat.Total;
                 var move = S.Actions.MoveToPack(item.Guid, 0, 0, ActionSource.Automation);
                 yield return move;
-                foreach (var h in Until(() => S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.All(e => e.Guid != item.Guid), MoveSeconds)) { yield return h; }
+                foreach (var h in Until(() => S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && !v.ContainsItem(item.Guid), MoveSeconds)) { yield return h; }
 
                 if (!S.State.Self.Inventory.Contains(item.Guid))
                 {
@@ -561,7 +615,7 @@ public sealed class StorageTripStation(IReadOnlyList<uint> items, bool back = tr
                         Log($"storage: take back: recovery=pick-up-again: '{item.Name}' 0x{item.Guid:X8} was refused for room; room is made, one more move");
                         move = S.Actions.MoveToPack(item.Guid, 0, 0, ActionSource.Automation);
                         yield return move;
-                        foreach (var h in Until(() => S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && v.Entries.All(e => e.Guid != item.Guid), MoveSeconds)) { yield return h; }
+                        foreach (var h in Until(() => S.State.Self.Inventory.Contains(item.Guid) && S.State.Containers.Viewed is { } v && !v.ContainsItem(item.Guid), MoveSeconds)) { yield return h; }
                     }
                 }
 

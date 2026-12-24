@@ -44,19 +44,16 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-(Get-Process -Id $PID).PriorityClass = 'BelowNormal' # the server started below inherits it
+if ($IsWindows) { (Get-Process -Id $PID).PriorityClass = 'BelowNormal' }
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-$dotnet = 'dotnet'
-$userDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
-if (Test-Path (Join-Path $userDotnet 'dotnet.exe')) {
-    $env:DOTNET_ROOT = $userDotnet
-    $env:PATH = "$userDotnet;$env:PATH"
-    $dotnet = Join-Path $userDotnet 'dotnet.exe'
-}
+Import-Module "$PSScriptRoot/lib/Toolchain.psm1" -DisableNameChecking
+$env:DOTNET_ROOT = Find-LifestoneDotnetRoot
+$env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
+$dotnet = Join-Path $env:DOTNET_ROOT (Get-LifestoneExe)
 
 if ($NoPublish) {
     $current = Join-Path $repo 'cache\mcp\current.txt'
@@ -103,7 +100,7 @@ if ($BotDir) {
     $arguments += "--mcp-bot-dir=$BotDir"
 }
 
-if (-not $NoLive) {
+if ($IsWindows -and -not $NoLive) {
     $arguments += "--mcp-live-script=$(Join-Path $PSScriptRoot 'live-view.ps1')"
     $arguments += "--mcp-live-match=$LiveMatch"
 }

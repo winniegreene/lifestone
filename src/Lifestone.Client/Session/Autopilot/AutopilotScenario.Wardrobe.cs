@@ -42,6 +42,7 @@ public sealed partial class AutopilotScenario
         }
 
         _wardrobeState = session.State;
+        ReserveGear.For(session.State).TravelLight = _options.TravelLight;
         var wardrobe = Wardrobe.For(session.State);
         wardrobe.StateGround(_ground, _context.Spells); // M6 16 E5e2: the job's ground, for a rearm with no ground at hand (the recovery table, the recall home)
         var outfitDesk = OutfitScoreDesk.For(session.State);
