@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Tests.Session.Contracts;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
@@ -118,6 +119,29 @@ internal sealed partial class HuntScriptRig
         {
             var to = at.Frame.Origin + by;
             Moved(guid, o.Stamps, new CellFrame(CellAt(to) is not 0 and var cell ? cell : at.CellId, at.Frame with { Origin = to }));
+        }
+    }
+
+    private readonly Dictionary<uint, (double Metres, double Angle, double Next)> _runners = [];
+    private readonly ScriptedBodies _drawn = new();
+
+    /// <summary>The creature runs round him <paramref name="metres"/> off, and the server reports it five times a second, while its body is still drawn where it stands now.</summary>
+    public void RunsRound(uint guid, double metres)
+    {
+        _runners[guid] = (metres, 0, Now);
+        Session.UseBodies(_drawn.Stand(guid, Session.State.Objects.TryGet(guid, out var o) ? o.Position!.Value : default));
+    }
+
+    private void RunRound()
+    {
+        foreach (var (guid, (metres, angle, next)) in _runners.ToArray())
+        {
+            if (Now >= next && Session.State.Objects.TryGet(guid, out var o) && o.Position is { } at)
+            {
+                var (sin, cos) = Math.SinCos(angle);
+                MoveCreature(guid, Here.Frame.Origin + new Vector3((float)(metres * sin), (float)(metres * cos), 0) - at.Frame.Origin);
+                _runners[guid] = (metres, angle + 0.25, Now + 0.2);
+            }
         }
     }
 

@@ -305,6 +305,7 @@ internal sealed partial class HuntScriptRig : IDisposable
         if (Server.PlayerGuid is not null)
         {
             Fighter.Pump();
+            RunRound();
             Script();
         }
     }

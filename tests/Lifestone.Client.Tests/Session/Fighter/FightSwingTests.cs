@@ -49,6 +49,28 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.True(rig.Held(273, out _), "the coins of the corpse are in his pack" + rig.Tail(60));
     }
 
+    /// <summary>The one he swings at runs round him faster than the screen draws it. The server would send him after it, so he turns to the one beside him.</summary>
+    [Fact]
+    public void One_that_ran_off_on_the_server_is_not_swung_at_where_its_body_is_still_drawn()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 1.5, health: 300);
+            Slave(r, Second, 1.5, east: 1.5);
+            r.AttacksPlayer(First);
+            r.AttacksPlayer(Second);
+        });
+        Assert.True(rig.RunUntil(() => rig.Swings == 1, 30), rig.Tail(60));
+        var (runner, other) = rig.Attacks[^1].Target == First ? (First, Second) : (Second, First);
+        rig.RunsRound(runner, 9);
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal((1, true), (rig.Attacks.Count(a => a.Target == runner), rig.Attacks.Any(a => a.Target == other)));
+    }
+
     [Fact]
     public void Two_attackers_fall_one_after_the_other_and_he_keeps_the_one_he_swings_at_while_the_other_hits_him()
     {

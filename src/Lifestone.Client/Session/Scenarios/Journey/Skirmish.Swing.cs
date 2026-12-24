@@ -311,5 +311,5 @@ internal sealed partial class Skirmish
         }
     }
 
-    private CellFrame? PlaceOf(WorldObject o) => S.Live.At(o) ?? o.Position;
+    private CellFrame? PlaceOf(WorldObject o) => S.Live.OnServer(o) ?? o.Position;
 }

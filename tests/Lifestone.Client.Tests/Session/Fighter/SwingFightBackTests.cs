@@ -157,6 +157,27 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         Assert.Equal(2, targets.Zip(targets.Skip(1)).Count(p => p.First != p.Second) + 1); // one change of target: the second only after the first fell
     }
 
+    /// <summary>The hunt's rule for one that runs round him (<see cref="FightSwingTests"/>), in a fight-back.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public void One_that_ran_off_on_the_server_is_not_swung_at_where_its_body_is_still_drawn(Host host)
+    {
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 1.5, health: 300);
+            r.PlaceCreature(Second, "Tusker Guard", 1.5, 300, HuntScriptRig.TuskerSlave, eastMetres: 1.5); // its own name: a notice of an attack tells no more of who made it
+            r.AttacksPlayer(First);
+            r.AttacksPlayer(Second);
+        });
+        Assert.True(rig.RunUntil(() => rig.Swings == 1, 60), rig.Tail(60));
+        var runner = rig.Attacks[^1].Target;
+        rig.RunsRound(runner, 9);
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count == 2, 60), rig.Tail(60));
+
+        Assert.NotEqual(runner, rig.Attacks[^1].Target);
+        Clean(rig);
+    }
+
     [Theory]
     [MemberData(nameof(Hosts))]
     public void An_attacker_that_falls_to_one_blow_with_no_message_is_a_kill(Host host)

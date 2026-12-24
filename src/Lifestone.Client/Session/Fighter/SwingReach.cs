@@ -58,7 +58,7 @@ internal static class SwingReach
     private const float FloorStepMetres = 0.5f;
 
     /// <summary>
-    /// Whether the server would swing at <paramref name="target"/> from where the player's body stands. The distance is ACE's <c>GetCylinderDistance</c> (WorldObject_Use.cs:57): both bodies' Setup radii and heights times their scale.
+    /// Whether the server would swing at <paramref name="target"/> from where the player's body stands, by where the server has the target (<see cref="LivePositions.OnServer"/>). The distance is ACE's <c>GetCylinderDistance</c> (WorldObject_Use.cs:57): both bodies' Setup radii and heights times their scale.
     /// The line is ACE's <c>IsMeleeVisible</c>: his own body moved straight to the target's, which walls, ground, a step too high for him and other creatures stop.
     /// </summary>
     /// <param name="session">The session.</param>
@@ -179,7 +179,7 @@ internal static class SwingReach
         foreach (var o in session.State.Objects.All)
         {
             if ((o.ItemType & ItemTypeIds.Creature) != 0 && o.Guid != pair.Target && !o.IsSelf && (o.DescriptionFlags & WorldObjectTable.PlayerFlag) == 0 && (o.State & PhysicsState.Ethereal) == 0
-                && session.Live.At(o) is { } at && pair.Shots.Body(o) is { } body && Meets(in pair, in from, in at, in body))
+                && session.Live.OnServer(o) is { } at && pair.Shots.Body(o) is { } body && Meets(in pair, in from, in at, in body))
             {
                 return o;
             }
@@ -239,7 +239,7 @@ internal static class SwingReach
             return false;
         }
 
-        if (!objects.TryGet(target, out var it) || session.Live.At(it) is not { } there)
+        if (!objects.TryGet(target, out var it) || session.Live.OnServer(it) is not { } there)
         {
             missing = "the target's place is not known";
             return false;

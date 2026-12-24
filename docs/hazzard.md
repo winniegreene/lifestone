@@ -238,7 +238,9 @@ kills in which his stamina runs out.
 the corpse trip's fight is a hunt's. He takes first what he can swing at from where he stands and stays with it until it
 falls; one out of his reach he walks up to, and runs past when he is not there in 10 seconds
 (`Skirmish.FightBackDecisionSeconds`). The walk goes on, or another station's begins when his was dropped in the middle,
-once the run is over and the server holds no target.
+once the run is over and the server holds no target. What the two fights ask alike is written once: `SwingHand` has his
+reach, the request, when the way to a creature ends or is planned again and what follows a run, and `FieldStamina` has the
+drink in the middle of a fight.
 
 ### A run of swings
 
@@ -255,6 +257,11 @@ that asked for it: a run left behind counts and stops nothing of the next one's.
   asks only from inside the reach (`SwingReach.Read`). The way there is a walk of our own, to the place
   `SwingReach.StandFor` names: 3 m from the target, on ground he can stand on, in a clear line. At a ledge the client is
   stricter than the server: a drop of more than 0.6 m is in the way too, though his body steps down some of them.
+- **Where the target stands** is the server's word (`LivePositions.OnServer`). The body the client draws lags a fast
+  creature: a tusker that ran round him at 16 m/s was drawn beside him while the server's report, a fifth of a second old,
+  had it 11 m off, and the swing he asked for sent him after it. So the last report counts while the body stands farther
+  from it than anything runs in the time since (18 m/s). The server sends no report of a creature that keeps to him, and its
+  body answers.
 - **A charge that gets stuck** met something the client does not see. The run ends out of reach. No line past that place
   is read as clear or named again until the target has moved a metre.
 - **The end** is the message 0x01A7 with a code other than 0, and nothing else.
@@ -341,7 +348,7 @@ which (`IgnoreShield`). It covers his front half alone, and a blow from behind i
 
 **A swing carries him.** Its motion holds the target (`Player_Melee.cs` 420, `StickToObject`), and the client glides his body
 up to it, as retail's does. A swing from 4 m at a creature inside a cell the walk may not enter would carry him in. So one
-that stands there is swung at only when the glide stays out of that cell (`FightScenario.CarriedInto`). Else he steps to
+that stands there is swung at only when the glide stays out of that cell (`SwingHand.CarriedInto`). Else he steps to
 where it does, or drops the creature by name.
 
 **What only a caster does is passed over,** and the log says so once a fight: the choice of a bolt, a vulnerability, the

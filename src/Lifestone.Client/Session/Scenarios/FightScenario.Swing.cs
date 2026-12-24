@@ -354,7 +354,7 @@ public sealed partial class FightScenario
     /// <summary>Walks to where the server swings at the target. The last metres are the server's: it turns and charges him.</summary>
     private ScenarioStatus Approach(IGameSessionView session, double clock, in CellFrame here, in SwingReading reach)
     {
-        if (!session.State.Objects.TryGet(_target, out var it) || StandsAt(session, it) is not { } at)
+        if (!session.State.Objects.TryGet(_target, out var it) || session.Live.OnServer(it) is not { } at)
         {
             return LeaveAlone(session, clock, _target, "the server has not said where it stands");
         }
@@ -394,7 +394,7 @@ public sealed partial class FightScenario
 
     private ScenarioStatus ApproachStep(IGameSessionView session, double clock, in CellFrame here, FightWalkStatus walk)
     {
-        if (TargetGone(session.State.Objects, _target) || !session.State.Objects.TryGet(_target, out var it) || StandsAt(session, it) is not { } at)
+        if (TargetGone(session.State.Objects, _target) || !session.State.Objects.TryGet(_target, out var it) || session.Live.OnServer(it) is not { } at)
         {
             return LeaveTarget();
         }
@@ -471,7 +471,7 @@ public sealed partial class FightScenario
     private ScenarioStatus LeaveAlone(IGameSessionView session, double clock, uint guid, string why, bool moved = false)
     {
         var times = moved ? MaxAsidesByPlace : (_swingAside.TryGetValue(guid, out var before) ? before.Times : 0) + 1;
-        CellFrame? at = session.State.Objects.TryGet(guid, out var it) ? StandsAt(session, it) : null;
+        CellFrame? at = session.State.Objects.TryGet(guid, out var it) ? session.Live.OnServer(it) : null;
         var inReach = SwingReach.Read(session, guid).InReach;
         _swingAside[guid] = new SwingAside(why, at, inReach ? session.State.Self.Position : null, clock + SwingAsideSeconds, times);
         SwingAsides++;
@@ -487,7 +487,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        var itMoved = session.State.Objects.TryGet(guid, out var it) && StandsAt(session, it) is { } at && (aside.At is not { } then || at.ToGlobal().DistanceTo(then.ToGlobal()) > SwingHand.MovedMetres);
+        var itMoved = session.State.Objects.TryGet(guid, out var it) && session.Live.OnServer(it) is { } at && (aside.At is not { } then || at.ToGlobal().DistanceTo(then.ToGlobal()) > SwingHand.MovedMetres);
         return aside.Him is { } him
             ? !itMoved && session.State.Self.Position is { } here && here.ToGlobal().DistanceTo(him.ToGlobal()) <= SwingHand.MovedMetres
             : !(itMoved && aside.Times < MaxAsidesByPlace) && !Reach(session, guid).InReach;
@@ -524,7 +524,7 @@ public sealed partial class FightScenario
         var origin = here.ToGlobal();
         foreach (var o in session.State.Objects.All)
         {
-            if (!_targetWcids.Contains(o.Weenie.WeenieClassId) || StandsAt(session, o) is not { } at || at.ToGlobal().DistanceTo(origin) > _range || _pickExcluded.Contains(o.Guid))
+            if (!_targetWcids.Contains(o.Weenie.WeenieClassId) || session.Live.OnServer(o) is not { } at || at.ToGlobal().DistanceTo(origin) > _range || _pickExcluded.Contains(o.Guid))
             {
                 continue;
             }

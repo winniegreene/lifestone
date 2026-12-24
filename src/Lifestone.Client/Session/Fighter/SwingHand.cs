@@ -175,7 +175,7 @@ internal sealed class SwingHand(ILogSink log, string category)
     public static uint CarriedFrom(IGameSessionView session, in CellFrame here, uint target, Func<uint, bool>? noGo)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (noGo is null || session.Actions.Shots is not { } shots || !session.State.Objects.TryGet(target, out var it) || (session.Live.At(it) ?? it.Position) is not { } at
+        if (noGo is null || session.Actions.Shots is not { } shots || !session.State.Objects.TryGet(target, out var it) || (session.Live.OnServer(it) ?? it.Position) is not { } at
             || !session.State.Objects.TryGet(session.State.Self.Guid, out var self) || shots.Body(self) is not { } mine || shots.Body(it) is not { } its)
         {
             return 0;
