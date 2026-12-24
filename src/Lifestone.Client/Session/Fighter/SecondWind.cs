@@ -641,6 +641,8 @@ public sealed class SecondWind
         var owed = passes.ManaOwed(now, ahead: !inFight); // in a fight for his life only what is due now goes before the spell
         var multipliers = VitalsPolicy.RegenMultipliers(q);
         var lying = PullRestRule.HealthStance(RestPosture.Lie);
+        q.TryGetAttributeLevels(MageTemplate.Strength, out _, out var strength);
+        q.TryGetAttributeLevels(MageTemplate.Endurance, out _, out var endurance);
         var uses = Uses(state, inFight);
         var (healSeconds, healStamina, repays) = HealCost(state, health, healthMax, staminaMax, mana - owed, uses.Free);
         var taken = inHand ? Math.Max(0, (double)_healthFrom - health) : 0; // by the casts of this move, and not healed yet
@@ -648,7 +650,7 @@ public sealed class SecondWind
         {
             InFight = inFight,
             Repays = Math.Max(0, repays - taken),
-            LyingSeconds = 1 / VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health),
+            LyingSeconds = 1 / VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health, strength, endurance),
         };
         var pick = StaminaWays.Pick(_levels, in input, out why);
         if (pick is null && owed > 0 && StaminaWays.Pick(_levels, input with { Mana = mana }, out _) is not null)

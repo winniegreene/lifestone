@@ -476,21 +476,32 @@ unless it says off). Health to Stamina Self takes half his health, up to the lev
 - **The move between fights:** the wand in his hand, the spell, again while it still pays, sword and shield back, then healing
   kits until his health is at 85%, or at the vitals keeper's own line on a walk. With the wand still in his hand Heal Self
   goes in place of a kit where it heals more a second, the stamina a kit costs counted, and the mana pays the next cast too.
+- **What it costs in kits.** Health that nothing gives back at once comes back lying down, at 0.18 a second against 1.8 of
+  stamina before his attributes and enchantments (`VitalsPolicy.Regen`), so a cast is worth its time only with a heal behind
+  it (`WindInput.Repays`). Half the uses of a full kit are kept for his fights, ten of a Handy Healing Kit's twenty: between
+  fights the spell spends what he holds over that, and with no use free only as much health as Heal Self repays. In a fight
+  for his life it may spend them all (`SecondWind.Uses`).
 - **When.** Where his own buffs may be cast: nothing that can attack him within 24 m and no attack heard for 10 s
-  (`SwapQuiet`). A rest that begins sooner waits for that on his feet. An attack in the middle ends the move: the cast in
-  flight finishes, and sword and shield come back.
+  (`SwapQuiet`). A rest that begins sooner waits for that on his feet, and one that begins for his health alone asks for no
+  spell. An attack or a creature that comes within the 24 m ends the move: the cast in flight finishes, and sword and shield
+  come back.
 - **Which level.** The one that spares the most seconds of rest for each point of mana, its chance and what a fizzle costs
   counted (`StaminaWays.Pick`). Mana is what runs out over an hour, so the first level, with 4.5 stamina for a point of
   mana, goes until half his health is well over its cap of 50. None is cast that would leave him no more health than the
   largest blow of the creatures he saw here, or saw last, as he fights with his shield (`SecondWind.LargestBlow`). Before he
-  has seen any he casts none.
-- **Mana.** The lines of his own that are due have it first (`BuffPasses.ManaOwed`), and the log says when they stop the
-  spell.
+  has seen any he casts none. A change of hands is priced at a running average of those he has made, so one slow answer of
+  the server does not price the spell out.
+- **Mana.** The lines of his own go first (`BuffPasses.ManaOwed`), and the log says when they stop the spell. Between fights
+  that is what the due ones need and what those that stand will need as they come due, less what comes back until then: each
+  finds the mana it would have found without the spell. In a fight for his life only the due ones go first.
 - **Before a kit** on a walk, where his stamina is under a fifth of the health he misses: a kit takes that much of it, and at
   none it heals nothing.
-- **What it takes is no hit.** `OwnHealthSpent` keeps the count. The health trend adds it back. The emergency line, the guard,
-  the retreat, the survival layer and the race read the health he had before, until it is healed or something attacks him:
-  from then on they read his health as it is.
+- **What it takes is no hit.** `OwnHealthSpent` keeps the count, and the health trend adds it back. Its readers want three
+  things. The lines that break off what he does (the emergency line, the guard, the retreat, the survival layer, a trip's
+  fight, a fight station) read the health he had before, but only while the move runs, since it heals him itself. Once it is
+  over, healed or cut short, they read what he has. What weighs a fight (the race, how many he takes on, a heal in a fight)
+  reads what he has at all times; a cast on its way the race counts itself. What counts how low others brought him (the
+  comfort of a ground, `health_min`, `vitals_min`) reads the health from before until it is healed or something attacks him.
 - **Without** the spell, the wand, the components, the mana or the room in the pack he rests as described above. After a swap
   or a cast that failed the next try waits 60 s.
 
@@ -505,8 +516,17 @@ With his own buffs, a full bar of health and mana, none of stamina and a Handy H
 | 40 | 158 | 24 | I | 50, 45 | 4.4 | 19.4 s |
 | 60 | 194 | 19 | II | 97, 97 | 5.6 | 43.1 s |
 
-A model of the hour at level 30, with the 0.97 stamina a second that a live hunt there took, has him fight for 72% of it with
-the spell and for 63% with the rest alone, in 36 casts.
+Two hours of hunting by this code under his own buffs, with the 0.97 stamina a second that a live hunt at level 30 took
+(`SwordsmanStaminaHourTests` prints them):
+
+| Level | He fights, with the rest alone | With the spell | Casts an hour | Uses of a kit an hour |
+| --- | --- | --- | --- | --- |
+| 20 | 64.0% of the time | 68.9% | 37 | 37 |
+| 30 | 64.0% | 67.9% | 19 | 19 |
+| 40 | 64.1% | 67.8% | 15.5 | 11.5 |
+
+His lines stand as long either way: Impenetrability on what he wears for 92%, 89% and 86% of the time. The kits there never
+run out. The ten free uses of one Handy Healing Kit last 16 minutes at level 20, 32 at 30 and 52 at 40.
 
 **In a fight the race decides.** With his bar empty his defense counts as 0 and no kit heals him. The cast costs him the
 seconds without his shield, half his health, and leaves him the kits again. `RaceStamina.Walk` walks the fight without the
