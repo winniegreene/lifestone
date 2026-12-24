@@ -15,7 +15,7 @@ public enum TownStopPhase
     /// <summary>She may sell gear here or give an attuned piece back: the stop waits for the answer.</summary>
     Answer,
 
-    /// <summary>A vendor whose only task is a buy the purse could not pay before the sales (<see cref="ResupplyBuy.Rest"/>): after every gear sale, so the coin they brought pays it.</summary>
+    /// <summary>A vendor whose only task is a buy the purse could not pay before the sales (<see cref="ResupplyBuy.Rest"/>), or a healer with such a buy of kits or drinks, whatever loot he takes: after every gear sale, so the coin they brought pays it.</summary>
     Rest,
 
     /// <summary>The trade note seller: after every sale, so the notes take the coin the sales brought.</summary>
@@ -29,7 +29,7 @@ public enum TownStopPhase
 /// <param name="Gear">She may sell gear here: the outfit search's sale list is asked at this stop.</param>
 /// <param name="Return">An attuned piece goes back to this NPC.</param>
 /// <param name="Notes">She changes her coin into trade notes here.</param>
-/// <param name="Trade">She sells here the loot the armour math never weighs (trade goods, gems, weapons: not armour or jewellery), which needs no outfit answer: the stop comes first when the purse cannot pay the buys.</param>
+/// <param name="Trade">She sells here the loot the armour math never weighs (trade goods, gems, weapons: not armour or jewellery), which needs no outfit answer: the stop comes first when the purse cannot pay the buys, but for a healer whose own wares wait for the coin.</param>
 /// <param name="Swap">The Sack's swap is done here: its Pack is sold here and the empty Sack goes here. It needs every focus held, so its stop comes after the stops that buy one.</param>
 /// <param name="Foci">A focus is bought here.</param>
 /// <param name="Ust">An Ust is bought here, to salvage with.</param>
