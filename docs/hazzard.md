@@ -287,7 +287,9 @@ mage's rules, with his reach and his kill time in them.
 - **He walks up to one** by a planned walk, to 3 m in a clear line. The way is planned again when the creature has moved a
   metre. He gives one up that eight plans in a row bring him no nearer to.
 - **He swings** with the swing chosen for that creature, chosen anew at each start of a run. He keeps a target while he can
-  hit it. A change of target first stops the run and waits for its end. So does every end of the fight.
+  hit it. A change of target first stops the run and waits for its end. So does every end of the fight. A swing first waits
+  for his body to stand, 3 s at most: the server refuses one in the air (`Player_Melee.cs`, `IsJumping`), and begins none
+  for one that walks.
 - **The emergency is read each frame,** also in the middle of a run: a heal, a drink, a way out and a death come before the
   next swing. A kit or a drink is sent at once, since the server takes it beside a swing (`Healer.cs` 46-171). The swing under
   way still lands, and the next one ends the run ("A run of swings"). Then he swings again at the same creature. While the server
@@ -316,17 +318,26 @@ to the last one:
 - the largest hit, with all of them on him to the end. That is the margin for bad luck;
 - as they fall, what the way home needs from those that still stand.
 
-`SwingPackTests` holds it with every figure read from the live state. The deaths are the simulator's (`fight-sim packs`), with
-the bot's round and no heal:
+The hunt asks it before he goes to a creature (`FightScenario.GroupRule`), for that one and those its call wakes, with his
+health and his stamina as they are then. The walks ask it for what stands in their way.
+
+- **What is too much for him now** he leaves alone and rests for ("Before a pull", below).
+- **What he would not outlast from a full bar either** he leaves alone, and does not rest for it.
+- **What attacks him** he fights back, whatever the rule says.
+- An answer stands for a second. The tour does not lead round what he leaves alone.
+- `fight_group_rule = off` in the settings file turns the question off at the hunt's pick.
+
+`SwingPackTests` holds the rule with every figure read from the live state. The deaths are the simulator's (`fight-sim
+packs`, 2,000 fights each) for him as he stands at the level, with the bot's round and no heal:
 
 | Level | Creature | Kill, s | The rule takes on | He dies in | And in |
 |---|---|---|---|---|---|
-| 12 | Male Tusker (11) | 3.7 | 9 | 0.0% | 4.3% of 10 |
-| 12 | Tusker Crimsonback (1627) | 5.6 | 6 | 0.8% | 8.4% of 7 |
-| 12 | Goldenback Tusker (235) | 7.0 | 4 | 0.7% | 14.1% of 5 |
-| 35 | Olthoi Swarm Worker (24306) | 16.4 | 4 | 0.0% | 9.6% of 5 |
-| 35 | Tusker Guard (1629) | 8.9 | 8 | 0.0% | 6.9% of 9 |
-| 35 | Armored Tusker (11540) | 71.8 | 2 | 0.0% | 47.4% of 3 |
+| 12 | Male Tusker (11) | 3.7 | 10 | 0.4% | 19.9% of 11 |
+| 12 | Tusker Crimsonback (1627) | 5.6 | 6 | 0.5% | 4.6% of 7 |
+| 12 | Goldenback Tusker (235) | 7.0 | 4 | 1.0% | 17.1% of 5 |
+| 35 | Olthoi Swarm Worker (24306) | 16.5 | 4 | 0.0% | 0.7% of 5 |
+| 35 | Tusker Guard (1629) | 8.9 | 9 | 0.0% | 3.4% of 10 |
+| 35 | Armored Tusker (11540) | 72.9 | 2 | 0.0% | 1.8% of 3 |
 | 35 | Tusker Redeemer (22520) | 6.3 | 10 of 10 | 0.0% | |
 
 **What a creature does to him** is a mage's read (`LiveFightLine`) with what he holds in it (`SwingDefence`): his weapon's
@@ -371,7 +382,8 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
-  large share of a small health (`HitsInFront`).
+  large share of a small health (`HitsInFront`). While hits land and his health is at those 85% or over, the next swing goes
+  before a kit: a line as high as all his health would else have him heal every scratch.
 - **A leg of the hunt's tour** is dropped for the kit or the drink he would use now, as a mage's is for a drain in reach
   (`EmergencyDropsWalk`). With an empty pack he walks on.
 
@@ -406,7 +418,9 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
   under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
-  her mana, and he has no mana half. What ends it early, a hit or a creature in sight, holds until he is on his feet.
+  her mana, and he has no mana half. What ends it early, a hit or a creature in sight, holds until he is on his feet. A
+  creature that he leaves alone ("How many at once", above) ends none: he rests beside it on his feet. For one that is only
+  too much for now he rests from anywhere under the third line, until he would outlast it or both are back there.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
   the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
 - **Whether he can win** counts it, for a group before he goes to it and for the creatures on him now ("How many at once",
@@ -423,12 +437,16 @@ of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
 
 So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard, the
 keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and the
-panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`).
+panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`), and a quest's way
+out of its dungeon is the walk (`QuestRun`).
 
 He stays as well when the creatures on him fall before the command would be over and his health and his stamina outlast
 them, for they would have longer at him while he leaves (`LosingRaceAnswer.KillsBeforeWayOut`). With 28 health at level 14
 one Tusker Crimsonback takes 1.2 of it and two take 3.4, and he dies in none of 2,000 fights (`fight-sim packs`). What the
-dead took is no loss that goes on: with none left alive on him he rests (`LosingRaceInput.LossIsOver`). The guard reads the
+dead took is no loss that goes on: with none left alive on him he rests where he won (`LosingRaceInput.LossIsOver`), whatever
+his health is. Who is on him the fight knows: it holds each blow to the creature that struck it, where the server names the
+kind alone. So another of the kind that stands near and has done nothing to him is not counted, until an attack comes again
+(`AutopilotVitalsGuard.NobodyOnHim`). The guard reads the
 race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
 needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). Over the line it counts the kit or the drink he holds
 at what it gives him on the line, where he will use it: a kit gives a whole man nothing. A trip waits for its lull as a mage's
@@ -437,7 +455,9 @@ does.
 The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
 one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes
 (`TravelLeg.RunHome`). He sends it whatever his health is when no attacker was in reach for the command's own 15.06 seconds,
-and after a fight-back that killed nothing. The log and the panel say which.
+and after a fight-back that killed nothing. The log and the panel say which. The last resort (`LastResortRule`) sends the
+command without a question of its own: his one way home is the command, so it begins only after a way home that asked and
+failed, or from the guard, which asks first.
 
 **After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
 the bot he goes on as a mage does.

@@ -9836,6 +9836,7 @@ plays_as = other         ; other | climber | fighter: who climbs the ladder, a w
 cheat_free = on          ; on | off: for a climber, the server mod never grants her anything
 banks_with_buff_bot = on ; on | off: for a climber, she gives the buff bot pieces to hold
 own_buffs = on           ; on | off: the character casts its own buffs beside the buff bot's round
+fight_group_rule = on    ; on | off: a character that fights with a weapon goes only to what it would outlast as it is then
 endurance_for_coordination = off ; on | off: at creation, Endurance 100 and Coordination 10
 look = none              ; none | auburn-pigtails: her gender and face at creation
 gates = check            ; check | ignore
@@ -9969,6 +9970,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `cheat_free` | `on` \| `off` (default `on`; read for a climber only) |
 | | `banks_with_buff_bot` | `on` \| `off` (default `on`; read for a climber only) |
 | | `own_buffs` | `on` \| `off` (default `on`; off = no buff pass of its own, the buff bot's round is all it has) |
+| | `fight_group_rule` | `on` \| `off` (default `on`; for a character that fights with a weapon: the group rule at the hunt's pick, [hazzard.md](hazzard.md), "How a hunt goes") |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |
 | | `look` | `none` \| `auburn-pigtails` (default `none`; read when she is created, `ClimberLooks.All`) |
 | | `gates` | `check` \| `ignore` |

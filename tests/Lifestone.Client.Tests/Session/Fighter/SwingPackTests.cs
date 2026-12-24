@@ -1,4 +1,5 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Autopilot;
@@ -78,6 +79,48 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
 
         output.WriteLine($"level {level}, {name}: {pack[0].Why}; {pack[0].Stamina}; {rule.Why}");
         Assert.Equal(count, rule.Fits);
+    }
+
+    /// <summary>
+    /// The server names an attacker by its kind alone, so for some seconds after one struck him the live race counts all of the kind that stand in reach, and the rule adds none of them a second time. The fight knows which one it was: once that
+    /// one is dead and no attack has come since, nobody is on him, what it took goes on no longer, and the six are weighed as a pull.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Once_the_one_that_struck_him_is_dead_the_others_of_its_kind_are_not_on_him()
+    {
+        const uint crimsonback = 1627;
+        var (rig, view, guard) = Him(12, staminaRanks: true);
+        var name = Bestiary.Find(crimsonback)!.Identity.Name;
+        var pull = new List<WakeCreature>();
+        for (var i = 0u; i < 6; i++)
+        {
+            rig.Meets(First + i, crimsonback, name, 5);
+            var it = view.State.Objects.All.Single(o => o.Guid == First + i);
+            pull.Add(HostileCreatureFeed.WakeAt(it, it.Position!.Value, null, onHer: false));
+        }
+
+        var dead = false;
+        guard.NobodyOnHim = (_, _) => dead;
+
+        (int OnHim, bool Over, int Added, PullCall Call) Read()
+        {
+            Assert.True(guard.Race(view, view.Clock.Now, out var race, out _));
+            var rule = guard.Pull(view, view.Clock.Now, pull)!;
+            output.WriteLine($"{view.Clock.Now:0}: {race.Attackers} on him, {rule.Why}");
+            return (race.Attackers, race.LossIsOver, rule.Count, rule.Call);
+        }
+
+        Assert.Equal((0, false, 6, PullCall.Pull), Read());
+        rig.Struck(name, 9);
+        Assert.Equal((6, false, 0), (Read().OnHim, Read().Over, Read().Added));
+
+        rig.Kills(name);
+        dead = true;
+        Assert.Equal((0, true, 6, PullCall.Pull), Read());
+
+        rig.Passes(1);
+        rig.Struck(name, 9); // by one that the fight has not named yet
+        Assert.Equal((6, false, 0), (Read().OnHim, Read().Over, Read().Added));
     }
 
     /// <summary>In his own pass of buffs he holds a wand on purpose: the guard's question for his swing is answered in plain words, once, and no figure of it is missing.</summary>

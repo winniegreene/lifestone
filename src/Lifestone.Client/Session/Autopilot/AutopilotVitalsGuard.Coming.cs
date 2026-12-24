@@ -1,8 +1,11 @@
 using System.Globalization;
+using System.Numerics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.World;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -74,5 +77,39 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         return new ComingCreature(guid, name, metres, heard, incoming, largest, health, kill, $"{chase}; {incomingWords}; {killWords}") { Stamina = stamina };
+    }
+
+    /// <summary>
+    /// The group rule for the creatures one pull brings; null when he is not read. With nobody on him the pull is all that is weighed, and what a dead creature did to him is not. With somebody on him, one that the race counts already is
+    /// not added a second time.
+    /// </summary>
+    public PullAnswer? Pull(IGameSessionView session, double clock, IReadOnlyList<WakeCreature> pull)
+    {
+        ArgumentNullException.ThrowIfNull(pull);
+        if (!Race(session, clock, out var race, out _) || session.State.Self.Position is not { } here)
+        {
+            return null;
+        }
+
+        var at = here.ToGlobal();
+        var from = new Vector2((float)at.X, (float)at.Y);
+        var reads = new List<ComingCreature>(pull.Count);
+        foreach (var c in pull)
+        {
+            var metres = Vector2.Distance(from, c.Centre);
+            reads.Add(Coming(session, clock, c.Guid, metres, heard: false, "not awake yet") ?? new ComingCreature(c.Guid, c.Name, metres, false, null, 0, null, null, "the client no longer holds it"));
+        }
+
+        if (race.Attackers == 0 && !(race.IncomingPerSecond > 0))
+        {
+            race = PullOnPurpose.NobodyOnHer(in race);
+        }
+
+        foreach (var counted in race.Each.ToArray())
+        {
+            reads.RemoveAll(r => r.Guid == counted.Guid);
+        }
+
+        return PullOnPurpose.Decide(race, reads, session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var full) ? full : null);
     }
 }

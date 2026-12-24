@@ -73,6 +73,14 @@ public static partial class AutopilotPlain
     public static string WalksOutUnderAttack(string dungeon, CharacterRole role) =>
         $"Under attack, and {His(role)} health would not last the lifestone command: walking out of {dungeon} instead.";
 
+    /// <summary>What he sees is more than his health and his stamina hold now, so he does not go to it.</summary>
+    /// <param name="creature">The creature's name.</param>
+    /// <param name="count">How many come together, it among them.</param>
+    /// <param name="role">Whose words they are.</param>
+    public static string LeavesThemAlone(string creature, int count, CharacterRole role) => count == 1
+        ? $"{Upper(Article(creature))} is more than {His(role)} health and stamina hold right now: leaving it alone."
+        : string.Create(CultureInfo.InvariantCulture, $"A group of {count} with {Article(creature)} in it is more than {His(role)} health and stamina hold right now: leaving it alone.");
+
     private static string He(CharacterRole? role) => (role ?? CharacterRole.WarMage).Pronoun;
 
     private static string His(CharacterRole? role) => He(role) == "he" ? "his" : "her";

@@ -2061,7 +2061,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var exclusionsBeforePull = _pickExcluded.Count;
         if (!found)
         {
-            ExcludeLargePulls(session, in here);
+            ExcludeLargePulls(session, clock, in here);
         }
         var largePulls = _pickExcluded.Count - exclusionsBeforePull;
         _blockedThisPick.Clear();
@@ -2146,6 +2146,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             if (PullStep(session, clock, in here, defence) is { } pulled)
             {
                 return pulled; // M6 7 AX: the wanted trophy's pull, before the tour walks on (FightScenario.Pull.cs)
+            }
+
+            if (_groupLeftForNow && PullRestBegins(session, clock, in here, forGroup: true))
+            {
+                return ScenarioStatus.Running;
             }
 
             CarrierPreference(session); // M6 audit: the wanted tusk's carriers first (FightScenario.TrophyCarriers.cs)
@@ -2295,7 +2300,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _pickExcluded.Add(_killPendingGuid); // M6 sprint (m6-sight-one-read): the pick's own exclusion, so the sight drops no walk for a creature the pick would leave out
         }
 
-        ExcludeLargePulls(session, in here);
+        ExcludeLargePulls(session, clock, in here);
         _sightBlocked.Clear();
         for (var tries = 0; tries < MaxLinePicks; tries++)
         {

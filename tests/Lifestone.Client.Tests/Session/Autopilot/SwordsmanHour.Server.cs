@@ -97,7 +97,10 @@ internal sealed partial class SwordsmanHour
     private bool Busy => Now < _busyUntil - 1e-9;
 
     /// <summary>One blow more of the creature that is on him.</summary>
-    public void Smite(int blow) => Lands(_creatures.Values.First(c => !c.Dead), blow);
+    public void Smite(int blow) => Lands(_creatures.Values.First(c => !c.Dead && !c.Asleep), blow);
+
+    /// <summary>Another of the kind that stands so far off and does nothing until he strikes it.</summary>
+    public void Sleeper(double metres) => Comes(metres, 0, leaves: false).Asleep = true;
 
     private bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && !c.Dead;
 
@@ -296,6 +299,7 @@ internal sealed partial class SwordsmanHour
         var creature = _creatures[_held];
         var hit = Math.Min(Hits[Swings % Hits.Length], creature.Health);
         creature.Health -= hit;
+        creature.Asleep = false;
         _r.Server((p, s) => AceWireWriters.UpdateHealth(p, s, creature.Guid, (float)creature.Health / CreatureHealth));
         if (creature.Health == 0)
         {
@@ -342,7 +346,7 @@ internal sealed partial class SwordsmanHour
 
     private void Creatures()
     {
-        foreach (var c in _creatures.Values.Where(c => !c.Dead).ToArray())
+        foreach (var c in _creatures.Values.Where(c => !c.Dead && !c.Asleep).ToArray())
         {
             // one that leaves goes back the way it came once it is half dead, stands there, and comes again
             if (c.Leaves && c.Health < CreatureHealth / 2 && double.IsNaN(c.Left))
@@ -660,6 +664,8 @@ internal sealed partial class SwordsmanHour
         public double Left { get; set; } = double.NaN;
 
         public bool Leaves { get; init; }
+
+        public bool Asleep { get; set; }
 
         public bool Dead { get; set; }
     }
