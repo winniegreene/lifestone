@@ -415,9 +415,9 @@ public sealed partial class FightScenario
         }
 
         var metres = at.ToGlobal().DistanceTo(here.ToGlobal());
-        if (metres < _approachBest - SwingHand.MovedMetres)
+        if (SwingPatience.ComesNearer(ref _approachBest, metres))
         {
-            (_approachBest, _approachVainPlans, _approachVainArrivals) = (metres, 0, 0);
+            (_approachVainPlans, _approachVainArrivals) = (0, 0);
         }
 
         if (walk != FightWalkStatus.Walking)

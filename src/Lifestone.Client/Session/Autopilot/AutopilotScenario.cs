@@ -529,6 +529,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 ? (task.HuntKinds(_ground), task.Kill.HuntDepth)
                 : (AutomaticHunt() ? options.FirstPick.PlanFor(key) : null, null)
             : null;
+        context.Facts.HuntPlanPending = () => AutomaticHunt() && options.FirstPick.Holding;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
         _floorFoci = options.Role.StarterFociMask;
         _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, _floorFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run

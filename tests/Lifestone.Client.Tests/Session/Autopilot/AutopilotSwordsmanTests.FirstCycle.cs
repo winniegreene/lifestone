@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.Dat;
@@ -15,6 +16,7 @@ using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared;
+using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -73,27 +75,10 @@ public sealed partial class AutopilotSwordsmanTests
     [InlineData(true)]
     public void He_walks_out_and_the_jobs_fight_swings_at_the_creature_beside_him(bool ordered)
     {
-        const uint Creature = 0x80001001;
         using var dats = DatSet.Open();
         var (w, hands) = AfterHisFirstJourney();
-        var catalog = JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, w.Trip.Vendor.State.Policy);
         var held = hands.Held;
-        var script = w.Factory.Script!;
-        w.Spells = SpellTableData.Load(dats).Spells; // the station works out a mage's supplies from them, whoever fights
-        w.Factory.Script = spec =>
-        {
-            if (spec.Kind != StationKinds.DenFight)
-            {
-                return script(spec);
-            }
-
-            var arrival = w.Ground.ArrivalDestination().Location.Position;
-            var harness = w.Trip.Vendor.R.H.R;
-            var basis = ReducerHarness.Create(Creature, ReducerHarness.Stamps(), ReducerHarness.Position(arrival.CellId, arrival.Local.X, arrival.Local.Y + 2, arrival.Local.Z), name: "Drudge Slinker");
-            harness.Reducer.OnCreateObject(harness.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = w.Ground.Targets[0].Wcid, ItemType = 0x10, ObjectDescriptionFlags = 0x10 } }, isUpdate: false);
-            w.Trip.Vendor.R.Api.UseShots(new OpenFloor());
-            return catalog.Create(spec).Start(w.Context());
-        };
+        FightsForReal(w, dats, w.Context, () => StandsAtTheArrival(w));
         var options = Climb;
         if (ordered)
         {
@@ -110,6 +95,72 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(Creature, Assert.Single(sent, s => s.Kind == FakeSendKind.MeleeAttack).Guid);
         Assert.Contains(w.Lines, l => l.Contains("stage mode-melee", StringComparison.Ordinal));
         NothingOfAMages(w, hands, held);
+    }
+
+    /// <summary>He logs in on the ground beside a creature that strikes him, and the rating has picked no hunt yet. One fight answers it, and swings.</summary>
+    [RequiresDatsFact]
+    public void Struck_on_the_ground_before_his_first_hunt_is_picked_he_swings_back()
+    {
+        using var dats = DatSet.Open();
+        var (w, hands) = AfterHisFirstJourney();
+        JourneyContext? context = null;
+        FightsForReal(w, dats, () => context!, () => { });
+        var arrival = w.Ground.ArrivalDestination().Location.Position;
+        w.Trip.Vendor.StandAt(arrival.CellId, arrival.Local);
+        StandsAtTheArrival(w);
+        var options = Climb;
+        options.FirstPick.Arm(w.Trip.Context().Log, () => { });
+        context = w.Context();
+        var autopilot = new AutopilotScenario(options, w.Factory, context) { MinStintSeconds = 0, MinSaleSeconds = 0 };
+        var sent = w.Trip.Vendor.R.H.Net.Sends;
+        void Struck() => w.Trip.Vendor.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Slinker", 4, 0.1, 5, 4, false, 0));
+        ThreatBoard.For(w.Trip.View);
+        Struck(); // the blow that sends him to his fight
+
+        var again = false;
+        w.Run(autopilot, _ => sent.Any(s => s.Kind == FakeSendKind.MeleeAttack), 3000, _ =>
+        {
+            hands.Pump();
+            if (!again && (autopilot.CurrentRun as IStationInner)?.Scenario is FightScenario)
+            {
+                again = true;
+                Struck(); // the next one lands while he takes his stance, before the fight listens itself
+            }
+        });
+
+        Assert.True(options.FirstPick.Holding);
+        Assert.Equal(Creature, Assert.Single(sent, s => s.Kind == FakeSendKind.MeleeAttack).Guid);
+        Assert.Single(Started(w), "den-fight");
+    }
+
+    private const uint Creature = 0x80001001;
+
+    /// <summary>The job's fight station is the real one, over an open floor.</summary>
+    private static void FightsForReal(ApWorld w, DatSet dats, Func<JourneyContext> context, Action before)
+    {
+        var catalog = JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, w.Trip.Vendor.State.Policy);
+        var script = w.Factory.Script!;
+        w.Spells = SpellTableData.Load(dats).Spells; // the station works out a mage's supplies from them, whoever fights
+        w.Factory.Script = spec =>
+        {
+            if (spec.Kind != StationKinds.DenFight)
+            {
+                return script(spec);
+            }
+
+            before();
+            w.Trip.Vendor.R.Api.UseShots(new OpenFloor());
+            return catalog.Create(spec).Start(context());
+        };
+    }
+
+    /// <summary>A creature of the ground stands 2 m from its arrival.</summary>
+    private static void StandsAtTheArrival(ApWorld w)
+    {
+        var arrival = w.Ground.ArrivalDestination().Location.Position;
+        var harness = w.Trip.Vendor.R.H.R;
+        var basis = ReducerHarness.Create(Creature, ReducerHarness.Stamps(), ReducerHarness.Position(arrival.CellId, arrival.Local.X, arrival.Local.Y + 2, arrival.Local.Z), name: "Drudge Slinker");
+        harness.Reducer.OnCreateObject(harness.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = w.Ground.Targets[0].Wcid, ItemType = 0x10, ObjectDescriptionFlags = 0x10 } }, isUpdate: false);
     }
 
     /// <summary>Bodies on an open floor: nothing stands between two places.</summary>

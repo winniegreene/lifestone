@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
 using Lifestone.Tests.Shared;
@@ -69,6 +70,26 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Clean(rig);
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
         Assert.Equal((1, true), (rig.Attacks.Count(a => a.Target == runner), rig.Attacks.Any(a => a.Target == other)));
+    }
+
+    /// <summary>It struck him before the fight began and never again, and the hunt has no plan yet.</summary>
+    [Fact]
+    public void One_that_struck_him_before_the_fight_began_is_swung_at_though_the_hunt_has_no_plan()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt() with { HuntKinds = new HashSet<uint>(), HuntPlanPending = () => true }, ready: r =>
+        {
+            Slave(r, First, 1.5);
+            Slave(r, Second, 1.5, east: 1.5, name: "Tusker Guard");
+            ThreatBoard.For(r.Session);
+            r.HitsHim("Tusker Slave", 5);
+        });
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(First, a.Target));
+        Assert.True(rig.Lives(Second), rig.Tail(60));
     }
 
     [Fact]

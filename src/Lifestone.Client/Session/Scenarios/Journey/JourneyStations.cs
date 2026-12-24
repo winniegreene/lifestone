@@ -907,6 +907,7 @@ public static class JourneyStations
                         HuntKinds = collecting && kinds is not null
                             ? kinds.Concat(fight.WantCarriers.Where(w => fight.Want.Contains(w.Item)).Select(w => w.Creature)).ToHashSet()
                             : kinds,
+                        HuntPlanPending = kinds is null ? null : c.Facts.HuntPlanPending,
                     };
                     return _denFight = new FightScenario(
                         c.Spells,

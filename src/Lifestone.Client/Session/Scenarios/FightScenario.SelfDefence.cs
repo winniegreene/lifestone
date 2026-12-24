@@ -360,6 +360,61 @@ public sealed partial class FightScenario
         (swinger.LastAt, swinger.Heard, swinger.SwingAt, swinger.StruckAt, swinger.StruckClose) = (now, HeardSwing, now, now, true);
     }
 
+    /// <summary>
+    /// Makes the creatures the session heard attacking the player before this fight its attackers from the start. The fight hears only from its own start, so one that stands beside the player would be no attacker
+    /// until its next blow, and a fight with no target of its own would end first.
+    /// </summary>
+    private void TakeKnownAttackers(IGameSessionView session, double clock)
+    {
+        if (_options.DefendForgetSeconds <= 0)
+        {
+            return;
+        }
+
+        var board = ThreatBoard.For(session);
+        var known = new List<ThreatStander>();
+        board.Gather(session, new ThreatQuery(double.PositiveInfinity, _options.DefendForgetSeconds, ThreatHeard.Attacks, ThreatStanding.Attackers) { Skip = SetAside }, clock, known);
+        foreach (var it in known)
+        {
+            if (IsAttacker(it.Guid))
+            {
+                continue;
+            }
+
+            var heard = board.FindCreature(it.Guid);
+            var added = new Attacker(it.Guid, it.Name, it.HeardAt, heard?.LastHow ?? string.Empty);
+            if (heard is { SwingAt: var swungAt } && double.IsFinite(swungAt))
+            {
+                (added.SwingAt, added.StruckAt, added.StruckClose) = (swungAt, swungAt, true);
+            }
+
+            _attackers.Add(added);
+            _defenceLogged.Add(it.Guid);
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {it.Name} 0x{it.Guid:X8} attacked {clock - it.HeardAt:0.0} s before this fight began ({added.Heard}); fighting it before the targets"));
+        }
+    }
+
+    private bool _awaitsPlanLogged;
+
+    /// <summary>
+    /// True while the hunt's plan is still being made, for at most <see cref="FightOptions.DefendForgetSeconds"/> of the fight. A creature in reach began a fight with no plan, and while it stands there the next fight would begin at once.
+    /// </summary>
+    private bool AwaitsThePlan(double clock)
+    {
+        if (_options.HuntPlanPending?.Invoke() != true || clock - _fightStart > _options.DefendForgetSeconds)
+        {
+            return false;
+        }
+
+        if (!_awaitsPlanLogged)
+        {
+            _awaitsPlanLogged = true;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"hunt: the plan for {_ground.Key} is still being made and no creature attacks: the fight stands ready for one, {_options.DefendForgetSeconds:0.#} s at most"));
+        }
+
+        return true;
+    }
+
     /// <summary>The fight's own swing orders, read by <see cref="AttackerResolution.Resolve"/> without a copy.</summary>
     private readonly struct FightSwings(List<Attacker> attackers) : ISwingSource
     {

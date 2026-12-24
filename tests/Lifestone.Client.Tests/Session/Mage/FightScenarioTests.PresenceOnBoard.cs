@@ -171,7 +171,7 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
-    public void M6_16_E2_an_attack_heard_before_the_fight_stage_counts_for_the_board_where_the_list_had_not_begun_and_the_latest_attacker_is_named()
+    public void M6_16_E2_an_attack_heard_before_the_fight_stage_counts_for_the_list_and_the_board_and_the_latest_attacker_is_named()
     {
         var r = new Rig(fight: new FightOptions { DefendForgetSeconds = 30 });
         r.Add(TuskerGuid, TuskerSlave, OtherFloorCell, 90, hitsToKill: 100);
@@ -180,12 +180,12 @@ public sealed partial class FightScenarioTests
         var scenario = r.Scenario(new FakeWalk());
         r.Frame(scenario); // the first step makes the board: it hears from here, as the session's
         Assert.NotEqual("fight", scenario.Stage);
-        MeleeHit(r); // the Virindi hit her before the fight stage began: the fight's list was not hearing yet
+        MeleeHit(r); // the Virindi hit her before the fight stage began
         var heardAt = r.Now;
 
         ToTheFight(r, scenario);
 
-        Assert.Empty(ListOf(scenario)); // the list began at the fight stage
+        Assert.Equal([VirindiGuid], ListOf(scenario)); // the list begins with whom the session heard
         var before = Assert.NotNull(scenario.AttackerNow(r.View, heardAt + 1)); // the board is the session's: an attack heard before the list began counts
         Assert.Equal((VirindiGuid, heardAt), (before.Guid, before.At));
         Assert.True(scenario.AttackerOn(r.View, heardAt + 1));

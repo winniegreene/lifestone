@@ -1517,6 +1517,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             walk.Tour?.LeaveFar(_farRound, walk.FarRound);
         }
 
+        TakeKnownAttackers(session, clock);
         _walk?.Tour?.Seed(session.State.Objects, clock); // F4: the creatures already standing in their slots' cells were created before the fight (OnCreated hears only the fight's own), so their kills would pair by the death cell alone
         Enter("fight", clock);
         return ScenarioStatus.Running;
@@ -1918,7 +1919,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         // survival or retaliation on a voluntary target list.
         if (defence == DefenceMove.None && _options.HuntKinds is not null && _targetWcids.Count == 0)
         {
-            return Fail(session, $"fight: no eligible target on {_ground.Key} for the current hunt");
+            if (!AwaitsThePlan(clock))
+            {
+                return Fail(session, $"fight: no eligible target on {_ground.Key} for the current hunt");
+            }
+
+            defence = DefenceMove.Hold;
         }
 
         if (defence == DefenceMove.Hold)

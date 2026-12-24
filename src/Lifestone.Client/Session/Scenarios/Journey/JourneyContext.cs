@@ -691,6 +691,9 @@ public sealed class JourneyFacts
     private FightOptions _combatOptions = new() { LiveCap = true };
     internal Func<int>? LadderBoltCap { get; set; }
     internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
+
+    /// <summary>True while the rating behind <see cref="HuntPlan"/> is still being made.</summary>
+    internal Func<bool>? HuntPlanPending { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {
