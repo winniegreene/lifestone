@@ -10,17 +10,17 @@ using Xunit;
 namespace Lifestone.Client.Tests.Session.Rating;
 
 /// <summary>
-/// The ground one who swings picks for himself at each level, on his own sheets (<see cref="SwordsmanSheet"/>), the way in counted: his ladder file's grounds, the one he leaves them for in a dungeon, and every outdoor ground. The
+/// The ground one who swings picks for himself at each level, on his own sheets (<see cref="SwordsmanSheet"/>), the way in counted: his ladder file's grounds, those he leaves them for in a dungeon, and every outdoor ground. The
 /// whole catalogue gives the same picks.
 /// </summary>
 public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
-    private const string Redoubt = "holtburg-redoubt", Lodge = "tusker-lodge", Cave = "tusker-cave", Abode = "tusker-abode", Quarters = "tusker-quarters", Barracks = "tusker-barracks", Crag = "crystalline-crag";
+    private const string Redoubt = "holtburg-redoubt", Lodge = "tusker-lodge", Cave = "tusker-cave", Abode = "tusker-abode", Quarters = "tusker-quarters", Barracks = "tusker-barracks", Crag = "crystalline-crag", Retreat = "tusker-retreat", Den = "black-spawn-den-sho";
 
     private static IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)>? s_maps; // seconds a map: built once for the class
 
     private IReadOnlyList<(HuntingGround Ground, GroundMapRead Map)> Maps => s_maps ??= [.. GroundCatalog.All
-        .Where(g => g.Outdoor is not null || g.Key is Redoubt or Lodge or Cave or Abode or Quarters or Barracks)
+        .Where(g => g.Outdoor is not null || g.Key is Redoubt or Lodge or Retreat or Cave or Abode or Quarters or Den or Barracks)
         .OrderBy(g => g.Key, StringComparer.Ordinal)
         .AsParallel().AsOrdered()
         .Select(g => (g, new RatedGroundMaps(fixture.Dats, null).For(g)))];
@@ -37,20 +37,24 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         return (pick, rated.ToDictionary(r => r.Key));
     }
 
+    /// <summary>
+    /// <paramref name="ground"/> is what pays him the most, and he goes there when it pays enough more than his ladder's own (<paramref name="leaves"/>). Where the others of a pack stand is not known (<see cref="SheetSwing.BehindTodo"/>):
+    /// with every blow past his shield he picks <paramref name="bare"/>.
+    /// </summary>
     [RequiresDatsTheory]
-    [InlineData(5, Redoubt, Redoubt)]
-    [InlineData(6, Redoubt, Redoubt)]
-    [InlineData(10, Lodge, Lodge)]
-    [InlineData(12, Cave, Lodge)]
-    [InlineData(20, Abode, Abode)]
-    [InlineData(30, Abode, Quarters)]
-    [InlineData(40, Barracks, Barracks)]
-    [InlineData(60, Barracks, Crag)]
-    public void He_picks_his_own_ground_and_leaves_home_for_it(int level, string rung, string ground)
+    [InlineData(5, Redoubt, Redoubt, false, Redoubt)]
+    [InlineData(6, Redoubt, Redoubt, false, Redoubt)]
+    [InlineData(10, Lodge, Retreat, false, Retreat)]
+    [InlineData(12, Cave, Retreat, true, Retreat)]
+    [InlineData(20, Abode, Abode, false, Abode)]
+    [InlineData(30, Abode, Den, true, Quarters)]
+    [InlineData(40, Barracks, Barracks, false, Barracks)]
+    [InlineData(60, Barracks, Crag, true, Crag)]
+    public void He_picks_his_own_ground_and_leaves_home_for_it(int level, string rung, string ground, bool leaves, string bare)
     {
         var (pick, _) = Pick(level);
 
-        Assert.Equal((rung, ground, rung != ground), (Rung(level), pick.Best?.Key, pick.Leaves));
+        Assert.Equal((rung, ground, leaves), (Rung(level), pick.Best?.Key, pick.Leaves));
         Assert.InRange(pick.Best!.KillsPerHour, 90, 260);
 
         // his first departure waits for a pick and goes with this one
@@ -62,10 +66,9 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         Assert.False(gate.Unavailable(ground));
         Assert.NotEmpty(gate.PlanFor(ground)!);
 
-        // where the others of a pack stand is not known (SheetSwing.BehindTodo): with every blow past his shield he goes to the same ground
         var him = SwordsmanSheet.At(level, fixture.Dats);
-        var bare = (him with { Swing = him.Swing! with { Shield = [] } }).Over(HerTables.FromDats(fixture.Dats, string.Empty));
-        Assert.Equal(ground, Pick(bare, SwordsmanSheet.Body(level)).Pick.Best?.Key);
+        var unshielded = (him with { Swing = him.Swing! with { Shield = [] } }).Over(HerTables.FromDats(fixture.Dats, string.Empty));
+        Assert.Equal(bare, Pick(unshielded, SwordsmanSheet.Body(level)).Pick.Best?.Key);
     }
 
     /// <summary>His first settings file lets the rating send him to some of the grounds only (<c>[Grounds]</c>). It leaves him one he survives at every level, so he does not stand at home for want of a hunt.</summary>
