@@ -49,10 +49,11 @@ public sealed partial class AutopilotScenario
     {
         var read = ReadBotLines(session, profile).Words();
         _buffOptions ??= _options.Buff ?? new BuffOptions();
-        var casts = BuffReads(session).PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
+        var cycle = BuffReads(session);
+        var casts = cycle.PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
         if (casts == 0)
         {
-            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: nothing of hers is due ({read}) (m6-bot-fail-own-pass)");
+            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: {(cycle.LinesDue ? "the mana does not pay for the lines that are due" : "nothing of hers is due")} ({read}) (m6-bot-fail-own-pass)");
             return null;
         }
 
@@ -154,13 +155,14 @@ public sealed partial class AutopilotScenario
         List<string> up = [], down = [], none = [], left = [];
         foreach (var line in _botLineStates)
         {
-            if (!covers(line.Line.Name))
+            var name = line.Line.Name;
+            if (!covers(name))
             {
                 continue;
             }
 
-            var waits = ledger.LeftAtLimit(line.Line.Name, now); // as PassLinesDown counts them: a line the last pass left at its mana limit is never a stop (M6 7 AN)
-            (line.Active ? up : waits ? left : _botLineCasts.Contains(line.Line.Name) ? down : none).Add(line.Line.Name);
+            var waits = ledger.LeftAtLimit(name, now); // as PassLinesDown counts them: a line the last pass left at its mana limit is never a stop (M6 7 AN)
+            (line.Active ? up : waits ? left : _botLineCasts.Contains(name) ? down : cycle.DueNames.Contains(name) ? left : none).Add(name);
         }
 
         return new BotLinesRead(up, down, none, Math.Max(0, of - up.Count - down.Count - none.Count - left.Count), LeftAtLimit: left);

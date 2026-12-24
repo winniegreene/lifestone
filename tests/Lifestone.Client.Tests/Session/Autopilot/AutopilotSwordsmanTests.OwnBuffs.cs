@@ -1,5 +1,6 @@
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -7,6 +8,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared.Net;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -85,6 +87,35 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith(AutopilotScenario.OwnPassPrefix + "passed over: the mana does not pay for the lines that are due: ", StringComparison.Ordinal)));
         Assert.Equal(pass, context!.Facts.PassAtHomeDue!(w.Trip.View) is not null);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+    }
+
+    /// <summary>
+    /// The bot's stop failed, so the lines of its round are his own pass's too. An empty pool pays for none: they are named as waiting for the mana, none is counted down, and no pass is made and none is tried again. The other row is the
+    /// same visit with his mana full.
+    /// </summary>
+    [Theory]
+    [InlineData(0u, false)]
+    [InlineData(60u, true)]
+    public void After_a_failed_stop_at_the_bot_an_empty_pool_begins_no_pass(uint mana, bool pass)
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (prime, context) = (w.Prime!, (JourneyContext?)null);
+        w.Prime = c => prime(context = c);
+        var sheet = SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 60, mana);
+        w.Trip.Vendor.H.Describe(sheet with { Skills = [.. sheet.Skills.Where(s => s.Id != MageTemplate.LifeMagic), new SkillDesc(MageTemplate.LifeMagic, 600, 1, SkillRules.TrainedClass, 0, 10, 0, 0)] });
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        autopilot.Step(w.Trip.View, w.Now);
+        var owner = context!.Facts.BotStopOwner!;
+
+        owner.ReportAttempt(w.Trip.View, landed: false, retrying: false);
+        var read = owner.ReadBotLines(w.Trip.View, BuffBotWire.Sword);
+        var run = owner.OwnPass(w.Trip.View, BuffBotWire.Sword);
+
+        output.WriteLine(read.Words());
+        Assert.Equal((pass, true, pass), (read.Down.Count > 0, read.LeftAtLimit is { Count: > 0 }, run is not null));
+        Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith("buff bot: her own pass after the failed stop: none: the mana does not pay for the lines that are due (", StringComparison.Ordinal)));
     }
 
     /// <summary>
