@@ -111,12 +111,12 @@ internal sealed class SwingRun : IDisposable
     private readonly ILogSink _log;
     private readonly SwingHold _hold;
     private readonly List<IDisposable> _subscriptions = [];
+    private readonly Dictionary<uint, string> _said = [];
     private SwingAsk? _ask;
     private SwingRequest _request;
     private string _name = string.Empty;
     private Stage _stage;
     private SwingReport _report;
-    private (uint Target, string What) _said;
     private SwingEnd _verdict;
     private string _verdictWhy = string.Empty;
     private double _askAt;
@@ -332,14 +332,14 @@ internal sealed class SwingRun : IDisposable
             if (!_saidLate)
             {
                 _saidLate = true;
-                _said = default;
+                _said.Clear();
                 Say(string.Create(CultureInfo.InvariantCulture, $"waits up to {late:0.00} s: the server may end the attack before this one a second time"));
             }
 
             return;
         }
 
-        _said = default;
+        _said.Clear();
         _killNotice = false;
         _signs = 0;
         _signAt = now;
@@ -591,11 +591,11 @@ internal sealed class SwingRun : IDisposable
         Say(r.Code == 0 ? line : line + string.Create(CultureInfo.InvariantCulture, $", the server's last error 0x{r.Code:X2}"), loud);
     }
 
-    /// <summary>A fight asks every tick, so the same reason at the same target is said once, until an attack goes out.</summary>
+    /// <summary>A fight asks every tick, and at each of those round him in turn. So the same reason at the same target is said once, until an attack goes out.</summary>
     private bool SaidBefore(uint target, string what)
     {
-        var before = _said == (target, what);
-        _said = (target, what);
+        var before = _said.TryGetValue(target, out var said) && said == what;
+        _said[target] = what;
         return before;
     }
 

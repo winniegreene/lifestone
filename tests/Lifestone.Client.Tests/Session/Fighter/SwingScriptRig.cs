@@ -178,12 +178,12 @@ internal sealed class SwingScriptRig : IGameSessionView
 
     public IEnumerable<string> Lines => Log.Entries.Where(e => e.Category == "swing").Select(e => e.Message);
 
-    /// <summary>A creature <paramref name="gap"/> metres from his body, each on its own side of him, so that none stands in another's way.</summary>
+    /// <summary>A creature <paramref name="gap"/> metres from his body, on a side of him where no other stands, so that none is in another's way.</summary>
     public void Place(uint guid, string name, float gap)
     {
         A.Creature(guid, name);
+        _sides[guid] = Sides.First(s => !_creatures.Keys.Any(c => c != guid && _sides[c] == s));
         _creatures[guid] = (name, true);
-        _ = _sides.TryAdd(guid, Sides[_sides.Count % Sides.Length]);
         Step(guid, gap);
     }
 

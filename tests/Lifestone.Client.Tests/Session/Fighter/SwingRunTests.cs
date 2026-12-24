@@ -585,6 +585,20 @@ public sealed class SwingRunTests
     }
 
     [Fact]
+    public void Targets_asked_for_in_turn_are_each_said_once()
+    {
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.OtherName, 5f);
+        _rig.LineClear = false;
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.False(Start(i % 2 == 0 ? SwingScriptRig.Target : SwingScriptRig.Other));
+            _rig.Run(_run, 0.1);
+        }
+
+        Assert.Equal(2, _rig.Lines.Count());
+    }
+
+    [Fact]
     public void An_end_after_a_wait_is_said_though_the_same_reason_was_said_before()
     {
         _rig.Place(SwingScriptRig.Other, SwingScriptRig.OtherName, 5f);
