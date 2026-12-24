@@ -15,12 +15,24 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
+/// <summary>Not parallel: a real pass states what it burns in <see cref="ComponentNeeds.Shared"/>, and the supply counters of every autopilot in the process read it.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SharedComponentNeedsCollection
+{
+    public const string Name = "The components the passes burn (not parallel)";
+}
+
 /// <summary>
 /// His buff pass where the autopilot drives it (docs/hazzard.md, "His own buffs"): no fight begins with the wand in his hand however the pass's station ended, and no fight is stopped for a line he cannot cast. The buff station is the
 /// journey's own where a test says so.
 /// </summary>
-public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
+[Collection(SharedComponentNeedsCollection.Name)]
+public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>, IDisposable
 {
+    private readonly BurnPlan _before = ComponentNeeds.Shared.Plan;
+
+    public void Dispose() => ComponentNeeds.Shared.StatePlan(_before);
+
     private const string Ground = "tusker-lodge";
     private const string Armed = "Training Dirk + Round Shield";
 

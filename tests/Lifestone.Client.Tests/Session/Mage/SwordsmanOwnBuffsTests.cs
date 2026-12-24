@@ -450,20 +450,14 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         {
             var read = t.Pass();
             read.FieldDamageTypes = field;
-            var dueNow = read.RebuffDue(t.Now, 300);
-            if (dueNow.Count == 0)
+            if (read.RebuffDue(t.Now, 300).Count == 0)
             {
                 t.Tick(5);
                 continue;
             }
 
-            var (start, casts, said) = (t.Now, t.Caster.Answered.Count, t.R.H.Log.Lines.Count());
+            var (start, casts) = (t.Now, t.Caster.Answered.Count);
             Assert.Equal(BuffStatus.Done, t.Run(read));
-            if (t.Caster.Answered.Count == casts && empty == 0)
-            {
-                output.WriteLine("EMPTY PASS due " + string.Join(", ", dueNow) + "\n" + string.Join("\n", t.R.H.Log.Lines.Skip(said).Take(30)));
-            }
-
             Assert.Equal(Armed, t.Hands.Hands);
             passes++;
             empty += t.Caster.Answered.Count == casts ? 1 : 0;

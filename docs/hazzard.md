@@ -149,10 +149,8 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
-- **Every armour line in one pass.** From level 32 on, his pass at home ends at its 900 seconds (`buff_pass_wait_seconds`)
-  with lines uncast: at 32 seven banes on the shield ("His own buffs"), and at 40 three or four of the elemental banes on
-  what he wears too (`SwordsmanBuffPassTests`). Each line at IV asks for 96 mana with seven pieces on, and his whole mana
-  is 108 at 32. Impenetrability and Bludgeon Bane come first, on what he wears and then on the shield.
+- **Every armour line at once.** From level 32 on his mana does not hold them all up at home: 4 to 7 of 20 stand there
+  ("His own buffs"). Impenetrability and Bludgeon Bane come first, on what he wears and then on the shield.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -337,24 +335,40 @@ server takes (`Player_Magic.cs` `GetTargetCategory`, `VerifyNonComponentTargetTy
 mana, with nothing added for the pieces he wears. Its time runs in the pack as on the arm (`Container_Tick.cs`), and the
 ledger counts it by the shield's own id (`ArmourBuffLedger`).
 
+**What is due.** His fight is stopped only for a line a pass begun then could cast (`BuffCycle.RebuffDue`): a wand is held
+and his packs have room for what comes off, his skill, his maximum mana and his components allow a level of the line, and the
+mana pays for the lines due or is full. With no wand or no room he goes on without the lines, and the log and the panel say why.
+The pass casts what the mana pays for and ends. He never stands with the wand in his hand for mana to come back; the
+lines left are due again when it is back.
+
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
 it is quiet, and until then the panel says why the buffs wait. What attacks in the middle ends the pass: he takes weapon and
 shield back and fights, and the rest is cast later.
 
-**A swap that was cut** by a crash, a sign-out, a stop or a death leaves nothing wrong. The start audit, the worn restore and
-the death's own steps run `HandsRun`, which empties the hand of the wand and fills both hands ("What his hands hold"). The
-memory of the worn set takes nothing while a swap is open, so the wand is never remembered as his gear.
+**A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
+an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
+(`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn restore
+and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands ("What his
+hands hold"). A swap the server refuses ends the pass, not the run, and its lines are not due again for 900 s
+(`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open, so the wand is never remembered as
+his gear.
 
-**The cost,** from full mana under the `sword` round, each cast at the server's own seconds and none a fizzle
-(`SwordsmanOwnBuffsTests`). A line lasts 1,800 s, and a swap both ways is six moves of the hands and 0.8 s.
+**The cost,** over an hour, two lives of a line (1,800 s), from full mana under the `sword` round, each cast at the server's own
+seconds and none a fizzle. Mana comes back at its base rate of 1 in 5 s, and stamina not at all, for his swings take what does
+(`SwordsmanOwnBuffsTests`). A swap both ways is six moves of the hands and 0.8 s.
 
-| Level | Lines cast (of them at the shield) | Casts, Stamina to Mana with them | Seconds | Of them waiting for mana |
-|---|---|---|---|---|
-| 5 | all 4 (2) | 4 | 348 | 339 |
-| 18 | all 5 (2) | 14 | 121 | 97 |
-| 32, at home | 13 of 20 (1) | 64 | 900, the limit of a pass | 800 |
-| 32, in a ground whose creatures bludgeon | all 8 kept up there (2) | 26 | 284 | 241 |
+| Level | Passes | Seconds in all | The longest | Buff casts | Lines that stand after a pass |
+|---|---|---|---|---|---|
+| 5 | 9 | 35 | 5 | 12 | all 4 from 357 s on |
+| 5 and 10, with no round | 0 | 0 | | 0 | none: no line fits a maximum of 11 or 17 mana |
+| 18 | 10 | 44 | 9 | 15 | all 5 from 454 s on |
+| 18, with no round | 9 | 26 | 3 | 9 | 3 of 5: two fit no level in 32 mana |
+| 32, at home | 9 | 45 | 13 | 18 | 4 to 7 of 20 |
+| 32, in a ground whose creatures bludgeon | 9 | 48 | 13 | 19 | all 8 from 1,173 s to 1,712 s, then 6 or 7 |
+| 32, there, with no round | 17 | 57 | 11 | 22 | 7 or 8 of 8 from 899 s on |
+
+Stamina to Mana pays for part of it at 18 and 32: of his stamina 34 of 112 and 23 of 189 are left at the end of the hour.
 
 `own_buffs = off` in the settings file turns the pass off, and the bot's round then stands alone.
 
