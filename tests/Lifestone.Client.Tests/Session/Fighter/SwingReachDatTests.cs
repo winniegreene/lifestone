@@ -35,6 +35,64 @@ public sealed class SwingReachDatTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.InRange(half, SwingHold.HalfTurnSeconds - 0.1, SwingHold.HalfTurnSeconds);
     }
 
+    /// <summary>On a hillside he swings down at a target as he swings up at one, and he is sent to a place on his own side of it. The line follows the ground: a flight level with the target's feet runs into the hill.</summary>
+    [RequiresDatsFact]
+    public void On_a_hillside_the_line_is_as_clear_downhill_as_uphill()
+    {
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats).Build(new LandblockCoord(0xA9, 0xB4)));
+        var shots = new PhysicsShotCheck(() => world, fixture.Dats);
+        var rig = new SwingScriptRig();
+        rig.A.Api.UseShots(shots);
+        var corner = new CellFrame(0xA9B40001, new AcFrame(Vector3.Zero, Quaternion.Identity));
+
+        var (pairs, down, up, stands, ownSide) = (0, 0, 0, 0, 0);
+        for (var i = 0; i < 27 * 27; i++)
+        {
+            if (Ground(corner, new Vector2(18 + (i % 27 * 6), 18 + (i / 27 * 6))) is not { } low)
+            {
+                continue;
+            }
+
+            for (var h = 0; h < 8; h++)
+            {
+                var (sin, cos) = MathF.SinCos(h * MathF.Tau / 8);
+                if (Ground(low, new Vector2(sin * 4f, cos * 4f)) is not { } high || high.Origin.Z - low.Origin.Z < 0.35f * 4f)
+                {
+                    continue;
+                }
+
+                pairs++;
+                up += Read(low, high).InReach ? 1 : 0;
+                down += Read(high, low).InReach ? 1 : 0;
+
+                // From 8 m farther up the same way.
+                if (Ground(low, new Vector2(sin * 12f, cos * 12f)) is { } far && Read(far, low).Gap == SwingGap.TooFar && SwingReach.StandFor(rig, Target) is { } stand)
+                {
+                    stands++;
+                    ownSide += Vector2.Dot(Level(low.GetOffset(stand)), new Vector2(sin, cos)) > 0 ? 1 : 0;
+                    Assert.True(Read(stand, low).InReach, $"from {stand.Origin} to {low.Origin}");
+                }
+            }
+        }
+
+        output.WriteLine($"{pairs} pair(s) on a slope of 0.35 or more: in reach uphill {up}, downhill {down}; {stands} place(s) to stand, {ownSide} on his side");
+        Assert.True(up > 100);
+        Assert.InRange(down, 0.95 * up, 1.05 * up);
+        Assert.InRange(ownSide, 0.95 * stands, stands);
+
+        CellFrame? Ground(CellFrame from, Vector2 offset) => shots.GroundAt(in from, offset) is { } at ? shots.FloorUnder(rig, in at) : null;
+
+        SwingReading Read(CellFrame here, CellFrame there)
+        {
+            rig.Me.At = here;
+            rig.Put(Target, new AcPosition(there.CellId, there.Origin, Quaternion.Identity));
+            return SwingReach.Read(rig, Target);
+        }
+
+        static Vector2 Level(Vector3 offset) => new(offset.X, offset.Y);
+    }
+
     /// <summary>Wherever a target stands near one of the den's places, the place named is one the server swings from, and rock hides some of the targets from him.</summary>
     [RequiresDatsFact]
     public void The_place_to_walk_to_is_one_the_server_swings_from()
