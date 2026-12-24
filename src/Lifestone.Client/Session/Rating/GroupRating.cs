@@ -25,7 +25,7 @@ public enum FightVerdict
 /// <param name="Kind">The kind.</param>
 /// <param name="Count">How many of the kind.</param>
 /// <param name="Rating">Her bolts on one (<see cref="KindRating"/>).</param>
-/// <param name="Incoming">One's damage on her (<see cref="Rating.Incoming.Of(HerSheet, CreatureCapabilities, CreatureAttackTimes, CreaturePaces, FightExposure?)"/>).</param>
+/// <param name="Incoming">One's damage on her (<see cref="Rating.Incoming.Of(HerSheet, CreatureCapabilities, CreatureAttackTimes, CreaturePaces, FightExposure?, bool)"/>).</param>
 public readonly record struct GroupMember(CreatureCapabilities Kind, int Count, KindRating Rating, Incoming Incoming)
 {
     /// <summary>What the kind casts on itself (<see cref="TargetMagic"/>), which <see cref="Rating"/> was rated with; default for a member rated without it.</summary>

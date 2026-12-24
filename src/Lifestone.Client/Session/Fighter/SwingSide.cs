@@ -45,22 +45,27 @@ public sealed class SwingSide(DatSet? dats, ILogSink log)
             return read.Pace;
         }
 
-        SwingPace? pace = null;
-        if (SwingSheetLive.Of(session.State, session.SkillTable).Sheet is { } him && SwingMotions.For(dats) is { } motions)
-        {
-            var it = SwingTarget.Of(wcid, session.SkillTable, []); // At says what is not known of it
-            var rested = SwingChoice.Of(him, it, motions, session.State.Policy.Swings.Margin);
-            if (rested.Choice is { } swing)
-            {
-                var spent = SwingChoice.Options(him, it, motions, spent: true).MaxBy(o => o.DamagePerSecond);
-                pace = !it.IsWhole ? new SwingPace(swing.DamagePerSecond, spent?.DamagePerSecond ?? 0, swing.Stamina / swing.Clock.Seconds)
-                    : rested.Kill is not { } kill ? null
-                    : new SwingPace(it.Health / kill.Seconds, spent is not null && SwingMath.Kill(him, it, spent, null, null) is { } tired ? it.Health / tired.Seconds : 0, kill.Stamina / kill.Seconds);
-            }
-        }
-
+        var pace = SwingSheetLive.Of(session.State, session.SkillTable).Sheet is { } him && SwingMotions.For(dats) is { } motions
+            ? PaceOf(him, SwingTarget.Of(wcid, session.SkillTable, []), motions, session.State.Policy.Swings.Margin) // At says what is not known of it
+            : null;
         _pace[wcid] = (clock, pace);
         return pace;
+    }
+
+    /// <summary>The same by the figures alone.</summary>
+    public static SwingPace? PaceOf(SwingSheet him, SwingTarget it, SwingMotions motions, double margin)
+    {
+        ArgumentNullException.ThrowIfNull(it);
+        var rested = SwingChoice.Of(him, it, motions, margin);
+        if (rested.Choice is not { } swing)
+        {
+            return null;
+        }
+
+        var spent = SwingChoice.Options(him, it, motions, spent: true).MaxBy(o => o.DamagePerSecond);
+        return !it.IsWhole ? new SwingPace(swing.DamagePerSecond, spent?.DamagePerSecond ?? 0, swing.Stamina / swing.Clock.Seconds)
+            : rested.Kill is not { } kill ? null
+            : new SwingPace(it.Health / kill.Seconds, spent is not null && SwingMath.Kill(him, it, spent, null, null) is { } tired ? it.Health / tired.Seconds : 0, kill.Stamina / kill.Seconds);
     }
 
     /// <summary>His stamina and what a second of a fight gives back of it; null when it is not known.</summary>

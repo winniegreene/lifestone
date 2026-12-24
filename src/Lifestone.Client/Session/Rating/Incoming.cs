@@ -121,12 +121,21 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     /// <summary>The third central moment of <see cref="PerSecond"/> over the spawns.</summary>
     public double SpawnThird { get; init; }
 
+    /// <summary>The stamina a second its attacks take of one who swings (<see cref="SwingDefence.StaminaTaken"/>); 0 for one who casts, whose fights stamina does not limit.</summary>
+    public double StaminaPerSecond { get; init; }
+
     /// <summary>
     /// One creature of <paramref name="kind"/> on her. <paramref name="times"/> and <paramref name="paces"/> are the dats' joins; with none at hand the rates are the underived fallback's and the pace is null.
     /// A kind that holds arms (<see cref="CreatureArms"/>) is rated over every outcome of them, each at its chance: a spawn's rates, sizes and damage type are those of what it holds, and the kind's are their
     /// mean by chance. <see cref="CreatureAttackTimes.Of"/> allocates a closure of 40 bytes a call; a caller that asks many times a second keeps the kind's timing and asks the other overload.
     /// </summary>
-    public static Incoming Of(HerSheet her, CreatureCapabilities kind, CreatureAttackTimes times, CreaturePaces paces, FightExposure? fight = null)
+    /// <param name="her">Her sheet.</param>
+    /// <param name="kind">The kind.</param>
+    /// <param name="times">The dats' attack times.</param>
+    /// <param name="paces">The dats' paces.</param>
+    /// <param name="fight">The fight its debuffs are rated over.</param>
+    /// <param name="spent">True for one whose stamina is gone: his Melee and his Missile Defense are read as 0 (<see cref="DefenceRead.Spent"/>).</param>
+    public static Incoming Of(HerSheet her, CreatureCapabilities kind, CreatureAttackTimes times, CreaturePaces paces, FightExposure? fight = null, bool spent = false)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(kind);
@@ -135,7 +144,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         var armed = times.ArmedOf(kind);
         if (armed.IsDefaultOrEmpty)
         {
-            return Of(her, kind, times.Of(kind.Wcid, kind.Identity.Name), paces, fight);
+            return Of(her, kind, times.Of(kind.Wcid, kind.Identity.Name), paces, fight, spent);
         }
 
         var most = 0;
@@ -151,7 +160,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         {
             var hitter = attack.Attack?.Hitter ?? new LadderHitter(kind.Identity.Name, kind.Wcid, 0, 0, 0);
             var before = tally.PerSecond;
-            var held = Add(her, kind, hitter, attack.Attack?.DamageType ?? 0, timing, attack.Chance, ref tally, pieces, ref count, attack, fight, out var outcomeTodo);
+            var held = Add(her, kind, hitter, attack.Attack?.DamageType ?? 0, timing, attack.Chance, ref tally, pieces, ref count, attack, fight, spent, out var outcomeTodo);
             (type, derived) = (type < 0 ? held : type, derived && timing.Derived);
             todo ??= Todos(timing.Todo, outcomeTodo);
             if (attack.Chance > 0)
@@ -172,7 +181,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     }
 
     /// <summary>One creature of <paramref name="kind"/> on her, its attacks timed as <paramref name="timing"/> and made with the kind's own hitter (<see cref="CreatureOffence.Hitter"/>). Allocates nothing.</summary>
-    public static Incoming Of(HerSheet her, CreatureCapabilities kind, AttackTiming timing, CreaturePaces paces, FightExposure? fight = null)
+    public static Incoming Of(HerSheet her, CreatureCapabilities kind, AttackTiming timing, CreaturePaces paces, FightExposure? fight = null, bool spent = false)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(kind);
@@ -180,7 +189,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         ArgumentNullException.ThrowIfNull(paces);
         Span<Piece> pieces = stackalloc Piece[PiecesOf(timing)];
         var (count, tally) = (0, default(Tally));
-        var type = Add(her, kind, kind.Offence.Hitter, kind.Offence.DamageTypes, timing, 1.0, ref tally, pieces, ref count, null, fight, out var todo);
+        var type = Add(her, kind, kind.Offence.Hitter, kind.Offence.DamageTypes, timing, 1.0, ref tally, pieces, ref count, null, fight, spent, out var todo);
         return tally.Incoming(kind, pieces[..count], type, paces, timing.Derived, Todos(timing.Todo, todo));
     }
 
@@ -206,6 +215,10 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         private double _spellLargest;
 
         public void Attempts(double rate) => _attempts += rate;
+
+        private double _stamina;
+
+        public void Stamina(double rate) => _stamina += rate;
 
         private double _variance;
         private double _third;
@@ -250,6 +263,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             return new Incoming(kind.Wcid, melee, spells, Quantile(pieces, P95), RatingElements.BitOf(Math.Max(0, type)), Pace(kind, paces), Bestiary.OwnAwarenessMetres(kind.Wcid), derived, todo)
             {
                 AttacksPerSecond = _attempts,
+                StaminaPerSecond = _stamina,
                 Lays = _lays,
                 VariancePerSecond = _variance,
                 ThirdPerSecond = _third,
@@ -262,7 +276,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     /// Adds one outcome's hits at <paramref name="weight"/>: the strikes of <paramref name="hitter"/> of <paramref name="damageTypes"/> and the spells, at <paramref name="timing"/>'s rates. Returns the
     /// DamageType index the strikes were read against. <paramref name="arms"/>: the outcome of its arms the spawn holds, or null for the kind's own hitter.
     /// </summary>
-    private static int Add(HerSheet her, CreatureCapabilities kind, LadderHitter hitter, uint damageTypes, AttackTiming timing, double weight, ref Tally tally, Span<Piece> pieces, ref int count, ArmedAttack? arms, FightExposure? fight, out string? todo)
+    private static int Add(HerSheet her, CreatureCapabilities kind, LadderHitter hitter, uint damageTypes, AttackTiming timing, double weight, ref Tally tally, Span<Piece> pieces, ref int count, ArmedAttack? arms, FightExposure? fight, bool spent, out string? todo)
     {
         var (meanBefore, squaresBefore, cubesBefore) = (tally.PerSecond, tally.Squares, tally.Cubes);
         var armed = arms?.Armed == true;
@@ -271,6 +285,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
 
         // ACE rounds the defence the evade roll reads to a whole number (Creature.GetEffectiveDefenseSkill, Creature_Combat.cs:495 @95ef426d)
         var defence = new DefenceRead(her.EffectiveMeleeDefence is { } melee0 ? Math.Round(melee0) : null, her.Defence.Missile, her.Defence.Magic);
+        defence = spent ? defence.Spent : defence;
 
         // ---- what it lays on her (Laid): the share of the fight each debuff of its book stands on her. A debuff of her Magic Defense is read first: the others land through it
         Span<double> vulnerable = stackalloc double[RatingElements.Count]; // the share of the fight a vulnerability to each damage type is on her
@@ -339,8 +354,8 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         // sheet, and the weakest of the seven stands in (UntypedTodo)
         var foreign = damageTypes != 0 && (damageTypes & SevenTypes) == 0;
         passResist |= foreign;
-        var type = WorstType(her, foreign ? SevenTypes : damageTypes, passResist, passArmour, passLife);
-
+        var shield = her.Swing is { } his ? (On: his, Meets: SwingDefence.Meets(kind.Wcid, weapon)) : default; // the share of his shield's level this attack meets; no shield for one who casts
+        var type = WorstType(her, foreign ? SevenTypes : damageTypes, passResist, passArmour, passLife, shield);
 
         // what a rending or cleaving weapon leaves of her armour level: an armour rending by the base of its attack skill (SwingMath.ArmourRending);
         // an IgnoreArmor on the weapon or on the creature leaves 1 - (0.1 + 0.05 x the level of its spells) (GetArmorCleavingMod, 777-797); the lesser stands (DamageEvent.cs:292-298)
@@ -369,6 +384,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
 
         // a vulnerability on her stands unless the weapon's own cut is the larger (Creature_Properties.cs:134-135); an attack that passes her life magic reads neither her protection nor the vulnerability
         var resistance = passResist ? cut : her.Resistance[type] * (((1 - vulnerable[type]) * cut) + (vulnerable[type] * Math.Max(vulnerability[type], cut)));
+        resistance *= Shielded(type, passArmour, shield); // it multiplies the hit as her resistance does (DamageEvent.cs:365)
 
         // a hit of no damage type (ACE's DamageType.Undef): a weapon that states none, or a body part of d_Type 0. None of her pieces and no protection answers it (HerSheet.UntypedArmour). ACE picks the body
         // part by the swing (Monster_Melee.GetAttackPart); the rating reads the untyped part when it leaves more of its hit than the hardest typed one: the safe side
@@ -397,8 +413,14 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             FightLines.CriticalHit(hitter) * ratedCritical,
             Math.Clamp(hitter.CriticalChance + (ratings.Crit / 100.0), 0, 1));
         var evaded = timing.Ranged ? defence.Missile : defence.Melee;
-        var strikes = weight * timing.HitsPerSecond * (((1 - exposed) * timing.StrikesLand(evaded)) + (exposed * timing.StrikesLand(evaded + exposure)));
+        var land = ((1 - exposed) * timing.StrikesLand(evaded)) + (exposed * timing.StrikesLand(evaded + exposure));
+        var strikes = weight * timing.HitsPerSecond * land;
         tally.Attempts(weight * timing.HitsPerSecond);
+        if (shield.On is { } sparing)
+        {
+            tally.Stamina(SwingDefence.StaminaTaken(weight * timing.HitsPerSecond, land, timing.Ranged ? sparing.SparedMissile : sparing.SparedMelee));
+        }
+
         var (mean, second, third, largest) = (0.0, 0.0, 0.0, 0.0);
         for (var j = 0; j < parts.Count; j++)
         {
@@ -602,7 +624,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     private const double RoundingVariance = 1.0 / 12.0;
 
     /// <summary>The DamageType index of <paramref name="types"/> that her armour (weighed by each part's share of the hits) and her resistance leave most of: the safe side, as <see cref="LiveFightLine"/> reads a creature of several types.</summary>
-    private static int WorstType(HerSheet her, uint types, bool passResist, bool passArmour, bool passLife)
+    private static int WorstType(HerSheet her, uint types, bool passResist, bool passArmour, bool passLife, (SheetSwing? On, double Meets) shield)
     {
         var mask = types == 0 ? 0x7Fu : types;
         var parts = ArmorReport.HitShares;
@@ -621,6 +643,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             }
 
             factor *= passResist ? 1.0 : her.Resistance[e];
+            factor *= Shielded(e, passArmour, shield);
             if (factor > most)
             {
                 (worst, most) = (e, factor);
@@ -629,6 +652,9 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
 
         return worst;
     }
+
+    /// <summary>What his shield leaves of a hit of a damage type from in front of him (<see cref="SwingDefence"/>); 1 for one who holds none.</summary>
+    private static double Shielded(int element, bool passArmour, (SheetSwing? On, double Meets) shield) => shield.On is { } his ? ArmorReport.FactorOf(his.ShieldLevel(element, passArmour) * shield.Meets) : 1;
 
     /// <summary>
     /// The mean of a hit drawn evenly from <paramref name="low"/> to <paramref name="high"/> and rounded to a whole number, as ACE takes it from her health (<c>Player.TakeDamage</c>, Player_Combat.cs:422 @95ef426d:

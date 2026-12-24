@@ -68,6 +68,16 @@ internal static class SwingDefence
     /// <summary>The same by his Shield skill.</summary>
     public static double Most(uint skill, bool specialised) => specialised ? skill : Math.Round(skill / 2.0);
 
+    /// <summary>
+    /// The share of a shield's level that meets a blow of a creature of weenie <paramref name="wcid"/> with <paramref name="weapon"/> (<c>GetIgnoreShieldMod</c>, WorldObject_Weapon.cs:804-810, and a phantom weapon's,
+    /// <c>Creature.GetShieldMod</c> @95ef426d).
+    /// </summary>
+    public static double Meets(uint wcid, Creatures.ArmsWeapon? weapon) =>
+        weapon is not null && (weapon.Imbued & Creatures.CreatureArms.IgnoreAllArmour) != 0 ? 0 : 1 - Math.Max(Creatures.CreatureArms.RatingsOf(wcid).IgnoresShield, weapon?.IgnoresShield ?? 0);
+
+    /// <summary>The stamina that <paramref name="attacks"/> a second take of him when the share <paramref name="lands"/> of them hits: 1 each, and none for one he evades that his Endurance spares (<see cref="Spared(int, bool)"/>).</summary>
+    public static double StaminaTaken(double attacks, double lands, double spared) => attacks * (lands + ((1 - lands) * (1 - spared)));
+
     /// <summary>The chance that an attack he evades takes no stamina (<c>Player.OnEvade</c>): by his own Endurance, and only when the defence that evades it is trained.</summary>
     public static double Spared(PlayerQualities q, bool missile)
     {

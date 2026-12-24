@@ -256,7 +256,7 @@ public sealed record HerSheet
     public SheetSwing? Swing { get; init; }
 
     /// <summary>This sheet with what <paramref name="tables"/> hold of the dats: a sheet read from its file has none of them (<see cref="HerSheetJson"/>).</summary>
-    internal HerSheet Over(HerTables tables) => Swing is { } swing ? this with { Swing = swing with { Motions = tables.Motions, Skills = tables.Skills } } : this;
+    internal HerSheet Over(HerTables tables) => Swing is { } swing ? this with { Swing = swing.Over(tables) } : this;
 
     /// <summary>Her run speed in metres a second (<see cref="CreaturePace.Her"/>), or null when her Run is not read.</summary>
     public double? RunSpeed { get; init; }
@@ -557,7 +557,7 @@ public sealed record HerSheet
             BodyArmour = r.BodyArmour,
             Resistance = resistance.MoveToImmutable(),
             Heal = heal,
-            Swing = r.Swing is { } swing ? swing with { Motions = tables.Motions, Skills = tables.Skills } : null,
+            Swing = r.Swing?.Over(tables),
             RunSpeed = r.RunSkill is { } run ? CreaturePace.RunRate((int)run) * Lifestone.Data.Motion.MotionInterpreter.RunAnimSpeed : null,
             XpModifier = r.XpModifier,
             UpkeepManaPerSecond = upkeep,

@@ -44,10 +44,13 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     /// <summary>The seconds his way home takes (<see cref="RecallWayOut.SecondsOf"/>).</summary>
     public double WayHomeSeconds { get; init; } = RecallWayOut.SecondsOf(CharacterRole.Fighter);
 
-    /// <summary>The swings of his body and the skill table, from the dats the sheet was built with (<see cref="HerTables"/>); null without them, and then no kind is rated.</summary>
-    internal SwingMotions? Motions { get; init; }
+    public const string NoSwingTodo = "TODO(rating-no-swing-sheet): what his swings read, or the dats, is not known";
 
-    internal SkillTableData? Skills { get; init; }
+    /// <summary>His swing at each kind on the dats the sheet was built with (<see cref="Over"/>); null without them, and then no kind is rated.</summary>
+    internal SwingBook? Book { get; private init; }
+
+    /// <summary>This on the dats of <paramref name="tables"/>.</summary>
+    internal SheetSwing Over(HerTables tables) => this with { Book = Sheet is { } him && tables.Motions is { } motions ? SwingBook.For(him, Margin, motions, tables.Skills) : null };
 
     /// <summary>His shield's level against a blow of one damage type from in front of him, <paramref name="bare"/> for one that passes the magic on it.</summary>
     public double ShieldLevel(int element, bool bare) => (bare ? RatingElements.Count : 0) + element is var at && at < Shield.Length ? Shield[at] : 0;
