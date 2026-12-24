@@ -4295,6 +4295,8 @@ The `den-fight` station takes three spec arguments, which the quest station's su
 
 `quest golden-chest` uses one charge at Monty's Golden Chest in Holtburg. A fresh key from Cara has two. Each opening requires 20 free slots beyond the reserve. Start at or below normal capacity. The second opening allows 125% and the return load may reach 150%. A busy reply allows up to two retries on the unchanged key. It collects bonus items first, checks each transfer and closes the chest. It reports an incomplete haul if anything was missed. Closing resets the chest. The second use needs another order. `MenhirResearchTests` checks the route targets, ring bits, reward, lock and treasure profile against the pinned world.
 
+**Gems of Knowledge.** The client protects every Gem of Knowledge (43185) from sale and salvage. After both openings with Cara's key, she takes only the gems confirmed during those pickups to Holtburg's Agent of the Arcanum. She follows the writ route and gives one gem at a time. The base award is 50 million XP. Each exchange requires one fewer gem, the Agent's reply, the XP message and the corresponding increase in total XP. One explicit busy refusal allows a retry if the gem is still held. An uncertain exchange stops further gifts and leaves the Menhir timer intact.
+
 The kill-task and tusk quest files in `Session/Quests/quests/` are generated from the pinned world SQL v0.9.296 and checked row by row by `QuestCatalogSqlTests` (exhaustive):
 
 | key | giver | steps | ground | reward | XP | timer | level |

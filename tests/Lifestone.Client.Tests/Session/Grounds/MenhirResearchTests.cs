@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -79,8 +80,8 @@ public sealed class MenhirResearchTests
         var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>>
         {
             ["landblock_instance"] = r => r.L("weenie_Class_Id") is 9460 or 42519 or >= 80200 and <= 80219,
-            ["weenie_properties_emote"] = r => r.L("object_Id") is >= 80200 and <= 80219,
-            ["weenie_properties_emote_action"] = r => r.L("emote_Id") is 60626 or 60630 or 60639 or 60642 or 60653 ||
+            ["weenie_properties_emote"] = r => r.L("object_Id") is WritFacts.AgentWcid or >= 80200 and <= 80219,
+            ["weenie_properties_emote_action"] = r => r.L("emote_Id") is 47566 or 60626 or 60630 or 60639 or 60642 or 60653 ||
                 r.L("type") == 106 && r.S("message") == "MenhirResearchRingsComplete",
             ["weenie_properties_string"] = r => r.L("object_Id") is 9460 or 39287,
             ["weenie_properties_generator"] = r => r.L("object_Id") == 9460,
@@ -136,6 +137,12 @@ public sealed class MenhirResearchTests
         Assert.Equal(349, Assert.Single(rolls, r => r.L("where_Create") == 72).L("weenie_Class_Id"));
         Assert.Contains(rolls, r => r.L("weenie_Class_Id") == 38456);
         Assert.Contains(rolls, r => r.L("weenie_Class_Id") == 30260);
+        Assert.Contains(rolls, r => r.L("weenie_Class_Id") == KnowledgeGemHandIn.GemWcid);
+        var exchange = Assert.Single(emotes[WritFacts.AgentWcid], r => r.L("category") == 6 &&
+            r.L("weenie_Class_Id") == KnowledgeGemHandIn.GemWcid);
+        var payment = actions[exchange.L("id")];
+        Assert.Equal(KnowledgeGemHandIn.Reply, Assert.Single(payment, r => r.L("type") == 10).S("message"));
+        Assert.Equal(50_000_000, Assert.Single(payment, r => r.L("type") == 2).L("amount_64"));
         var treasure = Assert.Single(tables["treasure_death"].View());
         Assert.Equal(6, treasure.L("tier"));
         Assert.Equal(10, treasure.L("magic_Item_Min_Amount"));

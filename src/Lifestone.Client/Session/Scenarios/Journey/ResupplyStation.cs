@@ -1951,7 +1951,9 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <summary>M6 5 q4 (D57), F1 (review 5-R13): the weenie class ids of every quest's hunt-until item and of the items a quest file names as expected or done items (<see cref="QuestCatalog.All"/>, read once), and (M6 villa) the Writ of Refuge and the Crude Lockpick: the sale never offers them. Not every Bonded item: a bonded item that no quest file names is the sale's to judge (ACE refuses to sell it).</summary>
     internal static IReadOnlySet<uint> QuestItemWcids => QuestItems.Value;
 
-    private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf).Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid]).ToHashSet()); // M6 villa: the villa's price and rent items (the writs and the Crude Lockpick) are kept as a quest's are; the minor stones are the stone files' done items
+    // The Agent's XP gem is random chest loot, so it never appears in a quest's required rewards.
+    private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf)
+        .Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid, Housing.KnowledgeGemHandIn.GemWcid]).ToHashSet());
 
     /// <summary>The wcids of one quest file the sale keeps: its hunt-until items, the expected items of its steps and its done item.</summary>
     internal static IEnumerable<uint> QuestItemsOf(Quest quest) =>

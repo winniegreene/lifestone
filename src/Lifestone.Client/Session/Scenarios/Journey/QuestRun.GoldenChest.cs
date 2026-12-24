@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 
@@ -31,14 +32,25 @@ public sealed partial class QuestRun
         if (earned == 0) Stop("golden:ambiguous", "No unique new Golden Key after turn-in");
         var steps = QuestCatalog.Get("golden-chest").Steps;
         foreach (var h in GoldenChestStep(steps[0], earned, 1)) yield return h;
+        var gems = new List<KnowledgeGemHandIn.Gift>();
         for (var opening = 1; opening <= 2; opening++)
         {
-            foreach (var h in GoldenChestStep(steps[1], earned, opening)) yield return h;
+            foreach (var h in GoldenChestStep(steps[1], earned, opening, gems)) yield return h;
         }
+
+        if (gems.Count == 0) yield break;
+        Stage = "knowledge-gems";
+        foreach (var h in ResearchHome()) yield return h;
+        var trade = new KnowledgeGemHandIn(Context, gems);
+        foreach (var h in SubRunOf(trade)) yield return h;
+        _rewardXp += trade.Experience;
+        _rewardLines += trade.Redeemed;
+        if (!trade.Ok) Stop("menhir:knowledge", trade.Failure ?? trade.VerdictFields());
     }
 
     // The standalone order spends one use. ACE Chest.Close resets the generator.
-    private IEnumerable<ActionHandle?> GoldenChestStep(QuestStep step, uint earned = 0, int opening = 0)
+    private IEnumerable<ActionHandle?> GoldenChestStep(QuestStep step, uint earned = 0, int opening = 0,
+        List<KnowledgeGemHandIn.Gift>? gems = null)
     {
         var keys = InPack(QuestCatalog.Get("golden-chest").Steps[1].Item!.Wcid!.Value);
         var key = opening == 0 ? keys.FirstOrDefault() : keys.FirstOrDefault(g => g == earned);
@@ -103,7 +115,7 @@ public sealed partial class QuestRun
         var taken = 0;
         // The two bonus rolls and light items go first if burden becomes tight.
         int Priority(uint id) => !S.State.Objects.TryGet(id, out var item) ? int.MaxValue
-            : item.Weenie.WeenieClassId is 38456 or 30260 ? -1 : item.Weenie.Burden ?? 0;
+            : item.Weenie.WeenieClassId is 38456 or 30260 or KnowledgeGemHandIn.GemWcid ? -1 : item.Weenie.Burden ?? 0;
         foreach (var id in items.OrderBy(Priority))
         {
             if (S.State.Containers.ViewedGuid != chest || Room() <= 0) break;
@@ -118,11 +130,20 @@ public sealed partial class QuestRun
             }
 
             var before = CountHeld(item.Weenie.WeenieClassId);
+            var prior = gems is not null && item.Weenie.WeenieClassId == KnowledgeGemHandIn.GemWcid
+                ? KnowledgeGemHandIn.Stacks(S.State) : null;
             var pick = S.Actions.PickUp(id, 0, 0, ActionSource.Host);
             yield return pick;
             bool Held() => S.State.Self.Inventory.Contains(id) || CountHeld(item.Weenie.WeenieClassId) > before;
             foreach (var h in Until(Held, AfterSeconds)) yield return h;
             if (Held()) taken++;
+            if (prior is not null && Held())
+            {
+                // A pickup can merge into an existing stack. Only its increase belongs to this key.
+                var gift = KnowledgeGemHandIn.Pickup(prior, KnowledgeGemHandIn.Stacks(S.State));
+                if (gift is { } confirmed) gems!.Add(confirmed);
+                else Log($"golden: unclear Gem of Knowledge pickup 0x{id:X8}, keeping it for review");
+            }
             Log($"golden: {name} 0x{id:X8}: {Describe(pick)} held={Yes(Held())}");
         }
 

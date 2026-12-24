@@ -20,6 +20,16 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 public sealed class SaleVerdictTests
 {
     [Fact]
+    public void A_Gem_of_Knowledge_is_protected_without_a_keep_order_even_after_a_restart()
+    {
+        var book = new Trip().Book;
+        var gem = Item(2, 43185, "Gem of Knowledge", Gem, 20);
+        Assert.Equal("quest-item", SaleVerdict.Of(2, gem, false, book).Rule);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, gem, true, book).Action);
+        Assert.False(SaleVerdict.WillSell(2, gem, false, book));
+    }
+
+    [Fact]
     public void A_fire_spare_survives_sale_and_immediate_salvage_and_a_gear_claim_wins_first()
     {
         var trip = new Trip();
