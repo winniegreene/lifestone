@@ -8,8 +8,8 @@ using Lifestone.Client.Session.Scenarios.Journey;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// The buff pass of a character that casts none of its own (<see cref="CharacterPolicy.NoOwnBuffs"/>). A station that ends at once stands in its place wherever the outer loop begins a pass, so what follows a pass follows here,
-/// with the buff bot's lines alone.
+/// The own buff pass of a character that casts none (<see cref="CharacterPolicy.NoOwnBuffs"/>), or nothing in the field. A station that ends at once stands in the place of a pass with nothing to do, wherever the outer loop begins one,
+/// so what follows a pass follows here.
 /// </summary>
 public sealed partial class AutopilotScenario
 {
@@ -18,12 +18,9 @@ public sealed partial class AutopilotScenario
 
     private int _ownPassSaidIn = -1; // the cycle the skip was last said in: a cycle has one visit home
 
-    private (HandsMove Move, bool Resting) _handsSaid;
+    private HandsMove _handsSaid;
 
-    /// <summary>
-    /// Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass. With the caster in the hand, peace is the pass's wait for mana
-    /// (<see cref="BuffCycle"/>).
-    /// </summary>
+    /// <summary>Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass.</summary>
     private void NoteHands(IGameSessionView session)
     {
         if (session.State.Policy.Role.CastsInTheField)
@@ -32,14 +29,13 @@ public sealed partial class AutopilotScenario
         }
 
         var aside = HandsAside.Of(session.State);
-        var said = (aside.Move, aside.Move == HandsMove.Aside && session.State.Self.Qualities.CombatMode == CombatModes.NonCombat);
-        if (said == _handsSaid)
+        if (aside.Move == _handsSaid)
         {
             return;
         }
 
-        _handsSaid = said;
-        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(said.Move, hands, said.Item2, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
+        _handsSaid = aside.Move;
+        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(aside.Move, hands, aside.ManaSpent, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
         {
             Plain = plain;
             if (plain.Story is { } line)
@@ -130,21 +126,41 @@ public sealed partial class AutopilotScenario
     /// <summary><paramref name="words"/> of a sentence that promise the character's own pass, or nothing for a character whose pass is passed over.</summary>
     private string WithOwnPass(string words) => _session?.State.Policy.NoOwnBuffs is not null ? string.Empty : words;
 
-    /// <summary>The station in place of <paramref name="spec"/> when it is a pass the character casts none of, or null: the factory makes the station.</summary>
+    /// <summary>
+    /// The station in place of <paramref name="spec"/> when it is a pass the character casts none of, or one that would cast nothing now (<see cref="BuffCycle.PassCastsNow(double, List{string})"/>, for a role that casts nothing in the
+    /// field); null: the factory makes the station.
+    /// </summary>
     private SkippedPass? OwnPassSkipped(StationSpec spec)
     {
-        if (spec.Kind != StationKinds.Buff || _session?.State.Policy.NoOwnBuffs is not { } why)
+        if (spec.Kind != StationKinds.Buff || _session is not { } session)
         {
             return null;
         }
 
-        if (_ownPassSaidIn != _cycle)
+        if (session.State.Policy.NoOwnBuffs is { } why)
         {
-            _ownPassSaidIn = _cycle;
-            _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {why}: the buff bot's lines stand alone");
+            if (_ownPassSaidIn != _cycle)
+            {
+                _ownPassSaidIn = _cycle;
+                _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {why}: the buff bot's lines stand alone");
+            }
+
+            return new SkippedPass(spec.Name, Unpaid: null);
         }
 
-        return new SkippedPass(spec.Name);
+        if (session.State.Policy.Role.CastsInTheField)
+        {
+            return null;
+        }
+
+        var reads = BuffReads(session, inFight: spec.Arguments.ContainsKey(JourneyStations.FieldArgument)); // the lines the station would read
+        if (reads.PassCastsNow(_clock, _homePassCasts) != 0)
+        {
+            return null;
+        }
+
+        _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {(reads.DueUnpaid ? "the mana does not pay for the lines that are due" : "no line is due")}: {ManaWords(session)}");
+        return new SkippedPass(spec.Name, reads.DueUnpaid);
     }
 
     /// <summary>
@@ -158,10 +174,10 @@ public sealed partial class AutopilotScenario
         !session.State.Policy.Role.CastsInTheField ? SwapQuiet.Blocks(session, session.Clock.Now) : HostileInReach(out var what) ? what : null;
 
     /// <summary>A pass that needs nothing, casts nothing and ends well at its first step.</summary>
-    private sealed class SkippedPass(string name) : IStation, IStationRun
+    /// <param name="Name">The station's name.</param>
+    /// <param name="Unpaid">Null when the character casts no buffs of its own; else whether lines are due that the mana does not pay for.</param>
+    private sealed record SkippedPass(string Name, bool? Unpaid) : IStation, IStationRun
     {
-        public string Name => name;
-
         public StationNeeds Needs => StationNeeds.None;
 
         public string Stage => "done";

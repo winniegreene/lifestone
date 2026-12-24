@@ -191,12 +191,18 @@ public static class JourneyStations
     /// </summary>
     public const string FieldArgument = "field";
 
-    /// <summary>M6 14 (<c>m6-banes</c>): <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged (a pass at home: null, every armour line).</summary>
+    /// <summary>
+    /// M6 14 (<c>m6-banes</c>): <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged
+    /// (a pass at home: null, every armour line). The ground's own damage types are told either way (<see cref="Mage.BuffOptions.GroundDamageTypes"/>).
+    /// </summary>
     /// <param name="spec">The buff station's spec.</param>
     /// <param name="options">The station's buff options so far.</param>
     /// <param name="ground">The journey's ground.</param>
-    internal static Mage.BuffOptions FieldOptions(StationSpec spec, Mage.BuffOptions options, Grounds.HuntingGround ground) =>
-        spec.Arguments.ContainsKey(FieldArgument) ? options with { FieldDamageTypes = Mage.ArmourBanes.FieldMask(ground) } : options;
+    internal static Mage.BuffOptions FieldOptions(StationSpec spec, Mage.BuffOptions options, Grounds.HuntingGround ground)
+    {
+        var deals = Mage.ArmourBanes.FieldMask(ground);
+        return options with { GroundDamageTypes = deals, FieldDamageTypes = spec.Arguments.ContainsKey(FieldArgument) ? deals : options.FieldDamageTypes };
+    }
 
     /// <summary><paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="StationSpec.BesideBot"/>, the lines of the bot's profile of that word are left to the round; a word the bot does not know fails at once by name.</summary>
     /// <param name="spec">The buff station's spec.</param>

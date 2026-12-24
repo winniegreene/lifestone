@@ -820,7 +820,7 @@ public sealed partial class DeathHandler : IDisposable
             }
 
             _inner = session.State.Policy.Role.Attack == RoleAttack.Swing
-                ? new OwnPassLeg(_spells, _buff, _log)
+                ? new OwnPassLeg(_spells, _buff with { GroundDamageTypes = ArmourBanes.FieldMask(_ground) }, _log)
                 : _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
         }
 

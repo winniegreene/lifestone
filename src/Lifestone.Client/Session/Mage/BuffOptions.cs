@@ -99,6 +99,12 @@ public sealed record BuffOptions
     public uint? FieldDamageTypes { get; init; }
 
     /// <summary>
+    /// The DamageType bits the creatures of his ground deal, at home too (not a command-line option; <see cref="ArmourBanes.FieldMask"/> of the ground): by them a pass that casts from the pool alone orders its lines
+    /// (<see cref="BuffCycle.GroundDamageTypes"/>). Null (the default): not known.
+    /// </summary>
+    public uint? GroundDamageTypes { get; init; }
+
+    /// <summary>
     /// The owner's ruling of 2026-11-22 (she casts her own buffs while the bot casts; not a command-line option): the line names the buff bot's round casts on her now (its profile's lines), for her own pass run beside that round
     /// (<see cref="BuffCycle.LeftToBot"/>). Each is neither cast nor read by the pass, so nothing she casts is replaced by the bot's cast. Null (the default): every line is hers.
     /// </summary>
@@ -130,12 +136,6 @@ public sealed record BuffOptions
     /// (<c>BuffCycle.PassDance</c>). False restores the pass of before (the dance only before the first line, under its cost); tests whose timing is tuned to that economy set it.
     /// </summary>
     public bool StartReserve { get; init; } = true;
-
-    /// <summary>
-    /// For a role that swings, whose hands hold a caster through a pass (not a command-line option). False (the default): its pass casts what the mana pays for and ends, and the lines left are due again when the mana is back.
-    /// True: it stands with the caster in the hand until the mana has paid for every line; a test that measures a whole pass sets it.
-    /// </summary>
-    public bool WaitsForMana { get; init; }
 
     /// <summary>The seconds between the re-buff driver's checks, at least <see cref="MinAutoCheckSeconds"/> (<c>--buff-auto-check-s</c>).</summary>
     public double AutoCheckSeconds { get; init; } = DefaultAutoCheckSeconds;
