@@ -1126,6 +1126,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return SettleStep(session, clock);
 
             case "mode-magic":
+            case "mode-melee":
                 return ModeStep(session, clock);
 
             case "fight":
@@ -1274,13 +1275,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _log.Info(LogCategory, _options.ResumeOnGround
                 ? "fight: resumed on the ground: no walk to the arrival"
                 : $"fight: she stands on {_ground.Name} already (cell 0x{session.State.Self.Position!.Value.CellId:X8}): no walk to the arrival");
-            Enter("mode-magic", clock);
+            EnterMode(session, clock);
             return ScenarioStatus.Running;
         }
 
         if ((_stages & FightStages.Place) == 0)
         {
-            Enter("mode-magic", clock);
+            EnterMode(session, clock);
             return ScenarioStatus.Running;
         }
 
@@ -1336,11 +1337,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
 
             _log.Info(LogCategory, $"settled in cell 0x{cell:X8}; floor cell yes");
-            Enter("mode-magic", clock);
+            EnterMode(session, clock);
         }
 
         return ScenarioStatus.Running;
     }
+
+    private void EnterMode(IGameSessionView session, double clock) => Enter("mode-" + StanceWord(session), clock);
 
     private ScenarioStatus ModeStep(IGameSessionView session, double clock)
     {
@@ -1352,13 +1355,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return stopped;
             }
 
-            if ((_stages & FightStages.Mode) == 0 || session.State.Self.Qualities.CombatMode == CombatModes.Magic)
+            if ((_stages & FightStages.Mode) == 0 || InFightStance(session))
             {
-                _log.Info(LogCategory, "the player is in the magic combat mode");
+                _log.Info(LogCategory, $"the player is in the {StanceWord(session)} combat mode");
                 return BeginFight(session, clock);
             }
 
-            _pending = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+            _pending = session.Actions.SetCombatMode(FightStance(session), ActionSource.Automation);
             return ScenarioStatus.Running;
         }
 
@@ -1368,7 +1371,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _pending = null;
             if (!mode.Succeeded)
             {
-                return Fail(session, "mode-magic: the magic combat mode was not entered: " + Describe(mode));
+                var stance = StanceWord(session);
+                return Fail(session, $"mode-{stance}: the {stance} combat mode was not entered: " + Describe(mode));
             }
 
             return BeginFight(session, clock);
@@ -1626,7 +1630,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (!_options.UnlimitedKillCount && _tally.Kills >= _options.Kills && !LootBusy && !SplashPending && _killPendingAt < 0 && !StoreysHoldTheWin(session, clock)) // M5 7 P7o (D44 c2b): not won while the tour still reaches the storeys it is short of
         {
             // The judge wants damage_dealt > 0 and ACE writes no damage line for the killing blow: a first hit that kills leaves it 0, so the fight goes on (bounded by the seconds limit) until a damage line (3.1-R1).
-            if (_tally.DamageDealt > 0)
+            if (_tally.DealtAnything)
             {
                 return EndFight(session, clock, "the fight is won");
             }

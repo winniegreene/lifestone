@@ -43,7 +43,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord);
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord) { Swings = Fighter.SwingFigures.Of(settings) };
     }
 
     /// <summary>The file's word the policy was made from, for a line that quotes the file. A decision asks the policy it means.</summary>
@@ -110,6 +110,9 @@ public sealed class CharacterPolicy
 
     /// <summary>The round the character asks the buff bot for: its file's <c>buff_bot_word</c>, else its role's (<see cref="CharacterRole.BuffBotRound"/>). <c>--autopilot-buff-bot-word</c> overrides both (<see cref="AutopilotOptions.BuffBotProfile"/>).</summary>
     public BuffBotProfile BuffBotRound { get; }
+
+    /// <summary>How the character swings where its file has a say (<see cref="Fighter.SwingFigures"/>); a role that casts reads none of it.</summary>
+    public Fighter.SwingFigures Swings { get; private init; } = Fighter.SwingFigures.Defaults;
 
     /// <summary>
     /// The scenarios that act for a mage (the gear and cast-facts character check, the recall-home host) act for her as they do for BSD Mage, with the caster swap left out where she holds no swap kit; any other character (the fighters have their own

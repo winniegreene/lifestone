@@ -48,6 +48,18 @@ public static partial class AutopilotSettingsFile
     /// <summary><c>buff_bot_word</c>'s word for the role's own round.</summary>
     public const string OwnWord = "own";
 
+    /// <summary>The <c>cheaper_swing_percent</c> key: 0 to 100 (<see cref="AutopilotSettings.CheaperSwingPercent"/>).</summary>
+    public const string CheaperSwingKey = "cheaper_swing_percent";
+
+    /// <summary>The <c>swing_search_metres</c> key: <see cref="MinSwingSearchMetres"/> to <see cref="MaxSwingSearchMetres"/> (<see cref="AutopilotSettings.SwingSearchMetres"/>).</summary>
+    public const string SwingSearchKey = "swing_search_metres";
+
+    /// <summary>The least <c>swing_search_metres</c>: a creature this near is swung at without a walk (<see cref="Fighter.SwingReach.StickyMetres"/>).</summary>
+    public const int MinSwingSearchMetres = (int)Fighter.SwingReach.StickyMetres;
+
+    /// <summary>The most <c>swing_search_metres</c>: a landblock's side.</summary>
+    public const int MaxSwingSearchMetres = 192;
+
     /// <summary>The <c>pick</c> key: <c>file</c>, <c>report</c> or <c>rating</c>; replaces <c>--rating-in-play</c>, which overrides it for one release.</summary>
     public const string PickKey = "pick";
 
@@ -378,6 +390,7 @@ public static partial class AutopilotSettingsFile
     private const string StopHelp = "; stop_at_level: none | a level: the run stops when she reaches it. stop_after_minutes: none | minutes: the run's own time limit.\r\n";
     private const string LootAndBuffBotHelp = "; loot: on | off: whether she loots her kills. buff_bot: on | off: whether she stops at the buff bot at home.\r\n";
     private const string BuffBotWordHelp = "; buff_bot_word: own | tusker | all | wasp | sword: the round she asks the buff bot for, by any word he knows. own, or no such line = her role's round (all with plays_as = climber, sword with plays_as = fighter). Read when the game starts.\r\n";
+    private const string SwingHelp = "; cheaper_swing_percent, swing_search_metres: how a character that fights with a weapon fights (plays_as = fighter). It takes a swing that costs less stamina while the best one does less than cheaper_swing_percent more damage a second (0 to 100, 12 with no such line), and it walks to a creature up to swing_search_metres off (4 to 192, 60 with no such line). Read when the game starts.\r\n";
     private const string PickHelp = "; Automatic hunting always rates the allowed grounds. The legacy pick setting is ignored for level-up hunts.\r\n";
     private const string PotionsHelp = "; potions_max_level: the highest level at which she carries Mana Potions (1 to 275); over it she buys, keeps and drinks none and sells those held. potions_to_carry: how many she carries up to that level; running low calls no trip, she tops up at the visits she makes anyway.\r\n";
     private const string RecallDanceHelp = "; recall_dance: off | report | on. When she must leave by Lifestone Recall with her mana under its cost and no mana drink held: on = she leaves and presses Lifestone Recall again, 3 to 4 times a second, until a cast starts; report = the press is only logged.\r\n";
@@ -731,6 +744,8 @@ public static partial class AutopilotSettingsFile
     internal static IReadOnlyList<SettingRow> OptionalRows { get; } =
     [
         new(BuffBotWordKey, BotWord(s => s.BuffBotWord, (s, v) => s.BuffBotWord = v), BuffBotWordHelp) { AtStart = true },
+        new(CheaperSwingKey, Count(0, 100, "a percent", s => s.CheaperSwingPercent, (s, v) => s.CheaperSwingPercent = v), SwingHelp) { AtStart = true },
+        new(SwingSearchKey, Count(MinSwingSearchMetres, MaxSwingSearchMetres, "metres", s => s.SwingSearchMetres, (s, v) => s.SwingSearchMetres = v), SwingHelp) { AtStart = true },
     ];
 
     private static readonly AutopilotSettings Defaults = new();

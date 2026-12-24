@@ -256,7 +256,7 @@ public sealed partial class FightScenario
     private ScenarioStatus ToMagic(IGameSessionView session)
     {
         _combineStage = CombineStage.ToMagic;
-        _combineHandle = session.State.Self.Qualities.CombatMode == CombatModes.Magic ? null : session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+        _combineHandle = InFightStance(session) ? null : session.Actions.SetCombatMode(FightStance(session), ActionSource.Automation);
         return ScenarioStatus.Running;
     }
 }
