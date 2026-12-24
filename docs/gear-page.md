@@ -17,7 +17,10 @@ owner change her armour, pin a piece and discard pieces from any of their own de
 
 ## What it shows
 
-- **Cantrips working on her,** at the top: a row for each tier, Legendary down to Minor, naming each cantrip that works on
+- **Pack summary** shows burden, current carrying capacity and free main-pack slots. **Heaviest gear** lists
+  carried armour, clothing and jewellery in descending order of burden. The subtotal includes only pieces with
+  a known weight. It excludes everything worn and other pack contents such as supplies.
+- **Cantrips working on her,** below the summary: a row for each tier, Legendary down to Minor, naming each cantrip that works on
   her now with its bonus, the piece and the piece's slot. A tier with none says "None", and a click on a cantrip inspects
   its piece. Under the rows: the cantrips on her that do not work, each with its piece and what it needs; the requirements
   that would open a better Major or higher one she holds, nearest first ("at 204: Major Life Magic Aptitude"); and how many
@@ -49,7 +52,11 @@ owner change her armour, pin a piece and discard pieces from any of their own de
     legs, upper arms and lower arms that it covers, and its row says what it covers.
   - The slot comes from the row's `slot`, else from the parts it covers. A piece with neither is under "Slot not known
     yet": the page guesses nothing from a name.
-  - **Browse pieces** jumps to the list. Filter by location or cantrip tier, or search piece, slot and spell names.
+  - **Browse pieces** jumps to the list. Filter by location or cantrip tier. Villa and Koji have separate
+    filters as well as **Put away** for both. Villa shows buttons and counts for chests with listed items.
+    Search by item, slot, spell, ID, quest or chest (for example,
+    `chest 2`). The page marks earlier villa readings. Worn and carried items take precedence over storage
+    records for the same ID. **Heaviest first** sorts across slots, with missing weights last.
     **Clear filters** shows the whole list again and keeps the ticks. Within a slot it puts what she wears first, then
     the best cantrips.
   - A row shows each of the piece's cantrips with its state (**Working**, **Ready to wear**, **Needs Arcane Lore 231 (13
@@ -64,7 +71,9 @@ owner change her armour, pin a piece and discard pieces from any of their own de
   The ticks stay across reads and filters. The page says how many ticked pieces are outside the filters.
   **Clear selection** unticks every piece, including hidden ones. A piece she puts on or no longer has loses its tick.
 - **The orders sent from the page**, each followed until the game answers.
-- **The Stats tab:** her whole life as this character, from the `career` tool: kills in all and by creature, biggest
+- **The Stats tab** shows her vitals, XP to next level, unassigned XP, pyreals and load from the latest
+  status. The run line counts gains, kills, deaths and trips for this run alone. The career section below
+  covers her whole life as this character, from the `career` tool: kills in all and by creature, biggest
   first; deaths and by whom; her biggest hit, saying whether it is her own damage or a one-hit kill; her 10 biggest as a bar
   chart, each bar labelled ("Ilservian's Flame on Tusker Guard, critical", or "One-hit kill: Armored Tusker, 312 health,
   140 times": a kill of a creature that took no damage from her before it died, whose hit is its health before the blow, since the game reports
@@ -81,7 +90,10 @@ owner change her armour, pin a piece and discard pieces from any of their own de
 - **The live view,** at the top of the Stats tab: a bar that starts paused; Play opens her game window as it is now, full
   resolution H.264, with a Full screen button ("The live view", below).
 
-The header shows when the page last checked the selected tab. It reads gear every 5 s and stats at most every 30 s
+Long creature, killer and spell lists have their own search fields. Refreshing the career preserves those
+filters and the selected point on each chart. The final point follows the newest sample.
+
+The header shows when the page last checked the selected tab. It reads gear every 5 s and career data every 30 s
 while Stats is open. The career summary also shows when the game last saved the record.
 
 The table, the pieces' effects and the carried pieces come from the `armour` sheet. While a game build has no such sheet,
@@ -163,6 +175,10 @@ sentence.
 
 ## The orders
 
+The offline view is read-only. With Qwinnie's orders switched off the page hides the controls that require them.
+Koji's drop command goes to his own desk. Confirmation for a batch includes the count outside the current filters.
+A character change resets the page, including selections and pending dialogs.
+
 The page's panel reads (a `sheet` of armour, equipped or house) are orders too, each with a report in the run's outbox. The desk deletes an ended report an hour after it is written, and never the newest 100 (the doll read above takes the newest 50), so the folder does not grow with the page's polling (steer contract, section 2).
 
 Each order is sent in the owner's role, with the fixed `why` text `the owner's gear page`:
@@ -183,7 +199,8 @@ only look.
 
 ## Salvage and Wren
 
-The Gear tab has a collapsible **Salvage & Wren** section. Stats opens it above the career history.
+The Gear and Stats tabs have a collapsible **Salvage & Wren** section. It starts closed on both tabs.
+The separate read-only [Wren tab](wren.md#gear-page) shows her own skills, equipment and searchable packs.
 Both read the same workshop report from the selected game. The counts are for this session and follow the
 latest outcome for each item. A pickup can correct a miss. A salvage counts only after a bag gain is confirmed.
 The progress bars compare full bags against each material's goal. Units in partial bags are shown separately.

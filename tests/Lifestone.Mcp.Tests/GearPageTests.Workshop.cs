@@ -42,6 +42,33 @@ public sealed partial class GearPageTests
         Assert.Null(row["partial"]);
     }
 
+    [Theory]
+    [InlineData("0x50000020", true)]
+    [InlineData("0x50000021", false)]
+    public async Task The_Wren_tab_keeps_the_selected_characters_items_separate_from_her_partners(string owner, bool matches)
+    {
+        var folder = Path.Combine(_dir, "run");
+        File.WriteAllText(Path.Combine(folder, "status.json"), """
+            {"v":1,"at_utc":"2020-01-01T00:00:00Z","character":{"name":"Qwinnie","guid":"0x50000A12"},
+             "workshop":{"paired":true,"wren":{"guid":"0x50000020","level":42,"armor_tinkering":310}}}
+            """);
+        File.WriteAllText(Path.Combine(folder, "sheets", "wren.json"), $$$"""
+            {"section":"wren","wren":{"guid":"{{{owner}}}","name":"Wren the Blurry","skills":[{"name":"Armor Tinkering","current":310}],
+             "equipped":[{"name":"Work ring"}],"pack":[{"name":"Steel"}],"side_packs":[{"items":[{"name":"Iron"}]}]}}
+            """);
+        using var run = new RunFolder(folder);
+        var api = new GearApi(new McpTools(run, null, new Redactor(), McpRole.Owner).All, null);
+        var state = await api.StateAsync(CancellationToken.None);
+        Assert.Equal("Cap", state["equipped"]!["equipped"]![0]!["name"]!.GetValue<string>());
+        var wren = state["wren"];
+        if (!matches) { Assert.Null(wren); return; }
+        Assert.NotNull(wren);
+        Assert.Equal("Work ring", wren["equipped"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("Steel", wren["pack"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal("Iron", wren["side_packs"]![0]!["items"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal(310, wren["skills"]![0]!["current"]!.GetValue<int>());
+    }
+
     [Fact]
     public async Task Workshop_is_read_from_the_selected_character_alongside_gear_even_for_a_saved_picture()
     {
@@ -56,6 +83,7 @@ public sealed partial class GearPageTests
         var api = new GearApi(new McpTools(run, null, new Redactor(), McpRole.Owner).All, null);
         var state = await api.StateAsync(CancellationToken.None);
         Assert.NotNull(state["offline"]);
+        Assert.Null(state["wren"]); // Older builds report only the workshop summary.
         var report = state["workshop"]!;
         Assert.Equal(9, report["salvaged"]!.GetValue<int>());
         Assert.Equal(310, report["wren"]!["armor_tinkering"]!.GetValue<int>());

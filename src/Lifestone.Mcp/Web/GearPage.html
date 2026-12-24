@@ -32,6 +32,17 @@ h1 { font-size: 30px; margin: 0; overflow-wrap: anywhere; }
 .tabs button { gap: 8px; justify-content: center; border: 0; border-bottom: 4px solid transparent; border-radius: 0;
   color: #c3d6cf; font-size: 16px; font-weight: 600; padding: 4px 22px 0; }
 .tabs svg { width: 18px; }
+#wrenview table { width: 100%; font-variant-numeric: tabular-nums; }
+#wrenview th { background: var(--slot); }
+#wrenview th, #wrenview td { padding: 7px 10px; }
+#wrenview .sectionhead { flex-wrap: wrap; }
+#wrenview .thingname { display: flex; align-items: center; gap: 8px; }
+#wrenview .thingname img { flex: none; width: 32px; height: 32px; }
+#wrenview .thingname small { display: block; color: var(--muted); }
+#wrenview .fact .big { overflow-wrap: anywhere; }
+#wrenview .filters { justify-content: space-between; }
+#wrenfind { flex: 1; }
+#wrenpack { font: inherit; min-width: 0; max-width: 100%; padding: 4px 8px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
 .tabs button[aria-selected="true"] { color: #ffdfa5; border-color: currentColor; background: #ffffff0d; }
 .tabs button:focus-visible { outline-color: #ffdfa5; outline-offset: -4px; }
 main { padding-bottom: 32px; overflow-wrap: anywhere; }
@@ -187,7 +198,7 @@ details > summary { cursor: pointer; margin: 14px 0 6px; font-size: 15px; font-w
 .seg button { min-width: 0; border-radius: 0; margin-left: -1px; }
 .seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
 .seg button:last-child { border-radius: 0 4px 4px 0; }
-.seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+#chestfilter button[aria-pressed="true"], .seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
 input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--ink); min-width: 200px; }
 .list { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .thing { display: grid; grid-template-columns: 22px 34px minmax(130px, 190px) minmax(0, 1fr) minmax(180px, 32%); gap: 4px 10px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
@@ -235,7 +246,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   h2 { font-size: 20px; }
   .crest { width: 26px; }
   .tabs { width: 100%; }
-  .tabs button { min-height: 44px; flex: 1; }
+  .tabs button { min-height: 44px; flex: 1; padding-inline: 4px; gap: 4px; }
+  #wrenview th, #wrenview td { padding: 6px 4px; font-size: 13px; }
+  #wrenfind { flex-basis: 100%; }
   .freshness { margin: 0; font-size: 12px; }
   .rank { grid-template-columns: 1fr; padding: 10px; }
   .rank > b { grid-area: 1 / 1; }
@@ -248,6 +261,44 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   .thing .magic, .thing .actions, .thing .more { grid-column: 1 / -1; justify-content: flex-start; }
   .thing .more dl { grid-template-columns: 1fr; }
   .thing .more dt:not(:first-child) { margin-top: 6px; }
+}
+.summarycard { margin: 14px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding: 12px 16px; }
+.metrics + .metrics, .runline { border-top: 1px solid var(--line); }
+.metric { display: flex; flex-direction: column; gap: 3px; font-variant-numeric: tabular-nums; }
+.metric strong { font-size: clamp(16px, 2.3vw, 22px); font-weight: 650; letter-spacing: -.02em; }
+.metric progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.metric .mana { accent-color: var(--ready); }
+.metric .health, .metric .over { accent-color: var(--bad); }
+.metric .stamina { accent-color: var(--gold); }
+.runline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 20px; padding: 10px 16px; font-size: 14px; }
+.runline .muted { margin-left: auto; }
+#packsummary:not([hidden]) { display: grid; padding: 14px 16px; gap: 14px; grid-template-columns: repeat(3,minmax(0,1fr)) auto; align-items: center; }
+#packsummary button { padding: 10px 14px; font-weight: 600; }
+#pieces { scroll-margin-top: 16px; }
+#stats .pair > section { min-width: 0; }
+#stats input[type=search] { width: 100%; margin-bottom: 8px; padding: 8px 10px; }
+.careerlist .stats-table { max-height: 28rem; }
+.careerlist th { position: sticky; top: 0; z-index: 1; }
+#stats .plot .muted { font-variant-numeric: tabular-nums; }
+#stats .sectionhead .muted { font-variant-numeric: tabular-nums; }
+#stats .fact { overflow-wrap: anywhere; }
+#wherefilter { flex-wrap: wrap; }
+#wherefilter button { flex: 1 1 auto; min-width: auto; }
+#gearview .filters label { font-size: 14px; }
+#gearview .filters input[type=checkbox] { accent-color: var(--accent); }
+#search { flex: 1; }
+@media (max-width: 760px) {
+  #packsummary:not([hidden]) { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 12px; gap: 12px; }
+  .metrics { gap: 10px; padding: 12px; }
+  .metrics + .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .metrics + .metrics .metric:first-child { grid-column: 1 / -1; }
+  .runline { gap: 6px 12px; }
+  .runline .muted { margin-left: 0; }
+  #wherefilter { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; gap: 4px; }
+  #wherefilter button { margin: 0; min-width: 0; border-radius: 4px; }
+  .filters button { min-height: 38px; }
+  #search { flex-basis: 100%; }
 }
 </style>
 </head>
@@ -269,12 +320,16 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
       <button role="tab" id="tabstats" aria-controls="statsview" aria-selected="false" tabindex="-1">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M4 17V10M10 17V3M16 17V7"/></svg>Stats
       </button>
+      <button role="tab" id="tabwren" aria-controls="wrenview" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 17L12 8M6 3L10 1L18 9L14 13Z M2 16L4 18"/></svg>Wren
+      </button>
     </nav>
   </div>
 </header>
 <div id="banners" role="status"></div>
 <main>
  <div id="gearview" role="tabpanel" aria-labelledby="tabgear">
+  <div id="packsummary" class="summarycard" hidden></div>
   <div class="sectionhead"><h2>Active cantrips</h2><a href="#pieces">Browse pieces ↓</a></div>
   <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
   <details id="gearworkshop" class="workshop hidden">
@@ -284,6 +339,22 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     <section>
       <h2>What she wears</h2>
       <div id="dollpanel"></div>
+      <section id="olddoll">
+        <div class="doll" id="doll">
+          <div class="figure">
+            <svg viewBox="0 0 200 360" aria-hidden="true">
+              <g class="outline">
+                <circle cx="100" cy="34" r="24"/>
+                <path d="M70 66 L130 66 L142 180 L58 180 Z"/>
+                <path d="M70 70 L40 130 L30 190"/><path d="M130 70 L160 130 L170 190"/>
+                <path d="M66 180 L70 340"/><path d="M134 180 L130 340"/><path d="M100 184 L100 330"/>
+              </g>
+            </svg>
+            <div class="tag">placeholder figure</div>
+          </div>
+        </div>
+        <div class="muted" id="unplaced"></div>
+      </section>
       <div id="armourpieces"></div>
       <div class="muted" id="dollnote">Reading her doll...</div>
       <div class="legend" id="legend"></div>
@@ -294,29 +365,15 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
       <div class="muted" id="inspectnote" role="status">Click a piece on her doll to inspect it.</div>
     </section>
   </div>
-  <section id="olddoll">
-    <div class="doll" id="doll">
-      <div class="figure">
-        <svg viewBox="0 0 200 360" aria-hidden="true">
-          <g class="outline">
-            <circle cx="100" cy="34" r="24"/>
-            <path d="M70 66 L130 66 L142 180 L58 180 Z"/>
-            <path d="M70 70 L40 130 L30 190"/><path d="M130 70 L160 130 L170 190"/>
-            <path d="M66 180 L70 340"/><path d="M134 180 L130 340"/><path d="M100 184 L100 330"/>
-          </g>
-        </svg>
-        <div class="tag">placeholder figure</div>
-      </div>
-    </div>
-    <div class="muted" id="unplaced"></div>
-  </section>
-  <h2 id="pieces">Pieces by slot</h2>
+  <h2 id="pieces" tabindex="-1">Pieces by slot</h2>
   <div class="filters">
-    <span class="seg" id="wherefilter"></span>
-    <span class="seg" id="tierfilter"></span>
-    <input type="search" id="search" placeholder="Find a piece, slot or spell" aria-label="Find a piece, slot or spell">
+    <span class="seg" role="group" aria-label="Location" id="wherefilter"></span>
+    <span class="seg" role="group" aria-label="Cantrip tier" id="tierfilter"></span>
+    <input type="search" id="search" placeholder="Find a piece, slot, spell or chest" aria-label="Find a piece, slot, spell or chest">
+    <label><input type="checkbox" id="heavy"> Heaviest first</label>
     <button id="clearfilters" class="hidden">Clear filters</button>
   </div>
+  <div id="chestfilter" class="slotnav"></div>
   <div class="muted" id="storenotes"></div>
   <div class="slotnav" id="slotnav"></div>
   <div class="picks" id="picks"></div>
@@ -338,10 +395,26 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     </div>
    </div>
   </section>
-  <details id="statsworkshop" class="workshop hidden" open>
+  <div id="currentstats" hidden></div>
+  <details id="statsworkshop" class="workshop hidden">
     <summary>Salvage &amp; Wren<span></span></summary><div></div>
   </details>
   <div id="stats"></div>
+ </div>
+ <div id="wrenview" class="hidden" role="tabpanel" aria-labelledby="tabwren" tabindex="0">
+  <div id="wrensummary"></div>
+  <div id="wrendetail" class="hidden">
+   <details class="workshop"><summary>Attributes &amp; skills</summary><div id="wrenskills"></div></details>
+   <div class="sectionhead"><h2>Equipment</h2><span class="muted" id="wrenworn"></span></div>
+   <div id="wrenequipment"></div>
+   <div class="sectionhead"><h2>Inventory</h2><span class="muted" id="wrenheld"></span></div>
+   <div class="filters">
+    <input type="search" id="wrenfind" placeholder="Find an item, pack or bonus" aria-label="Find an item, pack or bonus in Wren’s inventory">
+    <select id="wrenpack" aria-label="Choose Wren’s pack"></select>
+    <label><input type="checkbox" id="wrenheavy"> Heaviest first</label>
+   </div>
+   <div id="wreninventory"></div>
+  </div>
  </div>
 </main>
 <dialog id="dlg">
@@ -349,7 +422,7 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   <label id="dlgnone"><input type="radio" name="keep" value="none" checked> Just wear it</label>
   <label><input type="radio" name="keep" value="forever"> Pin it: keep it on for good</label>
   <label><input type="radio" name="keep" value="level"> Pin it until she reaches level <input type="number" id="dlglevel" min="2" step="1"></label>
-  <label><input type="radio" name="keep" value="hours"> Pin it for <input type="number" id="dlghours" min="0.01" step="0.25" value="1"> hours</label>
+  <label><input type="radio" name="keep" value="hours"> Pin it for <input type="number" id="dlghours" min="0.01" step="any" value="1"> hours</label>
   <div class="actions"><button id="dlgok">Send</button><button id="dlgcancel">Cancel</button></div>
 </dialog>
 <script nonce="{{NONCE}}">
@@ -357,6 +430,7 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 const TOKEN = document.querySelector('meta[name="gear-token"]').content;
 const REFRESH_MS = 5000;
 let state = null;
+let owner = null;
 const orders = [];
 // The ticked pieces, by guid: kept across the page's reads, and dropped once a piece is no longer listed (render).
 const picked = new Map();
@@ -481,7 +555,7 @@ function frame(w, h, owner) {
 }
 
 function fitFrames() {
-  if (statsShown()) return;
+  if (statsShown() || wrenShown()) return;
   for (const f of document.querySelectorAll(".frame")) {
     const w = Number(f.dataset.w), h = Number(f.dataset.h);
     const room = f.parentElement ? f.parentElement.clientWidth : w;
@@ -505,7 +579,7 @@ function rect(r) {
 }
 
 async function refreshDoll() {
-  if (dollBusy || Date.now() - dollAt < DOLL_MS) return;
+  if (statsShown() || wrenShown() || dollBusy || Date.now() - dollAt < DOLL_MS) return;
   dollBusy = true;
   try {
     const r = await fetch("/api/doll", { cache: "no-store" });
@@ -534,8 +608,8 @@ function renderDollView() {
     const missing = sheet && sheet.missing ? String(sheet.missing) : "";
     console.info("doll sheet: " + missing);
     note.textContent = missing.startsWith("unknown-section") || missing.startsWith("not-built") || missing.includes("doll")
-      ? "Her game does not give her doll yet, so the simple doll below stands in."
-      : "Her doll could not be read. " + plainRefusal(missing).text + " The simple doll below stands in.";
+      ? "Showing the simple doll until the game supplies a picture."
+      : "Her doll could not be read. " + plainRefusal(missing).text + " Showing the simple doll.";
     document.getElementById("olddoll").classList.remove("hidden");
     return;
   }
@@ -580,6 +654,7 @@ function renderDollView() {
 
 // A new picture of her when what she wears differs from the one shown, at most once a minute.
 async function askForPicture() {
+  if (state?.offline || statsShown() || wrenShown()) return;
   const sheet = doll && doll.sheet;
   if (!sheet || sheet.missing || typeof sheet.gear !== "string" || !sheet.gear) return;
   const pic = doll.picture;
@@ -615,7 +690,7 @@ function choose(guid, name) {
 }
 
 async function look(guid, appraise) {
-  if (examBusy) return;
+  if (examBusy || (appraise && state?.offline)) return;
   examBusy = true;
   try {
     const r = appraise
@@ -629,7 +704,7 @@ async function look(guid, appraise) {
   } finally {
     examBusy = false;
     // Coalesce rapid selections while one read or appraisal is in flight.
-    if (chosen !== guid) look(chosen, false);
+    if (chosen && chosen !== guid) look(chosen, false);
   }
   renderInspect();
 }
@@ -657,7 +732,7 @@ function renderInspect() {
   const lines = el("div", { class: "at wlines" });
   if (s.appraised === false) {
     lines.append(el("p", {}, (s.name || "This piece") + " has not been looked at closely yet, so what it does is not known."),
-      el("button", { onclick: () => { exam = { guid: exam.guid, name: s.name, loading: true }; renderInspect(); look(s.guid || chosen, true); } }, "Inspect it"));
+      state?.offline ? "" : el("button", { onclick: () => { exam = { guid: exam.guid, name: s.name, loading: true }; renderInspect(); look(s.guid || chosen, true); } }, "Inspect it"));
   } else {
     if (typeof s.name === "string" && s.name && s.name !== win.title) lines.append(el("p", {}, s.name));
     for (const line of Array.isArray(s.lines) ? s.lines : []) {
@@ -726,10 +801,16 @@ function plainActivation(why) {
 
 // Her cantrips as the server sorted them (state.cantrips), and each piece's own of them by guid.
 function families() { const c = state && state.cantrips; return c && Array.isArray(c.families) ? c.families : []; }
-function holdsOf(guid) {
-  const g = String(guid || "").toLowerCase();
-  return families().flatMap(f => f.holds.filter(h => String(h.guid).toLowerCase() === g));
+const holdsById = new Map();
+function indexHolds() {
+  holdsById.clear();
+  for (const family of families()) for (const h of family.holds) {
+    const key = String(h.guid).toLowerCase();
+    if (!holdsById.has(key)) holdsById.set(key, []);
+    holdsById.get(key).push(h);
+  }
 }
+function holdsOf(guid) { return holdsById.get(String(guid).toLowerCase()) || []; }
 
 // A piece's marks: "not inspected yet" alone, or its best cantrip's gem (its cantrips named in the tooltip) and, when it has spells, whether they work.
 function marksOf(p) {
@@ -895,7 +976,15 @@ async function refresh() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
     if (!r.ok) throw new Error(await r.text());
-    state = await r.json();
+    const next = await r.json();
+    const guid = next.character?.guid?.toLowerCase();
+    if (owner && guid && owner !== guid) {
+      // A fresh character can have the same name. Drop selections and outstanding views with the old owner.
+      location.reload();
+      return;
+    }
+    if (guid) owner = guid;
+    state = next;
     render();
     refreshDoll();
   } catch (e) {
@@ -913,30 +1002,102 @@ function banners(list) {
   box.replaceChildren(...list.map(b => el("div", { class: "banner" + (b.bad ? " bad" : "") }, b.text, b.detail ? el("div", { class: "muted" }, b.detail) : null)));
 }
 
-function render() {
-  const ch = state.character || {};
-  const level = state.armour && state.armour.level !== undefined ? state.armour.level : ch.level;
-  document.getElementById("who").textContent = ch.name || "Character";
+// One status read feeds both tabs. Career totals come from the slower, separate stats record.
+function metric(label, value, note, fraction, tone) {
+  const bar = Number.isFinite(fraction) ? el("progress", { max: 1, value: Math.max(0, Math.min(1, fraction)),
+    "aria-label": label, class: tone || "" }) : null;
+  return el("div", { class: "metric" }, el("span", { class: "muted" }, label),
+    el("strong", {}, value), bar, note && el("span", { class: "muted" }, note));
+}
+
+function renderOverview() {
+  const { burden, capacity, free_slots, xp, vitals, run_tally: run } = state;
+  const load = capacity > 0 && Number.isFinite(burden) ? burden / capacity : null;
+  const n = displayNumber;
+  const level = state.level || state.armour?.level || state.character?.level;
+  const gear = document.getElementById("packsummary");
+  const wasFocused = gear.contains(document.activeElement);
+  const pieces = things().filter(t => t.kind === "carried");
+  const weighed = pieces.filter(t => Number.isFinite(t.p.burden));
+  const sum = weighed.reduce((a, t) => a + t.p.burden, 0);
+  const mass = () => metric("Burden", n(burden) + (load !== null ? " / " + n(capacity) : ""),
+    load !== null ? n(100 * load) + "% of capacity" : "", load, load >= 1 ? "over" : "");
+  const slots = () => metric("Free slots", n(free_slots), "Main pack");
+  const hasPack = Number.isFinite(burden) || Number.isFinite(free_slots) || weighed.length > 0;
+  gear.hidden = !hasPack;
+  gear.replaceChildren(mass(), slots(),
+    metric("Unworn gear", weighed.length ? n(sum) + " burden" : state.armour?.missing ? "—" : n(pieces.length),
+      weighed.length ? n(weighed.length) + " of " + n(pieces.length) + " weighed" : "Carried armour & jewellery"),
+    el("button", { onclick: () => {
+      whereShown = "carried"; tierShown = "any"; sought = document.getElementById("search").value = "";
+      document.getElementById("heavy").checked = weighed.length > 0;
+      renderThings();
+      const heading = document.getElementById("pieces");
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView();
+    } }, weighed.length ? "Heaviest gear ↓" : "Carried gear ↓"));
+  if (wasFocused) gear.querySelector("button").focus({ preventScroll: true });
+  const live = document.getElementById("currentstats");
+  const vital = key => {
+    const pair = vitals?.[key];
+    return metric(capital(key), Array.isArray(pair) ? pair.map(n).join(" / ") : "—", null,
+      pair?.[1] > 0 ? pair[0] / pair[1] : null, key);
+  };
+  live.hidden = !(vitals || xp || run || hasPack);
+  const rows = [];
+  if (vitals) rows.push(el("div", { class: "metrics" }, vital("health"), vital("stamina"), vital("mana")));
+  if (xp || hasPack) rows.push(el("div", { class: "metrics" },
+    metric(level && xp?.to_next != null ? "XP to level " + (level + 1) : "Total XP",
+      n(level && xp?.to_next != null ? xp.to_next : xp?.total), n(xp?.unassigned) + " unassigned", xp?.level_share),
+    mass(), slots()));
+  if (run) rows.push(el("div", { class: "runline" }, el("strong", {}, state.offline ? "Last run" : "This run"),
+    ...[["XP gained", run.xp_gained], ["kills", run.kills], ["deaths", run.deaths], ["trips", run.trips]]
+      .filter(([,v]) => Number.isFinite(v)).map(([k,v]) => el("span", {}, n(v) + " " + (v === 1 ? k.replace(/s$/, "") : k))),
+    run.started_utc && el("span", { class: "muted" }, "Since " + when(run.started_utc))));
+  live.replaceChildren(el("div", { class: "sectionhead" }, el("h2", {}, state.offline ? "Last reading" : "Current stats"),
+    el("span", { class: "muted" }, [Number.isFinite(state.pyreals) && n(state.pyreals) + " pyreals",
+      state.at_utc && when(state.at_utc)].filter(Boolean).join(" · "))), el("div", { class: "summarycard" }, rows));
+}
+
+function renderIdentity() {
+  const partner = wrenShown();
+  const ch = partner ? state?.workshop?.wren : state?.character;
+  const level = partner ? ch?.level : state?.level || state?.armour?.level || ch?.level;
+  const name = ch?.name || (partner ? "Wren" : "Character");
+  document.getElementById("who").textContent = name;
   document.getElementById("level").textContent = level ? "Level " + level : "";
-  document.title = (ch.name || "Character") + " · Gear & Stats";
+  document.title = name + " · Gear & Stats";
+}
+
+function render() {
+  indexHolds();
+  renderIdentity();
+  if (wrenShown()) renderWren();
   document.getElementById("when").textContent = "Gear checked " + new Date().toLocaleTimeString();
   const notes = [];
-  if (state.offline) notes.push({ bad: true, text: "The game is not running: these are her last saved values, and no order can be sent." });
+  if (state.offline) notes.push({ text: "Offline · " + (state.at_utc ? "Saved " + when(state.at_utc) : "Last saved readings") + " · Orders unavailable" });
+  else if (state.orders === false) notes.push({ text: "Orders for " + (state.character?.name || "this character") + " are off for this run." });
   if (state.status_missing) { const p = plainRefusal(state.status_missing); notes.push({ bad: true, text: "Her picture could not be read. " + p.text, detail: p.detail }); }
   banners(notes);
+  renderOverview();
   renderWorkshop();
-  renderCantrips();
-  renderDoll();
-  renderArmour();
-  renderStoreNotes();
+  if (!canOrder() && document.getElementById("dlg").open) document.getElementById("dlg").close();
   // A tick can outlive a filter or a move between the pack and storage. Confirm its current location.
   if (picked.size) {
     const listed = new Map(things().filter(t => t.kind !== "worn").map(t => [String(t.p.guid).toLowerCase(), t]));
     for (const k of picked.keys()) {
-      if (listed.has(k)) picked.set(k, listed.get(k));
+      if (listed.has(k) && canDiscard(listed.get(k).kind)) picked.set(k, listed.get(k));
       else picked.delete(k);
     }
   }
+  if (!statsShown() && !wrenShown()) renderGear();
+}
+
+function renderGear() {
+  renderCantrips();
+  renderDoll();
+  renderArmour();
+  renderStoreNotes();
   renderThings();
   markAll();
 }
@@ -974,7 +1135,8 @@ function renderDoll() {
         if (!item) return;
         const row = document.getElementById("piece-" + item.guid);
         if (!row) { inspect(item.guid, label); return; }
-        row.closest("details").open = true;
+        const group = row.closest("details");
+        if (group) group.open = true;
         row.scrollIntoView();
       } },
       url ? el("img", { src: url, alt: label }) : (item ? label.slice(0, 10) : slot.name),
@@ -1042,6 +1204,13 @@ const ARMOUR_BITS = { HeadWear: "head", HandWear: "hand", FootWear: "foot", Ches
 
 // The slots a piece takes, from the sheet's slot names (where it is worn, or may be); without them, the parts it covers. Empty: not known.
 function slotsOfPiece(p) {
+  if (p.fallbackSlot) {
+    const name = p.fallbackSlot;
+    if (name.includes("ring")) return ["finger"];
+    if (name.includes("wrist")) return ["wrist"];
+    if (name.includes("sigil")) return ["sigil"];
+    return [name.replaceAll(" ", "_")];
+  }
   const names = String(p.slot || "").split("|").filter(x => x);
   for (const [test, key] of [[/^Neck/, "neck"], [/^Wrist/, "wrist"], [/^Finger/, "finger"], [/^Trinket/, "trinket"], [/^Cloak/, "cloak"], [/^Sigil/, "sigil"],
     [/^(Held|MeleeWeapon|MissileWeapon|TwoHanded)$/, "weapon"], [/^Shield$/, "shield"], [/Ammo$/, "ammunition"]]) {
@@ -1050,13 +1219,14 @@ function slotsOfPiece(p) {
   const armour = names.map(n => ARMOUR_BITS[n]).filter(x => x);
   if (armour.length) return armour;
   // Only the under-clothing places: a shirt goes on the chest and arms, trousers on the legs.
-  if (names.length) return [names.some(n => /^(Chest|UpperArm|LowerArm)Wear$/.test(n)) ? "shirt" : "pants"];
+  if (names.some(n => /^(Chest|UpperArm|LowerArm)Wear$/.test(n))) return ["shirt"];
+  if (names.some(n => /^(Abdomen|UpperLeg|LowerLeg)Wear$/.test(n))) return ["pants"];
   return Array.isArray(p.coverage) ? p.coverage : [];
 }
 
 function homeOf(p) {
   const slots = slotsOfPiece(p);
-  return BODY_ORDER.find(k => slots.includes(k)) || slots[0] || "unknown";
+  return BODY_ORDER.find(k => slots.includes(k)) || GROUPS.find(([k]) => slots.includes(k))?.[0] || "unknown";
 }
 
 // The parts a piece covers, said when it covers more than the one it is listed under.
@@ -1066,27 +1236,37 @@ function coverWords(p) {
 
 function things() {
   const a = state.armour || {};
-  const worn = Array.isArray(a.worn) ? a.worn : wornList().map(w => ({ guid: w.guid, name: w.name }));
-  const out = worn.map(p => ({ p, kind: "worn", where: "worn" }));
-  for (const p of Array.isArray(a.carried) ? a.carried : []) out.push({ p, kind: "carried", where: p.where || "main" });
-  const s = state.storage || {};
-  for (const p of Array.isArray(s.items) ? s.items : []) { const kind = p.where === "koji" ? "koji" : "villa"; out.push({ p, kind, where: kind }); }
-  return out;
+  // A chest can still list a recently retrieved item. The body and packs take precedence.
+  const items = new Map();
+  function add(p, kind, where) {
+    const key = String(p.guid).toLowerCase();
+    if (!items.has(key)) items.set(key, { p, kind, where });
+  }
+  for (const p of a.worn || []) add(p, "worn", "worn");
+  for (const w of wornList()) {
+    const slot = (state.slots || []).find(slot => (w.location & slot.mask) !== 0);
+    add({ ...w, fallbackSlot: slot?.name }, "worn", "worn");
+  }
+  for (const p of a.carried || []) add(p, "carried", p.where || "main");
+  for (const p of state.storage?.items || []) add(p, p.where, p.where);
+  return [...items.values()];
 }
 
 const WHERE_ORDER = ["worn", "main", "side", "villa", "koji"];
 const topTier = t => holdsOf(t.p.guid).reduce((m, h) => Math.max(m, h.tier), 0);
 const armourOf = t => t.p.al ? (t.p.al.now ?? t.p.al.base ?? 0) : 0;
-function filtering() { return whereShown !== "all" || tierShown !== "any" || sought.trim() !== ""; }
+const heavy = document.getElementById("heavy");
+heavy.addEventListener("change", renderThings);
+function filtering() { return heavy.checked || whereShown !== "all" || tierShown !== "any" || sought.trim() !== ""; }
 
-function shownThings() {
+function shownThings(all) {
   const words = sought.trim().toLowerCase();
-  return things().filter(t =>
-    (whereShown === "all" || (whereShown === "worn" && t.kind === "worn") || (whereShown === "carried" && t.kind === "carried") || (whereShown === "away" && (t.kind === "villa" || t.kind === "koji"))) &&
+  return all.filter(t =>
+    (whereShown === "all" || whereShown === t.kind || (whereShown === "away" && (t.kind === "villa" || t.kind === "koji"))) &&
     (tierShown === "any" || topTier(t) >= (tierShown === "major" ? MAJOR : 1)) &&
-    (!words || [t.p.name, groupTitle(homeOf(t.p)), partWords(slotsOfPiece(t.p)), ...(t.p.spells || [])].join(" ").toLowerCase().includes(words)))
+    (!words || [t.p.name, t.p.guid, placeWords(t.where, t.p.place), t.p.quest, groupTitle(homeOf(t.p)), partWords(slotsOfPiece(t.p)), ...(t.p.spells || []), ...holdsOf(t.p.guid).map(h => h.spell)].join(" ").toLowerCase().includes(words)))
     // Within a slot: what she wears, then the best cantrips, then where it is and its armour.
-    .sort((a, b) => (b.kind === "worn") - (a.kind === "worn") || topTier(b) - topTier(a) || WHERE_ORDER.indexOf(a.where) - WHERE_ORDER.indexOf(b.where)
+    .sort((a, b) => (heavy.checked ? (b.p.burden ?? -1) - (a.p.burden ?? -1) : 0) || (b.kind === "worn") - (a.kind === "worn") || topTier(b) - topTier(a) || WHERE_ORDER.indexOf(a.where) - WHERE_ORDER.indexOf(b.where)
       || armourOf(b) - armourOf(a) || String(a.p.name).localeCompare(String(b.p.name)));
 }
 
@@ -1128,6 +1308,10 @@ function plainWield(why) {
   return "she does not meet what it needs to be worn";
 }
 
+function canOrder() { return !!state && !state.offline && !state.status_missing && state.orders !== false; }
+// Koji receives his own bank orders, independently of the climber's command switch.
+function canDiscard(kind) { return canOrder() || (kind === "koji" && !state.offline && !state.status_missing); }
+
 function thingRow(t) {
   const p = t.p, kind = t.kind;
   const key = String(p.guid).toLowerCase();
@@ -1137,6 +1321,8 @@ function thingRow(t) {
   const named = new Set(holds.map(h => h.spell));
   const rest = (p.spells || []).filter(s => !named.has(s)).map(spellName).join(", ");
   const notes = [];
+  if (p.quest) notes.push(el("div", { class: "note good" }, "Used by " + p.quest));
+  if (kind === "villa" && p.seen_this_session === false) notes.push(el("div", { class: "note muted" }, "From an earlier chest reading"));
   if (p.examined === false) notes.push(el("div", { class: "note muted" }, "Not looked at closely yet."));
   if (kind !== "worn" && p.wearable && p.wearable.ok === false && p.wearable.why !== "unexamined") notes.push(el("div", { class: "note bad" }, "She cannot wear it: " + plainWield(p.wearable.why) + "."));
   if (p.activates && p.activates.ok === false && (p.spells || []).length) notes.push(el("div", { class: "note bad" }, (kind === "worn" ? "Its magic is off: " : "Its magic would stay off: ") + plainActivation(p.activates.why) + "."));
@@ -1151,18 +1337,18 @@ function thingRow(t) {
   if (discards().has(key)) notes.push(el("div", { class: "note bad" }, "Set to be discarded."));
   const buttons = [el("button", { "aria-expanded": String(openRows.has(key)), onclick: () => { if (!openRows.delete(key)) openRows.add(key); renderThings(); } }, openRows.has(key) ? "Less" : "More")];
   if (kind !== "villa") buttons.push(el("button", { title: kind === "koji" ? "Read Koji's own look at it" : null, onclick: () => inspect(p.guid, p.name) }, "Inspect"));
-  if (kind === "carried") buttons.push(el("button", { onclick: () => ask("wear", p), disabled: p.wearable && p.wearable.ok === false }, "Wear..."));
-  if (kind === "worn" || kind === "carried") buttons.push(el("button", { onclick: () => ask("pin", p) }, "Pin..."));
-  if (pinned) buttons.push(el("button", { onclick: () => send("/api/unpin", { guid: p.guid }, "Unpin " + p.name) }, "Unpin"));
-  buttons.push(el("button", { class: "danger", onclick: () => discard(p, kind) }, "Discard"));
-  const tick = kind === "worn" ? el("span") : el("input", { type: "checkbox", checked: picked.has(key), "aria-label": "Tick " + (p.name || "this piece"),
+  if (canOrder() && kind === "carried") buttons.push(el("button", { onclick: () => ask("wear", p), disabled: p.wearable && p.wearable.ok === false }, "Wear..."));
+  if (canOrder() && (kind === "worn" || kind === "carried")) buttons.push(el("button", { onclick: () => ask("pin", p) }, "Pin..."));
+  if (canOrder() && pinned) buttons.push(el("button", { onclick: () => send("/api/unpin", { guid: p.guid }, "Unpin " + p.name) }, "Unpin"));
+  if (canDiscard(kind)) buttons.push(el("button", { class: "danger", onclick: () => discard(p, kind) }, "Discard"));
+  const tick = kind === "worn" || !canDiscard(kind) ? el("span") : el("input", { type: "checkbox", checked: picked.has(key), "aria-label": "Tick " + (p.name || "this piece"),
     onchange: e => { if (e.target.checked) picked.set(key, { p, kind }); else picked.delete(key); renderThings(); } });
   return el("div", { class: "thing" + (picked.has(key) ? " picked" : ""), id: "piece-" + p.guid },
     tick,
     url ? el("img", { src: url, alt: "" }) : el("span"),
     el("div", {},
-      el("div", {}, p.name || "A piece not seen yet"),
-      el("div", { class: "rest" }, [placeWords(t.where, p.place), coverWords(p), p.al ? "armour " + fmt(p.al.now ?? p.al.base) : "", seenWords(p.seen_utc)].filter(x => x).join(" · "))),
+      el("div", {}, p.name || "A piece not seen yet", p.count > 1 ? " × " + num(p.count) : ""),
+      el("div", { class: "rest" }, [placeWords(t.where, p.place), heavy.checked ? groupTitle(homeOf(p)) : "", Number.isFinite(p.burden) ? num(p.burden) + " burden" : "", coverWords(p), p.al ? "armour " + fmt(p.al.now ?? p.al.base) : "", seenWords(p.seen_utc)].filter(x => x).join(" · "))),
     el("div", { class: "magic" },
       el("div", { class: "spells" }, holds.map(h => {
         const dark = h.state === "off" || h.state === "blocked" || (h.state === "stored" && h.need);
@@ -1203,24 +1389,46 @@ function renderThings() {
   // Keep the same control focused when the five-second refresh replaces its row.
   const focused = document.activeElement;
   const row = focused.closest(".thing");
+  const group = focused.matches(".group > summary") && focused.parentElement.id;
   const all = things();
   const n = test => all.filter(test).length;
-  segment("wherefilter", [["all", "All " + all.length], ["worn", "Worn " + n(t => t.kind === "worn")], ["carried", "Carried " + n(t => t.kind === "carried")], ["away", "Put away " + n(t => t.kind === "villa" || t.kind === "koji")]], whereShown, v => { whereShown = v; });
+  segment("wherefilter", [["all", "All " + all.length], ["worn", "Worn " + n(t => t.kind === "worn")], ["carried", "Carried " + n(t => t.kind === "carried")], ["villa", "Villa " + n(t => t.kind === "villa")], ["koji", "Koji " + n(t => t.kind === "koji")], ["away", "Put away " + n(t => t.kind === "villa" || t.kind === "koji")]], whereShown, v => { whereShown = v; });
   segment("tierfilter", [["any", "Any"], ["cantrip", "With a cantrip"], ["major", "Major or better"]], tierShown, v => { tierShown = v; });
-  const shown = shownThings();
+  const chests = new Map();
+  if (whereShown === "villa") {
+    for (const t of all) if (t.kind === "villa" && t.p.place) {
+      chests.set(t.p.place, (chests.get(t.p.place) || 0) + 1);
+    }
+  }
+  const chestFilter = document.getElementById("chestfilter");
+  chestFilter.replaceChildren(...Array.from(chests, ([name, count]) => el("button", {
+    "aria-pressed": String(sought === name), onclick: () => {
+      sought = document.getElementById("search").value = sought === name ? "" : name;
+      renderThings();
+      document.getElementById("search").focus();
+    }
+  }, capital(name) + " (" + count + ")")));
+  const shown = shownThings(all);
+  document.getElementById("pieces").textContent = heavy.checked ? "Pieces by burden" : "Pieces by slot";
   const clear = document.getElementById("clearfilters");
   clear.classList.toggle("hidden", !filtering());
   clear.textContent = "Clear filters (" + shown.length + " of " + all.length + ")";
   const worn = all.filter(t => t.kind === "worn");
   const groups = [];
-  GROUPS.forEach(([key, title], i) => {
+  if (!heavy.checked) GROUPS.forEach(([key, title], i) => {
     const rows = shown.filter(t => homeOf(t.p) === key);
     const wornThere = worn.filter(t => slotsOfPiece(t.p).includes(key));
     if (rows.length || (!filtering() && (i < ALWAYS_LISTED || wornThere.length))) groups.push({ key, title, rows, wornThere });
   });
   document.getElementById("slotnav").replaceChildren(...groups.filter(g => g.rows.length).map(g => el("button", { onclick: () => jumpTo(g.key) }, g.title + " " + g.rows.length)));
-  document.getElementById("things").replaceChildren(...(groups.length ? groups.map(g => slotGroup(g.key, g.title, g.rows, g.wornThere)) : [el("div", { class: "muted" }, "Nothing matches.")]));
-  picks("picks", shown.filter(t => t.kind !== "worn").map(t => ({ p: t.p, kind: t.kind })));
+  if (heavy.checked && shown.length) {
+    const unknown = shown.filter(t => !Number.isFinite(t.p.burden)).length;
+    const list = el("div", { class: "list" }, shown.map(thingRow));
+    document.getElementById("things").replaceChildren(...(unknown ? [el("p", { class: "muted" },
+      unknown === shown.length ? "No weights reported for these pieces." : "Pieces with unknown burden appear last.")] : []), list);
+  } else document.getElementById("things").replaceChildren(...(groups.length ? groups.map(g => slotGroup(g.key, g.title, g.rows, g.wornThere)) : [el("div", { class: "muted" }, "Nothing matches.")]));
+  picks("picks", shown.filter(t => t.kind !== "worn" && canDiscard(t.kind)).map(t => ({ p: t.p, kind: t.kind })));
+  if (group) document.getElementById(group)?.querySelector("summary")?.focus({ preventScroll: true });
   if (row) {
     const updated = document.getElementById(row.id);
     const next = updated && [...updated.querySelectorAll("input, button")].find(node =>
@@ -1230,6 +1438,7 @@ function renderThings() {
 }
 
 document.getElementById("clearfilters").addEventListener("click", () => {
+  heavy.checked = false;
   whereShown = "all";
   tierShown = "any";
   sought = document.getElementById("search").value = "";
@@ -1243,10 +1452,14 @@ function renderStoreNotes() {
   const s = state.storage || {};
   const a = state.armour || {};
   const out = [];
+  const earlier = things().map(t => t.p).filter(p => p.where === "villa" && p.seen_this_session === false);
+  if (earlier.length) out.push("Earlier villa readings include " + earlier.length + " item" + (earlier.length === 1 ? "" : "s") + ".");
   if (s.missing) out.push(plainRefusal(s.missing).text);
   if (a.missing) out.push("What she carries is not shown until her armour sheet can be read.");
   for (const [k, v] of Object.entries(s.notes || {})) {
     console.info(k + ": " + v);
+    if (k === "koji" && /^not read/.test(v)) out.push("Koji’s inventory is unavailable.");
+    if (k === "villa" && /[1-9]\d* not seen/.test(v)) out.push("Some villa chests have not been opened yet.");
     if (k === "koji" && /stale/.test(v)) out.push("Koji's list may be old: his game may not be running.");
     if (k === "villa" && /^no villa/.test(v)) out.push("She has no villa yet.");
   }
@@ -1281,6 +1494,8 @@ function discardTicked() {
   if (n("carried")) lines.push(n("carried") + " from what she carries: she drops them where she stands at her next safe moment, never in a fight.");
   if (n("villa")) lines.push(n("villa") + " from her villa: on her next town trip she takes them out and drops them at home.");
   if (n("koji")) lines.push(n("koji") + " that Koji holds: he drops them himself, at once.");
+  const hidden = list.length - shownThings(things()).filter(t => picked.has(String(t.p.guid).toLowerCase())).length;
+  if (hidden > 0) lines.unshift(hidden + " selected outside the current filters.");
   if (!window.confirm("Discard " + list.length + " piece" + (list.length === 1 ? "" : "s") + "?\n\n" + lines.join("\n"))) return;
   const guids = list.map(x => x.p.guid);
   for (let i = 0; i < guids.length; i += 26) {
@@ -1305,15 +1520,27 @@ function ask(mode, p) {
   document.getElementById("dlgtitle").textContent = (mode === "wear" ? "Wear " : "Pin ") + (p.name || "this piece");
   document.getElementById("dlgnone").style.display = mode === "wear" ? "" : "none";
   document.querySelector('input[name="keep"][value="' + (mode === "wear" ? "none" : "forever") + '"]').checked = true;
-  const level = (state.armour && state.armour.level) || (state.character && state.character.level);
+  const level = state.level || state.armour?.level || state.character?.level;
+  document.getElementById("dlglevel").min = level ? level + 1 : 2;
   document.getElementById("dlglevel").value = level ? level + 1 : "";
   document.getElementById("dlg").showModal();
 }
 
+for (const kind of ["level", "hours"]) {
+  document.getElementById("dlg" + kind).addEventListener("input", () => {
+    document.querySelector('input[name="keep"][value="' + kind + '"]').checked = true;
+  });
+}
 document.getElementById("dlgcancel").addEventListener("click", () => document.getElementById("dlg").close());
 document.getElementById("dlgok").addEventListener("click", () => {
+  if (!canOrder()) return;
   const { mode, p } = dialogFor;
   const keep = document.querySelector('input[name="keep"]:checked').value;
+  if (keep === "level" || keep === "hours") {
+    const field = document.getElementById("dlg" + keep);
+    field.required = true;
+    if (!field.reportValidity()) return;
+  }
   let pin = null;
   if (keep === "forever") pin = {};
   if (keep === "level") pin = { level: Number(document.getElementById("dlglevel").value) };
@@ -1530,29 +1757,35 @@ let statsAt = 0;
 let statsBusy = false;
 let stats = null;
 
+const tabs = ["gear", "stats", "wren"];
+function wrenShown() { return !document.getElementById("wrenview").classList.contains("hidden"); }
 function showTab(which) {
-  const toStats = which === "stats";
-  document.getElementById("gearview").classList.toggle("hidden", toStats);
-  document.getElementById("statsview").classList.toggle("hidden", !toStats);
-  document.getElementById("tabgear").setAttribute("aria-selected", String(!toStats));
-  document.getElementById("tabstats").setAttribute("aria-selected", String(toStats));
-  document.getElementById("tabgear").tabIndex = toStats ? -1 : 0;
-  document.getElementById("tabstats").tabIndex = toStats ? 0 : -1;
-  document.getElementById("when").classList.toggle("hidden", toStats);
-  document.getElementById("statswhen").classList.toggle("hidden", !toStats);
-  if (toStats) refreshStats();
-  else { setLivePaused(true); fitFrames(); }
+  for (const key of tabs) {
+    const tab = document.getElementById("tab" + key);
+    document.getElementById(key + "view").classList.toggle("hidden", key !== which);
+    tab.setAttribute("aria-selected", String(key === which));
+    tab.tabIndex = key === which ? 0 : -1;
+  }
+  document.getElementById("when").classList.toggle("hidden", which !== "gear");
+  document.getElementById("statswhen").classList.toggle("hidden", which !== "stats");
+  renderIdentity();
+  if (which === "stats") refreshStats();
+  else {
+    setLivePaused(true);
+    if (which === "wren") renderWren();
+    else if (state) { renderGear(); fitFrames(); refreshDoll(); }
+  }
   syncLive();
 }
-document.getElementById("tabgear").addEventListener("click", () => showTab("gear"));
-document.getElementById("tabstats").addEventListener("click", () => showTab("stats"));
-
+for (const name of tabs) document.getElementById("tab" + name).addEventListener("click", () => showTab(name));
 document.querySelector(".tabs").addEventListener("keydown", e => {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   e.preventDefault();
-  const toStats = e.key === "End" || (e.key !== "Home" && !statsShown());
-  showTab(toStats ? "stats" : "gear");
-  document.getElementById(toStats ? "tabstats" : "tabgear").focus();
+  const at = tabs.findIndex(key => document.getElementById("tab" + key).tabIndex === 0);
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+    (at + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  showTab(tabs[next]);
+  document.getElementById("tab" + tabs[next]).focus();
 });
 
 function statsShown() { return !document.getElementById("statsview").classList.contains("hidden"); }
@@ -1564,19 +1797,38 @@ async function refreshStats() {
   try {
     const r = await fetch("/api/stats", { cache: "no-store" });
     if (!r.ok) throw new Error(await r.text());
-    stats = await r.json();
+    const reading = await r.json();
+    if (state?.character?.guid && reading.character?.guid &&
+        String(state.character.guid).toLowerCase() !== String(reading.character.guid).toLowerCase()) {
+      stats = null;
+      document.getElementById("stats").replaceChildren(el("p", { class: "banner" }, "Waiting for this character’s career record."));
+      statsAt = 0;
+      return;
+    }
+    document.getElementById("statswhen").textContent = "Stats checked " + new Date().toLocaleTimeString();
+    if (reading.updated_utc && JSON.stringify(stats) === JSON.stringify(reading)) return;
+    stats = reading;
     renderStats();
   } catch (e) {
     console.info("stats: " + e.message);
-    document.getElementById("statswhen").textContent = "Stats unavailable · retrying soon";
+    statsAt = 0;
+    document.getElementById("statswhen").textContent = stats ? "Last reading · retrying soon" : "Stats unavailable · retrying soon";
+    if (!stats) document.getElementById("stats").replaceChildren(el("div", { class: "banner" }, "Career data unavailable. Trying again shortly."));
   } finally {
     statsBusy = false;
   }
 }
 
 const NOT_RECORDED = "not recorded";
+function displayNumber(n) { return Number.isFinite(n) ? num(n) : "—"; }
 function num(n) { return typeof n === "number" ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : NOT_RECORDED; }
 function when(utc) { return utc ? new Date(utc).toLocaleString() : NOT_RECORDED; }
+function duration(hours) {
+  if (!Number.isFinite(hours)) return NOT_RECORDED;
+  const minutes = Math.round(hours * 60);
+  if (hours > 0 && !minutes) return "< 1 min";
+  return (minutes >= 60 ? num(Math.floor(minutes / 60)) + " h " : "") + (minutes % 60) + " min";
+}
 function killer(name) { return name === "unknown" ? "not known" : name; }
 
 function fact(title, big, ...more) { return el("div", { class: "fact" }, el("div", { class: "muted" }, title), el("div", { class: "big" }, big), more); }
@@ -1639,11 +1891,11 @@ function renderWorkshop() {
     const holder = w.paired ? "Wren" : "Stored";
     const total = key => materials.length && materials.every(m => Number.isFinite(m[key]))
       ? materials.reduce((n, m) => n + m[key], 0) : null;
-    const count = n => Number.isFinite(n) ? num(n) : "—";
+    const count = displayNumber;
     const person = w.paired && w.wren;
     const who = person ? (person.name || "Wren") + (person.level ? " · Level " + num(person.level) : "")
       : w.paired ? "Waiting for Wren" : w.paired === false ? "Solo run" : "Wren status unavailable";
-    const info = [count(total("held")) + " full bags carried", count(total(other)) + (w.paired ? " with Wren" : " stored"), who];
+    const info = materials.length ? [count(total("held")) + " full bags carried", count(total(other)) + (w.paired ? " with Wren" : " stored"), who] : [who];
     if (state.offline) info.unshift("Last reading");
     panel.querySelector("summary span").textContent = info.join(" · ");
     const contents = panel.querySelector("div");
@@ -1696,11 +1948,132 @@ function renderWorkshop() {
   }
 }
 
+// This tab uses only the paired character's read-only data. Her guids never enter the order form.
+const wrenBox = id => document.getElementById("wren" + id);
+function renderWren() {
+  const office = state?.workshop;
+  const person = office?.paired && office.wren;
+  const sheet = person && state.wren;
+  const summary = wrenBox("summary");
+  wrenBox("detail").classList.toggle("hidden", !sheet);
+  if (!sheet) {
+    for (const id of ["skills", "inventory", "equipment", "pack", "held", "worn"]) wrenBox(id).replaceChildren();
+  }
+  if (!person) {
+    const message = office?.paired === false ? "This is a solo run." : office?.paired
+      ? "Waiting for Wren’s next verified reading." : "Wren’s sheet is available during a paired climb.";
+    summary.replaceChildren(el("p", { class: "banner" }, message));
+    return;
+  }
+  const note = text => el("div", { class: "muted" }, text);
+  const n = displayNumber;
+  summary.replaceChildren(
+    el("div", { class: "sectionhead" }, el("h2", {}, "Workshop"),
+      note([person.stage === "workshop" ? null : person.stage, person.job, state.offline ? "Last saved" : "Read only", when(sheet?.at_utc || person.at_utc)].filter(Boolean).join(" · "))),
+    el("div", { class: "facts" },
+      fact("Armor tinkering", n(person.armor_tinkering)), fact("Weapon tinkering", n(person.weapon_tinkering)),
+      fact("Item tinkering", n(person.item_tinkering)), fact("Magic item tinkering", n(person.magic_item_tinkering)),
+      fact("Leadership", n(person.leadership)), fact("Burden", n(sheet?.burden))));
+  if (!sheet) {
+    summary.append(note("Only workshop totals are available. Waiting for Wren’s full character sheet."));
+    return;
+  }
+  const vital = k => Array.isArray(sheet[k]) ? sheet[k].map(n).join(" / ") : "—";
+  summary.append(el("div", { class: "facts" },
+    fact("Health", vital("health")), fact("Stamina", vital("stamina")), fact("Mana", vital("mana")),
+    fact("Total XP", n(sheet.xp)), fact("Unassigned XP", n(sheet.unassigned)), fact("Skill credits", n(sheet.credits))));
+  const attributes = ["", "Strength", "Endurance", "Quickness", "Coordination", "Focus", "Self"];
+  const columns = [{ t: "Base", n: true }, { t: "Current", n: true }];
+  wrenBox("skills").replaceChildren(
+    table([{ t: "Attribute" }, ...columns], (sheet.attributes || []).map(a =>
+      [attributes[a.id] || a.id, n(a.base), n(a.current)]), "Attributes unavailable."),
+    table([{ t: "Skill" }, ...columns, { t: "Ranks", n: true }], (sheet.skills || []).map(s =>
+      [s.name || "Skill " + s.id, n(s.base), n(s.current), n(s.ranks)]), "Skills unavailable."));
+  if (!sheet.lists_complete) {
+    summary.append(note("Reading the rest of Wren’s packs. Item lists may be incomplete."));
+  }
+  const worn = sheet.equipped || [];
+  wrenBox("worn").textContent = n(worn.length) + " worn";
+  wrenBox("equipment").replaceChildren(table([{ t: "Item" }, { t: "Slot" }, { t: "Burden", n: true }],
+    worn.map(item => {
+      const slots = (state.slots || []).filter(slot => (item.location & slot.mask) !== 0);
+      const detail = sheet.details?.[item.guid];
+      return [wrenItem(item, detail), slots.map(slot => slot.name).join(", ") || "—", n(detail?.burden)];
+    }), sheet.lists_complete ? "Nothing equipped." : "Reading equipment…"));
+  const select = wrenBox("pack");
+  const chosenPack = select.value;
+  select.replaceChildren(el("option", { value: "" }, "All packs"),
+    el("option", { value: "main" }, "Main pack (" + (sheet.pack || []).length + ")"),
+    ...(sheet.side_packs || []).map((p, i) => el("option", { value: p.guid },
+      (p.name || "Pack") + " · " + (i + 1) + " (" + (p.items || []).length + ")")));
+  if (Array.from(select.options).some(o => o.value === chosenPack)) select.value = chosenPack;
+  renderWrenInventory();
+}
+
+function wrenItem(item, detail) {
+  const src = iconUrl(iconOf(detail?.icon));
+  return el("div", { class: "thingname", title: item.guid },
+    src && el("img", { src, alt: "", loading: "lazy", onerror: e => e.target.hidden = true }),
+    el("div", {}, item.name || item.guid, detail?.bonuses?.length ? el("small", {}, detail.bonuses.join(" · ")) : null));
+}
+
+function renderWrenInventory() {
+  const sheet = state?.wren;
+  if (!sheet) return;
+  const query = wrenBox("find").value.trim().toLowerCase();
+  const rows = [];
+  const selected = wrenBox("pack").value;
+  function add(items, pack, id) {
+    if (selected && selected !== id) return;
+    for (const item of items || []) {
+      const d = sheet.details?.[item.guid];
+      const terms = [item.name, item.guid, pack, ...(d?.bonuses || [])].join(" ").toLowerCase();
+      if (terms.includes(query)) rows.push({ item, pack, d });
+    }
+  }
+  add(sheet.pack, "Main pack", "main");
+  const packs = sheet.side_packs || [];
+  packs.forEach((pack, i) => add(pack.items, (pack.name || "Pack") + " · " + (i + 1), pack.guid));
+  if (wrenBox("heavy").checked) rows.sort((a, b) => (b.d?.burden ?? -1) - (a.d?.burden ?? -1));
+  wrenBox("held").textContent = displayNumber(rows.length) + (query ? " matching" : " carried") +
+    " · " + displayNumber(packs.length) + (packs.length === 1 ? " side pack" : " side packs");
+  wrenBox("inventory").replaceChildren(table([{ t: "Item" }, { t: "Pack" }, { t: "Qty", n: true }, { t: "Burden", n: true }],
+    rows.map(({ item, pack, d }) => [wrenItem(item, d), pack, displayNumber(item.stack ?? item.stack_size ?? 1), displayNumber(d?.burden)]),
+    query ? "No matching items." : !sheet.lists_complete ? "Reading inventory…" : selected ? "This pack is empty." : "Wren’s packs are empty."));
+}
+wrenBox("find").addEventListener("input", renderWrenInventory);
+wrenBox("pack").addEventListener("change", renderWrenInventory);
+wrenBox("heavy").addEventListener("change", renderWrenInventory);
+
+// Keep long career lists searchable without losing the current filter on the next reading.
+const searches = new Map();
+function careerTable(key, label, columns, rows, empty) {
+  const heading = el("h2", {}, label);
+  if (!rows || !rows.length) return el("section", {}, heading, el("div", { class: "muted" }, rows ? empty : NOT_RECORDED));
+  const holder = el("div", { class: "careerlist" });
+  const result = el("span", { class: "muted", role: "status" });
+  const input = el("input", { id: "find-" + key, type: "search", "aria-label": "Filter " + label.toLowerCase(), placeholder: "Search " + key });
+  input.value = searches.get(key) || "";
+  function show() {
+    const term = input.value.trim().toLowerCase();
+    searches.set(key, input.value);
+    const matching = term ? rows.filter(r => String(r[0]).toLowerCase().includes(term)) : rows;
+    result.textContent = term ? num(matching.length) + " of " + num(rows.length) : num(rows.length);
+    holder.replaceChildren(table(columns, matching, "No matching " + key + "."));
+  }
+  input.addEventListener("input", show);
+  show();
+  return el("section", {}, el("div", { class: "sectionhead" }, heading, result),
+    rows.length > 8 || input.value ? input : null, holder);
+}
+
 function renderStats() {
   const box = document.getElementById("stats");
   const s = stats || {};
-  const focusedChart = box.querySelector(".chart:focus");
-  document.getElementById("statswhen").textContent = "Stats checked " + new Date().toLocaleTimeString();
+  const focus = box.contains(document.activeElement) ? document.activeElement : null;
+  const focusedChart = focus?.matches(".chart") && focus;
+  const field = focus?.matches("input") && focus;
+  const positions = [...box.querySelectorAll(".careerlist .stats-table")].map(t => [t.scrollLeft, t.scrollTop]);
   if (s.missing) {
     const t = String(s.missing);
     const words = t.startsWith("no-stats")
@@ -1715,8 +2088,8 @@ function renderStats() {
     ? new Date(to).toLocaleTimeString() : when(to));
   const kills = s.kills, deaths = s.deaths, hits = s.hits, xp = s.xp || {}, best = xp.best_hour, big = s.biggest_hit;
   const spells = Array.isArray(s.spells) ? s.spells : null;
-  const sent = spells ? spells.reduce((a, x) => a + (typeof x.sent === "number" ? x.sent : 0), 0) : null;
-  const fizzled = spells ? spells.reduce((a, x) => a + (typeof x.fizzled === "number" ? x.fizzled : 0), 0) : null;
+  const total = key => spells && spells.every(x => Number.isFinite(x[key])) ? spells.reduce((a, x) => a + x[key], 0) : null;
+  const sent = total("sent"), fizzled = total("fizzled");
   const series = s.series || {};
   const none = el("div", { class: "muted" }, NOT_RECORDED);
   box.replaceChildren(
@@ -1724,37 +2097,43 @@ function renderStats() {
       el("span", { class: "muted" }, "Since " + when(s.since_utc) + " · Last saved " + when(s.updated_utc))),
     el("div", { class: "facts" },
       fact("XP gained", num(xp.gained)),
-      fact("XP per hour in world", num(xp.per_hour_in_world)),
+      fact("Average XP per hour", num(xp.per_hour_in_world)),
       fact("Best hour", best ? num(best.xp) + " XP" : "No full hour yet"),
-      fact("Time in world", typeof s.hours_in_world === "number" ? num(s.hours_in_world) + " h" : NOT_RECORDED),
+      fact("Time in world", duration(s.hours_in_world)),
       fact("Kills", kills ? num(kills.total) : NOT_RECORDED),
       fact("Deaths", deaths ? num(deaths.n) : NOT_RECORDED)),
     el("div", { class: "pair" },
       el("section", { class: "plot" }, el("h3", {}, "XP per hour"),
         chart(series.xp_per_hour, { y: "XP per hour", gapMs: 3600 * 1000, step: false, empty: "No hour in the world sampled yet." }),
-        best ? el("div", { class: "muted" }, "Best hour · " + period(best.from_utc, best.to_utc)) : null),
+        el("div", { class: "muted" }, "Each point shows the rate during the sampled part of that hour."),
+        best ? el("div", { class: "muted" }, "Best full hour · " + period(best.from_utc, best.to_utc)) : null),
       el("section", { class: "plot level" }, el("h3", {}, "Level over time"),
         chart(series.level, { y: "Level", step: true, empty: "No level sampled yet." }))),
     el("h2", {}, "Combat"),
     el("div", { class: "facts" },
       fact("Hits", hits ? num(hits.n) : NOT_RECORDED, hits ? el("div", { class: "muted" }, num(hits.crits) + " critical · " + num(hits.damage) + " total damage") : null),
-      fact("Spells cast", spells ? num(sent) : NOT_RECORDED, spells && sent > 0 ? el("div", { class: "muted" }, num(fizzled) + " fizzled (" + num(fizzled * 100 / sent) + "%)") : null),
+      fact("Spells cast", spells ? num(sent) : NOT_RECORDED, spells && sent > 0 && fizzled !== null ? el("div", { class: "muted" }, num(fizzled) + " fizzled (" + num(fizzled * 100 / sent) + "%)") : null),
       fact("Biggest hit", big ? num(big.amount) : NOT_RECORDED,
         big ? el("div", { class: "muted" }, (big.kind === "one_hit_kill" ? "" : "Her own damage: ") + hitWords(big) + ", " + (big.kind === "one_hit_kill" ? "last " : "") + when(big.utc)) : null)),
     el("div", { class: "pair" },
-      el("section", {}, el("h2", {}, "Kills by creature"),
-        kills && Array.isArray(kills.by_creature) ? table([{ t: "Creature" }, { t: "Kills", n: true }], killRows(kills.by_creature), "No kills yet.") : none.cloneNode(true)),
-      el("section", {}, el("h2", {}, "Deaths by killer"),
-        deaths && Array.isArray(deaths.by) ? table([{ t: "Killed by" }, { t: "Times", n: true }], deaths.by.map(d => [killer(d.name), num(d.n)]), "No deaths.") : none.cloneNode(true))),
+      careerTable("creatures", "Kills by creature", [{ t: "Creature" }, { t: "Kills", n: true }],
+        Array.isArray(kills?.by_creature) ? killRows(kills.by_creature) : null, "No kills yet."),
+      careerTable("killers", "Deaths by killer", [{ t: "Killed by" }, { t: "Times", n: true }],
+        Array.isArray(deaths?.by) ? deaths.by.map(d => [killer(d.name), num(d.n)]) : null, "No deaths.")),
     el("h2", {}, "Top 10 hits"),
     Array.isArray(s.top_hits) ? bars(s.top_hits) : none.cloneNode(true),
     el("div", { class: "muted" }, "A one-hit kill is a kill of a creature that took no damage from her before it died: the game reports no damage for a killing blow, so its hit is the creature's health just before it."),
     ...(Array.isArray(s.one_hit_kills_unknown) && s.one_hit_kills_unknown.length
       ? [el("h2", {}, "One-hit kills whose health is not known"), table([{ t: "Creature" }, { t: "Times", n: true }], s.one_hit_kills_unknown.map(k => [k.creature || NOT_RECORDED, num(k.n)]), "")]
       : []),
-    el("h2", {}, "Spells she casts"),
-    spells ? table([{ t: "Spell" }, { t: "Cast", n: true }, { t: "Fizzled", n: true }, { t: "Fizzle rate", n: true }],
-      spells.map(x => [spellName(x.name), num(x.sent), num(x.fizzled), typeof x.fizzle_pct === "number" ? num(x.fizzle_pct) + "%" : NOT_RECORDED]), "No spells cast yet.") : none.cloneNode(true));
+    careerTable("spells", "Spells she casts", [{ t: "Spell" }, { t: "Cast", n: true }, { t: "Fizzled", n: true }, { t: "Fizzle rate", n: true }],
+      spells?.map(x => [spellName(x.name), num(x.sent), num(x.fizzled), typeof x.fizzle_pct === "number" ? num(x.fizzle_pct) + "%" : NOT_RECORDED]), "No spells cast yet."));
+  box.querySelectorAll(".careerlist .stats-table").forEach((t, i) => { if (positions[i]) t.scrollTo(...positions[i]); });
+  if (field) {
+    const next = document.getElementById(field.id);
+    next?.focus({ preventScroll: true });
+    next?.setSelectionRange(field.selectionStart, field.selectionEnd);
+  }
   if (focusedChart) {
     const next = [...box.querySelectorAll(".chart")].find(plot => plot.getAttribute("aria-label") === focusedChart.getAttribute("aria-label"));
     next?.focus({ preventScroll: true });
@@ -1819,10 +2198,11 @@ function shortNum(v) {
 }
 
 // A line chart of [{utc, v}] in the viewer's local time. step draws stairs (a level); gapMs breaks the line where two points are further apart.
+const chartTimes = new Map();
 function chart(points, o) {
   const pts = (Array.isArray(points) ? points : []).map(p => ({ t: Date.parse(p.utc), v: p.v })).filter(p => isFinite(p.t) && typeof p.v === "number");
   if (!pts.length) return el("div", { class: "muted" }, o.empty);
-  const W = 400, H = 178, L = 46, R = 8, T = 14, B = 26;
+  const W = 400, H = 178, L = 56, R = 8, T = 14, B = 26;
   let t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   if (t1 === t0) { t0 -= 1800000; t1 += 1800000; }
   const vs = pts.map(p => p.v);
@@ -1861,6 +2241,8 @@ function chart(points, o) {
     if (index === i) return;
     index = i;
     const p = pts[i];
+    if (i === pts.length - 1) chartTimes.delete(o.y);
+    else chartTimes.set(o.y, p.t);
     cursor.setAttribute("cx", x(p.t));
     cursor.setAttribute("cy", y(p.v));
     readout.textContent = num(p.v) + " · " + new Date(p.t).toLocaleString();
@@ -1887,7 +2269,9 @@ function chart(points, o) {
     e.preventDefault();
     select(Math.min(pts.length - 1, Math.max(0, next)));
   });
-  select(pts.length - 1);
+  const saved = chartTimes.get(o.y);
+  const at = saved === undefined ? -1 : pts.findIndex(p => p.t >= saved);
+  select(at < 0 ? pts.length - 1 : at);
   return el("div", {}, readout, plot);
 }
 

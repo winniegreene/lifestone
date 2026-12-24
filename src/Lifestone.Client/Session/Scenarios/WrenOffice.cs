@@ -65,6 +65,7 @@ public static class WrenOffice
                 complete ? WrenArmor.Roster().Where(p => Held(p.Id, p.Wcid)).DistinctBy(p => p.Id).Count() : null,
                 job, complete ? WrenWorkshop.Manifest(WrenWorkshop.Stock(state)) : null);
             Publish("workshop-status", JsonSerializer.Serialize(snapshot));
+            Publish("workshop-sheet", Autopilot.Steer.SteerPicture.WrenSheet(session, snapshot.AtUtc));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

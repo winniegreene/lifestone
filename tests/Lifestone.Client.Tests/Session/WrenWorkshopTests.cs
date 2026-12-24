@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
@@ -6,6 +8,7 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Net.Messages;
+using Lifestone.Net.Session;
 using Lifestone.Tests.Shared.Net;
 using static Lifestone.Client.Tests.Session.AllegianceFixtures;
 
@@ -334,6 +337,49 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 0", _ => true, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare", _ => true, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 7", _ => false, null));
+    }
+
+    [Fact]
+    public void Only_the_current_verified_patron_shares_her_own_inventory_equipment_and_stats()
+    {
+        var rig = new VendorRig();
+        var session = new J3aView(rig.R);
+        var cap = rig.NextGuid();
+        rig.Arrive(cap, "Work cap", 9301, VendorRig.ArmorType, 100, validLocations: 1, priority: 1);
+        rig.Put(cap);
+        rig.R.Server((p, s) => AceM3Writers.WieldObject(p, s, cap, 1));
+        var bag = rig.NextGuid();
+        rig.Arrive(bag, "Tools", 136, 0x200, 65, itemsCapacity: 8);
+        rig.Put(bag, containerType: 1);
+        var ring = rig.NextGuid();
+        rig.Arrive(ring, "Gold ring", 9302, 8, 10);
+        rig.Put(ring, bag);
+        rig.Tick();
+        rig.State.Self.Name = TestAccounts.WrenCharacter;
+        rig.State.Self.Guid = MonarchId;
+        WrenOffice.PublishWorkshop(session, "workshop", null);
+        _desk.Publish("ready", FormattableString.Invariant($"{MonarchId}"));
+
+        var q = new VendorRig();
+        var view = new J3aView(q.R);
+        q.State.Self.Name = "Qwinnie";
+        q.State.Self.Guid = Player;
+        q.State.Phase = SessionPhase.InWorld;
+        JsonElement Read() => JsonSerializer.Deserialize<JsonElement>(SteerPicture.Sheet("wren", view, null)).GetProperty("wren");
+        Assert.Equal(JsonValueKind.Null, Read().ValueKind);
+        q.State.Allegiance = Profile(new AllegianceProfileMsg(2, 0, Hierarchy("",
+            new AllegianceNodeRecord(0, Record(MonarchId, TestAccounts.WrenCharacter)),
+            new AllegianceNodeRecord(MonarchId, Record(Player, "Qwinnie")))));
+        var row = Read();
+        Assert.Equal(TestAccounts.WrenCharacter, row.GetProperty("name").GetString());
+        Assert.Equal("Work cap", row.GetProperty("equipped")[0].GetProperty("name").GetString());
+        Assert.Equal("Gold ring", row.GetProperty("side_packs")[0].GetProperty("items")[0].GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Array, row.GetProperty("skills").ValueKind);
+        Assert.Equal(JsonValueKind.Array, row.GetProperty("attributes").ValueKind);
+        _desk.Publish("workshop-sheet", SteerPicture.WrenSheet(session, session.Clock.Time.GetUtcNow().AddMinutes(-1)));
+        Assert.Equal(JsonValueKind.Null, Read().ValueKind);
+        _desk.Publish("workshop-sheet", "{");
+        Assert.Equal(JsonValueKind.Null, Read().ValueKind);
     }
 
     [Fact]

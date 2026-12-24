@@ -171,6 +171,7 @@ public static partial class SteerPicture
             w.WriteNull("icon");
         }
 
+        WriteNullable(w, "burden", piece.Appraisal?.Burden ?? item?.Weenie.Burden);
         var examined = ArmourSheet.Examined(piece);
         w.WriteBoolean("examined", examined);
         if (!examined)
