@@ -107,6 +107,34 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         Assert.Equal(dies, GroupRating.Of(him, pack, FightStart.Full(him, 0), GroundPickBar).DeathTail, 0.1);
     }
 
+    /// <summary>
+    /// The chance he dies with kits beside his swings, held against 4,000 lives played of each fight: the hits and the swings are the rating's own, a kit's motion, chance and roll are ACE's (Healer.cs:118-300 @95ef426d), and his
+    /// stamina comes back in heartbeats of 5 s. The lost ones are lost to his stamina, which his kits take a share of.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(30, 19309u, 2, 0.0025)] // Bronze Statue of a Skeleton: 10.1 kits a fight
+    [InlineData(40, 8469u, 9, 0.0048)] // Sulthis Tentacle
+    [InlineData(60, 28643u, 4, 0.0060)] // Deranged Fiun
+    [InlineData(60, 30902u, 6, 0.0008)] // Banished Mu-miyah
+    [InlineData(60, 30902u, 9, 0.8790)] // out of stamina in 97.9 % of them, after 21 kits
+    [InlineData(12, 196u, 9, 0.1120)] // Ice Golem: in 43.3 %
+    [InlineData(20, 12237u, 7, 0.1025)] // Singular Doll: in 14.1 %
+    [InlineData(20, 12237u, 9, 0.7468)] // in 68.5 %
+    [InlineData(30, 7619u, 8, 0.8553)] // Granite Golem: in 97.9 %
+    [InlineData(40, 35436u, 9, 0.2282)] // Drudge Ravener: in 57.0 %
+    public void With_kits_he_dies_as_often_as_in_a_played_fight(int level, uint wcid, int count, double dies)
+    {
+        var him = With(Him(level), s => s with { Remedies = [new Remedy(0, "kit", true, Remedies.Health, level < 20 ? 50 : 100, 1, 100)] });
+        var pack = Pack(him, wcid, count);
+        RatedSpotHer.ForFight(him, pack, Times, Paces);
+
+        var fight = GroupRating.Of(him, pack, FightStart.Full(him, 0), GroundPickBar);
+
+        Assert.Equal(dies, fight.DeathTailHealed, 0.03);
+        Assert.Equal(dies > GroundPickBar ? (FightVerdict.Lose, GroupRating.StaminaReason) : (FightVerdict.WinWithHeals, GroupRating.HealsReason), (fight.Verdict, fight.Reason));
+        Assert.Equal(1, fight.DeathTail, 0.001); // with none of them he dies
+    }
+
     /// <summary>With stamina to spare his fight is the plain sum: each creature hits him until the strike that kills it, one kill after another, and its first swing beside it.</summary>
     [RequiresDatsFact]
     public void With_stamina_to_spare_a_fight_is_the_sum_of_its_kills()
@@ -236,7 +264,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     [InlineData(30, TuskerGuard, 0u, null)]
     [InlineData(20, TuskerGuard, 0u, "a swing lands on the Tusker Guard 28.3 % of the time, too rarely for the hunt")]
     [InlineData(40, 35389u, 0u, "no figure is known of a swing at the Mosswart Townsfolk")] // it may hold armour
-    [InlineData(60, 22506u, 22747u, "the hunt's group carries a 100.0 % chance of death even with healing")] // two Iron Spined Chitticks and a Reaper
+    [InlineData(60, 22506u, 22747u, "the hunt's group carries a 37.3 % chance of death even with healing")] // two Iron Spined Chitticks and a Reaper
     public void An_early_daily_is_judged_by_his_swing(int level, uint target, uint companion, string? refused)
     {
         Assert.Equal(refused, Client.Session.Autopilot.DailyHuntReadiness.SwingRefusal(Him(level), Kind(target), companion == 0 ? null : Kind(companion), RatingTables.FromDats(fixture.Dats, string.Empty)));
