@@ -555,7 +555,7 @@ public static class QuestCatalog
             return new QuestOpens(door, seconds, source);
         }
 
-        /// <summary>The quest's <c>needs_skill</c>: <c>{"skill", "at_least", "source"}</c>, the skill by its name (ids 1 to 54, the examine panel's names) and the base level above 0.</summary>
+        /// <summary>The quest's <c>needs_skill</c>: <c>{"skill", "at_least", "source"}</c>, the skill by its name (ids 1 to 54, the examine panel's names) and a required level above 0.</summary>
         private QuestSkillNeed? NeedsSkill(JsonElement? e)
         {
             if (e is not { } element)

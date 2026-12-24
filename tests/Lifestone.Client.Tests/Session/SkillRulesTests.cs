@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
@@ -44,6 +45,42 @@ public sealed class SkillRulesTests(DatSetFixture fixture) : IClassFixture<DatSe
         q.Attributes[6] = new AttributeDesc(6, 0, 100, 0);
         q.Skills[skill] = new SkillDesc(skill, ranks, 1, advancementClass, 0, init, 0, 0.0);
         return q;
+    }
+
+    [RequiresDatsFact]
+    public void Lady_prices_the_first_rank_that_reaches_current_Lockpick_with_only_the_buffs_actually_present()
+    {
+        var need = new QuestSkillNeed(MageTemplate.Lockpick, "Lockpick", 319, "Lady");
+        Assert.True(SkillTableData.Load(fixture.Dats).TryGetSkill(need.Skill, out var entry));
+        var prices = XpTableData.Load(fixture.Dats).TrainedSkillXpList;
+        var boon = Make(2270, 1, 200, AdditiveSkill, need.Skill, 40, EnchantmentBucket.Additive);
+        var coordination = Make(2058, 2, 200, 0x2009001, 4, 40, EnchantmentBucket.Additive);
+        var q = Character([boon, coordination], SkillRules.UntrainedClass, need.Skill, ranks: 0, init: 0);
+        q.Attributes[4] = new AttributeDesc(4, 0, 130, 0);
+        q.Attributes[5] = new AttributeDesc(5, 0, 236, 0);
+        q.Ints[PlayerQualities.AvailableSkillCreditsProperty] = 6;
+        q.Int64s[PlayerQualities.AvailableExperienceProperty] = long.MaxValue;
+        QuestSkillVerdict Plan() => QuestSkillPlan.ForCharacter(need, q, entry, prices, "Lady")!;
+
+        var untrained = Plan();
+        Assert.Null(untrained.Refusal);
+        Assert.Equal(6, untrained.TrainCredits);
+        Assert.Equal(144, untrained.RanksTo); // (130 + 40 + 236) / 3 rounded to 135, plus 40 from Oswald's Boon
+        Assert.Equal((long)prices[144], untrained.XpCost);
+        q.Skills[need.Skill] = q.Skills[need.Skill] with { AdvancementClass = SkillRules.TrainedClass, Ranks = 144, Experience = prices[144] };
+        Assert.Equal(0L, Plan().XpCost);
+        var vitae = Make(EnchantmentRules.VitaeSpellId, 99, 1, EnchantmentRules.VitaeKind | EnchantmentRules.Multiplicative, 0, 0.95f, EnchantmentBucket.Vitae);
+        q.Enchantments = [boon, coordination, vitae];
+        Assert.Equal(159, Plan().RanksTo);
+        Assert.Equal((long)prices[159] - prices[144], Plan().XpCost);
+        q.Enchantments = [boon];
+        Assert.Equal(157, Plan().RanksTo);
+        q.Enchantments = [];
+        Assert.Equal(197, Plan().RanksTo);
+        q.Int64s[PlayerQualities.AvailableExperienceProperty] = 0;
+        Assert.Equal("skill:experience-short", Plan().Refusal);
+        q.Enchantments = [boon, coordination];
+        Assert.Null(Plan().Refusal);
     }
 
     private static uint Current(PlayerQualities q, uint skill = MeleeDefense, uint minLevel = 2)

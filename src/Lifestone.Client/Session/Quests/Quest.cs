@@ -762,12 +762,12 @@ public enum QuestTimerFrom
 }
 
 /// <summary>
-/// The skill a quest needs before it leaves home (the file's <c>needs_skill</c>): trained from her unspent credits when it is not, then raised with her unassigned experience to <paramref name="AtLeast"/>, the base skill
-/// (<see cref="Contracts.SkillRules.TryBase"/>: no buffs). The order is refused, changing nothing, when either falls short (<see cref="QuestSkillPlan"/>).
+/// The skill a quest needs before it leaves home (the file's <c>needs_skill</c>). Training and ranks are priced
+/// before spending anything. Lockpick uses current skill as ACE does, before adding the pick's bonus.
 /// </summary>
 /// <param name="Skill">ACE's skill id.</param>
 /// <param name="Name">The skill's name as the file writes it.</param>
-/// <param name="AtLeast">The base skill the quest asks.</param>
+/// <param name="AtLeast">Required current Lockpick or base value for other skills.</param>
 /// <param name="Source">Where the level comes from.</param>
 public sealed record QuestSkillNeed(uint Skill, string Name, uint AtLeast, string Source);
 

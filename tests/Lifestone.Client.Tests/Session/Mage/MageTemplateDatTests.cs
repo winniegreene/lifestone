@@ -21,10 +21,11 @@ public sealed class MageTemplateDatTests(DatSetFixture fixture, ITestOutputHelpe
     {
         var table = SkillTableData.Load(fixture.Dats);
         var xp = XpTableData.Load(fixture.Dats);
-        var queue = OwnerFigures.Defaults with { LockpickFromLevel = 100 };
+        var queue = OwnerFigures.Defaults with { LockpickFromLevel = 110 };
         Assert.Empty(AutopilotScenario.ScheduledCredits([], OwnerFigures.Defaults, 110, table));
-        Assert.Empty(AutopilotScenario.ScheduledCredits([], queue, 99, table));
-        var order = AutopilotScenario.ScheduledCredits([], queue, 100, table);
+        Assert.Empty(AutopilotScenario.ScheduledCredits([], queue, 100, table));
+        Assert.Empty(AutopilotScenario.ScheduledCredits([], queue, 109, table));
+        var order = AutopilotScenario.ScheduledCredits([], queue, 110, table);
         Assert.Equal(new CreditLine(MageTemplate.Lockpick, 6), Assert.Single(order));
         Assert.Single(AutopilotScenario.ScheduledCredits(order, queue, 110, table));
         var at100 = 1 + (int)xp.SkillCreditsThroughLevel(100, 85);

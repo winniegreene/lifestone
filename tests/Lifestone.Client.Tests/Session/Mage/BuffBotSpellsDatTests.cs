@@ -22,7 +22,7 @@ public sealed class BuffBotSpellsDatTests(DatSetFixture fixture) : IClassFixture
     /// </summary>
     private static readonly HashSet<string> NotHers = new(StringComparer.Ordinal)
     {
-        "Sprint Self", "Jumping Mastery Self", "Arcanum Salvaging Self", "Fealty Self", "Leadership Mastery Self", "Armor Tinkering Expertise Self", "Weapon Tinkering Expertise Self",
+        "Sprint Self", "Jumping Mastery Self", "Lockpick Mastery Self", "Arcanum Salvaging Self", "Fealty Self", "Leadership Mastery Self", "Armor Tinkering Expertise Self", "Weapon Tinkering Expertise Self",
         "Heavy Weapon Mastery Self", "Healing Mastery Self", "Shield Mastery Self", "Dual Wield Mastery Self",
         "Dirty Fighting Mastery Self", "Recklessness Mastery Self", "Sneak Attack Mastery Self",
         "Aura of Blood Drinker Self", "Aura of Heart Seeker Self", "Aura of Swift Killer Self",

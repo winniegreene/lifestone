@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Data.CharacterCreation;
 
 namespace Lifestone.Client.Session.Quests;
 
@@ -40,6 +43,10 @@ public static class Lockpicks
     /// <summary>The lockpick of <paramref name="wcid"/>, or null for any other weenie.</summary>
     /// <param name="wcid">A weenie class.</param>
     public static Lockpick? Of(uint wcid) => All.FirstOrDefault(p => p.Wcid == wcid);
+
+    /// <summary>Only a full pick of the requested grade covers one new pick on a quest shopping list.</summary>
+    internal static int FullCount(Lockpick pick, IEnumerable<HeldPick> held) =>
+        held.Count(h => h.Wcid == pick.Wcid && h.UsesLeft >= pick.Uses);
 
     /// <summary>The skill a pick tries with: her current Lockpick plus the pick's bonus, never under 0.</summary>
     /// <param name="current">Her current Lockpick.</param>
@@ -190,23 +197,44 @@ public sealed record QuestSkillVerdict(string? Refusal, string Sentence, int Tra
 
 /// <summary>
 /// The skill an ordered quest needs (<see cref="QuestSkillNeed"/>), judged whole before anything is spent: trained from her credits at the SkillTable's trained cost (ACE <c>Player.TrainSkill</c>, <c>Player_Skills.cs</c>: ranks 0, no start level,
-/// so the base is the formula's part), then raised to the need's base with her unassigned experience at the XpTable's price (ACE <c>SpendSkillXp</c> takes the whole sum and sets the ranks it covers). Refused when the credits or the
+/// so the base is the formula's part), then raised to the required value with her unassigned experience at the XpTable's price (ACE <c>SpendSkillXp</c> takes the whole sum and sets the ranks it covers). Refused when the credits or the
 /// experience fall short, so nothing changes. Pure.
 /// </summary>
 public static class QuestSkillPlan
 {
+    /// <summary>Price a quest against the live sheet. Missing attributes leave the price unknown.</summary>
+    internal static QuestSkillVerdict? ForCharacter(QuestSkillNeed need, PlayerQualities q, SkillTableEntry entry, IReadOnlyList<uint> xpList, string quest)
+    {
+        q.TryGetSkill(need.Skill, out var held);
+        var trained = held.AdvancementClass >= SkillRules.TrainedClass;
+        var from = trained ? held.Ranks : 0;
+        var lockpick = need.Skill == MageTemplate.Lockpick;
+        var read = lockpick ? SkillRules.TryTrainedCurrentAtRank(q, entry, from, out var now)
+            : trained ? SkillRules.TryBase(q, need.Skill, entry.Formula, entry.MinLevel, out now)
+            : SkillRules.TryFormulaPart(q, entry.Formula, out now);
+        if (!read)
+        {
+            return null;
+        }
+
+        // The same snapshot and formula were readable above. Vitae can make a rank worth less than one point.
+        uint CurrentAt(int rank) => SkillRules.TryTrainedCurrentAtRank(q, entry, rank, out var projected) ? projected : 0;
+        return Judge(need, trained, q.AvailableSkillCredits, entry.TrainedCost, now, from, held.Experience, xpList, q.AvailableExperience, quest, lockpick ? CurrentAt : null);
+    }
+
     /// <summary>The verdict.</summary>
     /// <param name="need">The need.</param>
     /// <param name="trained">She holds the skill trained or specialised.</param>
     /// <param name="credits">Her available skill credits.</param>
     /// <param name="trainedCost">The SkillTable's trained cost.</param>
-    /// <param name="baseNow">Her base skill now when trained; the formula's part over her raw attributes when not.</param>
+    /// <param name="valueNow">Her skill at the starting rank after any training.</param>
     /// <param name="ranks">The ranks she holds (0 when untrained).</param>
     /// <param name="spent">The experience spent on the skill (0 when untrained: ACE's train sets none).</param>
     /// <param name="xpList">The XpTable's cumulative list for its class.</param>
     /// <param name="unassigned">Her unassigned experience.</param>
     /// <param name="quest">The quest's name, for the sentence.</param>
-    public static QuestSkillVerdict Judge(QuestSkillNeed need, bool trained, int credits, int trainedCost, uint baseNow, int ranks, long spent, IReadOnlyList<uint> xpList, long unassigned, string quest)
+    /// <param name="currentAtRank">Live skill projected at each rank for a current-skill check.</param>
+    public static QuestSkillVerdict Judge(QuestSkillNeed need, bool trained, int credits, int trainedCost, uint valueNow, int ranks, long spent, IReadOnlyList<uint> xpList, long unassigned, string quest, Func<int, uint>? currentAtRank = null)
     {
         ArgumentNullException.ThrowIfNull(need);
         ArgumentNullException.ThrowIfNull(xpList);
@@ -221,25 +249,38 @@ public static class QuestSkillPlan
                 string.Create(c, $"{name} untrained: its trained cost {trainedCost} is over her {credits} credits"));
         }
 
-        var to = baseNow >= need.AtLeast ? from : from + (int)(need.AtLeast - baseNow);
+        var basis = currentAtRank is null ? "base" : "current";
+        var to = valueNow >= need.AtLeast ? from : from + (int)(need.AtLeast - valueNow);
+        if (currentAtRank is not null && valueNow < need.AtLeast)
+        {
+            var low = from + 1;
+            to = xpList.Count;
+            while (low < to)
+            {
+                var mid = low + (to - low) / 2;
+                if (currentAtRank(mid) >= need.AtLeast) { to = mid; }
+                else { low = mid + 1; }
+            }
+        }
+
         if (to >= xpList.Count)
         {
             return new QuestSkillVerdict("skill:rank-cap", Autopilot.AutopilotPlain.SkillOutOfReach(name, need.AtLeast, quest), train, from, to, 0,
-                string.Create(c, $"{name} base {baseNow}: {need.AtLeast} needs rank {to}, past the table's last {xpList.Count - 1}"));
+                string.Create(c, $"{name} {basis} {valueNow}: {need.AtLeast} is out of reach at the table's last rank {xpList.Count - 1}"));
         }
 
         var cost = to == from ? 0 : Math.Max(0, (long)xpList[to] - spent);
         if (cost > unassigned)
         {
             return new QuestSkillVerdict("skill:experience-short", Autopilot.AutopilotPlain.SkillExperienceShort(name, need.AtLeast, quest, cost, unassigned), train, from, to, cost,
-                string.Create(c, $"{name} base {baseNow}: ranks {from} -> {to} cost {cost:N0}, over her {unassigned:N0} unassigned"));
+                string.Create(c, $"{name} {basis} {valueNow}: ranks {from} -> {to} cost {cost:N0}, over her {unassigned:N0} unassigned"));
         }
 
         var sentence = trained
             ? Autopilot.AutopilotPlain.RaisesSkillFor(name, need.AtLeast, quest)
             : Autopilot.AutopilotPlain.TrainsSkillFor(name, quest, trainedCost);
         return new QuestSkillVerdict(null, sentence, train, from, to, cost,
-            string.Create(c, $"{name} {(trained ? "trained" : $"untrained: train for {trainedCost} of {credits} credits")}; base {baseNow}: ranks {from} -> {to} for {cost:N0} of {unassigned:N0} unassigned, to reach {need.AtLeast}"));
+            string.Create(c, $"{name} {(trained ? "trained" : $"untrained: train for {trainedCost} of {credits} credits")}; {basis} {valueNow}: ranks {from} -> {to} for {cost:N0} of {unassigned:N0} unassigned, to reach {need.AtLeast}"));
     }
 }
 

@@ -51,14 +51,14 @@
     },
     {
       "kind": "buy",
-      "what": "two Excellent Lockpicks for the route's locks",
+      "what": "three Excellent Lockpicks for the route's locks",
       "place": null,
       "target": { "wcid": 2499, "name": "Geldeb Finol the Weaponsmith" },
       "item": { "wcid": 514, "name": "Excellent Lockpick" },
       "expect": { "reply": null, "stamp": null, "item": null },
-      "source": "weenie_properties_create_list id 21970 (object 2499, weenie 514, destination 4): the nearest seller of a +10 pick on her way (no Peerless 516 or Superb 515 seller is placed in Holtburg, Crater Lake Village or Zaikhal: SELECT of create_list destination 4 weenies 514-516 joined to landblock_instance); 514 LockpickMod +10 and 35 uses (lockpicks.json), Value 750 at 2499's SellPrice 1.7: ceil(1.7 x 750 - 0.1) = 1,275 pyreals each. Two give 70 uses; the most the route's locks take is 52: Lockpicks.Tries at effective Lockpick 357 is 20 at ResistLockpick 402 (Doors 1302 0x701160AB and 4460 0x702EE06F), 4 at 322 (Doors 1301 0x702EE001 and 0x701F50C7) and 2 at 242 (Door 1300 0x7011614D, met twice), by ACE SkillCheck.GetSkillChance (factor 0.03) to 0.99",
+      "source": "weenie_properties_create_list id 21970 (vendor 2499, item 514, destination 4). Each Excellent pick gives +10 and 35 uses. Value 750 at SellPrice 1.7 costs 1,275 pyreals each or 3,825 for three. Top up to three full picks for 105 uses.",
       "todo": null,
-      "count": 2
+      "count": 3
     },
     {
       "kind": "go",
@@ -168,7 +168,7 @@
       "target": { "wcid": 1300, "name": "Door", "guid": "0x7011614D" },
       "item": null,
       "expect": { "reply": null, "stamp": null, "item": null },
-      "source": "landblock_instance guid 0x7011614D (weenie 1300) in 0x011602A1; ResistLockpick 242 (int 38); the route check: 96.9 % a try at Lockpick 357 (needs 197); the walk passes the plain Door 0x70116185 (5626, opens on use) and a 15.4 m leap 0x011602D1 to 0x011602E7 walked by her body",
+      "source": "landblock_instance guid 0x7011614D (weenie 1300) in 0x011602A1; ResistLockpick 242 (int 38); the route check: 93.2 % a try at effective Lockpick 329; the walk passes the plain Door 0x70116185 (5626, opens on use) and a 15.4 m leap 0x011602D1 to 0x011602E7 walked by her body",
       "todo": null
     },
     {
@@ -238,7 +238,7 @@
       "target": { "wcid": 4460, "name": "Door", "guid": "0x702EE06F" },
       "item": null,
       "expect": { "reply": null, "stamp": null, "item": null },
-      "source": "landblock_instance guid 0x702EE06F (weenie 4460) in 0x02EE0288; ResistLockpick 402 (int 38): the route's hardest lock, 20.6 % a try at Lockpick 357, 99.0 % within 20 tries (RouteLockpick.Needs: 357)",
+      "source": "landblock_instance guid 0x702EE06F (weenie 4460) in 0x02EE0288; ResistLockpick 402 (int 38): the route's hardest lock, 10.1 % a try at effective Lockpick 329, 99.1 % within 44 tries (RouteLockpick.Needs with 44 tries and +10: 319)",
       "todo": null
     },
     {
@@ -268,7 +268,7 @@
       "target": { "wcid": 1301, "name": "Door", "guid": "0x702EE001" },
       "item": null,
       "expect": { "reply": null, "stamp": null, "item": null },
-      "source": "landblock_instance guid 0x702EE001 (weenie 1301) in 0x02EE0107; ResistLockpick 322: 74.1 % a try at Lockpick 357 (needs 277); the walk passes the plain Door 0x702EE023 (5627)",
+      "source": "landblock_instance guid 0x702EE001 (weenie 1301) in 0x02EE0107; ResistLockpick 322: 55.2 % a try at effective Lockpick 329; the walk passes the plain Door 0x702EE023 (5627)",
       "todo": null
     },
     {
@@ -358,7 +358,7 @@
       "target": { "wcid": 1302, "name": "Door", "guid": "0x701160AB" },
       "item": null,
       "expect": { "reply": null, "stamp": null, "item": null },
-      "source": "landblock_instance guid 0x701160AB (weenie 1302) in 0x0116019F; ResistLockpick 402: 20.6 % a try at Lockpick 357, 99.0 % within 20 tries; picked before the lever, so the picking never runs in the lever's 60 s",
+      "source": "landblock_instance guid 0x701160AB (weenie 1302) in 0x0116019F; ResistLockpick 402: 10.1 % a try at effective Lockpick 329, 99.1 % within 44 tries; picked before the lever, so the picking never runs in the lever's 60 s",
       "todo": null
     },
     {
@@ -499,7 +499,7 @@
       "target": { "wcid": 1301, "name": "Door", "guid": "0x701F50C7" },
       "item": null,
       "expect": { "reply": null, "stamp": null, "item": null },
-      "source": "landblock_instance guid 0x701F50C7 (weenie 1301) in 0x01F50225; ResistLockpick 322: 74.1 % a try at Lockpick 357; on the way the Flame Barrier plate 0x701F50D3 (0x01F50228): 10 Slithering Flames bolts, each landing 1.7 %, 3 landing at most 0.06 % (the route check)",
+      "source": "landblock_instance guid 0x701F50C7 (weenie 1301) in 0x01F50225; ResistLockpick 322: 55.2 % a try at effective Lockpick 329; on the way the Flame Barrier plate 0x701F50D3 (0x01F50228): 10 Slithering Flames bolts, each landing 1.7 %, 3 landing at most 0.06 % (the route check)",
       "todo": null,
       "traps": [
         { "plate": "0x701F50D3", "name": "Flame Barrier", "stop": "heal", "source": "landblock_instance_link: trap 0x701F50CD (7443 trapfirewall, SpellDID 1841 Slithering Flames, 10 bolts of 35 + 35) is the parent of plate 0x701F50D3 in 0x01F50228 (50.03, -166.14, 0); the route check: a heal stop" }
@@ -828,7 +828,7 @@
     "timer_seconds: 72000, the quest rows of the run's own stamps (PalliumObtained, AerfalleTokenPickup, KeyAerfalle, GalaeralDagger, AerlintheSluice, AerlintheBellows: min_Delta 72000, max_Solves -1); recorded at Kuyiza, after every pickup, so the next due time is never early",
     "done: the Pallium arriving in her pack (its pick-up), the world broadcast naming her ({her} is her own name: the Apprentice's Death emote 74126, WorldBroadcast with %s the killer), and the reward line of Kuyiza's 15,000,000 (reward_line: a 'You've earned ... experience.' line since a step's start of at least the file's experience, ACE Player_Xp.cs; the server's xp_modifier is 1 or more, docs/session.md section 80)",
     "experience: AwardNoShareXP 15,000,000 (Kuyiza's emote 44652 action 6, amount_64); ACE EmoteManager.AwardNoShareXP grants it whole, no share and no level cap row",
-    "needs_skill: Lockpick at_least 347 = the route's effective 357 less the Excellent Lockpick's +10 (514's LockpickMod, lockpicks.json; ACE Lock.cs GetEffectiveLockpickSkill adds it to the current skill): 356 leaves the Reservoir and the Smithing Golem blocked (notes, 'The last doors'); at_least is the base skill, which never exceeds her current one, so 347 base keeps the effective at 357 or more",
+    "needs_skill uses current Lockpick including active buffs. ACE adds the Excellent pick bonus once. At effective 329, Lockpicks.Tries for 99% per lock allows 44 tries at 402, 6 at 322 and 2 at 242, each twice. That totals 104 of 105 uses. At 328 the same locks need 106.",
     "on demand only (docs/autopilot-rules.md, 'Lady Aerfalle on demand'): no ladder band, so the ladder never schedules it; an order, the menu, --autopilot-task quest:lady-aerfalle-easy and climb.ps1 -StartQuest run it",
     "the Pallium is worn by the wardrobe only when her Arcane Lore reaches its 275 (ItemDifficulty); until then it is kept unworn as the quest's done item (ResupplyRun.QuestItemWcids), and the station says so (AutopilotPlain.KeepsUntilLore)",
     "carry: line 90 % of her capacity and no restock reserve (the quest ends at Kuyiza and her next town trip restocks); always the Pallium 28045 and the token 40913, the quest's own; the scroll, the staff and Ashbane are taken lightest first when they fit",
@@ -844,8 +844,8 @@
   },
   "needs_skill": {
     "skill": "Lockpick",
-    "at_least": 347,
-    "source": "the route check passes every leg at effective Lockpick 357 and no lower (356 blocks the Reservoir and the Smithing Golem); she holds Excellent Lockpicks (514, LockpickMod +10, lockpicks.json), so 357 - 10 = 347 base"
+    "at_least": 319,
+    "source": "319 current Lockpick plus 10 from an Excellent Lockpick (514) gives 329 effective, the minimum for the six locks at 99% per lock with three full picks."
   },
   "timed_part": {
     "from_step": 45,

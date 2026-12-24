@@ -368,9 +368,10 @@ section of [session.md](session.md).
   `giveback` and words of a piece's inscription. Words that name exactly one of the teller's pieces give it; none or
   several are answered so, and nothing is given. His list and his notebook show each label. Pieces banked before stay
   unlabelled.
-- **Koji adds Salvaging and Loyalty for Qwinnie.** His hunting rounds for her end with Arcanum
-  Enlightenment VII (+40 Salvaging) and Odif's Boon (+40 Loyalty) for the usual fee. Neither extra
-  spell raises the threshold for switching to self-buffs. When she buffs herself she uses the highest
+- **Koji adds Lockpick, Salvaging and Loyalty for Qwinnie.** His hunting rounds for her end with
+  Oswald's Boon (+40 Lockpick), Arcanum Enlightenment VII (+40 Salvaging) and Odif's Boon (+40 Loyalty)
+  for the usual fee. These spells leave the threshold for switching to self-buffs unchanged.
+  When she buffs herself she uses the highest
   reliable Arcanum Salvaging Self she knows. An active stronger spell still counts.
 - **Sword fighters** can tell Koji `sword` or `melee`. For an automated visit use
   `--autopilot-buff-bot-word=sword` and read `BuffBotWire.Sword` for the expected spells.
@@ -461,8 +462,8 @@ section of [session.md](session.md).
   the Guardian's herbs across attempts and logins. Her DROP rules apply again after the confirmed refund.
   If a hostile creature blocks a jump or drop, she fights it using the quest walk's usual limits,
   then checks the route and landing again. A failed attempt never counts as a skill refund.
-- **Lockpick** stays quest-only by default. Set `lockpick_from_level = 100` in `[Settings]` to queue training
-  at level 100. At each level-up spend from that point she checks her remaining credits against the training cost.
+- **Lockpick** stays quest-only by default. Qwinnie's queued profile sets `lockpick_from_level = 110` in
+  `[Settings]`. Starting at level 110 she checks for the six training credits at each level-up spend.
   The queue spends no XP, never lowers another skill and never starts Lady Aerfalle. Setting the level to `none`
   cancels pending training. An ordered quest still checks its own skill requirement before spending XP.
 - **Downgrading a skill** (2026-11-27; session.md section 80, "Downgrading a skill"). She lowers a skill one step
@@ -476,8 +477,11 @@ section of [session.md](session.md).
 - **Lady Aerfalle on demand** (2026-11-27; session.md section 218). She runs the Lady Aerfalle quest only when ordered
   (an order, the menu, a start quest), never on her own climb. The easy version is the one written; the hard and uber
   versions come later as their own orders. Its Lockpick follows the Lockpick rule above, and a downgrade afterwards is
-  a separate order. She sells spare picks during the climb. During the quest she buys two Excellent Lockpicks
-  from Geldeb Finol at Crater Lake Village if she needs them and keeps that grade until the run ends.
+  a separate order. She sells spare picks during the climb. During the quest she tops up to three full
+  Excellent Lockpicks at Geldeb Finol in Crater Lake Village and keeps that grade until the run ends.
+  The order prices the ranks needed for **319 current Lockpick** with the buffs she has. Each pick adds
+  10 for the roll. Six locks need up to 104 of the 105 uses at a 99% target per lock. If her skill drops
+  below 319, she stops before spending another use on a locked door.
 - **The Atlan wand from 60** (2026-11-25, amended 2026-11-26; session.md section 131). The wand's job runs from level
   60, when her sixth skill credit since level 40 pays Alchemy's 6. Her
   level-up spend reaches the wand's wield requirement by then. The requirement is the job file's (`ladder.wield`, the

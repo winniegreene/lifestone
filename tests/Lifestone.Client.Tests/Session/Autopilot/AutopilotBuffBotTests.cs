@@ -814,18 +814,20 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("Qwinnie", true)]
-    [InlineData("Dora", false)]
-    public void The_same_hunting_buffs_need_a_stop_for_missing_Salvaging_and_Loyalty_only_on_Qwinnie(string name, bool needStop)
+    [InlineData("Qwinnie", false, true)]
+    [InlineData("Qwinnie", true, true)]
+    [InlineData("Dora", false, false)]
+    public void Qwinnie_needs_the_extra_lines_even_when_only_Lockpick_is_missing(string name, bool previousRound, bool needStop)
     {
         var w = AtHome(output);
         w.Trip.Vendor.State.Self.Name = name;
-        foreach (var line in BuffBotWire.All.Lines)
+        var round = BuffBotWire.ForRecipient(BuffBotWire.All, name);
+        var held = previousRound ? round.Lines.Where(line => line.SpellId != 2270).ToArray() : BuffBotWire.All.Lines;
+        foreach (var line in held)
         {
             Enchant(w, line);
         }
 
-        var round = BuffBotWire.ForRecipient(BuffBotWire.All, name);
         var home = new Home(w) { Casts = round };
         var run = w.Autopilot(LevelUp);
         Assert.Equal(ScenarioStatus.Running, ToTheFight(w, run));
@@ -834,7 +836,8 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Equal(needStop, home.Order.Contains("buff-bot"));
         if (needStop)
         {
-            Assert.Contains(w.Lines, l => l.Contains("28 of 30 lines of 'all' are up", StringComparison.Ordinal));
+            Assert.Contains(w.Lines, l => l.Contains($"{held.Count} of {round.Lines.Count} lines of 'all' are up", StringComparison.Ordinal));
+            Assert.Contains(w.Trip.Vendor.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == 2270);
             Assert.Contains(w.Trip.Vendor.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == 3512);
             Assert.Contains(w.Trip.Vendor.State.Self.Qualities.ActiveEnchantments, e => e.SpellId == 2232);
         }

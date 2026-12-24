@@ -111,7 +111,7 @@ public static class BuffBotWire
     /// the dat's name of its Self line; the three skill lines are lines of her own profile (<c>ArenaProfile</c>), by its names, which no scrivener of the catalog sells her. Arcane Enlightenment is in because a rule
     /// of hers reads Arcane Lore (<c>SelfEquip</c>: an item's spells need it to light). <c>BuffBotSpellsDatTests</c> proves each from the dat.</para>
     /// <para><b>Left out, by name.</b> Mana Conversion Mastery is not left out: it is the tuskers' <c>Mana Mastery Self</c> line (2286). Deception Mastery (2226 Ketnan's Boon): no rule of hers reads Deception, which
-    /// only hides her from another's assessment. Fealty is added for Qwinnie by ForRecipient. Leadership is a separate request for Wren. Impenetrability and the banes: only a shield takes them from
+    /// only hides her from another's assessment. ForRecipient adds Lockpick, Salvaging and Fealty for Qwinnie. Leadership is a separate request for Wren. Impenetrability and the banes: only a shield takes them from
     /// another's hand (D127), so her armour lines stay her own.</para>
     /// </remarks>
     public static BuffBotProfile All { get; } = new(
@@ -188,16 +188,18 @@ public static class BuffBotWire
     /// <summary>Wren's private buff profiles.</summary>
     public static IReadOnlyList<BuffBotProfile> WorkshopProfiles { get; } = [Leadership, ArmorTinkering, WeaponTinkering];
 
+    // Lockpick Mastery Other VII (+40 to skill 23). Its Self spell is 2271.
+    private static readonly BuffBotLine Lockpick = new(2270, "Oswald's Boon", "Lockpick Mastery Self");
     // ACE world spell 2232 is Fealty Other VII, +40 to Loyalty (skill 36). Its Self spell is 2233.
     private static readonly BuffBotLine Loyalty = new(2232, "Odif's Boon", "Fealty Self");
     // ACE world spell 3512 adds 40 Salvaging (skill 40). Its Self counterpart is 3505.
-    // Keep Loyalty last so a climber waiting for the previous round stays through Salvaging.
+    // Keep Loyalty last so a climber waiting for the previous round stays for every extra spell.
     private static readonly BuffBotLine Salvaging = new(3512, "Arcanum Enlightenment VII", "Arcanum Salvaging Self");
     private static readonly Dictionary<BuffBotProfile, BuffBotProfile> QwinnieRounds =
-        Profiles.ToDictionary(p => p, p => p with { Lines = [.. p.Lines, Salvaging, Loyalty] });
+        Profiles.ToDictionary(p => p, p => p with { Lines = [.. p.Lines, Lockpick, Salvaging, Loyalty] });
 
     /// <summary>Koji and the receiver use the same lines for the same name and hunting word.
-    /// Qwinnie's Salvaging and Loyalty are included even when her request waited in the queue.</summary>
+    /// Qwinnie's Lockpick, Salvaging and Loyalty are included even when her request waited in the queue.</summary>
     public static BuffBotProfile ForRecipient(BuffBotProfile profile, string? character) =>
         string.Equals(character, "Qwinnie", StringComparison.OrdinalIgnoreCase) && QwinnieRounds.TryGetValue(profile, out var extended)
             ? extended : profile;

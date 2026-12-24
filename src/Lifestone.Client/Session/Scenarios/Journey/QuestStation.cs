@@ -845,7 +845,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private void Resume()
     {
-        var point = QuestResume.From(_quest, CountHeld, S.State.Self.Position?.CellId >> 16, AtPlace);
+        var point = QuestResume.From(_quest, ReadyCount, S.State.Self.Position?.CellId >> 16, AtPlace);
         if (point.Step == 0)
         {
             return;
@@ -892,7 +892,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         QuestStepKind.PickUp => PickUpStep(step),
         QuestStepKind.Wear => WearStep(step),
         QuestStepKind.Buy when HerbHeld(step) => HerbNotBought(step),
-        QuestStepKind.Buy when !_quest.Compiled && step.Item?.Wcid is { } bought && CountHeld(bought) >= step.Count => HeldNotBought(step),
+        QuestStepKind.Buy when !_quest.Compiled && step.Item?.Wcid is { } bought && ReadyCount(bought) >= step.Count => HeldNotBought(step),
         QuestStepKind.Buy => BuyStep(step),
         QuestStepKind.Recall => RecallStep(step),
         QuestStepKind.Confirm => ConfirmStep(step),
@@ -1628,7 +1628,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// <summary>A buy whose count she already holds (a Trade Note kept from an earlier run): not bought.</summary>
     private IEnumerable<ActionHandle?> HeldNotBought(QuestStep step)
     {
-        Log(string.Create(CultureInfo.InvariantCulture, $"buy: {step.Item!.Name} ({step.Item.Wcid}): {CountHeld(step.Item.Wcid!.Value)} held of the {step.Count} the step buys: not bought"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"buy: {step.Item!.Name} ({step.Item.Wcid}): {ReadyCount(step.Item.Wcid!.Value)} held of the {step.Count} the step buys: not bought"));
         _read = "bought=0 held=yes";
         yield break;
     }
@@ -1638,6 +1638,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var vendorWcid = step.Target!.Wcid!.Value;
         var item = step.Item!.Wcid!.Value;
         var count = step.Count!.Value;
+        if (!_quest.Compiled && Lockpicks.Of(item) is not null)
+        {
+            count -= ReadyCount(item);
+        }
+
         uint vendor = 0;
         foreach (var h in Until(() => NearestOfWcid(vendorWcid) != 0, NpcSeconds)) { yield return h; }
 
