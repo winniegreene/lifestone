@@ -465,9 +465,10 @@ public sealed class SwingRunTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void A_run_nobody_stepped_to_its_end_leaves_the_next_runs_attack_alone(bool drops)
+    [InlineData("stepped")]
+    [InlineData("dropped")]
+    [InlineData("left")]
+    public void A_run_nobody_stepped_to_its_end_leaves_the_next_runs_attack_alone(string then)
     {
         // Both creatures have one name, so only the attack tells whose blow it was.
         _rig.Place(SwingScriptRig.Other, SwingScriptRig.TargetName, 2f);
@@ -482,18 +483,21 @@ public sealed class SwingRunTests
         _rig.Blows.Enqueue(Blow.Kill);
         Assert.True(next.Start(new SwingRequest(SwingScriptRig.Other, AttackHeight.Medium, Power), _rig.Now));
         _rig.Run(next, 10, () => _rig.Me.Moving);
-        if (drops)
+        if (then == "stepped")
+        {
+            Assert.Equal(SwingState.Ended, _run.Step(_rig.Now));
+        }
+        else if (then == "dropped")
         {
             _run.Dispose();
         }
 
-        _ = _run.Step(_rig.Now);
-        Assert.Equal(SwingState.Ended, _run.State);
-        Assert.Equal((0, true, true), (_rig.Me.Taps, _rig.Me.Moving, next.ServerHolds));
+        Assert.Equal((true, true), (_rig.Me.Moving, next.ServerHolds));
         _rig.Run(next, 30, () => next.State == SwingState.Ended);
         Assert.Equal((SwingEnd.Killed, 1, 2, 1), (next.Report.End, next.Report.Sends, next.Report.Swings, next.Report.Hits));
-        Assert.Equal((drops ? SwingEnd.Stopped : SwingEnd.Killed, 1, 2, 1), (_run.Report.End, _run.Report.Sends, _run.Report.Swings, _run.Report.Hits));
-        Assert.Equal((2, 0), (_rig.Asks, _rig.Cancels));
+        Assert.Equal(SwingState.Ended, _run.Step(_rig.Now));
+        Assert.Equal((then == "dropped" ? SwingEnd.Stopped : SwingEnd.Killed, 1, 2, 1), (_run.Report.End, _run.Report.Sends, _run.Report.Swings, _run.Report.Hits));
+        Assert.Equal((2, 0, 0), (_rig.Asks, _rig.Cancels, _rig.Me.Taps));
     }
 
     [Theory]
