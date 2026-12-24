@@ -1,0 +1,85 @@
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Tests.Shared.Net;
+
+namespace Lifestone.Client.Tests.Session.Mage;
+
+/// <summary>
+/// The rest before a pull of a role with lines of its own (<see cref="CharacterPolicy.PullRest"/>): stamina under one line or health under another begins it, both back at the third end it, and it
+/// waits for no mana. The war mage's rests are <see cref="FightPullRestTests"/>'.
+/// </summary>
+public sealed class SwordsmanPullRestTests
+{
+    private const string Fighter = "[Settings]\nplays_as = fighter\n";
+
+    private const string Climber = "[Settings]\nplays_as = climber\n";
+
+    /// <summary>The default ground's profile gives no rest of its own, so what begins one here is the role. Every kill's worth of mana is gone, and nothing regenerates unless a test says so.</summary>
+    private static FightManaTests.Rig Rig(string file, uint stamina, uint health)
+    {
+        var read = AutopilotSettingsFile.Parse(file);
+        Assert.Empty(read.Problems);
+        var r = new FightManaTests.Rig(mana: 0, stamina: stamina, fight: new FightOptions { Kills = 1, Seconds = 3600 });
+        r.R.H.State.Policy = CharacterPolicy.Of(read.Settings);
+        r.Caster.SetHealth(health);
+        r.Caster.ManaRegenPerSecond = 0;
+        r.Caster.StaminaRegenPerSecond = 0;
+        return r;
+    }
+
+    /// <summary>The least points that are the percent of the scripted sheet's maximum.</summary>
+    private static uint At(uint vital, int percent)
+    {
+        Assert.True(new FightManaTests.Rig(mana: 0, stamina: 0).R.H.State.Self.Qualities.TryGetVitalLevels(vital, out _, out var max));
+        return (uint)Math.Ceiling(max * percent / 100.0);
+    }
+
+    private static int Lines(FightManaTests.Rig r, string text) => r.Log.Lines.Count(l => l.Contains(text, StringComparison.Ordinal));
+
+    /// <summary>At its line a vital begins no rest, one point under it does; the settings file moves the line, and no line of the file gives the war mage such a rest.</summary>
+    [Theory]
+    [InlineData(Fighter, 30, 50, 1)]
+    [InlineData(Fighter + "pull_rest_stamina_percent = own\npull_rest_health_percent = own\n", 30, 50, 1)]
+    [InlineData(Fighter + "pull_rest_stamina_percent = 60\npull_rest_health_percent = 80\n", 60, 80, 1)]
+    [InlineData(Climber + "pull_rest_stamina_percent = 60\npull_rest_health_percent = 80\n", 60, 80, 0)]
+    public void A_rest_begins_with_the_stamina_or_the_health_under_its_line(string file, int staminaPercent, int healthPercent, int rests)
+    {
+        foreach (var (staminaShort, healthShort) in new[] { (0u, 0u), (1u, 0u), (0u, 1u) })
+        {
+            var r = Rig(file, At(MageTemplate.MaxStamina, staminaPercent) - staminaShort, At(MageTemplate.MaxHealth, healthPercent) - healthShort);
+            var scenario = r.Scenario();
+            r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+
+            Assert.Equal(staminaShort + healthShort > 0 ? rests : 0, scenario.PullRests);
+        }
+    }
+
+    [Fact]
+    public void The_rest_waits_in_peace_until_both_are_back_at_the_third_line_and_ends_in_his_weapons_stance()
+    {
+        var r = Rig(Fighter, At(MageTemplate.MaxStamina, 30) - 1, At(MageTemplate.MaxHealth, 50));
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
+        Assert.Equal((int)CombatMode.NonCombat, r.Caster.ModesSent[^1]);
+
+        var wand = r.R.H.State.Objects.All.Single(o => o.Name == "Test Wand").Guid;
+        r.R.Server((player, sequence) => AceM3Writers.PutObjInContainer(player, sequence, wand, player, 0, 0)); // the rig's kit is a mage's: no caster in his hands, or the melee mode is refused
+        r.Caster.StaminaRegenPerSecond = 1000; // the stamina is full at once: the health still holds the rest
+        r.Run(scenario, 5, 0.1);
+        Assert.True(scenario.PullRestWaiting);
+        r.Caster.SetHealth(At(MageTemplate.MaxHealth, 75) - 1);
+        r.Run(scenario, 5, 0.1);
+        Assert.True(scenario.PullRestWaiting);
+
+        r.Caster.SetHealth(At(MageTemplate.MaxHealth, 75));
+        r.Run(scenario, 5, 0.1, () => r.Caster.ModesSent[^1] != (int)CombatMode.NonCombat);
+        Assert.Equal((int)CombatMode.Melee, r.Caster.ModesSent[^1]);
+        r.Run(scenario, 5, 0.1, () => Lines(r, "ended: the vitals are back") > 0);
+        Assert.Equal(1, Lines(r, "ended: the vitals are back"));
+        Assert.Equal((1, 0, 0), (scenario.PullRests, scenario.PullRestsCut, scenario.PullRestsRefused));
+        Assert.Empty(r.Caster.Answered); // no press and no heal of the mage's: he casts nothing
+    }
+}
