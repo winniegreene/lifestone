@@ -238,13 +238,26 @@ public sealed class BankBookTests
     {
         const uint Ring = 0x8C0E0061;
         var r = Holding((Ring, "Ring", 0, 30));
+        Lifestone.Client.Session.Quartermaster.ReserveGear.For(r.H.State).TravelLight = false;
         var keep = new Lifestone.Client.Session.Quartermaster.GearKeepPlan([Kept(Ring, true, 0)], "the Tusker Retreat", [], report: false);
         var lines = new List<string>();
 
         var deposits = BankBook.Deposits(r.H.State, id => major && id == MajorFocus ? "Major Focus" : null, lines.Add, keep);
 
         Assert.Equal(banked ? [Ring] : [], deposits.Select(d => d.Guid));
-        Assert.Equal(!banked, lines.Contains($"bank: 'Ring' 0x{Ring:X8} is held by the gear keep with no Major or better cantrip of use to her (only those are banked): not banked"));
+        Assert.Equal(!banked, lines.Contains($"bank: 'Ring' 0x{Ring:X8} is protected or outside the reserve gear rule: not banked"));
+    }
+
+    [Fact]
+    public void Travel_light_banks_plain_reserve_armour_but_keeps_todays_outfit()
+    {
+        const uint reserve = 0x8C0E0071, today = 0x8C0E0072;
+        var r = Holding((reserve, "Greaves", 0, 900), (today, "Shoes", 0, 550));
+        var keep = new Lifestone.Client.Session.Quartermaster.GearKeepPlan([Kept(reserve, true, 1),
+            Kept(today, true, 2) with { Reason = Lifestone.Client.Session.Quartermaster.GearKeepReason.Worn }], "ground", [], report: false);
+        Assert.Equal([reserve], BankBook.Deposits(r.H.State, _ => null, null, keep).Select(p => p.Guid));
+        Lifestone.Client.Session.Quartermaster.ReserveGear.For(r.H.State).TravelLight = false;
+        Assert.Empty(BankBook.Deposits(r.H.State, _ => null, null, keep));
     }
 
     [Fact]

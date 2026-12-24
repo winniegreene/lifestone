@@ -414,6 +414,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>light_town_stock</c> setting, <c>--autopilot-light-town-stock</c>'s value at the start; on is the option's default.</summary>
     public bool LightTownStock { get; set; } = true;
 
+    /// <summary>The reserve equipment rule at launch.</summary>
+    public bool TravelLight { get; set; } = true;
+
     /// <summary>The <c>self_buff_cutover</c> setting, <c>--autopilot-self-buff-cutover</c>'s value at the start; on is the option's default.</summary>
     public Mage.SelfBuffCutover SelfBuffCutover { get; set; } = Mage.SelfBuffCutover.On;
 

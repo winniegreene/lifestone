@@ -995,7 +995,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
 
             var memory = VillaChestMemory.For(S.State);
-            return house.Chests.Any(ch => !memory.Read(ch.Guid) || memory.Occupied(ch.Guid) < memory.Capacity(ch.Guid));
+            return memory.Used(house) is not { } used || used < memory.Capacity(house);
         }
 
         /// <summary>

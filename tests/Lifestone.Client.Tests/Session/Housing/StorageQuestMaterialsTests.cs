@@ -153,6 +153,30 @@ public sealed class StorageQuestMaterialsTests
         Assert.False(StorageRule.FetchDue(basement.House, memory, MaterialsWith(wandDone: false), lookUnread: true).May); // nothing unseen, nothing held back in a chest
     }
 
+    [Theory]
+    [InlineData(26, 15, 0, "storage-ceiling")]
+    [InlineData(26, 26, 0, "chests-full")]
+    [InlineData(25, 15, 1, "storage-ceiling")]
+    [InlineData(0, 26, 2, "stored")]
+    public void A_cold_storage_trip_checks_both_chests_before_moving_anything(int a, int b, int moved, string reason)
+    {
+        var basement = new Basement();
+        for (var i = 0; i < a + b; i++)
+            basement.InChest(0x80001000u + (uint)i, "Old find", 9000, 1, 1, index: i < a ? 0 : 1);
+        uint[] finds = [0x80003001, 0x80003002];
+        foreach (var id in finds)
+        {
+            basement.Rig.Arrive(id, "Ring", 3_000_000, 0x08, 3300);
+            basement.Rig.Put(id);
+        }
+        basement.Rig.Tick();
+        var status = basement.Run(new StorageTripStation(finds, back: false));
+        Assert.True(status == (moved == 0 ? ScenarioStatus.Failed : ScenarioStatus.Succeeded), basement.Dump);
+        Assert.Equal(a + b + moved, VillaChestMemory.For(basement.Rig.State).Used(basement.House, liveOnly: true));
+        Assert.Equal(2 - moved, finds.Count(id => basement.Rig.State.Self.Inventory.Contains(id)));
+        Assert.True(basement.LineOf("reason=" + reason) >= 0, basement.Dump);
+    }
+
     /// <summary>The basement's chest as the server answers it: its Use lists its contents (0196) and ends (UseDone), a move into or out of it is the 0022, and the close is the 0052.</summary>
     private sealed class Basement
     {
@@ -190,14 +214,15 @@ public sealed class StorageQuestMaterialsTests
         public PlacedThing Chest { get; }
 
         /// <summary>An item in the chest, with its burden and stack.</summary>
-        public void InChest(uint guid, string name, uint wcid, int burden, ushort stack, uint itemType = 0x80)
+        public void InChest(uint guid, string name, uint wcid, int burden, ushort stack, uint itemType = 0x80, int index = 0)
         {
+            var target = House.Chests[index].Guid;
             var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name, itemType: itemType);
             Rig.H.R.Reducer.OnCreateObject(
                 Rig.H.R.Context,
-                basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize, WeenieClassId = wcid, ContainerId = Chest.Guid, Burden = (ushort)burden, StackSize = stack } },
+                basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize, WeenieClassId = wcid, ContainerId = target, Burden = (ushort)burden, StackSize = stack } },
                 isUpdate: false);
-            _inChest[Chest.Guid].Add(guid);
+            _inChest[target].Add(guid);
         }
 
         private void View(uint id, IEnumerable<uint> items) =>
@@ -335,23 +360,49 @@ public sealed class StorageQuestMaterialsTests
     }
 
     [Fact]
+    public void VillaPacksCountTheirContentsAndShareTheEightyPercentLimitAcrossChests()
+    {
+        var b = new Basement();
+        for (var index = 0; index < 2; index++)
+        {
+            var start = 0x80004000u + (uint)index * 100;
+            for (uint i = 0; i < VillaFacts.ChestItems; i++) b.InChest(start + i, "Chalice", 9999, 1, 1, index: index);
+            b.Pack(start + 30, b.House.Chests[index].Guid, [.. Enumerable.Range(0, 13 + index).Select(i => start + 40 + (uint)i)]);
+        }
+        uint[] finds = [0x80007001, 0x80007002];
+        foreach (var id in finds)
+        {
+            b.Rig.Arrive(id, "Ring", 3_000_000, 0x08, 3300);
+            b.Rig.Put(id);
+        }
+        b.Rig.Tick();
+        Assert.True(b.Run(new StorageTripStation(finds, back: false)) == ScenarioStatus.Succeeded, b.Dump);
+        var memory = VillaChestMemory.For(b.Rig.State);
+        Assert.Equal(100, memory.Capacity(b.House));
+        Assert.Equal(80, memory.Used(b.House, liveOnly: true));
+        Assert.Single(finds, b.Rig.State.Self.Inventory.Contains);
+        Assert.True(b.LineOf("reason=storage-ceiling") >= 0, b.Dump);
+    }
+
+    [Fact]
     public void VillaPacksOverflowIntoTheNestedPackAndRetrieveFromItOnReopen()
     {
         var b = new Basement();
         const uint pack = 0x80007600, ring = 0x80007900;
-        b.Pack(pack, b.Chest.Guid);
-        for (uint i = 0; i < VillaFacts.ChestItems; i++) b.InChest(0x80005000 + i, "Chalice", 9999, 1, 1);
+        var chest = b.House.Chests[1].Guid;
+        b.Pack(pack, chest);
+        for (uint i = 0; i < VillaFacts.ChestItems; i++) b.InChest(0x80005000 + i, "Chalice", 9999, 1, 1, index: 1);
         b.Rig.Arrive(ring, "Ring", 3_000_000, 0x08, 3300);
         b.Rig.Put(ring);
         b.Rig.Tick();
         Assert.True(b.Run(new StorageTripStation([ring], back: false)) == ScenarioStatus.Succeeded, b.Dump);
         Assert.False(b.Rig.State.Self.Inventory.Contains(ring), b.Dump);
         var memory = VillaChestMemory.For(b.Rig.State);
-        Assert.Equal(27, memory.Occupied(b.Chest.Guid));
+        Assert.Equal(27, memory.Occupied(chest));
         Assert.Contains(b.Rig.H.Net.Sends, send => send.Guid == ring && send.Target == "80007600");
         Assert.True(b.Run(new StorageTripStation([], back: false, take: [ring])) == ScenarioStatus.Succeeded, b.Dump);
         Assert.True(b.Rig.State.Self.Inventory.Contains(ring), b.Dump);
-        Assert.Equal(26, memory.Occupied(b.Chest.Guid));
+        Assert.Equal(26, memory.Occupied(chest));
         Assert.Null(b.Rig.State.Containers.Viewed);
         Assert.False(b.Rig.State.Containers.TryGet(pack, out _));
     }
@@ -376,12 +427,12 @@ public sealed class StorageQuestMaterialsTests
         Assert.True(inventory.Contains(heldMote), basement.Dump); // the held mote never went in
         Assert.False(inventory.Contains(find), basement.Dump);
         var took = basement.LineOf($"storage: take back: check after: 'Pyreal Mote' 0x{storedMote:X8} is in the packs");
-        var stored = basement.LineOf($"storage: check after the move: 'Ring' 0x{find:X8} is in the chest 0x{basement.Chest.Guid:X8}");
+        var stored = basement.LineOf($"storage: check after the move: 'Ring' 0x{find:X8} is in the chest 0x{basement.House.Chests[1].Guid:X8}");
         Assert.True(took >= 0 && stored > took, basement.Dump); // the take-back comes before the store
         Assert.True(basement.LineOf($"storage: 'Pyreal Mote' 0x{heldMote:X8} stays in the packs: the quest atlan-wand uses it") >= 0, basement.Dump);
         Assert.True(basement.LineOf("storage: check before: already in the basement") >= 0, basement.Dump);
         Assert.True(basement.LineOf("villa_storage: house=1423 asked=2 moved=1 refused=1 left=0 taken=1 take_refused=0 chests=2 ok=yes reason=stored") >= 0, basement.Dump);
-        var memory = VillaChestMemory.For(basement.Rig.State).Holding(basement.Chest.Guid);
+        var memory = VillaChestMemory.For(basement.Rig.State).Everything();
         Assert.Equal([find], memory.Select(t => t.Guid)); // the chest holds the find and no mote
     }
 

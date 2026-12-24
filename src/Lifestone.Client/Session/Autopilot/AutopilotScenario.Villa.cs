@@ -344,14 +344,14 @@ public sealed partial class AutopilotScenario
             LockpickNotesSay = PurseView.CounterSays(notes, "the Merchant", NoteMasks.Of(LockpickFacts.Merchant.Wcid)),
             ChestFetch = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
             SetFetch = [.. ArmourSetMemory.For(state).Plan.At(ArmourPlace.Villa).Select(p => p.Guid)],
-            TakeBack = VillaTakeBack(state),
+            TakeBack = [.. VillaTakeBack(state).Union(KeepVillaTake(state, act: false))],
             ChestLook = VillaChestLook(state) ?? (VillaPacks.Due(_context, state, OwnedVilla(state)) ? "check the villa's pack slots" : null),
             RoomToBatch = finds is 1 or 2 && SmallErrand.Room(state, _counters),
         };
     }
 
     /// <summary>
-    /// The storage trip's items: held, not worn, not a pack, a trade note or a focus (<see cref="VillaSchedule.NeverStored"/>), not rotation gear; a great-cantrip piece or a kept-aside find (the owner, 2026-11-16: the review pack holds the great-cantrip pieces). A pinned piece and
+    /// The storage trip's items: held, not worn, not a pack, a trade note or a focus (<see cref="VillaSchedule.NeverStored"/>), not rotation gear; reserve gear or workshop stock. A pinned piece and
     /// a kept weenie stay with her (<see cref="VillaSchedule.StoreList"/>), each named once in the log. With the gear keep acting, gear is stored by the keep alone, under the chests' ceiling (<see cref="GearKeep.Villa"/>).
     /// </summary>
     /// <param name="state">The session's read model.</param>
@@ -369,7 +369,6 @@ public sealed partial class AutopilotScenario
         var keepActs = keep.Acts(OutfitScoreDesk.For(state).KeepMode);
         var bankOnWay = (_context.Facts.BuffBotOn?.Invoke() == true || _context.Facts.BuffBotBankOn?.Invoke() == true) && state.Policy.BanksWithBuffBot;
         var packs = SaleDesk.For(state).Packs;
-        var memory = SaleDesk.For(state).Memory;
         var rows = new List<(uint, bool, bool, bool, string?)>();
         var keptRows = new List<(uint, bool, bool, bool, string?)>();
         var kept = new List<(uint Guid, bool Worn, string? HeldBack)>();
@@ -380,7 +379,6 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            // TODO(villa-useful-cantrips): the owner, 2026-11-16, keeps only the useful cantrips; m6/14-useful-cantrips routes CantripRoom.IsGreatPiece to that rule, so this call takes it with no change here
             var quest = materials.QuestOf(o.Weenie.WeenieClassId);
             var heldBack = RareItems.Is(o) ? SaleVerdict.RareKept : pins.IsPinned(guid) ? string.Create(CultureInfo.InvariantCulture, $"pin 0x{guid:X8}") : keeps.ReasonOf(o.Weenie.WeenieClassId) ?? (quest is null ? null : $"the quest {quest} uses it");
             var worn = state.Self.Inventory.TryGetEquipped(guid, out _);
@@ -406,7 +404,7 @@ public sealed partial class AutopilotScenario
             if (keepActs && keep.Answer(guid) is { } answer)
             {
                 // --gear-keep=on (docs/rating.md, "The gear keep"): gear goes to the villa only when the keep holds it and the bank cannot take it (off this trip's way, or full of better pieces); the rest is the sale's
-                if (GearKeep.VillaTakes(answer.Held, keep.ToVilla.Contains(guid), bankOnWay, CantripRoom.IsUsefulGreatPiece(state, guid, _context.Spells)))
+                if (GearKeep.VillaTakes(answer.Held, keep.ToVilla.Contains(guid), bankOnWay, ReserveGear.MayStore(state, o, keep.Plan?.Of(guid), CantripRoom.IsUsefulGreatPiece(state, guid, _context.Spells))))
                 {
                     kept.Add((guid, worn, heldBack));
                 }
@@ -419,10 +417,10 @@ public sealed partial class AutopilotScenario
                 continue; // armour, clothing or jewellery no keep has judged yet: it waits for a town visit's keep, which alone stores gear
             }
 
-            var great = CantripRoom.IsGreatPiece(state, guid, _context.Spells);
+            var great = (o.ItemType & 0xE) != 0 && CantripRoom.IsGreatPiece(state, guid, _context.Spells);
 
             // docs/autopilot-rules.md, "Gear and supplies": while she wears a robe the cantrip armour she keeps is saved, in the bot's bank first; what the bank did not take this trip goes into the chests
-            var keptAside = memory.KeptAside.Contains(guid) || (robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null, CantripJudge.Of(state)));
+            var keptAside = robe && ArmourStore.IsCantripArmour(SelfEquipJudge.CandidateOf(state, o), id => _context.Spells.TryGetValue(id, out var spell) ? spell.Name : null, CantripJudge.Of(state));
             if (heldBack is not null && !worn && (great || keptAside) && _villaStoreHeldNoted.Add(string.Create(CultureInfo.InvariantCulture, $"{guid:X8}|{heldBack}")))
             {
                 _log.Info(LogCategory, quest is not null && !pins.IsPinned(guid) && keeps.ReasonOf(o.Weenie.WeenieClassId) is null
@@ -454,33 +452,21 @@ public sealed partial class AutopilotScenario
         return VillaSchedule.Fits(VillaSchedule.StoreList(keptRows), VillaSchedule.StoreList(rows), ChestsUsed(state), VillaChestMemory.For(state).Capacity(OwnedVilla(state)));
     }
 
-    /// <summary>The item slots in use over every chest of her house as last seen, or null while a chest is unread this session (or no house is owned).</summary>
-    private static int? ChestsUsed(GameState state)
-    {
-        var memory = VillaChestMemory.For(state);
-        var chests = OwnedVilla(state)?.Chests ?? [];
-        return chests.Count > 0 && chests.All(ch => memory.Read(ch.Guid)) ? chests.Sum(ch => memory.Occupied(ch.Guid)) : null;
-    }
+    private static int? ChestsUsed(GameState state) => VillaChestMemory.For(state).Used(OwnedVilla(state));
 
-    /// <summary>
-    /// Why a storage trip goes to read her chests, or null: a chest is unread this session, and the last views (this session's, else an earlier session's) show the chests over <see cref="GearKeep.BankFillTarget"/> of their item
-    /// slots. The trip reads them and takes back what is never kept there (<see cref="VillaSchedule.ComesBack"/>); a view of an earlier session carries no item kinds, so nothing is counted before the look.
-    /// </summary>
-    private static string? VillaChestLook(GameState state)
+    /// <summary>Revisit an unread chest only for something the last view says she can reclaim.</summary>
+    private string? VillaChestLook(GameState state)
     {
         var memory = VillaChestMemory.For(state);
-        var chests = OwnedVilla(state)?.Chests ?? [];
-        if (chests.Count == 0 || chests.All(ch => memory.Read(ch.Guid)) || PackView.MainPackFree(state) <= GearKeep.TakeBackFreeSlots)
+        if (PackView.MainPackFree(state) <= GearKeep.TakeBackFreeSlots) return null;
+        var materials = VillaQuestMaterials();
+        foreach (var ch in OwnedVilla(state)?.Chests ?? [])
         {
-            return null;
+            if (memory.Earlier(ch.Guid) is not { } view) continue;
+            if (view.Things.Any(t => VillaSchedule.ComesBack(t.ItemType) || materials.QuestOf(t.Wcid) is not null))
+                return $"chest 0x{ch.Guid:X8} held a quest material, trade note or caster at the last visit";
         }
-
-        var slots = memory.Capacity(OwnedVilla(state));
-        var seen = chests.Sum(ch => memory.Occupied(ch.Guid));
-        var ceiling = (int)Math.Floor(slots * GearKeep.BankFillTarget);
-        return seen > ceiling
-            ? string.Create(CultureInfo.InvariantCulture, $"its chests were last seen holding {seen} of {slots} item slots, over the ceiling {ceiling}, and are unread this session: the trip reads them and takes back what is never kept there (trade notes and casters)")
-            : null;
+        return null;
     }
 
     /// <summary>
@@ -530,18 +516,7 @@ public sealed partial class AutopilotScenario
         return villa.TakeOut;
     }
 
-    /// <summary>
-    /// The quest materials she keeps (<see cref="QuestMaterials"/>): what the quests she may still run use. Those are the run's quests the ladder's selection allows that are a ladder errand or a trophy turn-in and are not done for
-    /// good (<see cref="QuestMaterials.StillToRun"/>), then every errand on her order book.
-    /// </summary>
-    private QuestMaterials VillaQuestMaterials()
-    {
-        var timers = _context.QuestTimersInUse;
-        var ladder = _options.LadderQuests
-            ? (TrophyQuests ?? QuestCatalog.All).Where(q => Picks().Keeps(q.Key) && (q.Ladder is not null || q.Steps.Any(st => st.Kind == QuestStepKind.HuntUntil && st.Ground is not null)) && QuestMaterials.StillToRun(q, timers))
-            : [];
-        return QuestMaterials.Of(ladder.Concat(_context.OrderQuests.All), QuestRunning?.Key);
-    }
+    private QuestMaterials VillaQuestMaterials() => QuestMaterialsInUse(includeOrders: true);
 
     /// <summary>The owned house this file knows, or null.</summary>
     private static VillaHouse? OwnedVilla(GameState state) => state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;

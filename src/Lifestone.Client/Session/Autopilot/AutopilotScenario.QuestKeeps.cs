@@ -17,10 +17,11 @@ public sealed partial class AutopilotScenario
     /// The materials of every quest file she may still run: each that is not done for good on her (<see cref="QuestMaterials.StillToRun"/>), whatever the ladder's selection, so a selection that changes finds them. An order's errand
     /// is not among them: the sale holds its items only while the order waits (<see cref="OrderSaleHolds"/>), and a standing keep holds what it bought.
     /// </summary>
-    private QuestMaterials QuestMaterialsInUse()
+    private QuestMaterials QuestMaterialsInUse(bool includeOrders = false)
     {
         var timers = _context.QuestTimersInUse;
-        return QuestMaterials.Of((TrophyQuests ?? QuestCatalog.All).Where(q => QuestMaterials.StillToRun(q, timers)), QuestRunning?.Key);
+        var possible = (TrophyQuests ?? QuestCatalog.All).Where(q => QuestMaterials.StillToRun(q, timers));
+        return QuestMaterials.Of(includeOrders ? possible.Concat(_context.OrderQuests.All) : possible, QuestRunning?.Key);
     }
 
     /// <summary>Publishes <see cref="QuestMaterialsInUse"/> for the session's sale, logged when it changes.</summary>

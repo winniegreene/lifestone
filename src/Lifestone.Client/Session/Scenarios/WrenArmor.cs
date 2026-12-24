@@ -8,7 +8,7 @@ using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Scenarios;
 
-/// <summary>Qwinnie's list of armor transferred to Wren for wear only. It is independent of her own outfit search.</summary>
+/// <summary>Qwinnie's list of work clothes and jewellery transferred to Wren for wear only. It is independent of her own outfit search.</summary>
 internal static class WrenArmor
 {
     // The four SkillTable formulas are also checked by StandInSalvageTests.
@@ -26,11 +26,10 @@ internal static class WrenArmor
     internal static Piece? Read(WorldObject item, Appraisal? a)
     {
         if (a is not { Success: true } || a.Spells.IsDefaultOrEmpty ||
-            (item.ItemType & 0x6) == 0 || item.Weenie.ValidLocations is not > 0 ||
-            item.Weenie.Priority is not > 0 || RareItems.Is(item) || VendorStock.Retained(item, a) ||
+            (item.ItemType & 0xE) == 0 || item.Weenie.ValidLocations is not > 0 || RareItems.Is(item) || VendorStock.Retained(item, a) ||
             GearScore.Attuned(a) || GearScore.Bonded(a) || KeepAsideRule.DefenceSkillNeeded(a) != null) return null;
         var gear = SelfEquipJudge.CandidateOf(item, a);
-        if (GearScore.SlotOf(gear.ItemType, gear.Coverage, gear.ValidLocations) != GearSlot.Armour) return null;
+        if (!ArmourStore.IsWeighed(gear)) return null;
         var lines = Effects(a);
         if (lines.Count == 0) return null;
         var level = Math.Max(a.Int(SelfEquipJudge.UseRequiresLevelInt) ?? 0,
@@ -73,11 +72,12 @@ internal static class WrenArmor
     }
 
     internal static bool Wanted(GameState state, WorldObject item, Appraisal? a) =>
-        WrenOffice.Paired(state) && item.WielderId is not > 0 && !state.Self.Inventory.TryGetEquipped(item.Guid, out _) &&
+        WrenOffice.Paired(state) && ((item.ItemType & 0x6) != 0 || ReserveGear.For(state).TravelLight) &&
+        item.WielderId is not > 0 && !state.Self.Inventory.TryGetEquipped(item.Guid, out _) &&
         Read(item, a) is { } p && Best(Roster().Append(p)).Any(x => x.Id == p.Id);
 
     internal static bool Held(GameState state, WorldObject item) =>
-        WrenOffice.Paired(state) && (item.ItemType & 0x6) != 0 && state.Appraisals.TryGet(item.Guid, out var a) && Wanted(state, item, a);
+        WrenOffice.Paired(state) && (item.ItemType & 0xE) != 0 && state.Appraisals.TryGet(item.Guid, out var a) && Wanted(state, item, a);
 
     internal static MageLootItem Mark(MageLootItem loot, Appraisal a)
     {
@@ -127,12 +127,21 @@ internal static class WrenArmor
             for (var i = index; i < choices.Length; i++)
             {
                 var p = choices[i];
-                if ((slots & p.Location) != 0 || (coverage & p.Coverage) != 0) continue;
-                trial.Add(p);
-                Search(i + 1, slots | p.Location, coverage | p.Coverage,
-                    Math.Max(direct, p.Bonuses.GetValueOrDefault(skill)), Math.Max(focus, p.Bonuses.GetValueOrDefault(Focus)),
-                    Math.Max(attribute, p.Bonuses.GetValueOrDefault(other)));
-                trial.RemoveAt(trial.Count - 1);
+                if ((coverage & p.Coverage) != 0) continue;
+                // Rings and bracelets offer alternative slots. Armour occupies its entire mask.
+                var jewellery = p.Coverage == 0 && (p.Location & ArmourStore.JewelleryLocations) != 0;
+                var free = jewellery ? p.Location & ArmourStore.JewelleryLocations & ~slots :
+                    (slots & p.Location) == 0 ? p.Location : 0u;
+                while (free != 0)
+                {
+                    var slot = jewellery ? free & (~free + 1u) : free;
+                    free &= ~slot;
+                    trial.Add(p.Location == slot ? p : p with { Location = slot });
+                    Search(i + 1, slots | slot, coverage | p.Coverage,
+                        Math.Max(direct, p.Bonuses.GetValueOrDefault(skill)), Math.Max(focus, p.Bonuses.GetValueOrDefault(Focus)),
+                        Math.Max(attribute, p.Bonuses.GetValueOrDefault(other)));
+                    trial.RemoveAt(trial.Count - 1);
+                }
             }
         }
     }
@@ -141,6 +150,17 @@ internal static class WrenArmor
     internal static bool Spare(uint id, WorldObject item, SaleContext book) =>
         book.GearKeep(id) is not { Held: true } && book.OutfitHolds(id) == null && book.OutfitUnweighed(id) == null &&
         SaleVerdict.Of(id, item, false, book with { WorkArmor = static _ => false, SalvageKeeps = static _ => null }).Action == PackAction.Sell;
+
+    internal static bool DeliveryDue(IGameSessionView session, HuntingGround ground)
+    {
+        var state = session.State;
+        var inv = state.Self.Inventory;
+        if (!WrenOffice.Paired(state) || !inv.ListsComplete || !ReserveGear.For(state).TravelLight ||
+            !uint.TryParse(WrenOffice.Read("ready"), out var wren) || !WrenOffice.Verified(state, wren) ||
+            !string.IsNullOrEmpty(WrenOffice.Read("job"))) return false;
+        var book = SaleDesk.For(state).BookOn(ground);
+        return inv.Carried.Any(e => state.Objects.TryGet(e.Guid, out var item) && Held(state, item) && Spare(e.Guid, item, book));
+    }
 
     internal static IEnumerable<ActionHandle?> Deposit(IGameSessionView session, uint wren, HuntingGround ground)
     {
@@ -153,9 +173,10 @@ internal static class WrenArmor
         Piece? Released(uint id) => state.Objects.TryGet(id, out var o) && o.WielderId is not > 0 &&
             !inv.TryGetEquipped(id, out _) && session.TryGetAppraisal(id, out var a) && Read(o, a) is { } p &&
             Spare(id, o, book) ? p : null;
-        var incoming = inv.Carried.Select(e => Released(e.Guid)).OfType<Piece>();
+        var incoming = inv.Carried.Select(e => Released(e.Guid)).OfType<Piece>()
+            .Where(p => p.Coverage != 0 || ReserveGear.For(state).TravelLight);
         var wanted = Best(roster.Concat(incoming));
-        foreach (var piece in wanted.Where(p => inv.Contains(p.Id)))
+        foreach (var piece in wanted.Where(p => inv.Contains(p.Id)).OrderByDescending(p => p.Burden))
         {
             if (Released(piece.Id) == null) continue;
             // Register before the give. A failed give leaves the piece protected on Qwinnie.

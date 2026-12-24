@@ -31,6 +31,7 @@ internal sealed class StartupWatch : IDisposable
 
     private readonly CancellationTokenSource stop = new();
     private readonly Thread thread;
+    private volatile FreshVilla? villa;
     private volatile SprintCapture? capture;
     private volatile VillaResume? villaResume;
     private volatile ArrivalGuard? guard;
@@ -53,6 +54,7 @@ internal sealed class StartupWatch : IDisposable
     public void Dispose()
     {
         stop.Cancel();
+        villa?.Stop();
         capture?.Dispose();
         villaResume?.Dispose();
         guard?.Stop();
@@ -102,6 +104,7 @@ internal sealed class StartupWatch : IDisposable
             }
 
             AutoPromotion.Recheck("the world opened");
+            villa = new FreshVilla();
             capture = new SprintCapture();
             villaResume = new VillaResume();
             guard = ArrivalGuard.Start(); // M6 7 AJ: ACE cannot unload a landblock from under a player who has just arrived

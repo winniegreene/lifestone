@@ -147,7 +147,7 @@ public readonly record struct BankDeposit(uint Guid, BankedKind Kind, string Why
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item><b>What is banked</b> (<see cref="Deposits"/>): a wearable she holds, not worn, that the gear keep holds and that casts a Major or better cantrip of use to her (<see cref="BankedKind.Kept"/>, the best rank first;
+/// <item><b>What is banked</b> (<see cref="Deposits"/>): a wearable she holds, not worn, that the gear keep holds and the reserve rule allows (<see cref="BankedKind.Kept"/>, the best rank first;
 /// docs/rating.md section 14). With no keep acting no wearable is banked: it rides with her until the first town visit's keep judges it. A caster she does not wield whose element another caster she keeps holds, while she
 /// keeps at least <see cref="GearFloor.CastersWanted"/> casters. A piece with no appraisal is not judged: the stop appraises it first (<c>BuffBotStation</c>). A pinned piece and a weenie a standing keep names are never
 /// banked (docs/instructions.md section 4, "Pins and keeps").</item>
@@ -343,10 +343,9 @@ public sealed class BankBook
                     continue;
                 }
 
-                if (!great)
+                if (!Quartermaster.ReserveGear.MayStore(state, o, held, great))
                 {
-                    // docs/milestones/m6-finalization.md R8: only pieces with a cantrip of Major or better that is of use to her are banked; a plainer piece the keep holds rides with her
-                    Kept(g, o.Name, "held by the gear keep with no Major or better cantrip of use to her (only those are banked)");
+                    Kept(g, o.Name, "protected or outside the reserve gear rule");
                     continue;
                 }
 
