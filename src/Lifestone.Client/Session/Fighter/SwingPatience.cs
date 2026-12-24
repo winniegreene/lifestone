@@ -12,7 +12,9 @@ internal sealed class SwingPatience
     private uint _target;
     private double _seenAt;
 
-    /// <summary>The seconds he has gone after <paramref name="target"/> in vain. The time since the last look counts when that was at the same creature, out of his reach.</summary>
+    /// <summary>
+    /// The seconds he has gone after <paramref name="target"/> in vain, or 0 while it is in his reach. The time since the last look counts when that was at the same creature, out of his reach.
+    /// </summary>
     /// <param name="target">The creature he is turned to.</param>
     /// <param name="way">How far off it stands when he has to walk to it, in metres, or NaN when it is in his reach.</param>
     /// <param name="now">The time in seconds, without the time in which he was held.</param>
@@ -29,8 +31,9 @@ internal sealed class SwingPatience
         }
 
         _tries[target] = (vain, nearest);
-        (_target, _seenAt) = (double.IsNaN(way) ? 0 : target, now);
-        return vain;
+        var inReach = double.IsNaN(way);
+        (_target, _seenAt) = (inReach ? 0 : target, now);
+        return inReach ? 0 : vain;
     }
 
     /// <summary>He swings at <paramref name="target"/>, or leaves it: the next look at it begins a new try.</summary>

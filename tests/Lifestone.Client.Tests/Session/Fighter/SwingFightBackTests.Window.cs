@@ -140,6 +140,38 @@ public sealed partial class SwingFightBackTests
         Plays(rig, host);
     }
 
+    /// <summary>It keeps away from him and comes beside him as its window ends, tried at each frame of the last second: one in his reach is swung at.</summary>
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void One_that_comes_into_his_reach_as_the_window_ends_is_not_run_past(Host host)
+    {
+        const double Frame = 0.05; // the script's step, in seconds
+        var frames = 0;
+        while (true)
+        {
+            using var rig = On(host, r =>
+            {
+                Slave(r, First, 0, east: Off(host));
+                r.AttacksPlayer(First);
+                r.Follows(First);
+            });
+            Until(rig, () => rig.Logged("fight-back: target 'Tusker Slave'"));
+            rig.Run(Skirmish.FightBackDecisionSeconds - 1 + (frames * Frame));
+            if (rig.Logged("runs past"))
+            {
+                break; // its window is over
+            }
+
+            StandsAt(rig, First, 1.5f);
+            Until(rig, () => rig.Attacks.Count > 0 || rig.Logged("runs past"));
+            Assert.False(rig.Logged("runs past"), $"it came at frame {frames}: {rig.Tail(60)}");
+            frames++;
+        }
+
+        Assert.True(frames * Frame >= 1, $"the window was over after {frames} frame(s) of the last second");
+    }
+
     /// <summary>The survival layer holds the station for heals that take longer than the window, and longer than a step for a line may, and tells it so.</summary>
     [Theory]
     [InlineData(Host.Trip)]
