@@ -26,10 +26,10 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     private const uint First = 0x80001000;
 
     /// <summary>He in the live state of the rig, and the guard that reads it.</summary>
-    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level)
+    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks)
     {
         var rig = new SwingRig(fixture.Dats);
-        rig.IsWhole(level);
+        rig.IsWhole(level, staminaRanks: staminaRanks);
         var view = new View(rig, fixture.Dats);
         var ground = GroundCatalog.Get("holtburg-redoubt");
         return (rig, view, new AutopilotVitalsGuard(new Dictionary<uint, SpellInfo>(), ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), NullLogSink.Instance)
@@ -40,6 +40,17 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     }
 
     [RequiresDatsTheory] // level, creature; how many the rule lets him take on, of ten
+    [InlineData(12, 11, 10)] // he dies in 0.4 % of such packs, in 19.9 % of 11
+    [InlineData(12, 1627, 6)] // 0.5 %, 4.6 % of 7
+    [InlineData(12, 235, 4)] // 1.0 %, 17.1 % of 5
+    [InlineData(35, 24306, 4)] // 0.0 %, 0.7 % of 5
+    [InlineData(35, 1629, 9)] // 0.0 %, 3.4 % of 10
+    [InlineData(35, 11540, 2)] // 0.0 %, 1.8 % of 3
+    [InlineData(35, 22520, 10)] // 0.0 %
+    public void The_group_rule_takes_on_no_more_than_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: true);
+
+    /// <summary>The same before his ranks in Max Stamina: a smaller bar carries him through fewer.</summary>
+    [RequiresDatsTheory]
     [InlineData(12, 11, 9)] // he dies in 0.0 % of such packs, in 4.3 % of 10
     [InlineData(12, 1627, 6)] // 0.8 %, 8.4 % of 7
     [InlineData(12, 235, 4)] // 0.7 %, 14.1 % of 5
@@ -47,9 +58,11 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 1629, 8)] // 0.0 %, 6.9 % of 9; his stamina ends before the last falls
     [InlineData(35, 11540, 2)] // 0.0 %, 47.4 % of 3, whose kills take more stamina than he has
     [InlineData(35, 22520, 10)] // 0.0 %
-    public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count)
+    public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: false);
+
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks)
     {
-        var (rig, view, guard) = Him(level);
+        var (rig, view, guard) = Him(level, staminaRanks);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
         for (var i = 0u; i < 10; i++)
@@ -65,6 +78,30 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
 
         output.WriteLine($"level {level}, {name}: {pack[0].Why}; {pack[0].Stamina}; {rule.Why}");
         Assert.Equal(count, rule.Fits);
+    }
+
+    /// <summary>In his own pass of buffs he holds a wand on purpose: the guard's question for his swing is answered in plain words, once, and no figure of it is missing.</summary>
+    [RequiresDatsFact]
+    public void A_wand_in_his_hands_is_no_unknown()
+    {
+        var rig = new SwingRig(fixture.Dats);
+        rig.IsWhole(12);
+        var log = new RecordingLogSink();
+        var side = new SwingSide(fixture.Dats, log);
+        var view = new View(rig, fixture.Dats);
+        const uint Wand = 0x80002000;
+        rig.Leaves(SwingRig.Sword);
+        rig.Leaves(SwingRig.Shield);
+        rig.Has(Wand, "Training Wand", 50);
+        rig.Wields(Wand, EquipMask.Held);
+
+        Assert.All(new[] { side.At(view, 1627, 0), side.At(view, 0, 2) }, answer => Assert.Null(answer.Choice));
+        Assert.Contains("Training Wand", Assert.Single(log.Lines), StringComparison.Ordinal);
+        Assert.DoesNotContain("TODO", log.Lines[0], StringComparison.Ordinal);
+
+        rig.Leaves(Wand);
+        rig.Wields(SwingRig.Sword, EquipMask.MeleeWeapon);
+        Assert.NotNull(side.At(view, 1627, 4).Choice);
     }
 
     private sealed class View(SwingRig rig, DatSet dats) : IGameSessionView

@@ -16,7 +16,7 @@ public sealed class SwingDefenceTests(DatSetFixture fixture) : IClassFixture<Dat
     public void His_defences_and_his_shield_are_the_servers(int level, double melee, double missile, params double[] shield)
     {
         var rig = new SwingRig(fixture.Dats);
-        rig.IsWhole(level);
+        rig.IsWhole(level, staminaRanks: false); // the sheet the figures are from
 
         var his = DefenceRead.Of(rig.State);
 

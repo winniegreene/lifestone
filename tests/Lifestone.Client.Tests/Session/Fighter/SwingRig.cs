@@ -72,8 +72,8 @@ internal sealed class SwingRig
         _h.EnterWorld();
     }
 
-    /// <summary>What <see cref="Is"/> sends of him besides: his Focus and Self, his health and the ranks in it, and his other skills by class and value without enchantments.</summary>
-    private (int Focus, int Self, uint Health, uint Ranks, (uint Id, uint Class, int Base)[] Skills) _more = (100, 10, 0, 0, []);
+    /// <summary>What <see cref="Is"/> sends of him besides: his Focus and Self, his health and the ranks in it, the ranks in his stamina, and his other skills by class and value without enchantments.</summary>
+    private (int Focus, int Self, uint Health, uint Ranks, uint StaminaRanks, (uint Id, uint Class, int Base)[] Skills) _more = (100, 10, 0, 0, 0, []);
 
     public GameState State => _h.State;
 
@@ -97,7 +97,7 @@ internal sealed class SwingRig
         _h.Reducer.OnPlayerDescription(_h.Context, Header(GameEventTypes.PlayerDescription), new PlayerDescriptionMsg
         {
             Attributes = [.. attributes.Select((value, i) => new AttributeDesc((uint)i + 1, 0, (uint)value, 0))],
-            Vitals = [.. _more.Health > 0 ? [new VitalDesc(1, _more.Ranks, 0, 0, _more.Health)] : Array.Empty<VitalDesc>(), .. SendsStamina ? [new VitalDesc(3, 0, 0, 0, Stamina ?? (uint)endurance)] : Array.Empty<VitalDesc>()],
+            Vitals = [.. _more.Health > 0 ? [new VitalDesc(1, _more.Ranks, 0, 0, _more.Health)] : Array.Empty<VitalDesc>(), .. SendsStamina ? [new VitalDesc(3, _more.StaminaRanks, 0, 0, Stamina ?? (uint)endurance)] : Array.Empty<VitalDesc>()],
             Skills = [new SkillDesc(44, (ushort)(points - 10), 0, 3, 0, 10, 0, 0), .. _more.Skills.Select(s => new SkillDesc(s.Id, (ushort)(s.Base - Part(s.Id)), 0, s.Class, 0, 0, 0, 0))],
             IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).ToImmutableDictionary(i => i.Id, i => i.Value),
             Enchantments = [.. on.Select(Standing)],
@@ -110,15 +110,21 @@ internal sealed class SwingRig
 
     /// <summary>
     /// Him whole at level 12 or 35, as <c>tools/fight-sim.ps1 her</c> prints him under the buff bot's round: what a fight reads of his sheet, the round on him, full health and stamina (or what a test leaves him), and his weapon, shield and plate on, each
-    /// appraised under it.
+    /// appraised under it. Without the ranks he buys in Max Stamina he is the sheet before them: a bar that ends at his Endurance, and a point more of the skills that experience went to.
     /// </summary>
-    public void IsWhole(int level, uint? stamina = null)
+    public void IsWhole(int level, uint? stamina = null, bool staminaRanks = true)
     {
         State.Policy = Policies.Swordsman();
         var low = level == 12;
         uint[] on = [.. Plate, .. low ? [] : SwordOwn, .. Round, .. RestOfRound];
-        _more = low ? (110, 20, 61, 25, [(6, 3, 117), (7, 1, 29), (15, 2, 26), (48, 2, 129)]) : (164, 74, 159, 91, [(6, 3, 224), (7, 1, 55), (15, 2, 86), (48, 2, 243)]);
-        var most = low ? 71u : 135;
+        _more = (low, staminaRanks) switch
+        {
+            (true, true) => (110, 20, 61, 25, 11, [(6, 3, 116), (7, 1, 29), (15, 2, 26), (48, 2, 129)]),
+            (true, false) => (110, 20, 61, 25, 0, [(6, 3, 117), (7, 1, 29), (15, 2, 26), (48, 2, 129)]),
+            (false, true) => (164, 74, 159, 91, 66, [(6, 3, 223), (7, 1, 55), (15, 2, 86), (48, 2, 243)]),
+            _ => (164, 74, 159, 91, 0, [(6, 3, 224), (7, 1, 55), (15, 2, 86), (48, 2, 243)]),
+        };
+        var most = (low ? 71u : 135) + _more.StaminaRanks;
         Stamina = stamina ?? most;
         void Sheet()
         {
@@ -128,7 +134,7 @@ internal sealed class SwingRig
             }
             else
             {
-                Is(185, 183, 90, 95, 256, on);
+                Is(185, 183, 90, 95, staminaRanks ? 255 : 256, on);
             }
         }
 
@@ -173,6 +179,10 @@ internal sealed class SwingRig
 
     public void Wields(uint guid, EquipMask at) =>
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.WieldObject(ReducerHarness.PlayerGuid, ++_sequence, guid, (int)at), _h.Reducer).Outcome);
+
+    /// <summary>An item goes from his hands or his body into his pack.</summary>
+    public void Leaves(uint guid) =>
+        Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.PutObjInContainer(ReducerHarness.PlayerGuid, ++_sequence, guid, ReducerHarness.PlayerGuid, 0, 0), _h.Reducer).Outcome);
 
     /// <summary>The server's answer to an appraisal of <paramref name="guid"/>.</summary>
     public void Shows(uint guid, AppraisalWeaponProfile? weapon, string description = "", params (uint Id, double Value)[] numbers) =>
