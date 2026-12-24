@@ -259,6 +259,83 @@ public sealed class CharacterFileScriptTests : IDisposable
         Assert.Contains("augs=[augmentation int 326: source 1, hers 0]", output, StringComparison.Ordinal);
     }
 
+    private const string HandMadeWorld = """
+        # The world's rows of made-up weenies: a sword (int 9 is where it is worn), a shield, a two-handed sword, a coat that needs level 90 and a helm with a skill requirement.
+        $worldRows = @("char`t0`tthe world",
+            "item`t501`t501`t6`tworn`t0", "int`t501`t9`t1048576", "int`t501`t19`t500", "did`t501`t8`t1000", "string`t501`t1`t$(Hex 'Sword')", "ispell`t501`t1590`t2",
+            "item`t502`t502`t1`tworn`t0", "int`t502`t9`t2097152", "string`t502`t1`t$(Hex 'Shield')",
+            "item`t503`t503`t6`tworn`t0", "int`t503`t9`t33554432", "string`t503`t1`t$(Hex 'Two-Hander')",
+            "item`t504`t504`t2`tworn`t0", "int`t504`t9`t7680", "int`t504`t158`t7", "int`t504`t160`t90", "string`t504`t1`t$(Hex 'Coat')",
+            "item`t505`t505`t2`tworn`t0", "int`t505`t9`t1", "int`t505`t158`t2", "int`t505`t160`t250", "string`t505`t1`t$(Hex 'Helm')")
+        $world = @{}; foreach ($i in (ConvertFrom-CharacterFileRows -Rows $worldRows).items) { $world[[int]$i.wcid] = $i }
+        """;
+
+    [Fact]
+    public void An_item_of_the_world_is_put_on_by_weenie_and_slot_and_what_it_displaces_goes_to_the_main_pack()
+    {
+        var path = Path.Combine(_folder, "put.json");
+        var output = Run(HandMadeSource + "\n" + HandMadeWorld + $$"""
+
+            function New-File { $f = New-CharacterFile -Sheet (ConvertFrom-CharacterFileRows -Rows (Rows 100 7 8 9 10)) -Commit 'abc123'; Set-Content -LiteralPath '{{path}}' -Value (ConvertTo-CharacterFileJson -File $f) -Encoding utf8NoBOM; Read-CharacterFile -Path '{{path}}' }
+            $file = New-File
+            Add-CharacterFileItem -File $file -Item $world[501] -Slot 0x100000 -Level 86 | ForEach-Object { "put: $_" }
+            Add-CharacterFileItem -File $file -Item $world[502] -Slot 0x200000 -Level 86 | ForEach-Object { "put: $_" }
+            Add-CharacterFileItem -File $file -Item $world[505] -Slot 0x1 -Level 86 | ForEach-Object { "put: $_" }
+            foreach ($i in $file['items']) { "item: $($i['name']) guid=$($i['guid']) $($i['where']) container=$($i['container']) slot=$($i['slot']) order=$($i['order']) world=$([bool]$i['world']) rows=$((@($i['rows'].Keys) | Where-Object { $_ -in 'int 10', 'int 53', 'iid 2', 'iid 3' } | Sort-Object | ForEach-Object { "$_=$($i['rows'][$_])" }) -join ',')" }
+            Add-CharacterFileItem -File $file -Item $world[503] -Slot 0x2000000 | ForEach-Object { "both: $_" }
+            Add-CharacterFileItem -File $file -Item $world[502] -Slot 0x200000 | ForEach-Object { "back: $_" }
+            foreach ($bad in @(@(502, 0x100000), @(502, 0), @(504, 0x1E00))) { try { Add-CharacterFileItem -File $file -Item $world[$bad[0]] -Slot $bad[1] -Level 86 } catch { "refused: $($_.Exception.Message)" } }
+
+            # The compare after a load: ACE's own rows on the world's sword and its icon are no difference; a row of the world's that changed is.
+            $file = New-File; [void](Add-CharacterFileItem -File $file -Item $world[501] -Slot 0x100000)
+            $hers = @(Rows 200 17 18 19 20 -name Dora) | Where-Object { $_ -notmatch "^iid`t17`t3`t" -and $_ -notmatch "^int`t17`t10`t" }
+            $hers = @($hers | ForEach-Object { $_ -replace "^item`t17`t46128`t35`tworn`t0", "item`t17`t46128`t35`tmain`t200" }) + @("iid`t17`t2`t200", "int`t17`t53`t1",
+                "item`t21`t501`t6`tworn`t0", "int`t21`t9`t1048576", "int`t21`t10`t1048576", "int`t21`t19`t500", "int`t21`t65`t1", "int`t21`t98`t7", "float`t21`t1`t5", "did`t21`t8`t2000", "string`t21`t1`t$(Hex 'Sword')", "ispell`t21`t1590`t2")
+            $her = ConvertFrom-CharacterFileRows -Rows $hers
+            "same=[$((Compare-CharacterFileItems -Source $file['items'] -Her $her.items -SourceGuid 100 -HerGuid 200) -join ' | ')]"
+            $her = ConvertFrom-CharacterFileRows -Rows @($hers | ForEach-Object { $_ -replace "^int`t21`t19`t500", "int`t21`t19`t1" })
+            "off=[$((Compare-CharacterFileItems -Source $file['items'] -Her $her.items -SourceGuid 100 -HerGuid 200) -join ' | ')]"
+
+            $file['grown'] = @{ text = 'grown offline, not saved from a live character: X'; learned = @(@{ spell = 1; level = 9 }); items = @('Sword (501) at 0x100000, as the world has it') }
+            Format-CharacterFileSummary -File $file | Select-Object -Last 1
+            "sql=$(Get-CharacterFileWorldSql -Wcid 502, 501, 502)"
+            """);
+
+        Assert.Contains(
+            Lines(
+                "put: Wand (46128) at 0x1000000 goes to the main pack",
+                "put: Sword (501) at 0x100000, as the world has it",
+                "put: Shield (502) at 0x200000, as the world has it",
+                "put: TODO(dora-grow-wield): Helm (505) has a wield requirement of kind 2 that is not checked here; the load's own wear step refuses it by name when it is not met",
+                "put: Helm (505) at 0x1, as the world has it",
+                // The load's order: the main pack's items, its side pack, what that holds, then what is worn by slot. The new guids are the file's own next numbers.
+                "item: Prismatic Taper guid=8 main container=100 slot=0 order=0 world=False rows=iid 2=100",
+                "item: Wand guid=7 main container=100 slot=0 order=1 world=False rows=iid 2=100,int 53=1",
+                "item: Pack guid=9 main container=100 slot=0 order=0 world=False rows=iid 2=100",
+                "item: Copper Scarab guid=10 pack container=9 slot=0 order=0 world=False rows=iid 2=9,int 53=0",
+                "item: Helm guid=13 worn container=0 slot=1 order=0 world=True rows=int 10=1",
+                "item: Sword guid=11 worn container=0 slot=1048576 order=0 world=True rows=int 10=1048576",
+                "item: Shield guid=12 worn container=0 slot=2097152 order=0 world=True rows=int 10=2097152",
+                // A two-handed weapon empties both hands, and a shield puts it away again.
+                "both: Sword (501) at 0x100000 goes to the main pack",
+                "both: Shield (502) at 0x200000 goes to the main pack",
+                "both: Two-Hander (503) at 0x2000000, as the world has it",
+                "back: Two-Hander (503) at 0x2000000 goes to the main pack",
+                "back: Shield (502) at 0x200000, as the world has it",
+                "refused: Shield (502) is not worn at 0x100000: the world has it worn at 0x200000",
+                "refused: Shield (502) is not worn at 0x0: the world has it worn at 0x200000",
+                "refused: Coat (504) needs level 90, and the file is of level 86",
+                "same=[]",
+                "off=[worn Sword (501) at 0x100000: int 19 source 500, hers 1]",
+                "  grown offline, not saved from a live character: X; 1 spell(s) learned by its plan; Sword (501) at 0x100000, as the world has it"),
+            output,
+            StringComparison.Ordinal);
+        var sql = output[output.IndexOf("sql=", StringComparison.Ordinal)..];
+        var statements = sql[4..].Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Assert.All(statements, s => Assert.StartsWith("SELECT ", s, StringComparison.Ordinal));
+        Assert.All(statements.Skip(1), s => Assert.Matches(@" FROM weenie(_properties_\w+)? WHERE (class_Id|object_Id) IN \(501, 502\) ORDER BY ", s)); // each table by its key, one table a statement
+    }
+
     [Fact]
     public void The_items_that_take_a_pack_slot_are_compared_apart_from_the_others_by_the_place_they_were_saved_at()
     {

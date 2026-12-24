@@ -424,14 +424,14 @@ function Add-CharacterFileItem {
     $hand = [uint32]$(if ($Slot -band $script:MainHand) { $script:MainHand } else { 0 }) -bor $(if ($Slot -eq $script:TwoHanded) { $script:ShieldSlot } else { 0 })
     $main = @($items | Where-Object { $_['where'] -eq 'main' -and -not $_['pack'] })
     $order = 1 + [int](@($main | ForEach-Object { [int]$_['order'] }) + -1 | Measure-Object -Maximum).Maximum
-    $place = 1 + [int](@($main | Where-Object { $_['rows'].Contains('int 53') } | ForEach-Object { [int]$_['rows']['int 53'] }) + -1 | Measure-Object -Maximum).Maximum
+    $place = [Math]::Max($order, 1 + [int](@($main | Where-Object { $_['rows'].Contains('int 53') } | ForEach-Object { [int]$_['rows']['int 53'] }) + -1 | Measure-Object -Maximum).Maximum)
     foreach ($worn in @($items | Where-Object { $_['where'] -eq 'worn' })) {
         $at = [uint32]$worn['slot']
         if (-not ($at -band $Slot) -and -not ($at -band $hand) -and -not ($at -eq $script:TwoHanded -and $Slot -eq $script:ShieldSlot)) { continue }
         $worn['where'] = 'main'; $worn['container'] = $source; $worn['slot'] = [uint32]0; $worn['order'] = $order++
         # Its rows as ACE keeps them on an item that lies in a pack: no slot, no wielder and no place on the body (ParentLocation), and Placement at rest.
         foreach ($row in 'int 10', 'int 52', 'iid 3') { $worn['rows'].Remove($row) }
-        $worn['rows']['iid 2'] = "$source"; $worn['rows']['int 53'] = "$($place++)"
+        $worn['rows']['iid 2'] = "$source"; $worn['rows']['int 53'] = "$place"; $place++
         if ($worn['rows'].Contains('int 65')) { $worn['rows']['int 65'] = '101' }
         $lines.Add("$($worn['name']) ($($worn['wcid'])) at 0x$('{0:X}' -f $at) goes to the main pack")
     }
