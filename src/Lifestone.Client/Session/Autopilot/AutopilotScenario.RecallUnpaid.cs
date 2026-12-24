@@ -4,7 +4,6 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
-using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -90,7 +89,7 @@ public sealed partial class AutopilotScenario
     // /lifestone binds the hands for its whole motion: with a creature on him he leaves only when his health lasts it, and fights on until it does. Attuned to no lifestone, his way home is a walk, which binds nothing.
     private bool CommandLeavesNow(IGameSessionView session)
     {
-        var (covered, why) = RecallReadiness.Of(session.State, _context.Facts, _context.Spells).WhyNot is null ? LifestoneCovered(session) : (true, string.Empty);
+        var (covered, why) = _context.Facts.NoLifestoneBind ? (true, string.Empty) : LifestoneCovered(session);
         if (!covered && _retreatUnpaidNoted is null)
         {
             var role = session.State.Policy.Role;

@@ -143,9 +143,9 @@ public static class ApproachCheck
 
         var healthMax = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max) ? max : 0u;
         var role = state.Policy.Role;
-        var recall = role.HomeByCommand || state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell);
+        var recall = state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell);
         reader.SpellFactorFor(state, 0); // her registry as now, for the spells' resistance
-        return Judge(ground.Key, approach, healthMax, recall, (wcid, types) => (reader.FactorFor(state, wcid, types, now, out var type), type), reader.Times.Of, reader.SpellResistance, reader.SpellVulnerability, RecallWayOut.SecondsOf(role));
+        return Judge(ground.Key, approach, healthMax, role.HomeByCommand || recall, (wcid, types) => (reader.FactorFor(state, wcid, types, now, out var type), type), reader.Times.Of, reader.SpellResistance, reader.SpellVulnerability, RecallWayOut.SecondsOf(role));
     }
 
     /// <summary>The ground whose approach holds <paramref name="cell"/> (an outdoor cell of its approach's landblocks), the first of <paramref name="grounds"/>, or null.</summary>

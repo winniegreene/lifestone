@@ -16,6 +16,9 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// </summary>
 public static class RecallReadiness
 {
+    /// <summary>Why /lifestone is no way home (<see cref="JourneyFacts.NoLifestoneBind"/>).</summary>
+    public const string NoBind = "/lifestone was refused this run: the spirit is attuned to no lifestone";
+
     /// <summary>What was read.</summary>
     /// <param name="Known">The spellbook holds Lifestone Recall.</param>
     /// <param name="Unavailable">ACE refused it for a component earlier this run (<see cref="JourneyFacts.LifestoneRecallUnavailable"/>).</param>
@@ -38,7 +41,7 @@ public static class RecallReadiness
 
         /// <summary>Why the recall is not the way home, in words for a log line or a plan's reason; null when <see cref="Castable"/>.</summary>
         public string? WhyNot => ByCommand
-            ? Untied ? "/lifestone was refused this run: the spirit is attuned to no lifestone" : null
+            ? Untied ? NoBind : null
             : !Known
             ? "the spellbook lacks Lifestone Recall"
             : Untied
@@ -68,7 +71,7 @@ public static class RecallReadiness
         ArgumentNullException.ThrowIfNull(facts);
         if (state.Policy.Role.HomeByCommand)
         {
-            return new(true, false, null, false) { ByCommand = true, Untied = facts.LifestoneTied == false && !facts.Bound };
+            return new(true, false, null, false) { ByCommand = true, Untied = facts.NoLifestoneBind };
         }
 
         var known = state.Self.Spellbook.Knows(RecallHome.LifestoneRecallSpell);

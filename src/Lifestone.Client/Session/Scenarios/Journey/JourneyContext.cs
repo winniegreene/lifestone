@@ -415,6 +415,9 @@ public sealed class JourneyFacts
     /// <summary>True once Lifestone Tie on Holtburg's lifestone succeeded or a Lifestone Recall arrived; false after a 0x049E; null when unknown.</summary>
     public bool? LifestoneTied { get; set; }
 
+    /// <summary>True when /lifestone was refused because the spirit is attuned to no lifestone, and none was used since (ACE's Sanctuary, <c>Lifestone.cs</c>:66 @95ef426d).</summary>
+    public bool NoLifestoneBind => LifestoneTied == false && !Bound;
+
     /// <summary>
     /// A Lifestone Recall was refused with <paramref name="refusal"/>: 0x049E (<see cref="RecallRefusal.NoLifestoneTie"/>) sets <see cref="LifestoneTied"/> false. The one reading for every station that casts the recall. A refused cast starts no teleport
     /// (ACE's <c>WorldObject_Magic.cs</c>, the LifestoneRecall1 case, sets no position to go to when no lifestone is linked), so when a teleport began since the cast the cast used its tie: the refusal was not its answer and the tie stands.

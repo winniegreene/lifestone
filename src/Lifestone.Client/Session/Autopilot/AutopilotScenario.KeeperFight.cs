@@ -491,8 +491,7 @@ public sealed partial class AutopilotScenario
     {
         if (session.State.Policy.Role.HomeByCommand)
         {
-            var home = RecallReadiness.Of(session.State, _context.Facts, _context.Spells);
-            return home.WhyNot is { } unbound ? (false, unbound) : LifestoneCovered(session);
+            return _context.Facts.NoLifestoneBind ? (false, RecallReadiness.NoBind) : LifestoneCovered(session);
         }
 
         if (!RecallNeeds(session, out var cost, out var shortOf))
