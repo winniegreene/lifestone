@@ -85,6 +85,7 @@ public sealed class SwordsmanSuppliesTests
                         var call = count > 0 && counters.HeldOf(i) < line.TripUnder ? StockCall.WaitsForTrip : StockCall.None;
                         Assert.Equal((count > 0 ? StockRule.SkipOnly : StockRule.NotCast, call, count == 0), (counters.OutlookOf(i).Rule, counters.OutlookOf(i).Call, counters.IsSuspended(i)));
                         Assert.True(count == 0 || line.Keep == count, $"{ground.Key}: {line.Name} keep {line.Keep}, the plan's {count}");
+                        Assert.Equal(count > 0, counters.OutlookOf(i).OwnBuffs); // the panel names the use
                     }
                 }
             }

@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Grounds;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
@@ -241,6 +242,21 @@ public sealed class AutopilotHudNextTests
         lines.Clear();
         AutopilotHostLogic.AddTimers(lines, limit: null, visit: 120, refresh: 75, sale: 0, buffLeft: null);
         Assert.Equal(["Sale trip due.", "Buff refresh due in 1m 15s.", "Buff bot trip due in 2m."], lines);
+    }
+
+    /// <summary>A swordsman's tapers are for the buffs he casts himself, and those wait for a moment in which nothing can attack him. Hers are for buffs she can do without, and her refresh is only due.</summary>
+    [Fact]
+    public void His_tapers_and_his_refresh_name_his_own_reasons()
+    {
+        var hers = O(Taper, 25, 0, StockRule.SkipOnly);
+        Assert.Equal("25 Prismatic Tapers (only buffs she can skip use them).", AutopilotPlain.StockHeld(hers));
+        Assert.Equal("25 Prismatic Tapers (only his own buffs use them).", HisWords.Of(AutopilotPlain.StockHeld(hers with { OwnBuffs = true })));
+
+        var lines = new List<string>();
+        AutopilotHostLogic.AddTimers(lines, limit: null, visit: null, refresh: 0, sale: null, buffLeft: null);
+        AutopilotHostLogic.AddTimers(lines, limit: null, visit: null, refresh: 0, sale: null, buffLeft: null, refreshWaits: true);
+        AutopilotHostLogic.AddTimers(lines, limit: null, visit: null, refresh: 75, sale: null, buffLeft: null, refreshWaits: true);
+        Assert.Equal(["Buff refresh due.", "Buff refresh due once nothing can attack him.", "Buff refresh due in 1m 15s."], lines.Select(HisWords.Of));
     }
 
     [Fact]

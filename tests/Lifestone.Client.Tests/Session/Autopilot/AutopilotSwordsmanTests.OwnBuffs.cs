@@ -209,12 +209,14 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.DoesNotContain(arrows, a => a.To == AutopilotState.Upkeep);
         Assert.Contains(w.Lines, l => l.Contains("the upkeep is deferred while Tusker Guard 0x80000BD1 can attack within 24 m", StringComparison.Ordinal));
         Assert.Contains(said, p => p.Why == AutopilotPlain.BuffsWaitWhy);
+        Assert.Equal((true, 0), (autopilot.RebuffWaits, autopilot.NextRebuffInSeconds)); // due, and the panel's next moves say what it waits for
 
         CreatureGone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Upkeep, perFrame: _ => hands.Pump());
         Assert.Contains(arrows, a => a.To == AutopilotState.Upkeep && a.Why.StartsWith("buff-margin: ", StringComparison.Ordinal));
         Assert.All(fights, f => Assert.Empty(f.Asked));
         Assert.Equal("Seeing to his buffs.", HisWords.Of(autopilot.Plain).Doing);
+        Assert.False(autopilot.RebuffWaits);
     }
 
     /// <summary>His book and the spell table hold his lines, his pack what a cast burns, his mana is full, and what stands on his gear is known: a pass has something to cast.</summary>

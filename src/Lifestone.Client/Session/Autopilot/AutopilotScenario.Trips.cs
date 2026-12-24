@@ -167,6 +167,9 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    /// <summary>True while the buffs that are due wait for the hostiles, for a role that puts its weapon away to cast them.</summary>
+    internal bool RebuffWaits => _upkeepDeferLogged && _session is { State.Policy.Role.CastsInTheField: false };
+
     /// <summary>The sale's verdict the sale's floor held at the latest <see cref="CountersVerdict"/>, or null.</summary>
     private LogisticsVerdict? _saleFloorHeld;
 

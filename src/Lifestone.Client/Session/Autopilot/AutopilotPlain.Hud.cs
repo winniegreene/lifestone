@@ -69,7 +69,7 @@ public static partial class AutopilotPlain
             (StockRule.NotCast, _) => "no spell needs them yet",
             (StockRule.Carried, _) => "unavailable in her shops",
             (StockRule.Fills, _) => string.Create(c, $"hunt target {o.Keep:N0}"),
-            (StockRule.SkipOnly, _) => "only buffs she can skip use them",
+            (StockRule.SkipOnly, _) => o.OwnBuffs ? "only her own buffs use them" : "only buffs she can skip use them",
             (StockRule.Normal, _) when o.Under > 0 => string.Create(c, $"town under {o.Under:N0}"),
             _ => null,
         };
@@ -129,7 +129,11 @@ public static partial class AutopilotPlain
         : buffLeft is > 0 and var left ? $"Buff bot trip due. First buff expires in {PlainNumbers.Span(left)}."
         : "Buff bot trip due.";
 
-    internal static string RebuffIn(double seconds) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}." : "Buff refresh due.";
+    /// <summary>When the next buffs are due.</summary>
+    /// <param name="seconds">The seconds left, 0 when they are due.</param>
+    /// <param name="waits">True while they wait for a moment in which nothing can attack, as the casting takes the weapon out of the hands.</param>
+    internal static string RebuffIn(double seconds, bool waits = false) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}."
+        : waits ? "Buff refresh due once nothing can attack her." : "Buff refresh due.";
 
     internal static string SaleTripIn(double seconds) => seconds > 0 ? $"Sale trip due in {PlainNumbers.Span(seconds)}." : "Sale trip due.";
 

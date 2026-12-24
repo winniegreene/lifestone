@@ -246,7 +246,11 @@ public enum StockCall
 /// <param name="Rule">How the line is judged.</param>
 /// <param name="Call">What the check made of it.</param>
 /// <param name="CoinWanted">For <see cref="StockCall.HeldBack"/>, the purse in pyreals (coin and note faces) at which the trip goes (<see cref="LogisticsCounters.HeldBackCoin"/>); else 0.</param>
-public readonly record struct StockOutlook(StockLine Line, int Held, int Keep, int Under, StockRule Rule, StockCall Call, long CoinWanted);
+public readonly record struct StockOutlook(StockLine Line, int Held, int Keep, int Under, StockRule Rule, StockCall Call, long CoinWanted)
+{
+    /// <summary>True for a component only the character's own buffs burn, as it casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>).</summary>
+    public bool OwnBuffs { get; init; }
+}
 
 /// <summary>
 /// M6 item 1 d (slice c's loose end): the learn triggers held after a learn trip that bought nothing (a short purse, a refused buy), so the counters do not call the same trip again at once. A hold on a spell lasts until the purse
@@ -1767,7 +1771,7 @@ public sealed class LogisticsCounters
             }
         }
 
-        _outlook[i] = new StockOutlook(_lines[i], _held[i], _lines[i].Keep, under, rule, call, _heldBackCoin[i]);
+        _outlook[i] = new StockOutlook(_lines[i], _held[i], _lines[i].Keep, under, rule, call, _heldBackCoin[i]) { OwnBuffs = IsForOwnBuffs(i) };
         return call;
     }
 
