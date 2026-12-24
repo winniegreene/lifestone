@@ -169,6 +169,12 @@ internal sealed class SwingScriptRig : IGameSessionView
         set => _shots.Passes = value;
     }
 
+    /// <summary>How high the floor is at a place; level where he looks for it unless a test says otherwise.</summary>
+    public Func<Vector3, float> Floor
+    {
+        set => _shots.Floor = value;
+    }
+
     public bool BodiesKnown
     {
         set => _shots.Known = value;
@@ -604,6 +610,8 @@ internal sealed class SwingScriptRig : IGameSessionView
     {
         public Func<Vector3, Vector3, bool> Passes { get; set; } = (_, _) => true;
 
+        public Func<Vector3, float> Floor { get; set; } = at => at.Z;
+
         public bool Known { get; set; } = true;
 
         public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => throw new NotSupportedException("a swing casts nothing");
@@ -613,6 +621,7 @@ internal sealed class SwingScriptRig : IGameSessionView
         public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) =>
             Passes(from.Origin, to.Origin) ? new BoltSweepResult(BoltLine.Clear, to) : new BoltSweepResult(BoltLine.Blocked, from);
 
-        public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => at;
+        public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) =>
+            Floor(at.Origin) is var z && MathF.Abs(z - at.Origin.Z) <= PhysicsWorld.GroundProbeRise ? at with { Frame = at.Frame with { Origin = at.Origin with { Z = z } } } : null;
     }
 }

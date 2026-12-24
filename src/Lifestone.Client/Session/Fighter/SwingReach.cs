@@ -158,7 +158,13 @@ internal static class SwingReach
             return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and '{other.Name}' stands between"));
         }
 
-        return pair.Shots.SweepPlayer(session, in from, Short(in pair, in from)) switch
+        var touch = Short(in pair, in from);
+        if (FloorAlong(session, in pair, in from, from.GetOffset(touch)) is null)
+        {
+            return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and the floor between is a step too high or too deep"));
+        }
+
+        return pair.Shots.SweepPlayer(session, in from, in touch) switch
         {
             { Line: BoltLine.Clear } => new SwingReading(SwingGap.InReach, metres, string.Create(CultureInfo.InvariantCulture, $"{metres:0.0} m away in a clear line")),
             { Line: BoltLine.Blocked } swept => new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and something stands between, {from.GetOffset(swept.Reached).Length():0.0} m from him")),
@@ -187,10 +193,9 @@ internal static class SwingReach
     /// <summary>Whether a body at <paramref name="at"/> stands in his way from <paramref name="from"/>, up to where he and the target touch. Bodies touch at their physics radii.</summary>
     private static bool Meets(in Pair pair, in CellFrame from, in CellFrame at, in ShotBody body)
     {
-        var way = from.GetOffset(pair.There);
-        var flat = new Vector2(way.X, way.Y).Length();
         var me = PhysicsShotCheck.SweptRadius(pair.Me);
-        var end = way * MathF.Max(0f, (flat - me - PhysicsShotCheck.SweptRadius(pair.It)) / flat);
+        var way = from.GetOffset(pair.There);
+        var end = way * ToTouch(in pair, way, me + PhysicsShotCheck.SweptRadius(pair.It));
         var place = from.GetOffset(at);
         var (centre, to, radii) = (new Vector2(place.X, place.Y), new Vector2(end.X, end.Y), me + PhysicsShotCheck.SweptRadius(in body));
         return NpcBodies.SegmentDistance(centre, Vector2.Zero, to) < radii && NpcBodies.SharesHeight(centre, place.Z, body.Height, radii, Vector2.Zero, 0f, to, end.Z);
@@ -199,12 +204,24 @@ internal static class SwingReach
     /// <summary>The place <see cref="StandMetres"/> from the target's body along <paramref name="way"/>: the floor followed out from its feet, and his body passes from it to there. Null when there is none.</summary>
     private static CellFrame? Stand(IGameSessionView session, in Pair pair, Vector2 way)
     {
-        var far = pair.Me.Radius + pair.It.Radius + StandMetres;
-        var floor = pair.There;
-        for (var gone = 0f; gone < far;)
+        if (FloorAlong(session, in pair, pair.There, new Vector3(way * (pair.Me.Radius + pair.It.Radius + StandMetres), 0f)) is not { } floor)
         {
-            gone = MathF.Min(far, gone + FloorStepMetres);
-            if (pair.Shots.FloorUnder(session, Off(pair.There, new Vector3(way * gone, floor.Origin.Z - pair.There.Origin.Z))) is not { } next)
+            return null;
+        }
+
+        // Outward too: a sweep that starts inside a wall passes out of its back (PhysicsWorld.SweepBolt), and its end names the cell he stands in.
+        return pair.Shots.SweepPlayer(session, Short(in pair, in floor), in floor) is { Line: BoltLine.Clear } outward ? outward.Reached : null;
+    }
+
+    /// <summary>Follows the floor from <paramref name="from"/> as far as <paramref name="way"/> goes level, and returns where it ends. Null where the next piece of it is a step up or down that no body makes, or there is none.</summary>
+    private static CellFrame? FloorAlong(IGameSessionView session, in Pair pair, in CellFrame from, Vector3 way)
+    {
+        var level = new Vector2(way.X, way.Y);
+        var pieces = (int)MathF.Ceiling(level.Length() / FloorStepMetres);
+        var floor = from;
+        for (var i = 1; i <= pieces; i++)
+        {
+            if (pair.Shots.FloorUnder(session, Off(in from, new Vector3(level * i / pieces, floor.Origin.Z - from.Origin.Z))) is not { } next)
             {
                 return null;
             }
@@ -212,8 +229,7 @@ internal static class SwingReach
             floor = next;
         }
 
-        // Outward too: a sweep that starts inside a wall passes out of its back (PhysicsWorld.SweepBolt), and its end names the cell he stands in.
-        return pair.Shots.SweepPlayer(session, Short(in pair, in floor), in floor) is { Line: BoltLine.Clear } outward ? outward.Reached : null;
+        return floor;
     }
 
     private static bool TryPair(IGameSessionView session, uint target, out Pair pair, out string missing)
@@ -257,11 +273,23 @@ internal static class SwingReach
         return level.LengthSquared() > 1e-6f ? Vector2.Normalize(level) : Vector2.UnitY;
     }
 
-    /// <summary>Where his body comes to the target's on the straight line from <paramref name="from"/>, feet to feet: both radii short of it, as high as the line is there. On a slope a place level with the target is under the ground.</summary>
+    /// <summary>Where his body comes to the target's on the straight line from <paramref name="from"/>, feet to feet. On a slope a place level with the target's feet is under the ground.</summary>
     private static CellFrame Short(in Pair pair, in CellFrame from)
     {
-        var back = pair.There.GetOffset(from);
-        return Off(pair.There, back * ((pair.Me.Radius + pair.It.Radius) / new Vector2(back.X, back.Y).Length()));
+        var way = from.GetOffset(pair.There);
+        return Off(pair.There, way * (ToTouch(in pair, way, pair.Me.Radius + pair.It.Radius) - 1f));
+    }
+
+    /// <summary>
+    /// The share of <paramref name="way"/> before the two bodies touch: nearer than <paramref name="radii"/>, and the upper one's feet no higher than the lower one's head. The one sphere of <see cref="IShotCheck.SweepPlayer"/> leaves the same
+    /// piece of his body out at the head and at the feet, so it goes that much farther; else it would stop short of the floor between two storeys.
+    /// </summary>
+    private static float ToTouch(in Pair pair, Vector3 way, float radii)
+    {
+        var flat = new Vector2(way.X, way.Y).Length();
+        var rise = MathF.Abs(way.Z);
+        var height = (way.Z > 0f ? pair.Me.Height : pair.It.Height) - MathF.Max(0f, (pair.Me.Height / 2f) - PhysicsShotCheck.SweptRadius(pair.Me));
+        return MathF.Max(flat > radii ? 1f - (radii / flat) : 0f, rise > height ? 1f - (height / rise) : 0f);
     }
 
     private static CellFrame Off(in CellFrame place, Vector3 by)

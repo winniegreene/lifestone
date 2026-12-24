@@ -112,6 +112,33 @@ public sealed class SwingReachTests
         Assert.Equal(answer, SwingReach.Read(_rig, Target).Gap.ToString());
     }
 
+    [Theory]
+    [InlineData(0.5f, "InReach")]
+    [InlineData(1f, "NoLine")]
+    [InlineData(-1f, "NoLine")]
+    public void A_step_no_body_makes_is_in_the_way_though_a_flight_passes_over_it(float step, string answer)
+    {
+        _rig.Floor = at => at.Y < 22 ? 30 : 30 + step;
+        _rig.Put(Target, ReducerHarness.Position(0x860201AD, 10, 23.6f, 30 + step));
+        Assert.Equal(answer, SwingReach.Read(_rig, Target).Gap.ToString());
+    }
+
+    [Theory]
+    [InlineData(20f, 33f)] // right over him
+    [InlineData(20.5f, 33f)]
+    [InlineData(21f, 33f)]
+    [InlineData(20f, 27.5f)] // right under him
+    [InlineData(20.5f, 27.5f)]
+    public void The_floor_between_two_storeys_is_in_the_way(float y, float z)
+    {
+        // The upper storey's floor is 0.2 m thick, and the swept body is 0.44 to 1.4 m over the feet.
+        var top = MathF.Max(z, 30f);
+        _rig.Passes = (from, to) => !(MathF.Min(from.Z, to.Z) + 0.44f < top - 0.2f && MathF.Max(from.Z, to.Z) + 1.4f > top - 0.2f && MathF.Min(from.Z, to.Z) + 0.44f < top);
+        _rig.Put(Target, ReducerHarness.Position(0x860201AD, 10, y, z));
+        var reading = SwingReach.Read(_rig, Target);
+        Assert.Equal((SwingGap.NoLine, true), (reading.Gap, reading.Metres < SwingReach.StickyMetres));
+    }
+
     [Fact]
     public void The_place_to_walk_to_has_no_creature_on_its_line()
     {

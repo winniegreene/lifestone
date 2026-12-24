@@ -35,6 +35,27 @@ public sealed class SwingReachDatTests(DatSetFixture fixture, ITestOutputHelper 
         Assert.InRange(half, SwingHold.HalfTurnSeconds - 0.1, SwingHold.HalfTurnSeconds);
     }
 
+    /// <summary>In the Holtburg Redoubt a target stands on a block beside the entry, 0.92 m up and 3.1 m off. ACE's body can not step up there, so the server would run him against the block, though a flight at half his height passes over its edge.</summary>
+    [RequiresDatsFact]
+    public void A_block_in_the_redoubt_is_in_the_way()
+    {
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats).Build(new LandblockCoord(0x01, 0x63)));
+        var rig = new SwingScriptRig();
+        var shots = new PhysicsShotCheck(() => world, fixture.Dats);
+        rig.A.Api.UseShots(shots);
+        rig.Me.At = new CellFrame(0x016301AC, new AcFrame(new Vector3(140, -42, 0), Quaternion.Identity));
+        var on = shots.FloorUnder(rig, new CellFrame(0x016301AC, new AcFrame(new Vector3(144, -44, 0.92f), Quaternion.Identity)))!.Value;
+        rig.Put(Target, new AcPosition(on.CellId, on.Origin, Quaternion.Identity));
+        var reading = SwingReach.Read(rig, Target);
+        Assert.InRange(reading.Metres, SwingReach.MeleeMetres, SwingReach.StickyMetres);
+        Assert.Equal(SwingGap.NoLine, reading.Gap);
+        Assert.Contains("floor between", reading.Why, StringComparison.Ordinal);
+
+        rig.Put(Target, new AcPosition(0x016301AC, new Vector3(140, -38, 0), Quaternion.Identity));
+        Assert.True(SwingReach.Read(rig, Target).InReach);
+    }
+
     /// <summary>On a hillside he swings down at a target as he swings up at one, and he is sent to a place on his own side of it. The line follows the ground: a flight level with the target's feet runs into the hill.</summary>
     [RequiresDatsFact]
     public void On_a_hillside_the_line_is_as_clear_downhill_as_uphill()

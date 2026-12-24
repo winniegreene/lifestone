@@ -83,10 +83,10 @@ an answer.** `SwingHold` keeps what the server holds, one for the session, also 
 that asked for it: a run left behind counts and stops nothing of the next one's.
 
 - **From where.** Within 0.6 m of the target's body, or within 4.0 m in a line his own body can pass, the server turns him
-  and swings. Walls, a hill and every other creature stop his body; players and pets do not. From anywhere else the server
-  runs him straight at the target, and that run knows no walls and no forbidden cells. So a run asks only from inside the
-  reach (`SwingReach.Read`). The way there is a walk of our own, to the place `SwingReach.StandFor` names: 3 m from the
-  target, on ground he can stand on, in a clear line.
+  and swings. Walls, a hill, a step too high for him and every other creature stop his body; players and pets do not. From
+  anywhere else the server runs him straight at the target, and that run knows no walls and no forbidden cells. So a run
+  asks only from inside the reach (`SwingReach.Read`). The way there is a walk of our own, to the place
+  `SwingReach.StandFor` names: 3 m from the target, on ground he can stand on, in a clear line.
 - **A charge that gets stuck** met something the client does not see. The run ends out of reach. No line past that place is
   read as clear or named again until the target has moved a metre.
 - **The end** is the message 0x01A7 with a code other than 0, and nothing else.
