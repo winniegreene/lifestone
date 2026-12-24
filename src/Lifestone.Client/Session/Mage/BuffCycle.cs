@@ -1106,7 +1106,7 @@ public sealed class BuffCycle
             return false;
         }
 
-        _abortWhy = null;
+        _abortWhy = _state.Policy.NoOwnBuffs; // whoever began the pass, it ends before its first cast
         _only = _onlyNext; // M5 7 F24: a one-line pass (StartRebuffLine), else -1
         _rebuff = rebuff;
         _forced = forced;

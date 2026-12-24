@@ -331,6 +331,19 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.InRange(seconds, 0, LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds + 5);
     }
 
+    [Fact]
+    public void With_his_own_buffs_off_a_pass_ends_with_nothing_cast_and_nothing_moved_whoever_began_it()
+    {
+        var t = new SwordsmanPassRig();
+        t.State.Policy = Policies.Swordsman(ownBuffs: false);
+
+        Assert.Equal(BuffStatus.Done, t.Run(t.Pass()));
+
+        Assert.Empty(t.Caster.Answered);
+        Assert.Empty(t.Moves);
+        Assert.Contains(t.R.H.Log.Entries, e => e.Message.StartsWith("buff: pass: aborted: no buff pass of its own: the settings file says own_buffs = off", StringComparison.Ordinal));
+    }
+
     /// <summary>The memory of the worn set is asked at every frame of a pass, and after one that was cut: it holds his weapon and his shield throughout, and the restore gives both back with the caster out of the way first.</summary>
     [Fact]
     public void The_worn_sets_memory_keeps_his_weapon_and_shield_through_a_swap_and_the_restore_takes_them_back()
