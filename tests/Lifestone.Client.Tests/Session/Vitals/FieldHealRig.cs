@@ -30,15 +30,16 @@ internal sealed class FieldHealRig
     private int _seen;
     private uint _seq;
 
-    public FieldHealRig(uint health, uint max, uint stamina = 60, ushort healingRanks = 20, int mode = CombatModes.Melee)
+    public FieldHealRig(uint health, uint max, uint stamina = 60, ushort healingRanks = 20, int mode = CombatModes.Melee, WorldActionRig? world = null)
     {
+        R = world ?? new WorldActionRig();
         (Health, _max, Stamina) = (health, max, stamina);
         Session = new View(R);
         R.H.State.Policy = CharacterPolicy.Of(new Lifestone.Client.Session.Autopilot.AutopilotSettings { PlaysAs = Lifestone.Client.Session.Autopilot.AutopilotPlaysAs.Fighter });
         (Ranks, _mode) = (healingRanks, mode);
     }
 
-    public WorldActionRig R { get; } = new();
+    public WorldActionRig R { get; }
 
     public IGameSessionView Session { get; }
 
@@ -144,7 +145,7 @@ internal sealed class FieldHealRig
         }
     }
 
-    private void Pump()
+    public void Pump()
     {
         var sends = R.H.Net.Sends;
         while (_seen < sends.Count)

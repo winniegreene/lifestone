@@ -221,7 +221,7 @@ public sealed class CombatArchitectureTests
         Owners(typeof(HealPick), nameof(HealPick.ChooseNow), typeof(EmergencyHealing));
         Owners(typeof(HealthDrinks), nameof(HealthDrinks.Emergency), typeof(EmergencyDrinks));
         Owners(typeof(HealthDrinks), nameof(HealthDrinks.Reserve), typeof(HealthDrinks), typeof(FieldHeal)); // one rule keeps the drinks back, behind a cast and behind a kit
-        Owners(typeof(FieldHeal), nameof(FieldHeal.Step), Hunt, Guard, typeof(VitalsKeeper));
+        Owners(typeof(FieldHeal), nameof(FieldHeal.Step), Hunt, Guard, typeof(VitalsKeeper), typeof(DeathHandler));
         Owners(typeof(FieldHeal), nameof(FieldHeal.Choose), typeof(FieldHeal));
         Owners(typeof(EmergencyHealing), nameof(EmergencyHealing.Choose), Hunt, Guard);
         Owners(typeof(FightEmergency), nameof(FightEmergency.SourcePick), typeof(FightEmergency), Hunt, Guard);
