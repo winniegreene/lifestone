@@ -151,7 +151,48 @@ public static class RatedSpotHer
     public static GroupRating Unbeatable(HerSheet her, Span<GroupMember> pack, CreatureAttackTimes times, CreaturePaces paces)
     {
         ForFight(her, pack, times, paces);
-        return GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), GroundPickRule.DeathBar);
+        var fight = GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), GroundPickRule.DeathBar);
+        return her.Swing is { } his && fight.Reason == GroupRating.UnkillableReason ? fight with { DeathTailHealed = WornDown(her, his, pack, times, paces) } : fight;
+    }
+
+    /// <summary>
+    /// The chance that a pack he has no figure of a kill for takes his health in the longest fight he makes of it. A kind that may hold armour or a shield has none (<see cref="SwingLine.GearTodo"/>), so how long it lasts is not known; but his
+    /// swings last as long as his stamina, and then he has his way home, with nothing evaded. Each is read as the worst armed of its kind, with every debuff on him.
+    /// </summary>
+    private static double WornDown(HerSheet him, SheetSwing his, ReadOnlySpan<GroupMember> pack, CreatureAttackTimes times, CreaturePaces paces)
+    {
+        var (on, tired, taken, swing) = (default(Blows), default(Blows), 0.0, 0.0);
+        foreach (var m in pack)
+        {
+            if (m.Count > 0 && (!GroupRating.Shut(in m) || m.Kind.Awareness.TargetingTactic is not (null or 0)))
+            {
+                on.Add(m.Count, Incoming.Of(him, m.Kind, times, paces));
+                tired.Add(m.Count, Incoming.Of(him, m.Kind, times, paces, spent: true));
+                taken += m.Count * m.Incoming.StaminaPerSecond;
+                swing = Math.Max(swing, his.Book?.On(m.Kind).StaminaPerSecond ?? 0);
+            }
+        }
+
+        var (start, lost) = (his.AtPull(him, RetreatShare), swing + taken - him.StaminaRegen);
+        if (lost <= 0)
+        {
+            return TailMath.EverReached(on.Rate, on.Variance, on.Third, him.HealthRegen, start.Health); // he swings for ever
+        }
+
+        var (seconds, home) = (start.StaminaShare * him.StaminaMax / lost, his.WayHomeSeconds);
+        return TailMath.SkewedTail(on.Opening + (on.Rate * seconds) + (tired.Rate * home), (on.Variance * seconds) + (tired.Variance * home), (on.Third * seconds) + (tired.Third * home), start.Health + (him.HealthRegen * (seconds + home)));
+    }
+
+    /// <summary>What creatures take of him a second, each the worst armed of its kind.</summary>
+    private struct Blows
+    {
+        public double Rate, Variance, Third, Opening;
+
+        public void Add(int count, in Incoming one)
+        {
+            var worst = count * Math.Max(1, one.WorstSpawn);
+            (Rate, Variance, Third, Opening) = (Rate + (worst * one.PerSecond), Variance + (worst * one.VariancePerSecond), Third + (worst * one.ThirdPerSecond), Opening + (worst * Math.Max(0, one.OpeningLoss)));
+        }
     }
 
     /// <summary>True when <paramref name="fight"/>'s healed death chance is over the bar (<see cref="Unbeatable"/>).</summary>

@@ -12,6 +12,22 @@ public static class TailMath
     /// </summary>
     public static double SkewedTail(double mean, double variance, double thirdCumulant, double level) => level <= mean ? 1.0 : SkewedUpper(mean, variance, thirdCumulant, level);
 
+    /// <summary>
+    /// The chance that a loss ever reaches <paramref name="level"/>, however long it goes on, against a steady <paramref name="gain"/>, all of them a second: Lundberg's bound e^(-r level), where r is the positive root of
+    /// mean + r variance / 2 + r^2 third / 6 = gain, the loss's cumulants. 1 where it takes as much as the gain.
+    /// </summary>
+    public static double EverReached(double mean, double variance, double thirdCumulant, double gain, double level)
+    {
+        var over = gain - mean;
+        if (!(over > 0) || !(level > 0))
+        {
+            return 1;
+        }
+
+        var root = thirdCumulant > 0 ? (Math.Sqrt((variance * variance / 4) + (2 * thirdCumulant * over / 3)) - (variance / 2)) / (thirdCumulant / 3) : 2 * over / variance;
+        return Math.Exp(-root * level);
+    }
+
     /// <summary>The fitted distribution's own chance of a sum over <paramref name="level"/>, at any level: <see cref="SkewedTail"/> without its reading of a level at or under the mean as reached.</summary>
     public static double SkewedUpper(double mean, double variance, double thirdCumulant, double level)
     {

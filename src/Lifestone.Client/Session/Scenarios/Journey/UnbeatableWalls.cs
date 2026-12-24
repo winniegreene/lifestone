@@ -1,12 +1,15 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Dat;
 using Lifestone.Data.World;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
@@ -19,6 +22,8 @@ public sealed class UnbeatableWalls
     private readonly JourneyFacts _facts;
     private readonly Dictionary<(uint Wcid, int Level), string?> _kinds = []; // each weenie class read alone on her at her level: why she cannot beat it, or null when she can
     private readonly Dictionary<uint, (string Name, uint Wcid)> _walled = [];
+    private readonly HashSet<(uint Wcid, int Level)> _told = [];
+    private (HandsSeen Hands, ImmutableArray<EnchantmentDesc> Buffs) _seen;
     private readonly Func<WorldObject, CreatureRead> _read;
     private IGameSessionView? _session;
     private DatSet? _dats;
@@ -75,16 +80,17 @@ public sealed class UnbeatableWalls
         }
 
         var key = (wcid, s.State.Self.Qualities.Level);
+        var readable = Readable(s.State);
         if (!_kinds.TryGetValue(key, out var why))
         {
-            if (UnbeatableAlone(s, o) is not { } read)
+            if (!readable || UnbeatableAlone(s, o) is not { } read)
             {
-                return default; // not read (the rating's tables not made yet): asked again at the next plan
+                return default; // not read (the rating's tables not made yet, or his hands not seen): asked again at the next plan
             }
 
             why = read.Why;
             _kinds[key] = why;
-            if (why is not null)
+            if (why is not null && _told.Add(key))
             {
                 _log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"aggro: wall: '{o.Name}' (class {wcid}) is one she cannot beat at level {key.Level} ({why}): the wake disc of every one of its class the server has sent is a wall to every walk's plans, the first and every replan (M6 aggro reach)"));
             }
@@ -97,6 +103,28 @@ public sealed class UnbeatableWalls
 
         _walled[o.Guid] = (o.Name ?? "creature", wcid);
         return new CreatureRead(true, Pace(o));
+    }
+
+    /// <summary>
+    /// True when a class may be read now. One who swings is another fighter with each round of buffs and each weapon, so a change of either drops every verdict. While his hands hold no weapon the server has shown there is nothing to
+    /// read him by, and the verdicts he has stand.
+    /// </summary>
+    private bool Readable(GameState state)
+    {
+        var hands = SwingSheetLive.SeenOf(state);
+        if (hands.Waits is not null)
+        {
+            return false;
+        }
+
+        if (hands.Swings && _seen != (hands, state.Self.Qualities.Enchantments))
+        {
+            _seen = (hands, state.Self.Qualities.Enchantments);
+            _kinds.Clear();
+            _walled.Clear(); // each is read again at the next plan
+        }
+
+        return true;
     }
 
     /// <summary>

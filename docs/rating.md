@@ -2310,8 +2310,10 @@ a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` hol
 
 **A kind that may hold armour, a shield or an item for its Melee Defense is not rated** (`TODO(rating-swing-gear)`). The
 creature tables say only that a build of it may hold one, so a swing at it has a ceiling and no figure
-(`SwingAnswer.DamagePerSecond`). They are 2,186 of the bestiary's 7,848 kinds. Such a kind is no target, a pack with one
-is refused, and a walk goes around it. That is the safe side.
+(`SwingAnswer.DamagePerSecond`). They are 2,186 of the bestiary's 7,848 kinds. Such a kind is no target, and a pack with
+one is refused. A walk goes around it only when it may take his health before his stamina is gone
+(`RatedSpotHer.Unbeatable`): how long its kill takes is not known, but his swings last no longer than his stamina. After
+that he has his way home, with nothing evaded. Each is read as the worst armed of its kind.
 
 ### What a kind does to him
 
@@ -2359,7 +2361,10 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 - **Not read:** what his kits cost, and that he runs out of them before the next stop in town.
 
 The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily
-(`DailyHuntReadiness`) ask the same rating, so a drudge is no wall to him at level 5.
+(`DailyHuntReadiness`) ask the same rating, so a drudge is no wall to him at level 5. A mage's wall is read once a level.
+His is read again whenever his buffs or what is in his hands change, since both make another fighter of him: under the
+buff bot's round a Goldenback Tusker (235) is no wall to him at 12, and without a buff it is one. While his hands hold no
+weapon the server has shown, no kind is read and what was read before stands.
 
 | TODO | What is missing |
 |---|---|

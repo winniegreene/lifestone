@@ -121,6 +121,9 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     /// <summary>The third central moment of <see cref="PerSecond"/> over the spawns.</summary>
     public double SpawnThird { get; init; }
 
+    /// <summary><see cref="PerSecond"/> of the worst armed spawn over the kind's; 0 for a kind of one outcome.</summary>
+    internal double WorstSpawn { get; init; }
+
     /// <summary><see cref="PerSecond"/> on one who swings once his stamina is gone, when his Melee and his Missile Defense are 0; 0 for one who casts.</summary>
     public double SpentPerSecond { get; init; }
 
@@ -158,7 +161,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
 
         var pieces = new Piece[most];
         var (count, tally, type, derived, todo) = (0, default(Tally), -1, true, (string?)null);
-        var (weights, first, second, third) = (0.0, 0.0, 0.0, 0.0); // the moments of one spawn's damage a second over the outcomes
+        var (weights, first, second, third, worst) = (0.0, 0.0, 0.0, 0.0, 0.0); // the moments of one spawn's damage a second over the outcomes, and the most of them
         foreach (var (attack, timing) in armed)
         {
             var hitter = attack.Attack?.Hitter ?? new LadderHitter(kind.Identity.Name, kind.Wcid, 0, 0, 0);
@@ -170,6 +173,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             {
                 var spawn = (tally.PerSecond - before) / attack.Chance;
                 (weights, first, second, third) = (weights + attack.Chance, first + (attack.Chance * spawn), second + (attack.Chance * spawn * spawn), third + (attack.Chance * spawn * spawn * spawn));
+                worst = Math.Max(worst, spawn);
             }
         }
 
@@ -181,7 +185,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         }
 
         var (m1, m2, m3) = (first / weights, second / weights, third / weights);
-        return rated with { SpawnVariance = Math.Max(0, m2 - (m1 * m1)), SpawnThird = m3 - (3 * m1 * m2) + (2 * m1 * m1 * m1) };
+        return rated with { SpawnVariance = Math.Max(0, m2 - (m1 * m1)), SpawnThird = m3 - (3 * m1 * m2) + (2 * m1 * m1 * m1), WorstSpawn = m1 > 0 ? worst / m1 : 1 };
     }
 
     /// <summary>One creature of <paramref name="kind"/> on her, its attacks timed as <paramref name="timing"/> and made with the kind's own hitter (<see cref="CreatureOffence.Hitter"/>). Allocates nothing.</summary>

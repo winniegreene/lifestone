@@ -97,6 +97,9 @@ internal sealed class SwingLine
     /// <summary>The health a second his swings take of it without stamina (<see cref="SwingPace.SpentPerSecond"/>).</summary>
     public double SpentPerSecond { get; }
 
+    /// <summary>The stamina a second his swings at it take, known for a kind with no figure of a kill too; 0 with no swing.</summary>
+    public double StaminaPerSecond => _swing is { } swing ? swing.Stamina / swing.Clock.Seconds : 0;
+
     public static SwingLine Of(SwingSheet him, uint wcid, double margin, SwingMotions motions, SkillTableData? skills)
     {
         var it = SwingTarget.Of(wcid, skills, []);

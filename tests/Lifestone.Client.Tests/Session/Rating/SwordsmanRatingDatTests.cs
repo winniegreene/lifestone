@@ -294,10 +294,27 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     public void A_creature_in_armour_is_named_and_not_beaten()
     {
         var him = Him(40);
-        var guardsman = Bestiary.All.First(k => KindRating.Of(him, k).Unrated is { } why && why.StartsWith(SwingLine.GearTodo, StringComparison.Ordinal));
+        var guardsman = Bestiary.All.Where(k => KindRating.Of(him, k).Unrated is { } why && why.StartsWith(SwingLine.GearTodo, StringComparison.Ordinal)).MaxBy(k => Incoming.Of(him, k, Times, Paces).PerSecond)!;
         var fight = RatedSpotHer.Unbeatable(him, Pack(him, guardsman.Wcid, 1), Times, Paces);
 
         Assert.Equal((FightVerdict.Lose, 1.0, true), (fight.Verdict, fight.DeathTailHealed, RatedSpotHer.Walls(fight)));
+    }
+
+    /// <summary>Of the kinds with no figure of a kill, only one that may take his health before his stamina is gone is a wall: how long the kill takes is not known, but his swings last no longer.</summary>
+    [RequiresDatsTheory]
+    [InlineData(5, 11499, false)] // Bandit
+    [InlineData(12, 11499, false)]
+    [InlineData(12, 1759, false)] // Skeleton
+    [InlineData(12, 35433, false)] // Drudge Prowler
+    [InlineData(12, 9145, true)] // Tumerok North Vanguard Leader
+    public void A_kind_with_no_kill_figure_is_a_wall_only_when_it_may_wear_him_down(int level, uint wcid, bool wall)
+    {
+        var him = Him(level);
+        var pack = Pack(him, wcid, 1);
+        var fight = RatedSpotHer.Unbeatable(him, pack, Times, Paces);
+
+        Assert.StartsWith(SwingLine.GearTodo, pack[0].Rating.Unrated!, StringComparison.Ordinal);
+        Assert.Equal((FightVerdict.Lose, wall), (fight.Verdict, RatedSpotHer.Walls(fight)));
     }
 
     /// <summary>He rates the bestiary, his packs and their fights on the heap no more than she does: not at all, once each kind's swing is chosen.</summary>
