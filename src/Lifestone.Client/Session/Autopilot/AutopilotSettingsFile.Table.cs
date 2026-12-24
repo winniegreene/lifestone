@@ -738,8 +738,8 @@ public static partial class AutopilotSettingsFile
     // The [Settings] keys a new file has only their note of: a line is written where the value is not the settings' own default or not the role's, or where the file has one already.
     internal static IReadOnlyList<SettingRow> OptionalRows { get; } =
     [
-        new(BuffBotWordKey, BotWord(s => s.BuffBotWord, (s, v) => s.BuffBotWord = v), BuffBotWordHelp) { AtStart = true },
         new(VillaHouseKey, HouseWord(s => s.VillaHouse, (s, v) => s.VillaHouse = v), VillaHouseHelp),
+        new(BuffBotWordKey, BotWord(s => s.BuffBotWord, (s, v) => s.BuffBotWord = v), BuffBotWordHelp) { AtStart = true },
     ];
 
     private static readonly AutopilotSettings Defaults = new();
@@ -773,14 +773,6 @@ public static partial class AutopilotSettingsFile
         s => Scenarios.ClimberLooks.WordOf(get(s)),
         (s, text) => set(s, Scenarios.ClimberLooks.Named(text, out _)));
 
-    // own, or any word the buff bot knows; canonical is the round's key.
-    private static SettingValue BotWord(Func<AutopilotSettings, BuffBot.BuffBotProfile?> get, Action<AutopilotSettings, BuffBot.BuffBotProfile?> set) => new(
-        static (key, value) => string.Equals(value, OwnWord, StringComparison.OrdinalIgnoreCase) ? (OwnWord, default, string.Empty)
-            : BuffBot.BuffBotWire.ProfileOf(value) is { } round ? (round.Key, default, string.Empty)
-            : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of {OwnWord} | {string.Join(" | ", BuffBot.BuffBotWire.Profiles.SelectMany(p => p.Words))}"),
-        s => get(s)?.Key ?? OwnWord,
-        (s, text) => set(s, text == OwnWord ? null : BuffBot.BuffBotWire.ProfileOf(text)));
-
     // any, or the number of a villa the housing facts hold.
     private static SettingValue HouseWord(Func<AutopilotSettings, uint?> get, Action<AutopilotSettings, uint?> set) => new(
         static (key, value) => string.Equals(value, AnyWord, StringComparison.OrdinalIgnoreCase) ? (AnyWord, default, string.Empty)
@@ -790,6 +782,14 @@ public static partial class AutopilotSettingsFile
         (s, text) => set(s, text == AnyWord ? null : uint.Parse(text, CultureInfo.InvariantCulture)));
 
     private static string HouseText(uint id) => id.ToString(CultureInfo.InvariantCulture);
+
+    // own, or any word the buff bot knows; canonical is the round's key.
+    private static SettingValue BotWord(Func<AutopilotSettings, BuffBot.BuffBotProfile?> get, Action<AutopilotSettings, BuffBot.BuffBotProfile?> set) => new(
+        static (key, value) => string.Equals(value, OwnWord, StringComparison.OrdinalIgnoreCase) ? (OwnWord, default, string.Empty)
+            : BuffBot.BuffBotWire.ProfileOf(value) is { } round ? (round.Key, default, string.Empty)
+            : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of {OwnWord} | {string.Join(" | ", BuffBot.BuffBotWire.Profiles.SelectMany(p => p.Words))}"),
+        s => get(s)?.Key ?? OwnWord,
+        (s, text) => set(s, text == OwnWord ? null : BuffBot.BuffBotWire.ProfileOf(text)));
 
     // A whole number, low to high; `what` names it in the problem's words.
     private static SettingValue Count(int low, int high, string what, Func<AutopilotSettings, int> get, Action<AutopilotSettings, int> set) => new(

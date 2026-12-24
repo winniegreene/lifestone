@@ -1195,21 +1195,21 @@ public static partial class AutopilotSettingsFile
     }
 
     /// <summary>
-    /// The first file of the swordsman (<c>tools/templates/Autopilot-Hazzard.ini</c>, the climb launcher's copy): <see cref="First(Mage.CharacterRole)"/> of his role, looting on, his word for the buff bot written out and the one
-    /// villa he wants by its number. Off: the bot's bank, the villa's steps, a scroll for every spell and the early end of the bot's visits.
+    /// The first file of the swordsman (<c>tools/templates/Autopilot-Hazzard.ini</c>, the climb launcher's copy): <see cref="First(Mage.CharacterRole)"/> of his role, looting on and his word for the buff bot written out.
+    /// Off: the bot's bank, the villa, a scroll for every spell and the early end of the bot's visits.
     /// </summary>
     public static AutopilotSettings FirstSwordsman()
     {
         var role = Mage.CharacterRole.Fighter;
         var settings = First(role);
         settings.PlaysAs = AutopilotPlaysAs.Fighter;
+        SwordsmanValues(settings);
         settings.BanksWithBuffBot = false;
         settings.Loot = true;
         settings.BuffBotWord = role.BuffBotRound;
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
         settings.Villa = false;
-        SwordsmanValues(settings);
         settings.PcWindow = new AutopilotWindow(800, 600);
         return settings;
     }
