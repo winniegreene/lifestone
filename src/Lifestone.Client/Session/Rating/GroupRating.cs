@@ -259,9 +259,9 @@ public readonly record struct GroupRating(
         var kits = default(SwingFight);
         if (his is not null && gain > 0)
         {
-            // his kits go beside his swings and take their part of his stamina: the kills' sums are walked with them. He has the middle of his line and his safe line when it ends
+            // his kits go beside his swings and take their part of his stamina: the kills' sums are walked with them. While they keep up he holds his line at the least
             above -= her.HealthRegen * elapsed;
-            kits = SwingFight.Healed(her, members, order, stamina, in heal, start.Health - safe, (Math.Min(safe, LineOf(all, healSeconds, healthMax, biggest)) + safe) / 2);
+            kits = SwingFight.Healed(her, members, order, stamina, in heal, start.Health - safe, LineOf(all, healSeconds, healthMax, biggest));
             (elapsed, loss, variance, third, staminaLeft) = kits;
             above += her.HealthRegen * elapsed;
         }

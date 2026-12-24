@@ -108,9 +108,9 @@ internal readonly record struct SwingFight(double Seconds, double Loss, double V
     }
 
     /// <summary>
-    /// The fight with <paramref name="heal"/> beside his swings, one that gives him more than all of them take. What it takes beyond <paramref name="spare"/>, the health he starts with over his safe line, he heals back: in those seconds every one that stands attacks and none
-    /// falls, and a kit takes its share of his stamina. The sums are of a fight that his stamina lasts. <see cref="RunsOut"/> is the chance that it does not: a kit gives nothing without it, so it is held against what the rest of
-    /// the fight takes of <paramref name="health"/>, what he has in the middle of such a fight.
+    /// The fight with <paramref name="heal"/> beside his swings, one that gives him more than all of them take. What it takes beyond <paramref name="spare"/>, the health he starts with over his safe line, he heals back: in those
+    /// seconds every one that stands attacks and none falls, and a kit takes its share of his stamina. The sums are of a fight that his stamina lasts. <see cref="RunsOut"/> is the chance that it does not: a kit gives nothing
+    /// without it, so what the rest of the fight takes is held against <paramref name="health"/>, the least he holds while his kits keep up.
     /// </summary>
     public static SwingFight Healed(HerSheet him, ReadOnlySpan<GroupMember> members, ReadOnlySpan<int> order, double stamina, in HealLine heal, double spare, double health)
     {
