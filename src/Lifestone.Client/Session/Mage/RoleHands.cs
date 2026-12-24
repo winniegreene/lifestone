@@ -97,14 +97,17 @@ public static class RoleHands
     /// </summary>
     private static bool ComesFirst(GameState state, GearCandidate c)
     {
-        var role = state.Policy.Role;
-        if (!role.TakesSwords || (state.Objects.TryGet(c.Guid, out var o) && role.OilCrafts.Any(craft => o.Weenie.WeenieClassId == craft.Target || o.Weenie.WeenieClassId == craft.Made)))
+        if (!state.Policy.Role.TakesSwords || IsHisOwn(state, c))
         {
             return true;
         }
 
         return c.Appraisal?.Int(WeaponType) is { } kind ? kind == Sword : c.Name.Contains("Sword", StringComparison.Ordinal);
     }
+
+    /// <summary>True for the weapon the role's Academy gave it, before the oil or after (<see cref="CharacterRole.OilCrafts"/>).</summary>
+    private static bool IsHisOwn(GameState state, GearCandidate c) => IsWeapon(c) && state.Objects.TryGet(c.Guid, out var o)
+        && state.Policy.Role.OilCrafts.Any(craft => o.Weenie.WeenieClassId == craft.Target || o.Weenie.WeenieClassId == craft.Made);
 
     /// <summary>
     /// The best weapon of the role's skill it may wield (<see cref="WeaponJudge"/>), a swordsman's a sword or his own dirk while he may wield one, and the best shield (the highest armour level, then the lighter). A pinned one in the
@@ -116,8 +119,8 @@ public static class RoleHands
     internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
 
     /// <summary>
-    /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, and every one that is not read yet. A refused wield or a pinned piece in the
-    /// way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
+    /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, the weapon its Academy made it, and every one that is not read yet. A
+    /// refused wield or a pinned piece in the way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
     /// </summary>
     /// <param name="state">The read model.</param>
     internal static IReadOnlyDictionary<uint, string> Keeps(GameState state)
@@ -150,6 +153,11 @@ public static class RoleHands
         if (pick.Shield is { } shield)
         {
             keeps[shield.Guid] = "the best shield it may wield";
+        }
+
+        if (Candidates(state).Where(c => IsHisOwn(state, c)).MaxBy(c => c.Appraisal?.WeaponDamage ?? 0) is { } own)
+        {
+            keeps.TryAdd(own.Guid, "the weapon it falls back on: bonded, so no death takes it"); // ace_world.weenie_properties_int 33 of 12750
         }
 
         return keeps;

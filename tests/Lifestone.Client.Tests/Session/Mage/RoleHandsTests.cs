@@ -110,7 +110,8 @@ public sealed class RoleHandsTests
         Assert.Equal(HandsStatus.Done, w.Run(run));
 
         Assert.Equal(taken ? found : "Academy Dirk", w.Hands.Hands);
-        Assert.Equal([taken ? other : dirk], RoleHands.Keeps(w.State).Keys); // the sale may take the rest
+        uint[] keeps = [.. taken ? [other] : Array.Empty<uint>(), .. hasDirk ? [dirk] : Array.Empty<uint>()];
+        Assert.Equal(keeps, RoleHands.Keeps(w.State).Keys); // his own dirk stays for good, and the sale may take the rest
         Assert.Equal(kind != 2 && found != "Atlan Sword", run.Why.Contains("no sword", StringComparison.Ordinal));
     }
 
