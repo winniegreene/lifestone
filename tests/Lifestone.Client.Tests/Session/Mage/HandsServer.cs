@@ -59,6 +59,12 @@ internal sealed class HandsServer
     /// <summary>The items whose wield the server refuses.</summary>
     public HashSet<string> Refuses { get; } = [];
 
+    /// <summary>The items the server refuses to move to a pack.</summary>
+    public HashSet<string> RefusesPack { get; } = [];
+
+    /// <summary>The combat modes the server answers with peace.</summary>
+    public HashSet<int> RefusesMode { get; } = [];
+
     /// <summary>The items the server answers an appraisal of with "no such object".</summary>
     public HashSet<string> Unknown { get; } = [];
 
@@ -141,7 +147,7 @@ internal sealed class HandsServer
                 case FakeSendKind.ChangeCombatMode:
                     var asked = (int)send.Amount;
                     var caster = Holds(EquipMask.Held);
-                    var mode = (asked == CombatModes.Magic && !caster) || (asked == CombatModes.Melee && caster) ? CombatModes.NonCombat : asked;
+                    var mode = (asked == CombatModes.Magic && !caster) || (asked == CombatModes.Melee && caster) || RefusesMode.Contains(asked) ? CombatModes.NonCombat : asked;
                     Ops.Add(string.Create(CultureInfo.InvariantCulture, $"mode:{mode}"));
                     _r.CombatModeIs(mode);
                     break;
@@ -162,6 +168,10 @@ internal sealed class HandsServer
 
                     Wield(send.Guid, send.Amount);
                     Shuffle(send.Amount == (uint)EquipMask.Held ? CombatModes.Magic : CombatModes.Melee);
+                    break;
+                case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var stays) && RefusesPack.Contains(stays.Item.Name):
+                    Ops.Add("kept:" + stays.Item.Name);
+                    _r.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, send.Guid, 0));
                     break;
                 case FakeSendKind.PutItemInContainer when _items.TryGetValue(send.Guid, out var put):
                     Ops.Add("pack:" + put.Item.Name);

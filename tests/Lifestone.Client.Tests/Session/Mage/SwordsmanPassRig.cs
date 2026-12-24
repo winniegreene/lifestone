@@ -151,13 +151,17 @@ internal sealed class SwordsmanPassRig
         return pass.Status;
     }
 
-    /// <summary>The bot's round stands on him: each line of <paramref name="round"/> is up for an hour.</summary>
-    public void LandRound(BuffBotProfile round)
+    /// <summary>The bot's round stands on him for <paramref name="seconds"/>: each line of <paramref name="round"/> that is one of his own too, with the stat mod of his own line's level VII.</summary>
+    public void LandRound(BuffBotProfile round, double seconds = 3600)
     {
-        foreach (var (line, i) in round.Lines.Select((l, i) => (l, i)))
+        foreach (var bot in round.Lines)
         {
-            var category = LineOf(line.SpellId) is { } own && Caster.Table.TryGetValue(own.Spells[0].Id, out var info) ? (ushort)info.Category : (ushort)(1000 + i);
-            R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)line.SpellId, 1, category, 0, 400, 0.0, 3600, 0x50000777, 0f, 0f, 0.0, 0x9001, 1, 0f, 0)));
+            if (CharacterRole.Fighter.Buffs.LineNamed(bot.Line) is { Spells.Count: >= 7 } own)
+            {
+                var mod = BuffStatMods.BySpell.TryGetValue(own.Spells[6].Id, out var known) ? known : new BuffStatMod(own.Spells[6].Id, 0x9001, 1, 0.0);
+                var info = Caster.Table[own.Spells[6].Id];
+                R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)bot.SpellId, 1, (ushort)info.Category, 0, info.Power, 0.0, seconds, 0x50000777, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
+            }
         }
 
         R.Tick();

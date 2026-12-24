@@ -2,6 +2,7 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -44,5 +45,178 @@ public sealed class SwordsmanOwnBuffsTests(ITestOutputHelper output)
 
         Assert.Equal((moves, casts), (t.Moves.Count, t.Caster.Answered.Count));
         Assert.Equal(0, again.Result!.Cast);
+    }
+
+    /// <summary>The server refuses one step: the pass ends by that step's name, no other is tried, and the hands are filled again as far as the server lets them be.</summary>
+    [Theory]
+    [InlineData("pack", "Round Shield", "swap:unwield-shield", Armed, 0)]
+    [InlineData("pack", "Academy Dirk", "swap:unwield-weapon", Armed, 0)]
+    [InlineData("wield", "Training Wand", "swap:wield-caster", Armed, 0)]
+    [InlineData("mode", "8", "swap:magic-mode", Armed, 0)]
+    [InlineData("pack", "Training Wand", "swap:unwield-caster", "Training Wand", 44)]
+    [InlineData("wield", "Academy Dirk", "swap:wield-weapon", "", 44)]
+    [InlineData("wield", "Round Shield", "swap:wield-shield", "Academy Dirk", 44)]
+    public void A_step_the_server_refuses_ends_the_pass_by_name_and_a_start_puts_the_hands_right(string kind, string what, string failure, string hands, int casts)
+    {
+        var t = new SwordsmanPassRig();
+        _ = kind switch
+        {
+            "pack" => t.Hands.RefusesPack.Add(what),
+            "wield" => t.Hands.Refuses.Add(what),
+            _ => t.Hands.RefusesMode.Add(CombatModes.Magic),
+        };
+        var pass = t.Pass();
+
+        Assert.Equal(BuffStatus.Failed, t.Run(pass));
+
+        output.WriteLine($"{pass.Result!.Failure} | {pass.Result.SwapFailure} | {pass.Result.SwapFields}: {string.Join(", ", t.Moves)}");
+        Assert.StartsWith(failure, pass.Result.SwapFailure, StringComparison.Ordinal);
+        Assert.Equal((hands, casts), (t.Hands.Hands, t.CastLines.Count));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("FAILED " + failure, StringComparison.Ordinal));
+
+        t.Hands.RefusesPack.Clear();
+        t.Hands.Refuses.Clear();
+        t.Hands.RefusesMode.Clear();
+        Start(t);
+        Assert.Equal(Armed, t.Hands.Hands);
+    }
+
+    [Fact]
+    public void Without_two_free_slots_nothing_comes_off_and_the_reason_is_named()
+    {
+        var t = new SwordsmanPassRig();
+        while (PackLayout.FreeSlots(t.State) > 1)
+        {
+            t.Hands.Give(HandItem.TrainingDirk);
+        }
+
+        var pass = t.Pass();
+        Assert.Equal(BuffStatus.Failed, t.Run(pass));
+
+        output.WriteLine(pass.Result!.SwapFailure);
+        Assert.StartsWith("swap:no-room", pass.Result.SwapFailure, StringComparison.Ordinal);
+        Assert.Empty(t.Moves);
+        Assert.Empty(t.CastLines);
+        Assert.Equal(Armed, t.Hands.Hands);
+    }
+
+    /// <summary>
+    /// The pass is cut after each of the hands' eight moves. In the same session (the kill switch) what he wears is not remembered while the swap is open. A start then puts the weapon and the shield back: in that session, and in a new one
+    /// that knows only what the server says he holds and wears.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_pass_cut_after_any_move_is_put_right_by_the_next_start(bool newSession)
+    {
+        for (var moves = 1; moves <= In.Length + Out.Length; moves++)
+        {
+            var t = new SwordsmanPassRig();
+            var memory = new WornMemory();
+            memory.Snapshot(t.State);
+            var worn = memory.Set.Keys.ToHashSet();
+            var pass = t.Pass();
+            Assert.True(pass.Start(t.Now));
+            Assert.True(t.While(now => pass.Step(now) == BuffStatus.Running && t.Moves.Count < moves));
+            Assert.Equal(moves, t.Moves.Count);
+            var cut = t.Hands.Hands;
+
+            memory.Snapshot(t.State);
+            Assert.True(worn.SetEquals(memory.Set.Keys), $"after {moves} moves ({cut}) the memory holds {memory.Set.Count} pieces");
+
+            if (newSession)
+            {
+                t = Restarted(t);
+                Assert.Equal(cut, t.Hands.Hands);
+                memory = new WornMemory();
+                memory.Snapshot(t.State);
+            }
+
+            Start(t);
+
+            Assert.True(t.Hands.Hands == Armed, $"after {moves} moves ({cut}) a start leaves {t.Hands.Hands}");
+            memory.Snapshot(t.State);
+            Assert.Equal(2, memory.Set.Values.Count(at => (at & RoleHands.BothHands) != 0));
+        }
+    }
+
+    /// <summary>He is attacked with the wand in his hand: the cast in flight ends, his weapon and shield come back at once, no pass begins while the attack is fresh, and a later one casts what is left and nothing twice.</summary>
+    [Fact]
+    public void Attacked_in_the_middle_he_takes_his_weapon_back_and_a_later_pass_casts_only_what_is_left()
+    {
+        var t = new SwordsmanPassRig();
+        var pass = t.Pass();
+        var (attacked, at) = (false, 0.0);
+        t.Run(pass, each: () =>
+        {
+            if (!attacked && t.CastLines.Count == 5)
+            {
+                (attacked, at) = (true, t.Now);
+                t.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Drudge Slinker"));
+            }
+        });
+
+        var first = t.CastLines.Count;
+        output.WriteLine($"attacked at {at:0.0}, hands back at {t.Now:0.0}: {pass.Result!.Fields}");
+        Assert.InRange(first, 5, 6);
+        Assert.InRange(t.Now - at, 0, 3);
+        Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
+        Assert.Equal([.. In, .. Out], t.Moves);
+        Assert.True(pass.Result.EndsWithWhatStands);
+
+        t.Run(t.Pass());
+        Assert.Equal((first, In.Length + Out.Length), (t.CastLines.Count, t.Moves.Count));
+
+        t.Tick(RebuffDriver.FightQuietSeconds);
+        t.Run(t.Pass());
+        Assert.Equal(CharacterRole.Fighter.Buffs.Lines.Count(l => l.IsBuff) + ArmourLines.Count(), t.CastLines.Count);
+        Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
+        Assert.All(t.CastLines.Except(ArmourLines), line => Assert.Single(t.CastLines, l => l == line));
+        Assert.Equal(Armed, t.Hands.Hands);
+    }
+
+    /// <summary>With the bot's round on him he casts what it does not hold; without it, every line.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void With_the_bots_round_he_casts_what_the_round_does_not_hold(bool round)
+    {
+        var t = new SwordsmanPassRig();
+        var sword = BuffBotWire.Sword;
+        BuffBotCover.For(t.State).Set(round, "the test's", sword);
+        if (round)
+        {
+            t.LandRound(sword);
+        }
+
+        var pass = t.Pass();
+        t.Run(pass);
+
+        output.WriteLine($"{pass.Result!.Cast} casts: {string.Join(", ", t.CastLines)}");
+        var own = CharacterRole.Fighter.Buffs.Lines.Where(l => l.IsBuff).Select(l => l.Name).Where(n => !round || sword.Lines.All(b => b.Line != n)).ToList();
+        Assert.Equal(own.Concat(ArmourLines).Order(), t.CastLines.Order());
+        Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
+    }
+
+    private const string Armed = "Academy Dirk + Round Shield";
+
+    /// <summary>The start check's hands step (<see cref="HandsRun"/>).</summary>
+    private static void Start(SwordsmanPassRig t)
+    {
+        var run = new HandsRun();
+        Assert.True(t.While(now => run.Step(t.View, now) == HandsStatus.Running, 60), "the start check's hands step did not end");
+    }
+
+    /// <summary>A new session with his things where the server has them.</summary>
+    private static SwordsmanPassRig Restarted(SwordsmanPassRig cut)
+    {
+        var t = new SwordsmanPassRig(held: false);
+        foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, HandItem.TrainingWand })
+        {
+            _ = cut.Hands.Hands.Contains(item.Name, StringComparison.Ordinal) ? t.Hands.Wear(item) : t.Hands.Give(item);
+        }
+
+        t.Hands.Ops.Clear();
+        return t;
     }
 }
