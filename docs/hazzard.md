@@ -338,7 +338,7 @@ packs`, 2,000 fights each) for him as he stands at the level, with the bot's rou
 | 35 | Olthoi Swarm Worker (24306) | 16.5 | 4 | 0.0% | 0.7% of 5 |
 | 35 | Tusker Guard (1629) | 8.9 | 9 | 0.0% | 3.4% of 10 |
 | 35 | Armored Tusker (11540) | 72.9 | 2 | 0.0% | 1.8% of 3 |
-| 35 | Tusker Redeemer (22520) | 6.3 | 10 of 10 | 0.0% | |
+| 35 | Tusker Redeemer (22520) | 6.3 | 12 | 0.0% | 0.0% of 13, 8.4% of 14 |
 
 **What a creature does to him** is a mage's read (`LiveFightLine`) with what he holds in it (`SwingDefence`): his weapon's
 share of his Melee Defense, and his shield. A shield's level counts up to half his Shield skill, or all of it when that is

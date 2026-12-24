@@ -40,17 +40,17 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         });
     }
 
-    [RequiresDatsTheory] // level, creature; how many the rule lets him take on, of ten
+    [RequiresDatsTheory] // level, creature; how many the rule lets him take on, of fourteen
     [InlineData(12, 11, 10)] // he dies in 0.4 % of such packs, in 19.9 % of 11
     [InlineData(12, 1627, 6)] // 0.5 %, 4.6 % of 7
     [InlineData(12, 235, 4)] // 1.0 %, 17.1 % of 5
     [InlineData(35, 24306, 4)] // 0.0 %, 0.7 % of 5
     [InlineData(35, 1629, 9)] // 0.0 %, 3.4 % of 10
     [InlineData(35, 11540, 2)] // 0.0 %, 1.8 % of 3
-    [InlineData(35, 22520, 10)] // 0.0 %
-    public void The_group_rule_takes_on_no_more_than_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: true);
+    [InlineData(35, 22520, 12)] // 0.0 %, 0.0 % of 13, 8.4 % of 14
+    public void The_group_rule_takes_on_no_more_than_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14);
 
-    /// <summary>The same before his ranks in Max Stamina: a smaller bar carries him through fewer.</summary>
+    /// <summary>The same, of ten, before his ranks in Max Stamina: a smaller bar carries him through fewer.</summary>
     [RequiresDatsTheory]
     [InlineData(12, 11, 9)] // he dies in 0.0 % of such packs, in 4.3 % of 10
     [InlineData(12, 1627, 6)] // 0.8 %, 8.4 % of 7
@@ -61,12 +61,12 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 22520, 10)] // 0.0 %
     public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: false);
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks)
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10)
     {
         var (rig, view, guard) = Him(level, staminaRanks);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
-        for (var i = 0u; i < 10; i++)
+        for (var i = 0u; i < offered; i++)
         {
             rig.Meets(First + i, wcid, name, 5);
             pack.Add(guard.Coming(view, 0, First + i, 5, heard: false, "it stands there")!.Value);
