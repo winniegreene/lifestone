@@ -3,6 +3,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -20,6 +21,7 @@ public sealed partial class BuffCycle
     private const double NextReadSeconds = 1;
 
     private readonly List<DueLine> _dueLines = [];
+    private readonly List<(double Until, uint Price)> _later = []; // the lines that come due before a spent pool is full again
     private readonly HashSet<int> _passTried = [];
     private readonly HashSet<string> _unreadNoted = [];
     private readonly HashSet<string> _passUncast = []; // the lines of this pass the server answered without enchanting anything
@@ -234,8 +236,11 @@ public sealed partial class BuffCycle
         return into.Count;
     }
 
-    /// <summary>The mana of the lines that a pass has to cast now, whether or not the mana pays for them yet: no other spell of his takes it.</summary>
-    internal double ManaOwed(double now)
+    /// <summary>
+    /// The mana no other spell of his takes now: what the lines that a pass has to cast need, whether or not the mana pays for them yet. With <paramref name="ahead"/> also what those that stand need as they come due, less what comes back
+    /// until then, so that each finds the mana it would have found without that spell.
+    /// </summary>
+    internal double ManaOwed(double now, bool ahead)
     {
         if (!FromThePool || _state.Policy.NoOwnBuffs is not null || HandsLack() is not null)
         {
@@ -243,7 +248,32 @@ public sealed partial class BuffCycle
         }
 
         ReadDueLines(now, _options.RebuffMarginSeconds);
-        return _dueLines.Where(d => KeptUp(d.Line)).Sum(d => (double)d.Price);
+        var owed = _dueLines.Where(d => KeptUp(d.Line)).Sum(d => (double)d.Price);
+        return ahead && _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max) ? owed + OwedLater(now, max) : owed;
+    }
+
+    // What he has to hold now for the lines that stand, counted back from the last that comes due before a spent pool is full again. No pass waits for more than a full pool
+    private double OwedLater(double now, uint max)
+    {
+        var back = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(_state.Self.Qualities).Mana);
+        _later.Clear();
+        foreach (var w in _order)
+        {
+            if (HasPieces(w) && Wants(w) && KeptUp(w) && ActiveState(w, now, out _, out var left) && left - _options.RebuffMarginSeconds is > 0 and var until && until * back < max && !_dueLines.Exists(d => d.Line == w)
+                && Choose(w, out _) is >= 0 and var index && w.Infos[index] is { } info && (Worth(Blow(now, left), w, index, info) ?? double.Epsilon) > 0)
+            {
+                _later.Add((until, PriceOf(w, index, max, out _)));
+            }
+        }
+
+        _later.Sort(static (a, b) => b.Until.CompareTo(a.Until));
+        var (owed, at) = (0.0, double.PositiveInfinity);
+        foreach (var (until, price) in _later)
+        {
+            (owed, at) = (Math.Min(max, price + Math.Max(0, owed - (back * (at - until)))), until);
+        }
+
+        return Math.Max(0, owed - (back * at));
     }
 
     /// <summary>True when the pack holds what a cast of <paramref name="info"/> needs (<see cref="LevelFloor"/>).</summary>

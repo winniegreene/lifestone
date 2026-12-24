@@ -252,14 +252,45 @@ public sealed class SecondWindTests
         const uint ArmorSelf = 24;
         var rig = new WindRig(hunt, [WindRig.First, ArmorSelf]);
         _ = BuffPasses.Reading(rig.P.View, rig.P.Caster.Table, new BuffOptions(), rig.P.R.H.Log).RebuffDue(rig.P.Now, 60);
-        var owed = (uint)BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now);
+        var owed = (uint)BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now, ahead: true);
         Assert.True(owed > 0);
         rig.P.Caster.SetVitals(owed + 9, 0);
         _ = rig.Run(() => false, 20);
         Assert.True(rig.Rests && rig.Casts.Count == 0);
-        Assert.Equal(1, rig.Lines($"the spell waits: the lines of his own that are due need {owed} of his {owed + 9} mana"));
+        Assert.Equal(1, rig.Lines($"the spell waits: the lines of his own that are due now or soon need {owed} of his {owed + 9} mana"));
 
         rig.P.Caster.SetVitals(owed + 10, 0);
+        Assert.True(rig.Run(() => rig.Casts.Count > 0, 20));
+    }
+
+    /// <summary>A line of his own that stands finds the mana for its next cast as it comes due: what will not be back by then is held from now on. The spell goes with the rest of it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void His_own_line_that_comes_due_soon_has_its_mana_kept(bool hunt)
+    {
+        const uint ArmorSelf = 24;
+        const double Soon = 20;
+        var rig = new WindRig(hunt, [WindRig.First, ArmorSelf]);
+        var options = new BuffOptions();
+        _ = BuffPasses.Reading(rig.P.View, rig.P.Caster.Table, options, rig.P.R.H.Log);
+        double Owed(bool ahead) => BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now, ahead);
+        var price = Owed(ahead: false);
+        Assert.True(price > Soon * VitalsPolicy.ManaAtOne);
+
+        rig.Stands(ArmorSelf, options.RebuffMarginSeconds + (price / VitalsPolicy.ManaAtOne) + 60);
+        Assert.Equal((0, 0), (Owed(ahead: false), Owed(ahead: true))); // all of it is back before the line comes due
+
+        rig.Stands(ArmorSelf, options.RebuffMarginSeconds + Soon);
+        Assert.Equal(0, Owed(ahead: false));
+        Assert.Equal(price - (Soon * VitalsPolicy.ManaAtOne), Owed(ahead: true), 0.1);
+        rig.P.Caster.SetVitals((uint)Owed(ahead: true) + 9, 0);
+        _ = rig.Run(() => false, 5);
+        Assert.True(rig.Rests && rig.Casts.Count == 0);
+        Assert.True(rig.Lines("the spell waits: the lines of his own that are due now or soon need ") > 0);
+        Assert.Equal(1, rig.Wind.InFight(rig.P.View, rig.P.Caster.Table, rig.P.R.H.Log, rig.P.Now).Count); // for his life that mana is free
+
+        rig.P.Caster.SetVitals((uint)price + 10, 0);
         Assert.True(rig.Run(() => rig.Casts.Count > 0, 20));
     }
 

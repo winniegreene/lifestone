@@ -117,6 +117,14 @@ internal sealed class WindRig
         h.Reducer.OnCreateObject(h.Context, skulker with { Weenie = skulker.Weenie with { WeenieClassId = 7, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
     }
 
+    /// <summary>A spell of his own stands on him for <paramref name="seconds"/> more.</summary>
+    public void Stands(uint spell, double seconds)
+    {
+        var (mod, info) = (BuffStatMods.BySpell[spell], P.Caster.Table[spell]);
+        P.R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)spell, 1, (ushort)info.Category, 0, info.Power, 0.0, seconds, ActionHarness.Amy, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
+        P.R.Tick();
+    }
+
     /// <summary>The guard of every walk, trip and quest.</summary>
     public AutopilotVitalsGuard Guard()
     {

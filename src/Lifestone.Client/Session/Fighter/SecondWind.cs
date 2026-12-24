@@ -260,7 +260,7 @@ public sealed class SecondWind
             (_spells, _log, _foughtAt) = (spells, log, now);
             var (state, q) = (session.State, session.State.Self.Qualities);
             _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var most)
-                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now)) / pick.Mana)), pick.Seconds, BestKit(state, health - pick.Takes, most, pick.Gives, CombatModes.Melee).PerSecond) : default;
+                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now, ahead: false)) / pick.Mana)), pick.Seconds, BestKit(state, health - pick.Takes, most, pick.Gives, CombatModes.Melee).PerSecond) : default;
         }
 
         return _inFight;
@@ -638,7 +638,7 @@ public sealed class SecondWind
             return null;
         }
 
-        var owed = passes.ManaOwed(now);
+        var owed = passes.ManaOwed(now, ahead: !inFight); // in a fight for his life only what is due now goes before the spell
         var multipliers = VitalsPolicy.RegenMultipliers(q);
         var lying = PullRestRule.HealthStance(RestPosture.Lie);
         var uses = Uses(state, inFight);
@@ -653,7 +653,7 @@ public sealed class SecondWind
         var pick = StaminaWays.Pick(_levels, in input, out why);
         if (pick is null && owed > 0 && StaminaWays.Pick(_levels, input with { Mana = mana }, out _) is not null)
         {
-            why = string.Create(CultureInfo.InvariantCulture, $"the lines of his own that are due need {owed:0} of his {mana} mana");
+            why = string.Create(CultureInfo.InvariantCulture, $"the lines of his own that are due now or soon need {owed:0} of his {mana} mana");
         }
         else if (pick is null && uses.Free < uses.Left && HealCost(state, health, healthMax, staminaMax, mana - owed, uses.Left) is var all
             && StaminaWays.Pick(_levels, input with { HealSeconds = all.Seconds, HealStamina = all.Stamina, Repays = Math.Max(0, all.Most - taken) }, out _) is not null)
@@ -745,7 +745,7 @@ public sealed class SecondWind
         var rest = VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, PullRestRule.HealthStance(RestPosture.Lie), VitalsPolicy.RegenMultipliers(q).Stamina);
         var kit = Uses(state, inFight: false).Free > 0 ? BestKit(state, health, max, stamina).PerSecond : 0;
         var withKit = kit > 0 ? (1 / kit) + (FieldHeal.StaminaShare / rest) : double.PositiveInfinity;
-        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now) - (kit > 0 ? _pick.Level.Info.BaseMana : 0)) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
+        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now, ahead: true) - (kit > 0 ? _pick.Level.Info.BaseMana : 0)) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
     }
 
     /// <summary>Reads ACE's line of a transfer on oneself: "You cast X on yourself and lose N points of health and also gain M points of stamina".</summary>
