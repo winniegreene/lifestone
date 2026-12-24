@@ -389,6 +389,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private int _failureRepeats;
     private TypedRetry? _retry; // M5 7 D141: the typed failure whose one retry is under way (cleared when a station passes, or by the safe stop)
     private IDisposable? _diedSubscription;
+    private IDisposable? _blowSubscription; // a weapon's landed blows, one line each (NoteBlow)
     private IDisposable? _chatSubscription; // M5 7 S2b: the worn items' low and out lines for the mana watch
     private readonly WornManaWatch _manaWatch;
     private StationSpec? _spec;
@@ -997,6 +998,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _diedSubscription = null;
         _chatSubscription?.Dispose();
         _chatSubscription = null;
+        _blowSubscription?.Dispose();
+        _blowSubscription = null;
         _vitae.Dispose(); // M6 6 F2
         _deathTally?.Dispose();
     }
@@ -1025,6 +1028,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BeginRestartReads(); // M6 item 14: the hand-over and the bind's proof, before the audit reads them
         _diedSubscription = session.Events.Subscribe<PlayerDied>(OnDied);
         _chatSubscription = session.Events.Subscribe<ChatReceived>(OnChat); // M5 7 S2b
+        _blowSubscription = session.Events.Subscribe<CombatEvent>(NoteBlow);
         if (_deathTally is null)
         {
             _deathTally = new DeathTally();

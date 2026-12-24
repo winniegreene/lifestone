@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -606,7 +607,7 @@ internal sealed partial class AutopilotVitalsGuard
         ArgumentNullException.ThrowIfNull(session);
         _trend.Sample(session.State, clock);
         PictureOf(session); // M6 16 E2d, Q5: the session's one health picture hears from the guard's first sample
-        _kills.Read(session.ActionLog, session.State.Chat, _drainOwns);
+        _kills.Read(session.ActionLog, session.State.Chat, _drainOwns, BlowLog.Of(session.State));
         _kills.CycleSeconds = BoltSecondsNow(session, out _); // her damage a second on a kind is over the meter's bolt seconds
         ReadFlight(session);
         ReadKills(session, clock);
@@ -743,7 +744,7 @@ internal sealed partial class AutopilotVitalsGuard
 
             var walk = WalkTarget?.Invoke() is { } w && w.Guid == target ? w : _lastWalk is { } l && l.Guid == target ? l : null;
             var casts = _kills.CastsAt(at, target);
-            var known = walk ?? Track(o, Listed(o.Weenie.WeenieClassId), state.Chat.Total);
+            var known = walk ?? Track(o, Listed(o.Weenie.WeenieClassId), state);
             HealthRead read = default;
             var before = known is null ? 0u : HealthOf(session, known, clock, out read); // M6 16 Q5: the one picture (its health just before its death)
             if (walk is null && known is not null && casts > 1 && !(read.Known && PictureOf(session).HearingSince <= _kills.FirstCastAt(at, target)))
@@ -806,7 +807,7 @@ internal sealed partial class AutopilotVitalsGuard
 
             count++;
             var listed = Listed(o.Weenie.WeenieClassId);
-            var known = walk is not null && walk.Guid == o.Guid ? walk : Track(o, listed, state.Chat.Total);
+            var known = walk is not null && walk.Guid == o.Guid ? walk : Track(o, listed, state);
             if (known is null)
             {
                 unknown ??= $"'{o.Name}' 0x{o.Guid:X8}'s maximum health is known nowhere";
@@ -1389,7 +1390,7 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
-            if ((isWalk ? walk : Track(o, listed, state.Chat.Total)) is not { } known)
+            if ((isWalk ? walk : Track(o, listed, state)) is not { } known)
             {
                 continue;
             }
@@ -1449,7 +1450,7 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     /// <summary>The guard's tracking of <paramref name="o"/> (made on first sight from its facts: the ground's target's, else the profiles' and the world database's table), or null when its maximum health is known nowhere (named once).</summary>
-    private KnownTargetHealth? Track(WorldObject o, GroundTarget? listed, long chatTotal)
+    private KnownTargetHealth? Track(WorldObject o, GroundTarget? listed, GameState state)
     {
         if (_known.TryGetValue(o.Guid, out var known))
         {
@@ -1478,7 +1479,7 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         var defence = listed is { MagicDefence: > 0 } ? listed.MagicDefence : Bestiary.Find(wcid)?.Defence.MagicDefence ?? 0; // M6 16 E1b: a row that gives no magic_defence (the den's avoided kinds) is read on in the bestiary, as the fight's read does (FightScenario.TargetStatsOf)
-        known = new KnownTargetHealth(o.Guid, wcid, o.Name ?? "creature", max, defence, string.Create(CultureInfo.InvariantCulture, $"weenie {wcid}, {source}, Magic Defense {defence}; the guard's tracking"), chatTotal) { CountsLines = false };
+        known = new KnownTargetHealth(o.Guid, wcid, o.Name ?? "creature", max, defence, string.Create(CultureInfo.InvariantCulture, $"weenie {wcid}, {source}, Magic Defense {defence}; the guard's tracking"), state.Chat.Total, BlowLog.Of(state)?.Total ?? 0) { CountsLines = false };
         _known[o.Guid] = known;
         return known;
     }

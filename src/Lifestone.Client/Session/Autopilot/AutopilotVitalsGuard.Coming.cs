@@ -50,7 +50,7 @@ internal sealed partial class AutopilotVitalsGuard
         double? health = null;
         double? kill = null;
         string killWords;
-        if (Track(o, Listed(wcid), state.Chat.Total) is not { } known)
+        if (Track(o, Listed(wcid), state) is not { } known)
         {
             killWords = "its maximum health is known nowhere";
         }

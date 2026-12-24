@@ -31,6 +31,7 @@ public sealed partial class FightScenario
     private string _emergencyName = string.Empty;
     private readonly HashSet<uint> _drainedSinceAnswer = [];
     private IDisposable? _healChatSubscription;
+    private IDisposable? _blowSubscription;
     private readonly Dictionary<uint, (ActionHandle Handle, double At)> _healthAsks = [];
     private uint _finishGuid;
     private int _emergencyUndrainable;
@@ -371,6 +372,7 @@ public sealed partial class FightScenario
     private void SubscribeHeals(IGameSessionView session)
     {
         _healChatSubscription ??= session.Events.Subscribe<ChatReceived>(OnHealChat);
+        _blowSubscription ??= session.Events.Subscribe<CombatEvent>(OnBlow);
         _liveHealthSubscription ??= session.Events.Subscribe<HealthUpdated>(OnLiveHealth); // M5 7 F20
     }
 
@@ -378,6 +380,8 @@ public sealed partial class FightScenario
     {
         _healChatSubscription?.Dispose();
         _healChatSubscription = null;
+        _blowSubscription?.Dispose();
+        _blowSubscription = null;
         _liveHealthSubscription?.Dispose();
         _liveHealthSubscription = null;
     }
@@ -473,6 +477,15 @@ public sealed partial class FightScenario
         var verbEnd = text.IndexOf(' ', 4);
         var forAt = text.LastIndexOf(" for ", StringComparison.Ordinal);
         return text.StartsWith("You ", StringComparison.Ordinal) && verbEnd > 0 && forAt > verbEnd ? text[(verbEnd + 1)..forAt] : string.Empty;
+    }
+
+    // A weapon's blow takes its damage off the creature's live health, as a war spell's line does.
+    private void OnBlow(in CombatEvent e)
+    {
+        if (e.Kind == CombatEventKind.AttackLanded && e.Damage > 0 && _view is { } view && BlowLog.TargetOf(view, e.Who) is var struck and not 0)
+        {
+            AddDealt(struck, (int)e.Damage);
+        }
     }
 
     /// <summary>
