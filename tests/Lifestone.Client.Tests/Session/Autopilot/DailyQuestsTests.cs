@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
@@ -16,7 +17,7 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
-/// The three daily kill tasks (<c>--daily-quests</c>, <see cref="DailyQuests"/>): the files and the way to Kryst, the rule's calls, the giver's time left, the option, and the home pass over the scripted ACE and the dial
+/// The daily kill tasks (<c>--daily-quests</c>, <see cref="DailyQuests"/>): the files and the way to Kryst, the rule's calls, the giver's time left, the option, and the home pass over the scripted ACE and the dial
 /// (<see cref="AutopilotMoveOnLoopTests.Climb"/>, as <c>KillTaskLadderTests</c>): off says nothing, report says and does nothing, on arms a due daily, and his wait sets it aside until his time.
 /// </summary>
 public sealed class DailyQuestsTests(ITestOutputHelper output)
@@ -35,6 +36,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("aidene-iron-spined-chittick-kill-task", 31645u, "Aidene", 50, 22506u, "Iron Spined Chittick", "island", 59_000_000L, "tusker-island-chitticks", 53)]
     [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 45)]
     [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 35)]
     [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege, 40)]
@@ -46,7 +48,12 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal((giver, giverName), (q.Giver!.Wcid!.Value, q.Giver.Name));
         Assert.Equal([QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Kill, QuestStepKind.Go, QuestStepKind.Talk], q.Steps.Select(s => s.Kind));
         Assert.Equal(72000, q.TimerSeconds);
-        Assert.Equal(new QuestLevel(floor, null) { EarlyHunt = key == Massein ? new EarlyHunt(45, 170, "electric", 5, 1320) : null }, q.Level);
+        Assert.Equal(new QuestLevel(floor, null) { EarlyHunt = key switch
+        {
+            Massein => new EarlyHunt(45, 170, "electric", 5, 1320),
+            "aidene-iron-spined-chittick-kill-task" => new EarlyHunt(90, 220, "pierce", 6, 1320) { CompanionWcid = 22747 },
+            _ => null,
+        } }, q.Level);
         Assert.Equal(fixedXp, q.Experience!.Amount);
 
         var arm = q.Steps[1];
@@ -143,7 +150,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         var timers = new QuestTimers("Test");
         foreach (var q in DailyQuests.All)
         {
-            var read = DailyQuests.Judge(q, 80, timers, Now);
+            var read = DailyQuests.Judge(q, 90, timers, Now);
             output.WriteLine($"{q.Key}: {read.Call}: {read.Why}");
             if (q.Key == Zahir)
             {
@@ -155,7 +162,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
                 Assert.Equal(DailyCall.Take, read.Call);
             }
 
-            var plain = AutopilotPlain.Daily(read, 80, Now);
+            var plain = AutopilotPlain.Daily(read, 90, Now);
             output.WriteLine(plain);
             Assert.Null(AutopilotPlain.Jargon(plain));
         }
@@ -202,6 +209,9 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Refuse("spell_level", 99);
         Refuse("health", 0);
         Refuse("protection_seconds", 0);
+        Refuse("companion_wcid", 0);
+        var mixed = QuestCatalog.Get("aidene-iron-spined-chittick-kill-task");
+        Assert.Equal(mixed.Level, QuestCatalog.Parse(mixed.Key + ".json", ErrandCompiler.Json(mixed)).Level);
     }
 
     [Fact]
@@ -229,6 +239,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
 
         r.Tick();
         Assert.Contains("Armor Self", Refusal(), StringComparison.Ordinal);
+        Assert.True(DailyHuntReadiness.NeedsUpgrade(hunt, cycle, Now()));
         Assert.True(cycle.Start(Now()));
         var status = BuffStatus.Running;
         while (status == BuffStatus.Running && Now() < 600)
@@ -241,6 +252,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
 
         Assert.Equal(BuffStatus.Done, status);
         Assert.Null(Refusal());
+        Assert.False(DailyHuntReadiness.NeedsUpgrade(hunt, cycle, Now()));
         caster.SetHealth(169);
         r.Tick();
         Assert.Contains("health", Refusal(), StringComparison.Ordinal);
@@ -265,6 +277,37 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Contains(bane, Refusal(), StringComparison.Ordinal);
         ledger.RecordRemaining(boot, bane, spells[4].Id, 1320, Now());
         Assert.Null(Refusal());
+    }
+
+    [Theory]
+    [InlineData(0.60, 0.596, true)]
+    [InlineData(0.59, 0.80, false)]
+    [InlineData(0.80, 0.515, false)]
+    public void The_mixed_hunt_needs_repeatable_bolts_and_a_likely_opener(double bolt, double life, bool ready) =>
+        Assert.Equal(ready, DailyHuntReadiness.CanLand(bolt, life));
+
+    [Fact]
+    public void Mixed_hunting_checks_both_capacity_and_current_health_after_a_buff_raises_the_maximum()
+    {
+        var hunt = QuestCatalog.Get("aidene-iron-spined-chittick-kill-task").Level!.EarlyHunt!;
+        Assert.Null(DailyHuntReadiness.HealthRefusal(hunt, 217, 224));
+        Assert.NotNull(DailyHuntReadiness.HealthRefusal(hunt, 218, 218));
+        Assert.NotNull(DailyHuntReadiness.HealthRefusal(hunt, 199, 224));
+    }
+
+    [Fact]
+    public void Aidene_checks_level_then_waits_twenty_hours_after_payment()
+    {
+        var quest = QuestCatalog.Get("aidene-iron-spined-chittick-kill-task");
+        var timers = new QuestTimers("Test");
+        Assert.Equal(DailyCall.OutOfBand, DailyQuests.Judge(quest, 52, timers, Now).Call);
+        Assert.Equal(DailyCall.NotReady, DailyQuests.Judge(quest, 53, timers, Now).Call);
+        Assert.Equal(DailyCall.NotReady, DailyQuests.Judge(quest, 89, timers, Now, _ => "missing blade protection").Call);
+        Assert.Equal(DailyCall.Take, DailyQuests.Judge(quest, 55, timers, Now, _ => null).Call);
+        Assert.Equal(DailyCall.Take, DailyQuests.Judge(quest, 90, timers, Now).Call);
+        timers.Complete(quest, Now, QuestTimers.HowReply);
+        Assert.Equal(DailyCall.NotDue, DailyQuests.Judge(quest, 91, timers, Now.AddHours(20).AddSeconds(-1)).Call);
+        Assert.Equal(DailyCall.Take, DailyQuests.Judge(quest, 91, timers, Now.AddHours(20)).Call);
     }
 
     [Fact]
@@ -387,7 +430,9 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Equal(DailyQuests.Option, AutopilotOptions.DailyQuestsOption);
 
         Assert.All(DailyQuests.All, q => Assert.False(AutopilotSettingsFile.IsKillTask(q), q.Key));
-        Assert.All(DailyQuests.Keys, k => Assert.Contains(AutopilotSettingsFile.QuestDefaults(), d => d.Key == k && d.Value == AutopilotQuestUse.Auto)); // the option stays the master switch; the line is the quest's own word
+        var defaults = AutopilotSettingsFile.QuestDefaults().ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        Assert.All(DailyQuests.Keys, k => Assert.Equal(
+            AutopilotQuestUse.Auto, defaults[k]));
     }
 
     private AutopilotGroundRules? _file; // a test's settings file: her quest picks then go by its [Quests] words
@@ -577,6 +622,31 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         var view = c.World.Trip.View;
         Assert.NotEqual(Barracks, AutopilotHostLogic.MoveOnGround(view, null, out _, killTasks: [task], holds: holds)?.Key);
         Assert.Equal(Barracks, AutopilotHostLogic.MoveOnGround(view, null, out _, killTasks: [task], holds: new ApproachHolds())?.Key);
+    }
+
+    [Fact]
+    public void The_fallback_hunt_returns_to_an_interrupted_daily_at_the_same_level_without_a_second_talk()
+    {
+        // Rothe uses an outdoor ground that is not one of the ordinary ladder rungs.
+        var task = new LadderKillTask(QuestCatalog.Get(Rothe)) { DailyOn = true };
+        var (c, talks) = Climb(DailyQuestMode.On, task);
+        c.World.Level(44);
+        var holds = c.Options.ApproachHolds;
+        task.Read(new(0, ChatKind.System, 0, null, 0, "You have killed 10 Tumerok Gladiators! You must kill 25 to complete your task."), c.World.Trip.Context().Log);
+        Assert.Equal(10, task.Counter);
+        holds.GiveUp(Siege, "retreat", kind: GroundFailure.FightRetreat);
+        c.Press();
+        c.Run(x => x.FightsOn(x.Ground.Key), frames: 1500);
+        Assert.True(c.FightsOn(c.Ground.Key), string.Join(Environment.NewLine, c.Lines.TakeLast(12)));
+        Assert.NotEqual(Siege, c.Ground.Key);
+        Assert.NotNull(holds.GivenUpOf(Siege));
+        var resume = holds.Clock() + SetAsides.CycleSeconds;
+        holds.Clock = () => resume;
+        c.Run(x => x.Ground.Key == Siege, frames: 800);
+        Assert.Equal(Siege, c.Ground.Key);
+        Assert.Equal((KillTaskPhase.Armed, 10), (task.Phase, task.Counter));
+        Assert.Empty(talks);
+        Assert.Empty(c.Stopped);
     }
 
     [Fact]

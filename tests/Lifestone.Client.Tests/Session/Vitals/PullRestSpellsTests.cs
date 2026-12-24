@@ -120,7 +120,35 @@ public sealed class PullRestSpellsTests
         Assert.Equal(PullRestSpellMove.Press, PullRestSpells.Decide(f with { StaminaFloor = 258 }).Move);
         Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { StaminaFloor = 259 }).Move);
         Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Now = new(8, 144, 4.13) }).Move);
-        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Stamina = 330 }).Move);
+        Assert.Equal(PullRestSpellMove.Press, PullRestSpells.Decide(f with { Stamina = 330 }).Move);
+    }
+
+    [Fact]
+    public void Candidate_two_uses_one_safe_conversion_below_the_share_when_no_refill_is_available()
+    {
+        // Candidate 2's one-window.log at 14:07:53 UTC in Tusker Armory.
+        var f = new PullRestSpellInput
+        {
+            Mana = 132, ManaMax = 385, ManaNeed = 151,
+            Stamina = 324, StaminaMax = 370, PressShare = PullRestRule.PressStaminaShare,
+            Now = new(231.8, 144, 3.38), AtShare = new(231.8, 145, 3.38),
+            RestStaminaPerSecond = 1.29, RestManaPerSecond = 0.25,
+        };
+
+        var d = PullRestSpells.Decide(f with { StaminaTarget = 180 });
+        Assert.Equal(PullRestSpellMove.Press, d.Move);
+        Assert.Equal(PullRestSpells.SinglePress, d.Why);
+        Assert.Equal(9u, d.WaitFor);
+        Assert.Equal(3.38, d.SpellSeconds);
+        Assert.Equal(76, d.RegenSeconds);
+        Assert.True(d.SpellSeconds < d.RestSeconds);
+
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { StaminaTarget = 181 }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { StaminaFloor = 181 }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Now = f.Now with { Net = 18 } }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Now = f.Now with { Seconds = double.NaN } }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { RestManaPerSecond = 10 }).Move);
+        Assert.Equal(PullRestSpellMove.None, PullRestSpells.Decide(f with { Now = f.Now with { Seconds = 11 } }).Move);
     }
 
     [Fact]

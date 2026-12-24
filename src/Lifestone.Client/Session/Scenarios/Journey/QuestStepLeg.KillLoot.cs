@@ -25,7 +25,7 @@ public abstract partial class QuestStepLeg
     /// </summary>
     public const double KillLootWalkMetres = FightOptions.DefaultLootRadiusMetres;
 
-    private readonly HashSet<uint> _openedLoot = [];
+    private readonly HashSet<uint> _claimedCorpses = [];
     private string? _noRoomSaidIn;
 
     /// <summary>The most seconds one corpse's loot may hold the quest (the walk, the open, the pick-ups at about 2.8 s each, the close). Lifestone's own, the fight's value (<c>FightScenario.LootStep.CorpseSeconds</c>).</summary>
@@ -36,21 +36,31 @@ public abstract partial class QuestStepLeg
     private bool _heldLootSaid;
 
     /// <summary>A creature the skirmish killed and whose corpse is not looted yet.</summary>
-    private readonly record struct SlainCreature(uint Guid, string Name, CellFrame At, double Time);
+    private readonly record struct SlainCreature(uint Guid, string Name, CellFrame At, double Time, CellFrame? ReportedPosition, Victim? Victim);
 
     void ISkirmishHost.Killed(uint guid, string name)
     {
         ForgetAttacker(name);
-        var at = S.State.Objects.TryGet(guid, out var o) && o.Position is { } where ? where : S.State.Self.Position;
+        var victim = _victim?.Guid == guid ? _victim : null;
+        var reported = S.State.Objects.TryGet(guid, out var o) ? o.Position : null;
+        var at = o is not null ? S.Live.At(o) ?? reported : null;
+        at ??= victim?.LastSeen ?? S.State.Self.Position;
         if (at is not { } place)
         {
             return;
         }
 
         HuntTour?.Killed(WcidOf(guid), place.CellId, S.Clock.Now, guid);
-        if (Context.Facts.KillLoot is not null)
+        if (victim is not null)
         {
-            _slain.Add(new SlainCreature(guid, name, place, S.Clock.Now));
+            victim.KilledAt = S.Clock.Now;
+            victim.LastSeen = place;
+            victim.ReportedPosition = reported;
+        }
+
+        if (Context.Facts.KillLoot is not null && !_slain.Exists(kill => kill.Guid == guid))
+        {
+            _slain.Add(new SlainCreature(guid, name, place, S.Clock.Now, reported, victim));
         }
     }
 
@@ -119,21 +129,30 @@ public abstract partial class QuestStepLeg
         var started = S.Clock.Now;
         bool StopLoot() => LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
 
-        // A previous kill with the same name can still be visible while the server
-        // is creating this corpse. Allow for the kill report arriving second.
-        uint FindCorpse() => CorpseNear(kill.Name, kill.At, KillLootSearchMetres, kill.Time - CorpseSeconds, _openedLoot);
-        foreach (var h in Until(() => StopLoot() || FindCorpse() != 0, CorpseSeconds)) { yield return h; }
+        uint corpse = 0;
+        while (!StopLoot()
+            && (corpse = CorpseSearch.Find(S.State, kill.Name, kill.At, kill.Time, CorpseSeconds, KillLootSearchMetres,
+                _claimedCorpses.Contains, kill.ReportedPosition)) == 0
+            && CorpseSearch.Waiting(S.Clock.Now, kill.Time, CorpseSeconds))
+        {
+            yield return null;
+        }
+
         if (StopLoot())
         {
             yield break;
         }
 
-
-        var corpse = FindCorpse();
         if (corpse == 0)
         {
             Log(string.Create(c, $"loot: no '{MageLootRules.CorpseNameOf(kill.Name)}' within {KillLootSearchMetres:0} m of where '{kill.Name}' 0x{kill.Guid:X8} died appeared within {CorpseSeconds:0} s: left"));
             yield break;
+        }
+
+        _claimedCorpses.Add(corpse);
+        if (kill.Victim is { } victim)
+        {
+            victim.Corpse = corpse;
         }
 
         var corpseName = NameOf(corpse);
@@ -224,7 +243,6 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        _openedLoot.Add(corpse);
         foreach (var h in Until(() => StopLoot() || (S.State.Containers.Viewed is { } v && v.Guid == corpse && v.Entries.All(e => e.Resolved)), CorpseLooter.UnresolvedCapSeconds)) { yield return h; }
 
         if (!StopLoot() && S.State.Containers.Viewed is { } contents && contents.Guid == corpse)

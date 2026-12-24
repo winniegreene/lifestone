@@ -86,6 +86,9 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
 
     /// <summary>Use a steady walk in the rooms of a crowded building. Keep the normal pace outdoors.</summary>
     public bool WalkIndoors { get; init; }
+
+    /// <summary>Return a blocked lane to the caller as soon as the plan finds that a body closes it.</summary>
+    public bool SkipNpcLaneWait { get; init; }
 }
 
 /// <summary>

@@ -184,6 +184,9 @@ internal interface ISkirmishHost
 /// <summary>How a step for a line ended (<see cref="ISkirmishHost.StepForLine"/>).</summary>
 internal sealed class LineStepResult
 {
+    /// <summary>A usable Harm spell can answer a blocked lane without waiting for it to clear.</summary>
+    public bool CanHarm { get; init; }
+
     /// <summary>Why the walk did not arrive, or null when it did.</summary>
     public string? Failure { get; set; }
 }

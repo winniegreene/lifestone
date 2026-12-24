@@ -55,7 +55,7 @@ internal static class Packs
                     return null;
                 }
 
-                var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand); // the client's war pick at this creature (WarCap.LiveSpells)
+                var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand, options.Distance); // the client's war pick at this creature (WarCap.LiveSpells)
                 var (best, pick, plan) = options.Healed ? Ranking.ChooseWithPlan(her, monster, bolts, options) : Ranking.ChooseBoth(her, monster, bolts, options) is var (b, p) ? (b, p, (FightPlan?)null) : default;
                 if (best is { } chosen && pick is { } picked)
                 {

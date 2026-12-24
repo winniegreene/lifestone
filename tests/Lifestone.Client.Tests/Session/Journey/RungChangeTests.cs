@@ -2510,6 +2510,25 @@ public sealed partial class RungChangeTests
         Assert.Equal(0, travel.Places);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_supply_trip_returns_to_the_Chitticks_by_the_Barracks_with_no_place_budget(bool cheatFree)
+    {
+        var ground = GroundCatalog.Get("tusker-island-chitticks");
+        var t = new RungRig(level: 85);
+        t.R.H.State.Policy = cheatFree ? Policies.Climber() : Policies.TestClimber();
+        t.Portals(Routes, "holtburg-to-network", "network-to-facility-hub", "hub-barracks");
+        var (travel, context) = t.Journey(ground);
+        Assert.Equal(0, context.Facts.TeleportBudget);
+
+        using var back = travel.GoTo(t.Session, new TravelRequest(ground.ArrivalDestination(), TravelPurpose.Ground), t.Now);
+        Assert.Equal(TravelStatus.Arrived, t.RunLeg(back));
+        Assert.Equal(ground.ArrivalLandblock(), t.Landblock);
+        Assert.Contains(t.Lines("journey travel: the travel rule: direction=out way=rung-change ground=tusker-island-chitticks "), l => l.Contains(" route=by-barracks;", StringComparison.Ordinal));
+        Assert.Equal((0, 0, 0), (t.Places, travel.Places, travel.Refused));
+    }
+
     [Fact]
     public void A_trip_started_in_a_routed_ground_at_20_recalls_home_and_comes_back_by_the_Facility_Hub()
     {

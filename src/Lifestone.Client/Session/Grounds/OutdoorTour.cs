@@ -87,6 +87,12 @@ public sealed class OutdoorTour : IGroundTour
     /// <param name="cell">The outdoor cell id.</param>
     public OutdoorCell? CellOf(uint cell)
     {
+        // A return leg can use a different spot in the same outdoor cell.
+        if (_offered >= 0 && _cells[_offered].Cell == cell)
+        {
+            return _cells[_offered];
+        }
+
         for (var i = 0; i < _cells.Count; i++)
         {
             if (_cells[i].Cell == cell)

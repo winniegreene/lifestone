@@ -126,12 +126,8 @@ internal static class OpenerPick
     public static FightSnapshot Snapshot(OpenerFacts f, uint boltId, string? element, double targetFraction) =>
         Snapshot(f, boltId, element, targetFraction, true, 0, 0, f.Vitals.Mana, out _, out _);
 
-    private static FightSnapshot Snapshot(OpenerFacts f, uint boltId, string? element, double targetFraction, bool opens,
-        uint landed, double remainingSeconds, uint mana, out FightPicker picker, out WarOption? finisher)
+    private static FightSnapshot Target(OpenerFacts f, double targetFraction, uint mana)
     {
-        ArgumentNullException.ThrowIfNull(f);
-        picker = new FightPicker(NullLogSink.Instance, "fight-sim") { Rows = f.Rows };
-        finisher = null;
         var s = default(FightSnapshot);
         var (health, stamina, maximum) = f.Vitals;
         (s.Health, s.HealthMax, s.Stamina, s.StaminaMax, s.Mana, s.ManaMax) = (health, health, stamina, stamina, mana, maximum);
@@ -139,6 +135,33 @@ internal static class OpenerPick
         (s.TargetGuid, s.TargetName, s.TargetHealthFraction, s.TargetMaxHealth, s.TargetMagicDefense, s.Distance, s.LineClear) = (1, f.TargetName, targetFraction, f.TargetMaxHealth, f.TargetMagicDefense, f.Distance, true);
         s.TargetHealthSource = "fight-sim";
         s.TargetHealthDrainResistance = f.TargetHealthDrainResistance;
+        return s;
+    }
+
+    private static ForecastAttack Attack(OpenerFacts f) =>
+        new(id => f.Spells.GetValueOrDefault(id), f.Knows, f.Rows, CastChance, WarCap.LiveCap(f.WarSkill))
+        {
+            LifeInitPlusRanks = f.LifeInitPlusRanks,
+            ShortOf = f.ShortOf,
+            Floor = f.Floor,
+            BoltCycle = f.BoltCastSeconds,
+            OpenerCycle = f.DebuffCastSeconds,
+        };
+
+    internal static BoltPick? Element(OpenerFacts f, IReadOnlyList<BoltPick> lines)
+    {
+        var picker = new FightPicker(NullLogSink.Instance, "fight-sim") { Rows = f.Rows };
+        return FightScenario.PlanElement(lines, f.Wcid, f.Caster ?? CasterWar.None, f.WarInitPlusRanks,
+            Target(f, 1, f.Vitals.Mana), Attack(f), picker, castCycle: f.BoltCycle)?.Bolt;
+    }
+
+    private static FightSnapshot Snapshot(OpenerFacts f, uint boltId, string? element, double targetFraction, bool opens,
+        uint landed, double remainingSeconds, uint mana, out FightPicker picker, out WarOption? finisher)
+    {
+        ArgumentNullException.ThrowIfNull(f);
+        picker = new FightPicker(NullLogSink.Instance, "fight-sim") { Rows = f.Rows };
+        finisher = null;
+        var s = Target(f, targetFraction, mana);
         if (!f.Spells.TryGetValue(boltId, out var top) || !WarSpellData.TryGet(boltId, out var row))
         {
             return s;
@@ -151,14 +174,7 @@ internal static class OpenerPick
 
         var bolt = FightScenario.WarOptionOf(top, top.Name, row, f.WarInitPlusRanks);
         var elementName = element ?? BoltElement.OfBolt(boltId);
-        var attack = new ForecastAttack(id => f.Spells.GetValueOrDefault(id), f.Knows, f.Rows, CastChance, WarCap.LiveCap(f.WarSkill))
-        {
-            LifeInitPlusRanks = f.LifeInitPlusRanks,
-            ShortOf = f.ShortOf,
-            Floor = f.Floor,
-            BoltCycle = f.BoltCastSeconds,
-            OpenerCycle = f.DebuffCastSeconds,
-        };
+        var attack = Attack(f);
         if (targetFraction is > 0 and < 1 && row is { Kind: WarKind.Bolt, Level: > 1 } &&
             BoltElement.ElementOfSpell(boltId) is { } line && f.WarOptions.Count > 0)
         {
@@ -167,7 +183,7 @@ internal static class OpenerPick
             var target = s.TargetGuid;
             var shot = WarBoltPick.CheaperFinisher(book, top, row, line, f.WarSkill, f.ManaConversion, ForecastAttack.Rating(f.Caster, f.Wcid, line, f.DamageRating),
                 targetFraction * f.TargetMaxHealth, f.Distance, f.BoltCycle ?? (_ => FightScenario.DebuffCastSeed(Estimates.Settings)),
-                vulnerability: arrival => ledger.BoltMultiplier(target, line, arrival));
+                vulnerability: arrival => ledger.BoltMultiplier(target, line, arrival, f.Caster?.Cleaving(line) ?? 1));
             if (shot is not null && WarSpellData.TryGet(shot.Id, out var lower))
             {
                 finisher = bolt = FightScenario.WarOptionOf(shot, top.Name, lower, f.WarInitPlusRanks);

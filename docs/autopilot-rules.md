@@ -215,8 +215,9 @@ its figures are [hazzard.md](hazzard.md).
 - **A ground that fails her is set aside once for a buff cycle** (the owner, 2026-12-15; session.md section 213.4). Any
   failure to reach or hold a ground she chose herself, the ladder's choice or an errand's (a daily kill task's ground,
   the wand's hunt), sets it aside for one full buff cycle (45 minutes) at the first failure. There is no counter and no
-  second try for her own choice. After the cycle she may try it again the next time the ladder, or the errand's check, chooses a ground at
-  a departure from town. Every failure is treated the same: a retreat on the ground, a retreat on the trip out from
+  second try for her own choice. When an armed daily wins the ground choice again, she ends the fallback hunt at
+  the next lull and checks the route with the existing counter. She can return at the same level, without a shopping
+  trip. Other grounds are reconsidered at a departure from town. Every failure is treated the same: a retreat on the ground, a retreat on the trip out from
   home (she is home and alive, so no recovery is spent and the run goes on), a race lost on the way in, the walk giving
   up, the vitals guard's leave from the ground, and a death there; for a kill task's ground also a station of the way
   there or of the hunt there that ends in a failure of its own. A death's set-aside does not hold the trip for her
@@ -472,12 +473,20 @@ its figures are [hazzard.md](hazzard.md).
   Mastery Self of the roll's skill that she knows, and her chance is weighed with it counted.
 - **Alchemy** (M6 D136; confirmed 2026-11-22). Her level-up credits bank. She trains Alchemy from them only when a job
   she takes needs it (the Atlan wand is the first). It is never trained at creation and never granted.
+- **Qwinnie's M7 skill change** uses `downgrade-alchemy = 79` in `[Quests]` and
+  `melee_defense_from_level = 80` in `[Settings]`. At 79 she banks XP, including the Alchemy refund.
+  Once the Atlan wand is recorded complete and Alchemy is trained, the next eligible errand takes her
+  through Eastham and Midhill Cottages to the Temple of Forgetfulness. The usual quest and gear checks
+  still apply. Completing a one-time recipe removes it from the credit order.
+  At 80 she resumes spending. The credit plan trains Melee Defense when she has its ten credits.
+  Newly trained skills get the normal XP floor. If the trip finishes at 80 or later, she checks her
+  credits again that level. A completed downgrade stays completed across logins.
 - **Lockpick** (2026-11-27; session.md section 80, "A skill, a lock, a lever and a deadline"). She trains Lockpick only
   at the start of an ordered quest that needs it (the file's `needs_skill`), and raises it with her unspent experience to
   the level the file asks. Her credit order and her level-up spend never train or raise it, not even by the every-skill
   floor. When her credits or experience fall short, the order is refused and nothing is spent.
 - **Downgrading a skill** (2026-11-27; session.md section 80, "Downgrading a skill"). She lowers a skill one step
-  (specialized to trained, or trained to untrained) only when ordered by name (`downgrade-<skill>`), at the Temple of
+  (specialized to trained, or trained to untrained) when ordered by name (`downgrade-<skill>`), at the Temple of
   Forgetfulness. The Lockpick order never does it for her: short of credits it only refuses. A downgrade is refused,
   with nothing spent, when the skill is untrained, when the game keeps it trained, when an augmentation holds it
   specialized, when a quest she may still run needs it, when she wields something that needs it, and when the
@@ -1273,6 +1282,10 @@ carries, and its quests' words decide which quests she runs by herself or by an 
     Koji's buffs while he covers her. A higher rank she can cast at the planned chance counts,
     including VII and VIII learned from loot. For example, a reliable Force Bolt VI lets her
     leave for Zahir without buying Force Bolt V.
+  - **Completed hunts can be turned in immediately.** A missing attack spell can delay taking
+    a new hunt. Once the counter is complete or she holds the required items, it cannot delay
+    collecting the reward. Orders and resumed quests check only the hunts still ahead.
+    Travel safety, quest timers and the giver's confirmation still apply.
   - **Oorjit's daily is by command in Qwinnie's template.** She takes the Resonant Portal, speaks to Oorjit,
     kills 100 roaming wisps and returns on foot. The reward is 20% of the XP between levels at turn-in, capped at
     20M (ACE World v0.9.296, emote 57708). Level 50 opens the portal. See [Outdoor hunting](outdoor-hunting.md)
@@ -1297,7 +1310,8 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   This replaces the two rate rules that asked a later round to pay more an hour than her ground (the kill task's of
   2026-11-19 and the dailies' of 2026-12-09), measured over the run's whole history: both are gone.
 - **The daily kill tasks** include Zahir's elementals, Corporal Massein's Mosswart Townsfolk,
-  Lieutenant Rothe's Tumerok Gladiators and Oorjit's Crystalline Wisps. She takes them again when their
+  Lieutenant Rothe's Tumerok Gladiators, Oorjit's Crystalline Wisps and [Aidene's Iron Spined Chitticks](outdoor-hunting.md#aidenes-chittick-hunt).
+  Qwinnie's sprint takes Aidene by order only. When enabled, Aidene opens at 53 with a live gear, buff and mixed group check before level 90. She takes enabled dailies again when their
   20-hour timers allow, when her level is in the
   band the simulator proved and her file's levels for the daily hold her level ("Repeats by level window"). A kind the simulator reads Deadly is
   never hunted. Her settings file's `daily_quests` decides them, and `--daily-quests` overrides it for a run

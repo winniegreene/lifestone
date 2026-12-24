@@ -1,0 +1,658 @@
+{
+  "key": "tusker-island-chitticks",
+  "name": "Tusker Island Chitticks",
+  "kind": "outdoor",
+  "sources": {
+    "landblocks": "Western Tusker Island from EC7D to EC80, the north beach at ED80 and the northwest shore to E97D. Include EC81 and ED81 for shots across the boundary.",
+    "arrival": "From the Tusker Barracks drop, cross the inlet to EC7F between the two rows of beach encounters. The first stop is on level ground at z 12.",
+    "walk": "not used by an outdoor ground: the hunt's cell travels are the travel seam's point goals (HuntScenario.NextCell, TravelPurpose.Cell), not a room-graph walk; these are the dungeon walk's defaults (no doorways, stop within 1.0 m, no dwell, a leg at most WayfindScenario.LegMarginSeconds = 300 s)",
+    "storeys": "none: an outdoor ground has no storeys",
+    "no_go": "none: the hunt keeps out of no cell by a list; it keeps to dry, walkable terrain (outdoor.cells[].terrain and HuntGround.SeekHeight)",
+    "targets": "none: an outdoor ground's creatures are outdoor.creatures",
+    "level_band": "Iron Spined Chittick 22506 is level 115 (weenie_properties_int type 25) and carries IronSpinedChittickKills (weenie_properties_string type 45).",
+    "portal": "Take the Facility Hub portal to the Tusker Barracks, then run west on the surface. See travel-routes.json.",
+    "home": "Holtburg, as every ground: her lifestone in cell 0xA9B40019 (TravelStations.HoltburgLifestone); the ground is left by Lifestone Recall or the travel file's way home",
+    "vendors": "none: the hunt's selling and its kit buying are the journey's shop stations at Holtburg (HuntOptions, ShopStations), not this profile",
+    "spell_plan": "The mage chooses her bolt from the target's resists.",
+    "components": "none: no spell plan, no components",
+    "supplies": "none: an outdoor ground buys nothing from its profile (D48, m5-plan.md section 4.5 row m0): the hunters shop at the journey stations at Holtburg (HuntOptions, ShopStations) and carry no spell components, so the section is empty: no stock lines, no kit and a purse of 0; burden_trip_percent 90 is the section default and is not used by an outdoor ground",
+    "hold_spots": "none: today's hunt stands at its cells and holds no spot",
+    "respawn": "ACE World weenie_properties_generator rows 7435, 7446, 7590 and 7601 have delay 600 s. These outdoor rolls have no fixed monster slots.",
+    "tour": "none: the hunt visits outdoor.cells in their order",
+    "outdoor": "ACE World v0.9.296 encounter rows and ACE Landblock.SpawnEncounters place the generators at 24 m grid vertices clamped to 0.5-191.5 m. Keep the stops at least 36 m from those positions. The old southwest circuit put Dora among six Reapers, two Assailers and an Armored Tusker on 2026-12-23. Turn back at EC7D before that bend, then search the north beach. From EC800003 follow the northwest shore to E97D0027 and retrace the narrow stretches before rejoining the beach at EC800004. Count answering friends and limit voluntary pulls to three, the initial size of camp 22397. Map coordinates use 240 m units offset by 102. Read terrain height from the dats. Each beach or plains generator (22531 or 22385) rolls Chittick 22506 directly at 0.24 minus 0.17, or the Iron Chittick camp 22397 at 0.73 minus 0.66. Both count toward the 0.14 chance of an eligible roll. The camp has three initial Chitticks (int 82, generator row 7529), so the mean is 0.07 + 3 * 0.07. As at Kryst, look within 60 m."
+  },
+  "landblocks": [
+    "0xE97D",
+    "0xE97E",
+    "0xEA7E",
+    "0xEA7F",
+    "0xEB7F",
+    "0xEB80",
+    "0xEC7D",
+    "0xEC7E",
+    "0xEC7F",
+    "0xEC80",
+    "0xEC81",
+    "0xED80",
+    "0xED81"
+  ],
+  "arrival": {
+    "cell": "0xEC7F002B",
+    "origin": {
+      "x": 127,
+      "y": 50,
+      "z": 12
+    },
+    "heading": {
+      "w": 1,
+      "z": 0
+    }
+  },
+  "walk": {
+    "doorway_lean": 0,
+    "stop_within_m": 1,
+    "stop_dwell_s": 0,
+    "leg_s": 300
+  },
+  "storeys": [],
+  "no_go": [],
+  "targets": [],
+  "level_band": {
+    "min": 115,
+    "max": 115
+  },
+  "portal": null,
+  "home": {
+    "town": "Holtburg",
+    "lifestone_cell": "0xA9B40019",
+    "lifestone_point": {
+      "x": 84,
+      "y": 7.7,
+      "z": 94
+    }
+  },
+  "vendors": [],
+  "spell_plan": [],
+  "components": [],
+  "supplies": {
+    "stock": [],
+    "kit": [],
+    "burden_trip_percent": 90,
+    "purse": {
+      "coin": 0,
+      "notes": []
+    }
+  },
+  "hold_spots": [],
+  "respawn": {
+    "generators": [],
+    "slots": []
+  },
+  "tour": [],
+  "outdoor": {
+    "cells": [
+      {
+        "cell": "0xEC7F002B",
+        "north": -0.19167,
+        "east": 87.32917,
+        "terrain": "dry",
+        "spot": {
+          "x": 127,
+          "y": 50,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7E0020",
+        "north": -0.4625,
+        "east": 87.125,
+        "terrain": "dry",
+        "spot": {
+          "x": 78,
+          "y": 177,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7E0015",
+        "north": -0.72917,
+        "east": 87.05833,
+        "terrain": "dry",
+        "spot": {
+          "x": 62,
+          "y": 113,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7E0013",
+        "north": -0.97083,
+        "east": 87.04167,
+        "terrain": "dry",
+        "spot": {
+          "x": 58,
+          "y": 55,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7D000F",
+        "north": -1.3625,
+        "east": 86.95,
+        "terrain": "dry",
+        "spot": {
+          "x": 36,
+          "y": 153,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7D000C",
+        "north": -1.69167,
+        "east": 86.95,
+        "terrain": "dry",
+        "spot": {
+          "x": 36,
+          "y": 74,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7D000E",
+        "north": -1.45833,
+        "east": 86.95,
+        "terrain": "dry",
+        "spot": {
+          "x": 36,
+          "y": 130,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7E0012",
+        "north": -1.00417,
+        "east": 87.02917,
+        "terrain": "dry",
+        "spot": {
+          "x": 55,
+          "y": 47,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7E0016",
+        "north": -0.625,
+        "east": 87.08333,
+        "terrain": "dry",
+        "spot": {
+          "x": 68,
+          "y": 138,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7E0030",
+        "north": -0.41667,
+        "east": 87.30833,
+        "terrain": "dry",
+        "spot": {
+          "x": 122,
+          "y": 188,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7F002D",
+        "north": 0.06667,
+        "east": 87.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 132,
+          "y": 112,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7F002F",
+        "north": 0.27917,
+        "east": 87.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 132,
+          "y": 163,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800029",
+        "north": 0.475,
+        "east": 87.38333,
+        "terrain": "dry",
+        "spot": {
+          "x": 140,
+          "y": 18,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800033",
+        "north": 0.675,
+        "east": 87.41667,
+        "terrain": "dry",
+        "spot": {
+          "x": 148,
+          "y": 66,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xED800005",
+        "north": 0.8875,
+        "east": 87.60833,
+        "terrain": "dry",
+        "spot": {
+          "x": 2,
+          "y": 117,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800040",
+        "north": 1.11667,
+        "east": 87.525,
+        "terrain": "dry",
+        "spot": {
+          "x": 174,
+          "y": 172,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800027",
+        "north": 1.04583,
+        "east": 87.25833,
+        "terrain": "dry",
+        "spot": {
+          "x": 110,
+          "y": 155,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800014",
+        "north": 0.79167,
+        "east": 87.09167,
+        "terrain": "dry",
+        "spot": {
+          "x": 70,
+          "y": 94,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800003",
+        "north": 0.6,
+        "east": 86.85,
+        "terrain": "dry",
+        "spot": {
+          "x": 12,
+          "y": 48,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB800031",
+        "north": 0.49167,
+        "east": 86.64167,
+        "terrain": "dry",
+        "spot": {
+          "x": 154,
+          "y": 22,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB800021",
+        "north": 0.40833,
+        "east": 86.475,
+        "terrain": "dry",
+        "spot": {
+          "x": 114,
+          "y": 2,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB7F001F",
+        "north": 0.25833,
+        "east": 86.325,
+        "terrain": "dry",
+        "spot": {
+          "x": 78,
+          "y": 158,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB7F000E",
+        "north": 0.175,
+        "east": 86.14167,
+        "terrain": "dry",
+        "spot": {
+          "x": 34,
+          "y": 138,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7F003D",
+        "north": 0.05833,
+        "east": 85.95833,
+        "terrain": "dry",
+        "spot": {
+          "x": 182,
+          "y": 110,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7F0034",
+        "north": -0.05833,
+        "east": 85.825,
+        "terrain": "dry",
+        "spot": {
+          "x": 150,
+          "y": 82,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7F002A",
+        "north": -0.25833,
+        "east": 85.70833,
+        "terrain": "dry",
+        "spot": {
+          "x": 122,
+          "y": 34,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E0020",
+        "north": -0.425,
+        "east": 85.55833,
+        "terrain": "dry",
+        "spot": {
+          "x": 86,
+          "y": 186,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E0017",
+        "north": -0.525,
+        "east": 85.49167,
+        "terrain": "dry",
+        "spot": {
+          "x": 70,
+          "y": 162,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E000E",
+        "north": -0.69167,
+        "east": 85.35833,
+        "terrain": "dry",
+        "spot": {
+          "x": 38,
+          "y": 122,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E0004",
+        "north": -0.875,
+        "east": 85.225,
+        "terrain": "dry",
+        "spot": {
+          "x": 6,
+          "y": 78,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xE97E0032",
+        "north": -1.04167,
+        "east": 85.09167,
+        "terrain": "dry",
+        "spot": {
+          "x": 166,
+          "y": 38,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xE97D0030",
+        "north": -1.20833,
+        "east": 84.94167,
+        "terrain": "dry",
+        "spot": {
+          "x": 130,
+          "y": 190,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xE97D0027",
+        "north": -1.375,
+        "east": 84.84167,
+        "terrain": "dry",
+        "spot": {
+          "x": 106,
+          "y": 150,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xE97D0030",
+        "north": -1.24167,
+        "east": 84.90833,
+        "terrain": "dry",
+        "spot": {
+          "x": 122,
+          "y": 182,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xE97E0032",
+        "north": -1.04167,
+        "east": 85.09167,
+        "terrain": "dry",
+        "spot": {
+          "x": 166,
+          "y": 38,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E0004",
+        "north": -0.825,
+        "east": 85.24167,
+        "terrain": "dry",
+        "spot": {
+          "x": 10,
+          "y": 90,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E0016",
+        "north": -0.60833,
+        "east": 85.40833,
+        "terrain": "dry",
+        "spot": {
+          "x": 50,
+          "y": 142,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7E0020",
+        "north": -0.45833,
+        "east": 85.54167,
+        "terrain": "dry",
+        "spot": {
+          "x": 82,
+          "y": 178,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7F002A",
+        "north": -0.25833,
+        "east": 85.70833,
+        "terrain": "dry",
+        "spot": {
+          "x": 122,
+          "y": 34,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7F0034",
+        "north": -0.025,
+        "east": 85.85833,
+        "terrain": "dry",
+        "spot": {
+          "x": 158,
+          "y": 90,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEA7F003D",
+        "north": 0.075,
+        "east": 85.99167,
+        "terrain": "dry",
+        "spot": {
+          "x": 190,
+          "y": 114,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB7F000F",
+        "north": 0.275,
+        "east": 86.19167,
+        "terrain": "dry",
+        "spot": {
+          "x": 46,
+          "y": 162,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB800019",
+        "north": 0.475,
+        "east": 86.39167,
+        "terrain": "dry",
+        "spot": {
+          "x": 94,
+          "y": 18,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEB80002B",
+        "north": 0.65833,
+        "east": 86.59167,
+        "terrain": "dry",
+        "spot": {
+          "x": 142,
+          "y": 62,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800004",
+        "north": 0.78333,
+        "east": 86.85,
+        "terrain": "dry",
+        "spot": {
+          "x": 12,
+          "y": 92,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC800016",
+        "north": 0.97917,
+        "east": 87.05833,
+        "terrain": "dry",
+        "spot": {
+          "x": 62,
+          "y": 139,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC80002A",
+        "north": 0.57917,
+        "east": 87.39583,
+        "terrain": "dry",
+        "spot": {
+          "x": 143,
+          "y": 43,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7F0030",
+        "north": 0.38333,
+        "east": 87.35417,
+        "terrain": "dry",
+        "spot": {
+          "x": 133,
+          "y": 188,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7F002E",
+        "north": 0.15,
+        "east": 87.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 132,
+          "y": 132,
+          "z": 0
+        }
+      },
+      {
+        "cell": "0xEC7F002C",
+        "north": -0.02083,
+        "east": 87.35,
+        "terrain": "dry",
+        "spot": {
+          "x": 132,
+          "y": 91,
+          "z": 0
+        }
+      }
+    ],
+    "creatures": [
+      {
+        "wcid": 22506,
+        "name": "Iron Spined Chittick",
+        "level": 115,
+        "spawn_mass": 0.14
+      }
+    ],
+    "acquire_radius_m": 60,
+    "cell_cap": 50,
+    "max_pull_size": 3,
+    "expected_yield_per_spot": 0.28
+  }
+}

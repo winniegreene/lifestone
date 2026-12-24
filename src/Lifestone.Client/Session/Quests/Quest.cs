@@ -251,6 +251,9 @@ public sealed record QuestStep
     /// </summary>
     public string? GroundFrom { get; init; }
 
+    /// <summary>Another credited hunt for a daily when her settings rule out its usual ground.</summary>
+    public string? AlternateGround { get; init; }
+
     /// <summary>Maximum descent in metres from a generated dungeon's arrival for this kill task.</summary>
     public int? HuntDepth { get; init; }
 
@@ -503,7 +506,11 @@ public sealed record QuestLevel(int Min, int? Max)
 }
 
 /// <summary>The tested conditions for a mage to start a daily early, checked after her home pass.</summary>
-public sealed record EarlyHunt(int BeforeLevel, int Health, string BoltElement, int SpellLevel, int ProtectionSeconds);
+public sealed record EarlyHunt(int BeforeLevel, int Health, string BoltElement, int SpellLevel, int ProtectionSeconds)
+{
+    /// <summary>When present, also rate two targets with this additional creature before taking the task.</summary>
+    public uint? CompanionWcid { get; init; }
+}
 
 /// <summary>
 /// Item 8 (D118): when the ladder sends the climber on a quest, unprompted (the file's <c>ladder</c>): at <paramref name="FromLevel"/> or above and below <paramref name="BeforeLevel"/>. The limits are quest-file data, never constants (D26): the band is what keeps

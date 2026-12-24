@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
@@ -48,9 +49,6 @@ public sealed partial class FightScenario
 
     /// <summary>M5 7 P7b (D139 j): the seconds after the walk back's arrival the server may take to send the corpse again before it is given up (ACE adds an object to the player's view at the next visibility update). Lifestone's own.</summary>
     public const double LootWalkBackSendSeconds = 5;
-
-    /// <summary>The slack, in seconds, for a corpse created in the same tick as the kill notice that names it (the packets of one tick are applied in their order).</summary>
-    private const double SplashCreateSlackSeconds = 1.0;
 
     private readonly List<KillClaim> _claims = [];
     private readonly List<(uint Guid, double At)> _freshCorpses = [];
@@ -166,7 +164,7 @@ public sealed partial class FightScenario
             }
         }
 
-        var cutoff = clock - SplashClaimSeconds - SplashCreateSlackSeconds;
+        var cutoff = clock - SplashClaimSeconds - CorpseSearch.EarlyCreateSeconds;
         while (_freshCorpses.Count > 0 && _freshCorpses[0].At < cutoff)
         {
             _freshCorpses.RemoveAt(0);
@@ -180,7 +178,7 @@ public sealed partial class FightScenario
         var bestLength = 0;
         foreach (var (guid, at) in _freshCorpses)
         {
-            if (at < claim.At - SplashCreateSlackSeconds || !session.State.Objects.TryGet(guid, out var o) || o.Position is null || o.Name is not { } corpseName
+            if (at < claim.At - CorpseSearch.EarlyCreateSeconds || !session.State.Objects.TryGet(guid, out var o) || o.Position is null || o.Name is not { } corpseName
                 || MageLootRules.CorpsePrefixLength(corpseName) is not (> 0 and var skip) || corpseName.Length - skip <= bestLength
                 || !NoticeNames(claim.Text, corpseName[skip..]) || MageLootRules.IsOwnCorpse(corpseName, session.State.Self.Name) || _loot!.Reserved(session, o))
             {

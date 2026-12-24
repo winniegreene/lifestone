@@ -14,7 +14,7 @@ public sealed class OrderGateTests
     private static readonly string[] DesignUnnamed = ["black-spawn-den-sho", "cave-of-alabree", "crater-caves", "low-b-belt", "low-north-forest-mix", "tusker-temple-20-40"];
 
     /// <summary>The daily kill tasks' outdoor grounds (docs/session.md section 115): no rung names them either, and no order gate holds them (no entry portal); the daily rule gives each her own band's gate.</summary>
-    private static readonly string[] DailyGrounds = ["crystalline-crag", "dryreach-tumerok-siege", "kryst-mosswart-holding"];
+    private static readonly string[] DailyGrounds = ["crystalline-crag", "dryreach-tumerok-siege", "kryst-mosswart-holding", "tusker-island-chitticks"];
 
     private static Ladder WarMage => LadderLoader.WarMage;
 
@@ -25,7 +25,9 @@ public sealed class OrderGateTests
     {
         var unnamed = GroundCatalog.All.Select(g => g.Key).Where(k => !Named(k)).Order(StringComparer.Ordinal).ToList();
 
-        Assert.Equal(DesignUnnamed.Concat(DailyGrounds).Order(StringComparer.Ordinal), unnamed);
+        const string storage = "tusker-food-storage";
+        Assert.Equal(DesignUnnamed.Concat(DailyGrounds).Append(storage).Order(StringComparer.Ordinal), unnamed);
+        Assert.NotNull(OrderGate.Of(WarMage, storage, out _));
         Assert.All(DailyGrounds, g => Assert.Null(OrderGate.Of(WarMage, g, out _)));
     }
 

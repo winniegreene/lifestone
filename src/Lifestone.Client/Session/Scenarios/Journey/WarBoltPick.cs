@@ -54,7 +54,8 @@ public static class WarBoltPick
         flight.Until = released + wait;
         flight.Arrival = flight.Until - FightScenario.HitWaitMarginSeconds;
         var element = BoltElement.OfBolt(flight.Option.Row.Id);
-        var factor = BoltFactor(state, wcid, element) * picker.BoltMultiplier(flight.Target, element, flight.Arrival);
+        var caster = CasterWar.Held(state);
+        var factor = BoltFactor(caster, wcid, element) * picker.BoltMultiplier(flight.Target, element, flight.Arrival, caster.Cleaving(element));
         flight.MeanHit = ProjectilesInFlight.DefaultModel.MeanHit(flight.Option, war, factor);
     }
 
@@ -72,12 +73,14 @@ public static class WarBoltPick
             return null;
         }
 
-        var factor = BoltFactor(state, wcid, element);
+        var caster = CasterWar.Held(state);
+        var factor = BoltFactor(caster, wcid, element);
         var held = LevelFloor.HeldForAccount(state, MagicSchool.WarMagic, account);
         ManaOrder.TryManaConversion(self.Qualities, out var conversion);
         var book = new AttackSpells(spells, self.Spellbook.Knows, skill.Init + skill.Ranks, chance, ComponentFloor(held, account), refused);
         double Seconds(uint id) => CastCycleMeter.For(state).TryMean(id, out var cycle, out _) ? cycle : FightScenario.DebuffCastSeed(ProjectilesInFlight.DefaultModel.Settings);
-        return CheaperFinisher(book, top, current, element, war, conversion, factor, remaining, distance, Seconds, shortStock, vulnerability, clock);
+        return CheaperFinisher(book, top, current, element, war, conversion, factor, remaining, distance, Seconds, shortStock,
+            vulnerability is null ? null : at => CasterWar.VulnerabilityGain(caster.Cleaving(element), vulnerability(at)), clock);
     }
 
     internal static SpellInfo? CheaperFinisher(in AttackSpells book, SpellInfo top, WarSpellRow current, string element,

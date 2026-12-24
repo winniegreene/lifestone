@@ -158,7 +158,7 @@ public sealed partial class FightScenario
             return true; // M6 8 (the owner): Stamina to Mana first; the next Choose asks again
         }
 
-        if (casts && PullSpellsBegin(session, clock, rule, in plan, mana, manaMax, stamina, staminaMax))
+        if (casts && PullSpellsBegin(session, clock, in here, rule, in plan, mana, manaMax, stamina, staminaMax))
         {
             return true; // M6 rest dance (docs/session.md section 211): the mana short by spells where they beat the rest in seconds, no wait for the press share; the next Choose asks again (the heal, the pull)
         }

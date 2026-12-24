@@ -226,6 +226,9 @@ public struct FightSnapshot
     /// <summary>The bolt's mean damage a landed cast, before our vulnerability; 0: unknown.</summary>
     public double BoltMeanDamage, BoltCastSeconds;
 
+    /// <summary>The resistance modifier already included in BoltMeanDamage and Roll. A default snapshot has no cleaving.</summary>
+    public double BoltCleaving;
+
     /// <summary>Time spent waiting only for impact. Survival reads the full time. Successive casts overlap this part.</summary>
     public double BoltFlightSeconds;
 
@@ -445,7 +448,36 @@ public sealed class FightPicker
     /// <param name="s">The snapshot.</param>
     public static DebuffKind? VulnerabilityFor(in FightSnapshot s) => VulnerabilityOf(s.BoltElement ?? "fire");
 
-    internal double BoltMultiplier(uint guid, string element, double clock) => VulnerabilityOn(guid, clock, VulnerabilityOf(element));
+    internal double BoltMultiplier(uint guid, string element, double clock, double cleaving = 1) =>
+        CasterWar.VulnerabilityGain(cleaving, VulnerabilityOn(guid, clock, VulnerabilityOf(element)));
+
+    // Compare only the attacks that depend on the bolt line. Running Decide for
+    // every candidate would log moves we never took and mix in drains and rings.
+    internal (double Seconds, string? Opener) ElementPrice(in FightSnapshot s, double clock)
+    {
+        var active = VulnerabilityOn(s.TargetGuid, clock, VulnerabilityFor(in s));
+        var caster = CasterOf(in s, active);
+        var target = TargetOf(in s, active);
+        var landing = FightDebuffs.Chance(s.WarSkill, s.TargetMagicDefense);
+        var best = FightDebuffs.FightSeconds(in caster, in target, target.RemainingHealth, landing, 1, 1);
+        DebuffSpell? opener = null;
+        var saving = 0.0;
+        for (var level = s.DebuffLevel; level > 0; --level)
+        {
+            if (((s.VulnerabilityLevels ?? 0) & (1 << level)) == 0 || VulnerabilitySpell(in s, level) is not { } spell)
+            {
+                continue;
+            }
+
+            var value = FightDebuffs.Evaluate(in spell, in target, in caster);
+            if (value.HasValue && value.NetSeconds > saving + TieSeconds)
+            {
+                (saving, opener) = (value.NetSeconds, spell);
+            }
+        }
+
+        return (best - saving, opener?.Name);
+    }
 
     internal DebuffSpell? VulnerabilitySpell(in FightSnapshot s, int level) =>
         VulnerabilityFor(in s) is { } kind && (s.KnownDebuffs & s.AllowedDebuffs & Bit(kind)) != 0
@@ -510,9 +542,9 @@ public sealed class FightPicker
         SecondsPerHealth = HealthRate,
         SecondsPerStamina = Rates.SecondsPerMana, // a stamina point is a mana point through Stamina to Mana, at the dance's rate
         DebuffCastSeconds = s.DebuffCastSeconds,
-        WarMeanDamage = s.BoltMeanDamage * vulnerability,
+        WarMeanDamage = s.BoltMeanDamage * CasterWar.VulnerabilityGain(s.BoltCleaving, vulnerability),
         WarCastSeconds = s.BoltCastSeconds - s.BoltFlightSeconds,
-        Roll = s.Roll is { } roll ? roll with { Factor = roll.Factor * vulnerability } : null,
+        Roll = s.Roll is { } roll ? roll with { Factor = roll.Factor * CasterWar.VulnerabilityGain(s.BoltCleaving, vulnerability) } : null,
         WarBaseMana = s.BoltBaseMana,
         WarPower = s.BoltPower,
     };
@@ -536,7 +568,7 @@ public sealed class FightPicker
         IncomingDamagePerSecond = Rates.IncomingPerSecond,
         SwingSeconds = s.TargetSwingSeconds,
         PowerupSeconds = s.TargetPowerupSeconds,
-        VulnerabilityMultiplier = vulnerability,
+        VulnerabilityMultiplier = Math.Max(s.BoltCleaving, vulnerability),
         HealthDrainResistance = s.TargetHealthDrainResistance ?? 1.0, // M6 14 drain resistance
     };
 
@@ -601,7 +633,7 @@ public sealed class FightPicker
                     // Keep a finishing bolt ahead of an optional drain. BoltCastSeconds includes flight.
                     // A confirmed vulnerability can raise even the lowest hit, but it must last until impact.
                     if (s.DrainLevels != 0 && s.Roll is { } roll &&
-                        roll.Finishes(target.RemainingHealth, VulnerabilityOn(s.TargetGuid, clock + s.BoltCastSeconds, vulnerable)))
+                        roll.Finishes(target.RemainingHealth, CasterWar.VulnerabilityGain(s.BoltCleaving, VulnerabilityOn(s.TargetGuid, clock + s.BoltCastSeconds, vulnerable))))
                     {
                         continue;
                     }
@@ -720,7 +752,7 @@ public sealed class FightPicker
         var target = TargetOf(in s, vulnerability);
         var remaining = Math.Max(0, target.RemainingHealth - Math.Max(0, inFlight));
         var landing = FightDebuffs.Chance(s.WarSkill, s.TargetMagicDefense);
-        var expected = s.BoltMeanDamage * vulnerability * landing;
+        var expected = s.BoltMeanDamage * CasterWar.VulnerabilityGain(s.BoltCleaving, vulnerability) * landing;
         var survives = read.Survives(s.Health, s.BoltCastSeconds);
         var healSaves = healPerSecond > read.PerSecond && read.Survives(s.Health, healSeconds);
         if (remaining <= 0)

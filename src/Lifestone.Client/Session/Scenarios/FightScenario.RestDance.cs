@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios;
 
@@ -40,7 +41,7 @@ public sealed partial class FightScenario
     /// <summary>
     /// The check before at the rest point (see the type): true when a press or a Revitalize Self began. The facts are read now; the decision is <see cref="PullRestSpells.Decide"/>'s; its line names every number and the seconds of each means.
     /// </summary>
-    private bool PullSpellsBegin(IGameSessionView session, double clock, GroundPullRest rule, in PullRestPlan plan, uint mana, uint manaMax, uint stamina, uint staminaMax)
+    private bool PullSpellsBegin(IGameSessionView session, double clock, in CellFrame here, GroundPullRest rule, in PullRestPlan plan, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
         var planNeed = plan.Wanted ? plan.ManaTargetNow(manaMax) : 0u;
         var need = _pullHealPrice > 0 ? _pullHealPrice : planNeed;
@@ -68,6 +69,7 @@ public sealed partial class FightScenario
             StaminaMax = staminaMax,
             ManaNeed = need,
             StaminaFloor = floor <= 0 ? 0 : (uint)Math.Ceiling(staminaMax * floor / 100.0),
+            StaminaTarget = plan.Wanted ? plan.StaminaTarget : 0,
             Now = now,
             AtShare = atShare,
             Refill = refill,
@@ -77,6 +79,12 @@ public sealed partial class FightScenario
             PressShare = PullRestRule.PressStaminaShare,
         };
         var d = PullRestSpells.Decide(in facts);
+        if (d.Why == PullRestSpells.SinglePress && PullRestHostileOwn(session, in here, rule, out _, out _))
+        {
+            SayHealShort(acting: false);
+            return false;
+        }
+
         if (d.Move == PullRestSpellMove.None)
         {
             SayHealShort(acting: false);

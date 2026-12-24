@@ -267,6 +267,24 @@ public sealed class NpcBodyTests
     }
 
     [Fact]
+    public void An_npc_in_the_only_gap_is_reported_on_the_first_plan_when_the_caller_can_fall_back()
+    {
+        var rig = new BodyRig(60, 96.5f, Wall()) { Bodies = { Body(Scrivener, 91, 96.5f, 1f) } };
+        rig.Runner.SkipNpcLaneWait = true;
+        rig.Runner.Start(NavGoal.ToPoint(NavPoint.At(rig.Block, 130, 96.5f)), rig.Body.Now);
+        var start = rig.Body.Position;
+
+        rig.Frame();
+
+        Assert.Equal(NavRunState.Blocked, rig.Runner.State);
+        Assert.Contains("no path: npc-in-lane:0x7A9B301B: ", rig.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.Equal(1, rig.Runner.Plans);
+        Assert.Equal(0, rig.Runner.NpcLaneWaits);
+        Assert.Equal(0, rig.Body.TotalDepth);
+        Assert.Equal(start, rig.Body.Position);
+    }
+
+    [Fact]
     public void An_npc_who_steps_out_of_the_gap_during_the_wait_lets_the_walk_on()
     {
         var rig = new BodyRig(60, 96.5f, Wall()) { Bodies = { Body(Scrivener, 91, 96.5f, 1f) } };

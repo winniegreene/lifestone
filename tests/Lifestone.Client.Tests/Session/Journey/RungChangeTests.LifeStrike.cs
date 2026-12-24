@@ -209,10 +209,10 @@ public sealed partial class RungChangeTests
     private const float HoveringMetres = 38.9f;
 
     /// <summary>
-    /// The rung change at level 79 with the war line and Harm Other VI, the run to the entry's front 2 s long; as it reaches the door the hovering Zefir attacks her from 38.9 m. Her bolts reach <paramref name="boltReach"/> m: the live
+    /// The rung change at level 79 with the war line and Harm Other VI, the run to the entry's front 2 s long; as it reaches the door the hovering Zefir attacks her from <paramref name="zefirMetres"/> m. Her bolts reach <paramref name="boltReach"/> m: the live
     /// fight's dat terms (base 30 + 0.2 a point of War Magic init+ranks; 68.2 m at her 191 live) with the base set so the rig's own init+ranks gives that reach. Harm Other VI reaches 33 m (the live fights' "Harm Other VI reaches 33 m").
     /// </summary>
-    private static RungRig HoveringZefirRig(float boltReach, Action<RungRig, uint, uint> castAt)
+    private static RungRig HoveringZefirRig(float boltReach, Action<RungRig, uint, uint> castAt, float zefirMetres = HoveringMetres)
     {
         var bolts = ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id).ToArray();
         var t = new RungRig(level: 79, spells: [.. bolts, (ushort)HarmOtherVI]);
@@ -242,7 +242,7 @@ public sealed partial class RungChangeTests
         {
             if (arrives)
             {
-                t.Attacker(HoveringZefir, "Kilif Zefir", HoveringMetres, ZefirWcid);
+                t.Attacker(HoveringZefir, "Kilif Zefir", zefirMetres, ZefirWcid);
             }
         };
         t.CastAt = (spell, target) => castAt(t, spell, target);
@@ -361,7 +361,11 @@ public sealed partial class RungChangeTests
         var t = HoveringZefirRig(68.2f, (rig, _, target) => rig.Kill(target));
         var shots = new LineShots();
         t.R.Api.UseShots(shots);
-        t.Travel.Refuse = r => r.Destination.Name == "a spot with a line" ? "no path: it hovers over the hill" : null; // the walk toward it for a line finds no way
+        t.Travel.Refuse = r =>
+        {
+            Assert.False(r.SkipNpcLaneWait); // Harm cannot reach the hovering target.
+            return r.Destination.Name == "a spot with a line" ? "no path: it hovers over the hill" : null;
+        };
         var bit = false;
 
         var (run, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow), maxSeconds: 600, each: () =>
@@ -388,6 +392,33 @@ public sealed partial class RungChangeTests
         Assert.True(t.Events.Count(e => e.EndsWith("@8000802D", StringComparison.Ordinal)) == 1, string.Join(" ", t.Events)); // one bolt, from 2.4 m
         Assert.Single(t.Lines("fight-back: 'Kilif Zefir' 0x8000802D is dead"));
         Assert.Contains(" fail=none ", run.VerdictFields(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_firing_position_walk_reports_a_blocked_lane_before_casting_harm()
+    {
+        var t = HoveringZefirRig(68.2f, (rig, _, target) => rig.Kill(target), zefirMetres: 8.7f);
+        t.Projectile = spell => spell != HarmOtherVI;
+        t.R.Api.UseShots(new LineShots());
+        var lineWalks = new List<TravelRequest>();
+        t.Travel.Refuse = r =>
+        {
+            if (r.Destination.Name != "a spot with a line")
+            {
+                Assert.False(r.SkipNpcLaneWait);
+                return null;
+            }
+
+            lineWalks.Add(r);
+            Assert.DoesNotContain($"cast:{HarmOtherVI}@8000802D", t.Events);
+            return "no path: npc-in-lane:0x8000802E: a body stands where the plan cannot go round";
+        };
+
+        var (_, status) = t.RunStation(new RungChangeStation(), t.Context(Burrow), maxSeconds: 600);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" || ", t.Lines("fight-back").Take(24)));
+        Assert.True(Assert.Single(lineWalks).SkipNpcLaneWait);
+        Assert.Equal($"cast:{HarmOtherVI}@8000802D", Assert.Single(t.Events, e => e.EndsWith("@8000802D", StringComparison.Ordinal)));
     }
 
     /// <summary>The shot check blocked until <see cref="Clear"/>; every spot round her is on the ground and none has a line.</summary>

@@ -654,10 +654,36 @@ public sealed class FightPullRestTests
     }
 
     [Fact]
+    public void One_conversion_below_the_share_reaches_the_pull_floor_without_a_refill()
+    {
+        var (r, spy) = HighBook(mana: 111, stamina: 324, staminaFull: 0);
+        r.Caster.ManaRegenPerSecond = 0;
+        r.Caster.StaminaRegenPerSecond = 0;
+        r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 30, 0.1, () => r.BoltAnswers.Any());
+
+        var said = string.Join("\n", r.Log.Lines.Where(l => l.Contains("rest:", StringComparison.Ordinal)));
+        Assert.True(r.BoltAnswers.Any() && r.DanceAnswers.Any(), said);
+        Assert.True(r.DanceAnswers.First().At < r.BoltAnswers.First().At, said);
+        Assert.Equal(1, Lines(r, "rest: by spells: check before: the press: " + PullRestSpells.SinglePress));
+        Assert.Empty(r.RevitalizeAnswers);
+        Assert.Equal(0, scenario.PullRests);
+        NoPosture(spy);
+    }
+
+    [Fact]
     public void M6_rest_dance_the_rests_own_press_does_not_hold_her_waiting_for_the_stamina_she_began_with()
     {
-        // No refill (the rest is the only means): she waits to the share, presses once, and the mana is at the line; run 15 then lay 31.7 s more for the 324 the rest began with.
-        var (r, spy) = HighBook(mana: 111, stamina: 324, staminaFull: 0);
+        // Meditative Trance's transfer row can cover the 227 mana gap from the share of 360, with 180 left.
+        // At 210 stamina its gross yield is below the gap, so the press has to wait for the share.
+        const uint startingStamina = 210;
+        var (r, spy) = HighBook(mana: 111, stamina: startingStamina, staminaFull: 0, manaPercent: 81);
+        var manaRanks = r.R.H.State.Self.Qualities.Vitals[MageTemplate.MaxMana].Ranks;
+        r.R.Raw(AceWireWriters.PrivateUpdateVital(2, MageTemplate.MaxMana, manaRanks + 417 - MaxMana(r), 0, 0, 111));
+        r.R.Tick();
+        Assert.Equal(417u, MaxMana(r));
+        r.Caster.ManaRegenPerSecond = 0;
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
         r.Run(scenario, 120, 0.1, () => r.BoltAnswers.Any());
@@ -670,8 +696,8 @@ public sealed class FightPullRestTests
         Assert.Equal(1, scenario.PullRestPressesSent);
         var line = Assert.Single(r.Log.Lines, l => l.Contains("rest: mana ", StringComparison.Ordinal));
         Assert.Contains("ended: the vitals are back", line, StringComparison.Ordinal);
-        Assert.True(r.Caster.Stamina < 324, $"the rest ended under the stamina it began with: {r.Caster.Stamina}");
-        Assert.InRange(scenario.PullRestSeconds, 0, ((360 - 324) / 4.25) + 10); // the stretch to the share and the press, no second stretch
+        Assert.True(r.Caster.Stamina < startingStamina, $"the rest ended under the stamina it began with: {r.Caster.Stamina}");
+        Assert.InRange(scenario.PullRestSeconds, 0, ((360 - startingStamina) / 4.25) + 10); // the stretch to the share and the press, no second stretch
         Assert.Equal(1, Lines(r, "rest: by spells: none: " + PullRestSpells.NoRefill));
     }
 
@@ -730,6 +756,7 @@ public sealed class FightPullRestTests
     [Theory]
     [InlineData(318u, FightOptions.DefaultStaminaFullPercent)]
     [InlineData(400u, 0)]
+    [InlineData(318u, 0)]
     public void M6_rest_dance_a_health_rest_whose_mana_does_not_pay_the_heal_presses_then_heals(uint stamina, int refill)
     {
         var (r, spy) = HighBook(mana: 61, stamina: stamina, knowsHeal: true, staminaFull: refill);

@@ -30,7 +30,7 @@ internal sealed partial class Skirmish
     internal IReadOnlyCollection<uint> BoltBlocked => _lineShots.GivenUpBolts;
 
     /// <summary>The Harm Other to cast at <paramref name="guid"/>, or null with <see cref="_lifeWhy"/> naming why none.</summary>
-    private LifeStrikePick? LifeStrikeAt(FightScenario combat, uint guid, uint wcid, double metres)
+    private LifeStrikePick? LifeStrikeAt(FightScenario? combat, uint guid, uint wcid, double metres)
     {
         if (!Context.Facts.CombatOptions.LifeThrough)
         {
@@ -55,7 +55,8 @@ internal sealed partial class Skirmish
         var floor = WarBoltPick.ComponentFloor(LevelFloor.HeldForAccount(S.State, DatReaderWriter.Enums.MagicSchool.LifeMagic, Account), Account);
         var chance = WarBoltPick.FightChance(S.State);
         var harm = LifeStrike.Choose(Context.Spells, book.Knows, _boltsRefused, life, initPlusRanks, chance, in kind, metres, Math.Max(1u, health), out _lifeWhy, floor);
-        if (!q.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var full) || ManaNow() is not { } mana)
+        // A line walk only previews Harm. Leave the current cast and recovery decision intact.
+        if (combat is null || !q.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var full) || ManaNow() is not { } mana)
         {
             return harm;
         }

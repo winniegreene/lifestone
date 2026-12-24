@@ -3,6 +3,7 @@ using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Threat;
@@ -199,7 +200,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             if (attempt == 1)
             {
                 Recoveries++;
-                Log($"recovery=talk-again: no reply from {step.Target.Name} {AfterSeconds:0} s after the Use; walking up again and using once more");
+                Log($"recovery=talk-again: no expected reply from {step.Target.Name} before the conversation timed out; walking up again and using once more");
                 foreach (var h in Approach(wcid, step.Target.Name, g => npc = g)) { yield return h; }
             }
 
@@ -210,7 +211,16 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             bool Armed() => step.ArmedReply is not null && QuestReads.Replied(S.State.Chat, mark, step.ArmedReply);
             bool OnTimer() => step.WaitReply is not null && QuestReads.Replied(S.State.Chat, mark, step.WaitReply);
             bool Ends() => alsoEnds?.Invoke(mark) == true;
-            foreach (var h in Until(() => Replied(step.Expect, mark) || Armed() || OnTimer() || Ends(), AfterSeconds)) { yield return h; }
+            bool Answered() => Replied(step.Expect, mark) || Armed() || OnTimer() || Ends();
+            var started = S.Clock.Now;
+            var wait = AfterSeconds;
+            while (wait > 0 && !Answered())
+            {
+                foreach (var h in Until(Answered, wait)) { yield return h; }
+
+                if (Answered()) break;
+                wait = QuestReads.TalkWaitLeft(S.State.Chat, mark, npc, step.Target.Name, started, S.Clock.Now, AfterSeconds);
+            }
 
             if (Ends() && !Replied(step.Expect, mark) && !Armed())
             {
@@ -473,6 +483,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         public string Name { get; set; } = string.Empty;
 
         public CellFrame? LastSeen { get; set; }
+
+        public double? KilledAt { get; set; }
+
+        public CellFrame? ReportedPosition { get; set; }
+
+        public uint Corpse { get; set; }
     }
 
     /// <summary>
@@ -499,14 +515,25 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     protected IEnumerable<ActionHandle?> Loot(Victim victim, QuestThing item)
     {
         var wcid = item.Wcid!.Value;
-        foreach (var h in Until(() => CorpseNear(victim.Name, victim.LastSeen) != 0, CorpseSeconds)) { yield return h; }
+        var killedAt = victim.KilledAt ?? S.Clock.Now;
+        var corpse = victim.Corpse;
+        while (corpse == 0)
+        {
+            corpse = CorpseSearch.Find(S.State, victim.Name, victim.LastSeen, killedAt, CorpseSeconds, 10, _claimedCorpses.Contains, victim.ReportedPosition);
+            if (corpse != 0 || !CorpseSearch.Waiting(S.Clock.Now, killedAt, CorpseSeconds))
+            {
+                break;
+            }
 
-        var corpse = CorpseNear(victim.Name, victim.LastSeen);
+            yield return null;
+        }
+
         if (!Verify(corpse != 0, $"loot: no '{MageLootRules.CorpseNameOf(victim.Name)}' within 10 m of where 0x{victim.Guid:X8} died"))
         {
             yield break;
         }
 
+        _claimedCorpses.Add(corpse);
         var corpseName = NameOf(corpse);
         foreach (var h in WalkTo(corpse, corpseName, UseRange)) { yield return h; }
 
@@ -1450,32 +1477,6 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
             var d = Vector3.Distance(p.Origin, near);
             if (d <= SearchMetres && d < bestDistance)
-            {
-                (best, bestDistance) = (o.Guid, d);
-            }
-        }
-
-        return best;
-    }
-
-    protected uint CorpseNear(string creatureName, CellFrame? at, double withinMetres = 10, double createdSince = double.NegativeInfinity, IReadOnlySet<uint>? opened = null)
-    {
-        if (at is not { } where)
-        {
-            return 0;
-        }
-
-        uint best = 0;
-        var bestDistance = withinMetres;
-        foreach (var o in S.State.Objects.All)
-        {
-            if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.CreatedAt < createdSince || opened?.Contains(o.Guid) == true || !MageLootRules.IsCorpseOf(o.Name, creatureName) || o.Position is not { } p || p.CellId >> 16 != where.CellId >> 16)
-            {
-                continue;
-            }
-
-            var d = Vector3.Distance(p.Origin, where.Origin);
-            if (d <= bestDistance)
             {
                 (best, bestDistance) = (o.Guid, d);
             }

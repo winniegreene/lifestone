@@ -347,6 +347,14 @@ public sealed partial class JourneyTravel : IJourneyTravel
                     return None(request);
                 }
 
+                // LogisticsStation walks back when it can. For an island, ask the same rule that took her there before the trip.
+                if (_dungeon is { Kind: GroundKind.Outdoor } outdoor && outdoor.Arrival.Cell == destination.Location.Position.CellId
+                    && WayHomeRule.PortalOnEveryRoute(outdoor.Key, Routes)
+                    && Decide(session, outdoor, RungDirection.Out) is { Way: TravelWay.RungChange } route)
+                {
+                    return RungChange(session, request, outdoor, RungDirection.Out, route);
+                }
+
                 if (GroundOf(destination.Location.Position.CellId) is { } dungeon)
                 {
                     if (Decide(session, dungeon, RungDirection.Out) is { Way: TravelWay.RungChange } routed)

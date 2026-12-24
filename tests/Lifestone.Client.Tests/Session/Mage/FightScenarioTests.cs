@@ -2740,6 +2740,30 @@ public sealed partial class FightScenarioTests
     private static readonly MageLootThresholds RigLoot = new() { MinValuePerBurden = 10, MinPayout = 1, MaxItemBurden = 100_000 };
 
     [Fact]
+    public void A_mage_hunt_ignores_an_older_same_name_corpse_while_the_fresh_body_is_delayed()
+    {
+        const uint old = 0x80005501;
+        var r = new Rig(fight: new FightOptions { Kills = 1, Loot = true, LootThresholds = RigLoot, LootAggroMetres = 0 })
+        {
+            Corpses = true,
+            DeathDelay = 2,
+            CorpseAtDeletion = true,
+            HealthZeroAtKill = true,
+        };
+        var killed = r.Add(0x80001001, TuskerSlave, Den, 21);
+        var basis = ReducerHarness.Create(old, ReducerHarness.Stamps(), ReducerHarness.Position(Den, PlayerX, killed.Y, 30), name: "Corpse of " + killed.Name);
+        r.R.H.R.Reducer.OnCreateObject(r.R.H.R.Context, basis with { Weenie = basis.Weenie with { ObjectDescriptionFlags = WorldObjectTable.CorpseFlag } }, isUpdate: false);
+        r.R.Tick(HuntScenario.CorpseAppearSeconds + 1);
+        var scenario = r.Scenario(new FakeWalk());
+
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
+
+        Assert.DoesNotContain(r.R.H.Net.Of(FakeSendKind.Use), send => send.Guid == old);
+        Assert.Equal([killed.Guid + Rig.CorpseOffset], r.Opened);
+        Assert.Equal(0, scenario.LootCorpsesLeft);
+    }
+
+    [Fact]
     public void With_looting_on_a_corpse_ten_metres_off_is_opened_through_aces_move_to_keeps_by_the_rule_and_goes_on()
     {
         var r = new Rig(fight: new FightOptions { Kills = 2, Loot = true, LootThresholds = RigLoot, LootAggroMetres = 0 }) { Corpses = true, MoveToSeconds = 3 }; // the second tusker stands beside the first corpse: the hostile rule is tested alone below

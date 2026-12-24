@@ -316,7 +316,9 @@ public sealed partial class HuntScenario : IScenario
     private CorpsePhase _corpse = CorpsePhase.None;
     private uint _corpseGuid;
     private CellFrame? _killPosition;
-    private readonly List<uint> _corpsesBefore = [];
+    private CellFrame? _killReportedPosition;
+    private double _killedAt;
+    private readonly HashSet<uint> _claimedCorpses = [];
     private int _corpsesOpened;
     private int _corpseItems;
     private int _corpsesMissed;
@@ -1803,6 +1805,8 @@ public sealed partial class HuntScenario : IScenario
         }
 
         _killsAtTarget = _tally.Kills;
+        _killPosition = _killReportedPosition = null;
+        RememberKillPosition(session);
         _seqNumber = session.Attack.Number;
         _awaitStart = true;
         _chargedTooFar = false;
@@ -1953,15 +1957,7 @@ public sealed partial class HuntScenario : IScenario
         {
             // The kill's corpse is opened at once (capture C2: ACE accepts the open in the combat stance), listed, looted by the rule (--loot, CorpseLooter) and closed once the loot is done and the attack's last 01A7 is in.
             _corpse = CorpsePhase.Seek;
-            _corpsesBefore.Clear();
-            foreach (var o in session.State.Objects.All)
-            {
-                if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) != 0)
-                {
-                    _corpsesBefore.Add(o.Guid);
-                }
-            }
-
+            _killedAt = _tally.LastKillAt;
             RememberKillPosition(session);
         }
 
@@ -1972,36 +1968,9 @@ public sealed partial class HuntScenario : IScenario
     {
         if (session.State.Objects.TryGet(_target, out var t) && t.Position is { } there)
         {
-            _killPosition = there;
+            _killPosition = session.Live.At(t) ?? there;
+            _killReportedPosition = there;
         }
-    }
-
-    private bool FindCorpse(IGameSessionView session, out uint guid)
-    {
-        guid = 0;
-        if (_killPosition is not { } centre)
-        {
-            return false;
-        }
-
-        var origin = centre.ToGlobal();
-        var best = (double)CorpseRangeMetres;
-        foreach (var o in session.State.Objects.All)
-        {
-            if (o.Position is not { } p || !MageLootRules.IsCorpseOf(o.Name, _targetName) || _corpsesBefore.Contains(o.Guid))
-            {
-                continue;
-            }
-
-            var d = p.ToGlobal().DistanceTo(origin);
-            if (d <= best)
-            {
-                best = d;
-                guid = o.Guid;
-            }
-        }
-
-        return guid != 0;
     }
 
     /// <summary>Steps the travel to the corpse; at the arrival the open is sent; a failed or overlong walk gives the corpse up (counted in <c>corpses_refused</c>, never a failure).</summary>
@@ -2130,14 +2099,17 @@ public sealed partial class HuntScenario : IScenario
         {
             case CorpsePhase.Seek:
                 RememberKillPosition(session);
-                if (FindCorpse(session, out var corpse))
+                var corpse = CorpseSearch.Find(session.State, _targetName, _killPosition, _killedAt, CorpseAppearSeconds, CorpseRangeMetres,
+                    _claimedCorpses.Contains, _killReportedPosition);
+                if (corpse != 0)
                 {
+                    _claimedCorpses.Add(corpse);
                     _corpseGuid = corpse;
                     var away = Distance(session, corpse);
                     if (OnFoot && session.State.Objects.TryGet(corpse, out var body) && body.Position is { } lies && !(away <= CorpseReachMetres))
                     {
                         // The travel first (an object goal within reach), so the open needs no walk-to-use of ACE's that a headless body might not follow.
-                        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: 0x{corpse:X8} appeared {_clock - _stageStart:0.00} s after the kill, {away:0.#} m away; travel to it within {CorpseReachMetres:0.#} m before the open"));
+                        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: 0x{corpse:X8} appeared {_clock - _killedAt:0.00} s after the kill, {away:0.#} m away; travel to it within {CorpseReachMetres:0.#} m before the open"));
                         _corpseLeg?.Dispose();
                         _corpseLeg = _travel.GoTo(session, new TravelRequest(CorpseGoal(lies), TravelPurpose.Corpse, corpse, CorpseReachMetres), _clock);
                         _corpseLegStart = _clock;
@@ -2145,13 +2117,13 @@ public sealed partial class HuntScenario : IScenario
                         return true;
                     }
 
-                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: 0x{corpse:X8} appeared {_clock - _stageStart:0.00} s after the kill; opening it"));
+                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: 0x{corpse:X8} appeared {_clock - _killedAt:0.00} s after the kill; opening it"));
                     _pending = session.Actions.OpenContainer(corpse, ActionSource.Automation);
                     _corpse = CorpsePhase.Opening;
                     return true;
                 }
 
-                if (_clock - _stageStart > CorpseAppearSeconds)
+                if (!CorpseSearch.Waiting(_clock, _killedAt, CorpseAppearSeconds))
                 {
                     _corpsesMissed++;
                     _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corpse: no 'Corpse of {_targetName}' within {CorpseRangeMetres:0} m of the target's last position appeared within {CorpseAppearSeconds:0} s of the kill (counted, not a failure)"));

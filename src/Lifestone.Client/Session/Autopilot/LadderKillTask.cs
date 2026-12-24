@@ -59,6 +59,7 @@ public sealed class LadderKillTask
         Quest = quest;
         Kill = quest.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.Kill && s.Ground is not null && s.Count is > 0 && s.Target is not null)
             ?? throw new ArgumentException($"quest {quest.Key} has no kill step with a ground, a count and a target: it is no kill task", nameof(quest));
+        _primary = Kill;
         ArmTalk = quest.Steps.Take(Kill.Index).LastOrDefault(s => s.Kind == QuestStepKind.Talk)
             ?? throw new ArgumentException($"quest {quest.Key} has no talk before its kill step: nothing arms the counter", nameof(quest));
         TurnInTalk = quest.Steps.Skip(Kill.Index + 1).FirstOrDefault(s => s.Kind == QuestStepKind.Talk)
@@ -74,13 +75,34 @@ public sealed class LadderKillTask
     }
 
     /// <summary>The quest.</summary>
-    public Quest Quest { get; }
+    public Quest Quest { get; private set; }
 
     /// <summary>The quest's key.</summary>
     public string Key => Quest.Key;
 
     /// <summary>The kill step (the creature, the count, the ground).</summary>
-    public QuestStep Kill { get; }
+    public QuestStep Kill { get; private set; }
+
+    private readonly QuestStep _primary;
+
+    // Both grounds earn the same server counter. No switch while a round is under way.
+    internal void SelectHunt(AutopilotGroundRules? rules)
+    {
+        if (!DailyOn || InRound || _primary.AlternateGround is not { } other)
+        {
+            return;
+        }
+
+        var key = rules?.Use(_primary.Ground!) == AutopilotGroundUse.Never && rules.Use(other) != AutopilotGroundUse.Never
+            ? other : _primary.Ground;
+        if (key == Ground)
+        {
+            return;
+        }
+
+        Kill = _primary with { Ground = key };
+        Quest = Quest with { Steps = Quest.Steps.Select(s => s.Index == Kill.Index ? Kill : s).ToArray() };
+    }
 
     /// <summary>The talk that arms the counter (the last talk before the kill step).</summary>
     public QuestStep ArmTalk { get; }
@@ -219,6 +241,14 @@ public sealed class LadderKillTask
             Phase = counter.Complete || counter.Killed >= Count ? KillTaskPhase.Complete : KillTaskPhase.Armed;
             Note(log, before, $"the kill line \"{text}\"{jump}", jump.Length > 0);
             return true;
+        }
+
+        // Aidene and the Blood Shreth giver share their greeting and first
+        // reward line. Only the named speaker can advance their own task.
+        if (line.Kind == ChatKind.Tell && !string.IsNullOrEmpty(line.Sender) && Quest.Giver is { } giver &&
+            !string.Equals(line.Sender, giver.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
         }
 
         if (ArmTalk.ArmedReply is { } armed && text.Contains(armed, StringComparison.Ordinal) && LeadingNumber(text, armed) is { } read)

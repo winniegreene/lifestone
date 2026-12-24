@@ -16,6 +16,42 @@ public sealed class HuntFallbackTests(ITestOutputHelper output)
     private const string Cave = "tusker-cave";
     private const string Den = "black-spawn-den-aluvian";
 
+    [Fact]
+    public void A_reconnect_with_an_empty_rating_replaces_the_hunt_after_self_defence()
+    {
+        const string armory = "tusker-armory";
+        var w = new ApWorld(armory, output, atHome: false);
+        w.Level(81);
+        w.OwnKit();
+        CreatureStands(w, w.Ground, metres: 4);
+        var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, Level = 126, LadderQuests = false };
+        var gate = options.FirstPick;
+        gate.Arm(w.Trip.Context().Log, () => { });
+        gate.Picked(Pick(armory, 1));
+        Assert.False(gate.Holding);
+        Assert.True(gate.Unavailable(armory));
+
+        // The reconnect in the Armory cleared the attackers before it had a voluntary target.
+        w.Factory.FailWith = spec =>
+        {
+            if (spec.Kind != StationKinds.DenFight)
+            {
+                return null;
+            }
+
+            CreatureGone(w);
+            return $"fight: no eligible target on {armory} for the current hunt";
+        };
+        var run = w.Autopilot(options);
+        var arrows = new List<AutopilotTransition>();
+        run.StateChanged = arrows.Add;
+        w.Run(run, _ => arrows.Any(a => a.From == AutopilotState.Fight), frames: 500);
+        Assert.Contains(arrows, a => a.From == AutopilotState.Fight && a.To == AutopilotState.Travel
+            && a.Why.Contains("replace the unavailable hunt", StringComparison.Ordinal));
+        Assert.Single(w.Factory.Made, s => s.Kind == StationKinds.DenFight);
+        Assert.Null(run.StopName);
+    }
+
     // one-window.log, 2026-12-19 16:44:34 UTC. The den had a recall-or-tie
     // row and no entry. This must hold for every dungeon with that shape.
     [Fact]

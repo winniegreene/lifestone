@@ -107,7 +107,7 @@ public sealed class CombatArchitectureTests
         Owners(typeof(WarSpellPicker), nameof(WarSpellPicker.Choose), typeof(CombatAttack), typeof(WarPicks));
         Owners(typeof(WarPicks), nameof(WarPicks.Pick));
         foreach (var method in new[] { nameof(CombatAttack.ReadCaster), nameof(CombatAttack.OfferDrains),
-                     nameof(CombatAttack.Price), nameof(CombatAttack.Choose) })
+                     nameof(CombatAttack.PriceBolt), nameof(CombatAttack.PriceOptions), nameof(CombatAttack.Choose) })
         {
             Owners(typeof(CombatAttack), method, Hunt);
         }
