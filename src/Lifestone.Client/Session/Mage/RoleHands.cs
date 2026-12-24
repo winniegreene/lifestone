@@ -24,6 +24,9 @@ public static class RoleHands
     /// <summary>The slots of the main hand: one item holds one of them at a time (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
     internal const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
 
+    /// <summary>The slots of both hands: <see cref="MainHand"/> and the shield's.</summary>
+    internal const uint BothHands = MainHand | ShieldSlot;
+
     /// <summary>The combat mode the role fights in.</summary>
     /// <param name="role">The role.</param>
     public static CombatMode FightMode(CharacterRole role)
@@ -40,6 +43,14 @@ public static class RoleHands
         return state.Policy.Role.Attack == RoleAttack.Swing
             ? CombatModeGuard.Read(state) is { Other: not null, Caster: null, Launcher: null, Unknown: 0 }
             : HeldCaster.Held(state);
+    }
+
+    /// <summary>False for a role that swings while its main hand holds no weapon though one is held, so a swap for a cast is open or was cut. An empty hand with nothing to fill it is what the character has.</summary>
+    /// <param name="state">The read model.</param>
+    public static bool Settled(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.Attack != RoleAttack.Swing || Armed(state) || !HoldsWeapon(state);
     }
 
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
