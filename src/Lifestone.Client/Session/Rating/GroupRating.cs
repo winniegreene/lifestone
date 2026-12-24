@@ -214,7 +214,7 @@ public readonly record struct GroupRating(
         if (his is not null)
         {
             heal = his.HealAgainst(all, biggest, healthMax);
-            (elapsed, loss, variance, third, gone, staminaLeft) = SwingFight.Walk(her, members, order, stamina, heal.PerSecond);
+            (elapsed, loss, variance, third, gone, staminaLeft) = SwingFight.Walk(her, members, order, stamina, 0);
         }
 
         // ---- her side: the health above her retreat line with her own regeneration over the fight, and the mana the kills leave
@@ -249,6 +249,14 @@ public readonly record struct GroupRating(
         if (tail <= deathBar)
         {
             return With(FightVerdict.WinClean, tail, 0, false, CleanReason);
+        }
+
+        if (his is not null && heal.Heal > 0)
+        {
+            // his kits take their part of his stamina
+            above -= her.HealthRegen * elapsed;
+            (elapsed, loss, variance, third, gone, staminaLeft) = SwingFight.Walk(her, members, order, stamina, heal.PerSecond);
+            above += her.HealthRegen * elapsed;
         }
 
         // ---- not clean. The race at the first moment (LosingRace with no trend): every one of them on her, her heal against them, her kills against her health

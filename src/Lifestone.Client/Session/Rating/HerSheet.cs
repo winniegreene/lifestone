@@ -399,6 +399,10 @@ public sealed record HerSheet
         {
             todos.Add(DrainHealsTodo);
         }
+        else if (!r.Swing.Shield.IsDefaultOrEmpty)
+        {
+            todos.Add(SheetSwing.BehindTodo);
+        }
 
         todos.Add(LoopSecondsTodo);
         var timed = true;

@@ -46,6 +46,9 @@ public sealed record SheetSwing(SwingSheet? Sheet)
 
     public const string NoSwingTodo = "TODO(rating-no-swing-sheet): what his swings read, or the dats, is not known";
 
+    /// <summary>He faces the creature he strikes, and his shield covers 90 degrees to either side of that (<c>GetShieldMod</c>, Creature_Combat.cs:643-719 @95ef426d). Where the others of a pack stand is not known.</summary>
+    public const string BehindTodo = "TODO(rating-shield-behind): every creature on him is read as in front of his shield; one behind him passes it";
+
     /// <summary>His swing at each kind on the dats the sheet was built with (<see cref="Over"/>); null without them, and then no kind is rated.</summary>
     internal SwingBook? Book { get; private init; }
 

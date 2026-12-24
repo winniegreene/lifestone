@@ -1,0 +1,269 @@
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Dat;
+using Lifestone.Data.Tests;
+using Xunit;
+
+namespace Lifestone.Client.Tests.Session.Rating;
+
+/// <summary>
+/// What the rating says to one who swings, on his own sheets (<see cref="SwordsmanSheet"/>). The simulator's figures are <c>tools/fight-sim.ps1</c>'s with that sheet's command line, <c>kills --wcid-list</c> and
+/// <c>matchup &lt;wcid&gt;</c>, of 2026-12-24. It fights with the swing that does the most a second, so the margin of a cheaper one is 1 where the two are compared.
+/// </summary>
+public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+{
+    private const uint DrudgeSkulker = 7, TuskerGuard = 1629, VirindiDirector = 5497, ViamontianFootman = 32767, RedPhyntosWasp = 19435;
+
+    private CreatureAttackTimes Times => CreatureAttackTimes.For(fixture.Dats);
+
+    private CreaturePaces Paces => CreaturePaces.For(fixture.Dats);
+
+    private HerTables Tables => HerTables.FromDats(fixture.Dats, string.Empty);
+
+    private HerSheet Him(int level) => SwordsmanSheet.At(level, fixture.Dats);
+
+    /// <summary>Him as the simulator plays him.</summary>
+    private HerSheet Simulated(int level) => With(Him(level), s => s with { Margin = 1 });
+
+    private HerSheet With(HerSheet him, Func<SheetSwing, SheetSwing> change) => (him with { Swing = change(him.Swing!) }).Over(Tables);
+
+    private static CreatureCapabilities Kind(uint wcid) => Bestiary.Find(wcid) ?? throw new InvalidOperationException($"weenie {wcid} is not in the bestiary");
+
+    private GroupMember[] Pack(HerSheet him, uint wcid, int count) => [GroupMember.Of(him, Kind(wcid), Times, Paces, count)];
+
+    private Incoming On(HerSheet him, uint wcid, bool spent = false) => Incoming.Of(him, Kind(wcid), Times, Paces, null, spent);
+
+    /// <summary>
+    /// The land chance, the seconds, the stamina and, where nothing the two read apart weighs, the health a kill takes: a creature whose body parts differ, that casts or that drains is read harder than the
+    /// simulator plays it (docs/rating.md, "A swing"), and 0 stands for its health here.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(12, 200u, 0.999, 1.82, 3.3, 0)] // Mud Golem
+    [InlineData(12, 235u, 0.992, 7.04, 5.5, 3.42)] // Goldenback Tusker
+    [InlineData(12, 5497u, 0.659, 10.80, 11.3, 0)] // Virindi Director
+    [InlineData(12, 11981u, 0.980, 4.17, 5.4, 0)] // Master of the Herd
+    [InlineData(12, 19435u, 0.999, 0.37, 2.0, 0)] // Red Phyntos Wasp
+    [InlineData(12, 29053u, 0.530, 35.16, 32.9, 0)] // Ruschk Fledgling
+    [InlineData(12, 70370u, 0.774, 14.29, 14.4, 0)] // Caged Dread Mattekar
+    [InlineData(20, 4251u, 0.983, 2.91, 4.4, 0)] // Olthoi Grub
+    [InlineData(20, 6014u, 0.976, 4.33, 5.7, 0)] // Tumerok Officer
+    [InlineData(20, 14429u, 0.843, 9.64, 10.7, 0)] // Hollow Minion
+    [InlineData(20, 28670u, 0.128, 118.84, 113.1, 0)] // Ruschk Fiend
+    [InlineData(30, 201u, 0.967, 11.75, 10.5, 6.26)] // Obsidian Golem
+    [InlineData(30, 214u, 0.977, 7.58, 7.1, 0)] // Olthoi Soldier
+    [InlineData(30, 7979u, 0.997, 2.90, 4.7, 0)] // Virulent Grievver
+    [InlineData(30, 11616u, 0.928, 14.16, 16.1, 15.08)] // Tumideon Hollow Minion
+    [InlineData(40, 5752u, 0.888, 13.10, 12.3, 0)] // Olthoi Noble
+    [InlineData(40, 10947u, 0.950, 13.31, 15.9, 2.72)] // Sahkurea
+    [InlineData(40, 26005u, 0.530, 29.04, 32.6, 13.49)] // Baron Nuvillus
+    [InlineData(40, 29305u, 0.248, 12.44, 11.7, 16.69)] // Dee Dee
+    [InlineData(40, 32767u, 0.907, 21.48, 24.5, 9.36)] // Viamontian Footman
+    [InlineData(60, 9397u, 0.973, 24.34, 28.3, 0)] // Gotrok Montok Commander
+    [InlineData(60, 21526u, 0.763, 20.34, 19.2, 11.73)] // Rampager
+    [InlineData(60, 23616u, 0.973, 8.28, 10.8, 0)] // Crystal Shard
+    [InlineData(60, 29399u, 0.537, 81.64, 90.8, 103.93)] // Silver Legion Bodyguard
+    [InlineData(60, 35256u, 0.813, 3.48, 5.5, 0)] // Strife Wisp
+    public void A_kill_is_the_simulator_s(int level, uint wcid, double lands, double seconds, double stamina, double health)
+    {
+        var him = Simulated(level);
+        var pack = Pack(him, wcid, 1);
+        var best = KindRating.Of(him, Kind(wcid)).Best;
+
+        Assert.Equal(lands, best.LandChance, 0.002);
+        Assert.InRange((best.SecondsPerKill - best.AfterSeconds) / seconds, 0.97, 1.03); // the simulator's kill ends at the strike that kills it
+        Assert.InRange(best.StaminaPerKill / stamina, 0.97, 1.03);
+        Assert.Equal(0, best.ManaPerKill);
+        RatedSpotHer.ForFight(him, pack, Times, Paces);
+        var lost = GroupRating.Of(him, pack, FightStart.Full(him, 0), GroundPickBar).HealthLost;
+        Assert.InRange(health > 0 ? lost / health : 1, 0.88, 1.12);
+    }
+
+    /// <summary>
+    /// The chance he dies of several on him from full bars with no heal, where his stamina decides it: past its end nothing on him is evaded and his swings have no power, and the kills it lasts for spread.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(40, 32767u, 3, 0.0)] // Viamontian Footman: out of stamina in 3.6 % of the simulator's fights
+    [InlineData(40, 32767u, 4, 0.096)] // in 85.6 %
+    [InlineData(40, 32767u, 5, 0.978)]
+    [InlineData(40, 26005u, 3, 0.001)] // Baron Nuvillus
+    [InlineData(40, 26005u, 4, 0.104)]
+    [InlineData(40, 37405u, 3, 0.0)] // Blighted Miry Moarsman
+    [InlineData(40, 37405u, 4, 0.047)]
+    [InlineData(40, 37405u, 5, 0.952)]
+    [InlineData(60, 27857u, 5, 0.0)] // Muck Glutton
+    [InlineData(60, 27857u, 6, 0.034)] // in 94.1 %
+    [InlineData(60, 25850u, 5, 0.004)] // Mangy Carenzi
+    [InlineData(60, 25850u, 6, 0.978)]
+    public void A_pack_kills_him_as_often_as_in_the_simulator(int level, uint wcid, int count, double dies)
+    {
+        var him = Simulated(level);
+        var pack = Pack(him, wcid, count);
+        RatedSpotHer.ForFight(him, pack, Times, Paces);
+
+        Assert.Equal(dies, GroupRating.Of(him, pack, FightStart.Full(him, 0), GroundPickBar).DeathTail, 0.1);
+    }
+
+    /// <summary>With stamina to spare his fight is the plain sum: each creature hits him until the strike that kills it, one kill after another, and its first swing beside it.</summary>
+    [RequiresDatsFact]
+    public void With_stamina_to_spare_a_fight_is_the_sum_of_its_kills()
+    {
+        var him = Him(40) with { StaminaMax = 100_000 };
+        var pack = Pack(him, ViamontianFootman, 4);
+        var (best, on) = (pack[0].Rating.Best, pack[0].Incoming);
+
+        var fight = GroupRating.Of(him, pack, FightStart.Full(him, 0), GroundPickBar);
+
+        var strikes = Enumerable.Range(1, 4).Sum(k => (k * best.SecondsPerKill) - best.AfterSeconds);
+        Assert.Equal((on.PerSecond * strikes) + (4 * on.OpeningLoss), fight.HealthLost, 6);
+        Assert.Equal(4 * best.SecondsPerKill, fight.Seconds, 6);
+        Assert.InRange(fight.StaminaLeft, 99_000, 100_000);
+        Assert.True(GroupRating.Of(Him(40), pack, FightStart.Full(Him(40), 0), GroundPickBar).HealthLost > fight.HealthLost); // his own 218 end in it
+    }
+
+    /// <summary>ACE reads his defences as 0 at no stamina (<c>Player.GetEffectiveDefenseSkill</c>): every strike lands. Before it he evades most, and each attack takes some of it. None of it is a mage's.</summary>
+    [RequiresDatsFact]
+    public void Without_stamina_nothing_on_him_is_evaded()
+    {
+        var him = Him(40);
+        var (fresh, spent) = (On(him, ViamontianFootman), On(him, ViamontianFootman, spent: true));
+
+        Assert.Equal(1, spent.Melee.HitsPerSecond / spent.AttacksPerSecond, 0.001);
+        Assert.InRange(fresh.Melee.HitsPerSecond / fresh.AttacksPerSecond, 0.01, 0.6);
+        Assert.Equal(spent.PerSecond, fresh.SpentPerSecond, 9);
+        Assert.InRange(fresh.StaminaPerSecond / fresh.AttacksPerSecond, 0.8, 1); // the share his Endurance spares
+
+        var her = On(RatingFixtures.Level81(fixture.Dats), ViamontianFootman);
+        Assert.Equal((0.0, 0.0), (her.SpentPerSecond, her.StaminaPerSecond));
+    }
+
+    /// <summary>
+    /// His shield multiplies a strike by ACE's armour curve of its level (<c>GetShieldMod</c>): the whole of it, capped at half his Shield. It is nothing to a spell, and without it a blow is what it would be from behind him.
+    /// </summary>
+    [RequiresDatsFact]
+    public void His_shield_takes_its_part_of_a_strike_and_none_of_a_spell()
+    {
+        var him = Him(40);
+        var bare = With(him, s => s with { Shield = [] });
+        var bludgeon = RatingElements.IndexOf("bludgeon");
+        Assert.Equal((173.0, 144.0), (him.Swing!.ShieldLevel(bludgeon, bare: false), him.Swing.ShieldLevel(bludgeon, bare: true)));
+
+        var (with, without) = (On(him, TuskerGuard), On(bare, TuskerGuard));
+        Assert.Equal(without.LargestHit * ArmorReport.FactorOf(173), with.LargestHit, 1.0); // both are whole points
+        Assert.Equal(with.Melee.HitsPerSecond, without.Melee.HitsPerSecond);
+        Assert.InRange(with.PerSecond, 0.01, without.PerSecond * 0.5);
+
+        var (wasp, bareWasp) = (On(him, RedPhyntosWasp), On(bare, RedPhyntosWasp));
+        Assert.Equal((wasp.Spells, true), (bareWasp.Spells, wasp.Spells.PerSecond > 0));
+        Assert.Contains(SheetSwing.BehindTodo, him.Todos);
+    }
+
+    /// <summary>A kit's chance falls with the health missing (<c>Healer.DoSkillCheck</c>), so his heal is read at the line he heals at, which a hard hit lifts.</summary>
+    [RequiresDatsFact]
+    public void A_heal_is_read_at_the_line_he_heals_at()
+    {
+        var him = Him(12);
+        var his = him.Swing!;
+        var (easy, hard) = (GroupRating.LineOf(0.5, 2.33, him.HealthMax, 5), GroupRating.LineOf(2, 2.33, him.HealthMax, 25));
+
+        Assert.Equal((0.6, true), (easy / him.HealthMax, hard > easy));
+        Assert.Equal(his.Heals!.At(hard), his.HealAgainst(2, 25, him.HealthMax));
+        Assert.Equal(his.Heals!.At(easy), his.HealAgainst(0.5, 5, him.HealthMax));
+        Assert.True(his.Heals!.At(1).CastChance < his.Heals!.At(easy).CastChance);
+        Assert.Equal(default, With(him, s => s with { Remedies = [] }).Swing!.HealAgainst(2, 25, him.HealthMax));
+    }
+
+    /// <summary>What a walk asks of the creatures on its way: a wall to him only if one alone beats him.</summary>
+    [RequiresDatsTheory]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void No_drudge_is_a_wall_to_him(int level)
+    {
+        var him = Him(level);
+        foreach (var wcid in new uint[] { DrudgeSkulker, 192, 193, 940, 1468 })
+        {
+            Assert.False(RatedSpotHer.Walls(RatedSpotHer.Unbeatable(him, Pack(him, wcid, 1), Times, Paces)), $"{Kind(wcid).Identity.Name} at {level}");
+        }
+
+        Assert.True(RatedSpotHer.Walls(RatedSpotHer.Unbeatable(him, Pack(him, TuskerGuard, 1), Times, Paces)));
+    }
+
+    /// <summary>
+    /// The race on a leg (<see cref="AsTheyCome"/>, <see cref="PullOnPurpose"/>) on his numbers. He stands for three drudges and pulls them. A Tusker Guard outlasts his stamina, and one hit of a Virindi Director is more than
+    /// his health.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void He_stands_for_drudges_on_a_leg_and_goes_round_what_would_kill_him(int level)
+    {
+        var him = Him(level);
+        var drudges = Enumerable.Range(1, 3).Select(i => Coming(him, DrudgeSkulker, (uint)i)).ToList();
+        var heal = him.Swing!.HealAgainst(1, 5, him.HealthMax);
+        var race = new LosingRaceInput(him.HealthMax, 0, 0, heal.PerSecond, heal.CastSeconds, him.Swing.WayHomeSeconds)
+        {
+            HealPaid = true,
+            WayOutBinds = true,
+            Stamina = new RaceStamina(him.StaminaMax, him.StaminaMax, him.StaminaRegen, default),
+        };
+
+        Assert.Equal([1u, 2u, 3u], AsTheyCome.Decide(in race, drudges).Stand);
+        Assert.True(PullOnPurpose.Decide(race, drudges, him.HealthMax).Pulls);
+        Assert.Null(PullOnPurpose.Unbeatable(in race, drudges, him.HealthMax));
+        Assert.False(AsTheyCome.Decide(in race, [Coming(him, TuskerGuard, 9)]).Stops);
+        Assert.Equal(PullCall.TooMany, PullOnPurpose.Decide(race, [Coming(him, TuskerGuard, 9)], him.HealthMax).Call);
+        Assert.Equal(PullCall.Deadly, PullOnPurpose.Unbeatable(in race, [Coming(him, VirindiDirector, 9)], him.HealthMax)?.Call);
+    }
+
+    private ComingCreature Coming(HerSheet him, uint wcid, uint guid)
+    {
+        var one = Pack(him, wcid, 1)[0];
+        var best = one.Rating.Best;
+        return new ComingCreature(guid, one.Kind.Identity.Name, 5, false, one.Incoming.PerSecond, one.Incoming.LargestHit, one.Rating.Health, one.Rating.Rated ? best.SecondsPerKill : double.PositiveInfinity, "rated")
+        {
+            Stamina = new StaminaCost(best.StaminaPerKill, one.Incoming.StaminaPerSecond, one.Incoming.SpentPerSecond, best.SpentPerSecond > 0 ? one.Rating.Health / best.SpentPerSecond : double.PositiveInfinity),
+        };
+    }
+
+    /// <summary>A build that may hold armour or a shield has no figure, only a ceiling (<c>SwingAnswer.DamagePerSecond</c>): it is rated as a creature he does not beat, by name.</summary>
+    [RequiresDatsFact]
+    public void A_creature_in_armour_is_named_and_not_beaten()
+    {
+        var him = Him(40);
+        var guardsman = Bestiary.All.First(k => KindRating.Of(him, k).Unrated is { } why && why.StartsWith(SwingLine.GearTodo, StringComparison.Ordinal));
+        var fight = RatedSpotHer.Unbeatable(him, Pack(him, guardsman.Wcid, 1), Times, Paces);
+
+        Assert.Equal((FightVerdict.Lose, 1.0, true), (fight.Verdict, fight.DeathTailHealed, RatedSpotHer.Walls(fight)));
+    }
+
+    /// <summary>He rates the bestiary, his packs and their fights on the heap no more than she does: not at all, once each kind's swing is chosen.</summary>
+    [RequiresDatsFact]
+    public void Rating_him_allocates_nothing()
+    {
+        var him = Him(40);
+        var (times, paces) = (Times, Paces);
+        var kinds = Bestiary.All.Take(400).Select(k => (Kind: k, Timing: times.Of(k.Wcid, k.Identity.Name))).ToArray();
+        var pack = Pack(him, ViamontianFootman, 3);
+        double Round()
+        {
+            var sum = 0.0;
+            foreach (var (kind, _) in kinds)
+            {
+                sum += KindRating.Of(him, kind).Best.SecondsPerKill;
+            }
+
+            var fight = GroupRating.Of(him, pack, SessionStart.AtPullLines(him, pack, RatedSpotHer.RetreatShare), GroundPickBar);
+            return sum + fight.HealthLost;
+        }
+
+        _ = Round(); // the choice of each swing is kept (SwingBook)
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        _ = Round();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private const double GroundPickBar = GroundPickRule.DeathBar;
+}
