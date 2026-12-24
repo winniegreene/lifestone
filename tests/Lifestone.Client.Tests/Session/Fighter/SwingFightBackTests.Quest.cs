@@ -1,7 +1,11 @@
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
@@ -76,6 +80,36 @@ public sealed partial class SwingFightBackTests
         Assert.Equal(1, rig.Kills);
         Assert.True(rig.Logged("the skirmish swings"), rig.Tail(60));
         Assert.True(rig.Held(HuntScriptRig.BowlWcid, out _), rig.Tail(60));
+    }
+
+    /// <summary>A kill task's step and a hunt's step hand the ground to the hunt (<see cref="FightScenario"/>), which swings for him by itself.</summary>
+    [Fact]
+    public void A_step_that_hunts_a_ground_is_the_hunts_own_fight()
+    {
+        FightScenario? fight = null;
+        using var rig = _rig = HuntScriptRig.OnTheRoad(
+            (r, context) => new QuestRun(
+                context,
+                QuestRig.Quest(
+                    "test-hunt",
+                    new QuestDone(null, "never said", null),
+                    null,
+                    QuestRig.Step(0, QuestStepKind.HuntUntil, "a bowl", item: new QuestThing(HuntScriptRig.BowlWcid, "Bowl")) with { Count = 1, Ground = "black-spawn-den-aluvian" }),
+                JourneyPlans.FromHome,
+                (spec, c) => new ScenarioStation(
+                    spec.Name,
+                    StationNeeds.None,
+                    _ => fight = new FightScenario(GearKit.Of([]), c.Spells, new BuffOptions(), JourneyStations.DenFightOptions(spec, new FightOptions(), []), new HuntScriptRig.ScriptWalk { Rig = r }, c.Log, endSession: false, stages: FightStages.Mode),
+                    s => ((FightScenario)s).VerdictFields(),
+                    static (_, status) => status == ScenarioStatus.Succeeded).Start(c)),
+            r => Slave(r, First, 12));
+
+        Assert.True(rig.RunUntil(() => rig.Logged("quest_step: n=0 kind=hunt-until what=a_bowl ok=yes"), 200), rig.Tail(60));
+        Clean(rig);
+
+        Assert.Equal((1, 1), (rig.Kills, fight!.Tally.Kills));
+        Assert.NotEmpty(rig.Attacks);
+        Assert.DoesNotContain(rig.Sends, s => s.Type is GameActionTypes.CastTargetedSpell or GameActionTypes.CastUntargetedSpell);
     }
 
     [Fact]
