@@ -322,12 +322,30 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         var modes = t.Moves.Count(m => m.StartsWith("mode:", StringComparison.Ordinal));
         output.WriteLine($"level {level}: maximum mana {mana}; {t.Caster.Answered.Count} casts, {t.Moves.Count - modes} moves of the hands, {modes} mode changes; {seconds:0} s: {casting:0} casting, {swap:0.0} swapping, {seconds - casting - swap:0} waiting for mana");
         output.WriteLine($"the lines last {t.Caster.Answered.Select(a => t.Caster.Table[a.Spell].Duration).Where(d => d > 0).Min():0} s; {pass.Result.Fields}");
+        output.WriteLine($"it burns {string.Join(", ", MeanBurn(t).Select(b => $"{b.Value:0.0} {b.Key}"))} on average");
         Assert.Equal(BuffStatus.Done, status);
         Assert.StartsWith(lines + " ", pass.Result.Fields, StringComparison.Ordinal);
         Assert.Equal((atTheShield, 6), (t.ShieldLines.Count, t.Moves.Count - modes));
         Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
         Assert.InRange(swap, 0, 1);
         Assert.InRange(seconds, 0, LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds + 5);
+    }
+
+    /// <summary>What the pass's casts burn on average with their schools' foci held, by component (<see cref="GearCasts.SlotBurnChance"/>).</summary>
+    private static SortedDictionary<string, double> MeanBurn(SwordsmanPassRig t)
+    {
+        var burn = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        foreach (var info in t.Caster.Answered.Select(a => t.Caster.Table[a.Spell]))
+        {
+            Assert.True(GearCasts.TryCurrentSkill(t.State.Self.Qualities, GearCasts.SkillOf(info.School), out var skill, out _));
+            foreach (var (component, slots) in AccountFormula.Counts(info, holdsFocus: true, "hazzard"))
+            {
+                Assert.True(ComponentWeenies.TryGetByComponent(component, out var weenie));
+                burn[weenie.Name] = burn.GetValueOrDefault(weenie.Name) + (slots * GearCasts.SlotBurnChance(info, weenie.Cdm, skill));
+            }
+        }
+
+        return burn;
     }
 
     private const string Armed = "Academy Dirk + Round Shield";

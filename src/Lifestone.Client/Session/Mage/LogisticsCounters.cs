@@ -1387,7 +1387,7 @@ public sealed class LogisticsCounters
     /// </summary>
     private void AssertTaperRule()
     {
-        if (_taperIndex < 0)
+        if (_taperIndex < 0 || IsForOwnBuffs(_taperIndex)) // the plan's count stands: a ruled keep is for a mage's bolts
         {
             return;
         }
@@ -1545,6 +1545,12 @@ public sealed class LogisticsCounters
             return Unread(LogisticsCause.PackUnread, 0);
         }
 
+        if (_role != state.Policy.Role)
+        {
+            _needsSeen = int.MinValue; // a role that casts only its own buffs has its lines sized by the plan alone
+        }
+
+        (_role, _level) = (state.Policy.Role, state.Self.Qualities.Level);
         ApplyNeeds();
         Array.Clear(_held);
         _noteFaces = PurseView.NotesHeld(state); // M6 16 E5a1: the quartermaster's read of every note held (M6 7 V: a note pays at its face), kept until the next check
@@ -1580,7 +1586,6 @@ public sealed class LogisticsCounters
         _fillTapers = cover.FillTapers;
         _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
-        (_role, _level) = (state.Policy.Role, state.Self.Qualities.Level);
         ApplyPotionLine(state);
         ApplyScarabLines(state);
 
@@ -1892,6 +1897,15 @@ public sealed class LogisticsCounters
                 continue;
             }
 
+            if (IsForOwnBuffs(i))
+            {
+                var count = _needs.KeepOf(_profile[i].Wcid); // the plan's count alone: the ground's are a mage's, for her bolts
+                _lines[i] = _profile[i] with { Keep = count, TripUnder = Math.Min(_profile[i].TripUnder, count), StopUnder = Math.Min(_profile[i].StopUnder, count) };
+                _skipOnly[i] = true; // a buff waits for the next visit
+                _keepBeforePlan[i] = _profile[i].Keep; // for the day the plan burns none of it
+                continue;
+            }
+
             var line = _lines[i];
             var baseKeep = _keepBeforePlan[i] > 0 ? _keepBeforePlan[i] : line.Keep; // the keep without the plan's raise
             var pass = _needs.PassOf(line.Wcid);
@@ -1905,15 +1919,9 @@ public sealed class LogisticsCounters
             // The buff plan (docs/session.md section 194.1): a component the full formula burns is kept for every planned cast before the next planned trip, over its own trip line unless only skippable buffs burn it.
             _skipOnly[i] = _needs.SkipOnly(line.Wcid);
             var planned = _needs.KeepOf(line.Wcid);
-            if (planned > 0 && IsNotCast(line.Wcid, _role, _level))
-            {
-                line = line with { TripUnder = Math.Min(line.TripUnder, planned), StopUnder = Math.Min(line.StopUnder, planned) }; // the ground's counts are for a mage's bolts
-                baseKeep = 0;
-            }
-
             var keep = planned > 0 ? Math.Max(baseKeep, (_skipOnly[i] ? 0 : Math.Max(line.TripUnder, line.StopUnder)) + planned) : baseKeep;
             _keepBeforePlan[i] = planned > 0 ? baseKeep : 0;
-            if (keep != line.Keep || line.TripUnder != _lines[i].TripUnder || line.StopUnder != _lines[i].StopUnder)
+            if (keep != line.Keep || line.TripUnder != _lines[i].TripUnder)
             {
                 _lines[i] = line with { Keep = keep };
             }
