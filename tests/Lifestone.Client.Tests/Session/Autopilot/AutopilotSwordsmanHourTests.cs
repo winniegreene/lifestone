@@ -25,6 +25,34 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
 
     public void Dispose() => ComponentNeeds.Shared.StatePlan(_before);
 
+    /// <summary>
+    /// He kills the last creature on him with no more health than its largest hit takes (8 at level 12, docs/hazzard.md "How he stays alive"), and his pack is empty. The dead hit no more: he lies down where he won and hunts on.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(6)]
+    [InlineData(5)]
+    public void He_rests_where_he_won_with_less_health_than_one_hit_takes(int health)
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output);
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight && hour.Kills >= 1 && hour.Living == 1 && hour.Swings > 6, 900);
+        while (hour.HealthNow > health && hour.Living == 1)
+        {
+            hour.Smite((int)Math.Min(8, hour.HealthNow - health));
+            hour.Run(() => false, 0.3);
+        }
+
+        var kills = hour.Kills;
+        hour.Run(() => hour.Kills > kills, 60);
+        var (at, rests) = (hour.Now, hour.Rests.Count);
+        Assert.True(hour.Living == 0 && hour.HealthNow <= health, $"{hour.Living} alive on him, {hour.HealthNow} health");
+        hour.Run(() => hour.Kills > kills + 1, 400);
+
+        Assert.DoesNotContain(hour.Log, l => l.At >= at && l.Text.StartsWith("recall: sending /lifestone", StringComparison.Ordinal));
+        Assert.True(hour.Rests.Count > rests && hour.Kills > kills + 1 && hour.Autopilot.StopName is null, $"rests {hour.Rests.Count - rests}, kills {hour.Kills - kills}, {hour.Autopilot.State} {hour.Autopilot.StopName}");
+        Assert.Empty(hour.Wrong);
+    }
+
     [RequiresDatsTheory]
     [InlineData(new[] { 20, 2 }, 1)]
     [InlineData(new[] { 2 }, 0)] // he buys none, so an empty pack is his usual state

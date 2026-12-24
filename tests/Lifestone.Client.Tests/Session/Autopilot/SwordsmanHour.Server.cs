@@ -70,6 +70,11 @@ internal sealed partial class SwordsmanHour
 
     public int HealthLost { get; private set; }
 
+    public uint HealthNow => _caster.Health;
+
+    /// <summary>The creatures that live.</summary>
+    public int Living => _creatures.Values.Count(c => !c.Dead);
+
     /// <summary>The attacks he asked for while the server held him to another.</summary>
     public int Swallowed { get; private set; }
 
@@ -90,6 +95,9 @@ internal sealed partial class SwordsmanHour
     private int Mode => State.Self.Qualities.CombatMode;
 
     private bool Busy => Now < _busyUntil - 1e-9;
+
+    /// <summary>One blow more of the creature that is on him.</summary>
+    public void Smite(int blow) => Lands(_creatures.Values.First(c => !c.Dead), blow);
 
     private bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && !c.Dead;
 
@@ -392,6 +400,11 @@ internal sealed partial class SwordsmanHour
             return;
         }
 
+        Lands(c, blow);
+    }
+
+    private void Lands(Creature c, int blow)
+    {
         HealthLost += blow;
         _r.Server((p, s) => AceM3Writers.DefenderNotification(p, s, c.Name, 0x4, (double)blow / Most(MageTemplate.MaxHealth), (uint)blow, 1, false, 0));
         Health(-blow);
