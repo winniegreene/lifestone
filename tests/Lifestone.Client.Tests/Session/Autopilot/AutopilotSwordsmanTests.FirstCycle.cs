@@ -88,6 +88,31 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Null(real.Refuses(AutopilotScenario.BuffBotSpec, CharacterRole.Fighter));
     }
 
+    /// <summary>Hands the audit's first look could not fill and a later one did are said once in the chat, as they are at its end.</summary>
+    [Fact]
+    public void The_start_line_says_what_his_hands_hold_at_its_end()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        hands.Refuses.UnionWith([HandItem.AcademyDirk.Name, HandItem.RoundShield.Name]);
+        bool Empty() => w.Lines.Any(l => l.StartsWith("autopilot audit hands: ", StringComparison.Ordinal) && l.Contains("fix=failed: ", StringComparison.Ordinal));
+        string? Said() => w.Lines.FirstOrDefault(l => l.StartsWith("autopilot chat: Autopilot started: ", StringComparison.Ordinal));
+
+        w.Run(w.Autopilot(Climb), _ => Said() is not null, 6000, _ =>
+        {
+            if (Empty())
+            {
+                hands.Refuses.Clear();
+            }
+
+            hands.Pump();
+        });
+
+        Assert.True(Empty());
+        Assert.Equal("Academy Dirk + Round Shield", hands.Hands);
+        Assert.Contains("'Academy Dirk' and 'Round Shield' in the hands", Said(), StringComparison.Ordinal);
+        Assert.DoesNotContain("no weapon in the hands", Said(), StringComparison.Ordinal);
+    }
+
     /// <summary>A run that starts in the ground, with nothing near or with a hostile on him, begins no fight either: he goes home first and the run ends there by the same name.</summary>
     [Theory]
     [InlineData(false)]
