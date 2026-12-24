@@ -399,6 +399,11 @@ public sealed partial class VitalsKeeper
     /// <param name="needs">The station's needs.</param>
     public bool NeedsFor(VitalsNeeds needs)
     {
+        if (!_session.State.Policy.Role.CastsInTheField)
+        {
+            needs = needs with { MinManaPercent = 0, NextCastMana = 0, NextCastFloor = 0 };
+        }
+
         Needs = needs;
         Why = null;
         _actions = 0;
@@ -909,6 +914,11 @@ public sealed partial class VitalsKeeper
 
     private VitalsKeeperState? HealthStep(double now, uint h, uint hMax)
     {
+        if (!_session.State.Policy.Role.CastsInTheField)
+        {
+            return FieldHealthStep(now, h, hMax);
+        }
+
         if (_lostRolls > 0 && h != _lostRollsAt)
         {
             _lostRolls = 0; // a lost roll changes nothing, so the chance stands until the health moves
@@ -971,6 +981,48 @@ public sealed partial class VitalsKeeper
         }
     }
 
+    // The health of a role that casts nothing in the field: the kit or the drink its fights use, else the rest
+    private VitalsKeeperState? FieldHealthStep(double now, uint h, uint hMax)
+    {
+        _fieldHeal ??= new FieldHeal(_log, LogCategory);
+        var nothing = default(IncomingRead);
+        if (_fieldHeal.Pending && _fieldHeal.Step(_session, now, in nothing, "vitals"))
+        {
+            return State;
+        }
+
+        _fieldHeal.Learn(_session, now);
+        var pct = 100.0 * h / hMax;
+        if (pct >= (_healActive ? _recovery.UntilPercent : _recovery.BelowPercent))
+        {
+            _healActive = false;
+            return null;
+        }
+
+        _healActive = true;
+        var at = string.Create(CultureInfo.InvariantCulture, $"health {pct:0}% ({hMax - h} missing; below {_recovery.BelowPercent}%, until {_recovery.UntilPercent}%)");
+        if (_fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
+        {
+            if (pct < _recovery.BelowPercent)
+            {
+                return RestFor(Rest.Health, now, at);
+            }
+
+            _healActive = false; // the recovery rule's tail: with nothing to use, the rest ends at the start trigger
+            return null;
+        }
+
+        if (StandFirst())
+        {
+            return State;
+        }
+
+        _actions += _fieldHeal.Step(_session, now, in nothing, "vitals") ? 1 : 0;
+        return State = VitalsKeeperState.Working;
+    }
+
+    private FieldHeal? _fieldHeal;
+
     private VitalsKeeperState UseKit(uint kit, int uses, double chance, string at)
     {
         if (StandFirst())
@@ -1022,7 +1074,7 @@ public sealed partial class VitalsKeeper
     private bool CanCast(VitalsLine line, uint mana, out SpellInfo? info, bool forDance = false)
     {
         info = null;
-        if (_castOff is not null || _lineAside[(int)line])
+        if (_castOff is not null || _lineAside[(int)line] || !_session.State.Policy.Role.CastsInTheField)
         {
             return false;
         }
