@@ -16,6 +16,9 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="role">The role's figures.</param>
 public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
 {
+    /// <summary>The sale leaves what this many trips would buy: a kit sold today and bought again at the next trip costs him the healer's two rates.</summary>
+    public const int TripsKept = 2;
+
     /// <summary>The kinds, in the order the purse is spent on them.</summary>
     public static IReadOnlyList<RemedyKind> Kinds { get; } = [RemedyKind.Kit, RemedyKind.Stamina, RemedyKind.Health];
 
@@ -196,7 +199,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     }
 
     /// <summary>
-    /// The kits and the drinks of the pack that each line does without: from the worst of its kind on, and of two alike the emptier first, every one whose uses or points the rest does not need to make the keep.
+    /// The kits and the drinks of the pack that each line does without: from the worst of its kind on, and of two alike the emptier first, every one that leaves <see cref="TripsKept"/> times the keep in uses or points.
     /// </summary>
     public HashSet<uint> Surplus(GameState state)
     {
@@ -211,7 +214,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
 
             var kit = kind == RemedyKind.Kit;
             var items = held.Where(i => i.Kind == kind).Select(i => (i.Guid, Amount: (long)UnitsOf(state, i.Item) * (kit ? 1 : i.Boost), Worth: WorthOf(state, i.Item))).ToList();
-            var spare = items.Sum(i => i.Amount) - ((long)choice.Keep * (kit ? choice.Ware.Uses : choice.Ware.Boost));
+            var spare = items.Sum(i => i.Amount) - ((long)TripsKept * choice.Keep * (kit ? choice.Ware.Uses : choice.Ware.Boost));
             foreach (var (guid, amount, _) in items.OrderBy(i => i.Worth).ThenBy(i => i.Amount).ThenBy(i => i.Guid))
             {
                 if (amount <= spare)

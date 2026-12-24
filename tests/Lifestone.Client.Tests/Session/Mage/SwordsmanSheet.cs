@@ -70,16 +70,16 @@ internal static class SwordsmanSheet
         Vitals = [.. sheet.Vitals.Select(v => v.Id == MageTemplate.MaxMana ? v with { Current = now ?? max } : v)],
     };
 
-    /// <summary>Kits and drinks enough that no trip of his is for them (values and burdens: <c>healers.json</c>).</summary>
-    public static void Supplies(HandsServer hands)
+    /// <summary>What the lines of his kits and drinks keep on this sheet, beside the kit of his starter pack: no trip is for them and no sale takes one (values and burdens: <c>healers.json</c>).</summary>
+    public static void Supplies(HandsServer hands, int kits = 6)
     {
-        for (var i = 0; i < 12; i++)
+        for (var i = 0; i < kits; i++)
         {
             hands.Give(new HandItem("Adept Healing Kit", 629, 0x80, 0, 50) { Value = 50 });
         }
 
-        hands.Give(new HandItem("Stamina Tincture", 27326, 0x20, 0, 20 * 50) { Stack = 20, Value = 20 * 100 });
-        hands.Give(new HandItem("Potion of Healing", 377, 0x20, 0, 20 * 15) { Stack = 20, Value = 20 * 170 });
+        hands.Give(new HandItem("Stamina Tincture", 27326, 0x20, 0, 2 * 50) { Stack = 2, Value = 2 * 100 });
+        hands.Give(new HandItem("Potion of Healing", 377, 0x20, 0, 15) { Value = 170 });
     }
 
     /// <summary>His starter pack, as <c>PlayerFactory</c> leaves it: everything in the pack, nothing wielded.</summary>

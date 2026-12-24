@@ -125,7 +125,7 @@ public static class PackRuleBook
         new("gear-rotation", PackClass.Gear, PackAction.Keep, "rotation gear: a piece the self-equip took off for an upgrade (PackMemory.Rotation), wherever it landed: kept; a caster's keep is the caster rule's, not this"),
         new("gear-leather-set", PackClass.Gear, PackAction.Keep, "a piece of the leather set while the swap is still to come (she wears a piece the set replaces): one carried copy of each piece, none for a part she already wears a piece of"),
         new("drinks-surplus", PackClass.Drinks, PackAction.Sell, "a stack of a drink she uses over the pack budget's cut keep (m6-pack-room): what she does not drink between trips is sold, when ACE would take it (not worn, a Value, not attuned or retained)"),
-        new("healing-kits-over", PackClass.HealingKits, PackAction.Sell, "a healing kit the lines of the character's own kits do without (RemedyLines): the worst goes first, and what stays still makes the count a trip buys to"),
+        new("healing-kits-over", PackClass.HealingKits, PackAction.Sell, "a healing kit the lines of the character's own kits do without (RemedyLines): the worst goes first, and what stays is still twice what a trip buys to"),
         new("dropped-before", PackClass.Unknown, PackAction.Keep, "dropped before, or its drop was tried, or two trips' vendors refused it (SaleMemory.Dropped): never offered again this session"),
         new("supplies-stock", PackClass.Supplies, PackAction.Keep, "a stock line or a town stock line of the ground: the trip buys it, so selling it would loop with the buy"),
         new("supplies-kit", PackClass.Supplies, PackAction.Keep, "a kit line of the ground: her kit, never loot"),

@@ -112,6 +112,9 @@ public sealed class SaleVerdictTests
 
         public bool KitsInUse { get; set; }
 
+        /// <summary>The kits and the drinks of a role's own lines, and whether they do without each.</summary>
+        public Dictionary<uint, (RemedyKind Kind, bool Over)> Remedies { get; } = [];
+
         public SaleContext Book => new()
         {
             Ground = Den,
@@ -132,6 +135,7 @@ public sealed class SaleVerdictTests
             LeatherKeeps = (_, wcid) => Leather.Contains(wcid),
             DrinkSurplus = Surplus.Contains,
             KitsInUse = KitsInUse,
+            Remedy = (g, _) => Remedies.TryGetValue(g, out var own) ? own : null,
             ArmourSetSaves = g => ArmourSaved.GetValueOrDefault(g),
             OutfitHolds = g => OutfitHeld.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),
@@ -199,6 +203,11 @@ public sealed class SaleVerdictTests
         new("gear-leather-set", PackAction.Keep, SaleStep.Leather, t => { t.Leather.Add(115); return Item(10, 115, "Leather Boots", Clothing, 1100); }),
         new("drinks-surplus", PackAction.Sell, SaleStep.DrinkSurplus, t => { t.Surplus.Add(11); return Item(11, 27319, "Health Tincture", Misc, 6500); }),
         new("drinks-in-use", PackAction.Keep, SaleStep.DrinkKept, _ => Item(12, 27319, "Health Tincture", Misc, 6500)),
+        new("healing-kits-over", PackAction.Sell, SaleStep.DrinkSurplus, t => { t.Remedies[74] = (RemedyKind.Kit, true); return Item(74, 628, "Handy Healing Kit", Misc, 10); }),
+        new("healing-kits-in-use", PackAction.Keep, SaleStep.DrinkKept, t => { t.Remedies[75] = (RemedyKind.Kit, false); return Item(75, 629, "Adept Healing Kit", Misc, 50); }),
+        new("healing-kits-in-use", PackAction.Keep, SaleStep.DrinkKept, t => { t.Remedies[76] = (RemedyKind.Kit, true); return Item(76, 13233, "Healing Kit", Misc, 0); }), // no value, so no vendor takes it
+        new("drinks-surplus", PackAction.Sell, SaleStep.DrinkSurplus, t => { t.Remedies[77] = (RemedyKind.Stamina, true); return Item(77, 27326, "Stamina Tincture", Misc, 100); }),
+        new("drinks-in-use", PackAction.Keep, SaleStep.DrinkKept, t => { t.Remedies[78] = (RemedyKind.Stamina, false); return Item(78, 27326, "Stamina Tincture", Misc, 100); }),
         new(FociComponents.RuleBurned, PackAction.Keep, SaleStep.ComponentKept, _ => Item(13, LeadScarab, "Lead Scarab", FociComponents.ComponentType, 10)),
         new(FociComponents.RuleStocked, PackAction.Keep, SaleStep.ComponentKept, _ => Item(14, CopperScarab, "Copper Scarab", FociComponents.ComponentType, 10)), // the den's stock lists it; her book does not burn it here
         new(FociComponents.RuleFociMissing, PackAction.Keep, SaleStep.ComponentKept, t => { t.AllFoci = false; return Item(15, SilverPea, "Silver Pea", FociComponents.ComponentType, 25000); }),
