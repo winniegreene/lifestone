@@ -85,8 +85,12 @@ public sealed partial class AutopilotHost
 }
 
 /// <summary>The chat's /stop and /auto as two delegates (M5 7 D145): the play host's and the login-check leg's own.</summary>
-internal sealed class DialControls(Func<string> stop, Func<string> auto, Func<AutopilotTask, string>? run = null, Func<string, string, IReadOnlyList<string>?>? command = null) : IAutopilotChatControls
+internal sealed class DialControls(Func<string> stop, Func<string> auto, Func<AutopilotTask, string>? run = null, Func<string, string, IReadOnlyList<string>?>? command = null,
+    Func<string, IReadOnlyList<string>>? settings = null) : IAutopilotChatControls
 {
+    /// <inheritdoc/>
+    public IReadOnlyList<string> Settings(string action) => settings?.Invoke(action) ?? ["Lifestone: this client has no autopilot settings file."];
+
     /// <inheritdoc/>
     public IReadOnlyList<string>? Command(string name, string line) => command?.Invoke(name, line);
 

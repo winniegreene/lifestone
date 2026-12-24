@@ -113,7 +113,7 @@ public sealed record AutopilotOptions
     /// portals' level limits decide, and the travel leg never gives a crossing up or recalls her on its projection. Her buffs are still cast before every trip, the fights' own retreats are unchanged, and the grounds named by
     /// <see cref="HoldGroundsOption"/> stay held. False with no file read.
     /// </summary>
-    public bool RungHoldsReportOnly { get; init; }
+    public bool RungHoldsReportOnly { get => SettingsLive?.Rules.GatesIgnored ?? field; init; }
 
     /// <summary>
     /// The grounds <see cref="HoldGroundsOption"/> names, or null when it is not given. Kept one release beside the settings file it hands over to (M6 D148): given, it overrides the file's words for the ladder this run
@@ -138,7 +138,7 @@ public sealed record AutopilotOptions
 
     private readonly Mage.CharacterPolicy? _characterPolicy;
 
-    /// <summary>The settings file while she plays (<see cref="AutopilotSettingsLive"/>): changed by the steer desk's <c>settings</c> order and read again at her safe point; null: the rules, if any, are fixed for the run.</summary>
+    /// <summary>The settings file while she plays. Local reloads and desk edits take effect at a safe point. Null means fixed rules.</summary>
     public AutopilotSettingsLive? SettingsLive { get; init; }
 
     /// <summary>

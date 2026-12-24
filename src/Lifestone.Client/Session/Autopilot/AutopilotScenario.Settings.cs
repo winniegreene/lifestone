@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -15,22 +16,55 @@ public sealed partial class AutopilotScenario
 {
     private RestockGrant? _restockGrant;
 
-    /// <summary>
-    /// At the known state: when the steer desk wrote her settings file since the last read (<see cref="AutopilotSettingsLive.TakeChange"/>), its new rules are in force from here: the run's ladder is their bands', and the
-    /// ladder grounds they no longer allow are held for the process as the start held them (<see cref="AutopilotGroundRules.NoteHolds"/>). A hold noted earlier in the process stays.
-    /// </summary>
-    internal void ReadSettings()
+    private void SetJourneySettings()
     {
-        if (_options.SettingsLive?.TakeChange(_log, LogCategory) is not { } rules)
+        var settings = _options.GroundRules?.Settings;
+        _context.Facts.KojiPortals = KojiPortalRule.On(_options.KojiPortals, settings?.KojiPortals);
+        _context.Facts.IndoorTargetBand = settings?.IndoorTargetBand ?? IndoorTargetBandMode.Off;
+        _context.Facts.PackSlotsKeptFree = settings?.PackSlotsKeptFree;
+        _context.Facts.ApproachReportOnly = _options.RungHoldsReportOnly;
+    }
+
+    private void SetSessionSettings(GameState state)
+    {
+        if (_options.CharacterPolicy is { } policy)
+        {
+            state.Policy = policy;
+        }
+
+        if (_options.GroundRules is { } rules)
+        {
+            state.OwnerFigures = rules.Figures;
+            var level = state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var at) ? at : 0;
+            SalvageGoals.For(state).State(SalvageGoals.ModeAt(rules.Settings.Salvage, rules.Settings.SalvageFromLevel, level), rules.SalvageWants);
+        }
+    }
+
+    // Refresh all consumers in the same decision, without replacing the current station or job.
+    private void ReadSettings(IGameSessionView session, bool lull = false)
+    {
+        if (_options.SettingsLive is not { } live || live.ApplyPending(_log, LogCategory, lull, out var fromChat) is not { } rules)
         {
             return;
         }
 
         _ladder = rules.Ladder;
+        SetJourneySettings();
+        SetSessionSettings(session.State);
+        if (FightCastChance(_options) is { } cast)
+        {
+            Wardrobe.For(session.State).StateKeepCastChance(cast.Chance, cast.Source);
+        }
+
         var noted = rules.NoteHolds(_options.ApproachHolds);
         if (noted.Count > 0)
         {
-            _log.Info(LogCategory, $"autopilot settings: held for the process from now: {string.Join(",", noted)} ({rules.File})");
+            _log.Info(LogCategory, $"autopilot settings: grounds held by {rules.File}: {string.Join(",", noted)}");
+        }
+
+        if (fromChat)
+        {
+            live.ConfirmReload();
         }
     }
 

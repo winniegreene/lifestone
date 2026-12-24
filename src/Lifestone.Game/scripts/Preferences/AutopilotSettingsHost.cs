@@ -1,7 +1,6 @@
 using Lifestone.Client.RetailUi.Core;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
-using Lifestone.Client.Session.Mage;
 using Lifestone.Game.Core;
 
 namespace Lifestone.Game.Preferences;
@@ -131,9 +130,10 @@ public static class AutopilotSettingsHost
             Save(store, name, read.Settings);
         }
 
-        var policy = CharacterPolicy.Of(read.Settings); // read once, at the start: a line changed in play acts at her next start
         var questOverride = options.QuestsGiven ? options.Quests.Text : null;
-        var rules = AutopilotGroundRules.Of(file, read.Settings, options.HoldGrounds, policy, questOverride);
+        // The live holder pins launch-only keys before rebuilding, so loot floors can change with identity intact.
+        AutopilotGroundRules Build(AutopilotSettings settings) => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, questOverride: questOverride);
+        var rules = Build(read.Settings);
         foreach (var note in rules.Notes)
         {
             Log.Warn("autopilot", "autopilot settings: " + note, ("file", rules.File));
@@ -143,7 +143,7 @@ public static class AutopilotSettingsHost
         Log.Info("autopilot", "autopilot settings: where she may hunt", ("file", rules.File), ("ladder_held", noted.Count == 0 ? "none" : string.Join(",", noted)),
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
             ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.WarMage)));
-        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, settings => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, policy, questOverride), rules);
+        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, Build, rules);
     }
 
     /// <summary>

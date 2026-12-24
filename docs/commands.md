@@ -1,5 +1,20 @@
 # Autopilot commands
 
+## Editing autopilot settings during play
+
+1. Type `/auto settings` in the game to see the active file's full path and revision. For Qwinnie
+   this is usually `Autopilot-Qwinnie.ini`. An isolated run or a launch with `--settings` can use a different file.
+2. Save your edits there. Use `/auto check` to see changed values, errors with line numbers and the
+   keys marked **Next launch**. Checking leaves the game and any queued revision alone.
+3. Type `/auto reload` to queue the saved settings. Chat confirms the revision when the autopilot
+   next assesses its situation or reaches a quiet break in a hunt. If stopped, it waits for you to resume.
+
+These controls only read the active file. They take no path, never send an order and leave the current job
+in place. A later save needs another reload. A missing or invalid file leaves the last accepted revision
+intact. Removing a key restores its normal fallback. Launch options still take precedence.
+
+## Orders
+
 On the way out to hunt, a queued trip or an order that needs home can turn her around
 between route legs or after approaching a portal, before she uses it. She waits for a
 settled position, no nearby threats, ten seconds without a hit and a known way home.

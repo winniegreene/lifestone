@@ -244,6 +244,11 @@ public sealed partial class AutopilotHost : Node
         _host = host;
         _ui = ui;
         _logic = logic;
+        if (logic.Options.SettingsLive is { } live)
+        {
+            live.Reloaded += line => ShowChat(_ui, line, answer: true);
+        }
+
         _jobs = jobs;
         logic.MenuInput ??= jobs.BuildInput; // M6 6 FXU (6-M9): the dial judges a quest task (the chat, the menu, the option) by the menu's own input; null while the level is unread
         _hostOptions = hostOptions;
@@ -340,7 +345,7 @@ public sealed partial class AutopilotHost : Node
 
         try
         {
-            WireShell(_ui, new DialControls(() => StopHere(), Auto, task => RunTask(task), ChatOrder), PressButton, _logic, ref _wiredScreen, new MenuWiring(_jobs, ChooseFromMenu, StopFromMenu));
+            WireShell(_ui, new DialControls(() => StopHere(), Auto, task => RunTask(task), ChatOrder, ChatSettings), PressButton, _logic, ref _wiredScreen, new MenuWiring(_jobs, ChooseFromMenu, StopFromMenu));
             ShowBookNote();
             RefreshJobs(session, force: false);
             if (_loads is { } loads && _kit is null)
@@ -715,6 +720,24 @@ public sealed partial class AutopilotHost : Node
 
         WithdrawSteerPress(); // a person's stop beats an order's press still waiting for the parts
         return _host?.Session is { } session ? _logic.StopHere(session, via) : "Lifestone: there is no session; nothing to stop.";
+    }
+
+    private IReadOnlyList<string> ChatSettings(string action)
+    {
+        if (_logic.Options.SettingsLive is not { } live)
+        {
+            return ["Lifestone: this run has no autopilot settings file."];
+        }
+
+        if (action == "settings")
+        {
+            var path = ProjectSettings.GlobalizePath("user://" + live.File);
+            return [$"Lifestone: {path}", $"Active revision {live.ReadRevision}, requested revision {live.Revision}. Save your edits, then type /auto check or /auto reload."];
+        }
+
+        var lines = live.Reload(preview: action == "check");
+        Log.Info(LogCategory, $"autopilot: /auto {action} — {lines[0]}");
+        return lines;
     }
 
     /// <summary>The tools panel's Autopilot button (M5 7 D145): /stop while the dial runs or stops, /auto otherwise; the answer goes to the chat.</summary>

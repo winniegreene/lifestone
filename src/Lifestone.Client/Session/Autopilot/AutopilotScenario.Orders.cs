@@ -631,6 +631,10 @@ public sealed partial class AutopilotScenario
         if (clear)
         {
             _safePointAt = _clock;
+            if (_session is { } view)
+            {
+                ReadSettings(view, lull: true);
+            }
         }
 
         if (_order is not { State: ScenarioOrderState.Waiting } order || !(OrderLeavesTheGround(order) ? _departureWait.Quiet(_hostiles, _clock) : clear))

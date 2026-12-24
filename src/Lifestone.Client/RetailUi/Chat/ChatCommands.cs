@@ -64,6 +64,9 @@ public interface IAutopilotChatControls
     /// <summary><c>/auto</c>: the autopilot checks every state a fight needs and resumes. Returns the chat line.</summary>
     string Auto();
 
+    /// <summary>Inspect or reload the active profile locally, outside the order queue.</summary>
+    IReadOnlyList<string> Settings(string action) => ["Lifestone: this client has no autopilot settings file."];
+
     /// <summary>
     /// M6 6 MD1, <c>/auto &lt;task&gt;</c>: chooses the task the autopilot runs and then does what <see cref="Auto"/> does. The task type is in the session contract (<see cref="AutopilotTask"/>). A refusal (the dial is running, no such quest file) is the returned line and nothing starts.
     /// The default answers that this host cannot choose a task, so a host that has not built it fails in plain words, never silently.
@@ -254,7 +257,7 @@ public sealed partial class ChatCommands
     }
 
     /// <summary>The usage line <c>/auto</c> answers for an argument it does not know (M6 6 MD1).</summary>
-    public const string AutoUsage = "Lifestone: /auto [level-up | level-up quest <key> | quest <key> | errand]: level-up climbs the ladder, level-up quest <key> starts the climb with that quest's errand, quest <key> runs one quest, errand runs the errand; nothing was started.";
+    public const string AutoUsage = "Lifestone: /auto [level-up | level-up quest <key> | quest <key> | errand], nothing was started. Type /auto settings to find the file, /auto check to preview or /auto reload to apply.";
 
     // M6 6 MD1: /auto <task>. level-up is the Job task; "quest <key>" and "quest:<key>" are the quest task; errand is the errand. Anything else answers the usage line and sends nothing.
     private ChatCommandResult AutoTask(string[] args)
@@ -263,6 +266,9 @@ public sealed partial class ChatCommands
         string text;
         switch (word)
         {
+            case "settings" or "check" or "reload" when args.Length == 1:
+                var lines = Autopilot?.Settings(word) ?? [NoAutopilotLine];
+                return new ChatCommandResult { Lines = [.. lines.Select(l => new ChatCommandLine(ChatTextTypes.System, l))], ClientHandled = true };
             case "level-up" or "levelup" or "job" when args.Length == 1:
                 text = "job";
                 break;

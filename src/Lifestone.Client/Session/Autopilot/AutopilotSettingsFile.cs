@@ -620,23 +620,17 @@ public sealed class AutopilotSettings
                 return bands;
             }
 
-            var top = ranged.Max(r => r.Range!.To);
-            List<string>? open = null;
-            var from = 0;
-            for (var level = 1; level <= top + 1; level++)
+            // Preview runs on the game thread. Only range boundaries can change the ordered list,
+            // even if a mistyped upper level is very large.
+            var edges = ranged.SelectMany(r => new long[] { r.Range!.From, (long)r.Range.To + 1 }).Distinct().Order().ToArray();
+            for (var i = 0; i + 1 < edges.Length; i++)
             {
-                var here = level > top ? [] : ranged.Where(r => r.Range!.Holds(level)).Select(r => r.Key).ToList();
-                if (open is not null && here.SequenceEqual(open, StringComparer.Ordinal))
+                var from = (int)edges[i];
+                var here = ranged.Where(r => r.Range!.Holds(from)).Select(r => r.Key).ToList();
+                if (here.Count > 0)
                 {
-                    continue;
+                    bands.Add(new AutopilotLadderBand(from, (int)(edges[i + 1] - 1), here.AsReadOnly()));
                 }
-
-                if (open is { Count: > 0 })
-                {
-                    bands.Add(new AutopilotLadderBand(from, level - 1, open.AsReadOnly()));
-                }
-
-                (open, from) = (here, level);
             }
 
             return bands;
@@ -829,6 +823,8 @@ public enum AutopilotSettingsProblemKind
 /// <param name="Text">What is wrong, in words, with the line's text.</param>
 public sealed record AutopilotSettingsProblem(int Line, AutopilotSettingsProblemKind Kind, string Text)
 {
+    internal bool Retired { get; init; }
+
     /// <inheritdoc/>
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"line {Line}: {Text}");
 }
@@ -1575,11 +1571,15 @@ public static partial class AutopilotSettingsFile
     /// comment at the start of a line, and after a value or a section. When <paramref name="knownGrounds"/> is given, a ground it does not hold is a problem; when <paramref name="knownQuests"/> is given, a quest it does
     /// not hold is.
     /// </summary>
-    public static AutopilotSettingsRead Parse(string? text, IReadOnlySet<string>? knownGrounds = null, IReadOnlySet<string>? knownQuests = null)
+    public static AutopilotSettingsRead Parse(string? text, IReadOnlySet<string>? knownGrounds = null, IReadOnlySet<string>? knownQuests = null) =>
+        ParseProfile(text, knownGrounds, knownQuests, out _);
+
+    internal static AutopilotSettingsRead ParseProfile(string? text, IReadOnlySet<string>? knownGrounds, IReadOnlySet<string>? knownQuests, out bool hasValues)
     {
         var problems = new List<AutopilotSettingsProblem>();
         var settings = new AutopilotSettings();
         var lines = Scan(text ?? string.Empty, knownGrounds, problems, knownQuests);
+        hasValues = lines.Any(l => l.Good);
         if (lines.Any(l => l.Header == SalvageSection))
         {
             settings.SalvageWants.Clear(); // the section is in the file: its lines alone are the materials
@@ -2017,7 +2017,8 @@ public static partial class AutopilotSettingsFile
             var number = index + 1;
             var line = lines[index];
             var trimmed = line.Content.Trim();
-            void Problem(AutopilotSettingsProblemKind kind, string what) => problems.Add(new AutopilotSettingsProblem(number, kind, $"{what}: '{trimmed}'"));
+            void Problem(AutopilotSettingsProblemKind kind, string what, bool retired = false) =>
+                problems.Add(new AutopilotSettingsProblem(number, kind, $"{what}: '{trimmed}'") { Retired = retired });
             if (trimmed.Length == 0 || trimmed[0] is ';' or '#')
             {
                 lines[index] = line with { IsComment = trimmed.Length > 0 };
@@ -2094,7 +2095,7 @@ public static partial class AutopilotSettingsFile
                     {
                         if (RetiredKeys.TryGetValue((section, normal), out var retired))
                         {
-                            Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retired}");
+                            Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retired}", retired: true);
                             continue;
                         }
 
@@ -2292,7 +2293,7 @@ public static partial class AutopilotSettingsFile
                     normal = key.ToLowerInvariant();
                     if (RetiredKeys.TryGetValue((section, normal), out var retiredLoot))
                     {
-                        Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retiredLoot}");
+                        Problem(AutopilotSettingsProblemKind.UnknownSetting, $"'{key}' is retired: {retiredLoot}", retired: true);
                         continue;
                     }
 

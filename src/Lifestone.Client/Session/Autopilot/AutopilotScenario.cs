@@ -563,9 +563,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.Trial = options.Job == AutopilotJob.LevelUp ? options.Trial : null; // M6 item 14: the corpse run of a death on the trial's ground reads it
         _context.Facts.Ordered = options.Job == AutopilotJob.LevelUp ? options.Leases : null; // and the corpse run of a death on the ordered hunt's ground
         _context.Facts.HubGem = options.HubGem;
-        _context.Facts.KojiPortals = KojiPortalRule.On(options.KojiPortals, options.GroundRules?.Settings.KojiPortals);
-        _context.Facts.IndoorTargetBand = options.GroundRules?.Settings.IndoorTargetBand ?? IndoorTargetBandMode.Off;
-        _context.Facts.PackSlotsKeptFree = options.GroundRules?.Settings.PackSlotsKeptFree;
+        SetJourneySettings();
         _context.Facts.DeferCorpse = DeferCorpseRule; // her body first, the vitae burnt off after a failed try (AutopilotScenario.BodyAct.cs)
         _context.Facts.EverySpell = options.EverySpell && options.Job == AutopilotJob.LevelUp; // M6 14 (the owner, 2026-11-16): the climb's trips learn every spell she can cast
         _context.Facts.VisitScrolls = options.VisitScrolls && options.Job == AutopilotJob.LevelUp;
@@ -574,7 +572,6 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
         _context.Facts.ReturnForOrder = ReturnForTravelOrder;
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs
-        _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
         _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
         _context.Facts.ComingRead = GuardComing; // M6 fight as they come (docs/session.md section 196): a travel leg's walk prices a creature that will catch her with the guard's own numbers
@@ -837,17 +834,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BindChests(session); // a new read model (a reconnect) carries the chests' last views (AutopilotScenario.Villa.cs)
         _context.Facts.Walls.Install(session, _context.Dats, _wallLog ??= text => _log.Info(LogCategory, text)); // every walk of the run plans round the creatures she cannot beat (a new session after a reconnect too)
         _clock = session.Clock.Now;
-        if (_options.CharacterPolicy is { } policy)
-        {
-            session.State.Policy = policy; // the character's own file's policy, as it read at the start (a host with no file leaves what it laid itself)
-        }
-
-        if (_options.GroundRules is { } rules)
-        {
-            session.State.OwnerFigures = OwnerFigures.Of(rules.Settings); // her press rule, start-only lines and taper line (GameState.OwnerFigures)
-            var salvageLevel = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var at) ? at : 0;
-            Quartermaster.SalvageGoals.For(session.State).State(Quartermaster.SalvageGoals.ModeAt(rules.Settings.Salvage, rules.Settings.SalvageFromLevel, salvageLevel), rules.SalvageWants);
-        }
+        SetSessionSettings(session.State);
 
         RestockGrantFrame(session); // restock = grant in her settings file: a top-up in place runs whatever the state (AutopilotScenario.Settings.cs)
         if (_options.GroundRules?.TellGatesOnce() == true)
@@ -1097,7 +1084,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus KnownState(IGameSessionView session)
     {
         ReadPolicy(session, "known state"); // the pins and keeps, before every guard: the start audit's trip is judged with them (AutopilotScenario.Policy.cs)
-        ReadSettings(); // her settings file again when the steer desk changed it (AutopilotScenario.Settings.cs); never in a fight
+        ReadSettings(session);
         if (_deathSeen)
         {
             return UnscriptedDeath();

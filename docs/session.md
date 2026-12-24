@@ -10219,8 +10219,8 @@ ladder and the command line as before.
   switch); an order is never refused by it. A refusal names the word and the file (`settings:never: ...`, `settings:command: ...`). A key with no profile
   is refused by its own rules, not the file's.
 - **The ladder.** At the start every ground the committed or ranged ladder names (its own ground or a live alternate)
-  that the ladder may not take is held for the process as `--autopilot-hold-grounds` held one
-  (`AutopilotGroundRules.NoteHolds`, `ApproachHolds.NoteLaunch`): the start, every check and the way out hold it by name
+  that the ladder may not take is held while the file disallows it
+  (`AutopilotGroundRules.NoteHolds`, `ApproachHolds.SetFileHolds`). The start, every check and the way out hold it by name
   (`approach-abandoned:<rung>`) and hunt the rung's next alternate or the rung below (section 213.4's holds).
 - **An order** on a `never` ground is refused where orders are refused, by name (`RungOwner.OrderedHuntRefusal`, at its
   taking and at every ask); so are a kill task's and a trial's ground (`RungOwner.Decide`). Her own switch
@@ -10404,12 +10404,15 @@ options as a holder (`AutopilotOptions.SettingsLive`); `AutopilotOptions.GroundR
   role's alone, as pins and keeps are (`owner-only`). It writes the file at once through the store
   (`AutopilotSettingsLive.Set`): `done:written` with the file's new `revision`, `done:already` when the file says so
   already, `checked:dry-run`, or `no-settings-file` from a host that read none.
-- **Read again at her safe point.** The rules in force do not change at the write. At the known state
-  (`AutopilotScenario.ReadSettings`, beside the pins' read; never in a fight) a revision she has not read makes her read
-  the file again (`TakeChange`): each line kept out and each note at WARN, the new rules in force, the run's ladder
-  their ranges', and the ladder grounds they no longer allow held for the process as at the start. A hold noted earlier
-  in the process stays: a ground made `auto` again is free at the next start. The rating's switch reads the rules in
-  force; the `gates` word it carries is the start's.
+- **Local file edits.** [The chat controls](commands.md#editing-autopilot-settings-during-play) show the selected
+  file (`/auto settings`), preview it (`/auto check`) and queue it (`/auto reload`). They never write the file.
+  Validation rejects the whole reload on a bad line. Recognized retired keys are reported and ignored.
+  The settings table's `AtStart` rows and a new quest request of `now` are listed for next launch.
+- **Applying a revision.** The latest accepted snapshot waits for the known state. A local reload can also take
+  effect during a hunt when the existing in-place safety check passes. Later disk edits cannot change that snapshot.
+  `AutopilotScenario.ReadSettings` refreshes the ladder, journey settings, loot policy, owner figures and salvage
+  goals before the next decision. Enabling a ground again lifts the file's hold. Command-line holds and failures
+  remain independent. A chat reload neither starts a job nor enables orders.
 - **The `settings` sheet** (`SteerPicture.SettingsSection`, in `AllSections` and out of the timed save) is the file
   read now: `file`, `revision`, `read_revision` (a change is in force once it reaches the change's revision), the
   settings, each ground's word or level range, the bands the ranges make (`ladder`), each item's word, each quest's word in force (`quests`), and

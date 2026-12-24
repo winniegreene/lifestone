@@ -542,7 +542,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _gear = (stages & FightStages.Gear) != 0 ? new GearScenario(kit, log, arrivalSeconds, endSession: false, cast: false, spells) { Account = buff.AccountName } : null; // M6 1 w: the first cast's floor on the account's formula
         _seam = new SeamLeg(travel);
         // M6 1 F2 (e's wiring, 1-R2): a scroll of the plan's next level, or any VII, is kept aside (ScrollKeepRule); the loot step's keep-aside record is the sale's skip (SaleDesk.Memory.KeptAside).
-        _loot = fight.Loot ? new LootStep(log, new MageLootRules(fight.EffectiveLootThresholds with { KeepScroll = KeepScrollHook(_ground.Key, spells), UntrainedScroll = item => _hookSession is null ? null : CarriedScrolls.UntrainedReason(item, _hookSession.State.Self.Qualities, spells) }, spells), this) : null;
+        // PlanRules lays the current floors over the ground defaults. Removing an INI line must also undo its old floor.
+        _loot = fight.Loot ? new LootStep(log, new MageLootRules((fight with { LootFloors = null }).EffectiveLootThresholds with { KeepScroll = KeepScrollHook(_ground.Key, spells), UntrainedScroll = item => _hookSession is null ? null : CarriedScrolls.UntrainedReason(item, _hookSession.State.Self.Qualities, spells) }, spells), this) : null;
         if (_loot is not null && fight.EffectiveLootThresholds.KeepAside is { } keepAside)
         {
             foreach (var missing in keepAside.NamesMissingFrom(spells))
@@ -5594,7 +5595,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         private MageLootRules PlanRules(GameState state)
         {
             var keptFree = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke());
-            return owner._options.LootFloors is { } floors ? keptFree.WithFloors(floors, owner._ground.Key, BuffBotCover.For(state).SelfBuffs) : keptFree;
+            return (state.Policy.LootFloors ?? owner._options.LootFloors) is { } floors ? keptFree.WithFloors(floors, owner._ground.Key, BuffBotCover.For(state).SelfBuffs) : keptFree;
         }
 
         private bool Appraise(IGameSessionView session, double clock)
