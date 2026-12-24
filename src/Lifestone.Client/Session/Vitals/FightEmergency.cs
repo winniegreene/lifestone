@@ -18,6 +18,12 @@ public sealed class FightEmergency
     /// <summary>The casts of the emergency drain the line must survive (Lifestone's own: the cast in flight, the one after it, and one that fizzles).</summary>
     public const int SurvivedCasts = 3;
 
+    /// <summary>
+    /// How many spreads of the hits' luck the line stands over the damage expected during <see cref="SurvivedCasts"/> heals, where the largest hit is known. By the model of ACE's kits in docs/hazzard.md, "How he stays alive": fewer
+    /// cost more in deaths than they save in kits, and more change nothing.
+    /// </summary>
+    public const double LuckSpreads = 4;
+
     /// <summary>The cast seconds of the emergency drain before one is measured (Lifestone's own: <c>FightDrain.CastSeconds</c>, until a landing is timed).</summary>
     public const double SeedCastSeconds = 1.0;
 
@@ -60,8 +66,11 @@ public sealed class FightEmergency
     /// <summary>True when the emergency is on.</summary>
     public bool Enabled => FloorPercent > 0;
 
-    /// <summary>The emergency drain's cast seconds: the seed, then the running mean of the landed casts.</summary>
+    /// <summary>The emergency heal's seconds: <see cref="HealTakes"/>'s or the seed, then the running mean of the heals that landed.</summary>
     public double CastSeconds { get; private set; } = SeedCastSeconds;
+
+    /// <summary>The seconds of the heal, known before the first one: a kit's motion has one length.</summary>
+    public void HealTakes(double seconds) => CastSeconds = _casts == 0 ? seconds : CastSeconds;
 
     /// <summary>The emergency drains that landed.</summary>
     public int Landed { get; private set; }
@@ -89,9 +98,22 @@ public sealed class FightEmergency
     /// <summary>The line now at the measured damage rate, kept in <see cref="LineHealth"/>.</summary>
     /// <param name="incomingPerSecond">The measured damage a second.</param>
     /// <param name="healthMax">The maximum health.</param>
-    /// <param name="biggestHit">The most one hit can take, where a hit can be a large share of the health; 0 leaves it out. A line under one hit is no line: this one stands over that hit and what lands while the heal is on its way.</param>
-    public double LineFor(double incomingPerSecond, uint healthMax, double biggestHit = 0) =>
-        LineHealth = Math.Max(Line(incomingPerSecond, CastSeconds, healthMax, FloorPercent, MarginPercent, SafePercent), biggestHit > 0 ? Math.Min(healthMax, biggestHit + (incomingPerSecond * CastSeconds) + 1) : 0);
+    /// <param name="biggestHit">
+    /// The most one hit can take, where a hit can be a large share of the health; 0 leaves it out. A line under one hit is no line: this one stands over that hit and what lands while the heal is on its way, and, up to the safe line,
+    /// over what <see cref="SurvivedCasts"/> heals can cost with bad luck (<see cref="LuckSpreads"/>).
+    /// </param>
+    public double LineFor(double incomingPerSecond, uint healthMax, double biggestHit = 0)
+    {
+        var line = Line(incomingPerSecond, CastSeconds, healthMax, FloorPercent, MarginPercent, SafePercent);
+        if (biggestHit > 0)
+        {
+            var expected = incomingPerSecond * CastSeconds * SurvivedCasts;
+            var unlucky = expected + (LuckSpreads * Math.Sqrt(expected * biggestHit)); // hits come at random: the spread of a loss is at most the root of the loss times the biggest hit
+            line = Math.Max(line, Math.Max(Math.Min(healthMax, biggestHit + (incomingPerSecond * CastSeconds) + 1), Math.Min(healthMax * SafePercent / 100.0, unlucky)));
+        }
+
+        return LineHealth = line;
+    }
 
     /// <summary>
     /// True while the emergency holds at <paramref name="clock"/>: the health under the line starts it and it holds until the health is at the safe line (the hysteresis), unless it is set aside. No allocation.

@@ -102,6 +102,52 @@ public sealed class AutopilotGuardFieldHealTests
         Assert.Equal(holds, whole.HealPerSecond > 1);
     }
 
+    /// <summary>
+    /// Hurt by 10 a second he is under the line to leave at from 184 of 200 down, and /lifestone would take 151 of them. While his kits keep up neither the guard of a walk nor a hunt, which asks the same race, sends him home, and he
+    /// heals before he is low. With an empty pack both do, while his health still lasts the way.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void He_goes_home_only_when_nothing_he_holds_keeps_up(bool kits)
+    {
+        const uint Whole = 200, Hit = 10;
+        var rig = new FieldHealRig(Whole, Whole, stamina: 100, healingRanks: 200) { Heals = 70 };
+        var (_, guard) = Make(kits ? rig.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 40) : rig);
+        guard.LeaveRoad = () => (true, "the road of the test");
+        var next = rig.Now;
+        uint? walkLeaves = null, huntLeaves = null;
+        var (under, least) = (false, Whole);
+        rig.Run(60, () =>
+        {
+            if (walkLeaves is not null)
+            {
+                return;
+            }
+
+            if (rig.Now >= next)
+            {
+                next = rig.Now + 1;
+                rig.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.03, Hit, 4, false, 0));
+                rig.SetHealth(rig.Health - Hit);
+            }
+
+            if (guard.Race(rig.Session, rig.Now, out var race, out var answer))
+            {
+                under |= answer.Falling && race.Health <= answer.LeaveLine;
+                huntLeaves ??= answer.Lost ? rig.Health : null;
+            }
+
+            guard.Step(rig.Session, rig.Now, "travel");
+            walkLeaves = guard.RaceLost ? rig.Health : null;
+            least = Math.Min(least, rig.Health);
+        });
+
+        Assert.True(under || !kits, "he was never under the line to leave at");
+        Assert.Equal((!kits, !kits), (walkLeaves > Hit * RemedyTimes.Lifestone, huntLeaves > Hit * RemedyTimes.Lifestone));
+        Assert.True(!kits || (rig.Used.Count > 5 && least > Whole / 2), $"{rig.Used.Count} uses, never under {least}");
+    }
+
     [Fact]
     public void Over_the_line_it_uses_nothing()
     {

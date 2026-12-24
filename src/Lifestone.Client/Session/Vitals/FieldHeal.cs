@@ -90,8 +90,18 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <summary>True while the server is asked what a thing of the pack gives back.</summary>
     public bool Asking => _ask is { IsCompleted: false };
 
-    /// <summary>Told each use's end: whether it healed him, whether the kit's roll lost, and the seconds it took.</summary>
-    public Action<bool, bool, double>? Ended { get; init; }
+    /// <summary>The line these heals answer, in a fight or on a walk: told what a kit takes, and each use's end. Null for the keeper's, which has no such line.</summary>
+    public FightEmergency? Line
+    {
+        get => _line;
+        init
+        {
+            _line = value;
+            _line?.HealTakes(RemedyTimes.KitInCombat);
+        }
+    }
+
+    private readonly FightEmergency? _line;
 
     /// <summary>
     /// The least chance at which a kit goes while a drink is held, and the least at which it goes at all: the vitals keeper's <see cref="RecoveryOptions.Chance"/> and <see cref="RecoveryOptions.FloorChance"/>. 0 in a fight, where a
@@ -297,7 +307,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
         _action = null;
         RemedyUse.Note(session.State, null);
-        Ended?.Invoke(handle.Result is { Restored: true }, handle.Result is { Kind: HealResultKind.FailedRoll }, session.Clock.Now - _sentAt);
+        _ = _line?.Ended(handle.Result is { Restored: true }, handle.Result is { Kind: HealResultKind.FailedRoll }, session.Clock.Now - _sentAt, session.Clock.Now);
         var c = CultureInfo.InvariantCulture;
         var state = session.State;
         var now = state.Self.Qualities.TryGetVitalLevels(_max, out var health, out var max) ? string.Create(c, $"{health} of {max}") : "unread";

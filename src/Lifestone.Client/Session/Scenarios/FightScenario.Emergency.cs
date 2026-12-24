@@ -288,7 +288,7 @@ public sealed partial class FightScenario
     /// <summary>What his pack restores his health and his stamina with. Each call asks the server for one more thing it has not described yet, so a rest and a choice of target read the pack before a fight needs it.</summary>
     private (FieldHeal Health, FieldStamina Stamina) Remedies(IGameSessionView session, double clock)
     {
-        _fieldHeal ??= new FieldHeal(_log, LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
+        _fieldHeal ??= new FieldHeal(_log, LogCategory) { Line = _emergency };
         _fieldStamina ??= new FieldStamina(_log, LogCategory);
         _fieldHeal.Learn(session, clock);
         _fieldStamina.Learn(session, clock);

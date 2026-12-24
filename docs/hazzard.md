@@ -376,9 +376,22 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
-  large share of a small health (`HitsInFront`).
+  large share of a small health (`HitsInFront`). And it stands over what three kits' time can cost him with bad luck, up to the 85%
+  (`FightEmergency.LuckSpreads`): the harder the fight, the earlier he heals. The table below says what that is worth.
 - **A leg of the hunt's tour** is dropped for the kit or the drink he would use now, as a mage's is for a drain in reach
   (`EmergencyDropsWalk`). With an empty pack he walks on.
+
+**What the earlier line is worth.** A model of ACE's kits (`Healer.cs` `DoSkillCheck` and `GetHealAmount`) under a
+steady loss, in hits of 5, 15 and 25% of his health, at his level 12, 20 and 40 sheets with the Handy, the Gifted and
+the Peerless or the Gifted kit. The loss is a share of what the kit heals a second. A death counts twelve minutes, and
+"worth" is the time he swings of the time that passes:
+
+| Loss, of the heal | Deaths a minute, 60% line | With the luck | Worth, 60% line | With the luck |
+|---|---|---|---|---|
+| 0.08 | 0.3% | 0.2% | 91 | 92 |
+| 0.15 | 2.6% | 0.5% | 71 | 78 |
+| 0.25 | 12.4% | 2.6% | 44 | 57 |
+| 0.35 | 29.0% | 8.5% | 24 | 37 |
 
 What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
 in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
@@ -424,11 +437,14 @@ of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
 - it takes half his mana, and nothing he does in the field needs that;
 - it is refused while he is busy, after a fight with a player, where recalls are off, and when he is tied to no lifestone.
 
-So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard, the
-keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and the
-panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the
-race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
-needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
+So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard,
+the keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and
+the panel say so. And while his kits or drinks keep up with what hits him he does not leave at all
+(`LosingRace.Decide`): nothing heals him in those seconds, and they put the line to leave at over the one he heals at. A
+group is still judged by the harder question before he goes to it (`LosingRace.Forecast`). A travel leg that must turn
+back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the race over his heal line too, because
+the command can need more health than that line leaves: under 2.2 health a second it needs 35, and his line at 60 health
+is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
 
 The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
 one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes

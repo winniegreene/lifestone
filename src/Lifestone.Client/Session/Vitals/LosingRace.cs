@@ -288,7 +288,14 @@ public static class LosingRace
             return a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
         }
 
-        return a.Lost && i.WayOutBinds && (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need ? a with { Lost = false, NoWayOut = true } : a;
+        if (!a.Lost || !i.WayOutBinds)
+        {
+            return a;
+        }
+
+        // Nothing heals him in /lifestone's 15 s, and they put the leave line over the line he heals at: while a heal keeps up, leaving costs more than staying at any health (docs/hazzard.md, "How he stays alive")
+        return a.HealHolds ? a with { Lost = false, OutOfTime = false }
+            : (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need ? a with { Lost = false, NoWayOut = true } : a;
     }
 
     /// <summary>
@@ -533,7 +540,7 @@ public static class LosingRace
             : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}{StaminaWords(in i, in a)}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? i.Stamina is null || i.IncomingPerSecond <= 0 ? "no incoming" : "time to the last kill" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.WordsOf(i.WayOutBinds)}{BusyWords(in i)}) need{OutOfTimeWords(in i, in a)}{HeldWords(in i, in a)}{NotYetWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.WordsOf(i.WayOutBinds)}{BusyWords(in i)}) need{OutOfTimeWords(in i, in a)}{StaysWords(in i, in a)}{HeldWords(in i, in a)}{NotYetWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
     }
 
     /// <summary>His stamina's clause (empty when it is not counted).</summary>
@@ -566,6 +573,11 @@ public static class LosingRace
     /// <summary>The leave line in words (empty while her health is over it or is not falling).</summary>
     private static string OutOfTimeWords(in LosingRaceInput i, in LosingRaceAnswer a) => a.OutOfTime && a.Falling
         ? string.Create(CultureInfo.InvariantCulture, $"; out of time: her health {i.Health} is at or under {a.LeaveLine:0}, the loss of {Loss(i.IncomingPerSecond, i.TrendPerSecond):0.#}/s over the next cast ({i.NextCastSeconds:0.0} s) and the way out ({i.WayOutSeconds:0.0#} s) with a margin of {(a.HealHolds ? string.Empty : "the largest hit or ")}{RecallWayOut.SpreadSeconds:0.0} s of it: she leaves unless she kills first, whatever heal she could sustain")
+        : string.Empty;
+
+    /// <summary>Why he stays under the leave line (empty otherwise).</summary>
+    private static string StaysWords(in LosingRaceInput i, in LosingRaceAnswer a) => i.WayOutBinds && a is { Falling: true, HealHolds: true, OutOfTime: false } && i.Health <= a.LeaveLine
+        ? string.Create(CultureInfo.InvariantCulture, $"; under the leave line of {a.LeaveLine:0} he stays: the heal keeps up, and nothing heals him in the {i.WayOutAlone:0.##} s of the way out")
         : string.Empty;
 
     /// <summary>Why a race that reads lost ahead is fought on (empty otherwise).</summary>

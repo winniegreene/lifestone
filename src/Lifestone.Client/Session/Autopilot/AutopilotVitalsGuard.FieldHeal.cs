@@ -16,7 +16,7 @@ internal sealed partial class AutopilotVitalsGuard
 
     private bool FieldHealStep(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read)
     {
-        _fieldHeal ??= NewFieldHeal(session);
+        _fieldHeal ??= new FieldHeal(_log, AutopilotScenario.LogCategory) { Line = _emergency };
         var place = "guard: " + _state;
         if (_fieldHeal.Pending && _fieldHeal.Step(session, clock, in read, place))
         {
@@ -24,7 +24,7 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         _fieldHeal.Learn(session, clock);
-        var wanted = _emergency.Wanted(health, max, read.PerSecond, clock, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)));
+        var wanted = _emergency.Wanted(health, max, read.PerSecond, clock, BiggestHit(session, clock, in read));
         if (!wanted)
         {
             _noCasterLogged = false;
@@ -90,20 +90,18 @@ internal sealed partial class AutopilotVitalsGuard
     private bool RaceMayMatter(double clock, uint health, in IncomingRead read) => RecallWayOut.MayMatter(
         health, Math.Max(read.PerSecond, MeasuredLoss(clock)), Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock)), 0, _wayOutSeconds);
 
-    private FieldHeal NewFieldHeal(IGameSessionView session) =>
-        new(_log, AutopilotScenario.LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
-
     /// <summary>What the kit or the drink of the pack heals a second and takes, for the race and the retreat; not payable with nothing held.</summary>
     private (double PerSecond, double Seconds, bool Payable) FieldHealNow(IGameSessionView session, double clock, uint health, uint max)
     {
-        _fieldHeal ??= NewFieldHeal(session);
+        _fieldHeal ??= new FieldHeal(_log, AutopilotScenario.LogCategory) { Line = _emergency };
         _fieldHeal.Learn(session, clock);
         var read = _watch.Read(clock);
         return FieldHealAt(session, clock, health, max, in read);
     }
 
     /// <summary>
-    /// The heal he counts on. Over the line he heals at it is priced at that line, where he will use it: the health missing now cuts a kit's heal, so at full health a pack of kits would read as one with nothing to heal with.
+    /// The heal he counts on, priced at the least line he heals at while his health is over that. The health missing cuts a kit's heal: at full health a pack of kits would read as one with nothing to heal with, and at the higher line
+    /// of a hard fight as one that keeps up with little, where it gives more the lower he falls.
     /// </summary>
     private (double PerSecond, double Seconds, bool Payable) FieldHealAt(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read)
     {
@@ -112,9 +110,10 @@ internal sealed partial class AutopilotVitalsGuard
             return default;
         }
 
-        var line = FightEmergency.Line(read.PerSecond, _emergency.CastSeconds, max, _emergency.FloorPercent, _emergency.MarginPercent, _emergency.SafePercent);
-        return Priced(_fieldHeal.Look(session, Math.Min(health, (uint)Math.Ceiling(line)), max, in read));
+        return Priced(_fieldHeal.Look(session, Math.Min(health, (uint)Math.Ceiling(max * _emergency.FloorPercent / 100.0)), max, in read));
     }
+
+    private double BiggestHit(IGameSessionView session, double clock, in IncomingRead read) => Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock));
 
     private static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)
     {
