@@ -49,6 +49,9 @@ internal sealed class SwingRig
 
     public GameState State => _h.State;
 
+    /// <summary>The stamina <see cref="Is"/> sends him with; null leaves it out.</summary>
+    public uint? Stamina { get; set; } = 110;
+
     /// <summary>His qualities, sent whole: his attributes and Heavy Weapons without enchantments, the +5 to every skill he was created with (Jack of All Trades), and the spells on him.</summary>
     public void Is(int strength, int coordination, int quickness, int endurance, int heavy, IEnumerable<uint> on, params (uint Id, int Value)[] ints)
     {
@@ -56,6 +59,7 @@ internal sealed class SwingRig
         _h.Reducer.OnPlayerDescription(_h.Context, Header(GameEventTypes.PlayerDescription), new PlayerDescriptionMsg
         {
             Attributes = [Of(1, strength), Of(2, endurance), Of(3, quickness), Of(4, coordination), Of(5, 100), Of(6, 10)],
+            Vitals = Stamina is { } has ? [new VitalDesc(3, 0, 0, 0, has)] : [],
             Skills = [new SkillDesc(44, (ushort)(points - 10), 0, 3, 0, 10, 0, 0)],
             IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).ToImmutableDictionary(i => i.Id, i => i.Value),
             Enchantments = [.. on.Select(Standing)],

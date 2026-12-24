@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
 
@@ -116,10 +117,26 @@ public sealed record SwingBlow(string Element, double Lands, double Mean, int To
 /// <param name="Seconds">From one swing's start to the next.</param>
 public sealed record SwingClock(IReadOnlyList<double> Strikes, double Seconds);
 
-/// <summary>His mean kill with one swing and stamina to spare.</summary>
+/// <summary>His stamina in a fight.</summary>
+/// <param name="Now">What he has.</param>
+/// <param name="Most">The most he can have.</param>
+/// <param name="PerBeat">What a heartbeat of his gives back (<see cref="SwingMath.StaminaPerBeat"/>).</param>
+public sealed record SwingStamina(int Now, int Most, double PerBeat);
+
+/// <summary>His mean kill with one swing, with nothing attacking him.</summary>
 /// <param name="Swings">The swings, the killing one counted.</param>
 /// <param name="Seconds">From the first swing's start to the strike that kills it.</param>
-public sealed record SwingKill(double Swings, double Seconds);
+public sealed record SwingKill(double Swings, double Seconds)
+{
+    /// <summary>The stamina his swings take.</summary>
+    public double Stamina { get; init; }
+
+    /// <summary>The chance that he is out of stamina before it falls.</summary>
+    public double Tires { get; init; }
+
+    /// <summary>The swings he is spared because it regains nothing while it has all its health; they are out of its swings already.</summary>
+    internal double Spared { get; init; }
+}
 
 /// <summary>
 /// What a sword or another one-handed weapon does in a player's hand, as ACE works it out (ACEmulator/ACE@95ef426d). Pure: every figure comes in. The walk through it and a worked example are in docs/hazzard.md, "How he
@@ -275,9 +292,176 @@ public static class SwingMath
         return new SwingBlow(elements[0].Key, landed, landed > 0 ? hits.Select((p, size) => p * size).Sum() / landed : 0, top, criticalTop, hits);
     }
 
+    /// <summary>His heartbeat in seconds and his StaminaRate: the player's weenie (SELECT weenie_properties_float object_Id 1, types 1 and 4).</summary>
+    private const double HeartbeatSeconds = 5, StaminaRate = 3;
+
+    /// <summary>What a heartbeat gives back of his stamina while he fights (<c>Creature.VitalHeartBeat</c>): half his rate in a combat stance (<c>GetStanceMod</c>), times what Rejuvenation makes of it.</summary>
+    public static double StaminaPerBeat(double rejuvenation) => StaminaRate * 0.5 * rejuvenation;
+
+    /// <summary>What his swings take of his stamina a second over what comes back; under 0 he gains. An attack on him takes one more (<c>Player.TakeDamage</c>), and one he evades too unless his Endurance spares it (<c>OnEvade</c>).</summary>
+    public static double Drain(int stamina, SwingClock clock, SwingStamina his)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(his);
+        return (stamina / clock.Seconds) - (his.PerBeat / HeartbeatSeconds);
+    }
+
     /// <summary>
-    /// His mean kill from its full health, one swing after another, counted as tools/fight-sim counts it. What it regains between his strikes is counted at its mean: that many more swings are its cost. Null when he takes no
-    /// more than it regains.
+    /// His mean kill with the stamina he has, as tools/fight-sim plays it. Out of stamina ACE reads his power as 0 when a swing starts and again when it strikes, and the bar does not refill (<c>Player_Melee.PowerLevel</c>); a
+    /// heartbeat then pays for a swing or two. So a kill is swings with stamina until it is gone, then the mean of what he strikes after that. Who still stands when it is gone is worked out by the normal law of a sum of many
+    /// hits. Null when he takes no more than it regains.
+    /// </summary>
+    /// <param name="him">Him.</param>
+    /// <param name="it">The creature.</param>
+    /// <param name="swing">The swing he sends.</param>
+    /// <param name="spent">What ACE makes of it without stamina: the same height at a power of 0. Null when there is none.</param>
+    /// <param name="his">His stamina; null for stamina to spare.</param>
+    public static SwingKill? Kill(SwingSheet him, SwingTarget it, SwingOption swing, SwingOption? spent, SwingStamina? his)
+    {
+        ArgumentNullException.ThrowIfNull(him);
+        ArgumentNullException.ThrowIfNull(it);
+        ArgumentNullException.ThrowIfNull(swing);
+        if (Kill(it, swing.Blow, swing.Clock) is not { } fresh)
+        {
+            return null;
+        }
+
+        fresh = fresh with { Stamina = swing.Stamina * fresh.Swings };
+        if (his is null || spent is null)
+        {
+            return fresh;
+        }
+
+        if (swing.Power <= 0)
+        {
+            return fresh with { Stamina = Math.Min(fresh.Stamina, his.Now + (his.PerBeat * fresh.Seconds / HeartbeatSeconds)), Tires = his.Now == 0 ? 1 : 0 };
+        }
+
+        var strikes = swing.Clock.Strikes.Count;
+        var net = swing.Damage - (it.HealthPerSecond * swing.Clock.Seconds);
+        var variance = strikes * (swing.Blow.Hits.Select((chance, size) => chance * size * size).Sum() - (swing.Blow.Expected * swing.Blow.Expected));
+        var spread = Math.Max(1e-9, Math.Sqrt(variance * fresh.Swings) / net);
+        if (Tiring(swing, spent, his, fresh.Swings + (4 * spread)) is not { } worn)
+        {
+            return fresh;
+        }
+
+        var z = (worn.Swings - fresh.Swings) / spread;
+        var (tires, left) = (RatingMath.UpperTail(z + (0.5 / spread)), (spread * Math.Exp(-0.5 * z * z) / Math.Sqrt(2 * Math.PI)) + ((fresh.Swings - worn.Swings) * RatingMath.UpperTail(z)));
+        if (tires < Never)
+        {
+            return fresh;
+        }
+
+        // what a strike does by his stamina when its swing starts and when it lands
+        var type = (Swing: swing.Motion.AttackType, Spent: spent.Motion.AttackType);
+        var after = Mixed([(swing.Blow, worn.Shares[0]), (Blow(him, it, type.Swing, swing.Height, 0), worn.Shares[1]), (Blow(him, it, type.Spent, swing.Height, swing.Power), worn.Shares[2]), (spent.Blow, worn.Shares[3])]);
+        if (Kill(it, after, new SwingClock([worn.StrikeSeconds], worn.StrikeSeconds)) is not { } tired)
+        {
+            return null;
+        }
+
+        // left: the swings with stamina still to make when it is gone. They are so much health, and that is so many weak strikes. What a last hit wastes and what the creature does not regain differ between the two; the
+        // second counts for the swings with stamina only as far as those have hit it at all
+        var netAfter = after.Expected - (it.HealthPerSecond * worn.StrikeSeconds);
+        var wasted = (tired.Swings * netAfter) - (fresh.Swings * net);
+        var hit = 1 - Math.Pow(swing.Blow.Hits[0], worn.Swings * strikes);
+        wasted += hit * ((tired.Spared * netAfter) - (fresh.Spared * net));
+        var more = ((left * net) + (wasted * tires)) / netAfter;
+        return new SwingKill(
+            fresh.Swings - left + (more * worn.SwingsAStrike),
+            fresh.Seconds + (more * worn.StrikeSeconds) - (left * swing.Clock.Seconds) + (tires * (swing.Clock.Seconds - worn.StrikeSeconds)))
+        {
+            Stamina = (swing.Stamina * (fresh.Swings - left)) + (his.PerBeat * more * worn.StrikeSeconds / HeartbeatSeconds),
+            Tires = tires,
+        };
+    }
+
+    /// <summary>A chance no one of the simulator's 4,000 fights of a kill would show.</summary>
+    private const double Never = 1 / 4000.0;
+
+    /// <summary>His heartbeat may fall anywhere when he starts: the fights are walked at this many moments of it, each for this many heartbeats after his stamina is gone.</summary>
+    private const int Moments = 5, BeatsAfter = 40;
+
+    /// <summary>What his stamina makes of one swing after another.</summary>
+    /// <param name="Swings">The mean swings until it is gone.</param>
+    /// <param name="Shares">Of the strikes after that, the share with stamina at both the swing's start and the strike, at the start alone, at the strike alone, and at neither.</param>
+    /// <param name="StrikeSeconds">The seconds from one of those strikes to the next.</param>
+    /// <param name="SwingsAStrike">The swings one of them is.</param>
+    private sealed record Worn(double Swings, double[] Shares, double StrikeSeconds, double SwingsAStrike);
+
+    /// <summary>Walks his swings by the clock with nothing attacking him; null when he still has stamina after <paramref name="most"/> of them.</summary>
+    private static Worn? Tiring(SwingOption swing, SwingOption spent, SwingStamina his, double most)
+    {
+        var (before, shares, seconds, swings) = (0, new double[4], 0.0, 0);
+        for (var moment = 0; moment < Moments; moment++)
+        {
+            var (now, beat, part, has, until) = (0.0, HeartbeatSeconds * (moment + 0.5) / Moments, 0.0, his.Now, double.PositiveInfinity);
+            void To(double at)
+            {
+                for (; beat <= at; beat += HeartbeatSeconds)
+                {
+                    part += has < his.Most ? his.PerBeat : 0; // whole points, the rest kept for the next one
+                    (has, part) = (Math.Min(his.Most, has + (int)part), part - (int)part);
+                }
+
+                now = at;
+            }
+
+            for (var n = 0; now < until; n++)
+            {
+                var (start, tired) = (now, has == 0);
+                var one = tired ? spent : swing;
+                has = Math.Max(0, has - one.Stamina);
+                if (double.IsPositiveInfinity(until))
+                {
+                    if (!(n <= most)) // so no figure that is not a number walks on for ever
+                    {
+                        return null;
+                    }
+
+                    if (has == 0)
+                    {
+                        (before, until) = (before + n, now + (BeatsAfter * HeartbeatSeconds));
+                    }
+                }
+
+                var gone = !double.IsPositiveInfinity(until);
+                foreach (var strike in one.Clock.Strikes)
+                {
+                    To(start + strike);
+                    shares[(tired ? 2 : 0) + (has == 0 ? 1 : 0)] += gone ? 1 : 0;
+                }
+
+                To(start + one.Clock.Seconds - OnPass(one.Power));
+                To(now + (has == 0 ? 0 : OnPass(swing.Power)));
+                (seconds, swings) = gone ? (seconds + now - start, swings + 1) : (seconds, swings);
+            }
+        }
+
+        var struck = shares.Sum();
+        return new Worn(before / (double)Moments, [.. shares.Select(s => s / struck)], seconds / struck, swings / struck);
+    }
+
+    /// <summary>The strike that is each of <paramref name="blows"/> at its share.</summary>
+    private static SwingBlow Mixed(IReadOnlyList<(SwingBlow Blow, double Share)> blows)
+    {
+        var hits = new double[blows.Max(b => b.Blow.Hits.Count)];
+        foreach (var (blow, share) in blows)
+        {
+            for (var size = 0; size < blow.Hits.Count; size++)
+            {
+                hits[size] += share * blow.Hits[size];
+            }
+        }
+
+        var (lands, expected) = (blows.Sum(b => b.Share * b.Blow.Lands), blows.Sum(b => b.Share * b.Blow.Expected));
+        return new SwingBlow(blows[^1].Blow.Element, lands, lands > 0 ? expected / lands : 0, blows.Max(b => b.Blow.Top), blows.Max(b => b.Blow.CriticalTop), hits);
+    }
+
+    /// <summary>
+    /// His mean kill from its full health with stamina to spare, one swing after another, counted as tools/fight-sim counts it. What it regains between his strikes is counted at its mean: that many more swings are its cost. Null
+    /// when he takes no more than it regains.
     /// </summary>
     public static SwingKill? Kill(SwingTarget it, SwingBlow blow, SwingClock clock)
     {
@@ -337,7 +521,38 @@ public static class SwingMath
         var more = (it.Health - reach) / taken;
         var (swingsLeft, secondsLeft) = (after[0][reach].Swings + more, after[0][reach].Seconds + (more * clock.Seconds));
         var slower = 1 / (1 - (regained / taken));
-        return new SwingKill(1 + (swingsLeft * slower), clock.Strikes[0] + (secondsLeft * slower));
+        var spared = Unregained(blow, regained / strikes, (1 + swingsLeft) * taken) / (taken - regained);
+        return new SwingKill(1 + (swingsLeft * slower) - spared, clock.Strikes[0] + (secondsLeft * slower) - (spared * clock.Seconds)) { Spared = spared };
+    }
+
+    /// <summary>
+    /// The health it does not regain because none is missing: after a strike that takes nothing before his first hit, and each time it is back at full health later. <paramref name="regained"/> is what it regains from one
+    /// strike to the next, <paramref name="all"/> the health a kill takes, the waste of its last hit in. The chance that it makes up a loss x of that before he kills it is (exp(-root x) - exp(-root all)) / (1 - exp(-root all)),
+    /// where root solves Lundberg's equation for the ruin of an insurer.
+    /// </summary>
+    private static double Unregained(SwingBlow blow, double regained, double all)
+    {
+        var miss = blow.Hits[0];
+        if (regained <= 0 || miss <= 0)
+        {
+            return 0;
+        }
+
+        // from above the root Newton's steps on this convex function only come down to it; 50 are far more than they need
+        var (root, step, madeUp) = (-Math.Log(miss) / regained, double.PositiveInfinity, 0.0);
+        for (var i = 0; i < 50 && step > 1e-9 * root; i++, root -= step)
+        {
+            var (sum, slope) = (0.0, 0.0);
+            for (var size = 0; size < blow.Hits.Count; size++)
+            {
+                var part = blow.Hits[size] * Math.Exp(-root * size);
+                (sum, slope) = (sum + part, slope + (part * size));
+            }
+
+            (step, madeUp) = (((root * regained) + Math.Log(sum)) / (regained - (slope / sum)), sum - miss);
+        }
+
+        return regained * (((1 - Math.Exp(-root * all)) / (1 - miss - madeUp)) - 1);
     }
 
     /// <summary>

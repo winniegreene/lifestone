@@ -7,10 +7,30 @@ using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Fighter;
 
+/// <summary>What another appraisal of the weapon in his hand would add.</summary>
+public enum WeaponReading
+{
+    /// <summary>Nothing: its figures are known, or every appraisal says the same of them.</summary>
+    Enough,
+
+    /// <summary>Its own time, which the auras he had at the last one hid.</summary>
+    Better,
+
+    /// <summary>All of it: without one there is no swing.</summary>
+    Needed,
+}
+
 /// <summary>What the live state says of him for a swing.</summary>
 /// <param name="Sheet">Him, or null when a figure every swing needs is not known.</param>
 /// <param name="Unknown">What the state does not hold, each a named TODO for the log.</param>
-public sealed record SwingSheetRead(SwingSheet? Sheet, IReadOnlyList<string> Unknown);
+public sealed record SwingSheetRead(SwingSheet? Sheet, IReadOnlyList<string> Unknown)
+{
+    /// <summary>His stamina, or null when his qualities do not hold it.</summary>
+    public SwingStamina? Stamina { get; init; }
+
+    /// <summary>Whether to appraise the weapon in his hand.</summary>
+    public WeaponReading Reading { get; init; }
+}
 
 /// <summary>
 /// Him as a swing reads him, from the live state: the one place that reads it. Nothing is filled in: what the state does not hold is named. The formulas are <see cref="SwingMath"/>'s. docs/hazzard.md, "How he fights".
@@ -31,6 +51,15 @@ public static class SwingSheetLive
     private static readonly uint[] Retired = [1, 4, 5, 9, 10, 11, 13], InTheirPlace = [45, 44, FinesseWeapons];
 
     private const uint FinesseWeapons = 46, SneakAttack = 51, Recklessness = 50;
+
+    /// <summary>PropertyDataId 55, the spell a weapon casts on a strike (<c>WorldObject.TryProcItem</c>). Its rate, PropertyFloat 156, is in no appraisal.</summary>
+    private const uint ProcSpell = 55;
+
+    /// <summary>PropertyFloat 4, which Rejuvenation multiplies (<c>EnchantmentManager.GetRegenerationMod</c>).</summary>
+    private const uint StaminaRate = 4;
+
+    /// <summary>The time ACE swings a weapon at that states none (<c>WorldObject_Weapon.defaultSpeed</c>): 34 melee weapons of the world, and 59 state 0 (SELECT weenie_properties_int type 49).</summary>
+    private const int DefaultTime = 40;
 
     /// <summary>What a mastered weapon adds to his damage rating (<c>DamageEvent</c>'s HeritageMod): every weapon but the ones that say they are tough to master, by the server's universal_masteries.</summary>
     private const int Mastery = 5;
@@ -62,9 +91,9 @@ public static class SwingSheetLive
             return new(null, [$"TODO(swing-hands): he stands in {CombatStances.Name(stance)}, not with one melee weapon in his hands: his swing is not known"]);
         }
 
-        if (!state.Appraisals.TryGet(main.Guid, out var a) || a.Weapon is not { } w || a.WielderEnchantments is not { } then)
+        if (!state.Appraisals.TryGet(main.Guid, out var a) || a.Weapon is not { } w)
         {
-            return new(null, [$"TODO(swing-weapon-unread): the {main.Name} has not been appraised in his hand: its damage, speed and offence are not known"]);
+            return new(null, [$"TODO(swing-weapon-unread): the {main.Name} has not been appraised: its damage, speed and offence are not known"]) { Reading = WeaponReading.Needed };
         }
 
         var q = state.Self.Qualities;
@@ -78,15 +107,39 @@ public static class SwingSheetLive
 
         // a weapon that takes no enchantment takes none of his auras but the one on its speed (WorldObject_Weapon.IsEnchantable, GetWeaponSpeed)
         var enchantable = a.Int(AppraisalIds.ResistMagic) is not >= 9999;
-        var (shown, now) = (enchantable ? Auras.Of(then) : default, Auras.Of(q.Enchantments));
-        var time = (int)w.WeaponTime - shown.Time + now.Time;
-        if (w.WeaponTime == 0 && (shown.Time >= 0 || now.Time > shown.Time))
+        Auras In(Appraisal answer) => enchantable && answer.WielderEnchantments is { } then ? Auras.Of(then) : default; // none in the figures of a weapon he did not hold
+        var (shown, now) = (In(a), Auras.Of(q.Enchantments));
+        var (unknown, reading) = (new List<string>(), WeaponReading.Enough);
+        var own = (int)w.WeaponTime - shown.Time;
+        if (w.WeaponTime == 0)
         {
-            // ACE also shows 0 for the 34 melee weapons that state no time, and swings them at 40 (WorldObject_Weapon.defaultSpeed)
-            return new(null, [$"TODO(swing-weapon-time): the {main.Name} was shown with a time of 0: its own time is not known until it is appraised under the auras he has now"]);
+            if (a.Timed is { Weapon: { } earlier } timed && (int)earlier.WeaponTime - In(timed).Time is var told && told <= own)
+            {
+                own = told;
+            }
+            else if (shown.Time < 0 && own + now.Time > 0)
+            {
+                // it is anything from 0 to what the aura took: the most is taken, his slowest swing
+                reading = WeaponReading.Better;
+                unknown.Add($"TODO(swing-weapon-time): the {main.Name} was shown with a time of 0 under an aura that hid its own: {own}, the most it may be, is taken until it is appraised under the auras he has now");
+            }
+            else if (shown.Time >= 0 && DefaultTime + now.Time > 0)
+            {
+                own = DefaultTime;
+                unknown.Add($"TODO(swing-weapon-no-time): the {main.Name} shows a time of 0 with no aura on it, as ACE shows a weapon that states 0 and one that states none: it is taken to state none, his slower swing");
+            }
         }
 
-        var unknown = new List<string>();
+        if (a.DataId(ProcSpell) is not null)
+        {
+            unknown.Add($"TODO(swing-cast-on-strike): the {main.Name} casts a spell on some strikes, and no message says on how many: it is not counted");
+        }
+
+        foreach (var unseen in state.Self.Inventory.Equipped.Where(e => !state.Objects.TryGet(e.Guid, out _)))
+        {
+            unknown.Add($"TODO(swing-worn-undescribed): the server has not described what he wears at {(EquipMask)unseen.Location}: what it adds to his ratings is not counted");
+        }
+
         var (gearDamage, gearCritical, gearCriticalDamage) = (0, 0, 0);
         foreach (var piece in SelfEquipJudge.Worn(state))
         {
@@ -114,6 +167,16 @@ public static class SwingSheetLive
         if (me.AdvancementClass(Recklessness) >= SkillRules.TrainedClass || me.AdvancementClass(SneakAttack) >= SkillRules.TrainedClass)
         {
             unknown.Add("TODO(swing-reckless): he has trained Recklessness or Sneak Attack: what they add to a hit is not counted");
+        }
+
+        SwingStamina? stamina = null;
+        if (q.TryGetVitalLevels(FighterTemplate.MaxStamina, out var has, out var most))
+        {
+            stamina = new SwingStamina((int)has, (int)most, SwingMath.StaminaPerBeat(Vitals.FightLines.ResistanceMod(q.Enchantments, StaminaRate)));
+        }
+        else
+        {
+            unknown.Add("TODO(swing-stamina-unread): his stamina is not in his qualities: his swings and his kill are worked out as if he had enough");
         }
 
         var imbued = unchecked((uint)(a.Int(ImbuedEffect) ?? 0));
@@ -144,14 +207,14 @@ public static class SwingSheetLive
                 stance,
                 SwingMath.AttackSkill(attack.Current, w.WeaponOffense - shown.Offence + (enchantable ? now.Offence : 0)),
                 SwingMath.AttributeFactor((uint)attribute),
-                SwingMath.AnimationSpeed((uint)quickness, (uint)Math.Max(0, time)),
+                SwingMath.AnimationSpeed((uint)quickness, (uint)Math.Max(0, own + now.Time)),
                 burden,
                 SwingMath.StaminaShare((uint)endurance))
             {
                 DamageRating = Own(q, DamageRating) + Enchanted(q, DamageRating) - Enchanted(q, WeaknessRating) + (3 * Own(q, AugmentationDamage)) + Own(q, LuminanceDamage) + gearDamage + (CasterWar.IsTough(a) ? 0 : Mastery),
                 CriticalDamageRating = Own(q, CriticalDamageRating) + Enchanted(q, CriticalDamageRating) + (3 * Own(q, AugmentationCriticalDamage)) + Own(q, LuminanceCriticalDamage) + gearCriticalDamage,
             },
-            unknown);
+            unknown) { Stamina = stamina, Reading = reading };
     }
 
     /// <summary>The skill ACE swings a weapon with (<c>Player_Combat.GetCurrentWeaponSkill</c>): its value now and its value without enchantments, which the imbues read; null when it cannot be read.</summary>
