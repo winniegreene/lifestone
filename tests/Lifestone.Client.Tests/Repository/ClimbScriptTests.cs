@@ -288,6 +288,7 @@ public sealed class ClimbScriptTests
     [InlineData("-Climber Qwinnie -OneWindow -Resume", "-Resume is not for Qwinnie: every start deletes the living Qwinnie and makes a new one, and -SkipCreate goes on with the one that lives")]
     [InlineData("-Climber Hazzard -OneWindow -GameOption --climber-recreate=on", "-GameOption --climber-recreate: the launcher sets it itself; give -Recreate")]
     [InlineData("-Climber Hazzard -OneWindow -GameOption --climber-resume=on", "-GameOption --climber-resume: the launcher sets it itself; give -OneWindow -Resume")]
+    [InlineData("-Climber Hazzard -GameOption --autopilot-buff-bot-turn-file=cache/turn", "-GameOption --autopilot-buff-bot-turn-file: the first journey of this start plays without a window, which waits for no turn and asks the buff bot at once: give -OneWindow, or -SkipCreate when it has been played")]
     public void A_start_that_cannot_be_meant_is_refused_by_name(string switches, string why)
     {
         var plan = Pwsh(["-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", .. switches.Split(' ')]);
@@ -323,6 +324,12 @@ public sealed class ClimbScriptTests
         Assert.Contains(who + "enters the living Hazzard and plays what is left of his first journey; nobody is deleted or made", resumed, StringComparison.Ordinal);
         Assert.Contains("\"-GameArgs:--login-check=climber-start --video-pace=1.8 --climber-resume --autopilot-job=level-up ", resumed, StringComparison.Ordinal);
         Assert.Contains("[climb] one window: the living Hazzard entered, what is left of the start-up journey, the game's gate, then the level up job", resumed, StringComparison.Ordinal);
+
+        const string turn = "--autopilot-buff-bot-turn-file=cache/turn";
+        foreach (var windowed in new[] { "-OneWindow", "-SkipCreate" })
+        {
+            Assert.Contains(" " + turn, Plan("-Climber", "Hazzard", windowed, "-GameOption", turn).Split("-GameArgs:")[1], StringComparison.Ordinal);
+        }
 
         var steps = Plan("-Climber", "Hazzard", "-Recreate");
         Assert.Contains("--scenario=climber-create --account=hazzard --fresh-character --climber-recreate --settings-file=", steps, StringComparison.Ordinal);

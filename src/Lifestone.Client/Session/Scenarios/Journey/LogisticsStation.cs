@@ -291,7 +291,7 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
                 Log(after.IsTrip || after.IsStop
                     ? $"WARNING: logistics: check after the visit: the counters{whose} still say {after.Kind}: {after.Reason} (named: m6-visit-left-a-trip-due: the visit did not cure it)"
                     : _botFailure is not null
-                        ? $"WARNING: logistics: check after the visit: the counters{whose} say {after.Kind}, but the buff bot's stop failed ({_botFailure}): {(_botLines ?? BotLinesRead.None).Words()} (m6-bot-fail-own-pass)"
+                        ? $"WARNING: logistics: check after the visit: the counters{whose} say {after.Kind}, but the buff bot's stop failed ({_botFailure}): {S.State.Policy.Role.NoOwnPass ?? (_botLines ?? BotLinesRead.None).Words()} (m6-bot-fail-own-pass)"
                         : $"logistics: check after the visit: the counters{whose} say {after.Kind}: {after.Reason}{(visitCounters.LearnWaitNote(S.State) is { } waits ? "; " + waits : string.Empty)}");
                 if (order is not null)
                 {
@@ -419,10 +419,15 @@ public sealed class LogisticsStation(bool forced = false, ResupplyOptions? resup
 
                 _botStop = "failed:" + JourneyVerdict.Token(BuffBotRule.FailureToken(stop.Failure));
                 _botFailure = stop.VerdictFields();
+                var noPass = S.State.Policy.Role.NoOwnPass;
+                var goesOn = noPass is null ? "her own pass casts the bot's lines she knows, here, before the trip goes on" : "the trip goes on: " + noPass;
                 Log(noScarab && attempt < S.State.OwnerFigures.TriesBeforeMovingOn
-                    ? $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) with no scarab after the stop for them: no try again now, it cannot change the pack; her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)"
-                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} {(attempt == 1 ? "try" : "tries")}: her own pass casts the bot's lines she knows, here, before the trip goes on (m6-bot-fail-own-pass)");
-                foreach (var h in OwnPassAfterFailedStop(profile)) { yield return h; }
+                    ? $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) with no scarab after the stop for them: no try again now, it cannot change the pack; {goesOn} (m6-bot-fail-own-pass)"
+                    : $"WARNING: logistics: the buff bot's stop failed ({_botFailure}) after {attempt} {(attempt == 1 ? "try" : "tries")}: {goesOn} (m6-bot-fail-own-pass)");
+                if (noPass is null)
+                {
+                    foreach (var h in OwnPassAfterFailedStop(profile)) { yield return h; }
+                }
 
                 yield break;
             }

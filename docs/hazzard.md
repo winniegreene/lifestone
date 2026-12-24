@@ -171,6 +171,11 @@ What the server does with a swing, which every choice below follows:
 
 So a tusker is thrust at and a drudge is slashed.
 
+**The level up job has no swing yet** (`TODO(swing-fight)`). Its fight enters the magic mode and casts war spells
+(`FightScenario`, the stage `mode-magic`), so on the ground it would fail by name and leave him there. The job therefore
+asks the fight station before the way out (`IStationFactory.Refuses`), and the run ends in town as `failed:fight:no-swing`.
+The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+
 ## What his hands hold
 
 One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
@@ -295,18 +300,24 @@ without it his settings file decides, and that names none.
 
 - **His window** stands off the desktop at 800x600, so he can play beside another game.
 - **Beside another climber** he takes his turn at the buff bot, which serves one character at a time:
-  `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then says nothing to the bot until that file has been
-  written within the last minute, by whoever watches the other climber finish a round. It waits up to 75 minutes and then
-  ends by name (`no-turn`). The wait counts in no limit of a station or of the first journey (`BuffBotTurn`). A run with
-  `-Minutes` counts it, and its hard stop allows the first journey 2,400 s: give it `-HeadlessTimeoutSeconds 6900`.
+  `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then asks the bot for nothing until that file has been
+  written within the last minute, by whoever watches the other climber finish a round. Each ask looks at the file anew: the
+  credit word, the fee, the round's word, and that word told again after a line that did not land, no answer or a walk back.
+  A wait lasts up to 75 minutes and then ends the visit by name (`no-turn`). After a death whose corpse holds an item, or
+  coin enough for a trip, it ends 30 minutes before the corpse rots (`DeathHandler.FetchBy`), and the corpse is fetched
+  without the round. It counts in no limit of a station or of the first journey (`BuffBotTurn`). A run with `-Minutes`
+  counts it, and its hard stop allows the first journey 2,400 s: give it `-HeadlessTimeoutSeconds 6900`. Only the game's
+  window waits, so the script takes the option with `-OneWindow` or `-SkipCreate` and refuses it for a start whose first
+  journey plays without one. A way out that asks the bot for a portal (`koji_portals`, off in his settings) does not wait.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
   included (`JourneyPlan.FirstJourneyUnderPolicy`).
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
-  swing (`KindRating`), so an order (`hunt`) sends him to a hunting ground. No quest starts without an order either: a
-  quest's fight does not swing yet, and each run's log says so once (`TODO(swing-quest-fights)`).
+  swing (`KindRating`), so only an order (`hunt`) names him a hunting ground, and until the job has a swing that order ends
+  the run in town ("How he fights"). No quest starts without an order either: a quest's fight does not swing yet, and each
+  run's log says so once (`TODO(swing-quest-fights)`).
 
 ### What a start refuses
 

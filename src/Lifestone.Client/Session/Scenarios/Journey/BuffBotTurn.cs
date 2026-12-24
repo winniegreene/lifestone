@@ -30,7 +30,10 @@ public sealed class BuffBotTurn(string path, Func<DateTime?> writtenUtc, Func<Da
     public const double SayEverySeconds = 60;
 
     /// <summary>True when the file was written less than <see cref="FreshSeconds"/> ago. A time as far ahead of the clock is no fresh one either.</summary>
-    public bool Free => writtenUtc() is { } at && (utcNow() - at).Duration().TotalSeconds < FreshSeconds;
+    public bool Free => Written is { } at && (utcNow() - at).Duration().TotalSeconds < FreshSeconds;
+
+    /// <summary>When the file was last written, or null while there is none.</summary>
+    public DateTime? Written => writtenUtc();
 
     /// <summary>The session time of the last frame a visit waited in: a watch over a stuck state counts it as work, since the wait has its own bound.</summary>
     public double WaitedAt { get; private set; } = double.NegativeInfinity;
@@ -71,7 +74,7 @@ public sealed class BuffBotTurn(string path, Func<DateTime?> writtenUtc, Func<Da
     public void Waited(double now, double last) => (WaitedAt, WaitedSeconds) = (now, WaitedSeconds + Math.Max(0, now - last));
 
     /// <summary>What the file says now, for the log.</summary>
-    public string Words() => writtenUtc() is { } at
+    public string Words() => Written is { } at
         ? string.Create(CultureInfo.InvariantCulture, $"{path} was written {(utcNow() - at).TotalSeconds:0} s ago")
         : $"{path} does not exist";
 }

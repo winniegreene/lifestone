@@ -13,8 +13,8 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
-/// The level up job's first cycle for him, from where his first journey leaves him in Holtburg: level 5 (the Academy's exit awards 11,000 experience, <c>quests/academy-skip.json</c>), both oils used, the chest's plate on, everything else of
-/// his starter pack and its 10,000 pyreals in the pack, bound to nothing. The bind, the bot's round and the way out are scripted; the audit, the credits, the counters and the sale are the real ones.
+/// The level up job's first cycle for him, from where his first journey leaves him in Holtburg: level 6 with 23,500 experience, none of it spent (the Academy's exit awards 11,000, <c>quests/academy-skip.json</c>, and the turn-in of the
+/// Pathwarden token 12,500, the emotes of weenie 33596), both oils used, the chest's plate on, everything else of his starter pack and its 10,000 pyreals in the pack, bound to nothing. The bind, the bot's round and the way out are scripted; the audit, the credits, the counters and the sale are the real ones.
 /// </summary>
 public sealed partial class AutopilotSwordsmanTests
 {
@@ -25,12 +25,14 @@ public sealed partial class AutopilotSwordsmanTests
 
     private static AutopilotOptions Climb => new() { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = false };
 
-    [Fact]
-    public void A_run_to_the_level_he_has_fills_his_hands_and_ends_well_before_its_first_errand()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void A_run_to_the_level_he_has_fills_his_hands_and_ends_well_before_its_first_errand(int target)
     {
         var (w, hands) = AfterHisFirstJourney();
         var held = hands.Held;
-        var autopilot = w.Autopilot(Climb with { Level = 5 });
+        var autopilot = w.Autopilot(Climb with { Level = target });
 
         var status = w.Run(autopilot, frames: 6000, perFrame: _ => hands.Pump());
 
@@ -57,6 +59,35 @@ public sealed partial class AutopilotSwordsmanTests
         NothingOfAMages(w, hands, held);
     }
 
+    /// <summary>The job's fight casts and cannot swing, so the real station refuses him and he does not walk out to it, by the ladder's own choice or by an order: the run ends in town by name, after the stops that need no fight.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_no_swing_in_the_jobs_fight_he_does_not_walk_out_and_the_run_ends_at_home_by_name(bool ordered)
+    {
+        var real = JourneyStations.Create(JourneyPlans.Mage, [], null);
+        var (w, hands) = AfterHisFirstJourney();
+        var held = hands.Held;
+        w.Factory.Refusal = real.Refuses;
+        var options = Climb;
+        if (ordered)
+        {
+            options.Leases.Arm(new HuntLease("h1", Redoubt, new HuntUntil(HuntUntilKind.Kills, 10), DateTimeOffset.UnixEpoch));
+        }
+
+        var autopilot = w.Autopilot(options);
+
+        w.Run(autopilot, frames: 6000, perFrame: _ => hands.Pump());
+
+        Assert.Equal((AutopilotScenario.NoSwingStop, false), (autopilot.StopName, autopilot.Ok));
+        Assert.Equal(["bind", "buff-bot", "buff"], Started(w));
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot stop=failed:fight:no-swing: TODO(swing-fight): ", StringComparison.Ordinal));
+        NothingOfAMages(w, hands, held);
+
+        Assert.Null(real.Refuses(AutopilotScenario.FightSpec, CharacterRole.WarMage));
+        Assert.Null(real.Refuses(AutopilotScenario.BuffBotSpec, CharacterRole.Fighter));
+    }
+
     /// <summary>The rating prices war bolts alone, so it rates no ground for him: he waits at home for the next assessment, and without any assessment the run ends by name.</summary>
     [Theory]
     [InlineData(true, null)]
@@ -75,7 +106,7 @@ public sealed partial class AutopilotSwordsmanTests
             hands.Pump();
             if (asked && assessed && again == 0)
             {
-                options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Redoubt, [], true, false) with { Level = 5, Pass = 1, HuntKinds = new Dictionary<string, IReadOnlySet<uint>>() });
+                options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Redoubt, [], true, false) with { Level = 6, Pass = 1, HuntKinds = new Dictionary<string, IReadOnlySet<uint>>() });
             }
         });
 
@@ -153,7 +184,7 @@ public sealed partial class AutopilotSwordsmanTests
         var w = new ApWorld(Redoubt, output, held: _ => 0);
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman();
-        w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 5, coins: 10_000));
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 6, experience: 23_500, coins: 10_000));
         foreach (var spell in StarterSpells)
         {
             state.Self.Spellbook.Learn(spell);

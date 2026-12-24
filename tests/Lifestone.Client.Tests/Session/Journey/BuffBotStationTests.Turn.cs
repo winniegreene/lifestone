@@ -76,6 +76,91 @@ public sealed partial class BuffBotStationTests
         Assert.False(BuffBotRule.RetryStop(run.Failure, 1, 3));
     }
 
+    /// <summary>The turn file written at each of <paramref name="seconds"/> after the visit's begin, before it where negative; the answer is how old the file is at a time.</summary>
+    private static Func<double, double> WrittenAt(Bot bot, params double[] seconds)
+    {
+        var started = bot.Now;
+        double? Last(double now) => seconds.Where(s => started + s <= now).Select(s => (double?)(started + s)).Max();
+        bot.Prime = f => f.BuffBotTurn = new BuffBotTurn("cache/x/turn", () => Last(bot.Now) is { } at ? Epoch.AddSeconds(at) : null, () => Epoch.AddSeconds(bot.Now));
+        return now => now - Last(now)!.Value;
+    }
+
+    /// <summary>A round that ended short, a walk back and the trip for the fee each lie between two asks: the file of the first ask is old by the next one, and the other climber may stand at the bot by then.</summary>
+    [Theory]
+    [InlineData("a line missing", "tusker", "tusker")]
+    [InlineData("the word unanswered", "tusker", "tusker")]
+    [InlineData("out of reach", "tusker", "tusker")]
+    [InlineData("a paid round out of reach", "credits", "tusker", "credits", "tusker")]
+    [InlineData("the trip for the fee", "credits", "tusker")]
+    public void Every_ask_for_a_round_waits_for_a_turn_of_its_own(string between, params string[] words)
+    {
+        const double Again = 900;
+        var bot = new Bot { Dungeon = Outskirts };
+        var started = bot.Now;
+        var age = WrittenAt(bot, -10, Again);
+        switch (between)
+        {
+            case "a line missing":
+                bot.Casts = n => n == 1 ? Tusker.Lines.Skip(1) : Tusker.Lines; // cast first in the second round, when the lines of the first are old
+                break;
+            case "the word unanswered":
+                bot.Dropped.Add(1);
+                break;
+            case "out of reach":
+                bot.OutOfReachAfter[1] = N - 1;
+                break;
+            case "a paid round out of reach":
+                bot.Level(BuffBotWire.FeeLevel);
+                bot.Credits = 1;
+                bot.OutOfReachAfter[2] = N - 1; // the first tell is the credit count
+                break;
+            default:
+                bot.Level(BuffBotWire.FeeLevel);
+                bot.StopOwner = new FeeOwner(bot);
+                break;
+        }
+
+        var (run, status, _) = bot.Run(maxSeconds: 2 * Again);
+
+        Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure + " / " + run.VerdictFields());
+        Assert.Equal(words, bot.Heard.Select(h => h.Text));
+        Assert.All(bot.Heard.Select(h => h.At).Concat(bot.Given.Select(g => g.At)), at => Assert.InRange(age(at), 0, BuffBotTurn.FreshSeconds));
+        Assert.InRange(bot.Heard[0].At - started, 0, 10);
+        Assert.InRange(bot.Heard[^1].At - started, Again, Again + BuffBotTurn.FreshSeconds);
+        Assert.Single(bot.Log, l => l.Contains("turn: the wait begins", StringComparison.Ordinal));
+        Assert.InRange(bot.Facts!.BuffBotTurn!.WaitedSeconds, 1, Again); // no limit counts the later wait either
+    }
+
+    /// <summary>A visit something else cannot wait behind ends its wait at the time it is given, before the wait's own bound.</summary>
+    [Fact]
+    public void A_visit_given_a_time_waits_no_longer_than_that_for_its_turn()
+    {
+        var bot = new Bot();
+        var started = bot.Now;
+        WrittenAt(bot, 1000);
+        var (run, status, _) = bot.Run(new BuffBotStation(turnBy: started + 600));
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.StartsWith("turn: buff-bot: no-turn: the turn at the bot did not come within 10 min: cache/x/turn does not exist", run.Failure, StringComparison.Ordinal);
+        Assert.InRange(bot.Now - started, 600, 602);
+        Assert.Empty(bot.Heard);
+    }
+
+    [Fact]
+    public void A_turn_that_does_not_come_for_the_word_told_again_ends_the_visit_by_name()
+    {
+        var bot = new Bot();
+        WrittenAt(bot, -10);
+        bot.Dropped.Add(1);
+        var (run, status, _) = bot.Run(maxSeconds: 2 * BuffBotTurn.MostSeconds);
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.StartsWith("turn: buff-bot: no-turn: the turn at the bot did not come within 75 min: cache/x/turn was written ", run.Failure, StringComparison.Ordinal);
+        Assert.Single(bot.Heard);
+        Assert.InRange(bot.Facts!.BuffBotTurn!.WaitedSeconds, BuffBotTurn.MostSeconds - 1, BuffBotTurn.MostSeconds + 1);
+        Assert.False(BuffBotRule.RetryStop(run.Failure, 1, 3));
+    }
+
     /// <summary>A visit for the bank alone says something to the bot only where the character banks with him.</summary>
     [Theory]
     [InlineData(true)]

@@ -277,7 +277,8 @@ public static class BuffBotRule
 /// <list type="number">
 /// <item>before: the bot stands in view (<see cref="BuffBotRule.FindBot"/>); the profile's lines as her enchantments hold them, one line;</item>
 /// <item>the walk to within <see cref="BuffBotWire.ReachMetres"/> of it (the journey's travel seam, an object goal);</item>
-/// <item>in a test run beside another climber (<see cref="BuffBotTurn"/>), the wait for the character's turn, before anything is said: past its bound the visit fails <c>no-turn</c>;</item>
+/// <item>in a test run beside another climber (<see cref="BuffBotTurn"/>), the wait for the character's turn, right before each ask for a round: every word of it, told again or not, and the fee's give. Past its bound the visit fails
+/// <c>no-turn</c>. The bank's words after a round start none, so they need no turn of their own;</item>
 /// <item>D138, from <see cref="BuffBotWire.FeeLevel"/> (her level as she knows it; under it a round is free and this step is skipped): the credit count, asked by <see cref="BuffBotWire.CreditWord"/> and read from the bot's
 /// <see cref="BuffBotWire.Credits"/>; with none, one <see cref="BuffBotWire.FeeName"/> handed to it by the player's give (ACE takes one of a stack), its give line read and then a count of one or more. With none and under the
 /// fee line's trip line, the stop for them comes first (<c>FeeStop</c>, <see cref="BuffBotFee"/>; <c>fee_stop= fee_bought=</c> on the verdict). Named failures:
@@ -303,7 +304,8 @@ public static class BuffBotRule
 /// <param name="whenBotOn">True: the stop applies only while the run's bot is on (<see cref="WhenBotOn"/>), else it steps aside by name.</param>
 /// <param name="bankOnly">True for a stop with no word told and no credit paid, the bank alone: past the self-buff cut-over, and the town visit's bank touch.</param>
 /// <param name="beforeSale">True when a vendor follows this stop on the same visit (the town visit's bank touch, docs/rating.md, "The gear keep", "The visit"): every banked piece the gear keep does not hold is asked back for the sale.</param>
-public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool bankOnly = false, bool beforeSale = false) : IStation
+/// <param name="turnBy">The session time at which a wait for the character's turn ends at the latest, for a visit something else cannot wait behind (a corpse that rots). Only a run with a <see cref="BuffBotTurn"/> reads it.</param>
+public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, bool bankOnly = false, bool beforeSale = false, double turnBy = double.PositiveInfinity) : IStation
 {
     /// <summary>The station's name.</summary>
     public const string StationName = "buff-bot";
@@ -413,7 +415,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), bankOnly, beforeSale);
+        return whenBotOn && context.Facts.BuffBotOn?.Invoke() != true ? new OffRun(context) : new Run(context, WordFor(context.Facts), bankOnly, beforeSale, turnBy);
     }
 
     /// <summary>The stop of a start-up whose run has the bot off (<see cref="WhenBotOn"/>): nothing is walked or told; the line says why.</summary>
@@ -444,10 +446,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
         return held > 0;
     }
 
-    private sealed class Run(JourneyContext context, string word, bool bankOnly, bool beforeSale) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context, string word, bool bankOnly, bool beforeSale, double turnBy) : TravelLeg(StationName, context)
     {
         private readonly List<BuffBotLineRead> _reads = [];
         private readonly HashSet<uint> _landed = [];
+        private DateTime? _turn; // the writing whose turn it is, told in the log once
         private int _lines;
         private int _told;
         private int _recoveries;
@@ -575,6 +578,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 }
 
                 Stage = "tell";
+                foreach (var h in Turn())
+                {
+                    yield return h;
+                }
+
                 var mark = ChatMark;
                 var said = S.State.Chat.Total;
                 var talk = Talk(word);
@@ -742,7 +750,10 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
         }
 
-        /// <summary>The wait for the character's turn (<see cref="BuffBotTurn"/>), where the run has one: a file just written lets the visit go on at once, any other makes it wait for the next writing.</summary>
+        /// <summary>
+        /// The wait for the character's turn (<see cref="BuffBotTurn"/>), where the run has one: a file just written lets the visit go on at once, any other makes it wait for the next writing. Made on arrival and again right before each ask,
+        /// since a walk, a trip for the fee or a round that ended short lies between two of them, and the other climber may have come to the bot by then.
+        /// </summary>
         private IEnumerable<ActionHandle?> Turn()
         {
             if (Context.Facts.BuffBotTurn is not { } turn)
@@ -754,16 +765,24 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             var free = turn.Free;
             if (free)
             {
-                Log($"turn: no wait: {turn.Words()}");
+                if (_turn != turn.Written)
+                {
+                    _turn = turn.Written;
+                    Log($"turn: no wait: {turn.Words()}");
+                }
+
                 yield break;
             }
 
+            var stage = Stage;
             Stage = "turn";
             var since = S.Clock.Now;
+            var most = Math.Clamp(turnBy - since, 0, BuffBotTurn.MostSeconds);
             var (frame, looked, said) = (since, since, since);
-            Log(string.Create(c, $"turn: the wait begins: {BuffBotWire.Name} serves one character at a time, and nothing is said to him until the file is written ({turn.Words()}); at most {BuffBotTurn.MostSeconds / 60:0} min"));
-            foreach (var h in Until(() => free, BuffBotTurn.MostSeconds))
+            Log(string.Create(c, $"turn: the wait begins: {BuffBotWire.Name} serves one character at a time, and nothing is said to him until the file is written ({turn.Words()}); at most {most / 60:0} min"));
+            foreach (var h in Until(() => free, most))
             {
+                BesideStep();
                 yield return h;
                 var now = S.Clock.Now;
                 turn.Waited(now, frame);
@@ -777,12 +796,20 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 if (!free && now - said >= BuffBotTurn.SayEverySeconds)
                 {
                     said = now;
-                    Log(string.Create(c, $"turn: waited {(now - since) / 60:0} of at most {BuffBotTurn.MostSeconds / 60:0} min: {turn.Words()}"));
+                    Log(string.Create(c, $"turn: waited {(now - since) / 60:0} of at most {most / 60:0} min: {turn.Words()}"));
                 }
             }
 
-            Require(free, string.Create(c, $"buff-bot: {BuffBotTurn.NoTurnToken}: the turn at the bot did not come within {BuffBotTurn.MostSeconds / 60:0} min: {turn.Words()}; nothing was said to him"));
+            foreach (var h in BesideFails(!free, "the turn at the bot did not come"))
+            {
+                yield return h;
+            }
+
+            Require(free, string.Create(c, $"buff-bot: {BuffBotTurn.NoTurnToken}: the turn at the bot did not come within {most / 60:0} min: {turn.Words()}; nothing was said to him without it"));
             Log(string.Create(c, $"turn: it came after {S.Clock.Now - since:0} s: {turn.Words()}"));
+            _turn = turn.Written;
+            _landed.Clear(); // the wait may outlast the lines of a round before it: the next round is counted anew
+            Stage = stage;
         }
 
         /// <summary>
@@ -1333,6 +1360,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             Stage = "credit";
             for (var ask = 0; ask < 2; ask++)
             {
+                foreach (var h in Turn())
+                {
+                    yield return h;
+                }
+
                 var asked = S.State.Chat.Total;
                 var talk = Talk(BuffBotWire.CreditWord);
                 foreach (var h in Until(() => talk.IsCompleted, BuffBotStation.TellSeconds))
@@ -1382,6 +1414,11 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
 
             var scarab = ScarabInPack();
             Require(scarab != 0, $"buff-bot: no-scarab: level {S.State.Self.Qualities.Level} pays a credit a round from {BuffBotWire.FeeLevel}, the bot holds none of hers and the pack holds no {BuffBotWire.FeeName} ({BuffBotWire.FeeWcid}); {FeeStopWords()}: the stop fails, and her own pass casts the bot's lines she knows before the trip goes on (m6-bot-fail-own-pass)");
+            foreach (var h in Turn())
+            {
+                yield return h;
+            }
+
             var given = S.State.Chat.Total;
             // Only a definite busy refusal permits another send. Keep the original chat mark
             // across retries so a late receipt, credit or pack update can stop the next one.

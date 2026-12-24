@@ -1,7 +1,10 @@
+using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Contracts;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -153,5 +156,59 @@ public sealed partial class DeathHandlerTests
         Assert.Equal(ScenarioStatus.Succeeded, status);
         Assert.Equal("Academy Dirk", hands.Hands);
         Assert.Contains(rig.Log.Entries, e => e.Severity == LogSeverity.Warning && e.Message.StartsWith("handler: rearm: a piece is missing from the hands: shield: ", StringComparison.Ordinal) && e.Message.Contains("'Round Shield'", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A wait for a turn at the bot (<see cref="BuffBotTurn.MostSeconds"/>, 4,500 s) can outlast a corpse, which ACE lets rot after max(3600, level x 300) seconds (Corpse.cs RecalculateDecayTime @95ef426d). So the wait after a death ends in
+    /// time for the trip (<see cref="VitaeBurn.RotMarginSeconds"/> before that). An item drops from level 11 on and half the coin from level 6 on (Player_Death.cs 652 and 682). With no item gone and less coin than a trip is made for,
+    /// nothing presses.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 0, false, null)]
+    [InlineData(6, 1_999, false, null)]
+    [InlineData(6, 2_000, false, 1800.0)]
+    [InlineData(12, 0, true, 1800.0)]
+    [InlineData(14, 0, true, 2400.0)]
+    public void A_wait_for_his_turn_at_the_bot_after_a_death_ends_in_time_to_fetch_the_corpse(int level, int coin, bool item, double? seconds)
+    {
+        uint kit = 0;
+        var (rig, hands) = Swordsman(level, h =>
+        {
+            h.Wear(HandItem.AcademyDirk);
+            h.Wear(HandItem.RoundShield);
+            kit = h.Give(SwordsmanSheet.HealingKit);
+        });
+        rig.CoinDrop = coin;
+        if (item)
+        {
+            rig.Drops.Add(kit);
+        }
+
+        rig.Die();
+        rig.Settle();
+        rig.Facts.ObservedDeath = rig.Tally;
+        rig.Facts.BuffBotOn = () => true;
+        rig.Facts.BuffBotTurn = new BuffBotTurn("cache/x/turn", () => null, () => DateTime.UnixEpoch);
+        var journey = new JourneyContext { Character = "Hazzard", Account = "test", Log = rig.Log, Travel = rig.Travel, Spells = rig.Caster.Table, Facts = rig.Facts, Dungeon = rig.Ground };
+        var options = new DeathOptions { StartAt = DeathStages.Death, LeaveOnFailure = false, Fight = false, Travel = rig.Travel, Facts = rig.Facts, Journey = journey };
+        using var scenario = new DeathScenario(rig.Kit, rig.Caster.Table, options, rig.Walk, rig.Log, endSession: false, stages: DeathStages.Death | DeathStages.Rebuff | DeathStages.Corpse, fightFactory: rig.LegFactory, fight: new FightOptions { Kills = 4, Ground = rig.Ground.Key });
+
+        var status = ScenarioStatus.Running;
+        for (var i = 0; i < 8000 && status == ScenarioStatus.Running; i++)
+        {
+            rig.Frame(null, ref status);
+            status = scenario.Step(rig.View, rig.Now);
+        }
+
+        var told = rig.Log.Entries.Select(e => e.Message).Where(m => m.StartsWith("death: a wait for the turn at the buff bot ends in ", StringComparison.Ordinal)).ToList();
+        if (seconds is not { } most)
+        {
+            Assert.Empty(told);
+            Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("death: the buff bot before the rebuff: ", StringComparison.Ordinal));
+            return;
+        }
+
+        Assert.NotEmpty(told); // no bot stands in view here, so the visit is tried again: each try reads the time anew
+        Assert.InRange(int.Parse(told[0].Split("ends in ")[1].Split(' ')[0], CultureInfo.InvariantCulture), most - 120, most);
     }
 }

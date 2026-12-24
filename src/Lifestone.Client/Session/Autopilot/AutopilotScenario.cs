@@ -705,6 +705,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>The stop name of a recall home refused with 0x049E after the autopilot had already bound once (a second refusal).</summary>
     public const string NoBindStop = "failed:travel:no-lifestone-bind";
 
+    /// <summary>The stop at home of a character whose way of fighting the fight station does not have (<see cref="IStationFactory.Refuses"/>).</summary>
+    public const string NoSwingStop = "failed:fight:no-swing";
+
     /// <summary>The open-ended fight's spec.</summary>
     public static StationSpec FightSpec { get; } = new("den-fight", StationKinds.DenFight, null, 0, OpenEnded);
 
@@ -2622,6 +2625,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     private ScenarioStatus DepartForHunt(string why)
     {
+        if (_session is { } fighter && _factory.Refuses(FightSpec, fighter.State.Policy.Role) is { } noFight)
+        {
+            return Stop(NoSwingStop, ok: false, noFight);
+        }
+
         // Resolve the destination once before checking its plan. A switch
         // can be leaving a ground that has already been set aside.
         if (LeavingHeld(why) is { } held)
