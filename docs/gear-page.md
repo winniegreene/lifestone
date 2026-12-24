@@ -347,7 +347,10 @@ rule, which is an admin change.
 
 ## Settings
 
-`server/runtime/gear-page.json`, gitignored, in the checkout the server runs from:
+The page reads the gitignored `server/runtime/gear-page.json` in the checkout it runs from.
+When launching from a separate checkout, set `LIFESTONE_SERVER_RUNTIME` to the absolute path
+of the backend's runtime directory. This selects that directory's `gear-page.json` for access
+control. A missing file keeps the page local. An invalid file prevents startup.
 
 ```json
 {"tailnet_host": "<machine>.<tailnet>.ts.net", "allowed_login": "<the owner's tailnet login>", "tailnet_port": 8787}

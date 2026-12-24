@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using Lifestone.Client.Session.Credentials;
 using Lifestone.Data.Checkout;
 using Lifestone.Mcp.Rpc;
 using Lifestone.Mcp.Tools;
@@ -45,12 +46,24 @@ public sealed class GearPage : IAsyncDisposable
     /// <param name="datDirectory">The dats' folder, or null for the default one.</param>
     /// <param name="runDirectory">The run folder the tools read now, where the picture of her is; null: the page shows none.</param>
     /// <param name="live">The live view's capture, or null: the page has none.</param>
-    public static GearPage? Start(int port, IReadOnlyList<ToolSpec> tools, CallLog? calls, TextWriter note, string? checkout = null, string? datDirectory = null, Func<string?>? runDirectory = null, ILiveSource? live = null)
+    /// <param name="serverRuntime">Explicit backend runtime directory for the access settings, when launched from a different checkout.</param>
+    public static GearPage? Start(int port, IReadOnlyList<ToolSpec> tools, CallLog? calls, TextWriter note, string? checkout = null, string? datDirectory = null, Func<string?>? runDirectory = null, ILiveSource? live = null, string? serverRuntime = null)
     {
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(note);
         checkout ??= CheckoutLocator.EnclosingCheckouts(CheckoutLocator.DefaultSearchRoots()).FirstOrDefault();
         var configPath = checkout is null ? null : Path.Combine(checkout, CheckoutLocator.ServerRuntimeRelativePath, GearPageConfig.FileName);
+        if (!string.IsNullOrWhiteSpace(serverRuntime))
+        {
+            if (!ServerRuntimePaths.TryFind(serverRuntime, [], out var paths, out var problem))
+            {
+                note.WriteLine("lifestone-mcp: " + problem + "; the gear page is not started");
+                return null;
+            }
+
+            configPath = Path.Combine(paths.Folder, GearPageConfig.FileName);
+        }
+
         if (GearPageConfig.TryLoad(configPath, out var config) is { } bad)
         {
             note.WriteLine("lifestone-mcp: " + bad + "; the gear page is not started");

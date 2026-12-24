@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using Lifestone.Client.Session.Credentials;
 using Lifestone.Mcp;
 using Lifestone.Mcp.Rpc;
 using Lifestone.Mcp.Run;
@@ -39,7 +40,9 @@ Console.CancelKeyPress += (_, e) =>
 
 // The gear page, beside the protocol or alone: the same tools, in this process (docs/gear-page.md).
 ILiveSource? live = options.LiveScript is { } liveScript && options.LiveMatch is { } liveMatch ? new ScriptLiveSource(liveScript, liveMatch) : null;
-await using var page = options.WebPort is { } port ? GearPage.Start(port, tools, calls, Console.Error, runDirectory: runSwitch is not null ? () => runSwitch.CurrentDirectory : () => run!.Directory, live: live) : null;
+await using var page = options.WebPort is { } port ? GearPage.Start(port, tools, calls, Console.Error,
+    runDirectory: runSwitch is not null ? () => runSwitch.CurrentDirectory : () => run!.Directory, live: live,
+    serverRuntime: Environment.GetEnvironmentVariable(ServerRuntimePaths.EnvironmentVariable)) : null;
 if (options.WebPort is not null && page is null)
 {
     return 2;
