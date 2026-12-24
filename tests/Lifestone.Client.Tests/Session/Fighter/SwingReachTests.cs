@@ -53,6 +53,17 @@ public sealed class SwingReachTests
     }
 
     [Fact]
+    public void Ground_that_is_not_loaded_is_not_known_and_no_step()
+    {
+        _rig.GroundLoaded = false;
+        var reading = SwingReach.Read(_rig, Target);
+        Assert.Equal(SwingGap.Unknown, reading.Gap);
+        Assert.Equal(3f, reading.Metres, 0.001f);
+        Assert.StartsWith("TODO(swing-reach-unknown)", reading.Why, StringComparison.Ordinal);
+        Assert.Null(SwingReach.StandFor(_rig, Target));
+    }
+
+    [Fact]
     public void The_place_to_walk_to_is_on_his_side_a_metre_inside_the_reach()
     {
         Assert.Equal(_rig.Me.Position, SwingReach.StandFor(_rig, Target)); // 3 m away: he may stay

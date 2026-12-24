@@ -87,19 +87,20 @@ that asked for it: a run left behind counts and stops nothing of the next one's.
   anywhere else the server runs him straight at the target, and that run knows no walls and no forbidden cells. So a run
   asks only from inside the reach (`SwingReach.Read`). The way there is a walk of our own, to the place
   `SwingReach.StandFor` names: 3 m from the target, on ground he can stand on, in a clear line.
-- **A charge that gets stuck** met something the client does not see. The run ends out of reach. No line past that place is
-  read as clear or named again until the target has moved a metre.
+- **A charge that gets stuck** met something the client does not see. The run ends out of reach. No line past that place
+  is read as clear or named again until the target has moved a metre.
 - **The end** is the message 0x01A7 with a code other than 0, and nothing else.
 - **Asked again,** when it ended with the target alive and he may still swing: at once after a swing; after a second when
   the server was busy, four times at most; after a charge the server cut short, while each gains 3 m. Two attacks in a row
   without a swing end the run.
 - **A stop** is one cancel. The server lets go at once, or after the swing under way. With no answer for 5 s the run is
-  stalled, and the log warns. A stop asked for before the server's first sign waits behind the attack for that sign: a full
-  refill at most (1 s). Behind a silent server it waits out the attack's own 20 s before the 5 s begin.
+  stalled, and the log warns. A stop asked for before the server's first sign waits behind the attack for that sign: a
+  full refill at most (1 s). Behind a silent server it waits out the attack's own 20 s before the 5 s begin.
 - **A second end message** follows a cancel that comes in the refill or in the turn: the server's next step finds no
-  target and ends the attack once more. The next run waits for it, no longer than the refill or half a turn (1.4 s). One
-  that comes later still is not counted against the new target. When the server shows no sign of the new attack within a
-  full refill of that message, the message was the new attack's own end, and the run asks again.
+  target and ends the attack once more. The next run waits for it, no longer than the refill or half a turn (1.4 s) and
+  0.25 s for the link. One that comes later still is not counted against the new target. When the server shows no sign of
+  the new attack for 1.25 s after that message, a full refill and the link, the message was the new attack's own end, and
+  the run asks again.
 - **When he dies or leaves the world** the run ends and asks no more.
 - **A kit or a drink** keeps him busy, and the next swing ends the run by itself. No cancel goes first.
 - **The blow that kills** sends no hit message. The kill notice and the dead target are the proof, and the fight's tally

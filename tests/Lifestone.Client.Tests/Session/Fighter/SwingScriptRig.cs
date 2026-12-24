@@ -175,6 +175,12 @@ internal sealed class SwingScriptRig : IGameSessionView
         set => _shots.Floor = value;
     }
 
+    /// <summary>False while the ground between the two is not streamed in.</summary>
+    public bool GroundLoaded
+    {
+        set => _shots.Loaded = value;
+    }
+
     public bool BodiesKnown
     {
         set => _shots.Known = value;
@@ -612,6 +618,8 @@ internal sealed class SwingScriptRig : IGameSessionView
 
         public Func<Vector3, float> Floor { get; set; } = at => at.Z;
 
+        public bool Loaded { get; set; } = true;
+
         public bool Known { get; set; } = true;
 
         public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => throw new NotSupportedException("a swing casts nothing");
@@ -619,9 +627,9 @@ internal sealed class SwingScriptRig : IGameSessionView
         public ShotBody? Body(WorldObject o) => Known ? new ShotBody(1.8f, BodyRadius, BodyRadius) : null;
 
         public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) =>
-            Passes(from.Origin, to.Origin) ? new BoltSweepResult(BoltLine.Clear, to) : new BoltSweepResult(BoltLine.Blocked, from);
+            !Loaded ? new BoltSweepResult(BoltLine.NotAttached, from) : Passes(from.Origin, to.Origin) ? new BoltSweepResult(BoltLine.Clear, to) : new BoltSweepResult(BoltLine.Blocked, from);
 
         public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) =>
-            Floor(at.Origin) is var z && MathF.Abs(z - at.Origin.Z) <= PhysicsWorld.GroundProbeRise ? at with { Frame = at.Frame with { Origin = at.Origin with { Z = z } } } : null;
+            Loaded && Floor(at.Origin) is var z && MathF.Abs(z - at.Origin.Z) <= PhysicsWorld.GroundProbeRise ? at with { Frame = at.Frame with { Origin = at.Origin with { Z = z } } } : null;
     }
 }

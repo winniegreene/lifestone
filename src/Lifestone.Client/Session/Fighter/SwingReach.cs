@@ -19,7 +19,7 @@ internal enum SwingGap
     /// <summary>It charges: the target is past <see cref="SwingReach.StickyMetres"/>.</summary>
     TooFar,
 
-    /// <summary>It charges: a wall, a hill or another creature stands between the two.</summary>
+    /// <summary>It charges: a wall, a hill, a step too high for him or another creature is between the two.</summary>
     NoLine,
 
     /// <summary>Not known: a place, a body or the physics world is missing.</summary>
@@ -54,12 +54,12 @@ internal static class SwingReach
     /// <summary>How many places round the target <see cref="StandFor"/> tries. Lifestone's own.</summary>
     private const int Headings = 16;
 
-    /// <summary>How far apart <see cref="StandFor"/> looks for the floor on the way out, in metres: the steepest ground a body walks on (<c>PhysicsGlobals.FloorZ</c>) rises 0.56 m in it, and <see cref="IShotCheck.FloorUnder"/> finds a floor 0.6 m up or down.</summary>
+    /// <summary>How far apart the floor is looked for along a line, in metres: the steepest ground a body walks on (<c>PhysicsGlobals.FloorZ</c>) rises 0.56 m in it, and <see cref="IShotCheck.FloorUnder"/> finds a floor 0.6 m up or down.</summary>
     private const float FloorStepMetres = 0.5f;
 
     /// <summary>
     /// Whether the server would swing at <paramref name="target"/> from where the player's body stands. The distance is ACE's <c>GetCylinderDistance</c> (WorldObject_Use.cs:57): both bodies' Setup radii and heights times their scale.
-    /// The line is ACE's <c>IsMeleeVisible</c>: his own body moved straight to the target's, which walls, ground and other creatures stop.
+    /// The line is ACE's <c>IsMeleeVisible</c>: his own body moved straight to the target's, which walls, ground, a step too high for him and other creatures stop.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="target">The target.</param>
@@ -158,14 +158,12 @@ internal static class SwingReach
             return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and '{other.Name}' stands between"));
         }
 
+        // The sweep is one sphere at half his height, so it passes over a ledge that his feet do not climb.
         var touch = Short(in pair, in from);
-        if (FloorAlong(session, in pair, in from, from.GetOffset(touch)) is null)
-        {
-            return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and the floor between is a step too high or too deep"));
-        }
-
         return pair.Shots.SweepPlayer(session, in from, in touch) switch
         {
+            { Line: BoltLine.Clear } when FloorAlong(session, in pair, in from, from.GetOffset(touch)) is null =>
+                new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and the floor between is a step too high or too deep")),
             { Line: BoltLine.Clear } => new SwingReading(SwingGap.InReach, metres, string.Create(CultureInfo.InvariantCulture, $"{metres:0.0} m away in a clear line")),
             { Line: BoltLine.Blocked } swept => new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away and something stands between, {from.GetOffset(swept.Reached).Length():0.0} m from him")),
             _ => new SwingReading(SwingGap.Unknown, metres, "TODO(swing-reach-unknown): the ground between the two is not loaded"),
