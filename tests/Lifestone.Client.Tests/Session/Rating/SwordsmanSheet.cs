@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Data.Dat;
 
 namespace Lifestone.Client.Tests.Session.Rating;
@@ -50,6 +51,16 @@ internal static class SwordsmanSheet
     {
         var f = At(level);
         return new RatedBody("Hazzard", level) { RunSkill = f.Run, JumpSkill = f.Jump, WarInitPlusRanks = 0, Quests = new HashSet<string>(["CallingStoneGiven", "PathwardenComplete", "PathwardenFound1111"], StringComparer.OrdinalIgnoreCase) };
+    }
+
+    /// <summary>
+    /// Him at 6 with no buff bot (<c>--build-buffs self</c>), as the double of him that hunted the Redoubt live. His armour is left as the bot makes it: a drudge hits him for 2 at the most either way.
+    /// </summary>
+    public static (HerSheet Sheet, RatedBody Body) Alone(DatSet dats)
+    {
+        var (read, sheet) = (Read(6), SwingSimulatorTests.Him(6, "self") with { DamageRating = 5 });
+        read = read with { HealthMax = 24, StaminaMax = 34, StrengthBase = 106, RunSkill = 40, Defence = new DefenceRead(94, 35, 31), MeleeDefenceMod = 1.03, Swing = read.Swing! with { Sheet = sheet, Healing = 90 } };
+        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(6) with { RunSkill = 40, JumpSkill = (121 + 120) / 2 }); // his Strength and Coordination over two
     }
 
     public static HerRead Read(int level)
