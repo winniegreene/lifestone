@@ -45,6 +45,14 @@ public sealed partial class DoraBuildScenario
     private ScenarioStatus StartPortalTie(IGameSessionView session)
     {
         var state = session.State;
+        if (_hop is not null && state.Policy.Role.NoOwnPass is { } castsNothing)
+        {
+            _ptieDone = true;
+            _ptied = "skipped";
+            _log.Warn(DoraBuild.LogCategory, "portal tie: skipped: " + castsNothing);
+            return ScenarioStatus.Running;
+        }
+
         var book = state.Self.Spellbook;
         _ptiePlan = DoraBuild.PortalTieOf(_hop, _hop?.Portal is { } p && book.Knows(p.TieSpell), _hop?.Portal is { } r && book.Knows(r.RecallSpell), state.Self.Qualities.Level);
         if (_ptiePlan.Refused)

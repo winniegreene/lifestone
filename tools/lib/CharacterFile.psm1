@@ -225,18 +225,21 @@ function Get-CharacterFileNotCarried {
 
 function New-CharacterFile {
     <#
-      The file's object for a sheet: format, version, the UTC time of the save, the source (its name, guid, level and the repository commit that wrote the file), the list of what is not carried, the sheet and the items.
+      The file's object for a sheet: format, version, the UTC time of the save, the source (its name, guid, level, the repository commit that wrote the file and, when -PlaysAs names one, its kind: Get-DoraSourceKind), the
+      list of what is not carried, the sheet and the items.
       The load's own block (the name asked, the order of creation) is not here: the load adds it to its run's copy of the file, and the file itself is never changed.
     #>
-    param([Parameter(Mandatory)] $Sheet, [string] $Commit = '', [datetime] $Saved = [datetime]::UtcNow)
+    param([Parameter(Mandatory)] $Sheet, [string] $Commit = '', [datetime] $Saved = [datetime]::UtcNow, [string] $PlaysAs = '')
     $items = @($Sheet.items)
+    $source = [ordered]@{ name = $Sheet.name; guid = $Sheet.guid; level = $Sheet.level; commit = $Commit }
+    if ($PlaysAs) { $source['playsAs'] = $PlaysAs }
     $sheetOnly = [ordered]@{
         level = $Sheet.level; totalXp = $Sheet.totalXp; availableXp = $Sheet.availableXp; skillCredits = $Sheet.skillCredits
         attributes = @($Sheet.attributes); vitals = @($Sheet.vitals); skills = @($Sheet.skills); spells = @($Sheet.spells); augmentations = $Sheet.augmentations
     }
     return [ordered]@{
         format = $script:FileFormat; version = $script:FileVersion; saved = $Saved.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-        source = [ordered]@{ name = $Sheet.name; guid = $Sheet.guid; level = $Sheet.level; commit = $Commit }
+        source = $source
         notCarried = @(Get-CharacterFileNotCarried -Sheet $Sheet)
         sheet = $sheetOnly
         items = $items
@@ -378,7 +381,72 @@ function Format-CharacterFileSummary {
         "  augmentations and luminance: $(if (@($s['augmentations'].Keys).Count -eq 0) { 'none' } else { (@($s['augmentations'].Keys) | ForEach-Object { "$_ = $($s['augmentations'][$_])" }) -join ', ' })"
         "  not carried: $((@($File['notCarried']) | ForEach-Object { $_['field'] }) -join '; ')"
     )
+    if ($File['grown']) {
+        $g = $File['grown']; $put = @($g['items'] | Where-Object { $_ }); $learned = @($g['learned'] | Where-Object { $_ })
+        $lines += "  $($g['text']); $($learned.Count) spell(s) learned by its plan$(if ($put.Count) { "; $($put -join '; ')" })"
+    }
     return $lines
+}
+
+function Get-CharacterFileWorldSql {
+    <#
+      The SELECTs over the world database that read items as the world has them, in the tagged rows of Get-CharacterFileSql: each weenie stands as a worn item whose guid is its weenie id. ConvertFrom-CharacterFileRows reads them.
+    #>
+    param([Parameter(Mandatory)] [uint32[]] $Wcid)
+    $ids = '(' + ((@($Wcid) | Sort-Object -Unique) -join ', ') + ')'
+    $sql = @("SELECT 'char', 0, 'the world';", "SELECT 'item', class_Id, class_Id, type, 'worn', 0 FROM weenie WHERE class_Id IN $ids ORDER BY class_Id;")
+    $values = [ordered]@{ int = 'value'; int64 = 'value'; float = 'value'; bool = 'CAST(value AS UNSIGNED)'; string = 'HEX(value)'; d_i_d = 'value'; i_i_d = 'value' }
+    foreach ($kind in $values.Keys) { $sql += "SELECT '$($kind -replace '_')', object_Id, type, $($values[$kind]) FROM weenie_properties_$kind WHERE object_Id IN $ids ORDER BY object_Id, type;" }
+    $sql += "SELECT 'ispell', object_Id, spell, probability FROM weenie_properties_spell_book WHERE object_Id IN $ids ORDER BY object_Id, spell;"
+    return ($sql -join "`n")
+}
+
+# The slots of one hand (EquipMask, ACE.Entity/Enum/EquipMask.cs): a melee weapon, a missile weapon, a held caster and a two-handed weapon; the last also takes the shield's.
+$script:MainHand = 0x100000 -bor 0x400000 -bor 0x1000000 -bor 0x2000000
+$script:TwoHanded = 0x2000000
+$script:ShieldSlot = 0x200000
+
+function Add-CharacterFileItem {
+    <#
+      Puts an item of the world into a character file, worn at -Slot: -Item is a weenie as ConvertFrom-CharacterFileRows read it from Get-CharacterFileWorldSql. It is marked world = true, for the compare after a load
+      (Compare-CharacterFileItems). What the character wears there, or holds in the same hand, goes to the end of its main pack. Throws by name for an item that is worn elsewhere. Whether the character may wield it is the host's
+      question (DoraItemCheck), which knows its skills. Returns one line for each item put on or moved.
+    #>
+    param([Parameter(Mandatory)] $File, [Parameter(Mandatory)] $Item, [Parameter(Mandatory)] [uint32] $Slot)
+    $label = "$($Item['name']) ($($Item['wcid']))"
+    $valid = [uint32]$(if ($Item['rows'].Contains('int 9')) { $Item['rows']['int 9'] } else { 0 })
+    if ($Slot -eq 0 -or ($valid -band $Slot) -ne $Slot) { throw "$label is not worn at 0x$('{0:X}' -f $Slot): the world has it worn at 0x$('{0:X}' -f $valid)" }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $source = [uint32]$File['source']['guid']
+    $items = @($File['items'])
+    $hand = [uint32]$(if ($Slot -band $script:MainHand) { $script:MainHand } else { 0 }) -bor $(if ($Slot -eq $script:TwoHanded) { $script:ShieldSlot } else { 0 })
+    $main = @($items | Where-Object { $_['where'] -eq 'main' -and -not $_['pack'] })
+    $order = 1 + [int](@($main | ForEach-Object { [int]$_['order'] }) + -1 | Measure-Object -Maximum).Maximum
+    $place = [Math]::Max($order, 1 + [int](@($main | Where-Object { $_['rows'].Contains('int 53') } | ForEach-Object { [int]$_['rows']['int 53'] }) + -1 | Measure-Object -Maximum).Maximum)
+    foreach ($worn in @($items | Where-Object { $_['where'] -eq 'worn' })) {
+        $at = [uint32]$worn['slot']
+        if (-not ($at -band $Slot) -and -not ($at -band $hand) -and -not ($at -eq $script:TwoHanded -and $Slot -eq $script:ShieldSlot)) { continue }
+        $worn['where'] = 'main'; $worn['container'] = $source; $worn['slot'] = [uint32]0; $worn['order'] = $order++
+        # Its rows as ACE keeps them on an item that lies in a pack: no slot, no wielder and no place on the body (ParentLocation), and Placement at rest.
+        foreach ($row in 'int 10', 'int 52', 'iid 3') { $worn['rows'].Remove($row) }
+        $worn['rows']['iid 2'] = "$source"; $worn['rows']['int 53'] = "$place"; $place++
+        if ($worn['rows'].Contains('int 65')) { $worn['rows']['int 65'] = '101' }
+        $lines.Add("$($worn['name']) ($($worn['wcid'])) at 0x$('{0:X}' -f $at) goes to the main pack")
+    }
+    $new = $Item | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+    $new['guid'] = [uint32](1 + (@($items | ForEach-Object { [uint32]$_['guid'] }) + 0 | Measure-Object -Maximum).Maximum)
+    $new['where'] = 'worn'; $new['container'] = [uint32]0; $new['slot'] = $Slot; $new['world'] = $true
+    $new['rows']['int 10'] = "$Slot"
+    # The load's order (ConvertFrom-CharacterFileRows): the main pack's items, its side packs, what they hold, then what is worn.
+    $all = @($items) + $new
+    $File['items'] = @(
+        @($all | Where-Object { $_['where'] -eq 'main' -and -not $_['pack'] } | Sort-Object { [int]$_['order'] })
+        @($all | Where-Object { $_['where'] -eq 'main' -and $_['pack'] })
+        @($all | Where-Object { $_['where'] -eq 'pack' })
+        @($all | Where-Object { $_['where'] -eq 'worn' } | Sort-Object { [uint32]$_['slot'] })
+    )
+    $lines.Add("$label at 0x$('{0:X}' -f $Slot), as the world has it")
+    return @($lines)
 }
 
 function Get-CharacterFileSupplies {
@@ -398,6 +466,7 @@ function Compare-CharacterFileItems {
       sheet read back from the shard by the same reader. Items are paired as the load builds them: a worn item by its slot and weenie, a main-pack item and a side pack by kind and order, a side pack's item by its pack's
       pair and its order. Every property row and item spell of a pair is compared, except the rows the compare skips (Get-CharacterFileRowsNotCompared); an instance id that names the source stands for her guid.
       Returns one line per difference, naming the item and the row, and one for each item either side holds that the other lacks; none when her saved items are the file's. Then the augmentations and luminance.
+      An item a growth took from the world (world = true) has the world's rows alone: the rows ACE adds to it in play, and the icon it gives it, are no difference.
     #>
     param([Parameter(Mandatory)] $Source, [Parameter(Mandatory)] $Her, [Parameter(Mandatory)] [uint32] $SourceGuid, [Parameter(Mandatory)] [uint32] $HerGuid, $SourceAugmentations = $null)
     $diffs = [System.Collections.Generic.List[string]]::new()
@@ -438,6 +507,7 @@ function Compare-CharacterFileItems {
         if ([uint32](Get-Field $item 'wcid') -ne [uint32](Get-Field $mine 'wcid')) { $diffs.Add("${label}: weenie source $((Get-Field $item 'wcid')), hers $((Get-Field $mine 'wcid'))"); continue }
         $ar = Get-Field $item 'rows'; $br = Get-Field $mine 'rows'
         $keys = @(@($ar.Keys) + @($br.Keys) | Sort-Object -Unique)
+        if ((Get-Field $item 'world')) { $keys = @($keys | Where-Object { $ar.Contains($_) -and $_ -ne 'did 8' }) }
         foreach ($key in $keys) {
             if ($script:RowsNotCompared.Contains($key)) { continue }
             $x = if ($ar.Contains($key)) { "$($ar[$key])" } else { '(none)' }
@@ -598,10 +668,10 @@ function New-CharacterFileSettings {
 }
 
 function Get-CharacterFileBotKeys {
-    # The settings keys about the buff bot a loaded character keeps as its source has them (AutopilotSettingsFile's BuffBotKey and TaperKeepWithBotKey, and the bot's portals' key).
-    return @('buff_bot', 'taper_keep_with_bot', 'koji_portals')
+    # The settings keys about the buff bot a loaded character keeps as its source has them (AutopilotSettingsFile's BuffBotKey, BuffBotWordKey and TaperKeepWithBotKey, and the bot's portals' key).
+    return @('buff_bot', 'buff_bot_word', 'taper_keep_with_bot', 'koji_portals')
 }
 
 Export-ModuleMember -Function Get-CharacterFileRowsNotSent, Get-CharacterFileRowsNotCompared, Get-CharacterFileTables, Get-CharacterFileSql, ConvertFrom-CharacterFileRows, ConvertFrom-LiveCharacterSnapshot, Read-CharacterSheet, Get-CharacterFileNotCarried, New-CharacterFile, ConvertTo-CharacterFileJson,
-    Get-CharacterFileDefaultPath, Read-CharacterFile, Format-CharacterFileSummary, Get-CharacterFileSupplies, Compare-CharacterFileItems, Compare-CharacterFileAugmentations, Test-CharacterNameForm, Get-CharacterNameTakenSql,
+    Get-CharacterFileDefaultPath, Read-CharacterFile, Format-CharacterFileSummary, Get-CharacterFileWorldSql, Add-CharacterFileItem, Get-CharacterFileSupplies, Compare-CharacterFileItems, Compare-CharacterFileAugmentations, Test-CharacterNameForm, Get-CharacterNameTakenSql,
     Get-CharacterNameCreatureSql, Get-CharacterNameRuleText, Resolve-CharacterName, Get-CharacterLoadAccounts, New-CharacterFileSettings, Get-CharacterFileBotKeys

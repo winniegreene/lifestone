@@ -100,8 +100,6 @@
     "src/Lifestone.Client/Session/Scenarios/Journey/TravelLegCrossing.cs": 1,
     "src/Lifestone.Client/Session/Vitals/LiveFightLine.cs": 1,
     "src/Lifestone.Client/Session/Vitals/RestPolicy.cs": 1,
-    "src/Lifestone.Headless/HeadlessOptions.cs": 1,
-    "src/Lifestone.Headless/Program.cs": 1,
     "src/Lifestone.Mcp/Tools/Catalog.cs": 1
   },
   "ContextSideChannels": {
