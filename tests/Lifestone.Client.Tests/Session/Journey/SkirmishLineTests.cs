@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
@@ -8,6 +9,7 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
 
@@ -19,6 +21,29 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// </summary>
 public sealed class SkirmishLineTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_shot_through_the_temple_shaft_or_a_timeout_must_wait_for_landing(bool clear)
+    {
+        var rig = new QuestRig();
+        rig.Travel.RunningSteps = _ => 5;
+        rig.Travel.CommittedSteps = 2;
+        var to = new TeleportDestination("landing", [], new WorldLocation("landing",
+            new CellPosition(0x5D480100, new Vector3(0.24f, -54.38f, 0.01f)), true, 0), "Temple of Forgetfulness");
+        var result = new LineStepResult();
+        var reads = 0;
+        using var walk = Skirmish.WalkForLine(rig.Session, rig.Travel, _ => { }, to, "Obsidian Golem",
+            clear ? 5 : -1, result, () => { reads++; return clear; }).GetEnumerator();
+        Assert.True(walk.MoveNext());
+        Assert.True(walk.MoveNext());
+        Assert.Equal(0, reads);
+        Assert.False(walk.MoveNext());
+        Assert.Equal(1, reads);
+        if (clear) Assert.Null(result.Failure);
+        else Assert.Contains("bound", result.Failure, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Both_walk_hosts_use_the_cap_only_while_distance_is_unknown()
     {

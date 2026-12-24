@@ -242,6 +242,9 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
     /// <inheritdoc />
     public bool ArrivedWithoutSight { get; private set; }
 
+    /// <inheritdoc/>
+    public bool JumpCommitted => _runner?.JumpCommitted == true;
+
     /// <summary>The runner, once the leg planned.</summary>
     public NavRunner? Runner => _runner;
 

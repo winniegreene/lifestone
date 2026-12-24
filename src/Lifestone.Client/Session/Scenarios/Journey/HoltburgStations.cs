@@ -140,7 +140,7 @@ public abstract partial class StationLeg : ScriptLeg
         var status = leg.Step(S, S.Clock.Now);
         while (status == TravelStatus.Running)
         {
-            if (stopWhen?.Invoke() is { } stop)
+            if (!leg.JumpCommitted && stopWhen?.Invoke() is { } stop)
             {
                 TravelInterrupted = stop;
                 Log($"travel to {what}: the walk is stopped: {stop}");
@@ -148,7 +148,7 @@ public abstract partial class StationLeg : ScriptLeg
             }
 
             yield return null;
-            if (finished?.Invoke() == true)
+            if (!leg.JumpCommitted && finished?.Invoke() == true)
             {
                 Log($"travel to {what}: detour ended en route");
                 yield break;

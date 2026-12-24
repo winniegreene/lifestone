@@ -466,7 +466,7 @@ internal abstract partial class TravelLeg
                     {
                         Log($"hop {key}: seek {portal.Name} 0x{found:X8} within {DenTravelStation.PortalRangeMetres:0.#} m");
                         var status = TravelStatus.Running;
-                        while ((status = seek.Step(S, S.Clock.Now)) == TravelStatus.Running && !TeleportSince(touchMark) && (stopped = AttackerStops(atDoor: true)) is null) // M6 14 run past: the seek is the door
+                        while ((status = seek.Step(S, S.Clock.Now)) == TravelStatus.Running && !TeleportSince(touchMark) && (seek.JumpCommitted || (stopped = AttackerStops(atDoor: true)) is null)) // M6 14 run past: the seek is the door
                         {
                             yield return null;
                         }

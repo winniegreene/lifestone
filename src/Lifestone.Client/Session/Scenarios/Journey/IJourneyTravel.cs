@@ -130,6 +130,9 @@ public interface ITravelLeg : IDisposable
     /// </summary>
     bool ArrivedWithoutSight => false;
 
+    /// <summary>A jump or drop owns the keys through its landing check. Wait to interrupt the walk.</summary>
+    bool JumpCommitted => false;
+
     /// <summary>Releases the keys and holds the route (a station's interruption); a run only.</summary>
     void Pause();
 

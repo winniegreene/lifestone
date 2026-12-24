@@ -286,6 +286,14 @@ internal sealed partial class Skirmish
         TravelStatus status;
         while ((status = leg.Step(session, session.Clock.Now)) == TravelStatus.Running)
         {
+            // A shot through a shaft can open at the brink. Disposing the leg
+            // there cancels its keys, stranding her above the landing room.
+            if (leg.JumpCommitted)
+            {
+                yield return null;
+                continue;
+            }
+
             if (doneWhen?.Invoke() == true)
             {
                 yield break; // the walk's own goal is met before its point: the leg is disposed here, which stops her

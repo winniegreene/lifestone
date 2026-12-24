@@ -505,6 +505,8 @@ internal sealed class QuestRig
         /// <summary>M6 8 G: the steps a request keeps running before it arrives (<see cref="int.MaxValue"/>: until the station stops it); called once at the request, so a test may set an attacker on the body there; null: it arrives at once.</summary>
         public Func<TravelRequest, int>? RunningSteps { get; set; }
 
+        public int CommittedSteps { get; set; }
+
         /// <summary>M6 8 G: a failure for a request the seam refuses (the walk ends Failed there, the body unmoved), or null to walk it.</summary>
         public Func<TravelRequest, string?>? Refuse { get; set; }
 
@@ -519,6 +521,8 @@ internal sealed class QuestRig
         private sealed class Leg(QuestRig rig, TravelRequest request, int running, string? refused) : ITravelLeg
         {
             private int _steps;
+
+            public bool JumpCommitted => _steps > 0 && _steps <= rig.Travel.CommittedSteps;
 
             public TravelMeans Means => TravelMeans.Run;
 
