@@ -388,6 +388,8 @@ public sealed partial class AutopilotScenario
         return null;
     }
 
+    private const string NoWeaponNote = "no weapon in the hands";
+
     /// <summary>
     /// The caster step of a role that swings: the weapon and the shield in its hands (<see cref="HandsRun"/>, which checks each after). Hands it cannot fight with are a named gap and no stop: the fight's own refusal goes to the recovery table.
     /// </summary>
@@ -412,15 +414,17 @@ public sealed partial class AutopilotScenario
         if (status == HandsStatus.Failed)
         {
             audit.Hands = "gap";
-            audit.Note("no weapon in the hands");
+            audit.Note(NoWeaponNote);
             _log.Error(LogCategory, StartupAudit.Line("hands", run.Why, "failed: no stop here: the fight's own refusal goes to the recovery table, which tries the hands again"));
             return null;
         }
 
         audit.Hands = run.Gap is not null ? "gap" : run.Changed ? "set" : "right";
+        var holds = $"{RoleHands.Names(session.State)} in the hands";
+        audit.Renote(NoWeaponNote, holds); // an earlier pass of this audit found none, and that is no longer so
         if (run.Changed)
         {
-            audit.Note($"{RoleHands.Names(session.State)} in the hands");
+            audit.Note(holds);
         }
 
         if (run.Gap is { } gap)

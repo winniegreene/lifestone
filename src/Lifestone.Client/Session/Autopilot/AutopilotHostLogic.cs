@@ -135,13 +135,17 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         var asked = row?.PlaysAs ?? AutopilotPlaysAs.Climber;
         var key = AutopilotSettingsFile.PlaysAsKey + " = " + AutopilotSettingsFile.Word(asked);
         var plays = $"the level-up job plays {CharacterRole.Of(asked).Title}'s ladder";
+        // The settings' defaults are the war mage's and a file for another role names that role's values, so one line makes a file hers and no other role's.
+        var mend = asked == AutopilotPlaysAs.Climber || row is null
+            ? null
+            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it and the rest of his values";
         if (policy.PlaysLadder)
         {
-            return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} (a first file from tools/templates has it)";
+            return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} ({mend ?? "a first file from tools/templates has it"})";
         }
 
         return options.GroundRules?.File is { } file
-            ? $"{plays}, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); add {key} to it (a first file from tools/templates has it)"
+            ? $"{plays}, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); {mend ?? $"add {key} to it (a first file from tools/templates has it)"}"
             : $"{plays}, and no settings file was read for {options.Climber} ({AutopilotSettingsFile.FileName(options.Climber)}): this host has no store for it, or it was not given one; {key} in that file is what makes a character a climber";
     }
 
@@ -1393,10 +1397,14 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
         var line = _mode == AutopilotMode.Halted
             ? "Lifestone: the kill switch halted the autopilot; the controls are yours. Turn the switch off, then type /auto."
-            : "Lifestone: the autopilot stopped (" + _decision + "); the controls are yours. Type /auto to start it again.";
+            : "Lifestone: the autopilot stopped (" + EndInWords() + "); the controls are yours. Type /auto to start it again.";
         _log.Info(LogCategory, "autopilot chat: " + line);
         ChatNotice?.Invoke(line);
     }
+
+    /// <summary>What ended the run, for the chat. A failure's own text names stages and classes: the log line of the end has it, the player gets <see cref="AutopilotPlain.StopReason"/>.</summary>
+    private string EndInWords() =>
+        _mode == AutopilotMode.Done && _scenario is { Ok: false, StopName: { } stop } ? "failed: " + AutopilotPlain.StopReason(stop).TrimEnd('.') : _decision;
 
     /// <summary>The nearest things that will change the state: the stop rules, the forced trip, the stock line closest to the count the trip trigger judges it against, with the trigger's call.</summary>
     private string NextTrigger()

@@ -166,6 +166,42 @@ public sealed class AutopilotCharacterKeysTests
         Assert.Null(AutopilotHostLogic.PolicyRefusal(new AutopilotOptions()));
     }
 
+    /// <summary>One line makes a war mage's file a climber's. It does not make one a swordsman's: every line the file leaves out reads as hers, so his refusal names his first file.</summary>
+    [Fact]
+    public void A_file_with_no_role_is_mended_by_one_line_for_a_war_mage_and_by_his_first_file_for_the_swordsman()
+    {
+        static string Refused(string climber) => AutopilotHostLogic.PolicyRefusal(
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = climber }.WithSettings(AutopilotLive(new AutopilotSettings(), AutopilotSettingsFile.FileName(climber))))!;
+
+        Assert.EndsWith("; add plays_as = climber to it (a first file from tools/templates has it)", Refused("Qwinnie"), StringComparison.Ordinal);
+        foreach (var typed in new[] { "Hazzard", "hazzard" })
+        {
+            Assert.EndsWith("; set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values", Refused(typed), StringComparison.Ordinal);
+            Assert.DoesNotContain("add plays_as", Refused(typed), StringComparison.Ordinal);
+        }
+
+        Assert.True(File.Exists(Path.Combine(RepositoryFiles.Root, "tools", "templates", "Autopilot-Hazzard.ini")));
+    }
+
+    /// <summary>A line a swordsman's file leaves out has his value, wherever the role's line stands, and a line it has wins. The same lines left out of the war mage's file, or of a file with no role, keep the settings' own defaults.</summary>
+    [Fact]
+    public void A_line_a_swordsmans_file_leaves_out_has_his_value_and_not_the_war_mages()
+    {
+        static (bool Bank, bool Loot, string Round, bool Every, object Cutover, bool Villa) Values(AutopilotSettings s) => (s.BanksWithBuffBot, s.Loot, CharacterPolicy.Of(s).BuffBotRound.Key, s.EverySpell, s.SelfBuffCutover, s.Villa);
+        static AutopilotSettings Read(params string[] lines) => AutopilotSettingsFile.Parse("[Settings]\n" + string.Join('\n', lines) + "\n").Settings;
+
+        var his = AutopilotSettingsFile.FirstSwordsman();
+        Assert.Equal(Values(his), Values(Read("plays_as = fighter")));
+        Assert.False(his.BanksWithBuffBot);
+        Assert.Equal(Values(his) with { Bank = true, Villa = true }, Values(Read("banks_with_buff_bot = on", "plays_as = fighter", "villa = on")));
+
+        var defaults = Values(new AutopilotSettings());
+        Assert.NotEqual(Values(his), defaults);
+        Assert.Equal(defaults, Values(Read("plays_as = climber")));
+        Assert.Equal(defaults, Values(Read("plays_as = other")));
+        Assert.Equal(defaults, Values(Read("; plays_as = fighter")));
+    }
+
     /// <summary>
     /// A climber of the game's table plays its row's role and no other, whichever file its run was given and in whatever case its name was typed. The refusal says the word the file has and the word it must have. A character outside the table plays what
     /// its file says.
@@ -177,7 +213,7 @@ public sealed class AutopilotCharacterKeysTests
             new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = climber }.WithSettings(AutopilotLive(AutopilotSettingsFile.Parse($"[Settings]\nplays_as = {word}\n").Settings, file));
 
         Assert.Equal(
-            "the level-up job plays the swordsman's ladder for Hazzard, and Autopilot-other.ini says plays_as = climber, which is the war mage's: Hazzard's file must say plays_as = fighter (a first file from tools/templates has it)",
+            "the level-up job plays the swordsman's ladder for Hazzard, and Autopilot-other.ini says plays_as = climber, which is the war mage's: Hazzard's file must say plays_as = fighter (set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values)",
             AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "climber", "Autopilot-other.ini")));
         foreach (var her in new[] { "Winnie", "Qwinnie", "qwinnie" })
         {

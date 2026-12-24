@@ -33,6 +33,10 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
 (`CharacterPolicy.PlaysLadder`).
 
+**His panel and his chat call him she.** The sentences are written for one woman, and a role is not a gender. The word is to
+come from the gender the server sends (PropertyInt 113), in one place where a finished sentence leaves for the panel or the
+chat. Until then a man's run says so once in its log (`TODO(hud-pronouns)`).
+
 **A rule asks the role, never the name and never the mage's own ladder.** `EngineRatchetTests` counts the reads of
 `LadderLoader.WarMage` and `BuffProfiles.Climber` that are left (`WarMageNamed`,
 [automation-engine.md](automation-engine.md) section 4), and `ClimberRecordDatTests` holds what the war mage's creation,
@@ -141,7 +145,7 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 
 - **His sword's own requirement.** A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT `weenie_properties_int`
   types 158 to 160 of 46091). The shares bring it at level 62 under a round of the bot's and at 61 without one. No
-  rule buys toward it, as one does for a mage's wand (`TODO(fighter-wield-spend)`).
+  rule buys toward it, as one does for a mage's wand, and the log says so once a session (`TODO(fighter-wield-spend)`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
@@ -229,8 +233,13 @@ kills in which his stamina runs out.
 
 **The level up job has no swing yet** (`TODO(swing-fight)`). Its fight enters the magic mode and casts war spells
 (`FightScenario`, the stage `mode-magic`), so on the ground it would fail by name and leave him there. The job therefore
-asks the fight station before the way out (`IStationFactory.Refuses`), and the run ends in town as `failed:fight:no-swing`.
-The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+asks the fight station before the way out and before any fight of its own (`IStationFactory.Refuses`), and the run ends in
+town as `failed:fight:no-swing`. The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+A run that starts in the ground, with a hostile on him or not, begins no fight and goes home first.
+
+**Two fights do not ask and are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk
+(`Skirmish`). Each asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name. Both get
+the swing with the job's fight, and no rule of their own before it (`TODO(swing-fight)`).
 
 ### A run of swings
 
@@ -283,6 +292,9 @@ wield, and the best shield. The start audit, a recovery, a death, the worn resto
 - **The shield** is the one with the highest armour level, then the lighter one.
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
+  weapon and the best shield he may wield, and any piece not judged yet. A refused wield, an unanswered appraisal, a pinned
+  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
 - **After a death** the same two go back. Under level 35 a death takes nothing from the hands, and a bonded weapon stays at
   any level (`Player.CalculateDeathItems`). When no weapon is left he fetches the corpse with bare hands, and they are
   filled from what it gives back.
@@ -388,7 +400,8 @@ ground's usual pack kills him with no heal counted.
 - **Matron Hive North** (landblock 0x6347, from 60) ranks above the Barracks: 22.59 M an hour and 0%. It has no ground
   profile yet: `TODO(fighter-matron-hive)`.
 
-Each rung's `move_on` figures come from the same rankings (`sources.move_on` in the file).
+Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
+file).
 
 ## Starting him
 
@@ -421,7 +434,8 @@ without it his settings file decides, and that names none.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
-  included (`JourneyPlan.FirstJourneyUnderPolicy`).
+  included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
+  (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
   swing (`KindRating`), so only an order (`hunt`) names him a hunting ground, and until the job has a swing that order ends

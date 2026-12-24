@@ -86,7 +86,7 @@ public sealed partial class Wardrobe
     {
         SaleContext? book = null;
         return piece => _state.Objects.TryGet(piece.Guid, out var o)
-            && SaleVerdict.Of(piece.Guid, o, false, book ??= makeBook()).Step is SaleStep.OrderKept or SaleStep.KeptAside or SaleStep.Rotation or SaleStep.Leather or SaleStep.StoneKept;
+            && SaleVerdict.Of(piece.Guid, o, false, book ??= makeBook()).Step is SaleStep.OrderKept or SaleStep.Hands or SaleStep.KeptAside or SaleStep.Rotation or SaleStep.Leather or SaleStep.StoneKept;
     }
 
     /// <summary>

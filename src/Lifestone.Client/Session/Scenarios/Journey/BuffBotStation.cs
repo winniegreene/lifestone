@@ -725,7 +725,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
 
                 if (_pays)
                 {
-                    Log("no second tell on a paid round: a second word would take a second credit; the lines missing are her own pass's");
+                    Log("no second tell on a paid round: a second word would take a second credit; " + (S.State.Policy.Role.NoOwnPass is { } noPass ? "the lines missing stay down: " + noPass : "the lines missing are her own pass's"));
                     break;
                 }
             }
@@ -1416,7 +1416,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
 
             var scarab = ScarabInPack();
-            Require(scarab != 0, $"buff-bot: no-scarab: level {S.State.Self.Qualities.Level} pays a credit a round from {BuffBotWire.FeeLevel}, the bot holds none of hers and the pack holds no {BuffBotWire.FeeName} ({BuffBotWire.FeeWcid}); {FeeStopWords()}: the stop fails, and her own pass casts the bot's lines she knows before the trip goes on (m6-bot-fail-own-pass)");
+            Require(scarab != 0, $"buff-bot: no-scarab: level {S.State.Self.Qualities.Level} pays a credit a round from {BuffBotWire.FeeLevel}, the bot holds none of hers and the pack holds no {BuffBotWire.FeeName} ({BuffBotWire.FeeWcid}); {FeeStopWords()}: the stop fails, and {(S.State.Policy.Role.NoOwnPass is { } none ? "the trip goes on: " + none : "her own pass casts the bot's lines she knows before the trip goes on")} (m6-bot-fail-own-pass)");
             foreach (var h in Turn())
             {
                 yield return h;

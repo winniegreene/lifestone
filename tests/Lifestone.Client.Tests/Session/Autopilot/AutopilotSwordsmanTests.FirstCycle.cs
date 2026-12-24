@@ -88,6 +88,60 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Null(real.Refuses(AutopilotScenario.BuffBotSpec, CharacterRole.Fighter));
     }
 
+    /// <summary>Hands the audit's first look could not fill and a later one did are said once in the chat, as they are at its end.</summary>
+    [Fact]
+    public void The_start_line_says_what_his_hands_hold_at_its_end()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        hands.Refuses.UnionWith([HandItem.AcademyDirk.Name, HandItem.RoundShield.Name]);
+        bool Empty() => w.Lines.Any(l => l.StartsWith("autopilot audit hands: ", StringComparison.Ordinal) && l.Contains("fix=failed: ", StringComparison.Ordinal));
+        string? Said() => w.Lines.FirstOrDefault(l => l.StartsWith("autopilot chat: Autopilot started: ", StringComparison.Ordinal));
+
+        w.Run(w.Autopilot(Climb), _ => Said() is not null, 6000, _ =>
+        {
+            if (Empty())
+            {
+                hands.Refuses.Clear();
+            }
+
+            hands.Pump();
+        });
+
+        Assert.True(Empty());
+        Assert.Equal("Academy Dirk + Round Shield", hands.Hands);
+        Assert.Contains("'Academy Dirk' and 'Round Shield' in the hands", Said(), StringComparison.Ordinal);
+        Assert.DoesNotContain("no weapon in the hands", Said(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A run that starts in the ground, with nothing near or with a hostile on him, begins no fight either: he goes home first and the run ends there by the same name.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void With_no_swing_in_the_jobs_fight_a_start_in_the_ground_begins_none_and_goes_home_to_end_by_name(bool attacked)
+    {
+        var (w, hands) = Swordsman(Redoubt, atHome: false);
+        DirkAndShieldInHand(hands);
+        ReadHisBook(w);
+        w.Factory.Refusal = JourneyStations.Create(JourneyPlans.Mage, [], null).Refuses;
+        w.Factory.Script = spec => spec.Kind != StationKinds.RungChange ? null : new ScriptedRun(
+            spec.Name,
+            _ => { w.Trip.Vendor.StandAt(w.Ground.Home.LifestoneCell, w.Ground.Home.LifestonePoint); return ScenarioStatus.Succeeded; },
+            () => $"ground={Redoubt} ok=yes fail=none direction=home");
+        if (attacked)
+        {
+            AutopilotFullAuditTests.Hostile(w, 0x80000F45, 6);
+        }
+
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, frames: 6000, perFrame: _ => hands.Pump());
+
+        Assert.Equal((AutopilotScenario.NoSwingStop, false), (autopilot.StopName, autopilot.Ok));
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+        Assert.Equal(AutopilotScenario.RungHomeSpec.Name, w.Factory.Made[^1].Name);
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot stop=failed:fight:no-swing: TODO(swing-fight): ", StringComparison.Ordinal));
+        Assert.Equal(attacked, w.Lines.Any(l => l.StartsWith("autopilot audit hostiles: in-reach: ", StringComparison.Ordinal)));
+    }
+
     /// <summary>The rating prices war bolts alone, so it rates no ground for him: he waits at home for the next assessment, and without any assessment the run ends by name.</summary>
     [Theory]
     [InlineData(true, null)]
@@ -179,18 +233,25 @@ public sealed partial class AutopilotSwordsmanTests
     private static string[] Started(ApWorld w) =>
         [.. w.Lines.Where(l => l.StartsWith("autopilot ", StringComparison.Ordinal) && l.Contains(": station ", StringComparison.Ordinal) && l.EndsWith(" starts", StringComparison.Ordinal)).Select(l => l.Split(' ')[^2])];
 
+    /// <summary>His starter book is read: no Lifestone Recall in it.</summary>
+    private static void ReadHisBook(ApWorld w)
+    {
+        var book = w.Trip.Vendor.State.Self.Spellbook;
+        foreach (var spell in StarterSpells)
+        {
+            book.Learn(spell);
+        }
+
+        book.IsKnown = true;
+    }
+
     private (ApWorld World, HandsServer Hands) AfterHisFirstJourney()
     {
         var w = new ApWorld(Redoubt, output, held: _ => 0);
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman();
         w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 6, experience: 23_500, coins: 10_000));
-        foreach (var spell in StarterSpells)
-        {
-            state.Self.Spellbook.Learn(spell);
-        }
-
-        state.Self.Spellbook.IsKnown = true;
+        ReadHisBook(w);
         var hands = new HandsServer(w.Trip.Vendor.R);
         foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, SwordsmanSheet.HealingKit, HandItem.AcademyWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers })
         {

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
@@ -59,6 +61,34 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Equal(string.Empty, hands.Hands); // the wand stays in the pack
         Assert.Contains("weapon: no one-handed weapon of skill 44 is held", AuditLine(w, "hands"), StringComparison.Ordinal);
         Assert.Contains(" hands=gap stance=left ", autopilot.LastAudit, StringComparison.Ordinal);
+    }
+
+    /// <summary>The start audit's reads of the sale (its stop in town and its gear floor's gate) offer neither the weapon nor the shield his hands could not take.</summary>
+    [Theory]
+    [InlineData(EmptyHands.Refused)]
+    [InlineData(EmptyHands.Unread)]
+    [InlineData(EmptyHands.PinnedWand)]
+    public void The_start_audit_sells_neither_the_weapon_nor_the_shield_his_hands_could_not_take(EmptyHands why)
+    {
+        var (w, hands) = Swordsman("holtburg-outskirts", atHome: true);
+        hands.Give(HandItem.AcademyDirk);
+        hands.Give(HandItem.RoundShield);
+        var options = new AutopilotOptions();
+        if (hands.StayEmpty(why, w.Trip.Vendor.State) is not 0 and var wand)
+        {
+            options.Policy.Bind(w.Trip.Vendor.State.Self.Guid);
+            options.Policy.Pin(wand, "o1", DateTimeOffset.UnixEpoch); // the run states the pins of its own policy
+        }
+
+        hands.Give(SwordsmanSheet.FociOfArtifice);
+        var autopilot = w.Autopilot(options);
+
+        w.Run(autopilot, a => a.Audits >= 1 || a.StopName is not null || w.Lines.Any(l => l.StartsWith("town sale: ", StringComparison.Ordinal)), perFrame: _ => hands.Pump());
+
+        Assert.DoesNotContain("Dirk", hands.Hands, StringComparison.Ordinal);
+        Assert.Empty(StartupAudit.SaleOffers(w.Trip.Vendor.State, w.Ground));
+        Assert.Contains("the verdict sells nothing", TownSale.Read(w.Trip.Vendor.State, w.Ground, "test").NoSale, StringComparison.Ordinal);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("town sale: ", StringComparison.Ordinal) && l.Contains(": sells ", StringComparison.Ordinal));
     }
 
     /// <summary>He wants one caster (<see cref="CharacterRole.CastersWanted"/>), kept in the pack: a mage at this level and purse is sent to buy a second (<c>AutopilotDressLineTests</c>).</summary>
@@ -129,6 +159,8 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Null(autopilot.StopName);
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         Assert.Equal(stops, rounds);
+        Assert.DoesNotContain(w.Lines, l => Regex.IsMatch(l, "her own (whole )?(pass|spells)")); // no line promises a pass he has not
+        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: ", StringComparison.Ordinal) && l.Contains(CharacterRole.Fighter.NoOwnPass!, StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {CharacterRole.Fighter.BuffBotRound.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot chat: ", StringComparison.Ordinal) && l.EndsWith("; the buff bot first, then the way to Holtburg's outskirts.", StringComparison.Ordinal));
         Assert.DoesNotContain(said, p => p.Doing == "Casting her buffs.");
@@ -176,6 +208,34 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Equal((0, false), (guard.Casts, guard.Holding));
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind == FakeSendKind.ChangeCombatMode);
         Assert.Single(rig.Log.Lines, l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("the swordsman casts nothing in the field", StringComparison.Ordinal));
+    }
+
+    /// <summary>The panel and the chat call every character she. That is said by its name, once a run, when the server says the character is a man, whichever way he plays.</summary>
+    /// <param name="gender">The server's gender (ACE's Gender.cs: 1 a man, 2 a woman), or null while it has not said.</param>
+    /// <param name="mage">The war mage's role in place of his.</param>
+    /// <param name="warnings">How often the run says it.</param>
+    [Theory]
+    [InlineData(1, false, 1)]
+    [InlineData(1, true, 1)]
+    [InlineData(2, false, 0)]
+    [InlineData(null, false, 0)]
+    public void That_the_sentences_call_a_man_she_is_warned_of_once_a_run(int? gender, bool mage, int warnings)
+    {
+        var (w, hands) = Swordsman(Den, atHome: false);
+        DirkAndShieldInHand(hands);
+        if (mage)
+        {
+            w.Trip.Vendor.State.Policy = Policies.Climber();
+        }
+
+        if (gender is { } said)
+        {
+            w.Trip.Vendor.State.Self.Qualities.Ints[StatHeaderRules.GenderProperty] = said;
+        }
+
+        w.Run(w.Autopilot(new AutopilotOptions()), _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => hands.Pump());
+
+        Assert.Equal(warnings, w.Lines.Count(l => l.StartsWith("TODO(hud-pronouns): ", StringComparison.Ordinal)));
     }
 
     private static void PassedOver(ApWorld w, HandsServer hands)

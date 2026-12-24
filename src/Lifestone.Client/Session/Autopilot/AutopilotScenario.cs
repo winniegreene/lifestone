@@ -705,7 +705,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>The stop name of a recall home refused with 0x049E after the autopilot had already bound once (a second refusal).</summary>
     public const string NoBindStop = "failed:travel:no-lifestone-bind";
 
-    /// <summary>The stop at home of a character whose way of fighting the fight station does not have (<see cref="IStationFactory.Refuses"/>).</summary>
+    /// <summary>The stop of a character whose way of fighting the fight station does not have (<see cref="IStationFactory.Refuses"/>): before he leaves home, or in place of any fight, after the way home.</summary>
     public const string NoSwingStop = "failed:fight:no-swing";
 
     /// <summary>The open-ended fight's spec.</summary>
@@ -1392,6 +1392,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     private ScenarioStatus BeginRun(AutopilotState state, StationSpec spec, string why, bool resume = false)
     {
+        if (state == AutopilotState.Fight && StopWithNoFight() is { } noFight)
+        {
+            return noFight;
+        }
+
         if (_collection is not null && (state is AutopilotState.Trip or AutopilotState.Travel || _ground.Key != _collection.Ground))
         {
             ClearCollection();
@@ -2623,11 +2628,15 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         return DepartForHunt(why);
     }
 
+    /// <summary>The run's end for a character the job's fight cannot fight for (<see cref="NoSwingStop"/>), or null when it can.</summary>
+    private ScenarioStatus? StopWithNoFight() =>
+        _session is { } fighter && _factory.Refuses(FightSpec, fighter.State.Policy.Role) is { } noFight ? Stop(NoSwingStop, ok: false, noFight) : null;
+
     private ScenarioStatus DepartForHunt(string why)
     {
-        if (_session is { } fighter && _factory.Refuses(FightSpec, fighter.State.Policy.Role) is { } noFight)
+        if (StopWithNoFight() is { } noFight)
         {
-            return Stop(NoSwingStop, ok: false, noFight);
+            return noFight;
         }
 
         // Resolve the destination once before checking its plan. A switch

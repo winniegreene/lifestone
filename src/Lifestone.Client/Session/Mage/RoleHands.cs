@@ -92,7 +92,49 @@ public static class RoleHands
     /// </summary>
     /// <param name="state">The read model.</param>
     /// <param name="refused">The candidates the server refused, with its answer: in no choice.</param>
-    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused)
+    internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
+
+    /// <summary>
+    /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, and every one that is not read yet. A refused wield or a pinned piece in the
+    /// way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    internal static IReadOnlyDictionary<uint, string> Keeps(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var keeps = new Dictionary<uint, string>();
+        if (state.Policy.Role.Attack != RoleAttack.Swing)
+        {
+            return keeps;
+        }
+
+        var judged = new HandsSkills(state.Self.Qualities).CurrentAttribute(FighterTemplate.Quickness) is not null;
+        foreach (var c in Candidates(state))
+        {
+            if (!IsWeapon(c) || MayBeOf(c, state.Policy.Role.WeaponSkill))
+            {
+                if (!judged || c.Appraisal is not { IsNotFound: false })
+                {
+                    keeps[c.Guid] = "not judged yet: the hands may need it";
+                }
+            }
+        }
+
+        var pick = Choose(state, new Dictionary<uint, string>(), pins: false);
+        if (pick.Weapon is { } weapon)
+        {
+            keeps[weapon.Guid] = "the best weapon it may wield";
+        }
+
+        if (pick.Shield is { } shield)
+        {
+            keeps[shield.Guid] = "the best shield it may wield";
+        }
+
+        return keeps;
+    }
+
+    private static HandsPick Choose(GameState state, IReadOnlyDictionary<uint, string> refused, bool pins)
     {
         var skills = new HandsSkills(state.Self.Qualities);
         if (skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness)
@@ -121,7 +163,7 @@ public static class RoleHands
             foreach (var c in held)
             {
                 var name = string.Create(CultureInfo.InvariantCulture, $"'{c.Name}' 0x{c.Guid:X8}");
-                if (Wardrobe.For(state).IsPinned(c.Guid) && InHand(state, c.Guid))
+                if (pins && Wardrobe.For(state).IsPinned(c.Guid) && InHand(state, c.Guid))
                 {
                     return (c, name + " is pinned in the hand");
                 }

@@ -70,7 +70,7 @@ internal static class Build
         }
 
         // The Strength floor's want: the base's base Strength, the Strength the climber's floor bought for the load she carries (XpSpendRule.FloorRanks, StrengthFloor.Want); the build buys it from its own start.
-        // TODO(dungeon-fit-build-load): her load at a lower level is not modelled; the base's load stands for every level.
+        // Her load at a lower level is not modelled: the base's load stands for every level, and the report's line says so.
         var strengthWant = (int)her.Strength.Base;
         var book = (her.Biota.PropertiesSpellBook?.Keys ?? []).Select(id => (uint)id).ToHashSet();
         bool Knows(string line, int lvl) => ScrivenerCatalog.Default.LineSpells(line).FirstOrDefault(s => s.Level == lvl) is { } spell && book.Contains(spell.SpellId);
@@ -145,7 +145,7 @@ internal static class Build
         her.Health.Current = her.Health.MaxValue;
         her.Stamina.Current = her.Stamina.MaxValue;
         her.Mana.Current = her.Mana.MaxValue;
-        return Line($"build: '{build.Name}' ({build.StartLine}) grown to level {level} by the climber's rules: {grown.TotalXp:N0} experience, {grown.Plan.Remainder:N0} unspent; credits {grown.Credits}, trained later {string.Join(", ", grown.Trained.Select(MageTemplate.SkillName))}{(grown.Untrained.Count > 0 ? ", not yet " + string.Join(", ", grown.Untrained.Select(MageTemplate.SkillName)) : string.Empty)}; health floor {grown.Health.Health} (Max Health {grown.Health.HealthRanks} and Endurance {grown.Health.EnduranceRanks} ranks), Strength floor {grown.StrengthFloorRanks} ranks; {grown.Pushes.Count} buff pushes; {stands}. The Arcane Lore, caster and recipe rules are not in the plan: Arcane Lore and Alchemy keep the base's ranks (TODO(dungeon-fit-build-held-rules)).");
+        return Line($"build: '{build.Name}' ({build.StartLine}) grown to level {level} by the climber's rules: {grown.TotalXp:N0} experience, {grown.Plan.Remainder:N0} unspent; credits {grown.Credits}, trained later {string.Join(", ", grown.Trained.Select(MageTemplate.SkillName))}{(grown.Untrained.Count > 0 ? ", not yet " + string.Join(", ", grown.Untrained.Select(MageTemplate.SkillName)) : string.Empty)}; health floor {grown.Health.Health} (Max Health {grown.Health.HealthRanks} and Endurance {grown.Health.EnduranceRanks} ranks), Strength floor {grown.StrengthFloorRanks} ranks; {grown.Pushes.Count} buff pushes; {stands}. The Arcane Lore, caster and recipe rules are not in the plan: Arcane Lore and Alchemy keep the base's ranks (TODO(dungeon-fit-build-held-rules)). The Strength floor wants the base's load at every level (TODO(dungeon-fit-build-load)).{(grown.Open is { } open ? $" {open}." : string.Empty)}");
     }
 
     /// <summary>

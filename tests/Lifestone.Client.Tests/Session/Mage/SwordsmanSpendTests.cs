@@ -439,6 +439,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
             var q = climb.Qualities;
             var grown = BuildGrowth.Grow(table, HisLadder, build, level, creation, strengthWant: 0, static (_, _) => false, prices: new CastPrices(climb.View.Spell, SpendClimb.Pieces(level)));
             Assert.Equal(climb.TrainedAt.Keys, grown.Trained);
+            Assert.Null(grown.Open); // his plan counts the free ranks and both floors
             Assert.Equal(grown.Plan.Targets.Count, grown.Plan.Targets.DistinctBy(t => (t.Kind, t.Id)).Count());
             if (level >= LastBuffPaid)
             {
