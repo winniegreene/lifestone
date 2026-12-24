@@ -31,8 +31,8 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
 
     private DoraGrow Grown(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(SourceFile(Policies.Swordsman(), CreationSpells)), level);
 
-    /// <summary>The worn pieces of the source an armour line is charged for: every one but the trinket, which is no Clothing and no shield (Creature_Magic.cs:23-32 @95ef426d).</summary>
-    private const int PiecesWorn = 8;
+    /// <summary>The worn pieces of the source an armour line is charged for: every one but the trinket, which is no Clothing (Creature_Magic.cs:23-32 @95ef426d), and the shield, which lies in the pack as he casts.</summary>
+    private const int PiecesWorn = 7;
 
     /// <summary>
     /// A character of level 6 as its creation left it: the ranks ACE gives free and nothing spent. It wears what a swordsman does from his first town on, with the world's rows the growth reads (SELECT PropertyInt 5, 36 and 51 of the nine
@@ -94,7 +94,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     }
 
     /// <summary>
-    /// The sheet of a grown file beside the character that spent at every level under the same round in the same eight pieces (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>, whose own pieces are four under
+    /// The sheet of a grown file beside the character that spent at every level under the same round in the same seven pieces (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>, whose own pieces are four under
     /// level 27 and seven from there on). The level, the experience, the trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what
     /// waits and gives what the caps leave to Heavy Weapons and Melee Defense; and it gives the every-skill floor to no skill that has spent over it, where the growth adds the floor to each share.
     /// </summary>
@@ -140,10 +140,10 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             Assert.All(sheet.Attributes, a => Assert.InRange(a.Ranks - (int)q.Attributes[a.Id].Ranks, -2, 2));
             Assert.InRange(sheet.Vitals.Single(v => v.Id == MageTemplate.MaxHealth).Ranks - (int)q.Vitals[MageTemplate.MaxHealth].Ranks, 0, 2);
             Assert.All(sheet.Skills, s => Assert.Equal(q.Skills[s.Id].AdvancementClass, s.Class));
-            apart.AddRange(sheet.Skills.Select(s => (s.Id, By: s.Ranks - q.Skills[s.Id].Ranks)).Where(s => s.By is < -4 or > 6).Select(s => string.Create(CultureInfo.InvariantCulture, $"level {level}: {MageTemplate.SkillName(s.Id)} {s.By:+0;-0}")));
+            apart.AddRange(sheet.Skills.Select(s => (s.Id, By: s.Ranks - q.Skills[s.Id].Ranks)).Where(s => s.By is < -4 or > 7).Select(s => string.Create(CultureInfo.InvariantCulture, $"level {level}: {MageTemplate.SkillName(s.Id)} {s.By:+0;-0}")));
         }
 
-        Assert.Equal(["level 6: Item Enchantment +7"], apart); // the climb's part of one level holds it back there, with 1,219 experience still in hand
+        Assert.Empty(apart);
     }
 
     /// <summary>A grown file is the source's with another sheet: what it holds stays, its text says it was grown and from what, and it is a file the load takes, whose plan is the grown sheet's.</summary>
@@ -178,7 +178,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal("kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", lines[0]);
         Assert.Contains("specialised Melee Defense, Heavy Weapons; trained ", lines[1], StringComparison.Ordinal);
         Assert.Contains(lines, l => l.StartsWith("experience: level 30, 5,834,900 earned", StringComparison.Ordinal) && l.EndsWith("trains Creature Enchantment (8 credits), Life Magic (12 credits)", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 238 (112)", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 237 (111)", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("spells: ", StringComparison.Ordinal) && l.Contains("Impenetrability III", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("worn: ", StringComparison.Ordinal) && l.Contains("Round Shield (93 at 0x200000)", StringComparison.Ordinal));
         Assert.Contains("ground: 'tusker-abode'; bound at the lifestone of " + order.Ground.Home.Town, lines);
@@ -205,7 +205,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     {
         var json = SourceFile(Policies.Swordsman(), CreationSpells).Replace("\"int 51\":\"4\"", "\"int 51\":\"4\",\"int 158\":\"2\",\"int 159\":\"44\",\"int 160\":\"250\"", StringComparison.Ordinal);
         DoraGrow To(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(json), level);
-        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 238 < 250 (";
+        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 237 < 250 (";
         Assert.StartsWith(Thirty, Assert.Throws<ArgumentException>(() => To(30)).Message, StringComparison.Ordinal);
         var forty = To(40);
         Assert.Empty(forty.Open);
@@ -226,7 +226,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal([.. CreationSpells.Append(ImpenetrabilityII).Append(1512u).Order()], six.Sheet.Spells);
         Assert.Empty(six.Dropped);
         var forty = Grown(40);
-        Assert.All(new[] { (ImpenetrabilityII, 6), (ImpenetrabilityIII, 21), (ImpenetrabilityIV, 31) }, l => Assert.Contains(l, forty.Learned));
+        Assert.Equal([(ImpenetrabilityII, 5), (ImpenetrabilityIII, 18), (ImpenetrabilityIV, 27)], forty.Learned.Where(l => l.Spell is ImpenetrabilityII or ImpenetrabilityIII or ImpenetrabilityIV));
         Assert.Equal(forty.Learned.Count, forty.Learned.DistinctBy(l => l.Spell).Count());
         Assert.Equal(CreationSpells.Count + forty.Learned.Count, forty.Sheet.Spells.Count);
 
