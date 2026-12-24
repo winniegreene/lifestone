@@ -282,16 +282,17 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
 
     /// <summary>
     /// His whole pass at three levels, with the sheet he has bought and the spells he has learned by then (<see cref="SpendClimb"/>), the bot's round on him and his mana full. Each cast takes the server's own seconds for its spell
-    /// (<see cref="HerTables.CastSeconds"/>), and the mana comes back at 1 a heartbeat of 5 s, times the Mana Renewal that stands (Creature_Vitals.cs <c>VitalHeartBeat</c> @95ef426d). At 32 the pass ends at its limit
-    /// (<c>buff_pass_wait_seconds</c>) before it reaches the shield.
+    /// (<see cref="HerTables.CastSeconds"/>). A heartbeat of 5 s gives him 1 mana times the Mana Renewal that stands, and 3 stamina times the round's Rejuvenation VII, half of that in a combat mode (Creature_Vitals.cs
+    /// <c>VitalHeartBeat</c>, <c>GetStanceMod</c> @95ef426d). At 32 the pass ends at its limit (<c>buff_pass_wait_seconds</c>) with the shield's banes still to cast.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(5, "buffs=4/4", 2)]
     [InlineData(18, "buffs=5/5", 2)]
-    [InlineData(32, "buffs=11/20", 0)]
+    [InlineData(32, "buffs=13/20", 1)]
     public void A_whole_pass_at_his_levels(int level, string lines, int atTheShield)
     {
-        const double ManaASecond = 0.2; // SELECT weenie_properties_float, weenie 1, types 4 and 5
+        const double ManaASecond = 1 / 5.0; // SELECT weenie_properties_float, weenie 1: type 5 over type 1
+        const double StaminaASecond = 3 * 2.15 / 5.0; // type 4 over type 1, by stat_Mod_Val of spell 2186 (SELECT ace_world.spell)
         Dictionary<uint, double> renewal = new() { [212] = 1.1, [213] = 1.25, [214] = 1.4, [215] = 1.55 }; // SELECT ace_world.spell, Mana Renewal Self I to IV, stat_Mod_Val
         var sword = BuffBotWire.Sword;
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
@@ -309,7 +310,11 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         var pass = t.Pass();
         var began = t.Now;
 
-        var status = t.Run(pass, each: () => t.Caster.ManaRegenPerSecond = ManaASecond * t.Caster.Landed.Select(id => renewal.GetValueOrDefault(id, 1.0)).DefaultIfEmpty(1.0).Max());
+        var status = t.Run(pass, each: () =>
+        {
+            t.Caster.ManaRegenPerSecond = ManaASecond * t.Caster.Landed.Select(id => renewal.GetValueOrDefault(id, 1.0)).DefaultIfEmpty(1.0).Max();
+            t.Caster.StaminaRegenPerSecond = StaminaASecond * (t.State.Self.Qualities.CombatMode == CombatModes.NonCombat ? 1.0 : 0.5);
+        });
 
         var seconds = t.Now - began;
         var casting = t.Caster.Answered.Sum(a => castSeconds(a.Spell)!.Value);

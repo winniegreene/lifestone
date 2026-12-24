@@ -48,7 +48,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
 /// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
-/// <param name="InHand">For the buff pass of a role that swings: the weapon and the shield in its hands (<see cref="RoleHands.InWords"/>), or null when they hold neither.</param>
+/// <param name="Swings">True for a character that puts a weapon away to cast (<see cref="CharacterRole.CastsInTheField"/> false).</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -88,7 +88,7 @@ public readonly record struct PlainFacts(
     string? LearnSchool = null,
     int? KillTripGoal = null,
     bool OwnPassSkipped = false,
-    string? InHand = null);
+    bool Swings = false);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -195,10 +195,12 @@ public static partial class AutopilotPlain
     /// <summary>The panel's words while the hands of a role that swings are swapped for its own buffs, or null when no swap is going on.</summary>
     /// <param name="move">What the swap is doing.</param>
     /// <param name="hands">The weapon and the shield it moves (<see cref="Fighter.HandsAside.InWords"/>).</param>
+    /// <param name="resting">True while he stands in peace with the caster in his hand.</param>
     /// <param name="cut">True when they come back because something can attack him, with buffs still to cast.</param>
-    public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool cut) => move switch
+    public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool resting, bool cut) => move switch
     {
         Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "His buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast his buffs."),
+        Fighter.HandsMove.Aside when resting => new("Waiting for mana.", "His next buff costs more mana than he has.", null),
         Fighter.HandsMove.Aside => new("Casting his buffs.", $"He takes {hands} back once they are cast.", null),
         Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack him here, so the rest of his buffs wait.", $"Took back {hands} with buffs still to cast: something could attack him."),
         Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
@@ -334,7 +336,7 @@ public static partial class AutopilotPlain
             case StationKinds.Buff when f.OwnPassSkipped:
                 return new("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character.");
 
-            case StationKinds.Buff when f.InHand is not null:
+            case StationKinds.Buff when f.Swings:
                 return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? f.RebuffDue is > 0 and var lapsing ? RebuffWhy(lapsing, f.RebuffMarginSeconds) : "Some were about to wear off."
                     : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 

@@ -61,14 +61,6 @@ public static class RoleHands
         return names.Count == 0 ? "nothing" : string.Join(" and ", names);
     }
 
-    /// <summary>The weapon and the shield in the hands in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when they hold neither.</summary>
-    /// <param name="state">The read model.</param>
-    public static string? InWords(GameState state)
-    {
-        var names = SelfEquipJudge.Worn(state).Where(p => (p.Location & (OneHanded | ShieldSlot)) != 0).OrderBy(p => (p.Location & ShieldSlot) != 0).Select(p => "the " + p.Name).ToList();
-        return names.Count == 0 ? null : string.Join(" and ", names);
-    }
-
     /// <summary>The one-handed melee weapons and the shields a role that swings holds, in its packs and in its hands.</summary>
     /// <param name="state">The read model.</param>
     internal static List<GearCandidate> Candidates(GameState state)

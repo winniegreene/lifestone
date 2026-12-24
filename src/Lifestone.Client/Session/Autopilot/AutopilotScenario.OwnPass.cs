@@ -18,9 +18,12 @@ public sealed partial class AutopilotScenario
 
     private int _ownPassSaidIn = -1; // the cycle the skip was last said in: a cycle has one visit home
 
-    private HandsMove _handsSaid;
+    private (HandsMove Move, bool Resting) _handsSaid;
 
-    /// <summary>Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass.</summary>
+    /// <summary>
+    /// Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass. With the caster in the hand, peace is the pass's wait for mana
+    /// (<see cref="BuffCycle"/>).
+    /// </summary>
     private void NoteHands(IGameSessionView session)
     {
         if (session.State.Policy.Role.CastsInTheField)
@@ -29,13 +32,14 @@ public sealed partial class AutopilotScenario
         }
 
         var aside = HandsAside.Of(session.State);
-        if (aside.Move == _handsSaid)
+        var said = (aside.Move, aside.Move == HandsMove.Aside && session.State.Self.Qualities.CombatMode == CombatModes.NonCombat);
+        if (said == _handsSaid)
         {
             return;
         }
 
-        _handsSaid = aside.Move;
-        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(aside.Move, hands, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
+        _handsSaid = said;
+        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(said.Move, hands, said.Item2, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
         {
             Plain = plain;
             if (plain.Story is { } line)
