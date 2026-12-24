@@ -134,7 +134,15 @@ public sealed partial class GearApi
         var answer = await status.ConfigureAwait(false);
         if (answer.Body is JsonObject picture)
         {
-            state["character"] = picture["character"]?.DeepClone();
+            foreach (var key in new[] { "character", "level", "orders", "vitals", "burden", "capacity", "free_slots", "xp", "pyreals" })
+                state[key] = picture[key]?.DeepClone();
+            if (picture["run_tally"] is JsonObject tally)
+            {
+                var current = new JsonObject();
+                foreach (var key in new[] { "started_utc", "seconds", "kills", "deaths", "xp_gained", "trips" })
+                    current[key] = tally[key]?.DeepClone();
+                state["run_tally"] = current;
+            }
             state["policy"] = picture["queue"]?["policy"]?.DeepClone();
             state["offline"] = picture["offline"]?.DeepClone();
             state["at_utc"] = picture["at_utc"]?.DeepClone();

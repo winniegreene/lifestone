@@ -373,6 +373,10 @@ public sealed partial class GearPageTests : IDisposable
             Assert.Null(stats["deaths"]);
 
             var html = (await Send(port, $"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n")).Body;
+            Assert.Contains("id=\"packsummary\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"heavy\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"chestfilter\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"currentstats\"", html, StringComparison.Ordinal);
             Assert.Contains("id=\"tabstats\"", html, StringComparison.Ordinal);
             Assert.Contains("id=\"tabwren\" aria-controls=\"wrenview\"", html, StringComparison.Ordinal);
             Assert.Contains("id=\"wrenview\"", html, StringComparison.Ordinal);
@@ -403,6 +407,38 @@ public sealed partial class GearPageTests : IDisposable
         Assert.NotNull(state["offline"]);
         Assert.NotNull(state["storage"]!["items"]);
         Assert.Equal(24, state["slots"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public async Task Saved_stats_keep_the_current_run_separate_from_the_career_and_report_unknown_load_as_unknown()
+    {
+        var folder = Path.Combine(_dir, "run");
+        File.WriteAllText(Path.Combine(folder, "status.json"), """
+            {"v":1,"at_utc":"2020-01-01T00:00:00Z","character":{"name":"Qwinnie","guid":"0x50000A12"},
+             "level":81,"orders":false,"burden":12345,"capacity":15000,"free_slots":0,"pyreals":135,
+             "xp":{"level_share":0.75,"to_next":3412,"unassigned":400},"vitals":{"health":[101,202]},
+             "run_tally":{"xp_gained":456,"kills":3,"deaths":0,"trips":2,"last_kill":"not needed by the page"}}
+            """);
+        File.WriteAllText(Path.Combine(folder, "sheets", "armour.json"), """
+            {"section":"armour","worn":[],"carried":[{"name":"Plate","guid":"0x80000002","burden":800},
+             {"name":"Old cloak","guid":"0x80000003"}]}
+            """);
+        using var run = new RunFolder(folder);
+        var api = new GearApi(new McpTools(run, null, new Redactor(), McpRole.Owner).All, null);
+        var state = await api.StateAsync(CancellationToken.None);
+        Assert.NotNull(state["offline"]);
+        Assert.False(state["orders"]!.GetValue<bool>());
+        Assert.Equal(81, state["level"]!.GetValue<int>());
+        Assert.Equal(12345, state["burden"]!.GetValue<int>());
+        Assert.Equal(15000, state["capacity"]!.GetValue<int>());
+        Assert.Equal(0, state["free_slots"]!.GetValue<int>());
+        Assert.Equal(135, state["pyreals"]!.GetValue<int>());
+        Assert.Equal(0.75, state["xp"]!["level_share"]!.GetValue<double>());
+        Assert.Equal(101, state["vitals"]!["health"]![0]!.GetValue<int>());
+        Assert.Equal(456, state["run_tally"]!["xp_gained"]!.GetValue<int>());
+        Assert.Null(state["run_tally"]!["last_kill"]);
+        Assert.Equal(800, state["armour"]!["carried"]![0]!["burden"]!.GetValue<int>());
+        Assert.Null(state["armour"]!["carried"]![1]!["burden"]);
     }
 
     [Fact]

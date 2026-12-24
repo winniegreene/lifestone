@@ -148,6 +148,7 @@ public static partial class SteerPicture
             w.WriteStartObject("xp");
             w.WriteNumber("total", q.TotalExperience);
             w.WriteNumber("unassigned", q.AvailableExperience);
+            WriteNullableReal(w, "level_share", LevelShare(session.XpTable?.CharacterLevelXpList, level, q.TotalExperience));
             WriteNullable(w, "to_next", XpToNext(session.XpTable?.CharacterLevelXpList, level, q.TotalExperience));
             WriteNullable(w, "to_target", XpToTarget(session.XpTable?.CharacterLevelXpList, goals is { StopLevel: > 0 } ? goals.StopLevel : null, q.TotalExperience));
             w.WriteEndObject();
@@ -185,6 +186,7 @@ public static partial class SteerPicture
             WriteGoals(w, session, goals, timers);
             WriteStock(w, session, logic);
             WriteNullable(w, "burden", self.Inventory.Burden);
+            WriteNullable(w, "capacity", q.TryGetAttributeLevels(MageTemplate.Strength, out _, out _) ? Fighter.LootContext.CapacityOf(state, buffed: true) : null);
             WriteNullable(w, "free_slots", self.Inventory is { IsKnown: true, ListsComplete: true } ? PackView.MainPackFree(state) : null); // the pack's own read, with or without a run; null until whole lists arrive (it answers the whole capacity before them, and counts only what it heard when a description's lists could not be read)
             w.WriteNumber("pyreals", PurseView.CoinUnreadAsZero(state));
 
