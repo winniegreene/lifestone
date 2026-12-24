@@ -160,13 +160,16 @@ public sealed partial class DeathHandlerTests
 
     /// <summary>
     /// A wait for a turn at the bot (<see cref="BuffBotTurn.MostSeconds"/>, 4,500 s) can outlast a corpse, which ACE lets rot after max(3600, level x 300) seconds (Corpse.cs RecalculateDecayTime @95ef426d). So the wait after a death ends in
-    /// time for the trip (<see cref="VitaeBurn.RotMarginSeconds"/> before that). Up to level 10 nothing drops (Player_Death.cs 652), and nothing presses.
+    /// time for the trip (<see cref="VitaeBurn.RotMarginSeconds"/> before that). An item drops from level 11 on and half the coin from level 6 on (Player_Death.cs 652 and 682). With no item gone and less coin than a trip is made for,
+    /// nothing presses.
     /// </summary>
     [Theory]
-    [InlineData(6, null)]
-    [InlineData(12, 1800.0)]
-    [InlineData(14, 2400.0)]
-    public void A_wait_for_his_turn_at_the_bot_after_a_death_ends_in_time_to_fetch_the_corpse(int level, double? seconds)
+    [InlineData(6, 0, false, null)]
+    [InlineData(6, 1_999, false, null)]
+    [InlineData(6, 2_000, false, 1800.0)]
+    [InlineData(12, 0, true, 1800.0)]
+    [InlineData(14, 0, true, 2400.0)]
+    public void A_wait_for_his_turn_at_the_bot_after_a_death_ends_in_time_to_fetch_the_corpse(int level, int coin, bool item, double? seconds)
     {
         uint kit = 0;
         var (rig, hands) = Swordsman(level, h =>
@@ -175,7 +178,8 @@ public sealed partial class DeathHandlerTests
             h.Wear(HandItem.RoundShield);
             kit = h.Give(SwordsmanSheet.HealingKit);
         });
-        if (seconds is not null)
+        rig.CoinDrop = coin;
+        if (item)
         {
             rig.Drops.Add(kit);
         }

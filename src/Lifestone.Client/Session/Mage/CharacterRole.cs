@@ -145,6 +145,9 @@ public sealed record CharacterRole
     /// </summary>
     public required bool CastsInTheField { get; init; }
 
+    /// <summary>Why no buff pass of its own follows the buff bot's round or takes its place, for the log; null for a role that casts one.</summary>
+    public string? NoOwnPass => CastsInTheField ? null : $"TODO(fighter-own-buffs): no buff pass of its own: {Title} casts nothing in the field";
+
     /// <summary>What the Academy's Oils of Rendering are used on, in this order.</summary>
     public required IReadOnlyList<OilCraft> OilCrafts { get; init; }
 

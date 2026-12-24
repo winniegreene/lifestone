@@ -1584,9 +1584,23 @@ public sealed partial class DeathHandler : IDisposable
     private int RotLevel(IGameSessionView session) =>
         (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
 
-    /// <summary>The session time by which the trip for this death's corpse has to begin (<see cref="VitaeBurn.FetchBy"/>), or null when no corpse is fetched: none was seen, or nothing that is owed lies on it.</summary>
-    public double? FetchBy(IGameSessionView session) =>
-        !_options.RecoverCorpse || _facts.CorpseGuid == 0 || double.IsNaN(_facts.DiedAt) || NoneOwed(session) ? null : VitaeBurn.FetchBy(_facts.DiedAt, RotLevel(session));
+    /// <summary>The ladder whose coin rule and gates the corpse's trip is judged by, or null for a character on none.</summary>
+    private Ladder? CorpseLadder(GameState state) => _options.CorpseLadder ?? (state.Policy.PlaysLadder ? LadderLoader.For(state.Policy.Role) : null);
+
+    /// <summary>
+    /// The session time by which the trip for this death's corpse has to begin (<see cref="VitaeBurn.FetchBy"/>), or null when it holds nothing a trip goes for: no item, and less coin than <see cref="LadderCorpseCoin.MinCoin"/>. Coin counts
+    /// because it drops from level 6 on, before any item does (Player_Death.cs GetNumCoinsDropped @95ef426d).
+    /// </summary>
+    public double? FetchBy(IGameSessionView session)
+    {
+        if (!_options.RecoverCorpse || _facts.CorpseGuid == 0 || double.IsNaN(_facts.DiedAt))
+        {
+            return null;
+        }
+
+        var coin = CorpseLadder(session.State)?.CorpseCoin is { OnCorpse: true } rule && CorpseCoinRule.CoinLost(ReadDrops(session).LostLine) >= rule.MinCoin;
+        return NoneOwed(session) && !coin ? null : VitaeBurn.FetchBy(_facts.DiedAt, RotLevel(session));
+    }
 
     /// <summary>M6 7 AY: nothing is owed and no coin is fetched: the drop rule's none-needed, unless the coin rule said fetch.</summary>
     private bool NoneOwed(IGameSessionView session) => DropCheck(session).NoneNeeded && !_coinFetch;
@@ -1604,7 +1618,7 @@ public sealed partial class DeathHandler : IDisposable
 
         _corpseRunAsked = true;
         var state = session.State;
-        var ladder = _options.CorpseLadder ?? (state.Policy.PlaysLadder ? LadderLoader.For(state.Policy.Role) : null);
+        var ladder = CorpseLadder(state);
         if (ladder is null || !state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
             return null;

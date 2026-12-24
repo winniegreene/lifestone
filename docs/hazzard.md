@@ -208,11 +208,12 @@ without it his settings file decides, and that names none.
   `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then asks the bot for nothing until that file has been
   written within the last minute, by whoever watches the other climber finish a round. Each ask looks at the file anew: the
   credit word, the fee, the round's word, and that word told again after a line that did not land, no answer or a walk back.
-  A wait lasts up to 75 minutes and then ends the visit by name (`no-turn`). After a death that left something on the corpse
-  it ends 30 minutes before the corpse rots (`VitaeBurn.FetchBy`), and the corpse is fetched without the round. It counts in
-  no limit of a station or of the first journey (`BuffBotTurn`). A run with `-Minutes` counts it, and its hard stop allows the first journey 2,400 s: give it
-  `-HeadlessTimeoutSeconds 6900`. Only the game's window waits, so the script takes the option with `-OneWindow` or
-  `-SkipCreate` and refuses it for a start whose first journey plays without one.
+  A wait lasts up to 75 minutes and then ends the visit by name (`no-turn`). After a death whose corpse holds an item, or
+  coin enough for a trip, it ends 30 minutes before the corpse rots (`DeathHandler.FetchBy`), and the corpse is fetched
+  without the round. It counts in no limit of a station or of the first journey (`BuffBotTurn`). A run with `-Minutes`
+  counts it, and its hard stop allows the first journey 2,400 s: give it `-HeadlessTimeoutSeconds 6900`. Only the game's
+  window waits, so the script takes the option with `-OneWindow` or `-SkipCreate` and refuses it for a start whose first
+  journey plays without one. A way out that asks the bot for a portal (`koji_portals`, off in his settings) does not wait.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey

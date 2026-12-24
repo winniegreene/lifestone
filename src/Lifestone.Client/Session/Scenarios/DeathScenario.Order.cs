@@ -284,6 +284,8 @@ public sealed partial class DeathScenario
             return false;
         }
 
+        var noPass = session.State.Policy.Role.NoOwnPass;
+        var goesOn = noPass is null ? "the order goes on with her own whole pass" : "the order goes on: " + noPass;
         if (_botRun is null)
         {
             if (_options.Journey is not { } journey || journey.Facts.BuffBotOn?.Invoke() != true)
@@ -295,7 +297,7 @@ public sealed partial class DeathScenario
             if (session.State.Self.Position is { } stands && stands.CellId >> 16 != BuffBotWire.Landblock)
             {
                 // A cut's second entry leaves her where the body stands, not at the lifestone beside the bot: the stop finds him only in view, so it is skipped by name.
-                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: the buff bot is out of reach before the rebuff: she stands in cell 0x{stands.CellId:X8}, not on his landblock 0x{BuffBotWire.Landblock:X4}; no stop, the order goes on with her own whole pass (m6-buffbot-fallback)"));
+                _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: the buff bot is out of reach before the rebuff: she stands in cell 0x{stands.CellId:X8}, not on his landblock 0x{BuffBotWire.Landblock:X4}; no stop, {goesOn} (m6-buffbot-fallback)"));
                 _botDone = true;
                 return false;
             }
@@ -323,7 +325,7 @@ public sealed partial class DeathScenario
 
         if (status == ScenarioStatus.Succeeded && _botRun.Ok)
         {
-            _log.Info(LogCategory, $"death: the buff bot's stop ended {status}: {_botRun.VerdictFields()}: her own pass for what the bot does not cover");
+            _log.Info(LogCategory, $"death: the buff bot's stop ended {status}: {_botRun.VerdictFields()}: {noPass ?? "her own pass for what the bot does not cover"}");
         }
         else if (!BuffBotRule.NoScarab(_botRun.Failure) && !BuffBotRule.NoTurn(_botRun.Failure) && ++_botTry < session.State.OwnerFigures.TriesBeforeMovingOn && _options.Journey is { } again) // no-scarab: the stop's own fee stop could not cure it, and a try again at once cannot change the pack
         {
@@ -334,9 +336,10 @@ public sealed partial class DeathScenario
         }
         else
         {
+            var tries = BuffBotRule.NoTurn(_botRun.Failure) ? _botTry + 1 : _botTry; // a turn that did not come is asked for once
             _log.Warn(LogCategory, BuffBotRule.NoScarab(_botRun.Failure)
-                ? $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) with no scarab after the stop for them: no try again now, it cannot change the pack; the order goes on with her own whole pass (m6-buffbot-fallback)"
-                : $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) after {session.State.OwnerFigures.TriesBeforeMovingOn} tries: the order goes on with her own whole pass (m6-buffbot-fallback)");
+                ? $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) with no scarab after the stop for them: no try again now, it cannot change the pack; {goesOn} (m6-buffbot-fallback)"
+                : $"death: the buff bot's stop failed ({_botRun.VerdictFields()}) after {tries} {(tries == 1 ? "try" : "tries")}: {goesOn} (m6-buffbot-fallback)");
         }
 
         (_botRun, _botDone) = (null, true);

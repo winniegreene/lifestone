@@ -211,6 +211,31 @@ public sealed partial class BuffBotStationTests
         Assert.DoesNotContain(bot.Log, l => l.Contains("death: the buff bot's stop failed", StringComparison.Ordinal) && l.Contains("m6-audit-bot-retry", StringComparison.Ordinal));
     }
 
+    /// <summary>A role that casts nothing in the field has no pass of its own to go on with, and a turn that does not come is asked for once: the log says both.</summary>
+    [Fact]
+    public void A_swordsmans_stop_after_a_death_whose_turn_does_not_come_is_told_as_one_try_with_no_pass_of_his_own()
+    {
+        var bot = new Bot { Dungeon = GroundCatalog.Get("black-spawn-den-aluvian") };
+        bot.Level(74);
+        bot.T.Teleport(J3bRig.HoltburgCell);
+        bot.T.View.State.Policy = Policies.Swordsman();
+        bot.T.View.Actions.Move.Bind(bot.Body, runByDefault: false);
+        var context = bot.T.Context(f =>
+        {
+            f.BuffBotOn = () => true;
+            f.BuffBotProfile = Tusker;
+            f.BuffBotTurn = new BuffBotTurn("cache/x/turn", () => null, () => DateTime.UnixEpoch);
+        }, bot.Dungeon);
+        using var death = new DeathScenario(GearKit.Bare, bot.T.Caster.Table, new DeathOptions { Journey = context }, null, bot.T.R.H.Log);
+
+        var (_, status) = bot.T.RunStation(new DeathBotStep(death), context, BuffBotTurn.MostSeconds + 60, perFrame: bot.Frame);
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Empty(bot.Heard);
+        Assert.Single(bot.Log, l => l.Contains("death: the buff bot's stop failed (", StringComparison.Ordinal) && l.EndsWith(") after 1 try: the order goes on: TODO(fighter-own-buffs): no buff pass of its own: the swordsman casts nothing in the field (m6-buffbot-fallback)", StringComparison.Ordinal));
+        Assert.DoesNotContain(bot.Log, l => l.Contains("her own", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_deaths_stop_is_skipped_by_name_when_she_rose_off_the_bots_landblock()
     {
