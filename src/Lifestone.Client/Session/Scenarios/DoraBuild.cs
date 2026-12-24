@@ -1140,7 +1140,7 @@ public static class DoraBuild
                 : null;
         }
 
-        var home = RungRoute.Decide(new RungRouteInput(hop, RungDirection.Home, RungWhere.AtGround, hop.Key, level, false, false, false, PortalTie.Unknown, false), TravelRoutes.Default);
+        var home = RungRoute.Decide(AutopilotQuestRule.HomeWithoutRecall(hop, hop.Key, level), TravelRoutes.Default);
         return home.Stop is { } stop ? $"the hop to '{hop.Key}' is refused: {role.Title} casts no recall, and no way home on foot is known: {stop}" : null;
     }
 
