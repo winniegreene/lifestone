@@ -514,11 +514,13 @@ public sealed partial class DoraBuildScenario : IScenario
                 }
 
                 return Go(session, "vitals");
-            case DoraStepKind.Done when _plan.Copy is not null:
+            case DoraStepKind.Done when _plan.Copy is not null || session.State.Policy.Role.NoOwnPass is not null:
                 // A copy is the file as saved. Her own pass would burn components the file carries (a live load lost a Pyreal Scarab and 42 Prismatic Tapers to it) and her enchantments are not carried, so her
                 // buffs come from her play, as the source's do.
                 _log.Info(DoraBuild.LogCategory, next.Label);
-                _log.Info(DoraBuild.LogCategory, "buffs: no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play");
+                _log.Info(DoraBuild.LogCategory, "buffs: " + (_plan.Copy is null
+                    ? session.State.Policy.Role.NoOwnPass
+                    : "no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play"));
                 _afterBuffs = true;
                 return Go(session, "kit");
             case DoraStepKind.Done:
@@ -1368,7 +1370,9 @@ public sealed partial class DoraBuildScenario : IScenario
             SaleVerdict.Of(p.Guid, p.Item, p.InSidePack, book))).ToList();
         if (_plan.Copy is null)
         {
-            return DoraBuild.ClearOf(pack, DoraBuild.BuildLines(_plan, _ground), KitBlocked(state));
+            var lines = DoraBuild.BuildLines(_plan, _ground);
+            lines.UnionWith(DoraBuild.Hands(state));
+            return DoraBuild.ClearOf(pack, lines, KitBlocked(state));
         }
 
         // The sale's read leaves the side packs and the foci out; they take her seven pack slots, so a load reads them too (after the contents of the packs, which must go before their pack).

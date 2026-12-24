@@ -679,10 +679,10 @@ internal sealed record HeadlessOptions
                 errors.Add("--dora-character: another name than Dora's is a character loaded from a file (--dora-file)");
             }
 
-            var top = Lifestone.Client.Session.Grounds.LadderLoader.WarMage.TopLevel;
-            if (doraLevel < 1 || doraLevel > top)
+            // The top is the ladder's of the role her settings file names, which the host reads (DoraOrder.Of).
+            if (doraLevel < 1)
             {
-                errors.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-level: --scenario=dora-build needs a level 1 to {top} (the war mage's ladder, whose rules grow her)"));
+                errors.Add("--dora-level: --scenario=dora-build needs a level of her role's ladder, whose rules grow her");
             }
         }
 

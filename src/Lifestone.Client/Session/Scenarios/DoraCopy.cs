@@ -307,7 +307,8 @@ public static class DoraCopy
 
     /// <summary>The build file a copy is created with: the source's six innate attributes.</summary>
     /// <param name="sheet">The source's sheet.</param>
-    public static CharacterBuild BuildOf(DoraCopySheet sheet)
+    /// <param name="role">The source's role, or null for a war mage.</param>
+    public static CharacterBuild BuildOf(DoraCopySheet sheet, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var missing = CharacterBuild.AttributeNames.Where(a => sheet.Attributes.All(s => s.Id != a.Id)).Select(a => a.Name).ToArray();
@@ -316,23 +317,24 @@ public static class DoraCopy
             throw new ArgumentException("the copy sheet of " + sheet.Name + " lacks " + string.Join(", ", missing));
         }
 
-        return new CharacterBuild("a copy of " + sheet.Name, sheet.Name, sheet.Attributes.ToDictionary(a => a.Id, a => a.Init));
+        return new CharacterBuild("a copy of " + sheet.Name, sheet.Name, sheet.Attributes.ToDictionary(a => a.Id, a => a.Init)) { Role = role ?? CharacterRole.WarMage };
     }
 
     /// <summary>
     /// The plan of a copy of <paramref name="sheet"/>. Throws by name for a source no build of hers can copy: an attribute ACE would not create, an augmentation or luminance (no verb grants one:
-    /// TODO(dora-copy-augmentations)), or a skill's class her creation cannot match (a specialisation is bought only at creation, and her creation is the climber's).
+    /// TODO(dora-copy-augmentations)), or a skill's class her creation cannot match (a specialisation is bought only at creation, and her creation is the source's role's).
     /// </summary>
     /// <param name="sheet">The source's sheet as last saved.</param>
-    /// <param name="creation">Her creation: the climber's (<see cref="DoraBuild.Intent"/> creates her with it).</param>
+    /// <param name="creation">Her creation: the one of the source's role (<see cref="DoraBuild.Intent"/> creates her with it).</param>
     /// <param name="attributeCredits">The heritage's attribute credits (the CharGen dat's).</param>
     /// <param name="groundKey">The ground of her run: its home town is her bind.</param>
-    public static DoraBuildPlan Plan(DoraCopySheet sheet, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, string groundKey)
+    /// <param name="role">The source's role, or null for a war mage.</param>
+    public static DoraBuildPlan Plan(DoraCopySheet sheet, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, string groundKey, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(creation);
         var c = CultureInfo.InvariantCulture;
-        var build = BuildOf(sheet);
+        var build = BuildOf(sheet, role);
         if (build.Invalid(attributeCredits) is { } why)
         {
             throw new ArgumentException($"{sheet.Name}'s innate attributes are not ones ACE would create: {why}");

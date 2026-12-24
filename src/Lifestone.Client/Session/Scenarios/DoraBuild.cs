@@ -589,24 +589,28 @@ public static class DoraBuild
     /// build file of Qwinnie holds (docs/dungeon-fit.md, "The check").
     /// </summary>
     /// <param name="policy">How she plays, from her settings file.</param>
-    public static CharacterBuild DefaultFor(CharacterPolicy policy) => new(
-        "the model climber as created",
-        null,
-        CharacterBuild.AttributeNames.ToDictionary(a => a.Id, a => MageTemplate.ClimberCreationValue(policy, a.Id)));
+    public static CharacterBuild DefaultFor(CharacterPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return new(
+            policy.Role == CharacterRole.WarMage ? "the model climber as created" : policy.Role.Title + " as created",
+            null,
+            CharacterBuild.AttributeNames.ToDictionary(a => a.Id, a => MageTemplate.ClimberCreationValue(policy, a.Id))) { Role = policy.Role };
+    }
 
     /// <summary>The build with no file for the first file of the live test character (<see cref="AutopilotSettingsFile.FirstTestClimber"/>): <see cref="DefaultFor"/> over its policy.</summary>
     public static CharacterBuild Default { get; } = DefaultFor(CharacterPolicy.Of(AutopilotSettingsFile.FirstTestClimber()));
 
     /// <summary>The plan of <paramref name="build"/> at <paramref name="level"/>.</summary>
     /// <param name="table">The dat's XpTable.</param>
-    /// <param name="ladder">The ladder whose rules grow her and whose rung names her ground.</param>
+    /// <param name="ladder">The ladder of the build's role, whose rules grow her and whose rung names her ground.</param>
     /// <param name="build">The build.</param>
     /// <param name="level">The level, 1 to the ladder's top.</param>
-    /// <param name="creation">The climber's creation credits (<see cref="ClimberCreateScenario.PlanFromDats"/>, the order with no buff bot: she never visits one).</param>
+    /// <param name="creation">The creation credits of the build's role (<see cref="ClimberCreateScenario.PlanOf"/>, the order with no buff bot: she never visits one).</param>
     /// <param name="attributeCredits">The heritage's attribute credits (the CharGen dat's).</param>
     /// <param name="ground">The ground whose kit sizes her supplies: the ladder's ground for her level.</param>
     /// <param name="catalog">The scrivener catalog: the foci of her schools.</param>
-    /// <param name="spells">The SpellTable's spells: she learns each one a scroll teaches (<see cref="ScrollSpells"/>).</param>
+    /// <param name="spells">The SpellTable's spells: she learns each one a scroll teaches (<see cref="ScrollSpells"/>), but no recall in a role that casts nothing in the field.</param>
     public static DoraBuildPlan Plan(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, HuntingGround ground, ScrivenerCatalog catalog, IReadOnlyDictionary<uint, SpellInfo> spells)
     {
         ArgumentNullException.ThrowIfNull(spells);
@@ -623,16 +627,19 @@ public static class DoraBuild
 
         // The Strength floor, by the climber's rule (StrengthFloor.Want): the smallest base Strength that carries her burden under the ground's trip line. The climber reads her burden live; hers is her kit at its keeps
         // (PackBudgetRule.UnitBurdenOf; a ware it does not know weighs 0 here, and her starting outfit is not counted). The planner holds the floor to the owner's cap, and her supply fit caps what is left over.
-        var items = Items(ground, catalog, creation, level, table, out var caster);
+        var role = build.Role;
+        var items = Items(role, ground, catalog, creation, level, table, out var caster);
         var kitBurden = items.Sum(i => (long)i.Count * PackBudgetRule.UnitBurdenOf(i.Wcid, ground));
         var strengthWant = Math.Max((int)build.Start[MageTemplate.Strength], StrengthFloor.Want(checked((int)kitBurden), 0, StrengthFloor.LinePercent(ground.Supplies.BurdenTripPercent)));
         // TODO(dora-build-knows): the buff pushes read which buff levels her book holds (BuffReach.Push), and her book is filled after her skills; grown as with every level known, as the dungeon fit's tests grow one.
         var grown = BuildGrowth.Grow(table, ladder, build, level, creation, strengthWant, static (_, _) => true);
-        var order = SkillCreditPlan.OrderOf(creation);
+        var order = SkillCreditPlan.OrderOf(creation, role: role);
         var train = grown.Trained.Select(id => order.First(l => l.Skill == id)).ToArray();
         // The spend names a stat once for its floor and once for its share (Max Health, Endurance): one raise a stat, to the higher of its ranks, in the order first named.
         var raises = grown.Plan.Targets.GroupBy(t => (t.Kind, t.Id)).Select(g => g.MaxBy(t => t.Ranks)!).ToArray();
-        return new DoraBuildPlan(build, level, checked((long)grown.TotalXp), raises, train, grown.Untrained, items, caster, ground.Key) { Spells = [.. ScrollSpells.Default.Ids.Where(spells.ContainsKey)], Outfit = PathwardenOutfit() };
+        // A recall in the book of a role that casts nothing in the field would be tried on every way home (ScrivenerLearnPlan.LinesFor).
+        var notHis = role.CastsInTheField ? [] : ScrivenerLearnPlan.TravelLines.SelectMany(catalog.LineSpells).Select(s => s.SpellId).ToHashSet();
+        return new DoraBuildPlan(build, level, checked((long)grown.TotalXp), raises, train, grown.Untrained, items, caster, ground.Key) { Spells = [.. ScrollSpells.Default.Ids.Where(id => spells.ContainsKey(id) && !notHis.Contains(id))], Outfit = PathwardenOutfit(role) };
     }
 
     /// <summary>
@@ -657,23 +664,24 @@ public static class DoraBuild
 
     /// <summary>
     /// Her items, by the kit rules of <paramref name="ground"/>: the caster the gear floor buys there (<see cref="GearFloor.CheapestCaster"/>: the cheapest one a vendor of the ground's home town sells, what a climber of
-    /// her level buys), the foci of her trained schools the catalog's scriveners sell (the War and Life foci are in her starter pack, <see cref="CharacterPolicy.StarterFoci"/>), every stock line at its keep (components,
+    /// her level buys), the foci of her trained schools the catalog's scriveners sell (the foci of <see cref="CharacterRole.StarterFoci"/> are in her starter pack), every stock line at its keep (components,
     /// Prismatic Tapers), every town stock line at its keep (the drinks), the ground's purse coin and the ground's own kit, if it has one. Her armour is her outfit (<see cref="DoraBuildPlan.Outfit"/>), plus a kit's worn lines. The stock lines are supplies: the scenario caps each by her supply fit (<see cref="SupplyCaps"/>).
+    /// A role that swings keeps the caster in the pack, and gets no line that only casts burn (<see cref="LogisticsCounters.IsNotCast"/>). Its weapon and shield are its creation's (<see cref="Hands"/>).
     /// </summary>
-    private static List<DoraGrant> Items(HuntingGround ground, ScrivenerCatalog catalog, MageTemplate.ClimberCreationPlan creation, int level, XpTableData table, out uint caster)
+    private static List<DoraGrant> Items(CharacterRole role, HuntingGround ground, ScrivenerCatalog catalog, MageTemplate.ClimberCreationPlan creation, int level, XpTableData table, out uint caster)
     {
         var items = new List<DoraGrant>();
         caster = 0;
         if (GearFloor.CheapestCaster(ground) is { } cheapest)
         {
-            caster = cheapest.Ware.Wcid;
-            items.Add(new DoraGrant(caster, 1, $"{cheapest.Ware.Name}: the cheapest caster {cheapest.Vendor.Name} of {ground.Home.Town} sells, the gear floor's buy"));
+            caster = role.Attack == RoleAttack.WarBolt ? cheapest.Ware.Wcid : 0;
+            items.Add(new DoraGrant(cheapest.Ware.Wcid, 1, $"{cheapest.Ware.Name}: the cheapest caster {cheapest.Vendor.Name} of {ground.Home.Town} sells, the gear floor's buy"));
         }
 
         // The skills her level's credits train do not depend on her Strength: read here so the kit's burden can size the Strength floor before she is grown.
         var credits = creation.Left + (int)table.SkillCreditsThroughLevel(level, 1);
         var later = new HashSet<uint>();
-        foreach (var line in SkillCreditPlan.OrderOf(creation))
+        foreach (var line in SkillCreditPlan.OrderOf(creation, role: role))
         {
             if (line.Cost > credits)
             {
@@ -684,7 +692,7 @@ public static class DoraBuild
             credits -= line.Cost;
         }
 
-        bool Trained(uint skill) => creation.ClassOf(skill) is not null || later.Contains(skill) || skill == MageTemplate.WarMagic;
+        bool Trained(uint skill) => creation.ClassOf(skill) is not null || later.Contains(skill) || role.SpecializedAtCreation.Contains(skill);
         foreach (var focus in catalog.Foci.Where(f => Trained(GearCasts.SkillOf(f.School))))
         {
             items.Add(new DoraGrant(focus.Wcid, 1, focus.Name + ": the focus of a school she has trained"));
@@ -708,12 +716,12 @@ public static class DoraBuild
         // The purse before the supplies: the budget weighs what she already holds as fixed.
         Add(GearKit.PyrealWcid, ground.Supplies.Purse.Coin, $"the purse coin of '{ground.Key}'", supply: false);
 
-        foreach (var line in ground.Supplies.Stock)
+        foreach (var line in ground.Supplies.Stock.Where(l => !LogisticsCounters.IsNotCast(l.Wcid, role, level)))
         {
             Add(line.Wcid, line.Keep, $"{line.Name}: the stock line's keep on '{ground.Key}'");
         }
 
-        foreach (var line in ground.TownStock)
+        foreach (var line in ground.TownStock.Where(l => !LogisticsCounters.IsNotCast(l.Wcid, role, level)))
         {
             Add(line.Wcid, line.Keep, $"{line.Name}: the town stock line's keep on '{ground.Key}'");
         }
@@ -786,6 +794,14 @@ public static class DoraBuild
         lines.UnionWith(ground.Supplies.Kit.Select(l => l.Wcid));
         lines.UnionWith(ground.Supplies.Purse.Notes.Select(n => n.Wcid));
         return lines;
+    }
+
+    /// <summary>The weapons and the shields a role that swings holds, by weenie (<see cref="RoleHands"/>): its creation's own, which her pack clear leaves her, since the pack rules price no weapon for a sword's use. None for a role that casts.</summary>
+    /// <param name="state">The session's read model.</param>
+    public static IEnumerable<uint> Hands(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.Attack != RoleAttack.Swing ? [] : RoleHands.Candidates(state).Select(c => state.Objects.TryGet(c.Guid, out var o) ? o.Weenie.WeenieClassId : 0);
     }
 
     /// <summary>
@@ -1014,12 +1030,16 @@ public static class DoraBuild
     /// <summary>The quest file her outfit is read from: the Pathwarden quest's (<c>quests/pathwarden.json</c>, the file the climber's Pathwarden station plays).</summary>
     public const string OutfitQuest = "pathwarden";
 
-    /// <summary>The pieces the climber picks out of the Pathwarden chest, in the quest file's order (<c>quests/pathwarden.json</c>, its pick-up steps: the robe, the gauntlets, the sollerets, the trinket).</summary>
-    public static IReadOnlyList<DoraGrant> PathwardenOutfit()
+    /// <summary>
+    /// The pieces a climber takes out of the Pathwarden chest, in the quest file's order (<c>quests/pathwarden.json</c>, its pick-up steps: the robe, the gauntlets, the sollerets, the trinket), or its role's first armour with
+    /// the pieces beside it (<see cref="ArmourSet.FirstOf"/>).
+    /// </summary>
+    /// <param name="role">The role, or null for the war mage's.</param>
+    public static IReadOnlyList<DoraGrant> PathwardenOutfit(CharacterRole? role = null)
     {
-        var pieces = Quests.QuestCatalog.Get(OutfitQuest).Steps
-            .Where(s => s.Kind == Quests.QuestStepKind.PickUp && s.Item?.Wcid is not null)
-            .Select(s => new DoraGrant(s.Item!.Wcid!.Value, 1, s.Item.Name + ": the Pathwarden chest's"))
+        var picks = Quests.QuestCatalog.Get(OutfitQuest).Steps.Where(s => s.Kind == Quests.QuestStepKind.PickUp && s.Item?.Wcid is not null).Select(s => s.Item!);
+        var pieces = (ArmourSet.FirstOf(role ?? CharacterRole.WarMage) is { } set ? set.PiecesWith(picks) : picks)
+            .Select(i => new DoraGrant(i.Wcid!.Value, 1, i.Name + ": the Pathwarden chest's"))
             .ToArray();
         return pieces.Length > 0 ? pieces : throw new InvalidDataException("TODO(dora-outfit): quests/" + OutfitQuest + ".json names no pick-up from the Pathwarden chest");
     }
@@ -1386,15 +1406,16 @@ public static class DoraBuild
         _ => recovered ? VitalsMove.Fail : VitalsMove.Recover,
     };
 
-    /// <summary>Her creation intent: the climber's skills at creation (<see cref="MageTemplate.ClimberCreationIntent"/>) with the build's six starting attributes, which stand in place of the policy's.</summary>
+    /// <summary>Her creation intent: her role's skills at creation (<see cref="MageTemplate.ClimberCreationIntent"/>) with the build's six starting attributes, which stand in place of the policy's.</summary>
     /// <param name="retailClasses">The heritage's own skill classes.</param>
-    /// <param name="creation">The climber's creation credits.</param>
+    /// <param name="creation">The creation credits of the policy's role.</param>
     /// <param name="build">The build.</param>
     /// <param name="character">The new character's name: Dora, or the name a load was given.</param>
-    public static CharacterCreateIntent Intent(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan creation, CharacterBuild build, string character = TestAccounts.DoraCharacter)
+    /// <param name="policy">How she plays, from her settings file: its role leaves skills untrained (<see cref="CharacterRole.UntrainedAtCreation"/>). Null: a character with no file.</param>
+    public static CharacterCreateIntent Intent(IReadOnlyList<uint> retailClasses, MageTemplate.ClimberCreationPlan creation, CharacterBuild build, string character = TestAccounts.DoraCharacter, CharacterPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(build);
-        return MageTemplate.ClimberCreationIntent(character, retailClasses, creation, CharacterPolicy.Other) with
+        return MageTemplate.ClimberCreationIntent(character, retailClasses, creation, policy ?? CharacterPolicy.Other) with
         {
             Strength = build.Start[MageTemplate.Strength],
             Endurance = build.Start[MageTemplate.Endurance],
