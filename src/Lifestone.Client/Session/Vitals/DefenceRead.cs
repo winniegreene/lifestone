@@ -50,6 +50,9 @@ public readonly record struct DefenceRead(double? Melee, double? Missile, double
     /// <summary>These with no stamina: only Magic Defense is left.</summary>
     public DefenceRead Spent => this with { Melee = 0, Missile = 0 };
 
+    /// <summary>The record's own text would print <see cref="Spent"/>, whose text prints its own, without end.</summary>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"Melee Defense {Melee}, Missile Defense {Missile}, Magic Defense {Magic}");
+
     /// <summary>Her three defences over <paramref name="enchantments"/> in place of her registry (<see cref="SkillRules.TryCurrentOver"/>): an outfit's sheet reads the registry it would leave on her.</summary>
     /// <param name="q">Her qualities.</param>
     /// <param name="enchantments">The enchantments counted.</param>

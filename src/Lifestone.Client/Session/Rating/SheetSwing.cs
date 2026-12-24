@@ -58,6 +58,17 @@ public sealed record SheetSwing(SwingSheet? Sheet)
         : default;
 
     /// <summary>
+    /// What comes back to him between two fights, after one that took so much a second: his health a second, by what he carries or else by his own regeneration, the stamina a point of it takes, and his stamina a second. Standing in
+    /// peace gives twice what a combat stance does (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236 @95ef426d).
+    /// </summary>
+    internal (double HealthPerSecond, double StaminaPerHealth, double StaminaPerSecond) RestRates(HerSheet him, double perSecond, double largest)
+    {
+        const double InPeace = 2;
+        var heal = HealAgainst(perSecond, largest, him.HealthMax);
+        return (heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * InPeace, heal.Heal > 0 ? RaceStamina.KitShare : 0, him.StaminaRegen * InPeace);
+    }
+
+    /// <summary>
     /// What he holds as a fight of a session on a ground starts. He rests under his rest's lines and up to its end, and heals under the line his fight heals at and up to its safe line, so a pull finds him anywhere between: the
     /// middle is read.
     /// </summary>

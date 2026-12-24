@@ -11,7 +11,8 @@ namespace Lifestone.Client.Session.Rating;
 /// <param name="Variance">Its variance.</param>
 /// <param name="Third">Its third cumulant.</param>
 /// <param name="GoneAt">The second his stamina is gone; infinity when it lasts.</param>
-internal readonly record struct SwingFight(double Seconds, double Loss, double Variance, double Third, double GoneAt)
+/// <param name="Left">What he has of it at the end.</param>
+internal readonly record struct SwingFight(double Seconds, double Loss, double Variance, double Third, double GoneAt, double Left)
 {
     /// <summary>The fight against <paramref name="members"/> from <paramref name="stamina"/>, while he heals up to <paramref name="healPerSecond"/> of what they take.</summary>
     public static SwingFight Walk(HerSheet him, ReadOnlySpan<GroupMember> members, ReadOnlySpan<int> order, double stamina, double healPerSecond)
@@ -60,7 +61,7 @@ internal readonly record struct SwingFight(double Seconds, double Loss, double V
             }
         }
 
-        return new SwingFight(clock, loss, lossVariance, lossThird, gone);
+        return new SwingFight(clock, loss, lossVariance, lossThird, gone, left);
     }
 
     /// <summary>The stamina side of the race at the fight's first moment, as his fight reads it (<see cref="RaceStamina"/>).</summary>

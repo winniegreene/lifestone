@@ -112,6 +112,9 @@ public readonly record struct GroupRating(
 
     public bool Won => Verdict != FightVerdict.Lose;
 
+    /// <summary>What the kills leave of his stamina, for one who swings; 0 for one who casts.</summary>
+    public double StaminaLeft { get; init; }
+
     /// <summary>The most kinds a group is ordered on the stack for; a longer group is ordered on the heap.</summary>
     private const int MostKindsOnStack = 32;
 
@@ -206,12 +209,12 @@ public readonly record struct GroupRating(
         }
 
         // one who swings fights on his stamina: the same sums, walked with it (SwingFight)
-        var (his, gone, healthMax) = (her.Swing, double.PositiveInfinity, (uint)Math.Max(0, her.HealthMax));
+        var (his, gone, staminaLeft, healthMax) = (her.Swing, double.PositiveInfinity, 0.0, (uint)Math.Max(0, her.HealthMax));
         var (heal, stamina) = (her.Heal, Math.Clamp(start.StaminaShare, 0, 1) * her.StaminaMax);
         if (his is not null)
         {
             heal = his.HealAgainst(all, biggest, healthMax);
-            (elapsed, loss, variance, third, gone) = SwingFight.Walk(her, members, order, stamina, heal.PerSecond);
+            (elapsed, loss, variance, third, gone, staminaLeft) = SwingFight.Walk(her, members, order, stamina, heal.PerSecond);
         }
 
         // ---- her side: the health above her retreat line with her own regeneration over the fight, and the mana the kills leave
@@ -227,7 +230,7 @@ public readonly record struct GroupRating(
 
         var above = start.Health - (Math.Clamp(start.RetreatShare, 0, 1) * her.HealthMax) + (her.HealthRegen * elapsed);
         var tail = TailMath.SkewedTail(loss, variance, third, above);
-        GroupRating With(FightVerdict verdict, double healed, double casts, bool race, string reason) => new(verdict, elapsed, loss, variance, tail, healed, casts, manaKills, manaLeft, race, trivial, reason);
+        GroupRating With(FightVerdict verdict, double healed, double casts, bool race, string reason) => new(verdict, elapsed, loss, variance, tail, healed, casts, manaKills, manaLeft, race, trivial, reason) { StaminaLeft = staminaLeft };
         if (start.Health <= Math.Clamp(start.RetreatShare, 0, 1) * her.HealthMax)
         {
             return With(FightVerdict.Lose, 1, 0, false, StartReason);

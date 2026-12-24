@@ -285,16 +285,15 @@ public static class RatedSpotHer
 
     /// <summary>
     /// One kind's numbers for one who swings. He has to stand at it, so his reach is how far off he looks and the way to it is walked, at the speed and with the pause measured of a tour's walks (<see cref="SpotPace.MeasuredLive"/>).
-    /// What a mage's mana is to her his stamina is to him: his swings, the attacks on him and his kits take it. It comes back at the fight's rate while he fights and walks, and at twice that while he rests standing in peace
-    /// (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236 @95ef426d).
+    /// What a mage's mana is to her his stamina is to him: his swings, the attacks on him and his kits take it. It comes back at the fight's rate while he fights and walks, and faster while he rests
+    /// (<see cref="SheetSwing.RestRates"/>).
     /// </summary>
     private static SpotKill Swung(HerSheet him, SheetSwing his, in GroupMember one, double[] death, HerTables tables, RatedBody body, RatedSpotOptions? options)
     {
-        const double Rested = 2;
         var (kind, best, incoming) = (one.Kind, one.Rating.Best, one.Incoming);
         var kills = one.Rating.Rated;
         var seconds = kills ? best.SecondsPerKill - best.AfterSeconds : 0; // it hits him until the strike that kills it; the swing's end and its bar are his time all the same
-        var heal = his.HealAgainst(incoming.PerSecond, incoming.LargestHit, him.HealthMax);
+        var rest = his.RestRates(him, incoming.PerSecond, incoming.LargestHit);
         var level = kills ? LevelShare(best.XpPerKill, body.Level, tables) : 0;
         var pull = his.AtPull(him, RetreatShare);
         return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, kills ? best.SecondsPerKill : null, kills ? his.SearchMetres : null, kills ? him.RunSpeed * SpotPace.MeasuredLive.WalkSpeedShare : null, death)
@@ -304,9 +303,9 @@ public static class RatedSpotHer
             RatedLandChance = kills ? best.LandChance : null,
             ManaPerKill = kills ? best.StaminaPerKill + (incoming.StaminaPerSecond * seconds) : null,
             LossPerKill = kills ? incoming.PerSecond * seconds : null,
-            HealthPerSecond = heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * Rested,
-            ManaPerHealth = heal.Heal > 0 ? RaceStamina.KitShare : 0,
-            ManaPerSecond = options?.RestManaPerSecond ?? him.StaminaRegen * Rested,
+            HealthPerSecond = rest.HealthPerSecond,
+            ManaPerHealth = rest.StaminaPerHealth,
+            ManaPerSecond = options?.RestManaPerSecond ?? rest.StaminaPerSecond,
             PassiveMana = him.StaminaRegen,
             PassiveHealth = him.HealthRegen,
             LevelMana = level * him.StaminaMax * (1 - pull.StaminaShare),

@@ -491,12 +491,12 @@ public static class HealedFight
             Array.Clear(Gain);
         }
 
-        /// <summary>The hits of every cast are read again when next asked.</summary>
         /// <summary>The heal's chance and its cells at each cell of health, for one who heals with a kit; null for a spell, which gives the same at any health.</summary>
         public double[]? HealLands { get; set; }
 
         public double[]? HealGain { get; set; }
 
+        /// <summary>The hits of every cast are read again when next asked.</summary>
         public void Forget() => Array.Fill(_most, -1);
 
         /// <summary>
