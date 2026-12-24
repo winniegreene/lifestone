@@ -249,15 +249,73 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     {
         result.Mark = ChatMark;
         result.TravelMark = TravelMark;
-        using var recall = new RecallHome(S, null, context.Log, HomeLifestone.Cell >> 16, byCommand: true);
-        _ = recall.Begin(S.Clock.Now);
-        while (recall.Step(S.Clock.Now) == RecallStatus.Running)
+        using var recall = new RecallHome(S, null, context.Log, HomeLifestone.Cell >> 16, byCommand: true, notNow: HomeNotNow);
+        foreach (var h in RunHome(recall))
         {
-            yield return null;
+            yield return h;
         }
 
         result.Refused = recall.Refusal;
         result.Handle = recall.Sent ?? throw new InvalidOperationException($"/lifestone was not sent: {recall.Failure} ({recall.Detail})");
+    }
+
+    private bool _homeAnyway;
+
+    /// <summary>Why /lifestone cannot be sent now (<see cref="JourneyFacts.WayHomeShort"/>), or null when it can or nothing better is left (<see cref="RunHome"/>).</summary>
+    protected string? HomeNotNow() => _homeAnyway ? null : Context.Facts.WayHomeShort?.Invoke(S);
+
+    /// <summary>
+    /// A recall to its arrival, its refusal or its failure. While his health does not last /lifestone's motion he fights back where he stands, and the recall is begun again. With no attacker in reach the vitals guard heals him
+    /// meanwhile, for as long as the motion takes at most: by then the wait has cost what the motion costs. After that, and where he cannot fight back, the command is sent whatever his health is.
+    /// </summary>
+    protected IEnumerable<ActionHandle?> RunHome(RecallHome recall)
+    {
+        _homeAnyway = false;
+        if (ByCommand(recall.SpellId))
+        {
+            HearAttackers();
+        }
+
+        while (true)
+        {
+            Require(recall.Begin(S.Clock.Now), $"{Name}: a recall was already running");
+            while (recall.Step(S.Clock.Now) == RecallStatus.Running)
+            {
+                yield return null;
+            }
+
+            if (!recall.HealthShort)
+            {
+                yield break;
+            }
+
+            var (since, mark) = (S.Clock.Now, TravelMark);
+            string? cannot = null;
+            while (!AttackerOnHer(out _, out _, out _) && HomeNotNow() is not null && cannot is null)
+            {
+                cannot = S.Clock.Now - since >= Vitals.RemedyTimes.Lifestone ? "no attacker stood in reach" : null;
+                yield return null;
+            }
+
+            if (AttackerOnHer(out _, out var name, out var metres))
+            {
+                Log(string.Create(CultureInfo.InvariantCulture, $"{Name}: {name} stands {metres:0.#} m off: he fights back first, then goes home ({recall.Detail})"));
+                var kills = FightBackKills;
+                foreach (var h in Catching(FightBackStanding(Name, "the way home", start: null, leaving: true), f => cannot = f))
+                {
+                    yield return h;
+                }
+
+                Require(cannot is null || !TeleportSince(mark), cannot ?? string.Empty); // a death in the fight-back is the leg's own end
+                cannot ??= FightBackKills == kills ? "the fight-back killed nothing" : null;
+            }
+
+            if (cannot is not null)
+            {
+                _homeAnyway = true;
+                Log($"{Name}: /lifestone is sent whatever his health is: {cannot}");
+            }
+        }
     }
 
     /// <summary>The stance Lifestone Recall is cast in; none for a role that goes home by command.</summary>
@@ -1231,17 +1289,16 @@ public sealed class RecallHomeStation : IStation
 
             Stage = "recall";
             // The recall lands at the lifestone the bind station tied her at, the ground's home (Fort Tethana's 0x2780 for the Tusker Temple), never Holtburg by default.
-            _recall = JourneyTravel.RecallFor(S, Context.Character, Context.Log, HomeLifestone.Cell >> 16); // M6 7 K: a character with the recall in its book, named or not
+            _recall = JourneyTravel.RecallFor(S, Context.Character, Context.Log, HomeLifestone.Cell >> 16, notNow: HomeNotNow); // M6 7 K: a character with the recall in its book, named or not
             Require(_recall is not null, $"recall-home: {Context.Character} has no way home (its spellbook holds no Lifestone Recall)");
             try
             {
-                Require(_recall!.Begin(S.Clock.Now), "recall-home: a recall was already running");
-                while (_recall.Step(S.Clock.Now) == RecallStatus.Running)
+                foreach (var h in RunHome(_recall!))
                 {
-                    yield return null;
+                    yield return h;
                 }
 
-                if (_recall.Status == RecallStatus.Done)
+                if (_recall!.Status == RecallStatus.Done)
                 {
                     Context.Facts.Recalls += _recall.Recalls;
                     Context.Facts.LifestoneTied = true;

@@ -43,7 +43,8 @@ internal abstract partial class TravelLeg
     /// <param name="leg">The leg's word in a failure's name (<c>enter</c>, <c>top-up</c>).</param>
     /// <param name="label">Where she stands, in words.</param>
     /// <param name="start">Where a retreat on foot walks back to, or null: where she stands.</param>
-    protected IEnumerable<ActionHandle?> FightBackStanding(string leg, string label, CellFrame? start)
+    /// <param name="leaving">The leg is a way out itself, so the fight-back never sets a retreat due.</param>
+    protected IEnumerable<ActionHandle?> FightBackStanding(string leg, string label, CellFrame? start, bool leaving = false)
     {
         StartAttackWatch();
         var life = ReadLife(leg, $"the fight-back at {label}");
@@ -51,7 +52,7 @@ internal abstract partial class TravelLeg
         var mark = TravelMark;
         var lastAlive = S.State.Self.Position;
         _fightOnly = null; // M6 14 run past: standing still, every attacker in reach is fought (M5 D88)
-        foreach (var h in Catching(FightBack(leg, retreating: false), f => failure = f))
+        foreach (var h in Catching(FightBack(leg, retreating: leaving), f => failure = f))
         {
             yield return h;
         }

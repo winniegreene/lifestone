@@ -127,6 +127,7 @@ public sealed class RecallHome : IDisposable
     private int _busyRefusals;
     private double _busyRetryAt = double.NaN;
     private readonly bool _byCommand;
+    private readonly Func<string?>? _notNow;
     private int _movedRefusals;
 
     private enum Phase
@@ -147,7 +148,8 @@ public sealed class RecallHome : IDisposable
     /// <param name="homeLandblock">The landblock of the lifestone the character is bound to (the high 16 bits of a cell id), or the tied portal destination's for <see cref="PrimaryPortalRecallSpell"/>.</param>
     /// <param name="spellId">The recall spell: <see cref="LifestoneRecallSpell"/> (the default) or <see cref="PrimaryPortalRecallSpell"/>.</param>
     /// <param name="byCommand">The /lifestone command instead of the spell (<see cref="CharacterRole.HomeByCommand"/>).</param>
-    public RecallHome(IGameSessionView session, CasterSwap? swap, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell, bool byCommand = false)
+    /// <param name="notNow">Why /lifestone cannot be sent now, or null when it can: asked right before each send (<see cref="HealthShort"/>). Null: nothing is asked.</param>
+    public RecallHome(IGameSessionView session, CasterSwap? swap, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell, bool byCommand = false, Func<string?>? notNow = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _actions = session.Actions;
@@ -159,6 +161,7 @@ public sealed class RecallHome : IDisposable
         _homeLandblock = homeLandblock & 0xFFFF;
         _spell = spellId;
         _byCommand = byCommand;
+        _notNow = notNow;
         _spellName = byCommand ? "/lifestone" : SpellName(spellId);
         _travelSubscription = session.Events.Subscribe<SelfTravelChanged>(OnTravel);
         _chatSubscription = session.Events.Subscribe<ChatReceived>(OnChat);
@@ -177,12 +180,13 @@ public sealed class RecallHome : IDisposable
     /// <param name="log">The log.</param>
     /// <param name="homeLandblock">The lifestone's landblock (or the tied portal destination's).</param>
     /// <param name="spellId">The recall spell (<see cref="LifestoneRecallSpell"/> by default, or <see cref="PrimaryPortalRecallSpell"/>).</param>
-    public static RecallHome? ForCharacter(IGameSessionView session, string? characterName, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell)
+    /// <param name="notNow">Why /lifestone cannot be sent now, or null when it can.</param>
+    public static RecallHome? ForCharacter(IGameSessionView session, string? characterName, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell, Func<string?>? notNow = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (spellId == LifestoneRecallSpell && session.State.Policy.Role.HomeByCommand)
         {
-            return new RecallHome(session, null, log, homeLandblock, spellId, byCommand: true);
+            return new RecallHome(session, null, log, homeLandblock, spellId, byCommand: true, notNow);
         }
 
         var template = FighterTemplate.ForName(characterName);
@@ -230,6 +234,12 @@ public sealed class RecallHome : IDisposable
 
     /// <summary>The sentence behind <see cref="Failure"/>, or null.</summary>
     public string? Detail { get; private set; }
+
+    /// <summary>The failed step of a /lifestone that was not sent, for his health does not last its motion.</summary>
+    public const string HealthStep = "health";
+
+    /// <summary>True when the last recall ended with nothing sent, for his health does not last the command's motion (<see cref="Detail"/> has the figures): he fights back first and it is begun again.</summary>
+    public bool HealthShort => Failure == "recall:" + HealthStep;
 
     /// <summary>The recalls that arrived, over the object's life (<c>recalls=</c>).</summary>
     public int Recalls => _recalls;
@@ -471,6 +481,13 @@ public sealed class RecallHome : IDisposable
             if (WaitsForHands(now))
             {
                 return Status;
+            }
+
+            if (_notNow?.Invoke() is { } why)
+            {
+                _log.Warn(LogCategory, $"recall: {_spellName} is not sent now: {why}");
+                (_firstFailure, _firstDetail) = ("recall:" + HealthStep, why);
+                return EndFailedWith(now);
             }
 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"recall: sending {_spellName}: its motion takes {RemedyTimes.Lifestone:0.0} s, and nothing else can be done in it"));

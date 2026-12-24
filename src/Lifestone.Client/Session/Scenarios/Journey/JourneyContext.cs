@@ -725,8 +725,8 @@ public sealed class JourneyFacts
     public Func<IGameSessionView, int, string, string?>? WalkLeave { get; set; }
 
     /// <summary>
-    /// Why his health does not last the way home that binds his hands (/lifestone), or null when it does or the way home is a spell. A leg's retreat asks it whatever sent it, and walks back where it does not. Unset (a plain
-    /// journey): nothing reads the race, and the command is sent.
+    /// Why his health does not last the way home that binds his hands (/lifestone), or null when it does or the way home is a spell. <see cref="Fighter.RecallHome"/> asks it right before each send, whoever began the way home; a
+    /// leg's retreat asks it before that and walks back on a why. Unset (a plain journey): nothing reads the race, and the command is sent.
     /// </summary>
     public Func<IGameSessionView, string?>? WayHomeShort { get; set; }
 
