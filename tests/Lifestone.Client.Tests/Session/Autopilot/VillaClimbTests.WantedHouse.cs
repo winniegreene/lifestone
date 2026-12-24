@@ -17,16 +17,16 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 public sealed partial class VillaClimbTests
 {
     /// <summary>
-    /// The level up job as a start runs it by the settings file <paramref name="text"/>: the switches the file gives the command line (<see cref="AutopilotDisplay.Switches"/>) and its rules. Its <c>gates</c> are ignored: the scripted
-    /// world has no creature on a way in, so no approach can be judged open.
+    /// The level up job as a start runs it by the settings file <paramref name="text"/>: the command line's <paramref name="given"/> options, the switches the file adds to them (<see cref="AutopilotDisplay.Switches"/>) and its rules.
+    /// Its <c>gates</c> are ignored: the scripted world has no creature on a way in, so no approach can be judged open.
     /// </summary>
-    private static AutopilotOptions By(string text)
+    private static AutopilotOptions By(string text, string[] given)
     {
         const string file = "Autopilot-Test.ini";
         var read = AutopilotSettingsFile.Parse(text);
         Assert.Empty(read.Problems);
         read.Settings.Gates = AutopilotGates.Ignore;
-        var (arguments, _) = AutopilotDisplay.Switches(["--autopilot-job=level-up"], read.Settings, file);
+        var (arguments, _) = AutopilotDisplay.Switches(["--autopilot-job=level-up", .. given], read.Settings, file);
         var job = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(arguments)) with { TripAfterKills = 1, GroundRules = AutopilotGroundRules.Of(file, read.Settings) };
         var options = job.WithSettings(null); // as the headless host does over the rules it read
         Assert.Empty(options.Errors);
@@ -47,12 +47,12 @@ public sealed partial class VillaClimbTests
     }
 
     /// <summary>
-    /// The level up job on the ground the character's own ladder has at <paramref name="level"/>, by the settings file <paramref name="text"/>: the town trips, the stone fetches and the villa's stations end well, each of the last
-    /// two with its name in the list.
+    /// The level up job on the ground the character's own ladder has at <paramref name="level"/>, by the settings file <paramref name="text"/> and the command line's <paramref name="given"/> options: the town trips, the stone
+    /// fetches and the villa's stations end well, each of the last two with its name in the list.
     /// </summary>
-    private (ApWorld World, AutopilotScenario Autopilot, List<string> Steps) ClimbingBy(string text, int level)
+    private (ApWorld World, AutopilotScenario Autopilot, List<string> Steps) ClimbingBy(string text, int level, params string[] given)
     {
-        var options = By(text);
+        var options = By(text, given);
         var steps = new List<string>();
         var timers = new QuestTimers("Test");
         var w = new ApWorld(LadderLoader.For(options.Role).RungFor(level).GroundKey!, output, atHome: false) { Quests = timers, Spells = QuartersState.Spells() };
@@ -134,15 +134,17 @@ public sealed partial class VillaClimbTests
     }
 
     /// <summary>
-    /// The swordsman's file at the level before the villa's and at it. Switched on, the first step runs at that level and none before it. As his first file is written, with <c>villa = off</c>, none runs.
+    /// The swordsman's file at the level before the villa's and at it. Switched on, the first step runs at that level and none before it. As his first file is written, with <c>villa = off</c>, none runs, and none with the launcher's
+    /// <c>-NoVilla</c>, which gives the option over the file.
     /// </summary>
     [Theory]
-    [InlineData(true, VillaSchedule.FromLevel, null)]
-    [InlineData(true, VillaSchedule.FromLevel - 1, "under-level")]
-    [InlineData(false, VillaSchedule.FromLevel, VillaOrderRule.Off)]
-    public void The_swordsmans_villa_starts_at_its_level_with_its_switch_on_and_never_with_it_off(bool on, int level, string? held)
+    [InlineData(true, VillaSchedule.FromLevel, null, null)]
+    [InlineData(true, VillaSchedule.FromLevel - 1, null, "under-level")]
+    [InlineData(false, VillaSchedule.FromLevel, null, VillaOrderRule.Off)]
+    [InlineData(true, VillaSchedule.FromLevel, "--autopilot-villa=off", VillaOrderRule.Off)]
+    public void The_swordsmans_villa_starts_at_its_level_with_its_switch_on_and_never_with_it_off(bool on, int level, string? given, string? held)
     {
-        var (w, autopilot, steps) = ClimbingBy(on ? SwordsmanWithVilla() : AutopilotSettingsFile.FirstSwordsmanText(), level);
+        var (w, autopilot, steps) = ClimbingBy(on ? SwordsmanWithVilla() : AutopilotSettingsFile.FirstSwordsmanText(), level, given is null ? [] : [given]);
         w.Run(autopilot, a => (w.Factory.Made.Count(s => s.Kind == StationKinds.Logistics) >= 2 && a.State == AutopilotState.Fight) || steps.Count > 0 || a.StopName is not null, 20000);
 
         Assert.Null(autopilot.StopName);
