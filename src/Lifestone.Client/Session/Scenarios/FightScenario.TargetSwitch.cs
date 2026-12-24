@@ -48,6 +48,11 @@ public sealed partial class FightScenario
         var wcid = o.Weenie.WeenieClassId;
         var (max, defence) = TargetStatsOf(wcid);
         var health = LiveHealthOrFull(o) * (max > 0 ? max : 0);
+        if (Swings(session))
+        {
+            return _combatTargets.Side(session, clock, o, health, _swingSide?.At(session, wcid, clock).Choice?.DamagePerSecond ?? 0, AttackTimes);
+        }
+
         var hit = BestBoltOn(state, wcid)?.Expected ?? 0;
         return _combatTargets.Side(session, clock, o, health, defence, hit, IsWarSpell, AttackTimes);
     }
@@ -99,8 +104,14 @@ internal sealed class CombatTargets
         var war = GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var skill, out _) ? skill : 0u;
         var seconds = CastCycleMeter.BoltSecondsOf(state, isWarSpell, out _);
         var dps = health > 0 && seconds > 0 ? hit * KillRate.LandChance(war, (uint)Math.Max(0, defence)) / seconds : 0;
+        return Side(session, clock, o, health, dps, times);
+    }
+
+    /// <summary>The same, with the damage a second on it already worked out.</summary>
+    internal SwitchSide Side(IGameSessionView session, double clock, WorldObject o, double health, double damagePerSecond, CreatureAttackTimes times)
+    {
         var threat = ThreatOf(session, clock, o, times, out var why);
-        return new SwitchSide(o.Guid, o.Name ?? "creature", health, dps, threat, why);
+        return new SwitchSide(o.Guid, o.Name ?? "creature", health, damagePerSecond, threat, why);
     }
 
     /// <summary>

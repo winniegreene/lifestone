@@ -48,6 +48,11 @@ public sealed partial class FightScenario
     /// <summary>The ground's pull when its item is wanted and the job may still try it; called where the keep-out is set.</summary>
     private void BeginPull(IGameSessionView session, GroundPull pull)
     {
+        if (OnlyACasterDoes(session, "the pull by a bolt from a stand"))
+        {
+            return;
+        }
+
         var memory = TrophyPullMemory.For(session.State);
         var stand = pull.Stand!;
         if (!memory.MayTry(stand.Quest, stand.Tries))

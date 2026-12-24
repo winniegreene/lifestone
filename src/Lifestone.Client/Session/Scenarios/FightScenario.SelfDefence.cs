@@ -609,18 +609,22 @@ public sealed partial class FightScenario
             }
 
             var distance = p.ToGlobal().DistanceTo(origin);
-            if (!announce && ShotDropHoldsAt(a.Guid, clock, in here, in p))
+            if ((!announce || Swings(session)) && ShotDropHoldsAt(a.Guid, clock, in here, in p))
             {
                 continue; // the walk phase's check answers as the pick does: the pick leaves an attacker under a standing shot drop alone, so it drops no walk (DefenceDropsWalk)
             }
 
-            if (distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
+            var inReach = true;
+            if (Swings(session) ? SwingsAt(session, clock, a.Guid, in p, distance, out inReach)
+                : distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
             {
                 a.HoldSince = double.NaN;
                 if (announce)
                 {
                     _castableAttackers.Add((a.Guid, distance));
                 }
+
+                distance += inReach ? 0 : _range; // one he can swing at from where he stands comes before one he must walk to
 
                 if (distance < castDistance)
                 {
@@ -635,6 +639,7 @@ public sealed partial class FightScenario
 
         if (cast is not null)
         {
+            KeepThoseInReach(session, castDistance <= _range);
             guid = cast.Guid;
             return DefenceMove.Cast;
         }
@@ -737,9 +742,10 @@ public sealed partial class FightScenario
 
         _stepSpots.Sort(static (a, b) => a.Me.CompareTo(b.Me));
         var swept = 0;
+        var near = _view is { } view && Swings(view) ? Fighter.SwingReach.StickyMetres : _range; // where he can fight it from: the server charges him at anything farther off, into its cell
         foreach (var (me, away, i) in _stepSpots)
         {
-            if (away > _range)
+            if (away > near)
             {
                 continue;
             }
@@ -857,7 +863,7 @@ public sealed partial class FightScenario
     private bool DefenceLineSpot(IGameSessionView session, double clock, Attacker who, in CellFrame here, in CellFrame it)
     {
         (_walkToReady, _walkToSearched, _walkToNone) = (0, 0, string.Empty);
-        if (_walk is null || CrossingOwed(session, clock, out _) || who.WalksTo >= MaxDefenceWalksTo)
+        if (_walk is null || OnlyACasterDoes(session, "the step to a place with a line for a bolt") || CrossingOwed(session, clock, out _) || who.WalksTo >= MaxDefenceWalksTo)
         {
             return false; // no walk, the crossing's ground, or the bound spent: the life rule, then StartDefenceWalk names which
         }

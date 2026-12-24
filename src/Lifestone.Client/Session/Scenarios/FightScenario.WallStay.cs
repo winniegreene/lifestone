@@ -136,6 +136,7 @@ public sealed partial class FightScenario
     /// <summary>Adds the targets whose wall hits blocked them to <see cref="_pickExcluded"/> and forgets the ones whose time is up or that are dead.</summary>
     private void ExcludeWallBlocked(IGameSessionView session, double clock)
     {
+        ExcludeUnswingable(session, clock);
         Shots.AddDroppedTo(_pickExcluded, clock); // M6 8 L: the targets the shared shot rule dropped (FightScenario.ShotCheck.cs)
         ExcludeLineless(session, clock); // the creatures with no line and no walk toward one (FightScenario.Lineless.cs)
         if (_wallBlockedUntil.Count == 0)

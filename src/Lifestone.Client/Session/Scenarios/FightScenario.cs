@@ -199,6 +199,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         Combine, // M6 14 combine: the no-roll combines of the until's chain at a safe moment (FightScenario.Combine.cs)
         FieldWear, // the outfit's re-check in the field at a quiet moment (FightScenario.OutfitField.cs)
         Salvage, // the salvage window's press at a quiet moment (FightScenario.Salvage.cs)
+        Swing, // the walk to a target and the swings at it, for a role that swings (FightScenario.Swing.cs)
     }
 
     /// <summary>The mana phase's own step (the new order; <c>--cast-mana-tries 0</c> keeps the ceiling wait).</summary>
@@ -1017,7 +1018,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         {
             _wantsChecked = true;
             var state = session.State;
-            var wants = GroundWants.Check(_ground, state.Self.Qualities.Level, state.Self.Spellbook.Knows, wcid => HardestOn(state, wcid)); // M6 14 the element line: a target no line she casts can hurt is the stop
+            var wants = OnlyACasterDoes(session, "the spells the ground asks for") ? new GroundWantsVerdict([], null)
+                : GroundWants.Check(_ground, state.Self.Qualities.Level, state.Self.Spellbook.Knows, wcid => HardestOn(state, wcid)); // M6 14 the element line: a target no line she casts can hurt is the stop
             foreach (var line in wants.Lines)
             {
                 _log.Warn(LogCategory, line);
@@ -1197,6 +1199,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         _disposed = true;
+        EndSwings();
         _tally.Dispose();
         _diedSubscription?.Dispose();
         _createdSubscription?.Dispose();
@@ -1213,7 +1216,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
     private ScenarioStatus BuffsCheck(IGameSessionView session, double clock)
     {
-        if ((_stages & FightStages.Buffs) == 0)
+        if ((_stages & FightStages.Buffs) == 0 || OnlyACasterDoes(session, "the buffs before the fight"))
         {
             Enter("place", clock);
             return ScenarioStatus.Running;
@@ -1388,6 +1391,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _log.Info(LogCategory, $"hunt: target plan on {_ground.Key} selects [{string.Join(",", _targetWcids)}]");
         }
 
+        if (Swings(session))
+        {
+            return BeginSwinging(session, clock);
+        }
+
         var self = session.State.Self;
         uint skill;
         string why;
@@ -1480,6 +1488,17 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return Fail(session, "fight: " + stop);
         }
 
+        return Begun(
+            session,
+            clock,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"the fight begins: {info.Name} ({info.Id}) at chance {GearCasts.Chance(skill, info.Power):0.0000} from War Magic {skill}, range {_range:0.#} m (init+ranks {initPlusRanks}, base {info.BaseRangeConstant} + {info.BaseRangeMod} per point), mana up to {_manaNeeded}{(_options.Mana.On ? $" (try floor {_manaFloor} at Mana Conversion {_manaConversion}; the mana order, {_danceCount} Stamina to Mana Self level(s) to dance)" : " (--cast-mana-tries 0: the ceiling wait)")}; {(_options.UnlimitedKillCount ? "no kill limit" : _options.Kills.ToString(CultureInfo.InvariantCulture) + " kill(s)")}{(_options.Minutes > 0 ? $", a clean end at {_options.Minutes:0.#} min" : string.Empty)} within {_options.FailSeconds:0.#} s{(_options.MaxLevel < Levels ? $"; levels up to {Numerals[_options.MaxLevel - 1]}" : string.Empty)}"));
+    }
+
+    /// <summary>The start every role's fight shares; <paramref name="how"/> is the log's line of it.</summary>
+    private ScenarioStatus Begun(IGameSessionView session, double clock, string how)
+    {
         _tally.Start(session);
         _fightStart = clock;
         BeginHuntUse(session.State);
@@ -1487,11 +1506,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _target = 0;
         _missesInARow = 0;
         _phase = Phase.Choose;
-        _log.Info(
-            LogCategory,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"the fight begins: {info.Name} ({info.Id}) at chance {GearCasts.Chance(skill, info.Power):0.0000} from War Magic {skill}, range {_range:0.#} m (init+ranks {initPlusRanks}, base {info.BaseRangeConstant} + {info.BaseRangeMod} per point), mana up to {_manaNeeded}{(_options.Mana.On ? $" (try floor {_manaFloor} at Mana Conversion {_manaConversion}; the mana order, {_danceCount} Stamina to Mana Self level(s) to dance)" : " (--cast-mana-tries 0: the ceiling wait)")}; {(_options.UnlimitedKillCount ? "no kill limit" : _options.Kills.ToString(CultureInfo.InvariantCulture) + " kill(s)")}{(_options.Minutes > 0 ? $", a clean end at {_options.Minutes:0.#} min" : string.Empty)} within {_options.FailSeconds:0.#} s{(_options.MaxLevel < Levels ? $"; levels up to {Numerals[_options.MaxLevel - 1]}" : string.Empty)}"));
+        _log.Info(LogCategory, how);
         ApplyHuntKeepOut(session); // M6 7 AR: before the seed, so the slots kept out are not counted standing
         _walk?.Tour?.Seed(session.State.Objects, clock); // F4: the creatures already standing in their slots' cells were created before the fight (OnCreated hears only the fight's own), so their kills would pair by the death cell alone
         Enter("fight", clock);
@@ -1541,6 +1556,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return Fail(session, "fight: Blocked why=" + VitalsKeeper.KillSwitchWhy + ": the kill switch is on, the fight sends nothing more");
         }
 
+        SwingTick(clock);
         if (_walk?.Tour is GroundTour liveTour)
         {
             liveTour.Her = session.State.Self.Qualities; // the walk back is measured at her live run until the tour has measured one
@@ -1600,13 +1616,13 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _loot.Abandon(session, "under the loot's hold (" + held + ")"); // M6 14 recall unblock (m6-loot-hold): no corpse is opened, and the stop below does not wait for one
         }
 
-        if (_stopRequest is { } stopAsked && !LootBusy && !SplashPending && _killPendingAt < 0 && _phase != Phase.Refresh && !LeaveRefreshHolds(session, clock)) // D126 (a): a trip's stop waits for the lines due within its length // M5 7 F23: a buff refresh pass cannot be cut; the stop waits for its end // M5 7 F15 (7-F1): a kill notice the table has not yet confirmed (at most KillNoticeSeconds) is settled first, so the tour hears the last kill
+        if (_stopRequest is { } stopAsked && !LootBusy && !SplashPending && _killPendingAt < 0 && _phase != Phase.Refresh && !LeaveRefreshHolds(session, clock) && !SwingHoldsTheEnd(clock, stopAsked.Name)) // D126 (a): a trip's stop waits for the lines due within its length // M5 7 F23: a buff refresh pass cannot be cut; the stop waits for its end // M5 7 F15 (7-F1): a kill notice the table has not yet confirmed (at most KillNoticeSeconds) is settled first, so the tour hears the last kill
         {
             // M5 4 a1 (D57): the external stop, at the clean minutes stop's point: the kill notices have reached the tour above, and no loot step is in flight.
             return EndFight(session, clock, $"the fight was asked to stop ({stopAsked.Name})");
         }
 
-        if (_options.Until is { } until && !LootBusy && !SplashPending && _killPendingAt < 0 && _phase != Phase.Refresh && UntilHolds(session, until) is { } untilWhat)
+        if (_options.Until is { } until && !LootBusy && !SplashPending && _killPendingAt < 0 && _phase != Phase.Refresh && UntilHolds(session, until) is { } untilWhat && !SwingHoldsTheEnd(clock, "the fight has what it was asked for"))
         {
             // M6 5 q4 (D57): the quest's own end, at the same safe point as the external stop: no loot in flight, the kill notices settled.
             _untilMet = true;
@@ -1614,20 +1630,20 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return EndFight(session, clock, "until met: " + untilWhat);
         }
 
-        if (_options.Until is { Chat: null } itemUntil && _untilRefused is { } refusal && !LootBusy && !SplashPending && _killPendingAt < 0 && _phase != Phase.Refresh)
+        if (_options.Until is { Chat: null } itemUntil && _untilRefused is { } refusal && !LootBusy && !SplashPending && _killPendingAt < 0 && _phase != Phase.Refresh && !SwingHoldsTheEnd(clock, "the fight can not get what it was asked for"))
         {
             // M6 5 F1 (review 5-R4): the server refused the only item that would end the fight: it can never be met, so the fight ends by name (the quest station stops hunt-until:refused:<wcid>); no hunt for hours.
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"fight: until: refused: {itemUntil.ItemWcid} ({refusal}); the until can not be met, the fight ends after kills={_tally.Kills} s={clock - _fightStart:0}"));
             return EndFight(session, clock, string.Create(CultureInfo.InvariantCulture, $"until: refused: {itemUntil.ItemWcid} ({refusal})"));
         }
 
-        if (_options.Minutes > 0 && clock - _fightStart >= _options.Minutes * 60)
+        if (_options.Minutes > 0 && clock - _fightStart >= _options.Minutes * 60 && !SwingHoldsTheEnd(clock, "the fight's minutes are up"))
         {
             // M5 1 F1: the clean duration stop (--fight-minutes): the fight succeeds with the kills it made; --fight-seconds stays the failure limit.
             return EndFight(session, clock, string.Create(CultureInfo.InvariantCulture, $"the fight's {_options.Minutes:0.#} minutes are up"));
         }
 
-        if (!_options.UnlimitedKillCount && _tally.Kills >= _options.Kills && !LootBusy && !SplashPending && _killPendingAt < 0 && !StoreysHoldTheWin(session, clock)) // M5 7 P7o (D44 c2b): not won while the tour still reaches the storeys it is short of
+        if (!_options.UnlimitedKillCount && _tally.Kills >= _options.Kills && !LootBusy && !SplashPending && _killPendingAt < 0 && !StoreysHoldTheWin(session, clock) && !SwingHoldsTheEnd(clock, "the kills are made")) // M5 7 P7o (D44 c2b): not won while the tour still reaches the storeys it is short of
         {
             // The judge wants damage_dealt > 0 and ACE writes no damage line for the killing blow: a first hit that kills leaves it 0, so the fight goes on (bounded by the seconds limit) until a damage line (3.1-R1).
             if (_tally.DealtAnything)
@@ -1642,7 +1658,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             }
         }
 
-        if (clock - _fightStart > _options.FailSeconds && !CrossingOutlivesTheBudget(session, clock)) // M6 7 D (m6-gate-den-storey-race): an owed crossing that still progresses is not cut by the clock
+        if (clock - _fightStart > _options.FailSeconds && !CrossingOutlivesTheBudget(session, clock) && !SwingHoldsTheEnd(clock, "the fight's time is up")) // M6 7 D (m6-gate-den-storey-race): an owed crossing that still progresses is not cut by the clock
         {
             return Fail(session, string.Create(CultureInfo.InvariantCulture, $"fight: {_options.FailSeconds:0.#} s passed with kills={_tally.Kills} of {_options.Kills} and damage_dealt={_tally.DamageDealt} (casts={_tally.Casts} misses={_tally.Misses} walks={_walks} phase={_phase}){_crossingEndNote}"));
         }
@@ -1667,6 +1683,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         CastWaitWatch(session, clock); // M6 14 (m6-cast-wait): report-only
         ExpiryWatch(clock); // M6 14 upkeep mana: a buff line's lapse is named in every phase, not only at a decision
         SalvageLeft(); // a rule above took the phase from a press: its window is not left open
+        if (EarlierSwingHolds(session, clock))
+        {
+            return ScenarioStatus.Running;
+        }
+
         switch (_phase)
         {
             case Phase.Choose:
@@ -1709,6 +1730,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             case Phase.Salvage:
                 return SalvagePhase(session, clock);
+
+            case Phase.Swing:
+                return SwingStep(session, clock, walkStatus);
 
             case Phase.FieldWear:
                 return FieldWearStep(session, clock);
@@ -1831,7 +1855,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return ScenarioStatus.Running;
         }
 
-        if (!_options.ArenaHere && _options.SpellId == 0 && SignatureChanged(self.Qualities))
+        if (!_options.ArenaHere && _options.SpellId == 0 && !Swings(session) && SignatureChanged(self.Qualities))
         {
             Rechoose(self);
         }
@@ -2139,7 +2163,15 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var reason = defence == DefenceMove.Cast ? (_pickWhy.Length > 0 ? _pickWhy : "self-defence: it attacked the player") : leaving ? "the tour leaves this storey: the next storey's nearest" : previous == 0 ? "the first pick: the nearest profile target in range with a clear line" : TargetGone(session.State.Objects, previous) || _killed.Contains(previous) ? "the last target is dead or gone: the nearest profile target in range with a clear line" : "the last target is out of the pick (out of range, no clear line, or not the nearest): the nearest profile target in range with a clear line";
             _log.Info(LogCategory, $"target 0x{guid:X8} ({chosen?.Name ?? "unknown"}), was 0x{previous:X8}: {reason}");
             SelectTarget(session, guid, clock); // M5 7 F20: selected, so ACE pushes its health on every change
-            ElementFor(session, guid); // M6 14 the element line: the bolt line that hits this creature hardest from her book (FightScenario.Element.cs)
+            if (!Swings(session))
+            {
+                ElementFor(session, guid); // M6 14 the element line: the bolt line that hits this creature hardest from her book (FightScenario.Element.cs)
+            }
+        }
+
+        if (Swings(session))
+        {
+            return BeginSwings(session, clock, in here);
         }
 
         _finisher = FinisherFor(session, clock, guid, in here);
@@ -3991,6 +4023,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         Failure = why;
         NoteFailedEnd(why);
         _fightEnd = double.IsNaN(_fightEnd) ? session.Clock.Now : _fightEnd;
+        EndSwings();
         PullRestAbandon(session, session.Clock.Now, why); // M6 7 AB
         _walk?.Abandon();
         _seam.Abandon(); // a travel leg still running releases its keys
