@@ -416,7 +416,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private double _lastCounters = double.NegativeInfinity;
     private bool _testDeathDone;
     private bool _forcedTripDone;
-    private bool _defendingBeforePick;
+    private bool _defendingWithoutHunt;
     private (StationSpec Spec, string Reason, bool Resume)? _waitingForHunt;
     private string? _firstPickLeaving; // the reason of the departure that waits for the rating's start pick (Rating.FirstPickGate)
     private int _buffStations; // M5 7 F29 (D96): upkeeps (the buff station run between fight segments) that ended well: each is a buff cycle
@@ -1430,7 +1430,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (state == AutopilotState.Fight)
         {
-            _defendingBeforePick = AutomaticHunt() && _options.FirstPick.Holding;
+            // A completed rating can also leave her with no voluntary targets on this ground.
+            _defendingWithoutHunt = AutomaticHunt() && (_options.FirstPick.Holding || _options.FirstPick.Unavailable(_ground.Key));
             _fightBeganAt = _clock; // M6 sprint (m6-trip-before-way-out): a fight since the last trip: the way out home asks the counters again
         }
 
@@ -3538,8 +3539,18 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (status != ScenarioStatus.Succeeded)
         {
-            if (_defendingBeforePick && why?.Contains("no eligible target", StringComparison.Ordinal) == true)
+            if (_defendingWithoutHunt && why?.Contains("no eligible target", StringComparison.Ordinal) == true)
             {
+                if (_keeperBack is not null)
+                {
+                    return KeeperResume();
+                }
+
+                if (!_options.FirstPick.Holding && _options.FirstPick.Unavailable(_ground.Key))
+                {
+                    return RecoverTo($"return home to replace the unavailable hunt on {_ground.Key}");
+                }
+
                 return EnterKnown("defence ended, check the current hunting plan");
             }
 
