@@ -30,6 +30,11 @@ public sealed class AutoGroundReproveTests : IDisposable
         }
 
         var proof = JsonNode.Parse(GeneratedGrounds.ProofJson(Key, provedFor ?? Profile, refusals, walk, wayIn, parts ?? new Dictionary<string, string> { ["level"] = "89" }, ["the old walk's line"], MadeBy))!;
+        if (overlay)
+        {
+            proof["travel_sha256"] = GeneratedGrounds.Sha256(File.ReadAllText(Path.Combine(Folder, Key + ".travel.json")));
+        }
+
         if (walkCode is not null)
         {
             proof[GeneratedGrounds.WalkCodeField] = walkCode;
@@ -47,6 +52,23 @@ public sealed class AutoGroundReproveTests : IDisposable
     };
 
     private JsonNode Proof() => JsonNode.Parse(File.ReadAllText(ProofPath))!;
+
+    [Fact]
+    public void A_changed_overlay_is_walked_again_and_the_proof_names_the_exact_text_walked()
+    {
+        Ground([], true, true, walkCode: null);
+        var path = Path.Combine(Folder, Key + ".travel.json");
+        File.AppendAllText(path, " ");
+        var walked = File.ReadAllText(path);
+        var result = AutoGroundReprove.One(Folder, (_, _, text, _, _, _, _, _) =>
+        {
+            Assert.Equal(walked, text);
+            File.AppendAllText(path, " ");
+            return (true, true);
+        }, null);
+        Assert.True(result.Reproved);
+        Assert.Equal(GeneratedGrounds.Sha256(walked), Proof()["travel_sha256"]!.GetValue<string>());
+    }
 
     [Theory]
     [InlineData(new string[0], true, true, new string[0])]

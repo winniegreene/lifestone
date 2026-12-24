@@ -81,6 +81,11 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
             text.Append(CultureInfo.InvariantCulture, $"s {s.Generator:X8} {s.Cell:X8} {s.Wcid}; ");
         }
 
+        if (ground.ProfileVersion is { } version)
+        {
+            text.Append(version);
+        }
+
         return text.ToString();
     }
 
@@ -94,13 +99,14 @@ public sealed class RatedGroundMaps(DatSet dats, IRatingStore? store, TimeProvid
         // An outfit evaluation on the navigation worker must not queue
         // behind the background build of a different dungeon. Only builders
         // share the mutable geometry libraries.
-        if (!_known.TryGetValue(ground.Key, out var known))
+        var key = ground.ProfileVersion ?? ground.Key;
+        if (!_known.TryGetValue(key, out var known))
         {
             lock (_gate)
             {
-                if (!_known.TryGetValue(ground.Key, out known))
+                if (!_known.TryGetValue(key, out known))
                 {
-                    return _known[ground.Key] = Make(ground);
+                    return _known[key] = Make(ground);
                 }
             }
         }

@@ -43,11 +43,14 @@ public sealed partial class AutopilotScenario
     // Refresh all consumers in the same decision, without replacing the current station or job.
     private void ReadSettings(IGameSessionView session, bool lull = false)
     {
-        if (_options.SettingsLive is not { } live || live.ApplyPending(_log, LogCategory, lull, out var fromChat) is not { } rules)
+        if (_options.SettingsLive is not { HasPending: true } live ||
+            live.ApplyPending(_log, LogCategory, lull, out var fromChat, _ground.Key,
+                atHome: !lull && !_deathSeen && session.State.Self.Travel == SelfTravel.Present && Classify(session.State, _ground) == AutopilotPlace.Home) is not { } rules)
         {
             return;
         }
 
+        _options.FirstPick.Invalidate();
         _ladder = rules.Ladder;
         SetJourneySettings();
         SetSessionSettings(session.State);

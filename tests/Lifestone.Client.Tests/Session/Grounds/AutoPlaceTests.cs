@@ -49,6 +49,20 @@ public sealed class AutoPlaceTests
     private static GeneratedGrounds.Read Read(params GeneratedGroundFiles[] files) => GeneratedGrounds.ReadFiles(files, GroundCatalog.EmbeddedKeys(), TravelRoutes.ResourceText());
 
     [Fact]
+    public void Reloading_a_proved_quest_place_adds_travel_only_and_a_failed_update_preserves_the_route()
+    {
+        var library = new GroundLibrary([]);
+        var (overlay, _) = Make(Key, Goal, GoalAt);
+        var change = library.Prepare([Files(Key, overlay)])!;
+        Assert.True(library.Publish(change));
+        var current = library.Active;
+        Assert.Equal(Key, TownNetworkTrip.PlaceKeyOf(Goal >> 16, current.Routes));
+        Assert.DoesNotContain(Key, current.Keys);
+        Assert.Throws<InvalidDataException>(() => library.Prepare([Files(Key, overlay, passed: false)]));
+        Assert.Same(current, library.Active);
+    }
+
+    [Fact]
     public void A_place_is_made_from_the_way_and_its_landblock_is_a_travel_place_a_trip_reaches()
     {
         var (overlay, refusals) = Make(Key, Goal, GoalAt);

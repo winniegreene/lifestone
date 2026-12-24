@@ -132,8 +132,9 @@ public static class AutopilotSettingsHost
 
         var questOverride = options.QuestsGiven ? options.Quests.Text : null;
         // The live holder pins launch-only keys before rebuilding, so loot floors can change with identity intact.
-        AutopilotGroundRules Build(AutopilotSettings settings) => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, questOverride: questOverride);
-        var rules = Build(read.Settings);
+        AutopilotGroundRules Build(AutopilotSettings settings, IReadOnlySet<string> keys) =>
+            AutopilotGroundRules.Of(file, settings, LadderLoader.WarMage, keys, options.HoldGrounds, questOverride: questOverride);
+        var rules = Build(read.Settings, catalog);
         foreach (var note in rules.Notes)
         {
             Log.Warn("autopilot", "autopilot settings: " + note, ("file", rules.File));
@@ -143,7 +144,8 @@ public static class AutopilotSettingsHost
         Log.Info("autopilot", "autopilot settings: where she may hunt", ("file", rules.File), ("ladder_held", noted.Count == 0 ? "none" : string.Join(",", noted)),
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
             ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.WarMage)));
-        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, Build, rules);
+        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, Build, rules,
+            store is RetailUi.GodotScreenLayoutStore ? Sessions.GeneratedGroundsHost.Read : null);
     }
 
     /// <summary>

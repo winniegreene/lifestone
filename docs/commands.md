@@ -9,9 +9,19 @@
 3. Type `/auto reload` to queue the saved settings. Chat confirms the revision when the autopilot
    next assesses its situation or reaches a quiet break in a hunt. If stopped, it waits for you to resume.
 
-These controls only read the active file. They take no path, never send an order and leave the current job
-in place. A later save needs another reload. A missing or invalid file leaves the last accepted revision
-intact. Removing a key restores its normal fallback. Launch options still take precedence.
+The same commands check the character's generated grounds in `user://grounds/<character>` and
+`cache/auto-ground/ready/<character>`, or the folders selected by `--autopilot-grounds-dir`.
+Save the profile, travel overlay and matching walk proof together. A new ground defaults to
+`command`. Add `<ground-key> = auto` under `[Grounds]` if you want it considered automatically.
+You can preview and reload both changes together.
+
+A revision that includes grounds or paths waits for the next decision at home. If the ground is
+in use, reload after switching away or restart. Removing a loaded ground or changing the search
+folders requires a restart. A changed path needs a new walk proof from the same walk code as the game.
+
+These local controls take no path, never send an order and leave the current job in place.
+A later save needs another reload. A missing or invalid file leaves the last accepted revision
+intact. Removing an INI key restores its normal fallback. Launch options still take precedence.
 
 ## Orders
 

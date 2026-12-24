@@ -21,7 +21,6 @@ namespace Lifestone.Client.Session.Vitals;
 /// </remarks>
 public static class DrainResist
 {
-    private static readonly Lazy<FrozenDictionary<uint, double>> Catalog = new(() => Recorded(GroundCatalog.All));
     private static readonly ConcurrentDictionary<uint, string> MeasuredZero = new();
 
     /// <summary>
@@ -35,7 +34,7 @@ public static class DrainResist
     /// override aside).
     /// </summary>
     /// <param name="wcid">The weenie class id.</param>
-    public static double RecordedOf(uint wcid) => Catalog.Value.TryGetValue(wcid, out var resist) ? resist : Bestiary.TableRowOf(wcid)?.ResistHealthDrain ?? 1.0;
+    public static double RecordedOf(uint wcid) => GeneratedGrounds.Library.Active.Drain.TryGetValue(wcid, out var resist) ? resist : Bestiary.TableRowOf(wcid)?.ResistHealthDrain ?? 1.0;
 
     /// <summary>
     /// M6 undrainable fills: the stamina-drain resistance of weenie class <paramref name="wcid"/>, its <c>ResistStaminaDrain</c> (float property 72) as the bestiary records it from the world database
