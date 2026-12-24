@@ -308,8 +308,8 @@ in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Los
 | 12, 61 | Tusker Crimsonback (1627) | 8 | 0.22 | 1.03 | 36.6 |
 | 20, 104 | Tusker Redeemer (22520) | 4 | 0.10 | 0.67 | 62.4 |
 
-Before his first experience is spent he has 5 health, half his Endurance. His line is then 4.25, its top of 85%, and a
-drudge's hit is still 1.
+Before his first experience is spent his own health is 5, half his Endurance (`ClimberHealthRule.BaseHealth`), and his line
+then 4.25, its top of 85%. In his plate the simulator gives him 25 at level 1, a line of 15, and a drudge's largest hit is 1.
 
 **On the road** the guard uses the same line and the same pick (`AutopilotVitalsGuard`). With nothing held it holds no
 state up. Between two states the vitals keeper uses a kit or a drink, and with neither it lies him down: ACE gives
