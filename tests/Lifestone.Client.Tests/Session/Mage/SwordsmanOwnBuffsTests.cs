@@ -286,10 +286,11 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
     /// <c>VitalHeartBeat</c>, <c>GetStanceMod</c> @95ef426d). At 32 the pass ends at its limit (<c>buff_pass_wait_seconds</c>) with the shield's banes still to cast.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(5, "buffs=4/4", 2)]
-    [InlineData(18, "buffs=5/5", 2)]
-    [InlineData(32, "buffs=13/20", 1)]
-    public void A_whole_pass_at_his_levels(int level, string lines, int atTheShield)
+    [InlineData(5, null, "buffs=4/4", 2)]
+    [InlineData(18, null, "buffs=5/5", 2)]
+    [InlineData(32, null, "buffs=13/20", 1)]
+    [InlineData(32, 0x4u, "buffs=8/8", 2)] // in a ground whose creatures bludgeon (DamageType), where the other banes are not kept up
+    public void A_whole_pass_at_his_levels(int level, uint? field, string lines, int atTheShield)
     {
         const double ManaASecond = 1 / 5.0; // SELECT weenie_properties_float, weenie 1: type 5 over type 1
         const double StaminaASecond = 3 * 2.15 / 5.0; // type 4 over type 1, by stat_Mod_Val of spell 2186 (SELECT ace_world.spell)
@@ -308,6 +309,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina));
         t.Caster.SetVitals(mana, stamina);
         var pass = t.Pass();
+        pass.FieldDamageTypes = field;
         var began = t.Now;
 
         var status = t.Run(pass, each: () =>
@@ -320,7 +322,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         var casting = t.Caster.Answered.Sum(a => castSeconds(a.Spell)!.Value);
         var swap = double.Parse(pass.Result!.SwapFields!.Split("swap_s=")[1], CultureInfo.InvariantCulture);
         var modes = t.Moves.Count(m => m.StartsWith("mode:", StringComparison.Ordinal));
-        output.WriteLine($"level {level}: maximum mana {mana}; {t.Caster.Answered.Count} casts, {t.Moves.Count - modes} moves of the hands, {modes} mode changes; {seconds:0} s: {casting:0} casting, {swap:0.0} swapping, {seconds - casting - swap:0} waiting for mana");
+        output.WriteLine($"level {level}{(field is null ? string.Empty : " in the ground")}: maximum mana {mana}; {t.Caster.Answered.Count} casts, {t.Moves.Count - modes} moves of the hands, {modes} mode changes; {seconds:0} s: {casting:0} casting, {swap:0.0} swapping, {seconds - casting - swap:0} waiting for mana");
         output.WriteLine($"the lines last {t.Caster.Answered.Select(a => t.Caster.Table[a.Spell].Duration).Where(d => d > 0).Min():0} s; {pass.Result.Fields}");
         output.WriteLine($"it burns {string.Join(", ", MeanBurn(t).Select(b => $"{b.Value:0.0} {b.Key}"))} on average");
         Assert.Equal(BuffStatus.Done, status);

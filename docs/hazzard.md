@@ -346,14 +346,15 @@ shield back and fights, and the rest is cast later.
 the death's own steps run `HandsRun`, which empties the hand of the wand and fills both hands ("What his hands hold"). The
 memory of the worn set takes nothing while a swap is open, so the wand is never remembered as his gear.
 
-**The cost,** from full mana under the `sword` round, each cast at the server's own seconds (`SwordsmanOwnBuffsTests`). A line
-lasts 1,800 s, and a swap both ways is six moves of the hands and 0.8 s.
+**The cost,** from full mana under the `sword` round, each cast at the server's own seconds and none a fizzle
+(`SwordsmanOwnBuffsTests`). A line lasts 1,800 s, and a swap both ways is six moves of the hands and 0.8 s.
 
 | Level | Lines cast (of them at the shield) | Casts, Stamina to Mana with them | Seconds | Of them waiting for mana |
 |---|---|---|---|---|
 | 5 | all 4 (2) | 4 | 348 | 339 |
 | 18 | all 5 (2) | 14 | 121 | 97 |
-| 32 | 13 of 20 (1) | 64 | 900, the limit of a pass | 800 |
+| 32, at home | 13 of 20 (1) | 64 | 900, the limit of a pass | 800 |
+| 32, in a ground whose creatures bludgeon | all 8 kept up there (2) | 26 | 284 | 241 |
 
 `own_buffs = off` in the settings file turns the pass off, and the bot's round then stands alone.
 
