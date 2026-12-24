@@ -176,11 +176,14 @@ internal sealed partial class HuntScriptRig
 
     public void HasStamina(uint stamina) => Vital(Stamina, stamina);
 
+    /// <summary>He has a body for the keys, whose feet are on the ground as <paramref name="onGround"/> says.</summary>
+    public void HasABody(Func<bool> onGround) => Session.Actions.Move.Bind(new HisBody(this, onGround), false);
+
     /// <summary>He rested lying down and stands again: the stance, the posture and the stop key, pressed as a rest presses them (<see cref="RestPose"/>).</summary>
     public void HasRestedLyingDown()
     {
         var move = Session.Actions.Move;
-        move.Bind(new OnHisFeet(this), false);
+        HasABody(static () => true);
         _ = move.Command(CombatStances.NonCombat, true, ActionSource.Automation);
         _ = move.Command(VitalsKeeper.LieCommand, true, ActionSource.Automation);
         _ = move.Command(VitalsKeeper.LieCommand, false, ActionSource.Automation);
@@ -356,11 +359,11 @@ internal sealed partial class HuntScriptRig
     }
 
     /// <summary>A body for the keys, that stands where the server has him: the rig's own walk moves him.</summary>
-    private sealed class OnHisFeet(HuntScriptRig rig) : IPlayerMovementIntents
+    private sealed class HisBody(HuntScriptRig rig, Func<bool> onGround) : IPlayerMovementIntents
     {
         public CellFrame Position => rig.Here;
 
-        public bool OnGround => true;
+        public bool OnGround => onGround();
 
         public void HandleCommand(uint command, bool start, float speed = 1f)
         {

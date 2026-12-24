@@ -46,6 +46,9 @@ internal sealed class SwingHand(ILogSink log, string category)
     /// <summary>The wait for his body to stand after a walk was dropped, in seconds. The server does not begin a swing for one that walks.</summary>
     public const double StandSeconds = 3;
 
+    /// <summary>True when his body is free for a swing: his feet are on the ground, no key of a walk is held and the server does not move him. A run of swings begins with nothing less (<see cref="SwingRun"/>).</summary>
+    public static bool StandsFree(MoveIntents? move) => move is not ({ InTheAir: true } or { AutomationHeld: > 0 } or { ServerMoving: true });
+
     /// <summary>The runs in a row on one target that may end without a swing.</summary>
     private const int MaxSwinglessRuns = 2;
 

@@ -1,5 +1,4 @@
 using System.Numerics;
-using Lifestone.Client.Movement;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -576,7 +575,7 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
     public void Off_the_ground_he_waits_for_his_feet_and_sets_nothing_aside()
     {
         var up = false;
-        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => r.Session.Actions.Move.Bind(new Body(r, () => !up), false));
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => r.HasABody(() => !up));
         rig.Run(15); // the arrival is over
         up = true;
         Slave(rig, First, 3);
@@ -588,40 +587,6 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 0.5), rig.Tail(60));
         Assert.False(rig.Logged("is set aside"), rig.Tail(60));
         Clean(rig);
-    }
-
-    /// <summary>His body, on the ground or off it.</summary>
-    private sealed class Body(HuntScriptRig rig, Func<bool> ground) : IPlayerMovementIntents
-    {
-        public CellFrame Position => rig.Here;
-
-        public bool OnGround => ground();
-
-        public bool? ServerMoving => false;
-
-        public void HandleCommand(uint command, bool start, float speed = 1f)
-        {
-        }
-
-        public void SetHoldRun(bool on)
-        {
-        }
-
-        public void SetHoldSidestep(bool on)
-        {
-        }
-
-        public void ToggleAutoRun()
-        {
-        }
-
-        public void CommenceJump(double now)
-        {
-        }
-
-        public void DoJump(double now)
-        {
-        }
     }
 
     /// <summary>Health under the line on a leg of the tour, with nothing in sight: the leg is dropped for what the pack holds, and the tour goes on after it. With an empty pack he walks the leg out.</summary>

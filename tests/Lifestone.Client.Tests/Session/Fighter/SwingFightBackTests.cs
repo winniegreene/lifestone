@@ -132,6 +132,28 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         Plays(rig, host);
     }
 
+    /// <summary>His feet are off the ground for a moment as he stops for an attacker: the swing waits for them, and the attacker is not left for it.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public void Off_the_ground_he_waits_for_his_feet(Host host)
+    {
+        var up = true;
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 3);
+            r.AttacksPlayer(First);
+            r.HasABody(() => !up);
+        });
+        Assert.True(rig.RunUntil(() => rig.Logged("fight-back: target"), 5), rig.Tail(60));
+        rig.Run(1);
+        Assert.Empty(rig.Attacks);
+
+        up = false;
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 1), rig.Tail(60));
+        Plays(rig, host);
+        Assert.DoesNotContain(Runs(rig), run => run.Swings == 0);
+    }
+
     [Theory]
     [MemberData(nameof(Hosts))]
     public void He_swings_at_an_attacker_until_it_falls_and_goes_on(Host host)
