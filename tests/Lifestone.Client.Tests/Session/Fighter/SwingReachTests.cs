@@ -142,9 +142,9 @@ public sealed class SwingReachTests
     [InlineData(20.5f, 27.5f)]
     public void The_floor_between_two_storeys_is_in_the_way(float y, float z)
     {
-        // The upper storey's floor is 0.2 m thick, and the swept body is 0.44 to 1.4 m over the feet.
+        // The upper storey's floor is 0.2 m thick, and the one sphere of the sweep reaches from 0.6 to 1.2 m over his feet.
         var top = MathF.Max(z, 30f);
-        _rig.Passes = (from, to) => !(MathF.Min(from.Z, to.Z) + 0.44f < top - 0.2f && MathF.Max(from.Z, to.Z) + 1.4f > top - 0.2f && MathF.Min(from.Z, to.Z) + 0.44f < top);
+        _rig.Passes = (from, to) => MathF.Max(from.Z, to.Z) + 1.2f < top - 0.2f || MathF.Min(from.Z, to.Z) + 0.6f > top;
         _rig.Put(Target, ReducerHarness.Position(0x860201AD, 10, y, z));
         var reading = SwingReach.Read(_rig, Target);
         Assert.Equal((SwingGap.NoLine, true), (reading.Gap, reading.Metres < SwingReach.StickyMetres));

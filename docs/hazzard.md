@@ -86,7 +86,8 @@ that asked for it: a run left behind counts and stops nothing of the next one's.
   and swings. Walls, a hill, a step too high for him and every other creature stop his body; players and pets do not. From
   anywhere else the server runs him straight at the target, and that run knows no walls and no forbidden cells. So a run
   asks only from inside the reach (`SwingReach.Read`). The way there is a walk of our own, to the place
-  `SwingReach.StandFor` names: 3 m from the target, on ground he can stand on, in a clear line.
+  `SwingReach.StandFor` names: 3 m from the target, on ground he can stand on, in a clear line. At a ledge the client is
+  stricter than the server: a drop of more than 0.6 m is in the way too, though his body steps down some of them.
 - **A charge that gets stuck** met something the client does not see. The run ends out of reach. No line past that place
   is read as clear or named again until the target has moved a metre.
 - **The end** is the message 0x01A7 with a code other than 0, and nothing else.
