@@ -404,6 +404,9 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
     /// <inheritdoc />
     public StationNeeds Needs { get; } = new(StationWhere.Holtburg);
 
+    /// <summary>The session time a wait for the character's turn ends at, infinite for the wait's own bound alone.</summary>
+    internal double TurnBy => turnBy;
+
     /// <summary>The word the spec names, or null: the run's own (<see cref="WordFor"/>).</summary>
     public string? Word { get; } = string.IsNullOrWhiteSpace(word) ? null : word.Trim();
 

@@ -249,10 +249,12 @@ holds what he carries at each step, with his whole starter pack on him:
 | the gauntlets | 7,632 |
 | the sollerets | 8,172 |
 | the trinket (41513) | 8,232 |
+| the Great Mana Charge (4616) | 8,282 |
 
 His capacity is 150 a point of Strength (`Player.GetEncumbranceCapacity`), and a load under it does not slow him
-(`EncumbranceSystem.GetBurdenMod`). In the plate he is at 39% of it with the bot's Strength line on him (21,000) and at 47%
-with the hauberk's own alone (17,250).
+(`EncumbranceSystem.GetBurdenMod`). In the plate he is at 39% of it with the bot's Strength line on him (21,000) and at 48%
+with the hauberk's own alone (17,250). Other clothes from his creation, or a gem a quest gave him before the chest, add
+their own burden.
 
 **The plate stays on** (`CharacterRole.KeepsFirstArmour`). Every rule that would take a worn piece off asks one question
 first, whether it is pinned (`Wardrobe.IsPinned`), and the answer for these five is yes. Those rules weigh armour, burden

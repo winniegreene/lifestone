@@ -200,6 +200,10 @@ public sealed partial class DeathHandlerTests
             status = scenario.Step(rig.View, rig.Now);
         }
 
+        Assert.Equal(seconds is null ? double.PositiveInfinity : VitaeBurn.FetchBy(scenario.Handler!.Facts.DiedAt, level), scenario.BotVisit(rig.View, rig.Facts).TurnBy);
+        rig.Facts.BuffBotTurn = null;
+        Assert.Equal(double.PositiveInfinity, scenario.BotVisit(rig.View, rig.Facts).TurnBy); // a run with no turn file has nothing to bound
+
         var told = rig.Log.Entries.Select(e => e.Message).Where(m => m.StartsWith("death: a wait for the turn at the buff bot ends in ", StringComparison.Ordinal)).ToList();
         if (seconds is not { } most)
         {
