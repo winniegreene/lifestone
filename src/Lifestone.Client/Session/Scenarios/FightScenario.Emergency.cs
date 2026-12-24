@@ -271,7 +271,7 @@ public sealed partial class FightScenario
 
         if (stamina.Pending)
         {
-            return stamina.Step(session, clock, default, StaminaPlace);
+            return stamina.Use(session, clock);
         }
 
         if (EmergencyWanted(session, clock, out _, out _, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock))) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
@@ -279,45 +279,23 @@ public sealed partial class FightScenario
             return true;
         }
 
-        return FieldStaminaStep(session, clock, stamina);
+        return stamina.Wanted(session, clock, _target, SwingNow) && (EmergencyPreempts(session, clock) || stamina.Use(session, clock));
     }
 
     /// <summary>What his pack restores his health and his stamina with. Each call asks the server for one more thing it has not described yet, so a rest and a choice of target read the pack before a fight needs it.</summary>
-    private (FieldHeal Health, FieldHeal Stamina) Remedies(IGameSessionView session, double clock)
+    private (FieldHeal Health, FieldStamina Stamina) Remedies(IGameSessionView session, double clock)
     {
         _fieldHeal ??= new FieldHeal(_log, LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
-        _fieldStamina ??= new FieldHeal(_log, LogCategory, Vitals.Remedies.Stamina);
+        _fieldStamina ??= new FieldStamina(_log, LogCategory);
         _fieldHeal.Learn(session, clock);
         _fieldStamina.Learn(session, clock);
         return (_fieldHeal, _fieldStamina);
     }
 
-    private const string StaminaPlace = "stamina";
-
-    private readonly AttacksOnHim _attacksOnHim = new();
-    private FieldHeal? _fieldStamina;
+    private FieldStamina? _fieldStamina;
 
     /// <summary>True while a kit or a drink is in his hands.</summary>
     private bool RemedyInHand => _fieldHeal is { Pending: true } || _fieldStamina is { Pending: true };
-
-    /// <summary>The stamina of a role that casts nothing in the field: a stamina kit or a stamina drink of the pack before it is gone (<see cref="StaminaNeed"/>).</summary>
-    private bool FieldStaminaStep(IGameSessionView session, double clock, FieldHeal pack)
-    {
-        var attacks = _attacksOnHim.PerSecond(clock, _tally.HitsTaken + _tally.Evades);
-        var q = session.State.Self.Qualities;
-        if ((SwingNow is null && attacks <= 0) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
-        {
-            return false;
-        }
-
-        var seconds = pack.SecondsToGive(session, stamina, staminaMax);
-        var left = _target != 0 && session.State.Objects.TryGet(_target, out var it) && it.Health is { } share ? Math.Clamp(share, 0, 1) : 1;
-        var input = new StaminaNeedInput(stamina, staminaMax, SwingNow?.Choice?.Stamina ?? LeastSwingCost, SwingNow?.Choice?.Clock.Seconds ?? 0, SwingNow?.Kill is { } kill ? kill.Swings * left : double.NaN, attacks, seconds);
-        return StaminaNeed.Decide(in input) != StaminaCall.Enough && (EmergencyPreempts(session, clock) || pack.Step(session, clock, default, StaminaPlace));
-    }
-
-    /// <summary>The least a swing takes (<see cref="SwingMath.Stamina"/>).</summary>
-    private const int LeastSwingCost = 1;
 
     /// <summary>
     /// M6 7 Y (r2b, level 10: a lone Female Tusker at 35 health, Flame Bolt II's mean 44, and two drains chosen while the mage died one bolt short): the bolt that is expected to kill the only attacker beats the emergency's heal or drain when the mage

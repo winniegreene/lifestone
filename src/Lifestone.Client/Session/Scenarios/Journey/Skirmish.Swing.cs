@@ -19,15 +19,6 @@ internal sealed partial class Skirmish
     /// <summary>The time between two looks at what ends the fight or leaves its target, while he swings or walks to it, in seconds. Lifestone's own; a swing takes longer.</summary>
     private const double SwingLookSeconds = 0.25;
 
-    /// <summary>How far the target may move before the way to it is planned again, in metres.</summary>
-    private const float ApproachMovedMetres = 1;
-
-    /// <summary>The movement of the target since the last plan under which it counts as standing, in metres.</summary>
-    private const float ApproachStillMetres = 0.2f;
-
-    /// <summary>The least time between two plans of the way to a target that moves, in seconds.</summary>
-    private const double ApproachPlanSeconds = 0.5;
-
     private readonly SwingHand _hand = new(host.Context.Log, FightScenario.LogCategory);
     private readonly FieldStamina _stamina = new(host.Context.Log, FightScenario.LogCategory);
     private SwingSide? _swingSide;
@@ -106,7 +97,7 @@ internal sealed partial class Skirmish
     private IEnumerable<ActionHandle?> SwingAt(SwingRun run, uint guid, string name, string leg, bool retreating, double since, Func<uint, string, string?> ends, Action<uint> accepted)
     {
         var move = S.Actions.Move;
-        if (S.Actions.BusyReason is not null || _stamina.Step(S, S.Clock.Now, guid, null, Heard))
+        if (S.Actions.BusyReason is not null || _stamina.Step(S, S.Clock.Now, guid, null))
         {
             yield break; // bounded by the Action API's own waits
         }
@@ -240,7 +231,7 @@ internal sealed partial class Skirmish
                 }
             }
 
-            _ = _stamina.Step(S, now, request.Target, answer, Heard); // its motion makes him busy, which ends the run (Player_Use.cs 268-311, Player_Melee.cs 262-264 @95ef426d)
+            _ = _stamina.Step(S, now, request.Target, answer); // its motion makes him busy, which ends the run (Player_Use.cs 268-311, Player_Melee.cs 262-264 @95ef426d)
         }
     }
 
@@ -278,9 +269,10 @@ internal sealed partial class Skirmish
 
                 var now = S.Clock.Now;
                 var moved = at.ToGlobal().DistanceTo(planned.ToGlobal());
-                if (SwingReachOf(guid) is { InReach: true } there && (there.Metres <= SwingReach.StandMetres || moved <= ApproachStillMetres))
+                var there = SwingReachOf(guid);
+                if (SwingHand.MayStop(in there, moved))
                 {
-                    return true; // one that moves would be out of reach again by the time he stands
+                    return true;
                 }
 
                 if (now >= lookAt)
@@ -290,7 +282,7 @@ internal sealed partial class Skirmish
                     stop = _attackers.Exists(a => a.Guid != guid && SwingReachOf(a.Guid).InReach) || ends() is not null;
                 }
 
-                return stop || (moved > ApproachMovedMetres && now - began >= ApproachPlanSeconds);
+                return stop || SwingHand.PlansAgain(in there, moved, PlanarMetres(guid, 0), now - began);
             }
         }
 
@@ -301,7 +293,4 @@ internal sealed partial class Skirmish
     }
 
     private CellFrame? PlaceOf(WorldObject o) => S.Live.At(o) ?? o.Position;
-
-    /// <summary>The attacks on him the session heard so far, hits and evades alike.</summary>
-    private long Heard => ThreatBoard.For(S).Attacks;
 }

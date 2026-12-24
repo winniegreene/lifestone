@@ -329,7 +329,6 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
             Slave(r, Second, 1.5, east: 1.5, health: 200);
             r.AttacksPlayer(First);
             r.AttacksPlayer(Second);
-            r.ShowsRemedies();
             r.RunIsHeld = Guard(r, line: 170);
         });
         Assert.True(rig.RunUntil(() => rig.Swings == 2, 60), rig.Tail(60));
@@ -365,7 +364,6 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         {
             Slave(r, First, 1.5, health: 300);
             r.AttacksPlayer(First);
-            r.ShowsRemedies();
         });
         Assert.True(rig.RunUntil(() => rig.Swings == 1, 60), rig.Tail(60));
         rig.HasStamina(3);

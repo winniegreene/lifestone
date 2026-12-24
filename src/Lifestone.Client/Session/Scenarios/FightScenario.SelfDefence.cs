@@ -757,7 +757,7 @@ public sealed partial class FightScenario
 
             swept++;
             var s = spots[i];
-            if ((_options.IgnoreLine || LineIsClearTo(in s, in attacker)) && (_view is not { } seen || !Swings(seen) || CarriedInto(seen, in s, who.Guid) == 0))
+            if ((_options.IgnoreLine || LineIsClearTo(in s, in attacker)) && (_view is not { } seen || !Swings(seen) || Fighter.SwingHand.CarriedFrom(seen, in s, who.Guid, NoGoCells) == 0))
             {
                 spot = s;
                 note = string.Create(CultureInfo.InvariantCulture, $"a step to a spot with a line to {who.Name} 0x{who.Guid:X8} in the no-go cell 0x{cell:X8}: 0x{s.CellId:X8} [{s.Origin.X:0.#} {s.Origin.Y:0.#} {s.Origin.Z:0.#}], {me:0.#} m off, {away:0.#} m from it (the cast range {_range:0.#} m; step {who.Steps} of {MaxDefenceSteps})");

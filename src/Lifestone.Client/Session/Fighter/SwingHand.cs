@@ -40,11 +40,23 @@ internal sealed class SwingHand(ILogSink log, string category)
     /// <summary>The wait for the appraisal of a weapon whose figures are not known, in seconds. Then he swings as he can (<see cref="Request"/>).</summary>
     public const double ReadSeconds = 3;
 
+    /// <summary>How far a target may move before the way to it is planned again, in metres, or as a share of what is left between them (<see cref="MovedShare"/>) where that is more.</summary>
+    public const float MovedMetres = 1;
+
     /// <summary>The wait for his body to stand after a walk was dropped, in seconds. The server does not begin a swing for one that walks.</summary>
     public const double StandSeconds = 3;
 
     /// <summary>The runs in a row on one target that may end without a swing.</summary>
-    public const int MaxSwinglessRuns = 2;
+    private const int MaxSwinglessRuns = 2;
+
+    /// <summary>See <see cref="MovedMetres"/>. He stands for each plan, and far off the way to its old place is the way to its new one but for the last of it.</summary>
+    private const float MovedShare = 0.25f;
+
+    /// <summary>The movement of the target since the last plan under which it counts as standing, in metres.</summary>
+    private const float StillMetres = 0.2f;
+
+    /// <summary>The least time between two plans of the way to a target that moves, in seconds.</summary>
+    private const double PlanSeconds = 0.5;
 
     /// <summary>How far apart the cells are read on the way a swing carries him, in metres.</summary>
     private const float GlideStepMetres = 0.5f;
@@ -152,8 +164,18 @@ internal sealed class SwingHand(ILogSink log, string category)
     public static uint CarriedInto(IGameSessionView session, uint target, Func<uint, bool>? noGo)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (noGo is null || (session.Actions.Move?.BodyPosition ?? session.State.Self.Position) is not { } here || session.Actions.Shots is not { } shots
-            || !session.State.Objects.TryGet(target, out var it) || (session.Live.At(it) ?? it.Position) is not { } at
+        return noGo is not null && (session.Actions.Move?.BodyPosition ?? session.State.Self.Position) is { } here ? CarriedFrom(session, in here, target, noGo) : 0;
+    }
+
+    /// <summary>The same as if he stood at <paramref name="here"/>.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="here">The place.</param>
+    /// <param name="target">The creature.</param>
+    /// <param name="noGo">The cells the walk may not enter, or null for none.</param>
+    public static uint CarriedFrom(IGameSessionView session, in CellFrame here, uint target, Func<uint, bool>? noGo)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (noGo is null || session.Actions.Shots is not { } shots || !session.State.Objects.TryGet(target, out var it) || (session.Live.At(it) ?? it.Position) is not { } at
             || !session.State.Objects.TryGet(session.State.Self.Guid, out var self) || shots.Body(self) is not { } mine || shots.Body(it) is not { } its)
         {
             return 0;
@@ -172,6 +194,18 @@ internal sealed class SwingHand(ILogSink log, string category)
 
         return 0;
     }
+
+    /// <summary>True when the walk up to a creature may end: he can swing at it, and it is near or stands. One that moves farther off is out of his reach again by the time he stands.</summary>
+    /// <param name="reach">Its reach now (<see cref="Reach"/>).</param>
+    /// <param name="moved">How far it moved since the way to it was planned, in metres.</param>
+    public static bool MayStop(in SwingReading reach, double moved) => reach.InReach && (reach.Metres <= SwingReach.StandMetres || moved <= StillMetres);
+
+    /// <summary>True when the way to a creature that moved is planned again. One in his reach is not: he goes on to the place he walks to, or swings (<see cref="MayStop"/>).</summary>
+    /// <param name="reach">Its reach now (<see cref="Reach"/>).</param>
+    /// <param name="moved">How far it moved since the way to it was planned, in metres.</param>
+    /// <param name="metres">What is left between the two, in metres.</param>
+    /// <param name="since">The time since that plan, in seconds.</param>
+    public static bool PlansAgain(in SwingReading reach, double moved, double metres, double since) => !reach.InReach && since >= PlanSeconds && moved > Math.Max(MovedMetres, MovedShare * metres);
 
     private static uint WeaponIn(IGameSessionView session)
     {
