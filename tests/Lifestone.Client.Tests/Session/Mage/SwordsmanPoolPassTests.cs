@@ -1,7 +1,10 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Xunit.Abstractions;
@@ -175,6 +178,37 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         Assert.Equal(at, string.Join(", ", Casts(t).Select(c => c.Mana == 10 * level ? "shield" : "himself")));
         Assert.Equal((at.Length == 0 ? 0 : 8, hands), (t.Moves.Count, t.Hands.Hands));
         Assert.False(Due(t));
+    }
+
+    /// <summary>Every station tells its pass what the creatures of his ground deal, at home as in the ground.</summary>
+    [Fact]
+    public void A_station_tells_its_pass_what_the_creatures_of_his_ground_deal()
+    {
+        var cave = GroundCatalog.Get("tusker-cave");
+        Assert.All(new[] { AutopilotScenario.BuffSpec, AutopilotScenario.UpkeepSpec }, spec => Assert.Equal(Bludgeon, JourneyStations.FieldOptions(spec, new BuffOptions(), cave).GroundDamageTypes));
+    }
+
+    /// <summary>
+    /// What stands on a piece counts as the server counts it. Of one family the strongest counts, an earlier cast or the piece's own spell, and the families add up: a cantrip (2592, Major Impenetrability) counts beside a line. Read before
+    /// and after a pass that casts level III, once on him and once on the shield.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 75, new uint[0])]
+    [InlineData(50, 75, new uint[] { 1482 })]
+    [InlineData(90, 115, new uint[] { 1482, 2592 })]
+    [InlineData(100, 100, new uint[] { 1484 })]
+    public void Of_a_family_the_strongest_counts_on_a_piece_and_a_cantrip_beside_it(int before, int after, uint[] spells)
+    {
+        var suit = BlowFactorTests.Suit with { Spells = [.. spells], Ints = StrongShield.Ints };
+        var t = Rig(mana: 200, max: 200, [(Impenetrability, 3)], [suit], ground: Bludgeon);
+        t.Examine();
+        double Kept() => t.Pass().BlowKept(t.Now);
+
+        Assert.Equal(BlowFactorTests.Mod(120 + before) * BlowFactorTests.Mod(20 * 1.2), Kept(), 1e-6);
+
+        t.Run(t.Pass());
+
+        Assert.Equal(BlowFactorTests.Mod(120 + after) * BlowFactorTests.Mod((20 + 75) * 1.2), Kept(), 1e-6);
     }
 
     /// <summary>

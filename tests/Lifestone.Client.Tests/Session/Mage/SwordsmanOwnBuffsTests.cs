@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Lifestone.Tests.Shared.Net;
@@ -362,20 +363,19 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
     }
 
     /// <summary>
-    /// His buffs over two lives of a line (3,600 s) as his fight asks for them: every 5 s a pass runs when one is due. The wand is in his hand for casts alone, and what the mana does not pay for is cast by a later pass. His stamina does not
-    /// come back in the field here, for his swings take what does (docs/hazzard.md, "How a swing is chosen"). Printed: the passes, their seconds, the lines that stand and what the casts leave of his stamina.
+    /// His buffs over two lives of a line (3,600 s) as his fight in <paramref name="ground"/> asks for them: every 5 s a pass runs when one is due. The wand is in his hand for casts alone, and what the mana does not pay for is cast by a
+    /// later pass. No stamina comes back here, so what he has at the end is what the passes left him. Printed: the passes, their casts and seconds, and the share of the hour each line stood (docs/hazzard.md, "His own buffs").
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(5, true, null)]
-    [InlineData(5, false, null)]
-    [InlineData(10, false, null)]
-    [InlineData(18, true, null)]
-    [InlineData(18, false, null)]
-    [InlineData(32, true, null)]
-    [InlineData(32, true, 0x4u)]
-    [InlineData(32, false, 0x4u)]
-    public void He_never_stands_with_the_wand_in_his_hand_and_no_line_he_cannot_cast_is_due(int level, bool round, uint? field)
+    [InlineData(5, true, "holtburg-redoubt")]
+    [InlineData(5, false, "holtburg-redoubt")]
+    [InlineData(18, true, "tusker-cave")]
+    [InlineData(18, false, "tusker-cave")]
+    [InlineData(32, true, "tusker-abode")]
+    [InlineData(32, false, "tusker-abode")]
+    public void He_never_stands_with_the_wand_in_his_hand_and_no_line_he_cannot_cast_is_due(int level, bool round, string ground)
     {
+        const double Hour = 3600, Look = 5;
         var sword = BuffBotWire.Sword;
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
         climb.To(level);
@@ -384,7 +384,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         BuffBotCover.For(t.State).Set(round, "the test's", sword);
         if (round)
         {
-            t.LandRound(sword, 7200);
+            t.LandRound(sword, 2 * Hour);
         }
 
         t.Caster.SecondsOf = HerTables.FromDats(fixture.Dats, "hazzard").CastSeconds!;
@@ -392,32 +392,63 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));
         Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina));
         t.Caster.SetVitals(mana, stamina);
-        (t.Caster.ManaRegenPerSecond, t.Caster.StaminaRegenPerSecond) = (SwordsmanPassRig.ManaBack, 0);
+        t.Caster.StaminaRegenPerSecond = 0;
+        t.Examine();
+        var deals = ArmourBanes.FieldMask(GroundCatalog.Get(ground));
+        var ledger = ArmourBuffLedger.For(t.State);
         var (began, away, longest, passes, empty) = (t.Now, 0.0, 0.0, 0, 0);
-        var stands = new List<string>();
-        while (t.Now - began < 3600)
+        var stood = new Dictionary<string, double>(StringComparer.Ordinal);
+        var (bare, kept) = (0.0, 0.0); // what a blow keeps before his first pass, and over the hour
+        var lines = new List<BuffCycle.LineState>();
+        var last = t.Now;
+        while (t.Now - began < Hour)
         {
+            t.Caster.ManaRegenPerSecond = SwordsmanPassRig.ManaBack * VitalsPolicy.RegenMultipliers(t.State.Self.Qualities).Mana;
             var read = t.Pass();
-            read.FieldDamageTypes = field;
+            (read.FieldDamageTypes, read.GroundDamageTypes) = (deals, deals);
+            bare = bare == 0 ? read.BlowKept(t.Now) : bare;
             if (read.RebuffDue(t.Now, 300).Count == 0)
             {
-                t.Tick(5);
-                continue;
+                t.Tick(Look);
+            }
+            else
+            {
+                var (start, casts) = (t.Now, t.Caster.Answered.Count);
+                Assert.Equal(BuffStatus.Done, t.Run(read));
+                Assert.Equal(Armed, t.Hands.Hands);
+                passes++;
+                empty += t.Caster.Answered.Count == casts ? 1 : 0;
+                away += t.Now - start;
+                longest = Math.Max(longest, t.Now - start);
             }
 
-            var (start, casts) = (t.Now, t.Caster.Answered.Count);
-            Assert.Equal(BuffStatus.Done, t.Run(read));
-            Assert.Equal(Armed, t.Hands.Hands);
-            passes++;
-            empty += t.Caster.Answered.Count == casts ? 1 : 0;
-            away += t.Now - start;
-            longest = Math.Max(longest, t.Now - start);
-            stands.Add($"{t.Now - began:0} s {read.Result!.Active}/{read.Result.Wanted}");
+            kept += read.BlowKept(t.Now) * (t.Now - last);
+            read.ReadLines(t.Now, lines);
+            foreach (var line in lines)
+            {
+                stood[line.Line.Name] = stood.GetValueOrDefault(line.Line.Name) + (line.Active ? t.Now - last : 0);
+                if (line.Line.Role == ProfileRole.ItemBuffArmor)
+                {
+                    var at = line.Line.Name + " at the shield";
+                    stood[at] = stood.GetValueOrDefault(at) + (ledger.TryGet(t.Shield, line.Line.Name, out var entry) && entry.ExpiresAt > t.Now ? t.Now - last : 0);
+                }
+            }
+
+            last = t.Now;
         }
 
         t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var left, out _);
-        output.WriteLine($"level {level}{(round ? string.Empty : ", no round")}{(field is null ? string.Empty : ", in the ground")}: maximum mana {mana}: {passes} passes in 3,600 s, {away:0} s in all, the longest {longest:0} s; {t.Caster.Answered.Count} casts; stamina {left} of {stamina} at the end; {string.Join(", ", stands.Take(14))}");
-        Assert.Equal(0, empty);
+        output.WriteLine($"level {level}{(round ? string.Empty : ", no round")}, {ground} (damage types 0x{deals:X}): maximum mana {mana}: {passes} passes, {t.Caster.Answered.Count} casts, {away:0} s in all, the longest {longest:0} s; stamina {left} of {stamina} at the end; a blow keeps {100 * bare:0.0} % of its damage before the first pass and {100 * kept / (t.Now - began):0.0} % over the hour");
+        output.WriteLine("  stood: " + string.Join(", ", stood.Where(l => l.Value > 0).OrderByDescending(l => l.Value).Select(l => $"{l.Key} {100 * l.Value / (t.Now - began):0} %")));
+        output.WriteLine("  never: " + string.Join(", ", stood.Where(l => l.Value == 0).Select(l => l.Key)));
+        output.WriteLine("  cast at the shield: " + string.Join(", ", t.Caster.OnItems.GroupBy(c => c.Spell).Select(g => $"{g.Count()} x {t.Caster.Table[g.Key].Name}")));
+        output.WriteLine("  cast on himself: " + string.Join(", ", t.Caster.Answered.GroupBy(c => c.Spell).Select(g => (Times: g.Count() - t.Caster.OnItems.Count(c => c.Spell == g.Key), g.Key)).Where(c => c.Times > 0).Select(c => $"{c.Times} x {t.Caster.Table[c.Key].Name}")));
+        foreach (var why in t.R.H.Log.Lines.Where(l => l.EndsWith(": not due", StringComparison.Ordinal)).Distinct())
+        {
+            output.WriteLine("  " + why);
+        }
+
+        Assert.Equal((0, stamina), (empty, left));
         Assert.InRange(longest, 0, 60);
     }
 
@@ -509,23 +540,6 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         }
 
         Assert.NotEmpty(t.Pass().RebuffDue(t.Now, 300));
-    }
-
-    /// <summary>What the pass's casts burn on average with their schools' foci held, by component (<see cref="GearCasts.SlotBurnChance"/>).</summary>
-    private static SortedDictionary<string, double> MeanBurn(SwordsmanPassRig t)
-    {
-        var burn = new SortedDictionary<string, double>(StringComparer.Ordinal);
-        foreach (var info in t.Caster.Answered.Select(a => t.Caster.Table[a.Spell]))
-        {
-            Assert.True(GearCasts.TryCurrentSkill(t.State.Self.Qualities, GearCasts.SkillOf(info.School), out var skill, out _));
-            foreach (var (component, slots) in AccountFormula.Counts(info, holdsFocus: true, "hazzard"))
-            {
-                Assert.True(ComponentWeenies.TryGetByComponent(component, out var weenie));
-                burn[weenie.Name] = burn.GetValueOrDefault(weenie.Name) + (slots * GearCasts.SlotBurnChance(info, weenie.Cdm, skill));
-            }
-        }
-
-        return burn;
     }
 
     private const string Armed = "Academy Dirk + Round Shield";

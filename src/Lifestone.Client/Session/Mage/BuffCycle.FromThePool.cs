@@ -22,6 +22,7 @@ public sealed partial class BuffCycle
     private readonly List<DueLine> _dueLines = [];
     private readonly HashSet<int> _passTried = [];
     private readonly HashSet<string> _unreadNoted = [];
+    private readonly HashSet<int> _notDueNoted = []; // the lines whose reason not to be cast is in the log
     private bool _passAsked;
     private (double At, double? In) _nextRead = (double.NegativeInfinity, null);
 
@@ -30,6 +31,9 @@ public sealed partial class BuffCycle
 
     /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>). With none to cast and no <see cref="HandsLack"/>, the mana does not pay for them.</summary>
     public bool LinesDue => _dueLines.Count > 0;
+
+    /// <summary>The names of the lines <see cref="LinesDue"/> tells of, the most useful first.</summary>
+    public IEnumerable<string> DueNames => _dueLines.Select(d => d.Line.Name);
 
     private bool FromThePool => !_state.Policy.Role.CastsInTheField;
 
@@ -59,8 +63,18 @@ public sealed partial class BuffCycle
         BlowFactor? blow = null;
         foreach (var w in _order)
         {
-            if (!HasPieces(w) || !Wants(w) || _ledger.LeftAtLimit(w.Name, now) || Choose(w, out _) is not (>= 0 and var index) || w.Infos[index] is not { } info
-                || (ActiveState(w, now, out var level, out var left) && level >= index && left > margin))
+            if (!HasPieces(w) || !Wants(w) || _ledger.LeftAtLimit(w.Name, now))
+            {
+                continue;
+            }
+
+            var index = Choose(w, out var why);
+            if (index < 0 && _notDueNoted.Add(w.Index))
+            {
+                _log.Info(LogCategory, $"buff: pass: {w.Name}: {why}: not due");
+            }
+
+            if (index < 0 || w.Infos[index] is not { } info || (ActiveState(w, now, out var level, out var left) && level >= index && left > margin))
             {
                 continue;
             }
@@ -70,6 +84,10 @@ public sealed partial class BuffCycle
             {
                 _dueLines.Add(new DueLine(w, index, PriceOf(w, index, max, out _), worth));
             }
+            else if (_notDueNoted.Add(w.Index))
+            {
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {w.Name}: {info.Name} takes nothing off a blow of the ground's damage types 0x{GroundDamageTypes ?? 0:X}: not due"));
+            }
         }
 
         _dueLines.Sort(static (a, b) => b.Worth.CompareTo(a.Worth) is not 0 and var by ? by : a.Line.Index.CompareTo(b.Line.Index));
@@ -77,6 +95,13 @@ public sealed partial class BuffCycle
 
     private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info) =>
         w.Armour ? blow.OnPieces(info.Id, w.OnShield) : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is { } row ? blow.OnHim(row) : null;
+
+    /// <summary>What a blow of his ground's creatures keeps of its damage as he stands now (<see cref="BlowFactor.Kept"/>).</summary>
+    public double BlowKept(double now)
+    {
+        CollectExpected();
+        return Blow(now, 0).Kept;
+    }
 
     /// <summary>A blow as it meets what stands on him, his pieces and his shield past the margin.</summary>
     private BlowFactor Blow(double now, double margin)
@@ -217,7 +242,7 @@ public sealed partial class BuffCycle
         {
             _passAsked = true;
             HandsAside.Of(_state).ManaSpent = false;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {(begins ? "begins" : "nothing to cast now")}: mana {mana}, {_dueLines.Count} lines due: {string.Join(", ", _dueLines.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Line.Infos[d.Index]!.Name}{(d.Line.OnShield ? " on the shield" : string.Empty)} for {d.Price} takes {d.Worth:0.0000} of a blow")))}"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {(begins ? "begins" : "nothing to cast now")}: mana {mana}, a blow keeps {100 * BlowKept(now):0.0} % of its damage, {_dueLines.Count} lines due: {string.Join(", ", _dueLines.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Line.Infos[d.Index]!.Name}{(d.Line.OnShield ? " on the shield" : string.Empty)} for {d.Price} takes {d.Worth:0.0000} of a blow")))}"));
             if (!begins)
             {
                 return HandsLack() is null || !LinesDue ? Finish(now) : CasterInHand(now, _dueLines[0].Line); // the swap ends the pass by the name of what is missing

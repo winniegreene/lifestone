@@ -1,5 +1,6 @@
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -7,6 +8,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared.Net;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
@@ -47,7 +49,7 @@ public sealed partial class AutopilotSwordsmanTests
 
     /// <summary>
     /// Home after the bot's round with lines of his own due. An empty pool pays for none of them: he goes out at once with what he has, his weapon and shield stay in his hands, and the panel says why. The other row is the same evening
-    /// with his mana full.
+    /// with his mana full. A trip that ends at home asks the same (<see cref="JourneyFacts.PassAtHomeDue"/>).
     /// </summary>
     [Theory]
     [InlineData(0u, false)]
@@ -55,6 +57,8 @@ public sealed partial class AutopilotSwordsmanTests
     public void At_home_after_the_bots_round_an_empty_pool_begins_no_pass(uint mana, bool pass)
     {
         var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (prime, context) = (w.Prime!, (JourneyContext?)null);
+        w.Prime = c => prime(context = c);
         w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 60, mana));
         DirkAndShieldInHand(hands);
         HasLinesToCast(w, hands);
@@ -81,7 +85,37 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(pass, kinds.Contains(StationKinds.Buff));
         Assert.Equal(!pass, said.Any(p => p.Why == AutopilotPlain.BuffsUnpaidWhy));
         Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith(AutopilotScenario.OwnPassPrefix + "passed over: the mana does not pay for the lines that are due: ", StringComparison.Ordinal)));
+        Assert.Equal(pass, context!.Facts.PassAtHomeDue!(w.Trip.View) is not null);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+    }
+
+    /// <summary>
+    /// The bot's stop failed, so the lines of its round are his own pass's too. An empty pool pays for none: they are named as waiting for the mana, none is counted down, and no pass is made and none is tried again. The other row is the
+    /// same visit with his mana full.
+    /// </summary>
+    [Theory]
+    [InlineData(0u, false)]
+    [InlineData(60u, true)]
+    public void After_a_failed_stop_at_the_bot_an_empty_pool_begins_no_pass(uint mana, bool pass)
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (prime, context) = (w.Prime!, (JourneyContext?)null);
+        w.Prime = c => prime(context = c);
+        var sheet = SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 60, mana);
+        w.Trip.Vendor.H.Describe(sheet with { Skills = [.. sheet.Skills.Where(s => s.Id != MageTemplate.LifeMagic), new SkillDesc(MageTemplate.LifeMagic, 600, 1, SkillRules.TrainedClass, 0, 10, 0, 0)] });
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        autopilot.Step(w.Trip.View, w.Now);
+        var owner = context!.Facts.BotStopOwner!;
+
+        owner.ReportAttempt(w.Trip.View, landed: false, retrying: false);
+        var read = owner.ReadBotLines(w.Trip.View, BuffBotWire.Sword);
+        var run = owner.OwnPass(w.Trip.View, BuffBotWire.Sword);
+
+        output.WriteLine(read.Words());
+        Assert.Equal((pass, true, pass), (read.Down.Count > 0, read.LeftAtLimit is { Count: > 0 }, run is not null));
+        Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith("buff bot: her own pass after the failed stop: none: the mana does not pay for the lines that are due (", StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -119,6 +153,24 @@ public sealed partial class AutopilotSwordsmanTests
 
         Assert.Null(autopilot.StopName);
         Assert.Equal([StationKinds.Buff, StationKinds.DenFight], w.Factory.Made.Select(m => m.Kind).Where(k => k is StationKinds.Buff or StationKinds.DenFight).Distinct());
+    }
+
+    /// <summary>The reads that begin his passes know what the creatures of his ground deal: a bane against anything else is not due, and the log says so.</summary>
+    [Fact]
+    public void A_bane_against_what_his_grounds_creatures_do_not_deal_is_not_due()
+    {
+        var (w, hands) = Swordsman("tusker-cave", atHome: true);
+        hands.Wear(HandItem.TrainingDirk);
+        hands.Wear(SwordsmanSheet.Shield);
+        hands.Give(HandItem.TrainingWand);
+        hands.Give(SwordsmanSheet.FociOfArtifice);
+        HasLinesToCast(w, hands);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+
+        w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.Buff), 6000, _ => hands.Pump());
+
+        Assert.Contains(w.Lines, l => l == "buff: pass: Blade Bane on the shield: Blade Bane I takes nothing off a blow of the ground's damage types 0x4: not due");
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("buff: pass: Bludgeon Bane on the shield: ", StringComparison.Ordinal));
     }
 
     /// <summary>

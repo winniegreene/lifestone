@@ -82,6 +82,9 @@ internal sealed class BlowFactor
         _factor = [.. Enumerable.Range(0, _types.Length).Select(type => Factor(type, registry, 0, 0, onShield: false))];
     }
 
+    /// <summary>What a blow keeps of its damage as he stands, the mean over the damage types.</summary>
+    public double Kept => _factor.Average();
+
     /// <summary>
     /// What an armour line's spell takes off a blow on every piece he wears, or on the shield alone: a share of the damage, the mean over the damage types. Null when it is no armour line or none of the pieces it lands on has been
     /// examined.

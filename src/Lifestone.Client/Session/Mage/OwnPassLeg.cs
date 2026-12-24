@@ -47,7 +47,7 @@ internal sealed class OwnPassLeg(IReadOnlyDictionary<uint, SpellInfo> spells, Bu
             if (_pass.PassCastsNow(now, _casts, FightScenario.TopUpSeconds) == 0)
             {
                 _pass.ReadLines(now, _lines);
-                _down = [.. _lines.Where(l => !l.Active).Select(l => l.Line.Name + ":not-now")]; // down, and not to be cast now: no wand, or a maximum mana under what they cost
+                _down = [.. _lines.Where(l => !l.Active).Select(l => l.Line.Name).Union(_pass.DueNames).Select(name => name + ":not-now")]; // not to be cast now: no wand, or mana that does not pay for them
                 (BuffsNote, Stage) = (_down.Count == 0 ? "skipped" : "not-now", "place");
                 return ScenarioStatus.Running;
             }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -14,9 +15,9 @@ namespace Lifestone.Client.Tests.Session.Mage;
 public sealed partial class DeathHandlerTests
 {
     /// <summary>The swordsman on foot beside Holtburg at <paramref name="level"/>, with his own sheet, no kit and nothing held; <paramref name="hold"/> gives him his things.</summary>
-    private static (HandlerRig Rig, HandsServer Hands) Swordsman(int level, Action<HandsServer> hold, bool ownBuffs = true)
+    private static (HandlerRig Rig, HandsServer Hands) Swordsman(int level, Action<HandsServer> hold, bool ownBuffs = true, Func<HuntingGround, HuntingGround>? alter = null)
     {
-        var rig = new HandlerRig("holtburg-outskirts", spare: false, kitless: true, level: level);
+        var rig = new HandlerRig("holtburg-outskirts", spare: false, alter: alter, kitless: true, level: level);
         rig.R.H.State.Policy = Policies.Swordsman(ownBuffs);
         rig.R.H.Describe(SwordsmanSheet.Description(level));
         var hands = new HandsServer(rig.R);
@@ -157,6 +158,38 @@ public sealed partial class DeathHandlerTests
         Assert.Equal(ScenarioStatus.Succeeded, status);
         Assert.Equal("Academy Dirk", hands.Hands);
         Assert.Contains(rig.Log.Entries, e => e.Severity == LogSeverity.Warning && e.Message.StartsWith("handler: rearm: a piece is missing from the hands: shield: ", StringComparison.Ordinal) && e.Message.Contains("'Round Shield'", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// His own pass after a death knows what the creatures of his ground deal: where they only bludgeon, a bane against anything else is not cast, and the log says so. His mana does not pay for the lines that are due on the shield: he
+    /// goes on without them, and the log names them.
+    /// </summary>
+    [Fact]
+    public void After_a_death_his_pass_leaves_the_banes_his_ground_has_no_use_for_and_names_what_waits()
+    {
+        var shield = 0u;
+        var (rig, hands) = Swordsman(5, h =>
+        {
+            shield = h.Give(SwordsmanSheet.Shield);
+            foreach (var item in new[] { HandItem.AcademyDirk, HandItem.TrainingWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.PrismaticTapers, SwordsmanSheet.LeadScarabs })
+            {
+                h.Give(item);
+            }
+        }, alter: g => g with { Targets = GroundCatalog.Get("tusker-cave").Targets });
+        rig.View.Actions.Identify(shield);
+        rig.Settle();
+        ArmourBuffLedger.For(rig.R.H.State).MarkSeeded();
+        foreach (var (id, spell) in ScriptedCaster.BuildTable([.. CharacterRole.Fighter.Buffs.Lines]))
+        {
+            rig.Caster.Table[id] = spell;
+            rig.R.H.State.Self.Spellbook.Learn(id);
+        }
+
+        var (_, status) = Handled(rig);
+
+        Assert.Equal((ScenarioStatus.Succeeded, "Academy Dirk + Round Shield"), (status, hands.Hands));
+        Assert.Contains(rig.Log.Entries, e => e.Message.EndsWith(" takes nothing off a blow of the ground's damage types 0x4: not due", StringComparison.Ordinal));
+        Assert.Contains(rig.Log.Entries, e => e.Message.Contains("(buffs=not-now; missed: Impenetrability on the shield:not-now, Bludgeon Bane on the shield:not-now)", StringComparison.Ordinal));
     }
 
     /// <summary>With the bot's stop on he is at the bot before the heal, the trip and any fight of the order; with it off the order goes on without.</summary>
