@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.World;
+using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Physics.World;
 using Lifestone.Data.World;
@@ -44,7 +45,7 @@ internal sealed partial class HuntScriptRig
     /// <summary>What may pass straight from one place to another; everything at first.</summary>
     public Func<Vector3, Vector3, bool> Passes { get; set; } = static (_, _) => true;
 
-    /// <summary>The cell a place lies in.</summary>
+    /// <summary>The cell a place lies in, or 0 where there is no floor.</summary>
     public Func<Vector3, uint> CellAt { get; set; } = static _ => FloorCell;
 
     /// <summary>Runs until he stands on the floor of the default ground; the fight's first step comes after.</summary>
@@ -78,7 +79,9 @@ internal sealed partial class HuntScriptRig
     public bool ServerHolds => _attack != AttackKind.None;
 
     /// <summary>The attacks sent, in order.</summary>
-    public IReadOnlyList<(uint Target, uint Height)> Attacks => [.. Sends.Where(s => s.Type == GameActionTypes.TargetedMeleeAttack).Select(s => (s.First, s.Second))];
+    public IReadOnlyList<(uint Target, uint Height, float Power)> Attacks => [.. Sends.Where(s => s.Type == GameActionTypes.TargetedMeleeAttack).Select(s => (s.First, s.Second, BitConverter.UInt32BitsToSingle(s.Third)))];
+
+    public int Drinks => Fighter.Items.Where(i => i.Kind.Wcid == FighterKit.PotionWcid).Sum(i => i.Stack - PotionsLeft(i.Guid));
 
     public double MetresTo(uint guid) => Session.State.Objects.TryGet(guid, out var o) && o.Position is { } at ? at.ToGlobal().DistanceTo(Here.ToGlobal()) : double.NaN;
 
@@ -180,6 +183,7 @@ internal sealed partial class HuntScriptRig
         private const double MetresASecond = 4;
 
         private CellFrame? _goal;
+        private List<CellFrame>? _spots;
 
         public HuntScriptRig Rig { get; set; } = null!;
 
@@ -194,7 +198,8 @@ internal sealed partial class HuntScriptRig
 
         public string? Failure { get; private set; }
 
-        public IReadOnlyList<CellFrame> FloorSpots { get; set; } = [];
+        /// <summary>A spot every 2 m around where the fight began, as a floor's rooms give them.</summary>
+        public IReadOnlyList<CellFrame> FloorSpots => _spots ??= [.. from x in Enumerable.Range(-6, 13) from y in Enumerable.Range(-6, 13) let at = new Vector3(100 + (2 * x), 20 + (2 * y), 0) select Rig.Here with { CellId = Rig.CellAt(at), Frame = new AcFrame(at, Quaternion.Identity) }];
 
         public void Prepare(IGameSessionView session, double now)
         {
@@ -264,6 +269,6 @@ internal sealed partial class HuntScriptRig
         public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) =>
             rig.Passes(from.Origin, to.Origin) ? new BoltSweepResult(BoltLine.Clear, to) : new BoltSweepResult(BoltLine.Blocked, from);
 
-        public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => at with { CellId = rig.CellAt(at.Origin) };
+        public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => rig.CellAt(at.Origin) is not 0 and var cell ? at with { CellId = cell } : null;
     }
 }

@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -647,6 +648,11 @@ public static partial class AutopilotPlain
             case AutopilotScenario.SessionClosedStop:
             case AutopilotScenario.NoReconnectStop:
                 return "The game session ended.";
+        }
+
+        if (stop.StartsWith("failed:fight:" + FightScenario.SwingStalled, StringComparison.Ordinal))
+        {
+            return SwingsUnanswered;
         }
 
         if (stop.StartsWith("failed", StringComparison.Ordinal))

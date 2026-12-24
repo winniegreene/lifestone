@@ -690,7 +690,7 @@ public sealed partial class FightScenario
                 // M5 7 F15 (7-F5): an attacker the fight cannot cast at and will not walk to (a no-go cell, no line) is held for at most this long; then the profile's targets resume and it is not fought back at again.
                 _attackers.Remove(other);
                 _defenceDropped.Add(other.Guid);
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {other.Name} 0x{other.Guid:X8} could not be cast at for {_options.DefendHoldSeconds:0.#} s (no-go cell 0x{otherCell:X8}, no line); dropped, the targets resume"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {other.Name} 0x{other.Guid:X8} could not be {(Swings(session) ? "swung" : "cast")} at for {_options.DefendHoldSeconds:0.#} s (no-go cell 0x{otherCell:X8}, no line); dropped, the targets resume"));
                 guid = 0;
                 return DefenceMove.None;
             }

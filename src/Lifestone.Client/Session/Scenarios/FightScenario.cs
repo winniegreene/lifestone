@@ -848,7 +848,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         var seconds = FightSeconds;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{Token(_gearFields, "gear")} {Token(_gearFields, "worn")} buffs={_buffsNote} kills={_tally.Kills} damage_dealt={_tally.DamageDealt} spells_cast={_tally.Casts} misses={_tally.Misses} blocked_picks={_tally.BlockedPicks} wall_hits={_tally.WallHits} {Shots.Fields} xp_gained={_tally.XpGained} damage_taken={_tally.DamageTaken} hits_taken={_tally.HitsTaken} evades={_tally.Evades} level={Level} range_m={_range:0.#} projectiles={_projectiles} walks={_walks} fight_s={(double.IsNaN(seconds) ? "n/a" : seconds.ToString("0", CultureInfo.InvariantCulture))} target_kills={_tally.TargetKills} defended={_defended} fizzles={_castTally.Fizzles} hit_max={_tally.HitMax} target_died_mid_cast={_tally.TargetDiedMidCast} doomed_skips={DoomedSkips} {OpenerFields()} {CastWalkFields()} {PickField()} {PullRestFields()} {ManaFields(withLevel: false)} {TourFields()} {LootFields()}{LootQueueFields()}{LivePositionFields()}{LifeThroughFields()}{(BuffsExpired > 0 ? " buffs_expired=" + BuffsExpired.ToString(CultureInfo.InvariantCulture) : string.Empty)}{(_stopRequest is { } stop ? " stop=" + stop.Name : string.Empty)}{(_options.Until is null ? string.Empty : _untilMet ? " until=met" : _untilRefused is not null ? " until=refused" : " until=not-met")}");
+            $"{Token(_gearFields, "gear")} {Token(_gearFields, "worn")} buffs={_buffsNote} kills={_tally.Kills} damage_dealt={_tally.DamageDealt} spells_cast={_tally.Casts} misses={_tally.Misses} blocked_picks={_tally.BlockedPicks} wall_hits={_tally.WallHits} {Shots.Fields} xp_gained={_tally.XpGained} damage_taken={_tally.DamageTaken} hits_taken={_tally.HitsTaken} evades={_tally.Evades} level={Level} range_m={_range:0.#} projectiles={_projectiles} walks={_walks} fight_s={(double.IsNaN(seconds) ? "n/a" : seconds.ToString("0", CultureInfo.InvariantCulture))} target_kills={_tally.TargetKills} defended={_defended} fizzles={_castTally.Fizzles} hit_max={_tally.HitMax} target_died_mid_cast={_tally.TargetDiedMidCast} doomed_skips={DoomedSkips} {OpenerFields()} {CastWalkFields()} {PickField()} {PullRestFields()} {ManaFields(withLevel: false)} {TourFields()} {LootFields()}{LootQueueFields()}{LivePositionFields()}{LifeThroughFields()}{SwingFields()}{(BuffsExpired > 0 ? " buffs_expired=" + BuffsExpired.ToString(CultureInfo.InvariantCulture) : string.Empty)}{(_stopRequest is { } stop ? " stop=" + stop.Name : string.Empty)}{(_options.Until is null ? string.Empty : _untilMet ? " until=met" : _untilRefused is not null ? " until=refused" : " until=not-met")}");
     }
 
     /// <summary>F3: <c>--fight-storeys-min</c> asks for 2 or more storeys, so the fight leg's review frames (first, bolt, hit, kill) wait for their trigger on a storey other than the arrival's (<see cref="FightShotPlan.WaitsForOtherStorey"/>).</summary>
@@ -1645,7 +1645,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         if (!_options.UnlimitedKillCount && _tally.Kills >= _options.Kills && !LootBusy && !SplashPending && _killPendingAt < 0 && !StoreysHoldTheWin(session, clock) && !SwingHoldsTheEnd(clock, "the kills are made")) // M5 7 P7o (D44 c2b): not won while the tour still reaches the storeys it is short of
         {
-            // The judge wants damage_dealt > 0 and ACE writes no damage line for the killing blow: a first hit that kills leaves it 0, so the fight goes on (bounded by the seconds limit) until a damage line (3.1-R1).
+            // The judge wants a blow of its own dealt. ACE writes no damage line for a bolt's killing blow: a first hit that kills leaves damage_dealt at 0, so the fight goes on until a damage line, within the seconds limit. A
+            // swing's kill counts by itself (FightTally.SwingKills).
             if (_tally.DealtAnything)
             {
                 return EndFight(session, clock, "the fight is won");
@@ -1660,7 +1661,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         if (clock - _fightStart > _options.FailSeconds && !CrossingOutlivesTheBudget(session, clock) && !SwingHoldsTheEnd(clock, "the fight's time is up")) // M6 7 D (m6-gate-den-storey-race): an owed crossing that still progresses is not cut by the clock
         {
-            return Fail(session, string.Create(CultureInfo.InvariantCulture, $"fight: {_options.FailSeconds:0.#} s passed with kills={_tally.Kills} of {_options.Kills} and damage_dealt={_tally.DamageDealt} (casts={_tally.Casts} misses={_tally.Misses} walks={_walks} phase={_phase}){_crossingEndNote}"));
+            return Fail(session, string.Create(CultureInfo.InvariantCulture, $"fight: {_options.FailSeconds:0.#} s passed with kills={_tally.Kills} of {_options.Kills} and damage_dealt={_tally.DamageDealt} (casts={_tally.Casts} misses={_tally.Misses}{SwingFields()} walks={_walks} phase={_phase}){_crossingEndNote}"));
         }
 
         if (_health is { Outcome: not null })
@@ -3878,7 +3879,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (_options.HoldStance && !_endSession)
         {
             // M5 7 F25 (D93): the autopilot's own fight; its next station keeps the magic mode, so no peace between the two
-            _log.Info(LogCategory, "the stance holds: the magic mode stays up for the autopilot's next station (F25)");
+            _log.Info(LogCategory, $"the stance holds: the {StanceWord(session)} mode stays up for the autopilot's next station (F25)");
             return Conclude(session);
         }
 

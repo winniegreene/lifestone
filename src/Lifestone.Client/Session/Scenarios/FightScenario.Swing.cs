@@ -23,6 +23,9 @@ public sealed partial class FightScenario
     /// <summary>How far the target may move before the way to it is planned again, in metres.</summary>
     private const float ApproachMovedMetres = 1;
 
+    /// <summary>The movement of the target since the last plan under which it counts as standing, in metres.</summary>
+    private const float ApproachStillMetres = 0.2f;
+
     /// <summary>The least time between two plans of the way to a target that moves, in seconds.</summary>
     private const double ApproachPlanSeconds = 0.5;
 
@@ -40,6 +43,9 @@ public sealed partial class FightScenario
 
     /// <summary>The times in a row a creature may be set aside without a swing at it before its own moves no longer bring it back.</summary>
     private const int MaxAsidesByPlace = 3;
+
+    /// <summary>The name a fight fails by when the server answers neither his swings nor a new start of them.</summary>
+    internal const string SwingStalled = "swing-stalled";
 
     private enum SwingStage : byte
     {
@@ -62,9 +68,10 @@ public sealed partial class FightScenario
     /// <summary>A creature he does not go to for now.</summary>
     /// <param name="Why">Why, in words.</param>
     /// <param name="At">Where it stood.</param>
+    /// <param name="Him">Where he stood, when it was in his reach then.</param>
     /// <param name="Until">When he looks at it again though nothing changed.</param>
     /// <param name="Times">How often in a row it was set aside without a swing at it.</param>
-    private sealed record SwingAside(string Why, CellFrame? At, double Until, int Times);
+    private sealed record SwingAside(string Why, CellFrame? At, CellFrame? Him, double Until, int Times);
 
     private readonly HashSet<string> _passedOver = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, SwingAside> _swingAside = [];
@@ -73,12 +80,15 @@ public sealed partial class FightScenario
     private SwingSide? _swingSide;
     private SwingStage _swingStage;
     private uint _swingGuid;
+    private AttackHeight _swingHeight;
+    private bool _swingCounted = true;
     private int _swinglessRuns;
     private int _swingStalls;
     private bool _swingWithoutSaid;
     private double _swingReadyAt = double.NaN;
     private IdentifyHandle? _weaponAsk;
     private double _weaponAskAt;
+    private bool _weaponNeeded;
     private ActionHandle? _swingFree;
     private int _approaches;
     private CellFrame _approachTarget;
@@ -126,6 +136,10 @@ public sealed partial class FightScenario
         if (_swing is { } run && (SwingUnderWay || run.ServerHolds))
         {
             run.Step(clock);
+            if (!SwingUnderWay)
+            {
+                CountSwings();
+            }
         }
     }
 
@@ -145,7 +159,7 @@ public sealed partial class FightScenario
         return true;
     }
 
-    /// <summary>True while the fight can not end for <paramref name="why"/> yet: the run is told to stop, and its end is awaited, as the server drags him along until then.</summary>
+    /// <summary>True while the fight can not end for <paramref name="why"/> yet: the run is told to stop, and its end is awaited, as the server drags him along until then. A run whose target is dead ends by itself.</summary>
     private bool SwingHoldsTheEnd(double clock, string why)
     {
         if (_swing is not { } run || !(SwingUnderWay || run.ServerHolds))
@@ -153,12 +167,17 @@ public sealed partial class FightScenario
             return false;
         }
 
-        run.Stop(why, clock);
+        if (!_killed.Contains(run.Target))
+        {
+            run.Stop(why, clock);
+        }
+
         return true;
     }
 
     private void EndSwings()
     {
+        CountSwings();
         _swing?.Dispose();
         _swing = null;
         SwingNow = null;
@@ -224,7 +243,7 @@ public sealed partial class FightScenario
             return LeaveTarget();
         }
 
-        if (session.Actions.ActionBusyReason is not null)
+        if (session.Actions.BusyReason is not null)
         {
             _swingReadyAt = clock; // bounded by the Action API's own waits
             return ScenarioStatus.Running;
@@ -244,16 +263,21 @@ public sealed partial class FightScenario
         var wcid = it.Weenie.WeenieClassId;
         if (SwingReach.Read(session, _target) is { InReach: false } reach)
         {
-            ReadWeapon(session, clock, _swingSide!.At(session, wcid, clock));
+            if (reach.Gap == SwingGap.Unknown && clock - _swingReadyAt < BodyStandsSeconds)
+            {
+                return ScenarioStatus.Running; // the ground is still loading
+            }
+
+            ReadWeapon(session, clock);
             return Approach(session, clock, in here, in reach);
         }
 
-        var answer = _swingSide!.Now(session, wcid, clock);
-        if (ReadWeapon(session, clock, answer))
+        if (ReadWeapon(session, clock))
         {
             return ScenarioStatus.Running;
         }
 
+        var answer = _swingSide!.Now(session, wcid, clock);
         if (answer is { IsCeiling: false, Choice.DamagePerSecond: <= 0 })
         {
             return LeaveAlone(session, clock, _target, "no swing of his hurts it");
@@ -261,11 +285,14 @@ public sealed partial class FightScenario
 
         SwingNow = answer;
         var request = answer.Choice is { } swing ? new SwingRequest(_target, swing.Height, swing.Power) : SwingWithout(session, answer);
-        _swingStage = SwingStage.Swinging;
+        (_swingStage, _swingHeight, _swingCounted) = (SwingStage.Swinging, request.Height, false);
         return _swing!.Start(in request, clock) || SwingUnderWay ? ScenarioStatus.Running : SwingEnded(session, clock);
     }
 
-    /// <summary>The swing when none can be worked out: one at the middle with half the bar, or an empty one without stamina, as the server reads it then. A creature on him is not left to hit him unanswered.</summary>
+    /// <summary>
+    /// The swing when none can be worked out: one at the middle with half the bar, or an empty one without stamina, as the server reads it then (<c>Player_Melee.PowerLevel</c>, Player_Melee.cs 32 @95ef426d). A creature on him is not
+    /// left to hit him unanswered.
+    /// </summary>
     private SwingRequest SwingWithout(IGameSessionView session, SwingAnswer answer)
     {
         if (!_swingWithoutSaid)
@@ -279,11 +306,12 @@ public sealed partial class FightScenario
     }
 
     /// <summary>Has the weapon in his hand appraised where its figures are wanting, each weapon once a fight. True while a swing waits for the answer.</summary>
-    private bool ReadWeapon(IGameSessionView session, double clock, SwingAnswer answer)
+    private bool ReadWeapon(IGameSessionView session, double clock)
     {
-        if (_weaponAsk is null && answer.Reading != WeaponReading.Enough && WeaponInHand(session) is var guid and not 0 && _weaponsAsked.Add(guid))
+        if (_weaponAsk is null && WeaponInHand(session) is var guid and not 0 && !_weaponsAsked.Contains(guid) && SwingSheetLive.Of(session.State, session.SkillTable).Reading is var reading and not WeaponReading.Enough)
         {
-            (_weaponAsk, _weaponAskAt) = (session.Actions.Identify(guid, ActionSource.Automation), clock);
+            _weaponsAsked.Add(guid);
+            (_weaponAsk, _weaponAskAt, _weaponNeeded) = (session.Actions.Identify(guid, ActionSource.Automation), clock, reading == WeaponReading.Needed);
         }
 
         if (_weaponAsk is { } ask && (ask.IsCompleted || clock - _weaponAskAt >= SwingReadSeconds))
@@ -291,7 +319,7 @@ public sealed partial class FightScenario
             _weaponAsk = null;
         }
 
-        return _weaponAsk is not null && answer.Reading == WeaponReading.Needed;
+        return _weaponAsk is not null && _weaponNeeded;
     }
 
     private static uint WeaponInHand(IGameSessionView session)
@@ -311,7 +339,7 @@ public sealed partial class FightScenario
     private ScenarioStatus SwingEnded(IGameSessionView session, double clock)
     {
         var run = _swing!.Report;
-        NoteSwings(in run);
+        CountSwings();
         if (run.Swings > 0)
         {
             (_swinglessRuns, _swingStalls) = (0, 0);
@@ -332,7 +360,7 @@ public sealed partial class FightScenario
                 return DeadStep(session, clock);
 
             case SwingEnd.Stalled when _swingStalls++ > 0:
-                return Fail(session, "swing-stalled: the server did not answer his swings, nor after peace and the stance again: " + run.Why);
+                return Fail(session, SwingStalled + ": the server did not answer his swings, nor after peace and the stance again: " + run.Why);
 
             case SwingEnd.Stalled:
                 _log.Warn(LogCategory, $"swing: the server did not answer ({run.Why}); recovery: peace, then the stance again, which end an attack on its side (Player_Combat.cs 737, 778)");
@@ -431,8 +459,10 @@ public sealed partial class FightScenario
             return LeaveTarget();
         }
 
+        // One that moves is out of reach again by the time he stands, so he goes on to the standing place.
         var reach = SwingReach.Read(session, _target);
-        if (reach.InReach)
+        var moved = at.ToGlobal().DistanceTo(_approachTarget.ToGlobal());
+        if (reach.InReach && (walk != FightWalkStatus.Walking || reach.Metres <= SwingReach.StandMetres || moved <= ApproachStillMetres))
         {
             DropApproach("it is in reach");
             (_swingStage, _swingReadyAt) = (SwingStage.Ready, clock);
@@ -458,7 +488,7 @@ public sealed partial class FightScenario
                 : Approach(session, clock, in here, in reach);
         }
 
-        if (clock - _approachPlanAt < ApproachPlanSeconds || at.ToGlobal().DistanceTo(_approachTarget.ToGlobal()) <= ApproachMovedMetres)
+        if (clock - _approachPlanAt < ApproachPlanSeconds || moved <= ApproachMovedMetres)
         {
             return ScenarioStatus.Running;
         }
@@ -495,15 +525,19 @@ public sealed partial class FightScenario
 
     // ------------------------------------------------------------------ what he leaves alone
 
-    /// <summary>Sets a creature aside, with the reason in the log. It is looked at again when it stands in his reach, when it has moved, or when <see cref="SwingAsideSeconds"/> are up.</summary>
+    /// <summary>
+    /// Sets a creature aside, with the reason in the log, for <see cref="SwingAsideSeconds"/> at most. One out of his reach is looked at again when it stands in his reach or has moved; one in his reach that he could not swing at, when
+    /// it or he has moved.
+    /// </summary>
     private ScenarioStatus LeaveAlone(IGameSessionView session, double clock, uint guid, string why, bool moved = false)
     {
         var times = moved ? MaxAsidesByPlace : (_swingAside.TryGetValue(guid, out var before) ? before.Times : 0) + 1;
         CellFrame? at = session.State.Objects.TryGet(guid, out var it) ? StandsAt(session, it) : null;
-        _swingAside[guid] = new SwingAside(why, at, clock + SwingAsideSeconds, times);
+        var inReach = SwingReach.Read(session, guid).InReach;
+        _swingAside[guid] = new SwingAside(why, at, inReach ? session.State.Self.Position : null, clock + SwingAsideSeconds, times);
         SwingAsides++;
-        var back = times >= MaxAsidesByPlace ? "it stands in his reach" : "it moves or stands in his reach";
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"swing: {NameOfTarget(session, guid)} 0x{guid:X8} is set aside: {why}; until {back}, or {SwingAsideSeconds:0} s"));
+        var until = times >= MaxAsidesByPlace && !inReach ? "until it stands in his reach" : inReach ? "until it or he moves" : "until it moves or stands in his reach";
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"swing: {NameOfTarget(session, guid)} 0x{guid:X8} is set aside: {why}; {until}, or for {SwingAsideSeconds:0} s"));
         return LeaveTarget();
     }
 
@@ -514,9 +548,10 @@ public sealed partial class FightScenario
             return false;
         }
 
-        var moved = aside.Times < MaxAsidesByPlace && session.State.Objects.TryGet(guid, out var it) && StandsAt(session, it) is { } at
-            && (aside.At is not { } then || at.ToGlobal().DistanceTo(then.ToGlobal()) > ApproachMovedMetres);
-        return !moved && !SwingReach.Read(session, guid).InReach;
+        var itMoved = session.State.Objects.TryGet(guid, out var it) && StandsAt(session, it) is { } at && (aside.At is not { } then || at.ToGlobal().DistanceTo(then.ToGlobal()) > ApproachMovedMetres);
+        return aside.Him is { } him
+            ? !itMoved && session.State.Self.Position is { } here && here.ToGlobal().DistanceTo(him.ToGlobal()) <= ApproachMovedMetres
+            : !(itMoved && aside.Times < MaxAsidesByPlace) && !SwingReach.Read(session, guid).InReach;
     }
 
     /// <summary>Leaves out of the pick what he set aside, and what stands where the walk may not go and out of his reach.</summary>
@@ -580,20 +615,41 @@ public sealed partial class FightScenario
     private bool SwingOutreached(IGameSessionView session, uint current) =>
         Swings(session) && !SwingReach.Read(session, current).InReach && _castableAttackers.Exists(a => SwingReach.Read(session, a.Guid).InReach);
 
-    // ------------------------------------------------------------------ the count
+    // ------------------------------------------------------------------ what it says of itself
 
     /// <summary>The creatures set aside, each time counted.</summary>
     public int SwingAsides { get; private set; }
 
-    /// <summary>The swings of the runs that ended.</summary>
-    public int SwingsMade { get; private set; }
-
     /// <summary>The runs of swings that ended.</summary>
     public int SwingRuns { get; private set; }
 
-    private void NoteSwings(in SwingReport run)
+    /// <summary>The swings of the fight, those of the run under way among them.</summary>
+    public int SwingsMade => _swingsMade + (_swingCounted ? 0 : _swing?.Report.Swings ?? 0);
+
+    private int _swingsMade;
+
+    /// <summary>How he swings at the target now, or null while he swings at none.</summary>
+    internal AttackHeight? SwingsWith => SwingUnderWay ? _swingHeight : null;
+
+    /// <summary>True while he walks up to the target to swing at it.</summary>
+    internal bool ClosesIn => _phase == Phase.Swing && _swingStage == SwingStage.Walking;
+
+    /// <summary>Counts the run that is over, once.</summary>
+    private void CountSwings()
     {
-        SwingRuns++;
-        SwingsMade += run.Swings;
+        if (!_swingCounted)
+        {
+            SwingRuns++;
+            _swingsMade += _swing?.Report.Swings ?? 0;
+            _swingCounted = true;
+        }
     }
+
+    /// <summary>
+    /// What the verdict line says of a fight with swings, and nothing for any other: the hits and their points are the server's notices, which it does not send for a blow that kills (<see cref="FightTally.SwingKills"/>). The stamina is
+    /// in <c>stamina_min=</c>.
+    /// </summary>
+    private string SwingFields() => _swingSide is null ? string.Empty : string.Create(
+        CultureInfo.InvariantCulture,
+        $" swings={SwingsMade} swing_hits={_tally.SwingHits} swing_evades={_tally.SwingEvades} swing_damage={_tally.SwingDamageDealt} swing_kills={_tally.SwingKills} swing_runs={SwingRuns} swing_asides={SwingAsides} swing_walks={_approaches}");
 }
