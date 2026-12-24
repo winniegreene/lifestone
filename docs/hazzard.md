@@ -76,6 +76,11 @@ What the server does with a swing, which every choice below follows:
 
 So a tusker is thrust at and a drudge is slashed.
 
+**The level up job has no swing yet** (`TODO(swing-fight)`). Its fight enters the magic mode and casts war spells
+(`FightScenario`, the stage `mode-magic`), so on the ground it would fail by name and leave him there. The job therefore
+asks the fight station before the way out (`IStationFactory.Refuses`), and the run ends in town as `failed:fight:no-swing`.
+The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+
 ## What his hands hold
 
 One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
@@ -213,8 +218,9 @@ without it his settings file decides, and that names none.
   included (`JourneyPlan.FirstJourneyUnderPolicy`).
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
-  swing (`KindRating`), so an order (`hunt`) sends him to a hunting ground. No quest starts without an order either: a
-  quest's fight does not swing yet, and each run's log says so once (`TODO(swing-quest-fights)`).
+  swing (`KindRating`), so only an order (`hunt`) names him a hunting ground, and until the job has a swing that order ends
+  the run in town ("How he fights"). No quest starts without an order either: a quest's fight does not swing yet, and each
+  run's log says so once (`TODO(swing-quest-fights)`).
 
 ### What a start refuses
 

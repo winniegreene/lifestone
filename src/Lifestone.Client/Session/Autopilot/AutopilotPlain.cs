@@ -636,6 +636,8 @@ public static partial class AutopilotPlain
         {
             case AutopilotScenario.NoBindStop:
                 return "Lifestone Recall still failed after binding again.";
+            case AutopilotScenario.NoSwingStop:
+                return "Hunting with a weapon in hand is not built yet.";
             case AutopilotScenario.ReconnectFailedStop:
                 return "She could not reconnect to the game.";
             case AutopilotScenario.SessionClosedStop:

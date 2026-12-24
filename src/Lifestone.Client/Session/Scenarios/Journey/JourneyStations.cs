@@ -731,6 +731,11 @@ public static class JourneyStations
         /// <inheritdoc />
         public double StationLimitSeconds(StationSpec spec) => JourneyLimits.StationSeconds(spec, _fight);
 
+        /// <inheritdoc />
+        public string? Refuses(StationSpec spec, CharacterRole role) => spec.Kind == StationKinds.DenFight && role.Attack == RoleAttack.Swing
+            ? $"TODO(swing-fight): the level up job's fight enters the magic mode and casts war spells (FightScenario, mode-magic), and no swing is built into it: {role.Title} does not walk out to it"
+            : null;
+
         public IStation Create(StationSpec spec)
         {
             ArgumentNullException.ThrowIfNull(spec);
