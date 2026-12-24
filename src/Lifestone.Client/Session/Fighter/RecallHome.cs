@@ -426,13 +426,13 @@ public sealed class RecallHome : IDisposable
     // True while the cast or the command waits for the player's hands
     private bool WaitsForHands(double now)
     {
-        // M6 14 recall unblock (m6-recall-preempt): an open ground container is closed first, and the server's answer checked: its open's held Use lane is then free, never waited out.
+        // An open ground container is closed first, and the server's answer checked: its open's held Use lane is then free, never waited out.
         if (_preempt.Step(_spellName, now))
         {
             return true;
         }
 
-        // FC-a1: ACE answers a cast sent into the player's busy chain (a corpse pickup's return stance, a heal's Ready) 0x001D; wait for the Action API's rule to clear, bounded. M6 14: past the bound the cast goes anyway, and
+        // ACE answers a cast sent into the player's busy chain (a corpse pickup's return stance, a heal's Ready) 0x001D; wait for the Action API's rule to clear, bounded. Past the bound the cast goes anyway, and
         // ACE's own answer judges it (a busy refusal is retried once, after the busy clears).
         var busy = _actions.BusyReason;
         if (busy is not null || now < _busyRetryAt)

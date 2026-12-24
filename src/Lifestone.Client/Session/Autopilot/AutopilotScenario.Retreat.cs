@@ -227,7 +227,7 @@ public sealed partial class AutopilotScenario
 
         var read = _hostiles?.Read(_clock) ?? default; // M6 7 Y: the recent hits, the fight's emergency's number
         var loss = Math.Max(read.PerSecond, _guard?.MeasuredLoss(_clock) ?? 0); // the larger of the modelled and the measured, as the race reads it (LosingRace.Loss)
-        var input = new RetreatInput(share, loss, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = combat is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld };
+        var input = new RetreatInput(share, loss, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = combat is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld, PackHeals = !session.State.Policy.Role.CastsInTheField };
         var decided = _retreat.Decide(in input);
         if (_retreat.ChangedSince(in input, in decided))
         {
@@ -278,7 +278,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>A travel leg's walk asks the hunt's rule (<see cref="JourneyFacts.WalkLeave"/>): the reason she leaves, or null.</summary>
-    private string? WalkLeaves(IGameSessionView session, int line, string lineWhy) => RetreatDue(session, "walk", walk: (line, lineWhy)) ? _retreatWhy : null;
+    private string? WalkLeaves(IGameSessionView session, int line, string lineWhy) => RetreatGoes(session, "walk", walk: (line, lineWhy)) ? _retreatWhy : null;
 
     private string _fightRaceWhy = string.Empty;
     private (LosingRaceInput Input, LosingRaceAnswer Answer)? _raceHeldRead; // the race read held at the last FightRaceLost, for the retreat line
@@ -491,7 +491,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        if (RetreatDue(session, "upkeep heal", nothingPaid: true))
+        if (RetreatGoes(session, "upkeep heal", nothingPaid: true))
         {
             _healRetreatAskedAt = double.NaN;
             NoteWhy(RetreatWhy);
@@ -564,7 +564,8 @@ public sealed partial class AutopilotScenario
         var eligible = _state is AutopilotState.KnownState or AutopilotState.Upkeep or AutopilotState.Buff;
         if (!eligible || Classify(session.State, _ground) != AutopilotPlace.Ground)
         {
-            if (_state == AutopilotState.Travel && (ReferenceEquals(_spec, RungHomeSpec) || ReferenceEquals(_spec, RecallHomeSpec)) && Classify(session.State, _ground) != AutopilotPlace.Home
+            var sent = session.State.Policy.Role.HomeByCommand && ReferenceEquals(_spec, RecallHomeSpec); // his recall home is /lifestone already, and ACE refuses a second while the first holds his hands
+            if (_state == AutopilotState.Travel && !sent && (ReferenceEquals(_spec, RungHomeSpec) || ReferenceEquals(_spec, RecallHomeSpec)) && Classify(session.State, _ground) != AutopilotPlace.Home && WayHomeLasts(session)
                 && LastResortNoWayHome(session, _spec!.Name, "on the way home the guard finds her under its line with no Heal Self and no drain payable") is { } leave)
             {
                 return leave; // M6 8: the way home she is dying on is no way home
@@ -581,7 +582,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        if (!RetreatDue(session, "guard: " + state, nothingPaid: !race, raceLost: race))
+        if (!RetreatGoes(session, "guard: " + state, nothingPaid: !race, raceLost: race))
         {
             return null;
         }

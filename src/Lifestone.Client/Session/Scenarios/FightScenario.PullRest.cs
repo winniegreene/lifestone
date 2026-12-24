@@ -206,7 +206,7 @@ public sealed partial class FightScenario
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), standing in peace, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
+                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), {(!standing && RestPolicy.PostureOf(session.State) == RestPosture.Lie ? "lying down" : "standing")} in peace, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
         _phase = Phase.PullRest;
         if (PullRestPressDue(session, clock) is >= 0 and var first)
         {

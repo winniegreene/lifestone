@@ -578,6 +578,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
         _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
+        _context.Facts.WayHomeShort = WayHomeShort;
         _context.Facts.ComingRead = GuardComing; // M6 fight as they come (docs/session.md section 196): a travel leg's walk prices a creature that will catch her with the guard's own numbers
         _context.Facts.WakeRace = GuardWakeRace; // the wake rule judges a group by the guard's own race, on the quest steps' walks too
         _context.Facts.WakeRead = GuardWakeComing;
@@ -1578,7 +1579,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus VitalsStep(IGameSessionView session, double now)
     {
         var keeper = _context.Keeper!;
-        if (_healOnly && !_retreatHeal && _state == AutopilotState.Upkeep && RetreatDue(session, "upkeep heal"))
+        if (_healOnly && !_retreatHeal && _state == AutopilotState.Upkeep && RetreatGoes(session, "upkeep heal"))
         {
             NoteWhy(RetreatWhy);
             return TakeRetreat(_retreatWhy); // M6 6 F2: the keeper's pass in place cannot outheal what comes in: home

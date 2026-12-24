@@ -7,6 +7,7 @@ using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Vitals;
 using Lifestone.Data.Magic;
+using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
@@ -38,6 +39,43 @@ public sealed class AutopilotGuardFieldHealTests
         Assert.True(held > 0 && !guard.Holding);
         Assert.Equal((0, CombatModes.Melee), (guard.Casts, rig.Session.State.Self.Qualities.CombatMode));
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind is FakeSendKind.ChangeCombatMode or FakeSendKind.CastTargetedSpell or FakeSendKind.CastUntargetedSpell);
+    }
+
+    /// <summary>
+    /// With nothing to heal him the race is read with no heal: two health a second from 60 is lost while his health still lasts the 15.06 seconds of /lifestone, and the leave is asked. With the leave shut the guard says that nothing is
+    /// paid. A scratch from the same creature asks neither: an empty pack alone sends him nowhere.
+    /// </summary>
+    [Theory]
+    [InlineData(2u, true, true, false)]
+    [InlineData(2u, false, false, true)]
+    [InlineData(0u, true, false, false)]
+    public void An_empty_pack_under_attack_asks_for_the_leave_only_when_the_race_is_lost(uint aHit, bool open, bool raceLost, bool nothingPaid)
+    {
+        var (rig, guard) = Make(new FieldHealRig(aHit > 0 ? 60u : 30u, 60));
+        guard.LeaveRoad = () => (open, "the road of the test");
+        var next = rig.Now;
+        var (lost, paid, health) = (false, false, 0u);
+        rig.Run(40, () =>
+        {
+            if (lost || paid)
+            {
+                return;
+            }
+
+            if (rig.Now >= next)
+            {
+                next = rig.Now + 1;
+                rig.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.03, Math.Max(aHit, 1), 4, false, 0));
+                rig.SetHealth(rig.Health - aHit);
+            }
+
+            guard.Step(rig.Session, rig.Now, "travel");
+            (lost, paid, health) = (guard.RaceLost, guard.NothingPaid, rig.Health);
+        });
+        Assert.Equal((raceLost, nothingPaid), (lost, paid));
+        Assert.True(aHit == 0 || health > 2 * RemedyTimes.Lifestone || nothingPaid, $"asked at {health} health");
+        Assert.Equal((0, false), (rig.Used.Count, guard.Holding));
+        Assert.DoesNotContain(rig.Lines(AutopilotScenario.LogCategory), x => x.Contains("her mana pays no heal", StringComparison.Ordinal) || x.Contains("Lifestone Recall's cast", StringComparison.Ordinal));
     }
 
     [Fact]

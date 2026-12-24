@@ -725,6 +725,12 @@ public sealed class JourneyFacts
     public Func<IGameSessionView, int, string, string?>? WalkLeave { get; set; }
 
     /// <summary>
+    /// Why his health does not last the way home that binds his hands (/lifestone), or null when it does or the way home is a spell. A leg's retreat asks it whatever sent it, and walks back where it does not. Unset (a plain
+    /// journey): nothing reads the race, and the command is sent.
+    /// </summary>
+    public Func<IGameSessionView, string?>? WayHomeShort { get; set; }
+
+    /// <summary>
     /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway on a travel leg (its derived incoming, its largest hit, its known health and
     /// her seconds to kill it), asked by a travel leg's walk for the race with it (<see cref="Vitals.AsTheyCome"/>) with the session, the clock, its guid, its distance, whether its name is heard attacking her, and its chase in words; null
     /// when not read (no guard is built yet, the state is not one a travel leg runs in). The autopilot sets it beside <see cref="Race"/>; a plain journey keeps it off, and the leg then runs past as before.

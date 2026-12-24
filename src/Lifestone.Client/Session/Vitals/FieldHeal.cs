@@ -84,6 +84,9 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <summary>True while a kit or a drink is being used: he can not swing, and a second one would be refused.</summary>
     public bool Pending => _action is not null;
 
+    /// <summary>True while the pack is set aside after <see cref="MaxRefusals"/> refusals: nothing of it can be used now, whatever <see cref="Look"/> names.</summary>
+    public bool Aside(double clock) => clock < _asideUntil;
+
     /// <summary>True while the server is asked what a thing of the pack gives back.</summary>
     public bool Asking => _ask is { IsCompleted: false };
 
@@ -255,7 +258,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
         Learn(session, clock);
         var q = session.State.Self.Qualities;
-        if (clock < _asideUntil || !q.TryGetVitalLevels(_max, out var health, out var healthMax) || (health == 0 && vital == Remedies.Health))
+        if (Aside(clock) || !q.TryGetVitalLevels(_max, out var health, out var healthMax) || (health == 0 && vital == Remedies.Health))
         {
             return false;
         }

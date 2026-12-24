@@ -190,6 +190,9 @@ internal sealed partial class AutopilotVitalsGuard
         _holdOffUntil = Math.Max(_holdOffUntil, HoldOffEnd(clock));
     }
 
+    /// <summary>The leave the race asked for is not taken: the flag and the hold off are down, so he heals again at once.</summary>
+    public void LeaveRefused() => (RaceLost, _holdOffUntil, _holdOffLogged) = (false, double.NegativeInfinity, false);
+
     /// <summary>The hold off's end from <paramref name="clock"/>: <see cref="HoldOffSeconds"/> after her hands are free of the cast in flight the last race read (<see cref="HandsBusy"/>), as the recall cannot be cast before.</summary>
     private double HoldOffEnd(double clock) => Math.Max(clock, _handsFreeAt) + HoldOffNow;
 
@@ -381,6 +384,7 @@ internal sealed partial class AutopilotVitalsGuard
             KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? "her bolts land on none of them" : null),
             KillDetail = detail,
             HealPaid = healPaid, // a heal her mana cannot pay sustains nothing
+            NoHealWhy = session.State.Policy.Role.CastsInTheField ? null : "the pack holds nothing to heal with now",
             BoltSeconds = BoltSecondsNow(session, out _),
             Each = _eachCount > 0 ? _each.AsSpan(0, _eachCount).ToArray() : default, // the kills about to land (the owner's ruling of 2026-11-24)
         };
@@ -1185,6 +1189,8 @@ internal sealed partial class AutopilotVitalsGuard
                 ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : answer.NotYet ? $"not judged yet at this health and the next bolt fits: she stays and fights, the hold released for {FightOnSeconds:0.#} s" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
                 : answer.NotYet && answer.Held ? "not judged yet at this health: she stays and fights, the heal first"
                 : answer.Held ? "the race is held, she outlasts the kills: the heal goes first, and the bolts after it (M5 D88); no leave"
+                : answer.NoWayOut ? "the way out takes longer than the health lasts: no leave, the fight goes on"
+                : !input.HealPaid ? "the state goes on"
                 : answer.Losing ? "one more heal still leaves the way out paid, so it goes" : "the heal goes";
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: race at health {health}/{max}: {words}: {then} (M6 14 the losing race)"));
         }
@@ -1207,7 +1213,7 @@ internal sealed partial class AutopilotVitalsGuard
             if (!string.Equals(_raceLogged, road, StringComparison.Ordinal))
             {
                 _raceLogged = road;
-                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: the race is lost at health {health}/{max}: {words}; but no leave from here ({road}): she heals on, which only slows the loss (M6 14 the losing race)"));
+                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: the race is lost at health {health}/{max}: {words}; but no leave from here ({road}): {(input.HealPaid ? "she heals on, which only slows the loss" : "the state goes on")} (M6 14 the losing race)"));
             }
 
             return false;

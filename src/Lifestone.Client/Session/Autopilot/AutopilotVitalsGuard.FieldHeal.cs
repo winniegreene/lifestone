@@ -6,8 +6,8 @@ using Lifestone.Client.Session.Vitals;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// The guard of a role that casts nothing in the field: the same line and the same race, with a kit or a drink of the pack for the heal (<see cref="FieldHeal"/>). With neither it holds no state: he rests at the next state's
-/// start, where the vitals keeper lies him down.
+/// The guard of a role that casts nothing in the field: the same line and the same race, with a kit or a drink of the pack for the heal (<see cref="FieldHeal"/>). With neither it holds no state and the race is read with no heal:
+/// lost, the leave is asked as hers is. He rests at the next state's start and in the survival layer's wait, where the vitals keeper lies him down.
 /// </summary>
 internal sealed partial class AutopilotVitalsGuard
 {
@@ -24,21 +24,52 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         _fieldHeal.Learn(session, clock);
-        if (!_emergency.Wanted(health, max, read.PerSecond, clock, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock))))
+        var wanted = _emergency.Wanted(health, max, read.PerSecond, clock, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)));
+        if (!wanted)
         {
             _noCasterLogged = false;
-            return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
+            if (!RaceMayMatter(clock, health, in read))
+            {
+                return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
+            }
         }
 
         var pick = _fieldHeal.Look(session, health, max, in read);
-        if (pick.Use is not { } use)
+        var none = pick.Use is null || _fieldHeal.Aside(clock);
+        var (healPerSecond, healSeconds, _) = none ? default : Priced(in pick);
+        if (!wanted)
         {
+            // /lifestone takes 15 s, and the health it needs can stand over the line he heals at: the leave is asked while his health still lasts it, as in a hunt
+            if (!RaceHandedOver(clock, health, max, RaceInput(session, clock, health, healPerSecond, healSeconds, !none)))
+            {
+                Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
+            }
+
+            return false;
+        }
+
+        if (none)
+        {
+            NothingPaid = false;
+            if (_fieldHeal.Asking)
+            {
+                return Holding = false; // the server is still to say what he holds gives back
+            }
+
             if (!_noCasterLogged)
             {
                 _noCasterLogged = true;
                 _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, with no healing kit and no health drink to use, and {session.State.Policy.Role.Title} casts nothing in the field: the state goes on");
             }
 
+            var bare = RaceInput(session, clock, health, 0, 0, false);
+            if (RaceHandedOver(clock, health, max, bare))
+            {
+                return false;
+            }
+
+            // An empty pack alone sends him nowhere: beside a creature that scratches him he fights on and rests after. A race that is lost and that no leave took asks the retreat rule.
+            NothingPaid = bare.IncomingAllPerSecond > 0 && LosingRace.Decide(in bare) is { Lost: true } or { NoWayOut: true };
             return Holding = false;
         }
 
@@ -47,7 +78,6 @@ internal sealed partial class AutopilotVitalsGuard
             return true;
         }
 
-        var (healPerSecond, healSeconds, _) = Priced(in pick);
         if (RaceHandedOver(clock, health, max, RaceInput(session, clock, health, healPerSecond, healSeconds, true)))
         {
             return false;
@@ -56,6 +86,10 @@ internal sealed partial class AutopilotVitalsGuard
         NothingPaid = false;
         return Holding = _fieldHeal.Step(session, clock, in read, place);
     }
+
+    // The hunt's own bound for reading the race
+    private bool RaceMayMatter(double clock, uint health, in IncomingRead read) => RecallWayOut.MayMatter(
+        health, Math.Max(read.PerSecond, MeasuredLoss(clock)), Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock)), 0, _wayOutSeconds);
 
     private FieldHeal NewFieldHeal(IGameSessionView session) =>
         new(_log, AutopilotScenario.LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
@@ -66,7 +100,7 @@ internal sealed partial class AutopilotVitalsGuard
         _fieldHeal ??= NewFieldHeal(session);
         _fieldHeal.Learn(session, clock);
         var read = _watch.Read(clock);
-        return Priced(_fieldHeal.Look(session, health, max, in read));
+        return _fieldHeal.Aside(clock) ? (0, 0, false) : Priced(_fieldHeal.Look(session, health, max, in read));
     }
 
     private static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)

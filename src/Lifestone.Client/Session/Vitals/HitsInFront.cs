@@ -1,3 +1,4 @@
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.World;
@@ -17,7 +18,7 @@ public sealed class HitsInFront
     private double _at = double.NegativeInfinity;
     private double _largest;
 
-    /// <summary>The largest hit of the creatures within <see cref="FightScenario.SecondAttackerMetres"/> of him, 0 with none.</summary>
+    /// <summary>The largest hit of the hostile creatures within <see cref="FightScenario.SecondAttackerMetres"/> of him, 0 with none.</summary>
     /// <param name="session">The session.</param>
     /// <param name="clock">The session clock.</param>
     public double Largest(IGameSessionView session, double clock)
@@ -37,7 +38,7 @@ public sealed class HitsInFront
         var origin = here.ToGlobal();
         foreach (var o in state.Objects.All)
         {
-            if (session.Live.At(o) is { } at && at.ToGlobal().DistanceTo(origin) <= FightScenario.SecondAttackerMetres && CreatureFacts.All.Find(o.Weenie.WeenieClassId) is { } fact)
+            if (HostileCreatureFeed.IsHostile(o, state.Self.Guid) && session.Live.At(o) is { } at && at.ToGlobal().DistanceTo(origin) <= FightScenario.SecondAttackerMetres && CreatureFacts.All.Find(o.Weenie.WeenieClassId) is { } fact)
             {
                 _largest = Math.Max(_largest, _line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? "creature", fact, clock).LargestHit);
             }

@@ -90,7 +90,7 @@ public sealed partial class AutopilotScenario
             _log.Info(LogCategory, $"survival: {StateName(_state)}: {report}");
         }
 
-        if (decided.Verdict == SurvivalVerdict.Leave)
+        if (decided.Verdict == SurvivalVerdict.Leave && WayHomeLasts(session))
         {
             return SurvivalLeave(session, in decided);
         }
@@ -146,12 +146,13 @@ public sealed partial class AutopilotScenario
         var manaPercent = mana * 100.0 / manaMax;
         var leaveMode = _options.GroundRules?.Settings.LeaveWithoutMana ?? LeaveWithoutManaMode.Off;
         var payableRead = true;
-        if (attacked && (leaveMode != LeaveWithoutManaMode.Off || manaPercent < lines.LeaveMana) && _guard is { } guard && guard.AssessHeal(session, out _, out var canPay))
+        var noMana = !session.State.Policy.Role.CastsInTheField;
+        if (attacked && (noMana || leaveMode != LeaveWithoutManaMode.Off || manaPercent < lines.LeaveMana) && _guard is { } guard && guard.AssessHeal(session, out _, out var canPay))
         {
             payableRead = canPay;
         }
 
-        var payable = manaPercent < lines.LeaveMana ? payableRead : true; // the mana line's own reading: a heal is assumed payable at or over the line
+        var payable = noMana || manaPercent < lines.LeaveMana ? payableRead : true; // the mana line's own reading: a heal is assumed payable at or over the line
 
         if (attacked)
         {
@@ -180,6 +181,7 @@ public sealed partial class AutopilotScenario
             MayLeaveRace = down is null && RaceLeaveState(),
             MayWait = down is null && !SurvivalRule.KeepsItsOwnBars(_state) && _context.Keeper is not null && _clock >= _survivalAsideUntil,
             ManaWaitAside = _clock < _survivalManaAsideUntil,
+            SpendsNoMana = noMana,
             MayLeave = down is null && _state == AutopilotState.Trip,
             InFight = false,
             Attackers = _survivalAttackers,

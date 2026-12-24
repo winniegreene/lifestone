@@ -54,6 +54,24 @@ public sealed class VitalsKeeperFieldHealTests
         Assert.StartsWith("actions-cap", keeper.Why, StringComparison.Ordinal);
     }
 
+    /// <summary>While the refused pack is set aside he lies down, and does not stand waiting for it.</summary>
+    [Fact]
+    public void He_rests_while_a_refused_kit_is_set_aside()
+    {
+        var rig = new FieldHealRig(15, 60, mode: CombatModes.NonCombat) { Refusal = 0x1D }.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 9).Enter();
+        var keeper = Keeper(rig);
+        Assert.False(keeper.NeedsFor(new VitalsNeeds()));
+        var (aside, resting) = (0, 0);
+        rig.Run(30, () =>
+        {
+            keeper.Step(rig.Now);
+            aside += rig.R.H.Net.Of(FakeSendKind.UseWithTarget).Count == FieldHeal.MaxRefusals ? 1 : 0;
+            resting += keeper.State == VitalsKeeperState.Resting ? 1 : 0;
+        });
+        Assert.True(aside > 0 && resting > 0, $"{aside} steps set aside, {resting} at rest");
+        Assert.Contains(rig.Lines(VitalsKeeper.LogCategory), x => x.Contains("rest for health", StringComparison.Ordinal) && x.Contains("posture lie", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void With_nothing_to_use_he_lies_down_until_the_line_a_recovery_starts_at()
     {

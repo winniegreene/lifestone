@@ -406,7 +406,7 @@ public sealed partial class VitalsKeeper
 
         Needs = needs;
         Why = null;
-        _actions = 0;
+        (_actions, _packUses) = (0, 0);
         _postureFailed = false; // M6 7 AO: a posture that failed is named and tried again once a pass, never in a loop
         _postureLost = 0;
         _healActive = false;
@@ -500,9 +500,9 @@ public sealed partial class VitalsKeeper
 
         _unknownSince = double.NaN;
         Note(h, hMax, s, sMax, m, mMax);
-        if (_actions >= MaxActionsPerPass)
+        if (Math.Max(_actions, _packUses) >= MaxActionsPerPass)
         {
-            return Block("actions-cap", $"{_actions} actions were sent in one pass and a need is still not met ({Shares()})");
+            return Block("actions-cap", $"{Math.Max(_actions, _packUses)} actions were sent in one pass and a need is still not met ({Shares()})");
         }
 
         // A Mana or Stamina Potion was confirmed: the next look waits for the vital's update (bounded, named on failure).
@@ -1001,7 +1001,7 @@ public sealed partial class VitalsKeeper
 
         _healActive = true;
         var at = string.Create(CultureInfo.InvariantCulture, $"health {pct:0}% ({hMax - h} missing; below {_recovery.BelowPercent}%, until {_recovery.UntilPercent}%)");
-        if (_fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
+        if (_fieldHeal.Aside(now) || _fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
         {
             if (_fieldHeal.Asking)
             {
@@ -1031,7 +1031,7 @@ public sealed partial class VitalsKeeper
         _fieldStamina ??= new FieldHeal(_log, LogCategory, Remedies.Stamina) { KitChance = (_recovery.Chance, _recovery.FloorChance) };
         var nothing = default(IncomingRead);
         _fieldStamina.Learn(_session, now);
-        if (_fieldStamina.Look(_session, s, sMax, in nothing).Use is null)
+        if (_fieldStamina.Aside(now) || _fieldStamina.Look(_session, s, sMax, in nothing).Use is null)
         {
             return _fieldStamina.Asking ? State = VitalsKeeperState.Working : null;
         }
@@ -1044,16 +1044,17 @@ public sealed partial class VitalsKeeper
         return UseFromPack(_fieldStamina, now);
     }
 
-    // Each use counts toward the pass's cap, so one refused over and over ends the pass by name
+    // The uses have the pass's cap to themselves, so one refused over and over ends the pass by name; he rests while the pack is set aside
     private VitalsKeeperState UseFromPack(FieldHeal pack, double now)
     {
         var before = pack.Sent;
         _ = pack.Step(_session, now, default, "vitals");
-        _actions += pack.Sent - before;
+        _packUses += pack.Sent - before;
         return State = VitalsKeeperState.Working;
     }
 
     private FieldHeal? _fieldHeal, _fieldStamina;
+    private int _packUses;
 
     private VitalsKeeperState UseKit(uint kit, int uses, double chance, string at)
     {
