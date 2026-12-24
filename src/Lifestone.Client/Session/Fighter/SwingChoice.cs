@@ -61,6 +61,8 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
 
     private const string LogCategory = "swing";
 
+    private const uint Punch = 0x1; // ACE's AttackType.Punch
+
     /// <summary>
     /// The powers worth swinging at: the top of each of ACE's three stamina ranges, just under 0.33 and 0.66 and the whole bar (<c>Player_Melee.GetPowerRange</c>). The first is also just under the bar at which a sword that does
     /// both slashes instead of thrusting. Inside a range more power is always more a second: the damage grows as power + 0.5 and the time as the animation + power, and no animation of his is under 0.5 s.
@@ -163,6 +165,7 @@ public sealed class SwingChoice(DatSet? dats, ILogSink log, double margin = Swin
     {
         var power = o.Power <= 0 ? "weak" : o.Power <= Powers[0] ? "light" : o.Power <= Powers[1] ? "medium" : "full";
         var height = o.Height switch { AttackHeight.High => "high", AttackHeight.Low => "low", _ => "at the middle" };
-        return $"{power} {(SwingMath.IsThrust(o.Motion.AttackType) ? "thrust" : "slash")} aimed {height}";
+        var swing = SwingMath.IsThrust(o.Motion.AttackType) ? "thrust" : (o.Motion.AttackType & Punch) != 0 ? "punch" : "slash";
+        return $"{power} {swing} aimed {height}";
     }
 }

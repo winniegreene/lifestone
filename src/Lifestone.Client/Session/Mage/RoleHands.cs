@@ -20,7 +20,6 @@ public static class RoleHands
 {
     private const uint MeleeWeaponType = 0x1;
     private const uint OneHanded = (uint)EquipMask.MeleeWeapon, ShieldSlot = (uint)EquipMask.Shield;
-    private const uint WeaponType = 353; // ACE's PropertyInt.WeaponType, sent with an appraisal
     private const int Sword = 2; // ACE's WeaponType.Sword
 
     /// <summary>The slots of the main hand: one item holds one of them at a time (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
@@ -102,7 +101,7 @@ public static class RoleHands
             return true;
         }
 
-        return c.Appraisal?.Int(WeaponType) is { } kind ? kind == Sword : c.Name.Contains("Sword", StringComparison.Ordinal);
+        return c.Appraisal?.Int(AppraisalIds.WeaponType) is { } kind ? kind == Sword : c.Name.Contains("Sword", StringComparison.Ordinal);
     }
 
     /// <summary>True for the weapon the role's Academy gave it, before the oil or after (<see cref="CharacterRole.OilCrafts"/>).</summary>

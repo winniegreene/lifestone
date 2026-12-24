@@ -61,6 +61,9 @@ public static class SwingSheetLive
     /// <summary>The time ACE swings a weapon at that states none (<c>WorldObject_Weapon.defaultSpeed</c>): 34 melee weapons of the world, and 59 state 0 (SELECT weenie_properties_int type 49).</summary>
     private const int DefaultTime = 40;
 
+    /// <summary>ACE's WeaponType.Unarmed.</summary>
+    private const int FistWeapon = 1;
+
     /// <summary>What a mastered weapon adds to his damage rating (<c>DamageEvent</c>'s HeritageMod): every weapon but the ones that say they are tough to master, by the server's universal_masteries.</summary>
     private const int Mastery = 5;
 
@@ -94,6 +97,11 @@ public static class SwingSheetLive
         if (!state.Appraisals.TryGet(main.Guid, out var a) || a.Weapon is not { } w)
         {
             return new(null, [$"TODO(swing-weapon-unread): the {main.Name} has not been appraised: its damage, speed and offence are not known"]) { Reading = WeaponReading.Needed };
+        }
+
+        if (a.Int(AppraisalIds.WeaponType) == FistWeapon)
+        {
+            stance = CombatStances.HandCombat; // with a shield too (Creature.GetWeaponStance, AddShieldStance); ACE sends a weapon's kind, not its combat style
         }
 
         var q = state.Self.Qualities;
