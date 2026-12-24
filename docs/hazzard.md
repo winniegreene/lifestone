@@ -540,13 +540,15 @@ reason whenever it changes. He takes kits and drinks off a corpse whatever they 
 leave him (`RemedyLines.Wants`). They count as much as bought ones, and his fight takes the best first, wherever it is from.
 
 **How many.** As many as last to the next trip that is due anyway (`PackBudgetRule.SupplyMinutes`, 75 minutes). Each visit
-measures what the hunt used (`PackRoomMemory`), a kit by its uses. Until then, and however little it measures, his stock
-lasts a model's hour (`TODO(fighter-supply-floor)`): kits for 23 times his full health, stamina drinks for twice his full
-stamina, and behind the kits the health drinks that fill him twice from the line he heals at. The first two are
-`tools\fight-sim.ps1 matchup 1627` at level 12 under the bot's round, with 61 health and 82 stamina. Three Tusker Crimsonbacks
-at a time take 9.0 health in 20.1 seconds and one takes 4.6 stamina of his swings in 6.7, while 0.32 health and 3.23
-stamina come back every 5 seconds. An attack on him takes a point of stamina besides, and his rests give that back. At that
-level it comes to 4 Adept kits, 4 Stamina Tinctures and 2 Potions of Healing. His settings file can name each count
+measures what the hunt used (`PackRoomMemory`), a kit by its uses, and on a new ground the last one's use counts until a
+visit has measured the new one. Until then, and however little it measures, his stock lasts a model's hour
+(`TODO(fighter-supply-floor)`): kits for 23 times his full health, stamina drinks for twice his full stamina, and behind the
+kits the health drinks that fill him twice from the line he heals at. The first two are `tools\fight-sim.ps1 matchup 1627` at
+level 12 under the bot's round, with 61 health and 82 stamina. Three Tusker Crimsonbacks at a time take 9.0 health in 19.0
+seconds and one takes 4.6 stamina of his swings in 5.6, while 0.32 health and 3.23 stamina come back every 5 seconds. The
+hour is of fight after fight, so the 1.07 seconds the report gives from a kill to his next swing are added to each time. An
+attack on him takes a point of stamina besides, and his rests give that back. At that level it comes to 4 Adept kits,
+4 Stamina Tinctures and 2 Potions of Healing. His settings file can name each count
 (`healing_kits_to_carry`, `stamina_drinks_to_carry`, `health_drinks_to_carry`), and 0 is none.
 
 **When he goes for more.** The kits call the trip, with less than half a kit's uses left. The drinks call none, or the

@@ -1306,7 +1306,7 @@ public static class GroundCatalog
                 ExitPortalCellsClearance = exitCellsClearance,
                 WayIn = wayIn,
                 Scriveners = [.. ScrivenerCatalog.Default.VendorsIn(home.Town).Where(c => !vendors.Any(v => v.Wcid == c.Wcid))], // M6 1 c (D40): the home town's catalog scriveners join the vendor view (additive; a profile's own wins)
-                Healers = HealerCatalog.Default.VendorsIn(home.Town),
+                Healers = [.. HealerCatalog.Default.VendorsIn(home.Town).Select(h => vendors.FirstOrDefault(v => v.Guid == h.Guid) is { } own ? own with { Sells = h.Sells } : h)], // one who also stands in the file buys loot there: a visit that buys from him sells to him too
             };
             for (var i = 0; i < jumps.Count; i++)
             {

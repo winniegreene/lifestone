@@ -110,7 +110,8 @@ public sealed record CharacterRole
         CastsInTheField = false,
         HomeByCommand = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
-        // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 20.1 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina and 6.67 s and 3.23 come back every 5 s, 157 an hour
+        // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 19.0 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina in 5.6 s and 3.23 come back every 5 s, 157 an hour.
+        // Both hours are of fight after fight: the report's 1.07 s from a kill to his next swing are added to each time
         Remedies = new RoleRemedies(HealthFills: 23, StaminaFills: 2, DrinkHeals: 2),
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,

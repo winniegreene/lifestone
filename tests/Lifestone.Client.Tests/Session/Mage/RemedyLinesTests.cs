@@ -126,6 +126,18 @@ public sealed class RemedyLinesTests
         Assert.Equal((true, false), (him.Check().IsTrip, him.Check().IsUnderStop));
     }
 
+    /// <summary>His last ground asked for no heal. That says nothing of this one, so with nothing left he goes at once; what the last one took still sizes the stock.</summary>
+    [Fact]
+    public void Another_grounds_fights_do_not_say_that_these_need_no_heal()
+    {
+        var him = new Him();
+        PackRoomMemory.For(him.State).Carry(new SupplyUse("holtburg-redoubt", 12, 60, new Dictionary<uint, int> { [Tincture] = 9 }, 1));
+
+        Assert.Equal((true, true), (him.Check().IsTrip, him.Check().IsUnderStop));
+        Assert.Equal((Tincture, 12), him.Choice(RemedyKind.Stamina));
+        Assert.Contains(him.Counters.RemedyLines!.Why(), w => w.EndsWith("measured 540.0 points an hour on holtburg-redoubt", StringComparison.Ordinal));
+    }
+
     /// <summary>The least a trip is worth is three of the cheapest kit: of the five he keeps, the one of the trip line and half of the other four.</summary>
     [Fact]
     public void No_trip_is_called_that_his_purse_cannot_use()

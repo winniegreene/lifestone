@@ -31,8 +31,10 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     /// <summary>His use an hour as the last count read it; zero before his visits measured any.</summary>
     public RemedyUseAnHour Measured { get; private set; }
 
-    /// <summary>True once a visit measured what he uses.</summary>
+    /// <summary>True once a visit measured what he uses. The use of the last ground sizes the stock on a new one, until a visit measures that.</summary>
     public bool IsMeasured => _record is not null;
+
+    private bool IsMeasuredHere => _record?.Ground == ground.Key;
 
     /// <summary>A number that changes with a ware or a count of a line.</summary>
     public int Version { get; private set; }
@@ -166,10 +168,10 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     }
 
     /// <summary>
-    /// True when nothing is left that heals him in a fight and his fights ask for it: he used some since a visit measured, or none has measured yet and what he began with is gone. The line that calls his trips then stands under its stop line,
-    /// and the trip is urgent.
+    /// True when nothing is left that heals him in a fight and the fights of this ground ask for it: a visit measured that he used some here, or none has measured this ground yet. The line that calls his trips then stands under its stop
+    /// line, and the trip is urgent.
     /// </summary>
-    private bool NoneLeft => _amount[(int)RemedyKind.Kit] == 0 && _amount[(int)RemedyKind.Health] == 0 && (!IsMeasured || Measured.KitUses > 0 || Measured.HealthPoints > 0);
+    private bool NoneLeft => _amount[(int)RemedyKind.Kit] == 0 && _amount[(int)RemedyKind.Health] == 0 && (!IsMeasuredHere || Measured.KitUses > 0 || Measured.HealthPoints > 0);
 
     private void ReadHim(PlayerQualities q)
     {
@@ -297,7 +299,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
             var use = kind == RemedyKind.Kit
                 ? string.Create(c, $"{x.Use.Chance:P1} of the time, {x.Use.Heal:0.0} health each, {HealPick.Sustained(x.Use):0.0} a second at {RemedyPick.At(in _him).Health} of {_him.HealthMax} health with Healing {_him.Healing}")
                 : string.Create(c, $"{x.Use.Heal:0.0} each, {HealPick.Sustained(x.Use):0.0} a second");
-            yield return string.Create(c, $"{name}: {x.Ware.Name} at {x.Price}, {(x.Paid ? "the best the trip's money buys" : "the cheapest for what it gives, the trip's money is short")}: {use}; holds {x.Held} of {x.Keep}, {(IsMeasured ? string.Create(c, $"measured {measured:0.0} {(kind == RemedyKind.Kit ? "uses" : "points")} an hour") : "not measured yet")}");
+            yield return string.Create(c, $"{name}: {x.Ware.Name} at {x.Price}, {(x.Paid ? "the best the trip's money buys" : "the cheapest for what it gives, the trip's money is short")}: {use}; holds {x.Held} of {x.Keep}, {(IsMeasured ? string.Create(c, $"measured {measured:0.0} {(kind == RemedyKind.Kit ? "uses" : "points")} an hour{(IsMeasuredHere ? string.Empty : $" on {_record!.Ground}")}") : "not measured yet")}");
         }
     }
 }
