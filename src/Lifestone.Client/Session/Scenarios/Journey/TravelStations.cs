@@ -775,9 +775,9 @@ public sealed class BindStation : IStation
 
             Stage = "tie";
             CasterSwap? swap = null;
-            if (FighterTemplate.ForName(Context.Character) is { HasMagic: true })
+            if (FighterTemplate.ForName(Context.Character) is { HasMagic: true } fighter)
             {
-                swap = CasterSwap.ForCharacter(Context.Character, S.Actions, S.State, Context.Log);
+                swap = CasterSwap.InTheField(S.Actions, S.State, fighter, Context.Log);
                 Require(swap is not null, "bind: no caster swap for " + Context.Character);
                 foreach (var h in RunSwap(swap!, SwapDirection.In, "swap-in"))
                 {

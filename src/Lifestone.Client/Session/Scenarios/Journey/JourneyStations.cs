@@ -113,7 +113,7 @@ public static class JourneyStations
         Refuse(options.Errors, "--vitals-* / --heal-*");
 
         // The fighters cast their heals and transfers through their caster swap (P5a C1b); the mage (no fighter template) casts with its own wand: null.
-        var swap = CasterSwap.ForCharacter(plan.Character, session.Actions, session.State, log);
+        var swap = CasterSwap.InTheField(session.Actions, session.State, FighterTemplate.ForName(plan.Character), log);
         log.Info(JourneyVerdict.LogCategory, $"journey keeper: {plan.Character}, infight_potion={(options.InFightPotion ? "on" : "off")}, caster_swap={(swap is null ? "none" : "yes")}");
         return new VitalsKeeper(session, spells, options, log, swap) { AccountName = accountName }; // M6 1 w (closes TODO(m6-account-formula-callers) for the keeper)
     }
