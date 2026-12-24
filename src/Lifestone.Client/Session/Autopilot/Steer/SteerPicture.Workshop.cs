@@ -34,6 +34,7 @@ public static partial class SteerPicture
         {
             w.WriteStartObject("wren");
             w.WriteString("name", TestAccounts.WrenCharacter);
+            w.WriteString("guid", SteerJson.Guid(wren.Owner));
             w.WriteString("at_utc", SteerJson.Utc(wren.AtUtc));
             WriteNullable(w, "level", wren.Level);
             w.WriteString("stage", wren.Stage);

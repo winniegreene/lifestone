@@ -32,6 +32,17 @@ h1 { font-size: 30px; margin: 0; overflow-wrap: anywhere; }
 .tabs button { gap: 8px; justify-content: center; border: 0; border-bottom: 4px solid transparent; border-radius: 0;
   color: #c3d6cf; font-size: 16px; font-weight: 600; padding: 4px 22px 0; }
 .tabs svg { width: 18px; }
+#wrenview table { width: 100%; font-variant-numeric: tabular-nums; }
+#wrenview th { background: var(--slot); }
+#wrenview th, #wrenview td { padding: 7px 10px; }
+#wrenview .sectionhead { flex-wrap: wrap; }
+#wrenview .thingname { display: flex; align-items: center; gap: 8px; }
+#wrenview .thingname img { flex: none; width: 32px; height: 32px; }
+#wrenview .thingname small { display: block; color: var(--muted); }
+#wrenview .fact .big { overflow-wrap: anywhere; }
+#wrenview .filters { justify-content: space-between; }
+#wrenfind { flex: 1; }
+#wrenpack { font: inherit; min-width: 0; max-width: 100%; padding: 4px 8px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
 .tabs button[aria-selected="true"] { color: #ffdfa5; border-color: currentColor; background: #ffffff0d; }
 .tabs button:focus-visible { outline-color: #ffdfa5; outline-offset: -4px; }
 main { padding-bottom: 32px; overflow-wrap: anywhere; }
@@ -230,7 +241,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   h2 { font-size: 20px; }
   .crest { width: 26px; }
   .tabs { width: 100%; }
-  .tabs button { min-height: 44px; flex: 1; }
+  .tabs button { min-height: 44px; flex: 1; padding-inline: 4px; gap: 4px; }
+  #wrenview th, #wrenview td { padding: 6px 4px; font-size: 13px; }
+  #wrenfind { flex-basis: 100%; }
   .freshness { margin: 0; font-size: 12px; }
   .rank { grid-template-columns: 1fr; padding: 10px; }
   .rank > b { grid-area: 1 / 1; }
@@ -263,6 +276,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
       </button>
       <button role="tab" id="tabstats" aria-controls="statsview" aria-selected="false" tabindex="-1">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M4 17V10M10 17V3M16 17V7"/></svg>Stats
+      </button>
+      <button role="tab" id="tabwren" aria-controls="wrenview" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 17L12 8M6 3L10 1L18 9L14 13Z M2 16L4 18"/></svg>Wren
       </button>
     </nav>
   </div>
@@ -337,6 +353,21 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
     <summary>Salvage &amp; Wren<span></span></summary><div></div>
   </details>
   <div id="stats"></div>
+ </div>
+ <div id="wrenview" class="hidden" role="tabpanel" aria-labelledby="tabwren" tabindex="0">
+  <div id="wrensummary"></div>
+  <div id="wrendetail" class="hidden">
+   <details class="workshop"><summary>Attributes &amp; skills</summary><div id="wrenskills"></div></details>
+   <div class="sectionhead"><h2>Equipment</h2><span class="muted" id="wrenworn"></span></div>
+   <div id="wrenequipment"></div>
+   <div class="sectionhead"><h2>Inventory</h2><span class="muted" id="wrenheld"></span></div>
+   <div class="filters">
+    <input type="search" id="wrenfind" placeholder="Find an item, pack or bonus" aria-label="Find an item, pack or bonus in Wren’s inventory">
+    <select id="wrenpack" aria-label="Choose Wren’s pack"></select>
+    <label><input type="checkbox" id="wrenheavy"> Heaviest first</label>
+   </div>
+   <div id="wreninventory"></div>
+  </div>
  </div>
 </main>
 <dialog id="dlg">
@@ -892,7 +923,7 @@ async function refresh() {
     if (!r.ok) throw new Error(await r.text());
     state = await r.json();
     render();
-    refreshDoll();
+    if (!wrenShown()) refreshDoll();
   } catch (e) {
     console.info("gear: " + e.message);
     document.getElementById("when").textContent = "Gear unavailable · retrying soon";
@@ -908,12 +939,19 @@ function banners(list) {
   box.replaceChildren(...list.map(b => el("div", { class: "banner" + (b.bad ? " bad" : "") }, b.text, b.detail ? el("div", { class: "muted" }, b.detail) : null)));
 }
 
-function render() {
-  const ch = state.character || {};
-  const level = state.armour && state.armour.level !== undefined ? state.armour.level : ch.level;
-  document.getElementById("who").textContent = ch.name || "Character";
+function renderIdentity() {
+  const partner = wrenShown();
+  const ch = partner ? state?.workshop?.wren : state?.character;
+  const level = partner ? ch?.level : state?.armour?.level ?? ch?.level;
+  const name = ch?.name || (partner ? "Wren" : "Character");
+  document.getElementById("who").textContent = name;
   document.getElementById("level").textContent = level ? "Level " + level : "";
-  document.title = (ch.name || "Character") + " · Gear & Stats";
+  document.title = name + " · Gear & Stats";
+}
+
+function render() {
+  renderIdentity();
+  if (wrenShown()) renderWren();
   document.getElementById("when").textContent = "Gear checked " + new Date().toLocaleTimeString();
   const notes = [];
   if (state.offline) notes.push({ bad: true, text: "The game is not running: these are her last saved values, and no order can be sent." });
@@ -1525,29 +1563,35 @@ let statsAt = 0;
 let statsBusy = false;
 let stats = null;
 
+const tabs = ["gear", "stats", "wren"];
+function wrenShown() { return !document.getElementById("wrenview").classList.contains("hidden"); }
 function showTab(which) {
-  const toStats = which === "stats";
-  document.getElementById("gearview").classList.toggle("hidden", toStats);
-  document.getElementById("statsview").classList.toggle("hidden", !toStats);
-  document.getElementById("tabgear").setAttribute("aria-selected", String(!toStats));
-  document.getElementById("tabstats").setAttribute("aria-selected", String(toStats));
-  document.getElementById("tabgear").tabIndex = toStats ? -1 : 0;
-  document.getElementById("tabstats").tabIndex = toStats ? 0 : -1;
-  document.getElementById("when").classList.toggle("hidden", toStats);
-  document.getElementById("statswhen").classList.toggle("hidden", !toStats);
-  if (toStats) refreshStats();
-  else { setLivePaused(true); fitFrames(); }
+  for (const key of tabs) {
+    const tab = document.getElementById("tab" + key);
+    document.getElementById(key + "view").classList.toggle("hidden", key !== which);
+    tab.setAttribute("aria-selected", String(key === which));
+    tab.tabIndex = key === which ? 0 : -1;
+  }
+  document.getElementById("when").classList.toggle("hidden", which !== "gear");
+  document.getElementById("statswhen").classList.toggle("hidden", which !== "stats");
+  renderIdentity();
+  if (which === "stats") refreshStats();
+  else {
+    setLivePaused(true);
+    if (which === "wren") renderWren();
+    else { fitFrames(); refreshDoll(); }
+  }
   syncLive();
 }
-document.getElementById("tabgear").addEventListener("click", () => showTab("gear"));
-document.getElementById("tabstats").addEventListener("click", () => showTab("stats"));
-
+for (const name of tabs) document.getElementById("tab" + name).addEventListener("click", () => showTab(name));
 document.querySelector(".tabs").addEventListener("keydown", e => {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   e.preventDefault();
-  const toStats = e.key === "End" || (e.key !== "Home" && !statsShown());
-  showTab(toStats ? "stats" : "gear");
-  document.getElementById(toStats ? "tabstats" : "tabgear").focus();
+  const at = tabs.findIndex(key => document.getElementById("tab" + key).tabIndex === 0);
+  const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 :
+    (at + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  showTab(tabs[next]);
+  document.getElementById("tab" + tabs[next]).focus();
 });
 
 function statsShown() { return !document.getElementById("statsview").classList.contains("hidden"); }
@@ -1646,6 +1690,104 @@ function renderWorkshop() {
     if (scroll) contents.querySelector(".stats-table")?.scrollTo(scroll, 0);
   }
 }
+
+// This tab uses only the paired character's read-only data. Her guids never enter the order form.
+const wrenBox = id => document.getElementById("wren" + id);
+const wrenNumber = n => Number.isFinite(n) ? num(n) : "—";
+function renderWren() {
+  const office = state?.workshop;
+  const person = office?.paired && office.wren;
+  const sheet = person && state.wren;
+  const summary = wrenBox("summary");
+  wrenBox("detail").classList.toggle("hidden", !sheet);
+  if (!sheet) {
+    for (const id of ["skills", "inventory", "equipment", "pack", "held", "worn"]) wrenBox(id).replaceChildren();
+  }
+  if (!person) {
+    const message = office?.paired === false ? "This is a solo run." : office?.paired
+      ? "Waiting for Wren’s next verified reading." : "Wren’s sheet is available during a paired climb.";
+    summary.replaceChildren(el("p", { class: "banner" }, message));
+    return;
+  }
+  const note = text => el("div", { class: "muted" }, text);
+  const n = wrenNumber;
+  summary.replaceChildren(
+    el("div", { class: "sectionhead" }, el("h2", {}, "Workshop"),
+      note([person.stage === "workshop" ? null : person.stage, person.job, state.offline ? "Last saved" : "Read only", when(sheet?.at_utc || person.at_utc)].filter(Boolean).join(" · "))),
+    el("div", { class: "facts" },
+      fact("Armor tinkering", n(person.armor_tinkering)), fact("Weapon tinkering", n(person.weapon_tinkering)),
+      fact("Item tinkering", n(person.item_tinkering)), fact("Magic item tinkering", n(person.magic_item_tinkering)),
+      fact("Leadership", n(person.leadership)), fact("Burden", n(sheet?.burden))));
+  if (!sheet) {
+    summary.append(note("Only workshop totals are available. Waiting for Wren’s full character sheet."));
+    return;
+  }
+  const vital = k => Array.isArray(sheet[k]) ? sheet[k].map(n).join(" / ") : "—";
+  summary.append(el("div", { class: "facts" },
+    fact("Health", vital("health")), fact("Stamina", vital("stamina")), fact("Mana", vital("mana")),
+    fact("Total XP", n(sheet.xp)), fact("Unassigned XP", n(sheet.unassigned)), fact("Skill credits", n(sheet.credits))));
+  const attributes = ["", "Strength", "Endurance", "Quickness", "Coordination", "Focus", "Self"];
+  const columns = [{ t: "Base", n: true }, { t: "Current", n: true }];
+  wrenBox("skills").replaceChildren(
+    table([{ t: "Attribute" }, ...columns], (sheet.attributes || []).map(a =>
+      [attributes[a.id] || a.id, n(a.base), n(a.current)]), "Attributes unavailable."),
+    table([{ t: "Skill" }, ...columns, { t: "Ranks", n: true }], (sheet.skills || []).map(s =>
+      [s.name || "Skill " + s.id, n(s.base), n(s.current), n(s.ranks)]), "Skills unavailable."));
+  if (!sheet.lists_complete) {
+    summary.append(note("Reading the rest of Wren’s packs. Item lists may be incomplete."));
+  }
+  const worn = sheet.equipped || [];
+  wrenBox("worn").textContent = n(worn.length) + " worn";
+  wrenBox("equipment").replaceChildren(table([{ t: "Item" }, { t: "Slot" }, { t: "Burden", n: true }],
+    worn.map(item => {
+      const slots = (state.slots || []).filter(slot => (item.location & slot.mask) !== 0);
+      const detail = sheet.details?.[item.guid];
+      return [wrenItem(item, detail), slots.map(slot => slot.name).join(", ") || "—", n(detail?.burden)];
+    }), sheet.lists_complete ? "Nothing equipped." : "Reading equipment…"));
+  const select = wrenBox("pack");
+  const chosenPack = select.value;
+  select.replaceChildren(el("option", { value: "" }, "All packs"),
+    el("option", { value: "main" }, "Main pack (" + (sheet.pack || []).length + ")"),
+    ...(sheet.side_packs || []).map((p, i) => el("option", { value: p.guid },
+      (p.name || "Pack") + " · " + (i + 1) + " (" + (p.items || []).length + ")")));
+  if (Array.from(select.options).some(o => o.value === chosenPack)) select.value = chosenPack;
+  renderWrenInventory();
+}
+
+function wrenItem(item, detail) {
+  const src = iconUrl(iconOf(detail?.icon));
+  return el("div", { class: "thingname", title: item.guid },
+    src && el("img", { src, alt: "", loading: "lazy", onerror: e => e.target.hidden = true }),
+    el("div", {}, item.name || item.guid, detail?.bonuses?.length ? el("small", {}, detail.bonuses.join(" · ")) : null));
+}
+
+function renderWrenInventory() {
+  const sheet = state?.wren;
+  if (!sheet) return;
+  const query = wrenBox("find").value.trim().toLowerCase();
+  const rows = [];
+  const selected = wrenBox("pack").value;
+  function add(items, pack, id) {
+    if (selected && selected !== id) return;
+    for (const item of items || []) {
+      const d = sheet.details?.[item.guid];
+      const terms = [item.name, item.guid, pack, ...(d?.bonuses || [])].join(" ").toLowerCase();
+      if (terms.includes(query)) rows.push({ item, pack, d });
+    }
+  }
+  add(sheet.pack, "Main pack", "main");
+  const packs = sheet.side_packs || [];
+  packs.forEach((pack, i) => add(pack.items, (pack.name || "Pack") + " · " + (i + 1), pack.guid));
+  if (wrenBox("heavy").checked) rows.sort((a, b) => (b.d?.burden ?? -1) - (a.d?.burden ?? -1));
+  wrenBox("held").textContent = wrenNumber(rows.length) + (query ? " matching" : " carried") +
+    " · " + wrenNumber(packs.length) + (packs.length === 1 ? " side pack" : " side packs");
+  wrenBox("inventory").replaceChildren(table([{ t: "Item" }, { t: "Pack" }, { t: "Qty", n: true }, { t: "Burden", n: true }],
+    rows.map(({ item, pack, d }) => [wrenItem(item, d), pack, wrenNumber(item.stack ?? item.stack_size ?? 1), wrenNumber(d?.burden)]),
+    query ? "No matching items." : !sheet.lists_complete ? "Reading inventory…" : selected ? "This pack is empty." : "Wren’s packs are empty."));
+}
+wrenBox("find").addEventListener("input", renderWrenInventory);
+wrenBox("pack").addEventListener("change", renderWrenInventory);
+wrenBox("heavy").addEventListener("change", renderWrenInventory);
 
 function renderStats() {
   const box = document.getElementById("stats");

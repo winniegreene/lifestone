@@ -26,6 +26,16 @@ The remaining XP goes to her usual skills and attributes, with Armor Tinkering a
 
 Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach her spot beside Koji. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
 
+## Gear page
+
+The **Wren** tab is read-only. It shows her current tinkering skills, vitals, burden, XP, attributes, skills,
+equipment and the contents of each pack. Filter by pack, item or known tinkering bonus, or sort by burden.
+The **Gear** and **Stats** tabs still belong to Qwinnie.
+
+Wren publishes a separate `workshop-sheet` alongside the five-second workshop summary. Qwinnie's
+`wren` sheet checks the current run, ready character, oath, character ID and snapshot time before
+showing her data. An older client may provide only the summary. Offline readings show the saved time.
+
 ## Workshop
 
 In Holtburg, Koji stands at (74.5, 6.0) and Wren at (74.5, 3.5) in cell `0xA9B40019`. Both face 50° northeast toward the lifestone. Wren is 2.5 metres behind and to Koji's right, clear of his two portal locations. After work or shopping each returns to their own spot and heading.

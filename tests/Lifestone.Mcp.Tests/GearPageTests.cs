@@ -374,6 +374,9 @@ public sealed partial class GearPageTests : IDisposable
 
             var html = (await Send(port, $"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n")).Body;
             Assert.Contains("id=\"tabstats\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"tabwren\" aria-controls=\"wrenview\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"wrenview\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"wrenfind\"", html, StringComparison.Ordinal);
             Assert.Contains("/api/stats", html, StringComparison.Ordinal);
         }
 

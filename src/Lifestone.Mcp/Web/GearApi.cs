@@ -141,6 +141,14 @@ public sealed partial class GearApi
             if (picture["workshop"] is JsonObject workshop)
             {
                 state["workshop"] = workshop.DeepClone();
+                if (workshop["paired"] is JsonValue flag && flag.TryGetValue<bool>(out var paired) && paired &&
+                    workshop["wren"] is JsonObject summary && Text(summary["guid"]) is { } owner)
+                {
+                    var sheet = await CallAsync("sheet", new JsonObject { ["section"] = "wren" }, cancel).ConfigureAwait(false);
+                    if (Sheet(sheet) is JsonObject report && report["wren"] is JsonObject wren &&
+                        Text(wren["guid"]) == owner)
+                        state["wren"] = wren.DeepClone();
+                }
             }
             else if (picture["character"]?["guid"] is not null)
             {

@@ -69,7 +69,7 @@ public static partial class SteerPicture
     /// The sections that answer <c>done</c> to a <c>sheet</c> order naming only the section (the live play check asks each once that way, and the timed save writes them); <c>since</c> and
     /// <c>limit</c> are optional (M7 slice S2: <c>queue</c> to <c>vendor</c>, docs/instructions.md section 6). <see cref="ExamineSection"/>, which needs an item, is in <see cref="AllSections"/> only.
     /// </summary>
-    public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", ArmourSection, DollSection, RecentSection];
+    public static IReadOnlyList<string> Sections { get; } = ["skills", "attributes", "spells", "buffs", "inventory", "equipped", "wren", "quests", QueueSection, "gear", "spellbar", "nearby", "chat", "actions", "house", "vendor", ArmourSection, DollSection, RecentSection];
 
     /// <summary>
     /// Every section a <c>sheet</c> order may name: <see cref="Sections"/>, <see cref="ExamineSection"/>, which refuses an order with no <c>guid</c> (<c>no-guid</c>), <see cref="AwaySection"/>, which judges the pieces the order gives,
@@ -675,6 +675,9 @@ public static partial class SteerPicture
                     break;
                 case "inventory":
                     WriteInventory(w, session.State);
+                    break;
+                case "wren":
+                    WriteWrenSheet(w, session.State, utc);
                     break;
                 case "equipped":
                     WriteEquipped(w, session.State);
