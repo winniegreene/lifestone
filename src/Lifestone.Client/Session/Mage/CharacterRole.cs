@@ -51,6 +51,7 @@ public sealed record CharacterRole
         WeaponSkill = null,
         CastersWanted = GearFloor.CastersWanted,
         CastsInTheField = true,
+        HomeByCommand = false,
         OilCrafts = [OilCraft.Wand],
         OilsOnFirstJourney = false,
         ArmourBlock = ArmourSet.Block,
@@ -86,6 +87,7 @@ public sealed record CharacterRole
         WeaponSkill = FighterTemplate.HeavyWeapons,
         CastersWanted = 1,
         CastsInTheField = false,
+        HomeByCommand = true,
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,
@@ -146,6 +148,11 @@ public sealed record CharacterRole
     /// and his hands do not swap for a cast yet: <c>TODO(fighter-own-buffs)</c>. While it is false his own buff pass is passed over and no trip is made for what only casts burn.
     /// </summary>
     public required bool CastsInTheField { get; init; }
+
+    /// <summary>
+    /// True when its way home is the /lifestone command, which asks for no skill, no mana and no component (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d); false when it casts Lifestone Recall.
+    /// </summary>
+    public required bool HomeByCommand { get; init; }
 
     /// <summary>Why no buff pass of its own follows the buff bot's round or takes its place, for the log; null for a role that casts one.</summary>
     public string? NoOwnPass => CastsInTheField ? null : $"TODO(fighter-own-buffs): no buff pass of its own: {Title} casts nothing in the field";

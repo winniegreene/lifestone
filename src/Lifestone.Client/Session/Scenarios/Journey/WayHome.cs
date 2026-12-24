@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Travel;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
@@ -39,11 +40,17 @@ public static class WayHomeRule
     /// <param name="book">The character's spellbook in the read model.</param>
     /// <param name="routes">The travel file, whose routes say whether the ground's way in crosses portals (<see cref="HomeOnFoot"/>).</param>
     /// <param name="recallSpell">The recall spell (<see cref="RecallHome.LifestoneRecallSpell"/>).</param>
-    public static WayHomeChoice Choose(HuntingGround ground, Spellbook book, TravelRoutes routes, uint recallSpell = RecallHome.LifestoneRecallSpell)
+    /// <param name="role">The role that goes home; one whose way home is the /lifestone command needs no spell for it.</param>
+    public static WayHomeChoice Choose(HuntingGround ground, Spellbook book, TravelRoutes routes, uint recallSpell = RecallHome.LifestoneRecallSpell, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(book);
         ArgumentNullException.ThrowIfNull(routes);
+        if (role is { HomeByCommand: true })
+        {
+            return new(WayHomeKind.Recall, $"the way home of {role.Title} is the /lifestone command");
+        }
+
         if (!book.IsKnown)
         {
             return new(WayHomeKind.Recall, "the spellbook is not read yet; the recall is tried (it fails by name if the book lacks it)");

@@ -1141,7 +1141,7 @@ public sealed class RecallHomeStation : IStation
         protected override IEnumerable<ActionHandle?> Body()
         {
             // M6 item 0 a6: a character whose spellbook is read and lacks Lifestone Recall (Winnie early in the climb) walks home from an outdoor ground the profile says is reachable on foot; any other case without the recall is a loud stop by name.
-            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes);
+            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes, role: S.State.Policy.Role);
             if (way.Kind != WayHomeKind.Recall)
             {
                 Log($"way home: {way.Kind.ToString().ToLowerInvariant()}: {way.Why}");

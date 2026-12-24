@@ -26,7 +26,7 @@ public static class RecallWayOut
     public const double Seconds = CastSeconds + AceDelaySeconds;
 
     /// <summary>The seconds the way home of <paramref name="role"/> takes from the order to the teleport: her cast and the server's delay, or the whole motion of /lifestone.</summary>
-    public static double SecondsOf(CharacterRole role) => role.CastsInTheField ? Seconds : RemedyTimes.Lifestone;
+    public static double SecondsOf(CharacterRole role) => role.HomeByCommand ? RemedyTimes.Lifestone : Seconds;
 
     /// <summary>
     /// The health the way out needs: the incoming over its seconds and one largest hit, the way out's margin. The one home of the sum that the race's line (<see cref="LosingRace"/>), the retreat lines and the approach check
