@@ -538,12 +538,15 @@ in a session.
 ## What his hands hold
 
 One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
-(`HandsRun`). For a war mage it is her caster. For him it is the best one-handed weapon of his weapon skill that he may
-wield, and the best shield. The start audit, a recovery, a death, the worn restore and a town trip all run it.
+(`HandsRun`). For a war mage it is her caster. For him it is a sword, or his own dirk until a sword hits harder, and the
+best shield. The start audit, a recovery, a death, the worn restore and a town trip all run it.
 
 - **The hands are emptied first, in peace.** The server refuses a caster beside a weapon or a shield, and takes no piece
   off by itself (`Player_Inventory.cs` `CheckWeaponCollision`).
-- **The weapon** is the one with the highest mean hit times swing speed (`WeaponJudge`). A hit is drawn evenly between the
+- **He is a swordsman.** A sword or the dirk his Academy made goes before every other weapon of his skill, however hard
+  that hits. An axe or a fist weapon is for the day he holds neither. A weapon the server names no kind for goes by its
+  name: the world's data gives the Atlan Swords none, nor the Isparian staves (SELECT `weenie_properties_int` type 353).
+- **Among those the weapon** is the one with the highest mean hit times swing speed (`WeaponJudge`). A hit is drawn evenly between the
   least and the most (`DamageEvent.cs`). The speed is 1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and
   2 (`Creature.GetAnimSpeed`). The auras on him count. The creature, the strikes in a swing and the item's own spells do
   not.

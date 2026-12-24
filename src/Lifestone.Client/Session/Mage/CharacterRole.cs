@@ -56,6 +56,7 @@ public sealed record CharacterRole
         UntrainedAtCreation = [MageTemplate.MeleeDefense],
         TrainedAtCreation = [],
         WeaponSkill = null,
+        TakesSwords = false,
         CastersWanted = GearFloor.CastersWanted,
         CastsInTheField = true,
         HomeByCommand = false,
@@ -94,6 +95,7 @@ public sealed record CharacterRole
         UntrainedAtCreation = [],
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
         WeaponSkill = FighterTemplate.HeavyWeapons,
+        TakesSwords = true,
         CastersWanted = 1,
         CastsInTheField = false,
         HomeByCommand = true,
@@ -152,6 +154,9 @@ public sealed record CharacterRole
 
     /// <summary>The skill of the weapon its hands hold (<see cref="RoleHands"/>), or null for a role that fights with a caster.</summary>
     public required uint? WeaponSkill { get; init; }
+
+    /// <summary>True for a role that takes a sword, or the weapon its Academy made it, before any other of its <see cref="WeaponSkill"/> (<see cref="RoleHands"/>).</summary>
+    public required bool TakesSwords { get; init; }
 
     /// <summary>The casters it holds from the gear floor's level (<see cref="GearFloor"/>): the one in the hand and a spare for a war mage; for a swordsman the one in the pack that his own buffs are cast with.</summary>
     public required int CastersWanted { get; init; }

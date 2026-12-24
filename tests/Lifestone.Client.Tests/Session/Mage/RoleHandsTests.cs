@@ -88,6 +88,32 @@ public sealed class RoleHandsTests
         Assert.Empty(w.Changes);
     }
 
+    /// <summary>
+    /// SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (4191, 12750, 46088) AND type IN (47, 48, 353): the Flaming Cestus and the Academy Dirk are of his skill, the Atlan Sword has no
+    /// WeaponType (353), and it thrusts and slashes (47) as the Isparian Staff does.
+    /// </summary>
+    [Theory]
+    [InlineData("Flaming Cestus", 1, 20, true, false)] // hits harder, and is no sword
+    [InlineData("Flaming Cestus", 1, 20, false, true)] // before bare hands
+    [InlineData("Jambiya", 6, 20, true, false)] // a dagger his Academy did not make
+    [InlineData("Isparian Staff", null, 20, true, false)]
+    [InlineData("Broad Sword", 2, 20, true, true)]
+    [InlineData("Broad Sword", 2, 10, true, false)]
+    [InlineData("Atlan Sword", null, 20, true, true)]
+    public void A_sword_or_his_own_dirk_goes_before_any_other_weapon(string found, int? kind, int damage, bool hasDirk, bool taken)
+    {
+        var w = new World();
+        var dirk = hasDirk ? w.Hands.Give(HandItem.AcademyDirk) : 0;
+        var other = w.Hands.Give(new HandItem(found, 1, 0x1, EquipMask.MeleeWeapon, 100, (uint)damage, 15, 44) { Ints = kind is { } k ? new Dictionary<uint, int> { [353] = k } : [] });
+
+        var run = new HandsRun();
+        Assert.Equal(HandsStatus.Done, w.Run(run));
+
+        Assert.Equal(taken ? found : "Academy Dirk", w.Hands.Hands);
+        Assert.Equal([taken ? other : dirk], RoleHands.Keeps(w.State).Keys); // the sale may take the rest
+        Assert.Equal(kind != 2 && found != "Atlan Sword", run.Why.Contains("no sword", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_weapon_he_may_not_wield_is_passed_over_by_name()
     {

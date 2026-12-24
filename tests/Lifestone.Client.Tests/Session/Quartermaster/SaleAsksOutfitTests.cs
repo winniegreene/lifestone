@@ -3,6 +3,11 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Rating;
+using Lifestone.Client.Tests.Session.Mage;
+using Lifestone.Data.Tests;
+using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 using Xunit;
 using Xunit.Abstractions;
 using S = Lifestone.Client.Tests.Session.Quartermaster.OutfitSearchTests;
@@ -102,6 +107,30 @@ public sealed class SaleAsksOutfitTests(ITestOutputHelper output)
         OutfitScoreDesk.For(off).Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, search: GearJudgeMode.Off);
         GearKeepMemory.For(off).Plan = keep;
         Assert.Null(Asked(off));
+    }
+
+    /// <summary>The search weighs no outfit for a role that swings, so a piece he took off a corpse waits for none.</summary>
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_sale_waits_for_the_outfit_search_only_where_the_search_runs(bool swings)
+    {
+        const uint Boots = 0x8000F010;
+        using var data = new DatSetFixture();
+        var rig = new WorldActionRig();
+        var hands = new HandsServer(rig, Boots - 1);
+        var state = rig.H.State;
+        state.Policy = swings ? Policies.Swordsman() : Policies.Climber();
+        var desk = OutfitScoreDesk.For(state);
+        desk.Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, search: GearJudgeMode.On, keep: GearJudgeMode.On);
+        desk.Rating = new RatingDesk(data.Dats, null, string.Empty, NullLogSink.Instance, static (_, _) => Task.CompletedTask, TimeProvider.System);
+        Assert.Equal(Boots, hands.Give(new HandItem("Steel Toed Boots", 2605, 0x2, EquipMask.FootWear, 405, ArmorLevel: 80) { Coverage = 0x4000, Value = 900 }));
+        rig.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, Boots, new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [28] = 80 } }));
+        rig.Tick();
+
+        var why = SaleContext.For(state, GroundCatalog.Get("holtburg-redoubt"), null, new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>()).OutfitUnweighed(Boots);
+
+        Assert.Equal(!swings, why?.StartsWith("kept: no outfit search has weighed it yet this session", StringComparison.Ordinal) ?? false);
     }
 
     [Fact]
