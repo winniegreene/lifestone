@@ -269,6 +269,11 @@ internal static class Program
 
         options = options with { Session = automatedSession };
 
+        if (options.DoraGrow is not null || options.DoraPlan)
+        {
+            return DoraOffline(options, root, console, output);
+        }
+
         if (!Prepare(environment, console, out var runtime, out var pids, out var aceCommit))
         {
             return CouldNotStartExitCode;
@@ -873,6 +878,47 @@ internal static class Program
         return new DoraBuildScenario(
             order.Plan, XpTableData.Load(dats), order.Intent, SpellTableData.Load(dats).Spells, options.Buff with { AccountName = LoginName(runtime, options.Session.Account) }, order.Ground, log, options.FreshCharacter, hop,
             (section, json) => File.WriteAllText(Path.Combine(sheets, section + ".json"), json));
+    }
+
+    /// <summary><c>--dora-grow</c> and <c>--dora-plan</c>: the part of her build that needs no backend. It reads files and the dats, writes the grown file, prints the plan and ends; a refusal is exit code 2.</summary>
+    private static int DoraOffline(HeadlessOptions options, string root, ILogSink console, TextWriter output)
+    {
+        try
+        {
+            using var dats = DatSet.Open(options.DatDirectory);
+            var settings = SettingsFile.FirstTestClimber();
+            var policy = options.SettingsFile is { } file ? SettingsFilePolicy(file, root, console, out settings) : Lifestone.Client.Session.Mage.CharacterPolicy.Of(settings);
+            if (options.DoraGrow is { } target)
+            {
+                if (!OutputPaths.TryResolve(target, root, out var to, out var problem))
+                {
+                    throw new ArgumentException("--dora-grow: " + problem);
+                }
+
+                var from = Path.Combine(root, options.DoraFile!);
+                var json = File.ReadAllText(from);
+                var grown = DoraGrow.Of(dats, settings, DoraCopySheet.Parse(json), options.DoraLevel);
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.WriteAllText(to, grown.Json(json, Path.GetFileName(from)));
+                output.WriteLine($"grown: {grown.Text(Path.GetFileName(from))}: {to}");
+                options = options with { DoraFile = to };
+            }
+
+            if (options.DoraPlan)
+            {
+                foreach (var line in DoraOrderOf(options, root, dats, console, policy, out _).Lines(dats))
+                {
+                    output.WriteLine("plan: " + line);
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            console.Error("headless", "--scenario=dora-build: refused: " + e.Message);
+            return CouldNotStartExitCode;
+        }
     }
 
     /// <summary>What Dora is built from, by the options: a build file, a character file or neither, at the level asked, of the role her settings file names (<paramref name="policy"/>). Reads files and the dats, never the backend.</summary>

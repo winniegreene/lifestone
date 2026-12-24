@@ -3,6 +3,7 @@ using System.Text.Json;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.Net.Messages;
 using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Scenarios;
@@ -308,6 +309,33 @@ public static class DoraCopy
     /// <summary>An attribute's name by id.</summary>
     public static string AttributeName(uint id) =>
         CharacterBuild.AttributeNames.FirstOrDefault(a => a.Id == id).Name ?? string.Create(CultureInfo.InvariantCulture, $"attribute {id}");
+
+    /// <summary>The sheet as the rules that read a character take it (<see cref="SkillRules"/>), known and with no enchantment standing.</summary>
+    /// <param name="sheet">The sheet.</param>
+    internal static PlayerQualities QualitiesOf(DoraCopySheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        var q = new PlayerQualities();
+        q.Ints[PlayerQualities.LevelProperty] = sheet.Level;
+        q.Int64s[PlayerQualities.TotalExperienceProperty] = sheet.TotalXp;
+        q.Int64s[PlayerQualities.AvailableExperienceProperty] = sheet.AvailableXp;
+        foreach (var a in sheet.Attributes)
+        {
+            q.Attributes[a.Id] = new AttributeDesc(a.Id, (uint)a.Ranks, a.Init, a.Spent);
+        }
+
+        foreach (var v in sheet.Vitals)
+        {
+            q.Vitals[v.Id] = new VitalDesc(v.Id, (uint)v.Ranks, 0, v.Spent, 0);
+        }
+
+        foreach (var s in sheet.Skills)
+        {
+            q.Skills[s.Id] = new SkillDesc(s.Id, (ushort)s.Ranks, 1, s.Class, s.Spent, s.Init, 0, 0);
+        }
+
+        return BuildGrowth.Known(q);
+    }
 
     /// <summary>The build file a copy is created with: the source's six innate attributes.</summary>
     /// <param name="sheet">The source's sheet.</param>

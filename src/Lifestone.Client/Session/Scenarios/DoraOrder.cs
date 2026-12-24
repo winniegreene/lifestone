@@ -58,6 +58,50 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         return new DoraOrder(policy, creation, DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, character, policy), plan, ground);
     }
 
+    /// <summary>
+    /// The whole order in lines, for <c>--dora-plan</c>: what she is created with, the build, and for a file's character the sheet it ends with (each trained skill's base value over its ranks), its spells by name, what it wears and
+    /// packs, its bind and its buffs.
+    /// </summary>
+    /// <param name="dats">The opened dats, for the names of the spells and the skills' formulas.</param>
+    public IReadOnlyList<string> Lines(DatSet dats)
+    {
+        ArgumentNullException.ThrowIfNull(dats);
+        var c = CultureInfo.InvariantCulture;
+        var role = Policy.Role;
+        string Created(uint cls) => string.Join(", ", Intent.SkillAdvancementClasses.Index().Where(s => s.Item == cls).Select(s => DoraCopy.SkillName((uint)s.Index)));
+        var lines = new List<string>
+        {
+            string.Create(c, $"kind: {role.Title} ({AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(Policy.PlaysAs)}), on the ladder '{role.LadderKey}'"),
+            string.Create(c, $"creation: {Plan.Build.StartLine}; specialised {Created(HeadlessCharacter.SpecializedSkill)}; trained {Created(HeadlessCharacter.TrainedSkill)}; {Creation.Left} credits left"),
+        };
+        if (Plan.Copy is not { } copy)
+        {
+            lines.Add(Plan.Describe());
+            return lines;
+        }
+
+        var q = DoraCopy.QualitiesOf(copy);
+        var skills = SkillTableData.Load(dats);
+        var spells = SpellTableData.Load(dats).Spells;
+        string Skill(DoraCopyStat s) => string.Create(c, $"{DoraCopy.SkillName(s.Id)} {(skills.TryGetSkill(s.Id, out var row) && SkillRules.TryBase(q, s.Id, row.Formula, row.MinLevel, out var value) ? value : 0)} ({s.Ranks})");
+        string Items(CharacterItemPlace place) => string.Join(", ", copy.Items.Where(i => i.Place == place).Select(i => string.Create(c, $"{(i.Stack > 1 ? i.Stack + " x " : string.Empty)}{i.Name} ({i.Wcid}{(i.Slot == 0 ? string.Empty : $" at 0x{i.Slot:X}")})")));
+        lines.Add(string.Create(c, $"experience: level {copy.Level}, {copy.TotalXp:N0} earned, {copy.AvailableXp:N0} unspent; {copy.SkillCredits} skill credits; trains {(Plan.Train.Count == 0 ? "nothing" : string.Join(", ", Plan.Train.Select(t => $"{DoraCopy.SkillName(t.Skill)} ({t.Cost} credits)")))}"));
+        lines.Add("attributes (ranks): " + string.Join(", ", copy.Attributes.Select(a => string.Create(c, $"{DoraCopy.AttributeName(a.Id)} {a.Init + a.Ranks} ({a.Ranks})"))));
+        lines.Add("vitals: " + string.Join(", ", copy.Vitals.Select(v => string.Create(c, $"{DoraCopy.VitalName(v.Id)} {v.Ranks} ranks"))));
+        lines.Add("skills (ranks): " + string.Join(", ", copy.Skills.Where(s => s.Class >= HeadlessCharacter.TrainedSkill).Select(Skill)));
+        lines.Add(string.Create(c, $"spells: {copy.Spells.Count}: {string.Join(", ", copy.Spells.Select(s => spells.TryGetValue(s, out var spell) ? spell.Name : s.ToString(c)))}"));
+        lines.Add("worn: " + Items(CharacterItemPlace.Worn));
+        lines.Add("main pack: " + Items(CharacterItemPlace.Main));
+        if (copy.Items.Any(i => i.Place == CharacterItemPlace.Pack))
+        {
+            lines.Add("side packs: " + Items(CharacterItemPlace.Pack));
+        }
+
+        lines.Add(string.Create(c, $"ground: '{Ground.Key}'; bound at the lifestone of {Ground.Home.Town}"));
+        lines.Add("buffs: none from the build: a file's character is as saved; they come from its play");
+        return lines;
+    }
+
     /// <summary>The ladder of <paramref name="role"/>; throws by name for a level it does not cover.</summary>
     internal static Ladder LadderFor(CharacterRole role, int level)
     {

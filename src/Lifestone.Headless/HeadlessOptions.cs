@@ -186,6 +186,12 @@ internal sealed record HeadlessOptions
     /// <summary><c>--dora-sheet-dir</c>: where her sheets are written.</summary>
     internal string DoraSheetDir { get; init; } = DefaultDoraSheetDir;
 
+    /// <summary><c>--dora-grow</c>: where the file of <c>--dora-file</c> is written grown to <c>--dora-level</c>; null: nothing is grown.</summary>
+    internal string? DoraGrow { get; init; }
+
+    /// <summary><c>--dora-plan</c>: her plan is printed and nothing is built.</summary>
+    internal bool DoraPlan { get; init; }
+
     /// <summary>Where her sheets go when <c>--dora-sheet-dir</c> is not given.</summary>
     internal const string DefaultDoraSheetDir = "cache/dora/sheet";
 
@@ -595,9 +601,11 @@ internal sealed record HeadlessOptions
         string? doraBuild = null, doraHop = null, doraGrounds = null, doraFile = null;
         var doraCharacter = Lifestone.Client.Session.Credentials.TestAccounts.DoraCharacter;
         var doraSheets = DefaultDoraSheetDir;
+        string? doraGrow = null;
+        var doraPlan = false;
         foreach (var argument in arguments)
         {
-            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-file" or "--dora-character" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
+            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-file" or "--dora-character" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir" or "--dora-grow" or "--dora-plan"))
             {
                 continue;
             }
@@ -636,6 +644,12 @@ internal sealed record HeadlessOptions
                 case "--dora-grounds-dir":
                     doraGrounds = string.IsNullOrWhiteSpace(argument.Value) ? null : argument.Value;
                     break;
+                case "--dora-grow":
+                    doraGrow = Required(argument, errors, "the grown file's path");
+                    break;
+                case "--dora-plan":
+                    doraPlan = OptionValues.Switch(argument, errors, false);
+                    break;
                 default:
                     doraSheets = string.IsNullOrWhiteSpace(argument.Value) ? doraSheets : argument.Value;
                     break;
@@ -652,6 +666,11 @@ internal sealed record HeadlessOptions
         if (doraFile is not null && doraBuild is not null)
         {
             errors.Add("--dora-file and --dora-build: a loaded character is created with the file's innate attributes; give one of them");
+        }
+
+        if (doraGrow is not null && doraFile is null)
+        {
+            errors.Add("--dora-grow: it grows the character file --dora-file names, and no --dora-file was given");
         }
 
         if (doraGrounds is not null && doraHop is null)
@@ -686,7 +705,7 @@ internal sealed record HeadlessOptions
             }
         }
 
-        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, ClimberRecreate = climberRecreate, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
+        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, DoraGrow = doraGrow, DoraPlan = doraPlan, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, ClimberRecreate = climberRecreate, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
     }
 
     private static string? Required(CommandLineArgument argument, List<string> errors, string what)

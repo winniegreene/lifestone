@@ -75,28 +75,6 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         });
     }
 
-    private static PlayerQualities Of(DoraCopySheet sheet)
-    {
-        var q = new PlayerQualities { IsKnown = true };
-        q.Ints[SkillRules.JackOfAllTradesProperty] = 1;
-        foreach (var a in sheet.Attributes)
-        {
-            q.Attributes[a.Id] = new(a.Id, (uint)a.Ranks, a.Init, a.Spent);
-        }
-
-        foreach (var s in sheet.Skills)
-        {
-            q.Skills[s.Id] = new(s.Id, (ushort)s.Ranks, 1, s.Class, s.Spent, s.Init, 0, 0);
-        }
-
-        foreach (var v in sheet.Vitals)
-        {
-            q.Vitals[v.Id] = new(v.Id, (uint)v.Ranks, 0, v.Spent, 0);
-        }
-
-        return q;
-    }
-
     /// <summary>
     /// The sheet of a grown file beside the character that spent at every level under the same round (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>), charged for as many pieces. The level, the experience, the
     /// trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what waits and gives what the caps leave to Heavy Weapons and Melee
@@ -116,8 +94,8 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             var grown = Grown(level, pieces: SpendClimb.Pieces(level));
             climb.To(level);
             var q = climb.Qualities;
-            output.WriteLine(Row("grown", Of(asWorn.Sheet), level, asWorn.Sheet.TotalXp, asWorn.Sheet.AvailableXp));
-            output.WriteLine(Row(string.Create(CultureInfo.InvariantCulture, $"  in {SpendClimb.Pieces(level)} pieces"), Of(grown.Sheet), level, grown.Sheet.TotalXp, grown.Sheet.AvailableXp));
+            output.WriteLine(Row("grown", DoraCopy.QualitiesOf(asWorn.Sheet), level, asWorn.Sheet.TotalXp, asWorn.Sheet.AvailableXp));
+            output.WriteLine(Row(string.Create(CultureInfo.InvariantCulture, $"  in {SpendClimb.Pieces(level)} pieces"), DoraCopy.QualitiesOf(grown.Sheet), level, grown.Sheet.TotalXp, grown.Sheet.AvailableXp));
             output.WriteLine(Row("climbed", q, level, q.TotalExperience, q.AvailableExperience));
 
             var sheet = grown.Sheet;
@@ -156,6 +134,16 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal(grown.Sheet.Spells, order.Plan.Spells);
         Assert.Equal(grown.Growth.Trained.Order(), order.Plan.Train.Select(t => t.Skill).Order());
         Assert.Equal(7, order.Plan.Built.Count);
+
+        // What --dora-plan prints: his creation, the sheet the file ends with, his spells by name, what he wears by slot, and the ground of the level.
+        var lines = order.Lines(fixture.Dats);
+        Assert.Equal("kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", lines[0]);
+        Assert.Contains("specialised Melee Defense, Heavy Weapons; trained ", lines[1], StringComparison.Ordinal);
+        Assert.Contains(lines, l => l.StartsWith("experience: level 30, 5,834,900 earned", StringComparison.Ordinal) && l.EndsWith("trains Creature Enchantment (8 credits), Life Magic (12 credits)", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 237 (111)", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("spells: ", StringComparison.Ordinal) && l.Contains("Impenetrability IV", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("worn: ", StringComparison.Ordinal) && l.Contains("Round Shield (93 at 0x200000)", StringComparison.Ordinal));
+        Assert.Contains("ground: 'tusker-abode'; bound at the lifestone of " + order.Ground.Home.Town, lines);
     }
 
     /// <summary>The spells are the creation's and the learn plan's, each from the level the plan calls a trip for it, and no more: what the source learned past the level is left out by name.</summary>
