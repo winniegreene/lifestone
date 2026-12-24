@@ -56,6 +56,19 @@ public sealed class SwordsmanPullRestTests
         }
     }
 
+    /// <summary>The third line is never under the other two: such a rest would end where it begins, again and again.</summary>
+    [Theory]
+    [InlineData("", 30, 50, 75)]
+    [InlineData("pull_rest_until_percent = 90\n", 30, 50, 90)]
+    [InlineData("pull_rest_until_percent = 40\n", 30, 50, 50)]
+    [InlineData("pull_rest_stamina_percent = 95\n", 95, 50, 95)]
+    public void A_rest_stops_at_the_third_line_or_at_the_higher_of_the_two(string file, int stamina, int health, int until)
+    {
+        var read = AutopilotSettingsFile.Parse(Fighter + file);
+        Assert.Empty(read.Problems);
+        Assert.Equal(new RoleRest(stamina, health, until), CharacterPolicy.Of(read.Settings).PullRest);
+    }
+
     [Fact]
     public void The_rest_waits_in_peace_until_both_are_back_at_the_third_line_and_ends_in_his_weapons_stance()
     {

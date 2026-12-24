@@ -46,9 +46,16 @@ public sealed class CharacterPolicy
         return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord) { PullRest = RestOf(settings) };
     }
 
-    private static RoleRest? RestOf(AutopilotSettings settings) => CharacterRole.Of(settings.PlaysAs).PullRest is not { } own
-        ? null
-        : new RoleRest(settings.PullRestStaminaPercent ?? own.StaminaPercent, settings.PullRestHealthPercent ?? own.HealthPercent, settings.PullRestUntilPercent ?? own.UntilPercent);
+    private static RoleRest? RestOf(AutopilotSettings settings)
+    {
+        if (CharacterRole.Of(settings.PlaysAs).PullRest is not { } own)
+        {
+            return null;
+        }
+
+        var (stamina, health) = (settings.PullRestStaminaPercent ?? own.StaminaPercent, settings.PullRestHealthPercent ?? own.HealthPercent);
+        return new RoleRest(stamina, health, Math.Max(settings.PullRestUntilPercent ?? own.UntilPercent, Math.Max(stamina, health))); // a rest that stopped under the line it begins at would begin again at once
+    }
 
     /// <summary>The lines of the rest before a pull: the role's with the file's figures over them, or null for a role that has none (<see cref="CharacterRole.PullRest"/>).</summary>
     public RoleRest? PullRest { get; private init; }

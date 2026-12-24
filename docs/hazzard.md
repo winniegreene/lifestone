@@ -320,8 +320,8 @@ back three times as much lying as standing (`Creature_Vitals.cs`).
 not (`Player.TakeDamage`, `Player.OnEvade`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
-  `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file. A mage's rest
-  follows her ground and her mana, and he has no mana half.
+  `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
+  under the other two. A mage's rest follows her ground and her mana, and he has no mana half.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, or when the swings his
   stamina pays for do not finish the creature and the drink fits whole (`StaminaNeed`).
 
