@@ -108,6 +108,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : 
         server.Wear(HandItem.TrainingDirk);
         server.Wear(HandItem.RoundShield);
         server.Give(SwordsmanSheet.FociOfArtifice);
+        SwordsmanSheet.Supplies(server);
         for (var i = 0; i < wands; i++)
         {
             server.Give(HandItem.TrainingWand);

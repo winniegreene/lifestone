@@ -31,7 +31,7 @@ public enum SaleStep
     /// <summary>A piece of the leather set while the swap is to come.</summary>
     Leather,
 
-    /// <summary>A drink she uses, over the pack budget's cut keep: sold.</summary>
+    /// <summary>A drink she uses, over the pack budget's cut keep, or a kit or a drink over the count of the role's own lines: sold.</summary>
     DrinkSurplus,
 
     /// <summary>A drink she uses: kept.</summary>
@@ -129,6 +129,11 @@ public sealed record SaleContext
     /// </summary>
     public required Func<uint, bool> DrinkSurplus { get; init; }
 
+    /// <summary>
+    /// For a kit or a drink that the role's own lines count (<see cref="RemedyLines"/>): true when they do without it (<see cref="RemedyLines.Surplus"/>), false when it is theirs. Null for any other item, and for every item of a role that carries none.
+    /// </summary>
+    public Func<uint, WorldObject, (RemedyKind Kind, bool Over)?> Remedy { get; init; } = static (_, _) => null;
+
     /// <summary>The components rule's verdict on an item (<see cref="FociComponents.Judge"/>), or null for no component.</summary>
     public required Func<uint, WorldObject, PackVerdict?> Component { get; init; }
 
@@ -223,6 +228,7 @@ public sealed record SaleContext
             var everySpell = EverySpellKeep.Hook(state, ground, spells, memory, SaleDesk.For(state).Facts);
             return item => rule(item) ?? everySpell?.Invoke(item) ?? CarriedScrolls.KeepReason(item, state.Self.Spellbook, state.Self.Qualities, spells); // M6 16 E5c2: the every-spell rule's keeps, outside a trip too
         });
+        var remedies = new Lazy<HashSet<uint>>(() => RemedyLines.Of(state, ground)?.Surplus(state) ?? []);
         SaleContext? plain = null;
         var surplus = new Lazy<HashSet<uint>>(() =>
         {
@@ -266,6 +272,7 @@ public sealed record SaleContext
             LeatherKeeps = (guid, wcid) => LeatherSet.For(state.Policy.Role) is { } set && LeatherSwap.KeepsCopy(set, guid, wcid, leather.Value.Worn, leather.Value.Carried),
             DrinkSurplus = static _ => false,
             KitsInUse = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out _, out _) == HealingSkillState.Read,
+            Remedy = (guid, o) => state.Policy.Role.Remedies is not null && RemedyLines.KindOf(state, o, out _) is { } kind ? (kind, remedies.Value.Contains(guid)) : null,
             OrderKept = OrderKeptRead(state),
             SalvageKeeps = item => SalvageGoals.For(state).Keeps(state, item),
             OrderPinned = Wardrobe.For(state).IsPinned, // and its pins
@@ -374,6 +381,7 @@ public sealed record SaleContext
 /// <item>With the gear keep acting (<see cref="SaleContext.GearKeep"/>), a piece it judged is kept as <c>armour-set-saved</c> only when it holds it, after the quest item and the kept scroll; the gear rows of before (the keep-aside match,
 /// <c>gear-review</c>, <c>kept-aside-noted</c>, the set's save, rotation and the leather set) are not asked for it. Else, after those rows, <c>outfit-held</c>: a piece the outfit score's keep holds as worn, next ground or growth
 /// (<see cref="SaleContext.OutfitHolds"/>).</item>
+/// <item>A kit or a drink of the role's own lines (<see cref="SaleContext.Remedy"/>): <c>healing-kits-over</c> or <c>drinks-surplus</c> when they do without it and no guard stands on it, else <c>healing-kits-in-use</c> or <c>drinks-in-use</c>.</item>
 /// <item>A drink she uses: <c>drinks-surplus</c> (sold) when the trip's budget cut the stack and no guard stands on it, else <c>drinks-in-use</c>.</item>
 /// <item>A component the components rule keeps (its own row), then <c>dropped-before</c>.</item>
 /// <item>With salvage on (<see cref="SaleContext.SalvageKeeps"/>): <c>salvage-ust</c> and <c>salvage-bag</c>; and <c>salvage-held</c> takes the place of a table row that would sell an item to salvage.</item>
@@ -641,6 +649,14 @@ public static class SaleVerdict
     /// <summary>The verdict's order from the drinks on (see the class remarks). <paramref name="keepJudged"/>: the gear keep acts and judged the piece, so the table's <c>gear-review</c> row is not asked for it.</summary>
     private static SaleAnswer AfterGear(uint guid, WorldObject item, SaleContext book, uint wcid, bool shed, bool keepJudged)
     {
+        if (book.Remedy(guid, item) is { } remedy)
+        {
+            var over = (remedy.Over || book.DrinkSurplus(guid)) && Unsellable(guid, item, book) is null;
+            return remedy.Kind == RemedyKind.Kit
+                ? Row(over ? "healing-kits-over" : "healing-kits-in-use", over ? SaleStep.DrinkSurplus : SaleStep.DrinkKept)
+                : Row(over ? "drinks-surplus" : "drinks-in-use", over ? SaleStep.DrinkSurplus : SaleStep.DrinkKept);
+        }
+
         if (ResupplyRun.DrinkInUse(wcid))
         {
             return book.DrinkSurplus(guid) && Unsellable(guid, item, book) is null ? Row("drinks-surplus", SaleStep.DrinkSurplus) : Row("drinks-in-use", SaleStep.DrinkKept);

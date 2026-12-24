@@ -120,7 +120,7 @@ public static class SupplyTopUp
             }
 
             var floor = Math.Max(line.TripUnder, line.StopUnder);
-            if (use is not null)
+            if (use is not null && !counters.IsRemedy(i)) // the keep of a kit or drink line is by its use already
             {
                 var used = use.UseOf(line.Wcid);
                 var visits = Math.Max(1, use.Visits);

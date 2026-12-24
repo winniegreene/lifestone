@@ -303,7 +303,7 @@ public sealed partial class AutopilotSwordsmanTests
         book.IsKnown = true;
     }
 
-    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney()
+    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney(bool stocked = true)
     {
         var w = new ApWorld(Redoubt, output, held: _ => 0);
         var state = w.Trip.Vendor.State;
@@ -314,6 +314,11 @@ public sealed partial class AutopilotSwordsmanTests
         foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, SwordsmanSheet.HealingKit, HandItem.AcademyWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers })
         {
             hands.Give(item);
+        }
+
+        if (stocked)
+        {
+            SwordsmanSheet.Supplies(hands);
         }
 
         foreach (var piece in SwordsmanSheet.Plate)

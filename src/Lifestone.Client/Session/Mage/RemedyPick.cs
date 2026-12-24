@@ -50,14 +50,19 @@ public static class RemedyPick
     public static HealCandidate UseOf(RemedyWare ware, in RemedyBuyer him)
     {
         ArgumentNullException.ThrowIfNull(ware);
+        return UseOf(ware.AsRemedy(), in him);
+    }
+
+    /// <inheritdoc cref="UseOf(RemedyWare, in RemedyBuyer)"/>
+    public static HealCandidate UseOf(in Remedy ware, in RemedyBuyer him)
+    {
         var at = At(in him);
-        if (ware.Kind == RemedyKind.Stamina)
+        if (ware.Vital == Remedies.Stamina)
         {
             at = at with { Health = 0, HealthMax = him.StaminaMax };
         }
 
-        var remedy = ware.AsRemedy();
-        return ware.Kind == RemedyKind.Kit ? FieldHeal.Kit(in remedy, in at) : FieldHeal.Drink(in remedy, in at);
+        return ware.IsKit ? FieldHeal.Kit(in ware, in at) : FieldHeal.Drink(in ware, in at);
     }
 
     /// <summary>What <paramref name="amount"/> (uses of kits, points of drinks) comes to in <paramref name="ware"/>. A kit under half its uses counts for none, so the last one calls the trip before it is empty.</summary>
@@ -79,8 +84,8 @@ public static class RemedyPick
         var at = At(in him);
         var (floor, unit) = ware.Kind switch
         {
-            RemedyKind.Kit => (Hours * role.HealthAnHour / Math.Max(1, use.Chance * use.Heal), ware.Uses),
-            RemedyKind.Stamina => (Hours * role.StaminaAnHour, ware.Boost),
+            RemedyKind.Kit => (Hours * role.HealthFills * at.HealthMax / Math.Max(1, use.Chance * use.Heal), ware.Uses),
+            RemedyKind.Stamina => (Hours * role.StaminaFills * at.Stamina, ware.Boost),
             _ => ((double)role.DrinkHeals * (at.HealthMax - at.Health), ware.Boost),
         };
         return (ware.Kind == RemedyKind.Kit ? KitTripUnder : 0) + (int)Math.Ceiling(Math.Max(floor, Hours * measured.Of(ware.Kind)) / unit);

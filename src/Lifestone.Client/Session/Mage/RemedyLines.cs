@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Mage;
@@ -74,14 +75,15 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
         };
     }
 
-    /// <summary>The uses left of a kit, or the drinks in a stack: 1 while the server has said neither.</summary>
+    /// <summary>The uses left of a kit, or the drinks in a stack. A kit whose uses the server has not said yet is a new one.</summary>
     public static int UnitsOf(GameState state, WorldObject item)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(item);
         var inventory = state.Self.Inventory;
-        return HealerCatalog.Default.Ware(item.Weenie.WeenieClassId) is { Kind: RemedyKind.Kit } || (item.DescriptionFlags & Remedies.HealerFlag) != 0
-            ? inventory.TryGetInt(item.Guid, AppraisalIds.Structure, out var uses) ? uses : item.Weenie.Structure ?? 1
+        var ware = HealerCatalog.Default.Ware(item.Weenie.WeenieClassId);
+        return ware is { Kind: RemedyKind.Kit } || (item.DescriptionFlags & Remedies.HealerFlag) != 0
+            ? inventory.TryGetInt(item.Guid, AppraisalIds.Structure, out var uses) ? uses : item.Weenie.Structure ?? ware?.Uses ?? 1
             : inventory.TryGetStack(item.Guid, out var size, out _) ? (int)Math.Min(size, int.MaxValue) : item.Weenie.StackSize ?? 1;
     }
 
@@ -98,6 +100,11 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     internal void Apply(GameState state, long budget, StockLine[] lines, StockLine[] profile, int[] held, int at, int[]? cut)
     {
         ReadHim(state.Self.Qualities);
+        if (_him.HealthMax == 0)
+        {
+            return; // not described yet
+        }
+
         ReadUse(PackRoomMemory.For(state).UseRecord);
         var changed = false;
         for (var k = 0; k < Kinds.Count; k++)
@@ -163,6 +170,65 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
         _record = record;
         Measured = record is null ? default : UseOf(record);
     }
+
+    /// <summary>The lines as the session's counters of <paramref name="ground"/> hold them, else made now from the pack, as if the purse paid for the best. Null for a role that carries none.</summary>
+    public static RemedyLines? Of(GameState state, HuntingGround ground)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Policy.Role.Remedies is not { } role)
+        {
+            return null;
+        }
+
+        if (TripDesk.For(state).Standing(ground)?.RemedyLines is { } standing)
+        {
+            return standing;
+        }
+
+        var lines = new RemedyLines(ground, role);
+        foreach (var (_, item, _) in SaleVerdict.Read(state))
+        {
+            lines.Count(state, item);
+        }
+
+        lines.Apply(state, long.MaxValue, [.. Kinds.Select(_ => new StockLine(0, string.Empty, 0, 0, 0))], new StockLine[Kinds.Count], new int[Kinds.Count], 0, null);
+        return lines;
+    }
+
+    /// <summary>
+    /// The kits and the drinks of the pack that each line does without: from the worst of its kind on, and of two alike the emptier first, every one whose uses or points the rest does not need to make the keep.
+    /// </summary>
+    public HashSet<uint> Surplus(GameState state)
+    {
+        var over = new HashSet<uint>();
+        var held = SaleVerdict.Read(state).Select(i => (i.Guid, i.Item, Kind: KindOf(state, i.Item, out var boost), Boost: boost)).Where(i => i.Kind is not null).ToList();
+        foreach (var kind in Kinds)
+        {
+            if (Choice(kind) is not { } choice)
+            {
+                continue;
+            }
+
+            var kit = kind == RemedyKind.Kit;
+            var items = held.Where(i => i.Kind == kind).Select(i => (i.Guid, Amount: (long)UnitsOf(state, i.Item) * (kit ? 1 : i.Boost), Worth: WorthOf(state, i.Item))).ToList();
+            var spare = items.Sum(i => i.Amount) - ((long)choice.Keep * (kit ? choice.Ware.Uses : choice.Ware.Boost));
+            foreach (var (guid, amount, _) in items.OrderBy(i => i.Worth).ThenBy(i => i.Amount).ThenBy(i => i.Guid))
+            {
+                if (amount <= spare)
+                {
+                    over.Add(guid);
+                    spare -= amount;
+                }
+            }
+        }
+
+        return over;
+    }
+
+    /// <summary>What a second of using <paramref name="item"/> gives him back, as his pick of what to heal with reads it; 0 while the server has not said what it does.</summary>
+    private double WorthOf(GameState state, WorldObject item) =>
+        HealerCatalog.Default.Ware(item.Weenie.WeenieClassId) is { } ware ? HealPick.Sustained(RemedyPick.UseOf(ware, in _him))
+            : Remedies.Of(state, item) is { } said ? HealPick.Sustained(RemedyPick.UseOf(in said, in _him)) : 0;
 
     /// <summary>What <paramref name="record"/> says an hour takes of each kind. A kit's count in it is of uses (<see cref="PackRoomMemory"/>).</summary>
     public static RemedyUseAnHour UseOf(SupplyUse record)

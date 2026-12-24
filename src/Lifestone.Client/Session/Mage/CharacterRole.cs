@@ -24,12 +24,12 @@ public enum RoleAttack
 public sealed record RoleRest(int StaminaPercent, int HealthPercent, int UntilPercent);
 
 /// <summary>
-/// The kits and the drinks a role carries beside what its ground's casts burn (<see cref="RemedyLines"/>). The two sums size a stock before its own use is measured, and are only the simulator's: <c>TODO(fighter-supply-floor)</c>.
+/// The kits and the drinks a role carries beside what its ground's casts burn (<see cref="RemedyLines"/>). The two rates size a stock before its own use is measured, and are only the simulator's: <c>TODO(fighter-supply-floor)</c>.
 /// </summary>
-/// <param name="HealthAnHour">The health an hour of fighting takes from it, less what comes back meanwhile.</param>
-/// <param name="StaminaAnHour">The same of its stamina.</param>
+/// <param name="HealthFills">How many times its full health an hour of fighting takes from it, less what comes back meanwhile.</param>
+/// <param name="StaminaFills">The same of its stamina.</param>
 /// <param name="DrinkHeals">The health drinks fill it from its heal line to the top this many times: they stand behind the kits.</param>
-public sealed record RoleRemedies(int HealthAnHour, int StaminaAnHour, int DrinkHeals);
+public sealed record RoleRemedies(double HealthFills, double StaminaFills, int DrinkHeals);
 
 /// <summary>
 /// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
@@ -105,7 +105,7 @@ public sealed record CharacterRole
         CastsInTheField = false,
         HomeByCommand = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
-        Remedies = new RoleRemedies(HealthAnHour: 1341, StaminaAnHour: 157, DrinkHeals: 2), // docs/hazzard.md, "What he carries": fight-sim at level 12 beside Tusker Crimsonbacks
+        Remedies = new RoleRemedies(HealthFills: 22, StaminaFills: 2.2, DrinkHeals: 2), // docs/hazzard.md, "What he carries": fight-sim at level 12 beside Tusker Crimsonbacks
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,

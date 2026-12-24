@@ -294,11 +294,11 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
                 Vendor.StandAt(Ground.Home.LifestoneCell, Ground.Home.LifestonePoint);
             }
 
-            foreach (var v in Ground.Vendors)
+            foreach (var v in Ground.Vendors.Concat(Ground.Healers.Where(h => Ground.Vendors.All(x => x.Guid != h.Guid))))
             {
                 Vendor.PlaceAt(v.Guid, v.Name, v.Cell, v.Point, 3f, v.Wcid);
                 var shop = Shops.Add(v.Guid, v.BuysItemTypes);
-                foreach (var ware in v.Sells)
+                foreach (var ware in v.Sells.Concat(Ground.Healers.Where(h => h.Guid == v.Guid && !ReferenceEquals(h, v)).SelectMany(h => h.Sells)))
                 {
                     shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, MiscType, ware.Price));
                     if (ComponentWeenies.All.FirstOrDefault(w => w.Wcid == ware.Wcid) is { Wcid: not 0 } component)

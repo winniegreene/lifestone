@@ -1217,6 +1217,11 @@ public sealed class LogisticsCounters
     /// </summary>
     private bool DrinksDitchedNow(GameState state)
     {
+        if (!_role.CastsInTheField)
+        {
+            return DrinkDitch.Now(state, null, out _drinksWhy);
+        }
+
         var table = DrinkDitch.TableOf(state, null);
         if (table.Count == 0)
         {
@@ -1292,7 +1297,7 @@ public sealed class LogisticsCounters
     /// the coin can pay it. A line under its <c>stop_under</c> is never held back.
     /// </summary>
     /// <param name="index">The line's index.</param>
-    public bool IsHeldBack(int index) => _heldBack[index];
+    public bool IsHeldBack(int index) => _heldBack[index] || (IsRemedy(index) && _remedies?.Choice(RemedyLines.Kinds[index - _groundStock.Count]) is { Paid: false });
 
     /// <summary>M6 14 T: the pyreals the purse must hold before the held-back line <paramref name="index"/> calls its trip (the wares to <see cref="ClearOf"/> at the vendor's price, over the trip's share); 0 for a line not held back.</summary>
     /// <param name="index">The line's index.</param>
@@ -1343,9 +1348,9 @@ public sealed class LogisticsCounters
     /// <summary>The Prismatic Taper rule the lines stand at, as the last counted <see cref="Check"/> applied it (<see cref="TaperRule.Ground"/> while not every focus is held).</summary>
     public TaperRule TaperRuleNow => _taperRule;
 
-    /// <summary>The keep the taper ruling holds the line <paramref name="index"/> at, which no budget cuts (<see cref="TaperRuling"/>); 0 for any other line, or while the ground's line stands.</summary>
+    /// <summary>The keep the taper ruling holds the line <paramref name="index"/> at, which no budget cuts (<see cref="TaperRuling"/>), or that of a line of <see cref="RemedyLines"/>, which is what its use asks for; 0 for any other line, or while the ground's line stands.</summary>
     /// <param name="index">The line's index.</param>
-    public int RuledKeepOf(int index) => index == _taperIndex && _taperRule != TaperRule.Ground ? TaperRuling.KeepOf(_taperRule, _taperFigures) : 0;
+    public int RuledKeepOf(int index) => IsRemedy(index) ? _lines[index].Keep : index == _taperIndex && _taperRule != TaperRule.Ground ? TaperRuling.KeepOf(_taperRule, _taperFigures) : 0;
 
     /// <summary>The index of the Prismatic Taper line, or -1 when the ground stocks none.</summary>
     public int TaperIndex => _taperIndex;
@@ -1635,7 +1640,7 @@ public sealed class LogisticsCounters
         _taperFigures = state.OwnerFigures.Taper; // her settings file's taper line, read at each count
         RuleTapers(_accountOff ? cover.Tapers : TaperRule.Ground); // the ruling is for the climber with all four foci held, whose spells burn tapers and scarabs only
         _fillTapers = cover.FillTapers;
-        _drinksOff = _role.CastsInTheField && DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
+        _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
         ApplyPotionLine(state);
         ApplyScarabLines(state);

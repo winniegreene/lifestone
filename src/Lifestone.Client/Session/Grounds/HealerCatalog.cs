@@ -33,6 +33,9 @@ public sealed record RemedyWare(uint Wcid, string Name, RemedyKind Kind, int Val
 {
     /// <summary>The ware as the heal rules read one in the pack.</summary>
     public Remedy AsRemedy() => new(0, Name, Kind == RemedyKind.Kit, Kind == RemedyKind.Stamina ? Remedies.Stamina : Remedies.Health, Boost, Factor, Uses);
+
+    /// <summary>What the record of his use counts for <paramref name="pieces"/> new ones: a kit's uses, a drink itself.</summary>
+    public int UnitsOf(int pieces) => pieces * Uses;
 }
 
 /// <summary>

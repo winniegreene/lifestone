@@ -307,6 +307,9 @@ public static class CantripRoom
     /// <summary>The third: a drink she uses.</summary>
     public const string KeepDrink = "a drink she uses: never dropped in the field";
 
+    /// <summary>The field's keep for a kit or a drink of the role's own lines (<see cref="RemedyLines"/>).</summary>
+    public const string KeepRemedy = "a healing kit or a drink the character carries for itself: never dropped in the field";
+
     /// <summary>
     /// M6 16 E5c2: the field's own keeps, in one place: why the make-room rule never drops an item the rule book's verdict sells, or null when it may. They are the deliberate differences between what the town sells and what
     /// she may leave on the ground between two visits; everything else is the verdict's.
@@ -341,7 +344,7 @@ public static class CantripRoom
             }
         }
 
-        return ResupplyRun.DrinkInUse(item.Weenie.WeenieClassId) ? KeepDrink : null;
+        return ResupplyRun.DrinkInUse(item.Weenie.WeenieClassId) ? KeepDrink : book.Remedy(guid, item) is not null ? KeepRemedy : null;
     }
 
     /// <summary>
