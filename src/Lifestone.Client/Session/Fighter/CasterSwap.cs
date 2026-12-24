@@ -90,6 +90,7 @@ public sealed class CasterSwap
     private string? _firstDetail;
     private double _busySince = double.NaN;
     private string _lack = string.Empty; // why the next step has no action
+    private bool _turnBack;
     private List<(uint Guid, EquipMask Location)>? _targets; // what this Out half puts on, read once the caster is out of the hand
 
     /// <summary>A swap of <paramref name="hands"/> over an Action API and a read model.</summary>
@@ -208,6 +209,13 @@ public sealed class CasterSwap
         return true;
     }
 
+    /// <summary>Turns a running In half round after the action in flight: the hands are filled again and the half that ends is an Out half. False when no In half runs.</summary>
+    public bool TurnBack()
+    {
+        _turnBack = Status == SwapStatus.Running && _direction == SwapDirection.In;
+        return _turnBack;
+    }
+
     /// <summary>
     /// Advances the half: reads the action in flight, then looks at the read model, sends the next step or ends the half. Call every frame while <see cref="SwapStatus.Running"/>; it allocates nothing while an action is in flight.
     /// </summary>
@@ -233,6 +241,13 @@ public sealed class CasterSwap
             }
 
             _settleSince = now;
+        }
+
+        if (_turnBack)
+        {
+            _seconds += Math.Max(0, now - _halfStart);
+            _log.Info(LogCategory, "swap in: turned round, the hands are filled again");
+            Start(SwapDirection.Out, now);
         }
 
         if (CheckClock(now) != SwapStatus.Running)
@@ -452,6 +467,7 @@ public sealed class CasterSwap
         _settleSince = now;
         _busySince = double.NaN;
         _targets = null;
+        _turnBack = false;
         Status = SwapStatus.Running;
     }
 

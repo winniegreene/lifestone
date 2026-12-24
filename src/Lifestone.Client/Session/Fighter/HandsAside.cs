@@ -38,23 +38,21 @@ internal sealed class HandsAside
         return false;
     }
 
-    /// <summary>True when <paramref name="guid"/> is a piece of the hands that a swap put away and that has not come back.</summary>
-    public static bool Holds(GameState state, uint guid)
+    /// <summary>The shield a swap put away and that has not come back, or 0.</summary>
+    public static uint ShieldOf(GameState state)
     {
-        if (!BySession.TryGetValue(state, out var aside))
+        if (BySession.TryGetValue(state, out var aside))
         {
-            return false;
-        }
-
-        foreach (var (piece, location) in aside._pieces)
-        {
-            if (piece == guid)
+            foreach (var (guid, location) in aside._pieces)
             {
-                return aside.IsAside(state, piece, location);
+                if ((location & EquipMask.Shield) != 0 && aside.IsAside(state, guid, location))
+                {
+                    return guid;
+                }
             }
         }
 
-        return false;
+        return 0;
     }
 
     /// <summary>The pieces as they were noted, the main hand's before the off hand's and the ammunition last.</summary>

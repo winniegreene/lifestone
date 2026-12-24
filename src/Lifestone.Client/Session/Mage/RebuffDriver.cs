@@ -86,10 +86,8 @@ public sealed class RebuffDriver : IDisposable
         None,
         Seed,
         ModeIn,
-        SwapIn,
         Cycle,
         ModeOut,
-        SwapOut,
     }
 
     private readonly BuffCycle _cycle;
@@ -98,14 +96,10 @@ public sealed class RebuffDriver : IDisposable
     private readonly BuffOptions _options;
     private readonly ILogSink _log;
     private readonly IDisposable? _damageSubscription;
-    private readonly CasterSwap? _swap;
 
     private Phase _phase;
     private ActionHandle? _pending;
     private bool _changedMode;
-    private bool _swapped;
-    private bool _swapRan;
-    private bool _resultFresh;
     private bool _enabled;
     private double _lastDamageAt = double.NegativeInfinity;
     private double _waitingSince;
@@ -119,7 +113,7 @@ public sealed class RebuffDriver : IDisposable
     /// <param name="session">The session view: the read model for the guards and the bus for the damage notices.</param>
     /// <param name="options">The buff options: the margin and <see cref="BuffOptions.AutoCheckSeconds"/>.</param>
     /// <param name="log">Where the driver logs (<c>[buff] ...</c>).</param>
-    /// <param name="swap">The fighter's caster swap (M4 P5a C1b), or null for the mage, who wields its wand: with one, a pass that finds no caster in the hand wields it first (the weapon and its ammunition to the pack) and puts the weapon back after the pass, instead of the plain combat-mode change.</param>
+    /// <param name="swap">The caster swap for a cycle that has none of its own (<see cref="BuffCycle.Swap"/>), or null.</param>
     /// <param name="enabled">The initial <see cref="Enabled"/>: true for a driver that makes its pass (the buff station's) or that its host switches (the play host's); false for one that starts off.</param>
     public RebuffDriver(BuffCycle cycle, IActionApi actions, IGameSessionView session, BuffOptions options, ILogSink log, CasterSwap? swap = null, bool enabled = true)
     {
@@ -133,15 +127,15 @@ public sealed class RebuffDriver : IDisposable
         _session = session;
         _options = options;
         _log = log;
-        _swap = swap;
+        cycle.Swap ??= swap;
         _enabled = enabled;
         State = _enabled ? RebuffDriverState.Idle : RebuffDriverState.Off;
         _damageSubscription = session.Events.Subscribe<CombatEvent>(OnCombat);
         _log.Info(BuffCycle.LogCategory, string.Create(CultureInfo.InvariantCulture, $"re-buff driver: {(_enabled ? "on" : "off")}, check every {options.AutoCheckSeconds:0.#} s, margin {options.RebuffMarginSeconds:0.#} s{(options.DriverUnattended ? " (the autopilot's own: the fight guard does not hold it, M5 7 F23)" : string.Empty)}"));
     }
 
-    /// <summary>The fighter's caster swap this driver runs around a pass (null for the mage).</summary>
-    public CasterSwap? Swap => _swap;
+    /// <summary>The caster swap the cycle runs around a pass (null for the mage).</summary>
+    public CasterSwap? Swap => _cycle.Swap;
 
     /// <summary>The buff profile the driver's cycle casts (M4 P5a: the mage's <see cref="ArenaProfile.Buffs"/>, or a fighter's <c>FighterProfile</c>).</summary>
     public IBuffProfile Profile => _cycle.Profile;
@@ -401,25 +395,11 @@ public sealed class RebuffDriver : IDisposable
         State = RebuffDriverState.Running;
         Passes++;
         _changedMode = false;
-        _swapped = false;
-        _swapRan = false;
-        _resultFresh = false;
         _endReason = null;
         var mode = _session.State.Self.Qualities.CombatMode;
-        if (mode == CombatModes.Magic && (_swap is null || _swap.CasterWielded))
+        if (mode == CombatModes.Magic || _cycle.Swap is not null)
         {
-            StartCycle(now);
-            return;
-        }
-
-        if (_swap is not null)
-        {
-            // M4 P5a C1b: a fighter has no caster in the hand, and ACE (Player_Combat.cs:872-880 at ACE 95ef426d: the magic mode without a wielded caster is reverted to peace) and the combat-mode guard (D23) refuse the magic mode without one: the swap puts the weapon aside, wields the caster and enters the mode.
-            _log.Info(BuffCycle.LogCategory, "re-buff driver: a pass starts; the caster swap first (the weapon to the pack, the caster wielded, the magic combat mode)");
-            _swapped = true;
-            _swapRan = true;
-            _swap.Begin(SwapDirection.In, now);
-            _phase = Phase.SwapIn;
+            StartCycle(now); // the cycle's own swap brings the caster and the mode with it
             return;
         }
 
@@ -476,43 +456,15 @@ public sealed class RebuffDriver : IDisposable
                 }
 
                 break;
-            case Phase.SwapIn:
-                switch (_swap!.Step(now))
-                {
-                    case SwapStatus.Done:
-                        StartCycle(now);
-                        break;
-                    case SwapStatus.Failed:
-                        _swapped = false; // the swap restored the weapon and peace itself
-                        End(now, _swap.Failure ?? "swap:unknown");
-                        break;
-                }
-
-                break;
-            case Phase.SwapOut:
-                switch (_swap!.Step(now))
-                {
-                    case SwapStatus.Done:
-                        End(now, _endReason);
-                        break;
-                    case SwapStatus.Failed:
-                        _log.Warn(BuffCycle.LogCategory, "re-buff driver: the caster swap back failed (" + _swap.Failure + "): " + _swap.Detail);
-                        End(now, _endReason ?? _swap.Failure);
-                        break;
-                }
-
-                break;
             case Phase.Cycle:
                 switch (_cycle.Step(now))
                 {
                     case BuffStatus.Failed:
                         LastResult = _cycle.Result;
-                        _resultFresh = true;
-                        EndAfterMode(now, "the pass failed: " + (_cycle.Result?.Failure ?? "no reason given"));
+                        EndAfterMode(now, _cycle.Result?.SwapFailure ?? "the pass failed: " + (_cycle.Result?.Failure ?? "no reason given"));
                         break;
                     case BuffStatus.Done:
                         LastResult = _cycle.Result;
-                        _resultFresh = true;
                         EndAfterMode(now, Shortfall(_cycle.Result, now));
                         break;
                 }
@@ -565,13 +517,6 @@ public sealed class RebuffDriver : IDisposable
     private void EndAfterMode(double now, string? reason)
     {
         _endReason = reason;
-        if (_swapped)
-        {
-            _swap!.Begin(SwapDirection.Out, now);
-            _phase = Phase.SwapOut;
-            return;
-        }
-
         if (_changedMode)
         {
             _pending = _actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Automation);
@@ -587,15 +532,6 @@ public sealed class RebuffDriver : IDisposable
         _phase = Phase.None;
         _pending = null;
         _changedMode = false;
-        if (_swapRan && _resultFresh && LastResult is { } passed)
-        {
-            LastResult = passed with { SwapFields = _swap!.Fields, Fields = passed.Fields + " " + _swap.Fields }; // the pass's result gains the swap's fields once the weapon is back
-        }
-
-        _swapped = false;
-        _swapRan = false;
-        _resultFresh = false;
-
         _endReason = null;
         if (reason is not null)
         {
