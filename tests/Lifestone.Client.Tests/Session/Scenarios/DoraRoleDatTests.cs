@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Tests.Repository;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
@@ -77,6 +79,29 @@ public sealed class DoraRoleDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal(trained.Append(FighterTemplate.ItemEnchantment).Order(), order.Plan.Items.Where(i => foci.ContainsKey(i.Wcid)).Select(i => foci[i.Wcid]).Order());
         Assert.Equal([33597u, 33601u, 33607u, 33606u, 33605u, 41513u], order.Plan.Outfit.Select(o => o.Wcid)); // quests/pathwarden.json: the armour block's five pieces and the chest's trinket
         Assert.DoesNotContain(order.Plan.Spells, ScrivenerLearnPlan.TravelLines.SelectMany(ScrivenerCatalog.Default.LineSpells).Select(s => s.SpellId).Contains);
+    }
+
+    /// <summary>The play keys her launcher puts in a swordsman's settings file (<c>Set-DoraPlayKeys</c>, tools/lib/Dora.psm1) leave him his own creation; a mage's file gets her template's.</summary>
+    [RequiresDatsTheory]
+    [InlineData("Autopilot-Hazzard.ini", "Strength 100, Endurance 10, Coordination 100, Quickness 10, Focus 100, Self 10")]
+    [InlineData("Autopilot-Qwinnie.ini", "Strength 10, Endurance 100, Coordination 10, Quickness 10, Focus 100, Self 100")]
+    public void The_play_keys_her_launcher_sets_keep_the_creation_of_the_files_kind(string file, string attributes)
+    {
+        var folder = Directory.CreateTempSubdirectory("lifestone-dora-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "Autopilot-Dora.ini");
+            File.Copy(RepositoryFiles.PathOf("tools", "templates", file), path);
+            var set = DoraScriptTests.Pwsh("-Command", $"Import-Module '{RepositoryFiles.PathOf("tools", "lib", "Dora.psm1")}' -Force -DisableNameChecking; (Set-DoraPlayKeys -Path '{path}' -Template '{RepositoryFiles.PathOf("tools", "templates", "Autopilot-Dora.ini")}').Lines");
+            Assert.True(set.ExitCode == 0, set.Output);
+            var policy = CharacterPolicy.Of(AutopilotSettingsFile.Parse(File.ReadAllText(path)).Settings);
+            Assert.Equal((false, false), (policy.CheatFree, policy.BanksWithBuffBot));
+            Assert.Contains($"creation: {attributes};", DoraOrder.Of(fixture.Dats, policy, 20).Lines(fixture.Dats)[1], StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     /// <summary>What a role's build is refused for, by name, before anything is sent.</summary>
