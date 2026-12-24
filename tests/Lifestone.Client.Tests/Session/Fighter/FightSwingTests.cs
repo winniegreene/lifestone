@@ -1,11 +1,14 @@
 using System.Numerics;
+using Lifestone.Client.Movement;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
+using Lifestone.Data.World;
 using Lifestone.Tests.Shared;
 using Xunit.Abstractions;
 
@@ -333,6 +336,84 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.True(rig.LineAt("over, Interrupted") > 0, rig.Tail(60));
         Assert.False(rig.Logged(": not used: "), "the server refused none of them" + rig.Tail(60));
         Assert.False(rig.Logged("nothing has started"), "a heal is something started" + rig.Tail(60));
+    }
+
+    /// <summary>One hit of it can take all his health, so his line is all of it. While its hits only scratch him the next swing still goes before a kit.</summary>
+    [Fact]
+    public void A_line_as_high_as_his_health_does_not_hold_his_weapon_for_a_scratch()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt());
+        rig.Run(15); // the arrival is over
+        Slave(rig, First, 3);
+        var scratched = rig.Now;
+
+        Assert.True(rig.RunUntil(() =>
+        {
+            if (rig.Now >= scratched)
+            {
+                rig.HitsHim("Tusker Slave", 1);
+                scratched++;
+            }
+
+            return rig.Attacks.Count > 0;
+        }, 10), rig.Tail(60));
+
+        Clean(rig);
+        Assert.True(rig.Logged("the line is 187 of 187"), "the scene is not the one it says" + rig.Tail(60));
+        Assert.Equal(0, rig.KitsUsed);
+    }
+
+    /// <summary>His feet leave the ground for a moment as one comes into reach: the swing waits for them, and the creature is not set aside for it.</summary>
+    [Fact]
+    public void Off_the_ground_he_waits_for_his_feet_and_sets_nothing_aside()
+    {
+        var up = false;
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => r.Session.Actions.Move.Bind(new Body(r, () => !up), false));
+        rig.Run(15); // the arrival is over
+        up = true;
+        Slave(rig, First, 3);
+        rig.AttacksPlayer(First, 1.5);
+        rig.Run(1);
+        Assert.Empty(rig.Attacks);
+
+        up = false;
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 0.5), rig.Tail(60));
+        Assert.False(rig.Logged("is set aside"), rig.Tail(60));
+        Clean(rig);
+    }
+
+    /// <summary>His body, on the ground or off it.</summary>
+    private sealed class Body(HuntScriptRig rig, Func<bool> ground) : IPlayerMovementIntents
+    {
+        public CellFrame Position => rig.Here;
+
+        public bool OnGround => ground();
+
+        public bool? ServerMoving => false;
+
+        public void HandleCommand(uint command, bool start, float speed = 1f)
+        {
+        }
+
+        public void SetHoldRun(bool on)
+        {
+        }
+
+        public void SetHoldSidestep(bool on)
+        {
+        }
+
+        public void ToggleAutoRun()
+        {
+        }
+
+        public void CommenceJump(double now)
+        {
+        }
+
+        public void DoJump(double now)
+        {
+        }
     }
 
     /// <summary>Health under the line on a leg of the tour, with nothing in sight: the leg is dropped for what the pack holds, and the tour goes on after it. With an empty pack he walks the leg out.</summary>

@@ -260,7 +260,7 @@ public sealed partial class FightScenario
             return ScenarioStatus.Running;
         }
 
-        if (session.Actions.Move is { } body && (body.AutomationHeld > 0 || body.ServerMoving == true) && clock - _swingReadyAt < BodyStandsSeconds)
+        if (session.Actions.Move is { } body && (body.InTheAir || body.AutomationHeld > 0 || body.ServerMoving == true) && clock - _swingReadyAt < BodyStandsSeconds)
         {
             return ScenarioStatus.Running;
         }

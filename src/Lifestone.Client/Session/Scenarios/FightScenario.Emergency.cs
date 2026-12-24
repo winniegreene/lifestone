@@ -282,8 +282,10 @@ public sealed partial class FightScenario
         return StaminaCalls(session, clock, stamina, out _, out _) && (EmergencyPreempts(session, clock) || stamina.Step(session, clock, default, StaminaPlace));
     }
 
+    // A creature whose one hit takes most of his health lifts the line over the share the heals go on to. While hits land there, the swing that ends them comes before a heal, or every scratch would hold his weapon.
     private bool HealthCalls(IGameSessionView session, double clock, in IncomingRead read, out uint health, out uint healthMax) =>
-        EmergencyWanted(session, clock, out health, out healthMax, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)));
+        EmergencyWanted(session, clock, out health, out healthMax, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)))
+        && !(read.Live && (ulong)health * 100 >= (ulong)healthMax * (uint)_emergency.SafePercent);
 
     /// <summary>What his pack restores his health and his stamina with. Each call asks the server for one more thing it has not described yet, so a rest and a choice of target read the pack before a fight needs it.</summary>
     private (FieldHeal Health, FieldHeal Stamina) Remedies(IGameSessionView session, double clock)
