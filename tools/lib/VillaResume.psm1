@@ -75,7 +75,7 @@ function Assert-VillaArchive($Archive, $Plan, [string] $Id) {
         $key = [string]$row.id
         $container = @($row.biota_properties_iid | Where-Object type -eq 2)
         $size = @($row.biota_properties_int | Where-Object type -eq 12)
-        if ($records.ContainsKey($key) -or $container.Length -ne 1 -or $size.Length -gt 1 -or $row.weenie_type -eq 2) {
+        if ($records.ContainsKey($key) -or $container.Length -ne 1 -or $size.Length -gt 1 -or $row.weenie_type -eq 21) {
             throw "Invalid or nested villa record $key"
         }
         $count = if ($size.Length) { $size[0].value } else { 1 }

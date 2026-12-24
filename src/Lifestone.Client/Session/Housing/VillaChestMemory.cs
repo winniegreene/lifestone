@@ -9,7 +9,11 @@ namespace Lifestone.Client.Session.Housing;
 /// <param name="Name">Its name.</param>
 /// <param name="Stack">Its stack size (1 for a single item).</param>
 /// <param name="ItemType">Its ItemType bits as the chest's view gave them; 0 for a view kept from an earlier session, which carries none.</param>
-public readonly record struct ChestThing(uint Guid, uint Wcid, string Name, int Stack, uint ItemType = 0);
+public readonly record struct ChestThing(uint Guid, uint Wcid, string Name, int Stack, uint ItemType = 0)
+{
+    /// <summary>Usable item slots of a pack seen in this chest. The pack itself uses a separate slot.</summary>
+    public int PackSlots { get; init; }
+}
 
 /// <summary>A chest's contents as last seen, with the time.</summary>
 /// <param name="SeenUtc">When it was last seen, or null when no time was kept.</param>
@@ -48,6 +52,17 @@ public sealed class VillaChestMemory
     /// <summary>What an earlier session last saw in <paramref name="chest"/>, or null: none carried, or this session has seen it.</summary>
     /// <param name="chest">The chest's guid.</param>
     public ChestView? Earlier(uint chest) => _earlier.GetValueOrDefault(chest);
+
+    private IReadOnlyList<ChestThing> LastSeen(uint chest) =>
+        Read(chest) ? Holding(chest) : Earlier(chest)?.Things ?? [];
+
+    internal int Occupied(uint chest) => LastSeen(chest).Count(t => t.PackSlots == 0);
+
+    internal int Capacity(uint chest) => VillaFacts.ChestItems + LastSeen(chest).Sum(t => t.PackSlots);
+
+    internal int Capacity(VillaHouse? house) => house?.Chests.Sum(ch => Capacity(ch.Guid)) ?? 0;
+
+    internal bool NeedsPack(uint chest) => LastSeen(chest).All(t => t.PackSlots == 0);
 
     /// <summary>Every thing the chests were last seen to hold: this session's view of a chest, else an earlier session's.</summary>
     public IEnumerable<ChestThing> Everything() => _chests.Values.SelectMany(t => t).Concat(_earlier.Values.SelectMany(v => v.Things));

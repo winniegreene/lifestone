@@ -11,6 +11,7 @@ public sealed class VillaResumeScriptTests
     [Theory]
     [InlineData("success")]
     [InlineData("missing-item")]
+    [InlineData("pack")]
     [InlineData("unconfirmed")]
     [InlineData("wrong-pair")]
     [InlineData("new-item")]
@@ -66,7 +67,8 @@ public sealed class VillaResumeScriptTests
                     {
                         new
                         {
-                            id = 3000000001u, weenie_class_id = 44, weenie_type = 1,
+                            // ACE.Entity.Enum.WeenieType distinguishes Clothing (2) from Container (21).
+                            id = 3000000001u, weenie_class_id = 44, weenie_type = mode == "pack" ? 21 : 2,
                             biota_properties_iid = new[] { new { type = 2, value = 2 } },
                             biota_properties_int = new[] { new { type = 12, value = 42 } },
                         },
@@ -74,7 +76,7 @@ public sealed class VillaResumeScriptTests
                 }, options);
                 await writer.WriteLineAsync(archive);
                 var receipt = await reader.ReadLineAsync(timeout.Token);
-                if (mode == "missing-item")
+                if (mode is "missing-item" or "pack")
                     Assert.Null(receipt);
                 else
                 {
@@ -90,7 +92,7 @@ public sealed class VillaResumeScriptTests
             Assert.False(File.Exists(signal), result.AllText);
             Assert.Equal(mode is "wrong-pair" or "new-item", id == null);
             Assert.True((mode == "success") == (result.ExitCode == 0), result.AllText);
-            Assert.Equal(mode is "wrong-pair" or "new-item" or "missing-item", File.Exists(PathOf("Qwinnie.next.json")));
+            Assert.Equal(mode is "wrong-pair" or "new-item" or "missing-item" or "pack", File.Exists(PathOf("Qwinnie.next.json")));
             Assert.Equal(mode == "unconfirmed", File.Exists(PathOf("Qwinnie.started.json")));
             using var saved = JsonDocument.Parse(File.ReadAllText(checkpoint));
             Assert.Equal(mode != "success", saved.RootElement.TryGetProperty("chests", out _));

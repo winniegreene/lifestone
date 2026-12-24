@@ -27,6 +27,14 @@ The command creates `cache/villa-resume/Qwinnie.next.json` without replacing any
 
 ACE's `Container.CountPackItems` and `Container.CountContainers` separate regular slots from items with `UseBackpackSlot`. The villa storage described in `src/Lifestone.Client/Session/Housing/VillaFacts.cs` has 26 regular slots and one pack slot per chest. These come from `PropertyInt.ItemsCapacity` and `PropertyInt.ContainersCapacity` on storage class 9687. Capacity alone says nothing about whether a pack is present. The mod reads each live chest's item capacity and checks every object, including containers and anything requiring a pack slot.
 
+## Qwinnie's next storage trip
+
+The first town errand after clearing storage checks the villa's pack slots. Qwinnie's foci and three regular Packs already fill her side column. The storage station chooses the least full ordinary Pack whose contents the server has listed, verifies enough space and coin for the move and replacement, and moves each item into her main inventory. Only an empty Pack goes into a vacant chest slot. An occupied slot is left alone.
+
+On the return leg she buys one replacement per confirmed installation, checking for each new Pack before ordering another. The Tusker Armory profile lists Shopkeeper Renald the Elder in Holtburg at 88 pyreals per Pack. The vendor window supplies the actual price. See `src/Lifestone.Client/Session/Grounds/profiles/tusker-armory.json` and `PackLayout.SidePacks` for the vendor stock and capacity checks.
+
+ACE's `Container.SendInventory` lists each stored Pack separately. The client keeps the chest open and reads those lists before planning a move. It fills ordinary slots first, then addresses the Pack by its ID. The two standard 24-slot Packs raise physical capacity from 52 to 100 items. The usual storage allowance still applies. A checkpoint remembers the observed extra room. The next visit checks the live contents again.
+
 ## If the resume stops
 
 A pending `Qwinnie.next.json` means clearance was never authorized. Check any mismatch, missing mod or stale checkpoint before trying again. An unexpected runtime `villa-resume.request` is never overwritten.

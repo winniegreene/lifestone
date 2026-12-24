@@ -985,7 +985,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
 
         /// <summary>
         /// True when a storage trip can take gear on this trip: she owns a house this file knows, its walk is established (<see cref="StorageTripStation.WalkEstablished"/>), and a chest of it is unread this session or holds
-        /// fewer than <see cref="VillaFacts.ChestItems"/> items as last seen.
+        /// room in the chest or its pack as last seen.
         /// </summary>
         private bool VillaRoom()
         {
@@ -995,7 +995,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             }
 
             var memory = VillaChestMemory.For(S.State);
-            return house.Chests.Any(ch => !memory.Read(ch.Guid) || memory.Holding(ch.Guid).Count < VillaFacts.ChestItems);
+            return house.Chests.Any(ch => !memory.Read(ch.Guid) || memory.Occupied(ch.Guid) < memory.Capacity(ch.Guid));
         }
 
         /// <summary>

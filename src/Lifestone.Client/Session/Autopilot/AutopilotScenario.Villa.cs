@@ -345,7 +345,7 @@ public sealed partial class AutopilotScenario
             ChestFetch = StorageRule.FetchDue(OwnedVilla(state), VillaChestMemory.For(state), VillaQuestMaterials(), lookUnread: false) is { May: true } fetch ? fetch.Why : null,
             SetFetch = [.. ArmourSetMemory.For(state).Plan.At(ArmourPlace.Villa).Select(p => p.Guid)],
             TakeBack = VillaTakeBack(state),
-            ChestLook = VillaChestLook(state),
+            ChestLook = VillaChestLook(state) ?? (VillaPacks.Due(_context, state, OwnedVilla(state)) ? "check the villa's pack slots" : null),
             RoomToBatch = finds is 1 or 2 && SmallErrand.Room(state, _counters),
         };
     }
@@ -451,7 +451,7 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        return VillaSchedule.Fits(VillaSchedule.StoreList(keptRows), VillaSchedule.StoreList(rows), ChestsUsed(state), (OwnedVilla(state)?.Chests.Count ?? 0) * VillaFacts.ChestItems);
+        return VillaSchedule.Fits(VillaSchedule.StoreList(keptRows), VillaSchedule.StoreList(rows), ChestsUsed(state), VillaChestMemory.For(state).Capacity(OwnedVilla(state)));
     }
 
     /// <summary>The item slots in use over every chest of her house as last seen, or null while a chest is unread this session (or no house is owned).</summary>
@@ -459,7 +459,7 @@ public sealed partial class AutopilotScenario
     {
         var memory = VillaChestMemory.For(state);
         var chests = OwnedVilla(state)?.Chests ?? [];
-        return chests.Count > 0 && chests.All(ch => memory.Read(ch.Guid)) ? chests.Sum(ch => memory.Holding(ch.Guid).Count) : null;
+        return chests.Count > 0 && chests.All(ch => memory.Read(ch.Guid)) ? chests.Sum(ch => memory.Occupied(ch.Guid)) : null;
     }
 
     /// <summary>
@@ -475,8 +475,8 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        var slots = chests.Count * VillaFacts.ChestItems;
-        var seen = chests.Sum(ch => memory.Read(ch.Guid) ? memory.Holding(ch.Guid).Count : memory.Earlier(ch.Guid)?.Things.Count ?? 0);
+        var slots = memory.Capacity(OwnedVilla(state));
+        var seen = chests.Sum(ch => memory.Occupied(ch.Guid));
         var ceiling = (int)Math.Floor(slots * GearKeep.BankFillTarget);
         return seen > ceiling
             ? string.Create(CultureInfo.InvariantCulture, $"its chests were last seen holding {seen} of {slots} item slots, over the ceiling {ceiling}, and are unread this session: the trip reads them and takes back what is never kept there (trade notes and casters)")
@@ -498,8 +498,7 @@ public sealed partial class AutopilotScenario
     private static GearKeepVilla KeepVilla(GameState state, GearKeepPlan plan, IReadOnlyCollection<uint> toStore)
     {
         var memory = VillaChestMemory.For(state);
-        var chests = OwnedVilla(state)?.Chests ?? [];
-        return GearKeep.Villa(plan, [.. VillaArmourBook.For(state).Pieces(memory).Select(p => p.Piece.Guid)], toStore, ChestsUsed(state), chests.Count * VillaFacts.ChestItems, GearKeepMemory.For(state).Released);
+        return GearKeep.Villa(plan, [.. VillaArmourBook.For(state).Pieces(memory).Select(p => p.Piece.Guid)], toStore, ChestsUsed(state), memory.Capacity(OwnedVilla(state)), GearKeepMemory.For(state).Released);
     }
 
     /// <summary>
@@ -694,7 +693,8 @@ public sealed partial class AutopilotScenario
         }
 
         var storage = call.Step == VillaStep.Storage;
-        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State, act: true) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && (input.ChestFetch is not null || input.TakeBack.Count > 0 || input.ChestLook is not null), storage && KeepVillaTake(session.State, act: true) is var take && input.SetFetch.Count + take.Count > 0 ? [.. input.SetFetch.Union(take)] : null);
+        var spec = VillaStations.Spec(call.Step, VillaMemory.For(session.State).HalfPending, storage ? VillaStoreList(session.State, act: true) : null, _options.VillaOpensAt, storage ? VillaQuestMaterials() : null, storage && (input.ChestFetch is not null || input.TakeBack.Count > 0 || input.ChestLook is not null), storage && KeepVillaTake(session.State, act: true) is var take && input.SetFetch.Count + take.Count > 0 ? [.. input.SetFetch.Union(take)] : null,
+            fitPacks: storage && _context.Character == "Qwinnie");
         _log.Info(LogCategory, $"villa: {why}: step {VillaSchedule.Name(call.Step)} ({call.Token}): the {spec.Name} station: {call.Why}");
         _villaActive = true;
         _villaStep = call.Step;

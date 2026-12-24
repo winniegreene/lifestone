@@ -585,6 +585,9 @@ public static class VillaStations
     /// <summary>The storage trip's argument: the pieces an order takes out of the chests, hex guids separated by commas.</summary>
     public const string TakeArgument = "take";
 
+    /// <summary>Equip empty chest pack slots during the paired climber's town errand.</summary>
+    public const string PacksArgument = "villa-packs";
+
     /// <summary>The seconds a villa station is expected to take (the purchase's walk of about 2.5 km from Holtburg each way is the longest; the quest station's errand's own figure).</summary>
     public const double ExpectedSeconds = 900;
 
@@ -596,7 +599,8 @@ public static class VillaStations
     /// <param name="materials">The storage trip's quest materials (null: none).</param>
     /// <param name="fetch">True when the storage trip is asked to fetch them.</param>
     /// <param name="take">The pieces an order takes out of the chests (null: none).</param>
-    public static StationSpec Spec(VillaStep step, bool halfPending = false, IReadOnlyList<uint>? items = null, DateTimeOffset? opensAt = null, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null)
+    /// <param name="fitPacks">Check the chests for missing packs and replace any transferred Packs at home.</param>
+    public static StationSpec Spec(VillaStep step, bool halfPending = false, IReadOnlyList<uint>? items = null, DateTimeOffset? opensAt = null, QuestMaterials? materials = null, bool fetch = false, IReadOnlyList<uint>? take = null, bool fitPacks = false)
     {
         var args = new Dictionary<string, string>(StringComparer.Ordinal) { [StepArgument] = VillaSchedule.Name(step) };
         switch (step)
@@ -612,6 +616,7 @@ public static class VillaStations
                 break;
             case VillaStep.Storage:
                 args[ItemsArgument] = string.Join(',', (items ?? []).Select(g => g.ToString("X8", CultureInfo.InvariantCulture)));
+                if (fitPacks) args[PacksArgument] = "yes";
                 if (materials is { Count: > 0 })
                 {
                     args[MaterialsArgument] = materials.Text();
@@ -658,7 +663,8 @@ public static class VillaStations
                 Items(spec),
                 materials: QuestMaterials.Parse(spec.Arguments.GetValueOrDefault(MaterialsArgument)),
                 fetch: spec.Arguments.GetValueOrDefault(FetchArgument) == "yes",
-                take: Guids(spec, TakeArgument)),
+                take: Guids(spec, TakeArgument),
+                fitPacks: spec.Arguments.GetValueOrDefault(PacksArgument) == "yes"),
             RentStation.StationName => new RentStation(TimeSpan.FromHours(spec.Arguments.TryGetValue(MarginHoursArgument, out var h) ? double.Parse(h, CultureInfo.InvariantCulture) : VillaSchedule.RentMargin.TotalHours)),
             _ => throw new NotSupportedException($"TODO(villa-station-step): the villa station has no step '{step}' (station '{spec.Name}')"),
         };

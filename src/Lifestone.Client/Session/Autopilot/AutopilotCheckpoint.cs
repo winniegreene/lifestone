@@ -341,6 +341,9 @@ public sealed class CheckpointSupplyUse
 /// <summary>One item of a villa chest in <see cref="CheckpointChest"/>.</summary>
 public sealed class CheckpointChestThing
 {
+    /// <summary>Additional item slots of a pack in this chest, zero in older checkpoints.</summary>
+    public int PackSlots { get; init; }
+
     /// <summary>The item's guid.</summary>
     public uint Guid { get; init; }
 
@@ -375,13 +378,13 @@ public sealed class CheckpointChest
         {
             Guid = v.Chest,
             LastSeenUtc = v.View.SeenUtc,
-            Items = [.. v.View.Things.Select(t => new CheckpointChestThing { Guid = t.Guid, Wcid = t.Wcid, Name = t.Name, Count = t.Stack })],
+            Items = [.. v.View.Things.Select(t => new CheckpointChestThing { Guid = t.Guid, Wcid = t.Wcid, Name = t.Name, Count = t.Stack, PackSlots = t.PackSlots })],
         })];
         return chests.Count == 0 ? null : chests;
     }
 
     /// <summary>The view this entry makes.</summary>
-    public Housing.ChestView ToView() => new(LastSeenUtc, [.. (Items ?? []).Select(t => new Housing.ChestThing(t.Guid, t.Wcid, t.Name ?? string.Empty, Math.Max(0, t.Count)))]);
+    public Housing.ChestView ToView() => new(LastSeenUtc, [.. (Items ?? []).Select(t => new Housing.ChestThing(t.Guid, t.Wcid, t.Name ?? string.Empty, Math.Max(0, t.Count)) { PackSlots = Math.Max(0, t.PackSlots) })]);
 }
 
 /// <summary>
