@@ -49,6 +49,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
 /// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its role casts nothing in the field.</param>
 /// <param name="InHand">With <paramref name="OwnPassSkipped"/>, the weapon and the shield in the hands (<see cref="RoleHands.InWords"/>), or null when they hold neither.</param>
+/// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -88,7 +89,8 @@ public readonly record struct PlainFacts(
     string? LearnSchool = null,
     int? KillTripGoal = null,
     bool OwnPassSkipped = false,
-    string? InHand = null);
+    string? InHand = null,
+    CharacterRole? Role = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -288,7 +290,7 @@ public static partial class AutopilotPlain
             case StationKinds.RungChange when !string.Equals(f.Direction, "out", StringComparison.Ordinal):
             {
                 var why = HomeReason(f);
-                return new("Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
+                return new(f.Role is { HomeByCommand: true } && f.Kind == StationKinds.RecallHome ? "Heading home by the lifestone command." : "Heading home.", why, (f.InGround ? $"Left {ground}: " : "Went home: ") + Lower(why));
             }
 
             case StationKinds.RungChange when f.Hunt is { Over: null, Self: { } self } picked:
@@ -329,7 +331,7 @@ public static partial class AutopilotPlain
                 return new("Getting buffs from the buff bot.", "To renew her buffs before she leaves town.", "Went to the buff bot.");
 
             case StationKinds.HarmHeal:
-                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health) : "Her health was low.", "Stopped to heal.");
+                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health, f.Role) : $"{Upper(His(f.Role))} health was low.", "Stopped to heal.");
 
             case StationKinds.Bind:
                 return new("Binding to the lifestone.", "So she comes back here if she dies.", "Started binding to the lifestone.");
@@ -974,8 +976,9 @@ public static partial class AutopilotPlain
     /// <summary>Her rest to recharge a bar no potion or spell of hers can fill (the vitals policy's rest).</summary>
     /// <param name="bar">The bar: "health", "stamina" or "mana".</param>
     /// <param name="lying">True when she lies down for it.</param>
-    public static string RestsFor(string bar, bool lying) =>
-        lying ? $"Low on {bar} with nothing to restore it: lying down to rest, only until she has enough to go on." : $"Low on {bar} with nothing to restore it: resting on her feet, only until she has enough to go on.";
+    /// <param name="role">Whose words they are; null for the war mage's.</param>
+    public static string RestsFor(string bar, bool lying, CharacterRole? role = null) =>
+        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : $"resting on {His(role)} feet")}, only until {He(role)} has enough to go on.";
 
     /// <summary>A quest's fight ran her out of mana with no drink held and nothing attacking her: she rests until she can cast again, then fights on.</summary>
     /// <param name="lying">True when she lies down for it.</param>

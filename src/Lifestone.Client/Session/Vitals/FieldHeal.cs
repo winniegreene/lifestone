@@ -263,7 +263,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
         _nothingSaid = false;
         log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at {_word} {health} of {healthMax}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {pick.Words}"));
-        Send(session, use, clock, health);
+        Send(session, use, clock, health, healthMax);
         return Pending;
     }
 
@@ -276,7 +276,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         return new FieldHealInput(health, healthMax, stamina, healing, specialised, self.Qualities.CombatMode, read);
     }
 
-    private void Send(IGameSessionView session, in Remedy use, double clock, uint health)
+    private void Send(IGameSessionView session, in Remedy use, double clock, uint health, uint healthMax)
     {
         var sent = use.IsKit ? session.Actions.UseWithTarget(use.Guid, session.State.Self.Guid, ActionSource.Automation) : session.Actions.Drink(use.Guid, ActionSource.Automation);
         (_action, _used, _sentAt, _healthThen) = (sent, use, clock, health);
@@ -287,6 +287,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             return;
         }
 
+        RemedyUse.Note(session.State, new RemedyUse(use.Name, vital, health, healthMax));
         sent.Completed += _ => Settle(sent, session);
     }
 
@@ -298,6 +299,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         }
 
         _action = null;
+        RemedyUse.Note(session.State, null);
         Ended?.Invoke(handle.Result is { Restored: true }, handle.Result is { Kind: HealResultKind.FailedRoll }, session.Clock.Now - _sentAt);
         var c = CultureInfo.InvariantCulture;
         var state = session.State;

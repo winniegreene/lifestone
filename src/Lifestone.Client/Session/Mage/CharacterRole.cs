@@ -37,6 +37,7 @@ public sealed record CharacterRole
     public static CharacterRole WarMage { get; } = new(static () => BuffProfiles.Climber)
     {
         Title = "the war mage",
+        Pronoun = "she",
         LadderKey = LadderLoader.WarMageKey,
         Attack = RoleAttack.WarBolt,
         CreationAttributes = new FighterCreation(
@@ -74,6 +75,7 @@ public sealed record CharacterRole
     public static CharacterRole Fighter { get; } = new(static () => BuffProfiles.Swordsman)
     {
         Title = "the swordsman",
+        Pronoun = "he",
         LadderKey = LadderLoader.FighterKey,
         Attack = RoleAttack.Swing,
         CreationAttributes = new FighterCreation(
@@ -111,6 +113,9 @@ public sealed record CharacterRole
 
     /// <summary>What a sentence calls the role.</summary>
     public required string Title { get; init; }
+
+    /// <summary>"she" or "he" in a sentence on screen: the role's word, whatever the character's gender.</summary>
+    public required string Pronoun { get; init; }
 
     /// <summary>The embedded ladder the character climbs (<see cref="LadderLoader.For(CharacterRole)"/>). The key, never the ladder: <see cref="CharacterPolicy.Other"/> is static, and a ladder held here would load every ground with the first session's state.</summary>
     public required string LadderKey { get; init; }

@@ -121,7 +121,8 @@ public sealed partial class AutopilotScenario
         why = string.Empty;
         var state = session.State;
         var account = _options.Buff?.AccountName;
-        if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell)
+        if (state.Policy.Role.HomeByCommand
+            || !state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell)
             || !_context.Spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var info)
             || LevelFloor.HeldForAccount(state, info.School, account) is not { } held
             || !LevelFloor.ShortComponent(held, info, out var need, out var shortWeenie, out _, account)

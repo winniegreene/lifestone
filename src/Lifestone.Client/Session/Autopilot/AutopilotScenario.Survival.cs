@@ -369,9 +369,10 @@ public sealed partial class AutopilotScenario
             case VitalsKeeperState.Resting when !_survivalRestLogged:
                 _survivalRestLogged = true;
                 _log.Info(LogCategory, $"survival: {StateName(_state)}: wait: rest: the keeper's pass is resting for a bar");
-                if (RestPolicy.Applies(session.State) && keeper.RestingFor is { } bar)
+                var role = session.State.Policy.Role;
+                if ((RestPolicy.Applies(session.State) || !role.CastsInTheField) && keeper.RestingFor is { } bar)
                 {
-                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.MayLieDown(session.State)));
+                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.PostureOf(session.State) == RestPosture.Lie, role));
                 }
 
                 break;

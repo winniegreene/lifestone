@@ -153,6 +153,43 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         PassedOver(w, hands);
     }
 
+    /// <summary>The /lifestone command binds his hands for its whole motion: with blows coming that his health does not last he fights on, and he leaves once they stop.</summary>
+    [Fact]
+    public void A_retreat_waits_until_his_health_lasts_the_way_home()
+    {
+        var (w, hands) = Swordsman(Temple, atHome: false);
+        DirkAndShieldInHand(hands);
+        var state = w.Trip.Vendor.State;
+        byte sequence = 0;
+        void Health(uint points) => w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(++sequence, 2, points));
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        var (frames, hits) = (0, 0);
+        w.Run(
+            autopilot,
+            _ => arrows.Any(a => a.To == AutopilotState.Travel && a.Why.StartsWith("retreat: ", StringComparison.Ordinal)),
+            6000,
+            a =>
+            {
+                hands.Pump();
+                if (a.State != AutopilotState.Fight || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max))
+                {
+                    return;
+                }
+
+                Health(Math.Max(1, max * 40 / 100));
+                if (++frames % 10 == 1 && hits < 40)
+                {
+                    hits++;
+                    w.Trip.Vendor.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Tusker Guard", 4, 0.1, 6, 4, false, 0));
+                }
+            });
+
+        Assert.Single(w.Lines, l => l.StartsWith("retreat: the way out cannot be made now: /lifestone binds the hands for ", StringComparison.Ordinal));
+        Assert.Equal(40, hits); // the blows were over before he left
+    }
+
     [Fact]
     public void What_he_heals_and_drinks_with_is_named_once_as_not_counted()
     {

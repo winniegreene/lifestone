@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -43,6 +44,11 @@ public sealed partial class AutopilotScenario
     private bool RetreatLeavesNow(IGameSessionView session, IStoppableFight? fight)
     {
         var state = session.State;
+        if (state.Policy.Role.HomeByCommand)
+        {
+            return CommandLeavesNow(session);
+        }
+
         if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell) || !RecallNeeds(session, out var cost, out _) || RecallShortOfTapers(session, out _) || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= cost)
         {
             _retreatUnpaidNoted = null;
@@ -79,6 +85,21 @@ public sealed partial class AutopilotScenario
 
         _retreatUnpaidNoted = why;
         return false;
+    }
+
+    // /lifestone binds the hands for its whole motion: with a creature on him he leaves only when his health lasts it, and fights on until it does. Attuned to no lifestone, his way home is a walk, which binds nothing.
+    private bool CommandLeavesNow(IGameSessionView session)
+    {
+        var (covered, why) = RecallReadiness.Of(session.State, _context.Facts, _context.Spells).WhyNot is null ? LifestoneCovered(session) : (true, string.Empty);
+        if (!covered && _retreatUnpaidNoted is null)
+        {
+            var role = session.State.Policy.Role;
+            _log.Warn(LogCategory, $"retreat: the way out cannot be made now: {why}: {role.Title} fights on and leaves when the health lasts it");
+            _story.Add(_clock, AutopilotPlain.FightsOnForNow(RecallWayOut.SecondsOf(role), role));
+        }
+
+        _retreatUnpaidNoted = covered ? null : why;
+        return covered;
     }
 
     /// <summary>

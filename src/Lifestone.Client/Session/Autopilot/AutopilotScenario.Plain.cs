@@ -99,6 +99,11 @@ public sealed partial class AutopilotScenario
     {
         get
         {
+            if (_session is { } session && AutopilotPlain.StaysAlive(session.State, Hunting && LootFight() is { PullRestWaiting: true }) is { } alive)
+            {
+                return alive;
+            }
+
             if (!Hunting || _options.Leases.Current is not { Phase: LeasePhase.On } hunt || hunt.Ground != _ground.Key)
             {
                 return Plain;
@@ -215,7 +220,8 @@ public sealed partial class AutopilotScenario
             (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null,
             spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null,
             OwnPassSkipped: spec?.Kind == StationKinds.Buff && _station is SkippedPass,
-            InHand: spec?.Kind == StationKinds.Buff && _station is SkippedPass && _session is { } holder ? RoleHands.InWords(holder.State) : null);
+            InHand: spec?.Kind == StationKinds.Buff && _station is SkippedPass && _session is { } holder ? RoleHands.InWords(holder.State) : null,
+            Role: _session?.State.Policy.Role);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
         {
