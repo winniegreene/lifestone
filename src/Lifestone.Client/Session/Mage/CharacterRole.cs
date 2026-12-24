@@ -17,6 +17,12 @@ public enum RoleAttack
     Swing,
 }
 
+/// <summary>A rest before a pull, in percent of the maximum: it begins with the stamina or the health under its line, and stops with both at <paramref name="UntilPercent"/>.</summary>
+/// <param name="StaminaPercent">The stamina it begins under.</param>
+/// <param name="HealthPercent">The health it begins under.</param>
+/// <param name="UntilPercent">Where it stops.</param>
+public sealed record RoleRest(int StaminaPercent, int HealthPercent, int UntilPercent);
+
 /// <summary>
 /// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
 /// (docs/hazzard.md). The settings word <c>plays_as</c> picks the role. Nothing here follows the character's gender or name.
@@ -52,6 +58,7 @@ public sealed record CharacterRole
         CastersWanted = GearFloor.CastersWanted,
         CastsInTheField = true,
         HomeByCommand = false,
+        PullRest = null,
         OilCrafts = [OilCraft.Wand],
         OilsOnFirstJourney = false,
         ArmourBlock = ArmourSet.Block,
@@ -88,6 +95,7 @@ public sealed record CharacterRole
         CastersWanted = 1,
         CastsInTheField = false,
         HomeByCommand = true,
+        PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,
@@ -153,6 +161,9 @@ public sealed record CharacterRole
     /// True when its way home is the /lifestone command, which asks for no skill, no mana and no component (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d); false when it casts Lifestone Recall.
     /// </summary>
     public required bool HomeByCommand { get; init; }
+
+    /// <summary>The lines of its rest before a pull, as its settings file may change them (<see cref="CharacterPolicy.PullRest"/>); null for a role whose rests follow its ground and its mana.</summary>
+    public required RoleRest? PullRest { get; init; }
 
     /// <summary>Why no buff pass of its own follows the buff bot's round or takes its place, for the log; null for a role that casts one.</summary>
     public string? NoOwnPass => CastsInTheField ? null : $"TODO(fighter-own-buffs): no buff pass of its own: {Title} casts nothing in the field";

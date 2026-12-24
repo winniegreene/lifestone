@@ -43,8 +43,15 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord);
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord) { PullRest = RestOf(settings) };
     }
+
+    private static RoleRest? RestOf(AutopilotSettings settings) => CharacterRole.Of(settings.PlaysAs).PullRest is not { } own
+        ? null
+        : new RoleRest(settings.PullRestStaminaPercent ?? own.StaminaPercent, settings.PullRestHealthPercent ?? own.HealthPercent, settings.PullRestUntilPercent ?? own.UntilPercent);
+
+    /// <summary>The lines of the rest before a pull: the role's with the file's figures over them, or null for a role that has none (<see cref="CharacterRole.PullRest"/>).</summary>
+    public RoleRest? PullRest { get; private init; }
 
     /// <summary>The file's word the policy was made from, for a line that quotes the file. A decision asks the policy it means.</summary>
     public AutopilotPlaysAs PlaysAs { get; }

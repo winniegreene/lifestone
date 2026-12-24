@@ -140,18 +140,19 @@ public sealed partial class FightScenario
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         var input = new PullRestInput(mana, manaMax, health, healthMax, rule, _pullRestManaRate, stamina, staminaMax);
         var plan = PullRestRule.Decide(in input);
-        if (PullHealBegins(session, clock, rule, mana, manaMax, health, healthMax))
+        var casts = session.State.Policy.Role.CastsInTheField;
+        if (casts && PullHealBegins(session, clock, rule, mana, manaMax, health, healthMax))
         {
             return true; // Recheck the pull floor against the actual mana left after the heal.
         }
 
-        if ((rule.ToFloors || (ManaPotionRule.Carries(session.State) && ManaDrinks.Fits(session.State, _scratch))) && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
+        if (casts && (rule.ToFloors || (ManaPotionRule.Carries(session.State) && ManaDrinks.Fits(session.State, _scratch))) && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
         {
             SayHealShort(acting: true);
             return true; // M6 8 (the owner): Stamina to Mana first; the next Choose asks again
         }
 
-        if (PullSpellsBegin(session, clock, rule, in plan, mana, manaMax, stamina, staminaMax))
+        if (casts && PullSpellsBegin(session, clock, rule, in plan, mana, manaMax, stamina, staminaMax))
         {
             return true; // M6 rest dance (docs/session.md section 211): the mana short by spells where they beat the rest in seconds, no wait for the press share; the next Choose asks again (the heal, the pull)
         }
@@ -162,7 +163,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (ManaPotionRule.Carries(session.State) && mana < plan.ManaTarget && ManaDrinks.Fits(session.State, _scratch) && PullRestDrinkBegins(session, clock, mana, manaMax, in plan))
+        if (casts && ManaPotionRule.Carries(session.State) && mana < plan.ManaTarget && ManaDrinks.Fits(session.State, _scratch) && PullRestDrinkBegins(session, clock, mana, manaMax, in plan))
         {
             return true; // M6 8: the potion first; the next Choose asks again (another potion, the rest for what is still short, or the pull)
         }
@@ -223,7 +224,7 @@ public sealed partial class FightScenario
     /// <summary>One step of the rest; allocation-free while it waits.</summary>
     private ScenarioStatus PullRestRun(IGameSessionView session, double clock)
     {
-        var rule = _ground.PullRest!;
+        var rule = RoleRestRule(session) ?? _ground.PullRest!;
         var q = session.State.Self.Qualities;
         switch (_pullRestStage)
         {
@@ -296,7 +297,7 @@ public sealed partial class FightScenario
                 if (!magic.Succeeded)
                 {
                     PullRestClose(clock, session);
-                    return Fail(session, "fight: the magic combat mode was not entered after the rest before a pull: " + Describe(magic));
+                    return Fail(session, $"fight: the {(session.State.Policy.Role.Attack == RoleAttack.Swing ? "melee" : "magic")} combat mode was not entered after the rest before a pull: " + Describe(magic));
                 }
 
                 if (_pullRestPressIndex >= 0)
@@ -469,7 +470,15 @@ public sealed partial class FightScenario
     /// <summary>The ground's rest rule as it stands now: the ground's own, or for the climber under the policy its lines (<see cref="PolicyPullRule"/>).</summary>
     private GroundPullRest? PullRule(IGameSessionView session) =>
         // Road encounters share the mana loop but have no ground or pre-pull reserve.
-        PolicyPullRule(session, _route?.Ground.PullRest);
+        RoleRestRule(session) ?? PolicyPullRule(session, _route?.Ground.PullRest);
+
+    /// <summary>
+    /// The rest of a role with lines of its own (<see cref="Mage.CharacterPolicy.PullRest"/>): its stamina and its health, no mana, on every ground. The ground still says how far off a creature may stand.
+    /// Null for a role without, and on the road, where no hunt chooses a pull.
+    /// </summary>
+    private GroundPullRest? RoleRestRule(IGameSessionView session) => session.State.Policy.PullRest is { } own && _route is { } route
+        ? new GroundPullRest(0, own.HealthPercent, own.UntilPercent, route.Ground.PullRest?.AggroMetres ?? DeathOptions.DefaultTripAggroMetres, own.StaminaPercent)
+        : null;
 
     /// <summary>
     /// M6 14: the stamina the rest before a pull begins under now (the rule as it stands, <see cref="PullRule"/>: the fullness bar's share, else the stamina's own), or 0 with no rule or no stamina line. The mana loop's press
@@ -605,7 +614,7 @@ public sealed partial class FightScenario
     private int PullRestPressDue(IGameSessionView session, double clock)
     {
         var q = session.State.Self.Qualities;
-        if (_danceCount == 0 || clock < _danceAsideUntil || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
+        if (!session.State.Policy.Role.CastsInTheField || _danceCount == 0 || clock < _danceAsideUntil || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
         {
             return -1;
         }
@@ -775,10 +784,11 @@ public sealed partial class FightScenario
         return true;
     }
 
-    /// <summary>The magic mode again (a mode already there is read and not sent), and the rest's line once it is back; or, a press being due, the press.</summary>
+    /// <summary>The stance the role fights in again (one already there is read and not sent), and the rest's line once it is back; or, a press being due, the press.</summary>
     private ScenarioStatus PullRestToMagic(IGameSessionView session, PlayerQualities q)
     {
-        if (q.CombatMode == CombatModes.Magic)
+        var (mode, stance) = session.State.Policy.Role.Attack == RoleAttack.Swing ? (CombatModes.Melee, CombatMode.Melee) : (CombatModes.Magic, CombatMode.Magic);
+        if (q.CombatMode == mode)
         {
             if (_pullRestPressIndex >= 0)
             {
@@ -790,7 +800,7 @@ public sealed partial class FightScenario
             return ScenarioStatus.Running;
         }
 
-        _pullRestPending = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+        _pullRestPending = session.Actions.SetCombatMode(stance, ActionSource.Automation);
         _pullRestStage = PullRestStage.ToMagic;
         return ScenarioStatus.Running;
     }

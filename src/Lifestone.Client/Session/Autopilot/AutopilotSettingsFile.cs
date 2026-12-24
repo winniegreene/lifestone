@@ -197,6 +197,15 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
     public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
 
+    /// <summary>The <c>pull_rest_stamina_percent</c> setting; null (<c>own</c>, the default) is the role's (<see cref="Mage.CharacterRole.PullRest"/>).</summary>
+    public int? PullRestStaminaPercent { get; set; }
+
+    /// <summary>The <c>pull_rest_health_percent</c> setting; null as above.</summary>
+    public int? PullRestHealthPercent { get; set; }
+
+    /// <summary>The <c>pull_rest_until_percent</c> setting; null as above.</summary>
+    public int? PullRestUntilPercent { get; set; }
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 
@@ -1200,6 +1209,7 @@ public static partial class AutopilotSettingsFile
         settings.BanksWithBuffBot = false;
         settings.Loot = true;
         settings.BuffBotWord = role.BuffBotRound;
+        (settings.PullRestStaminaPercent, settings.PullRestHealthPercent, settings.PullRestUntilPercent) = (role.PullRest?.StaminaPercent, role.PullRest?.HealthPercent, role.PullRest?.UntilPercent);
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
         settings.Villa = false;
