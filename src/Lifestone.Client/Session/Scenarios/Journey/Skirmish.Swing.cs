@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -32,6 +33,7 @@ internal sealed partial class Skirmish
     private SwingSide? _swingSide;
     private (uint Guid, string Name)? _fell;
     private (uint Guid, double At) _swungAt;
+    private uint _told; // the attacker the player was told of last
     private bool _askedAfresh; // the server did not answer a run, and peace ended it: the next one is a new try
 
     private bool Swings => S.State.Policy.Role.Attack == RoleAttack.Swing;
@@ -49,8 +51,18 @@ internal sealed partial class Skirmish
 
         _swingSide ??= new SwingSide(S.Dats, Context.Log);
         _stamina.BeginFight();
-        (_fell, _swungAt, _askedAfresh) = (null, default, false);
+        (_fell, _swungAt, _askedAfresh, _told) = (null, default, false, 0);
         return new SwingRun(S, Context.Log);
+    }
+
+    /// <summary>Tells the player once of each attacker he stops for.</summary>
+    private void Tell(uint guid, string name, bool walksUp)
+    {
+        if (_told != guid)
+        {
+            _told = guid;
+            host.Say(AutopilotPlain.StopsToFight(name, walksUp));
+        }
     }
 
     /// <summary>The attacker that fell to his last run, told once.</summary>
@@ -154,7 +166,7 @@ internal sealed partial class Skirmish
             yield break;
         }
 
-        foreach (var h in RunOfSwings(run, _hand.Request(S, guid, answer), answer, () => ends(guid, name), accepted))
+        foreach (var h in RunOfSwings(run, _hand.Request(S, guid, answer), answer, () => ends(guid, name), Accepted))
         {
             yield return h;
         }
@@ -190,6 +202,12 @@ internal sealed partial class Skirmish
             case SwingNext.Fail:
                 host.Fail($"fight-back:{leg}:{FightScenario.SwingStalled}", "the server did not answer his swings, nor after peace and the stance again: " + report.Why);
                 break;
+        }
+
+        void Accepted(uint target)
+        {
+            Tell(target, name, walksUp: false);
+            accepted(target);
         }
     }
 
@@ -241,6 +259,7 @@ internal sealed partial class Skirmish
             : null;
         if (none is null && S.State.Objects.TryGet(guid, out var it) && PlaceOf(it) is { } planned)
         {
+            Tell(guid, name, walksUp: true);
             var (began, lookAt, stop) = (S.Clock.Now, S.Clock.Now + SwingLookSeconds, false);
             var result = new LineStepResult();
             foreach (var h in host.StepForLine(spot!.Value, $"to swing at '{name}' 0x{guid:X8} ({reach.Why})", LineStepSeconds, result, Arrived))

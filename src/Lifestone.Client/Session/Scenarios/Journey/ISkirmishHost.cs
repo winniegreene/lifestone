@@ -61,6 +61,12 @@ internal interface ISkirmishHost
     /// <summary>To peace.</summary>
     IEnumerable<ActionHandle?> PeaceNow();
 
+    /// <summary>A move of the fight in a player's words (<c>AutopilotPlain</c>), for a host that tells its moves (<see cref="IStationSays"/>). The default tells none.</summary>
+    /// <param name="sentence">The sentence.</param>
+    void Say(string sentence)
+    {
+    }
+
     /// <summary>Fails the host by name (throws).</summary>
     /// <param name="name">The failure's name.</param>
     /// <param name="detail">What was seen.</param>

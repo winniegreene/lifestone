@@ -38,6 +38,8 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     IEnumerable<ActionHandle?> ISkirmishHost.FightStance() => FightStance();
 
+    void ISkirmishHost.Say(string sentence) => SayMove(sentence);
+
     IEnumerable<ActionHandle?> ISkirmishHost.PeaceNow() => PeaceNow();
 
     void ISkirmishHost.Fail(string name, string detail) => Fail(name, detail);

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -89,9 +90,16 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
     [GeneratedRegex(@"fight-back: swung at .*?: (\d+) swing\(s\), (\d+) hit\(s\) for .*? evaded; (\w+):")]
     private static partial Regex RunLine();
 
+    /// <summary>What the host last told the player, or null.</summary>
+    private static string? Told(HuntScriptRig rig) => (rig.Station as IStationSays)?.Said?.Text;
+
     /// <summary>A trip's walk to a place on the floor.</summary>
-    private sealed class Walk(JourneyContext context, CellFrame goal) : TravelLeg("trip", context)
+    private sealed class Walk(JourneyContext context, CellFrame goal) : TravelLeg("trip", context), IStationSays
     {
+        public (double At, string Text)? Said { get; private set; }
+
+        protected override void SayMove(string sentence) => Said = (S.Clock.Now, sentence);
+
         protected override IEnumerable<ActionHandle?> Body()
         {
             Stage = "walk";
@@ -121,6 +129,7 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         // the blow that kills sends no message of a hit (Player_Combat.cs 157 @95ef426d), and the run still ends as a kill
         var (swings, hits, end) = Runs(rig).Last();
         Assert.Equal((nameof(SwingEnd.Killed), swings - 1), (end, hits));
+        Assert.Equal(host == Host.Station ? null : "Stopped to fight a Tusker Slave: swinging at it, then going on.", Told(rig));
     }
 
     [Theory]
@@ -171,6 +180,8 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         });
         Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 60), rig.Tail(60));
         Assert.True(SwingReach.Read(rig.Session, First).InReach, rig.Tail(20));
+        Assert.Equal("Stopped to fight a Tusker Slave: walking up to it, to swing at it.", Told(rig));
+        Assert.All(new[] { true, false }, walksUp => Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.StopsToFight("Olthoi Eviscerator", walksUp))));
 
         Plays(rig, host);
 
@@ -384,5 +395,9 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         Clean(rig);
         Assert.True(ended, rig.Tail(60));
         Assert.Equal(1, rig.LineCount("recovery: peace, then the stance again"));
+        if (host != Host.Station)
+        {
+            Assert.Equal(AutopilotPlain.SwingsUnanswered, AutopilotPlain.StopReason("failed:trip:" + JourneyVerdict.Token(rig.Station.Failure!))); // the run's stop as AutopilotScenario names it
+        }
     }
 }

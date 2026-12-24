@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -121,9 +122,13 @@ public sealed class AutopilotGroundRules
     /// <summary>What the file asks that is not done, and what overrides it: each logged at WARN once at the start.</summary>
     public IReadOnlyList<string> Notes { get; }
 
-    /// <summary>The start's line, logged at WARN once, for a character that swings: its quests are left to an order (<see cref="AutopilotSettingsFile.QuestDefaults(Mage.CharacterRole)"/>). Null for one that casts.</summary>
+    /// <summary>
+    /// The start's line, logged at WARN once, for a character that swings: its quests are left to an order (<see cref="AutopilotSettingsFile.QuestDefaults(Mage.CharacterRole)"/>), and those an order can not finish are named. Null for one
+    /// that casts.
+    /// </summary>
     public string? SwingQuestsTodo => Policy.Role.Attack == Mage.RoleAttack.Swing
-        ? $"TODO(swing-quest-fights): a quest's fight does not swing yet, so every quest starts out as command for {Policy.Role.Title}: none runs by itself unless {File} says so, and an order runs any"
+        ? $"TODO(swing-quest-offers): no rule says yet which quests are for {Policy.Role.Title}, so every quest starts out as command: none runs by itself unless {File} says so, and an order runs any. "
+          + $"An order stops at the recall by spell, which {Policy.Role.Pronoun} does not learn, in {string.Join(", ", QuestCatalog.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Recall)).Select(q => q.Key))}"
         : null;
 
     /// <summary>The grounds the committed or ranged ladder names (a rung's own ground or a live alternate) that the ladder may not take: held for the process (<see cref="NoteHolds"/>).</summary>

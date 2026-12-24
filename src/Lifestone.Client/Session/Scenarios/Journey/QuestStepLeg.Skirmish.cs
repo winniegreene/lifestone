@@ -76,6 +76,8 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     IEnumerable<ActionHandle?> ISkirmishHost.FightStance() => ReadyToFight();
 
+    void ISkirmishHost.Say(string sentence) => Say(sentence);
+
     IEnumerable<ActionHandle?> ISkirmishHost.PeaceNow() => []; // the kill goes to peace after its loot (KillAndLoot) and the defence after its fight (DefendIfAttacked), as before
 
     void ISkirmishHost.Fail(string name, string detail) => Require(Verify(false, name + ": " + detail), name);

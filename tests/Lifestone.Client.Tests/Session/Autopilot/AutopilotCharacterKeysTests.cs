@@ -358,12 +358,13 @@ public sealed class AutopilotCharacterKeysTests
         Assert.Contains(AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage), q => q.Value == AutopilotQuestUse.Auto);
     }
 
-    /// <summary>The start says once, at WARN, why no quest of a character that swings runs by itself. One that casts has no such line.</summary>
+    /// <summary>The start says once, at WARN, why no quest of a character that swings runs by itself, and which quests an order can not finish. One that casts has no such line.</summary>
     [Fact]
-    public void The_start_of_a_swordsman_names_the_quest_fights_that_do_not_swing_yet()
+    public void The_start_of_a_swordsman_says_his_quests_wait_for_an_order_and_names_those_he_can_not_finish()
     {
         Assert.Equal(
-            "TODO(swing-quest-fights): a quest's fight does not swing yet, so every quest starts out as command for the swordsman: none runs by itself unless Autopilot-Hazzard.ini says so, and an order runs any",
+            "TODO(swing-quest-offers): no rule says yet which quests are for the swordsman, so every quest starts out as command: none runs by itself unless Autopilot-Hazzard.ini says so, and an order runs any. "
+            + "An order stops at the recall by spell, which he does not learn, in atlan-wand, burun-history, diamond-heart-trade, lady-aerfalle-easy, repaired-shadow-stone",
             AutopilotGroundRules.Of("Autopilot-Hazzard.ini", AutopilotSettingsFile.FirstSwordsman()).SwingQuestsTodo);
         Assert.All(new[] { AutopilotSettingsFile.First(), AutopilotSettingsFile.FirstClimber(), AutopilotSettingsFile.Sprint(), AutopilotSettingsFile.FirstTestClimber() }, hers => Assert.Null(AutopilotGroundRules.Of("hers", hers).SwingQuestsTodo));
 
