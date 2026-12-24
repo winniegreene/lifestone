@@ -122,7 +122,17 @@ public sealed class LiveLegsDatTests(DatSetFixture fixture, ITestOutputHelper ou
         }
     }
 
-    private Result Walk(IReadOnlyList<PilotLeg> legs, NavGoal goal, bool stopInAir = false, INavCreatureFeed? feed = null)
+    [RequiresDatsFact]
+    public void A_firing_position_cannot_borrow_the_quest_routes_jump_or_drop()
+    {
+        var walk = Walk([Shaft, ToGolemFromWest], AtGolem, walkOnly: true);
+        Assert.Equal(NavRunState.Blocked, walk.State);
+        Assert.Equal(East.CellId, walk.EndCell);
+        Assert.Equal(0, walk.Runner.LegsTaken);
+        Assert.Contains("walk-only", walk.Runner.FailureReason, StringComparison.Ordinal);
+    }
+
+    private Result Walk(IReadOnlyList<PilotLeg> legs, NavGoal goal, bool stopInAir = false, INavCreatureFeed? feed = null, bool walkOnly = false)
     {
         var dats = fixture.Dats;
         var geometry = new PhysicsGeometryLibrary(dats);
@@ -148,6 +158,7 @@ public sealed class LiveLegsDatTests(DatSetFixture fixture, ITestOutputHelper ou
             new NavRunnerOptions { Name = "legs", ScarClock = time, PredictiveSteering = true, Pilot = new GhostPilotHost(walker.Controller), FrameSeconds = Frame, PilotLeadDeadline = false, Health = () => (HerHealth, HerHealth) },
             log,
             feed);
+        runner.WalkOnly = walkOnly;
         runner.Start(goal, now);
         var lowest = float.MaxValue;
         var stopped = false;

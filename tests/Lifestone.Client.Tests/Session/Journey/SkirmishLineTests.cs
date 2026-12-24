@@ -36,6 +36,7 @@ public sealed class SkirmishLineTests
         using var walk = Skirmish.WalkForLine(rig.Session, rig.Travel, _ => { }, to, "Obsidian Golem",
             clear ? 5 : -1, result, () => { reads++; return clear; }).GetEnumerator();
         Assert.True(walk.MoveNext());
+        Assert.True(Assert.Single(rig.Travel.Requests).WalkOnly);
         Assert.True(walk.MoveNext());
         Assert.Equal(0, reads);
         Assert.False(walk.MoveNext());

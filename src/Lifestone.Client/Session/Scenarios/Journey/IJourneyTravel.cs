@@ -86,6 +86,9 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
 
     /// <summary>Return a blocked lane to the caller as soon as the plan finds that a body closes it.</summary>
     public bool SkipNpcLaneWait { get; init; }
+
+    /// <summary>A sidestep for a shot must not take the fighter down a different shaft.</summary>
+    public bool WalkOnly { get; init; }
 }
 
 /// <summary>
