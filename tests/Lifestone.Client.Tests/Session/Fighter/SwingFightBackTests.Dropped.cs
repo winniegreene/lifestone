@@ -14,15 +14,28 @@ public sealed partial class SwingFightBackTests
     /// <summary>The driver drops the station while he swings and walks on at once: the attack is taken back by one cancel, and the walk begins after its end message.</summary>
     [Theory]
     [MemberData(nameof(Hosts))]
-    public void A_station_dropped_in_the_middle_of_a_swing_ends_the_attack_and_the_next_walk_waits_for_that(Host host)
-    {
-        Driver? driver = null;
-        using var rig = _rig = HuntScriptRig.OnTheRoad((r, context) => driver = new Driver(r, context, RunOf(host, r, context)), r =>
+    public void A_station_dropped_in_the_middle_of_a_swing_ends_the_attack_and_the_next_walk_waits_for_that(Host host) =>
+        Dropped((r, context) => RunOf(host, r, context), r =>
         {
             Slave(r, First, 1.5, health: 100_000);
             r.AttacksPlayer(First);
             r.Follows(First);
         });
+
+    /// <summary>The same for the hunt a quest's step runs, at a creature that never attacked him.</summary>
+    [Fact]
+    public void A_quest_dropped_in_the_middle_of_its_hunt_ends_the_attack_too()
+    {
+        FightScenario? hunt = null;
+        Dropped((r, context) => HuntsForABowl(r, context, made => hunt = made), r => Slave(r, First, 12, health: 100_000));
+        Assert.NotNull(hunt);
+        Assert.False(_rig!.Logged("fight-back"));
+    }
+
+    private void Dropped(Func<HuntScriptRig, JourneyContext, IStationRun> station, Action<HuntScriptRig> ready)
+    {
+        Driver? driver = null;
+        using var rig = _rig = HuntScriptRig.OnTheRoad((r, context) => driver = new Driver(r, context, station(r, context)), ready);
         Assert.True(rig.RunUntil(() => rig.Swings == 2, 60), rig.Tail(60));
         Assert.True(rig.ServerHolds, rig.Tail(20));
 

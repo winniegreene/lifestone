@@ -82,27 +82,33 @@ public sealed partial class SwingFightBackTests
         Assert.True(rig.Held(HuntScriptRig.BowlWcid, out _), rig.Tail(60));
     }
 
+    /// <summary>A quest of one step, which hunts the ground he stands on for a bowl.</summary>
+    private static QuestRun HuntsForABowl(HuntScriptRig r, JourneyContext context, Action<FightScenario>? made = null) => new(
+        context,
+        QuestRig.Quest(
+            "test-hunt",
+            new QuestDone(null, "never said", null),
+            null,
+            QuestRig.Step(0, QuestStepKind.HuntUntil, "a bowl", item: new QuestThing(HuntScriptRig.BowlWcid, "Bowl")) with { Count = 1, Ground = "black-spawn-den-aluvian" }),
+        JourneyPlans.FromHome,
+        (spec, c) => new ScenarioStation(
+            spec.Name,
+            StationNeeds.None,
+            _ =>
+            {
+                var fight = new FightScenario(GearKit.Of([]), c.Spells, new BuffOptions(), JourneyStations.DenFightOptions(spec, new FightOptions(), []), new HuntScriptRig.ScriptWalk { Rig = r }, c.Log, endSession: false, stages: FightStages.Mode);
+                made?.Invoke(fight);
+                return fight;
+            },
+            s => ((FightScenario)s).VerdictFields(),
+            static (_, status) => status == ScenarioStatus.Succeeded).Start(c));
+
     /// <summary>A kill task's step and a hunt's step hand the ground to the hunt (<see cref="FightScenario"/>), which swings for him by itself.</summary>
     [Fact]
     public void A_step_that_hunts_a_ground_is_the_hunts_own_fight()
     {
         FightScenario? fight = null;
-        using var rig = _rig = HuntScriptRig.OnTheRoad(
-            (r, context) => new QuestRun(
-                context,
-                QuestRig.Quest(
-                    "test-hunt",
-                    new QuestDone(null, "never said", null),
-                    null,
-                    QuestRig.Step(0, QuestStepKind.HuntUntil, "a bowl", item: new QuestThing(HuntScriptRig.BowlWcid, "Bowl")) with { Count = 1, Ground = "black-spawn-den-aluvian" }),
-                JourneyPlans.FromHome,
-                (spec, c) => new ScenarioStation(
-                    spec.Name,
-                    StationNeeds.None,
-                    _ => fight = new FightScenario(GearKit.Of([]), c.Spells, new BuffOptions(), JourneyStations.DenFightOptions(spec, new FightOptions(), []), new HuntScriptRig.ScriptWalk { Rig = r }, c.Log, endSession: false, stages: FightStages.Mode),
-                    s => ((FightScenario)s).VerdictFields(),
-                    static (_, status) => status == ScenarioStatus.Succeeded).Start(c)),
-            r => Slave(r, First, 12));
+        using var rig = _rig = HuntScriptRig.OnTheRoad((r, context) => HuntsForABowl(r, context, made => fight = made), r => Slave(r, First, 12));
 
         Assert.True(rig.RunUntil(() => rig.Logged("quest_step: n=0 kind=hunt-until what=a_bowl ok=yes"), 200), rig.Tail(60));
         Clean(rig);

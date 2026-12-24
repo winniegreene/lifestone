@@ -29,9 +29,6 @@ internal sealed partial class Skirmish
     /// <summary>The least time between two plans of the way to a target that moves, in seconds.</summary>
     private const double ApproachPlanSeconds = 0.5;
 
-    /// <summary>The run of a session's last fight-back, for <see cref="Drop"/>.</summary>
-    private static readonly ConditionalWeakTable<IGameSessionView, SwingRun> LastRun = [];
-
     private readonly SwingHand _hand = new(host.Context.Log, FightScenario.LogCategory);
     private readonly FieldStamina _stamina = new(host.Context.Log, FightScenario.LogCategory);
     private SwingSide? _swingSide;
@@ -39,6 +36,9 @@ internal sealed partial class Skirmish
     private (uint Guid, double At) _swungAt;
     private uint _told; // the attacker the player was told of last
     private bool _askedAfresh; // the server did not answer a run, and peace ended it: the next one is a new try
+
+    /// <summary>The run of a session's last fight-back, for <see cref="Drop"/>.</summary>
+    private static readonly ConditionalWeakTable<IGameSessionView, SwingRun> LastRun = [];
 
     private bool Swings => S.State.Policy.Role.Attack == RoleAttack.Swing;
 
