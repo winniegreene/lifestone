@@ -1,0 +1,26 @@
+{
+  "sources": {
+    "wares": "SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id IN (628, 629, 630, 631, 632, 377, 378, 2457, 2470, 27319, 27326) AND type IN (5, 19, 89, 90, 91): burden, value, vital (2 health, 4 stamina), boost, uses",
+    "factor": "SELECT object_Id, value FROM ace_world.weenie_properties_float WHERE object_Id IN (628, 629, 630, 631, 632) AND type = 100 (HealkitMod)",
+    "sells": "SELECT object_Id, weenie_Class_Id FROM ace_world.weenie_properties_create_list WHERE object_Id IN (715, 2317) AND destination_Type = 4",
+    "sell_rate": "SELECT object_Id, value FROM ace_world.weenie_properties_float WHERE object_Id IN (715, 2317) AND type = 38 (SellPrice)",
+    "places": "SELECT guid, weenie_Class_Id, obj_Cell_Id, origin_X, origin_Y, origin_Z FROM ace_world.landblock_instance WHERE landblock IN (43444, 9601) AND weenie_Class_Id IN (715, 2317)"
+  },
+  "wares": [
+    { "wcid": 628, "name": "Handy Healing Kit", "kind": "kit", "value": 10, "burden": 50, "boost": 50, "uses": 20, "factor": 1.0 },
+    { "wcid": 629, "name": "Adept Healing Kit", "kind": "kit", "value": 50, "burden": 50, "boost": 75, "uses": 25, "factor": 1.0 },
+    { "wcid": 630, "name": "Gifted Healing Kit", "kind": "kit", "value": 120, "burden": 50, "boost": 100, "uses": 30, "factor": 1.0 },
+    { "wcid": 631, "name": "Excellent Healing Kit", "kind": "kit", "value": 500, "burden": 50, "boost": 10, "uses": 35, "factor": 1.5 },
+    { "wcid": 632, "name": "Peerless Healing Kit", "kind": "kit", "value": 1000, "burden": 50, "boost": 20, "uses": 40, "factor": 1.75 },
+    { "wcid": 378, "name": "Stamina Potion", "kind": "stamina", "value": 75, "burden": 15, "boost": 25, "uses": 1, "factor": 1.0 },
+    { "wcid": 27326, "name": "Stamina Tincture", "kind": "stamina", "value": 100, "burden": 50, "boost": 60, "uses": 1, "factor": 1.0 },
+    { "wcid": 2470, "name": "Stamina Elixir", "kind": "stamina", "value": 150, "burden": 75, "boost": 65, "uses": 1, "factor": 1.0 },
+    { "wcid": 2457, "name": "Health Draught", "kind": "health", "value": 85, "burden": 5, "boost": 10, "uses": 1, "factor": 1.0 },
+    { "wcid": 377, "name": "Potion of Healing", "kind": "health", "value": 170, "burden": 15, "boost": 25, "uses": 1, "factor": 1.0 },
+    { "wcid": 27319, "name": "Health Tincture", "kind": "health", "value": 500, "burden": 50, "boost": 50, "uses": 1, "factor": 1.0 }
+  ],
+  "healers": [
+    { "wcid": 715, "name": "Thelnoth Cort the Healer", "sell_rate": 1.35, "town": "Holtburg", "guid": "0x7A9B4027", "cell": "0xA9B40111", "x": 30.0196, "y": 159.683, "z": 66.005, "sells": [628, 629, 378, 27326, 2457, 377] },
+    { "wcid": 2317, "name": "Shopkeeper Yoshi Deshi", "sell_rate": 1.8, "town": "Fort Tethana", "guid": "0x72581010", "cell": "0x25810144", "x": 157.688, "y": 61.4069, "z": 220.005, "sells": [628, 629, 630, 631, 632, 378, 27326, 2470, 2457, 377, 27319] }
+  ]
+}

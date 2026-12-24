@@ -1306,6 +1306,7 @@ public static class GroundCatalog
                 ExitPortalCellsClearance = exitCellsClearance,
                 WayIn = wayIn,
                 Scriveners = [.. ScrivenerCatalog.Default.VendorsIn(home.Town).Where(c => !vendors.Any(v => v.Wcid == c.Wcid))], // M6 1 c (D40): the home town's catalog scriveners join the vendor view (additive; a profile's own wins)
+                Healers = HealerCatalog.Default.VendorsIn(home.Town),
             };
             for (var i = 0; i < jumps.Count; i++)
             {

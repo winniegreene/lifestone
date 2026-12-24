@@ -503,7 +503,7 @@ public sealed record HuntingGround(
     /// The loader allows a supply line's ware under one vendor only, so there is one answer. Allocates nothing.
     /// </summary>
     /// <param name="wcid">The ware's weenie class id.</param>
-    public GroundVendor? VendorSelling(uint wcid) => Selling(Vendors, wcid) ?? Selling(Scriveners, wcid); // M6 1 c: the home town's scriveners after the profile's vendors
+    public GroundVendor? VendorSelling(uint wcid) => Selling(Vendors, wcid) ?? Selling(Scriveners, wcid) ?? Selling(Healers, wcid); // the home town's scriveners and healers after the profile's vendors
 
     /// <summary>
     /// M6 item 1 c (D40): the scrivener catalog's scriveners of the home town (<see cref="ScrivenerCatalog.VendorsIn"/>), merged at load by <see cref="GroundCatalog"/> after the profile's own vendors (additive: a scrivener the profile
@@ -511,6 +511,9 @@ public sealed record HuntingGround(
     /// <see cref="Vendors"/>, so the loot buyers and the profile's checks are unchanged. Empty for a town with no catalog scrivener.
     /// </summary>
     public IReadOnlyList<GroundVendor> Scriveners { get; init; } = [];
+
+    /// <summary>The home town's healers with the kits and the drinks they sell (<see cref="HealerCatalog.VendorsIn"/>), merged at load as the scriveners are. One who also stands in <see cref="Vendors"/> has the same guid there, so a visit makes one stop of the two.</summary>
+    public IReadOnlyList<GroundVendor> Healers { get; init; } = [];
 
     private static GroundVendor? Selling(IReadOnlyList<GroundVendor> vendors, uint wcid)
     {
@@ -571,6 +574,14 @@ public sealed record HuntingGround(
             if (Scriveners[i].Wcid == wcid)
             {
                 return Scriveners[i];
+            }
+        }
+
+        for (var i = 0; i < Healers.Count; i++)
+        {
+            if (Healers[i].Wcid == wcid)
+            {
+                return Healers[i];
             }
         }
 
