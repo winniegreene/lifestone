@@ -362,7 +362,7 @@ public sealed class VillaScheduleTests
         // what the chests never keep comes back: the trip runs for the things seen in them, and to read chests last seen over their ceiling, with nothing to store
         var back = VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 0) with { TakeBack = [0x80001234u, 0x8000ABCDu, 0x8000ABCEu] });
         Assert.Equal((VillaStep.Storage, "take-back"), Pick(back));
-        Assert.Contains(back.Lines, l => l.Contains("3 thing(s) in its chests are never kept there", StringComparison.Ordinal));
+        Assert.Contains(back.Lines, l => l.Contains("3 item(s) in its chests are due back in her packs", StringComparison.Ordinal));
         var look = VillaSchedule.Decide(Input(Opens.AddDays(1), HouseOwnership.Owned, held: held, rentDue: house, store: 0) with { ChestLook = "its chests were last seen holding 52 of 52 item slots" });
         Assert.Equal((VillaStep.Storage, "take-back"), Pick(look));
         Assert.Contains(look.Lines, l => l.Contains("last seen holding 52 of 52", StringComparison.Ordinal));

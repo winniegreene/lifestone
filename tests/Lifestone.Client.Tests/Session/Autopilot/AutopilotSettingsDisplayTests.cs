@@ -31,6 +31,7 @@ public sealed class AutopilotSettingsDisplayTests
     [InlineData("Settings", "gate_scrolls_first", "OFF", "off")]
     [InlineData("Settings", "hour_load", "off", "off")]
     [InlineData("Settings", "hour_trip", "On", "on")]
+    [InlineData("Settings", "travel_light", "On", "on")]
     [InlineData("Settings", "light_town_stock", "off", "off")]
     [InlineData("Settings", "self_buff_cutover", "Report", "report")]
     [InlineData("Settings", "town_sale", "REPORT", "report")]
@@ -63,6 +64,7 @@ public sealed class AutopilotSettingsDisplayTests
     [InlineData("Settings", "gate_scrolls_first", "1", AutopilotSettingsProblemKind.NotAWord)]
     [InlineData("Settings", "hour_load", "report", AutopilotSettingsProblemKind.NotAWord)]
     [InlineData("Settings", "hour_trip", "true", AutopilotSettingsProblemKind.NotAWord)]
+    [InlineData("Settings", "travel_light", "true", AutopilotSettingsProblemKind.NotAWord)]
     [InlineData("Settings", "light_town_stock", "maybe", AutopilotSettingsProblemKind.NotAWord)]
     [InlineData("Settings", "self_buff_cutover", "yes", AutopilotSettingsProblemKind.NotAWord)]
     [InlineData("Settings", "town_sale", "sometimes", AutopilotSettingsProblemKind.NotAWord)]
@@ -157,7 +159,7 @@ public sealed class AutopilotSettingsDisplayTests
         "--gear-spares=report", "--outfit-score=on", "--outfit-search=on", $"--outfit-field={fieldMode}", "--hub-gem=on", "--travel-aggro=pull", "--walk-portal-run=on",
         "--hop-use-reach=on", "--walk-losing-group=cost", "--lever-doors=on", "--building-legs=off", "--walk-awareness=own", "--autopilot-player-rules=on",
         "--leave-by-recall=off", "--exit-portal-cells=closed", "--plate-crossing=off", "--vitals-infight-potion=on",
-        "--autopilot-early-supply-visit=on", "--autopilot-trophy-descent=on", "--autopilot-visit-scrolls=on",
+        "--autopilot-early-supply-visit=on", "--autopilot-trophy-descent=on", "--autopilot-visit-scrolls=on", "--autopilot-travel-light=on",
     ];
 
     /// <summary>What the switches of the rules of play add from a file that names none of them: each option's own default.</summary>
@@ -189,6 +191,7 @@ public sealed class AutopilotSettingsDisplayTests
             "gate_scrolls_first" => autopilot.GateScrollsFirst ? "on" : "off",
             "hour_load" => autopilot.HourLoad.On ? "on" : "off",
             "hour_trip" => autopilot.HourTrip ? "on" : "off",
+            "travel_light" => autopilot.TravelLight ? "on" : "off",
             "light_town_stock" => autopilot.LightTownStock ? "on" : "off",
             "self_buff_cutover" => AutopilotSettingsFile.Word(autopilot.SelfBuffCutover),
             "town_sale" => AutopilotSettingsFile.Word(autopilot.TownSale),
@@ -216,6 +219,7 @@ public sealed class AutopilotSettingsDisplayTests
     [InlineData("gate_scrolls_first", "--autopilot-gate-scrolls-first", "off", "on")]
     [InlineData("hour_load", "--autopilot-hour-load", "off", "on")]
     [InlineData("hour_trip", "--autopilot-hour-trip", "on", "off")]
+    [InlineData("travel_light", "--autopilot-travel-light", "off", "on")]
     [InlineData("light_town_stock", "--autopilot-light-town-stock", "off", "on")]
     [InlineData("self_buff_cutover", "--autopilot-self-buff-cutover", "report", "off")]
     [InlineData("self_buff_cutover", "--autopilot-self-buff-cutover", "off", "on")]

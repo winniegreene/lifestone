@@ -37,6 +37,23 @@ public sealed class ContainerView
     /// <summary>The entries in the server's slot order.</summary>
     public IReadOnlyList<ContainerViewEntry> Entries => _entries;
 
+    // ACE Container.SendInventory sends separate ViewContents for packs in the open
+    // chest. They share the chest's lifetime and never replace the ground view.
+    internal Dictionary<uint, ContainerView> Packs { get; } = [];
+
+    internal IEnumerable<ContainerViewEntry> AllEntries =>
+        Entries.Concat(Packs.Values.SelectMany(p => p.Entries));
+
+    internal bool HasContentsOf(uint guid) => guid == Guid || Packs.ContainsKey(guid);
+
+    internal bool ContainsItem(uint guid) => Contains(guid) || Packs.Values.Any(p => p.Contains(guid));
+
+    internal bool RemoveItem(uint guid)
+    {
+        Packs.Remove(guid);
+        return Remove(guid) || Packs.Values.Any(p => p.Remove(guid));
+    }
+
     /// <summary>How many entries have no object yet.</summary>
     public int Unresolved { get; private set; }
 
@@ -133,6 +150,12 @@ public sealed class ContainerViews
         if (Viewed is { } ground && ground.Guid == container)
         {
             view = ground;
+            return true;
+        }
+
+        if (Viewed is { } root && root.Packs.TryGetValue(container, out var child))
+        {
+            view = child;
             return true;
         }
 

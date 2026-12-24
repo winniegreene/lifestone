@@ -420,6 +420,9 @@ public static partial class AutopilotSettingsFile
     private const string GateScrollsFirstHelp = "; gate_scrolls_first: on | off. on = a scroll that the next hunting ground's gate wants, when her coin pays for it, sends her to town at once, and the way out from home buys it before she leaves; off = such a trip waits as any scroll does.\r\n";
     private const string HourLoadHelp = "; hour_load: on | off. on = on a comfortable ground the load her pack may reach rises from her burden at the cycle's start to a top line over the hour, and the trip home comes when the pack is full at that top; off = the load line stays the ground's.\r\n";
     private const string HourTripHelp = "; hour_trip: on | off. on = the trip home is due by the clock, when the hour's minutes are fought on a comfortable ground; off = it comes when the pack is full at the cycle's top line.\r\n";
+    /// <summary>The reserve equipment rule.</summary>
+    public const string TravelLightKey = "travel_light";
+    private const string TravelLightHelp = "; travel_light: on | off. Store reserve armour without a Major and offer released tinkering jewellery to Wren.\r\n";
     private const string LightTownStockHelp = "; light_town_stock: on | off. on = a stop in another town on her way out is made only for a supply under its trip line, and the trip's coin goes into trade notes at a counter she already visits; off = every scarab under its keep calls the stop, and the notes are bought on a walk of their own.\r\n";
     private const string SelfBuffCutoverHelp = "; self_buff_cutover: off | report | on. on = once she casts enough of the buff bot's lines herself at level VII, she stops going home for his buffs and keeps them up herself, and her Prismatic Taper line is the owner's; report = as off, and the log says how many of his lines she casts herself; off = his buffs call her home until she casts every one of his lines.\r\n";
     private const string TownSaleHelp = "; town_sale: off | report | on. on = sell at existing home stops. Small sales to distant vendors can wait for shopping when pack space, supplies and cash allow; report = the log names what she would sell and nothing is sold; off = only a trip for supplies sells.\r\n";
@@ -521,6 +524,7 @@ public static partial class AutopilotSettingsFile
         GateScrollsFirstHelp +
         HourLoadHelp +
         HourTripHelp +
+        TravelLightHelp +
         LightTownStockHelp +
         SelfBuffCutoverHelp +
         TownSaleHelp +
@@ -564,7 +568,7 @@ public static partial class AutopilotSettingsFile
         PlateCrossingHelp +
         VitalsInFightPotionHelp +
         TriesBeforeMovingOnHelp +
-        "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, stop_at_level, stop_after_minutes, loot, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gear_keep, outfit_armour, outfit_outdoor, gate_first, quest_exit_recall, mana_charges_at_once, every_spell, early_supply_visit, trophy_descent, visit_scrolls, gate_scrolls_first, hour_load, hour_trip, light_town_stock, self_buff_cutover, town_sale, villa, rebuff_margin_seconds, buff_hard_margin_seconds, buff_lookahead_margin_seconds, buff_mana_wait_seconds, buff_transfer_tries, defend_forget_seconds, defend_hold_seconds, loot_walk_seconds, loot_aggro_metres, drain_until_percent, heal_below_percent, heal_until_percent, heal_kit_chance_percent, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_survival_mana, fight_ignore_line, death_rebuff, death_recover_corpse, gear_spares, outfit_score, outfit_search, outfit_field, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells, plate_crossing and vitals_infight_potion are read when the game starts.\r\n" + // the rows with AtStart
+        "; plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look, stop_at_level, stop_after_minutes, loot, buff_bot, pick, finish, timer_to_level, walk_group, daily_quests, gear_keep, outfit_armour, outfit_outdoor, gate_first, quest_exit_recall, mana_charges_at_once, every_spell, early_supply_visit, trophy_descent, visit_scrolls, gate_scrolls_first, hour_load, hour_trip, travel_light, light_town_stock, self_buff_cutover, town_sale, villa, rebuff_margin_seconds, buff_hard_margin_seconds, buff_lookahead_margin_seconds, buff_mana_wait_seconds, buff_transfer_tries, defend_forget_seconds, defend_hold_seconds, loot_walk_seconds, loot_aggro_metres, drain_until_percent, heal_below_percent, heal_until_percent, heal_kit_chance_percent, watchdog_recoveries, fight_hold_spot, fight_walk_worth, fight_life_through, fight_survival_mana, fight_ignore_line, death_rebuff, death_recover_corpse, gear_spares, outfit_score, outfit_search, outfit_field, hub_gem, travel_aggro, walk_portal_run, hop_use_reach, walk_losing_group, lever_doors, building_legs, walk_awareness, player_rules, leave_by_recall, exit_portal_cells, plate_crossing and vitals_infight_potion are read when the game starts.\r\n" + // the rows with AtStart
         "\r\n" +
         "[Grounds]\r\n" +
         "; never | command | auto | from-to. command = only by a hunt order from the keyboard or the MCP; auto = eligible for automatic selection if its gate allows.\r\n" +
@@ -671,6 +675,7 @@ public static partial class AutopilotSettingsFile
         new(GateScrollsFirstKey, OnOff(s => s.GateScrollsFirst, (s, v) => s.GateScrollsFirst = v), GateScrollsFirstHelp) { AtStart = true, Run = new(16, GateScrollRule.Option) },
         new(HourLoadKey, OnOff(s => s.HourLoad, (s, v) => s.HourLoad = v), HourLoadHelp) { AtStart = true, Run = new(17, AutopilotOptions.HourLoadOption) },
         new(HourTripKey, OnOff(s => s.HourTrip, (s, v) => s.HourTrip = v), HourTripHelp) { AtStart = true, Run = new(18, AutopilotOptions.HourTripOption) },
+        new(TravelLightKey, OnOff(s => s.TravelLight, (s, v) => s.TravelLight = v), TravelLightHelp) { AtStart = true, Run = new(65, AutopilotOptions.TravelLightOption) },
         new(LightTownStockKey, OnOff(s => s.LightTownStock, (s, v) => s.LightTownStock = v), LightTownStockHelp) { AtStart = true, Run = new(19, AutopilotOptions.LightTownStockOption) },
         new(SelfBuffCutoverKey, OneOf(s => s.SelfBuffCutover, (s, v) => s.SelfBuffCutover = v), SelfBuffCutoverHelp) { AtStart = true, Run = new(20, AutopilotOptions.SelfBuffCutoverOption) },
         new(TownSaleKey, OneOf(s => s.TownSale, (s, v) => s.TownSale = v), TownSaleHelp) { AtStart = true, Run = new(21, AutopilotOptions.TownSaleOption) },

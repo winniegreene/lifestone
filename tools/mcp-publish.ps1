@@ -20,18 +20,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-(Get-Process -Id $PID).PriorityClass = 'BelowNormal'
+if ($IsWindows) { (Get-Process -Id $PID).PriorityClass = 'BelowNormal' }
 
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-$userDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet'
-# The per-user SDK first when there is one (CLAUDE.md, "Build and test"): a dotnet on PATH may be a runtime with no SDK.
-if (Test-Path (Join-Path $userDotnet 'dotnet.exe')) {
-    $env:DOTNET_ROOT = $userDotnet
-    $env:PATH = "$userDotnet;$env:PATH"
-}
+Import-Module "$PSScriptRoot/lib/Toolchain.psm1" -DisableNameChecking
+$env:DOTNET_ROOT = Find-LifestoneDotnetRoot
+$env:PATH = "$env:DOTNET_ROOT$([IO.Path]::PathSeparator)$env:PATH"
 
 $commit = (git -C $repo rev-parse --short HEAD).Trim()
 $dirty = if ((git -C $repo status --porcelain -- src/Lifestone.Mcp src/Lifestone.Client) -ne $null) { '-dirty' } else { '' }
@@ -52,8 +49,12 @@ if (-not (Test-Path $dll)) {
 }
 
 # The folders a running process names on its command line stay.
-$inUse = @(Get-CimInstance Win32_Process -Filter "Name = 'dotnet.exe'" | Where-Object { $_.CommandLine } | ForEach-Object { $_.CommandLine })
-$old = Get-ChildItem -Directory $root | Sort-Object Name -Descending | Select-Object -Skip $Keep
+# Without Windows process inspection, leave prior publications alone.
+$old = @()
+if ($IsWindows) {
+    $inUse = @(Get-CimInstance Win32_Process -Filter "Name = 'dotnet.exe'" | Where-Object { $_.CommandLine } | ForEach-Object { $_.CommandLine })
+    $old = Get-ChildItem -Directory $root | Sort-Object Name -Descending | Select-Object -Skip $Keep
+}
 foreach ($folder in $old) {
     $held = $inUse | Where-Object { $_.Replace('/', '\') -like "*$($folder.FullName)*" }
     if ($held) {
@@ -65,7 +66,7 @@ foreach ($folder in $old) {
 }
 
 # tools\mcp.cmd starts whatever this names: a client started after this line runs the new build.
-Set-Content -Path (Join-Path $root 'current.txt') -Value $dll -Encoding ascii -NoNewline
+Set-Content -Path (Join-Path $root 'current.txt') -Value $dll -Encoding utf8NoBOM -NoNewline
 
 Write-Host "mcp-publish: built $commit$dirty (cache\mcp\current.txt names it)"
 Write-Output $dll

@@ -62,13 +62,13 @@ public sealed class ReducerContainerTests
             Harness.Reducer.OnCloseGroundContainer(Harness.Context, new GameEventHeader(Player, Next(), GameEventTypes.CloseGroundContainer), new CloseGroundContainerEvent(container));
 
         /// <summary>An F745 (no position), the way a pack item or a corpse's item arrives.</summary>
-        public WorldObject Create(uint guid, string name, uint? container = null, uint itemType = 0, uint? value = null)
+        public WorldObject Create(uint guid, string name, uint? container = null, uint itemType = 0, uint? value = null, uint? wcid = null)
         {
             var header = WeenieHeaderFlags.None;
             header |= container is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.Container;
             header |= value is null ? WeenieHeaderFlags.None : WeenieHeaderFlags.Value;
             var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
-            var created = basis with { Weenie = basis.Weenie with { Header = header, ItemType = itemType, ContainerId = container, Value = value } };
+            var created = basis with { Weenie = basis.Weenie with { Header = header, ItemType = itemType, ContainerId = container, Value = value, WeenieClassId = wcid ?? basis.Weenie.WeenieClassId } };
             Harness.Reducer.OnCreateObject(Harness.Context, created, isUpdate: false);
             Assert.True(Harness.State.Objects.TryGet(guid, out var o));
             return o;
@@ -86,6 +86,33 @@ public sealed class ReducerContainerTests
     }
 
     private static int Missing(Rig r) => LoginCompleteTracker.MissingContents(r.Harness.State, out _);
+
+    [Fact]
+    public void The_pack_view_precedes_its_objects_and_stays_with_the_open_storage_chest()
+    {
+        var r = new Rig();
+        r.Describe();
+        r.Create(ChestGuid, "Storage", wcid: Lifestone.Client.Session.Housing.VillaFacts.StorageWcid);
+        r.View(ChestGuid, (Pack, 1));
+        r.View(Pack, (Gem, 0));
+        Assert.Equal(ChestGuid, r.Views.ViewedGuid);
+        Assert.True(r.Views.TryGet(Pack, out var nested));
+        Assert.False(nested.IsResolved);
+        r.Create(Pack, "Pack", ChestGuid, 0x200);
+        r.Create(Gem, "Gem", Pack);
+        Assert.Equal(ChestGuid, r.Views.ViewedGuid);
+        Assert.True(nested.IsResolved);
+        Assert.False(r.Inventory.Contains(Gem));
+        r.Put(Gem, Player, 0);
+        Assert.True(r.Inventory.Contains(Gem));
+        Assert.Empty(nested.Entries);
+        r.Put(Gem, Pack, 0);
+        Assert.False(r.Inventory.Contains(Gem));
+        Assert.Equal(Gem, Assert.Single(nested.Entries).Guid);
+        r.Close(ChestGuid);
+        Assert.False(r.Views.TryGet(Pack, out _));
+        Assert.Null(r.Views.Viewed);
+    }
 
     [Fact]
     public void C1_login_the_0196s_before_the_F745s_hold_the_entries_and_resolve_as_each_F745_lands()

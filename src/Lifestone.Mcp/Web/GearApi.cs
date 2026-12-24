@@ -134,13 +134,29 @@ public sealed partial class GearApi
         var answer = await status.ConfigureAwait(false);
         if (answer.Body is JsonObject picture)
         {
-            state["character"] = picture["character"]?.DeepClone();
+            foreach (var key in new[] { "character", "level", "orders", "vitals", "burden", "capacity", "free_slots", "xp", "pyreals" })
+                state[key] = picture[key]?.DeepClone();
+            if (picture["run_tally"] is JsonObject tally)
+            {
+                var current = new JsonObject();
+                foreach (var key in new[] { "started_utc", "seconds", "kills", "deaths", "xp_gained", "trips" })
+                    current[key] = tally[key]?.DeepClone();
+                state["run_tally"] = current;
+            }
             state["policy"] = picture["queue"]?["policy"]?.DeepClone();
             state["offline"] = picture["offline"]?.DeepClone();
             state["at_utc"] = picture["at_utc"]?.DeepClone();
             if (picture["workshop"] is JsonObject workshop)
             {
                 state["workshop"] = workshop.DeepClone();
+                if (workshop["paired"] is JsonValue flag && flag.TryGetValue<bool>(out var paired) && paired &&
+                    workshop["wren"] is JsonObject summary && Text(summary["guid"]) is { } owner)
+                {
+                    var sheet = await CallAsync("sheet", new JsonObject { ["section"] = "wren" }, cancel).ConfigureAwait(false);
+                    if (Sheet(sheet) is JsonObject report && report["wren"] is JsonObject wren &&
+                        Text(wren["guid"]) == owner)
+                        state["wren"] = wren.DeepClone();
+                }
             }
             else if (picture["character"]?["guid"] is not null)
             {

@@ -33,6 +33,49 @@ public sealed class GearRatingTests(ITestOutputHelper output)
 
     private static WornPiece Worn(OwnedArmour item) => S.AsWorn(item, item.Piece.ValidLocations);
 
+    [Fact]
+    public void Peridot_preview_matches_the_real_imbue_without_changing_the_cached_item()
+    {
+        var rating = Terms().Gear!.Over(null);
+        var helm = Worn(Helm());
+        var actual = helm with { Appraisal = SelfEquipTests.Appraised(helm.Guid,
+            new() { [28] = 100, [AppraisalIds.Workmanship] = 8, [179] = 0x400 }, new() { [15] = 1 }) };
+        var before = rating.Of([helm], null);
+        var preview = rating.Of([helm with { PreviewPeridot = true }], null);
+        Assert.Equal(20, preview.Total - before.Total, 6);
+        Assert.Equal(preview, Terms().Gear!.Of([actual], null));
+        Assert.Equal(before, rating.Of([helm], null));
+        Assert.False(OutfitVector.Of(Helm(level: 300).Piece, new S.Skills()).Dominates(
+            OutfitVector.Of(Helm().Piece with { Appraisal = actual.Appraisal }, new S.Skills())));
+        var sheet = S.SheetOf([helm], null) with { Defence = new(100, null, null), MeleeDefenceMod = 1.5, MeleeDefenceImbues = 2 };
+        Assert.Equal(152, sheet.EffectiveMeleeDefence);
+    }
+
+    [Fact]
+    public void Only_an_imbue_that_wins_the_outfit_swap_gets_a_projection()
+    {
+        var current = Helm(level: 200, spells: S.MajorWar) with { Place = ArmourPlace.Worn };
+        // A different useful line makes this a real spare, not a strictly inferior duplicate.
+        var alternative = Helm(level: 100, work: 4, spells: S.MajorFocus);
+        var losesWar = Helm(level: 300, work: 3, spells: S.MinorWar);
+        var context = S.Context() with { Outfit = Terms() };
+        WornPiece[] worn = [Worn(current)];
+        OwnedArmour[] owned = [current, alternative, losesWar];
+        var search = Search(owned, worn, context);
+        Assert.Equal(current.Guid, Assert.Single(search.Profiles[0].Pick!.Pieces).Guid);
+        var spares = new GearSpareTerms(300, "test", 0.1, _ => true, true) { ProjectPeridot = true };
+        var plan = GearKeep.Build(search, owned, worn, context, _ => null, [], false, spares)!;
+        Assert.Null(plan.Of(current.Guid)!.Peridot);
+        Assert.Null(plan.Of(losesWar.Guid)!.Peridot);
+        var spare = plan.Of(alternative.Guid)!;
+        Assert.True(spare.IsSpare, spare.Why);
+        Assert.True(spare.Peridot is { Gain: > 0, Work: 4 }, spare.Why);
+        var pinned = GearKeep.Build(search, owned, worn, context with { Pinned = id => id == current.Guid }, _ => null, [], false, spares)!;
+        Assert.Null(pinned.Of(alternative.Guid)!.Peridot);
+        var highMargin = GearKeep.Build(search, owned, worn, context, _ => null, [], false, spares with { Margin = 100 })!;
+        Assert.Null(highMargin.Of(alternative.Guid)!.Peridot);
+    }
+
     private static OutfitSearchResult Search(OwnedArmour[] owned, WornPiece[] worn, GearContext context)
     {
         var job = OutfitSearch.Prepare(owned, worn, context, S.Terms(), [new OutfitProfile("now", "test", "test", context.Outfit!, null)]);

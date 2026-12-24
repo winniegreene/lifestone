@@ -28,6 +28,7 @@ public static class WrenOffice
 
     internal static void Publish(string key, string value) => _storage?.Publish(key, value);
     internal static string? Read(string key) => _storage?.Read(key);
+    internal static bool Exists(string key) => _storage?.Exists(key) == true;
 
     internal const double SnapshotIntervalSeconds = 5;
     private static readonly TimeSpan SnapshotMaxAge = TimeSpan.FromSeconds(3 * SnapshotIntervalSeconds);
@@ -35,6 +36,13 @@ public static class WrenOffice
     internal sealed record WorkshopSnapshot(uint Owner, DateTimeOffset AtUtc, int? Level, string Stage,
         int? Leadership, int? ArmorTinkering, int? WeaponTinkering, int? ItemTinkering, int? MagicItemTinkering,
         int? Casters, int? WorkArmor, string? Job, string? Bags);
+
+    internal static int? Skill(IGameSessionView session, uint id)
+    {
+        var entry = session.SkillTable?.Skills.FirstOrDefault(s => s.Id == id);
+        return entry is not null && SkillRules.TryCurrent(session.State.Self.Qualities, id, entry.Formula, entry.MinLevel, out var value)
+            ? (int)value : null;
+    }
 
     internal static void PublishWorkshop(IGameSessionView session, string stage, string? job)
     {
@@ -44,13 +52,6 @@ public static class WrenOffice
         var self = state.Self;
         if (self.Name != TestAccounts.WrenCharacter || self.Guid == 0) return;
 
-        int? Skill(uint id)
-        {
-            var entry = session.SkillTable?.Skills.FirstOrDefault(s => s.Id == id);
-            return entry is not null && SkillRules.TryCurrent(self.Qualities, id, entry.Formula, entry.MinLevel, out var value)
-                ? (int)value : null;
-        }
-
         try
         {
             var complete = self.Inventory.IsKnown && self.Inventory.ListsComplete;
@@ -58,12 +59,13 @@ public static class WrenOffice
             bool Held(uint guid, uint wcid) => self.Inventory.Contains(guid) &&
                 state.Objects.TryGet(guid, out var item) && item.Weenie.WeenieClassId == wcid;
             var snapshot = new WorkshopSnapshot(self.Guid, session.Clock.Time.GetUtcNow(), self.Qualities.Level is > 0 ? self.Qualities.Level : null, stage,
-                Skill(WrenScenario.Leadership), Skill(WrenScenario.Armor), Skill(WrenScenario.Weapon),
-                Skill(WrenScenario.Item), Skill(WrenScenario.MagicItem),
+                Skill(session, WrenScenario.Leadership), Skill(session, WrenScenario.Armor), Skill(session, WrenScenario.Weapon),
+                Skill(session, WrenScenario.Item), Skill(session, WrenScenario.MagicItem),
                 complete ? WrenCasters.Roster().Where(c => Held(c.Id, c.Wcid)).DistinctBy(c => c.Id).Count() : null,
                 complete ? WrenArmor.Roster().Where(p => Held(p.Id, p.Wcid)).DistinctBy(p => p.Id).Count() : null,
                 job, complete ? WrenWorkshop.Manifest(WrenWorkshop.Stock(state)) : null);
             Publish("workshop-status", JsonSerializer.Serialize(snapshot));
+            Publish("workshop-sheet", Autopilot.Steer.SteerPicture.WrenSheet(session, snapshot.AtUtc));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

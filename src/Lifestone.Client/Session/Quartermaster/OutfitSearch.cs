@@ -77,15 +77,21 @@ public sealed record OutfitVector(uint Guid, uint Shape, bool Jewellery, IReadOn
             light = OutfitLight.Drained;
         }
 
-        return new OutfitVector(piece.Guid, jewellery ? piece.ValidLocations & ArmourStore.JewelleryLocations : piece.Coverage, jewellery, lines, armour, piece.Burden, light, at) { Level = level, Workmanship = level > 0 && a.Workmanship is > 0 and var work ? work : int.MaxValue };
+        return new OutfitVector(piece.Guid, jewellery ? piece.ValidLocations & ArmourStore.JewelleryLocations : piece.Coverage, jewellery, lines, armour, piece.Burden, light, at)
+        {
+            Level = level, Workmanship = level > 0 && a.Workmanship is > 0 and var work ? work : int.MaxValue,
+            MeleeImbued = WornPiece.HasPeridot(a.Ints),
+        };
     }
 
     internal int Level { get; init; }
+    internal bool MeleeImbued { get; init; }
     internal int Workmanship { get; init; } = int.MaxValue;
 
     private int LightKey => Light switch { OutfitLight.Now => 0, OutfitLight.Lore => LoreAt, OutfitLight.Drained => int.MaxValue - 1, _ => int.MaxValue };
 
     internal bool CoversLines(OutfitVector other) => LightKey <= other.LightKey
+        && (MeleeImbued || !other.MeleeImbued)
         && other.Lines.All(line => Lines.TryGetValue(line.Key, out var value) && value >= line.Value - Eps);
 
     /// <summary>
@@ -101,7 +107,7 @@ public sealed record OutfitVector(uint Guid, uint Shape, bool Jewellery, IReadOn
             return false;
         }
 
-        var strict = Level > other.Level || Workmanship < other.Workmanship || LightKey < other.LightKey || Burden < other.Burden
+        var strict = MeleeImbued != other.MeleeImbued || Level > other.Level || Workmanship < other.Workmanship || LightKey < other.LightKey || Burden < other.Burden
             || Lines.Count > other.Lines.Count || other.Lines.Any(line => Lines[line.Key] > line.Value + Eps);
 
         for (var e = 0; e < Armour.Length; e++)

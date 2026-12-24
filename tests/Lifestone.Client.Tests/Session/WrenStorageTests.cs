@@ -134,6 +134,27 @@ public sealed class WrenStorageTests
     }
 
     [Fact]
+    public void Work_jewellery_can_use_both_fingers_without_displacing_a_pinned_ring()
+    {
+        var rig = new VendorRig();
+        const uint fingers = 0xC0000, left = 0x40000, right = 0x80000;
+        var id = rig.NextGuid();
+        rig.Arrive(id, "Armor tinkering ring", 9301, 0x8, 100, validLocations: fingers);
+        rig.Put(id);
+        rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id,
+            new AceAppraisal { Success = true, SpellBook = [2503] }));
+        rig.Tick();
+        Assert.True(rig.State.Objects.TryGet(id, out var ring));
+        Assert.True(rig.State.Appraisals.TryGet(id, out var face));
+        var direct = Assert.IsType<WrenArmor.Piece>(WrenArmor.Read(ring, face));
+        var focus = WorkPiece(id + 1, fingers, WrenArmor.Focus, 15) with { Coverage = 0 };
+        var outfit = WrenArmor.Outfit([direct, focus], WrenScenario.Armor, 0, 0);
+        Assert.Equal([left, right], outfit.Select(p => p.Location).Order());
+        Assert.Equal(right, Assert.Single(WrenArmor.Outfit([direct], WrenScenario.Armor, left, 0)).Location);
+        Assert.Empty(WrenArmor.Outfit([direct, focus], WrenScenario.Armor, fingers, 0));
+    }
+
+    [Fact]
     public void Workshop_leaves_pinned_work_clothes_on_and_changes_outfit_after_unpinning()
     {
         const uint head = 1;

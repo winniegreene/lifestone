@@ -120,7 +120,13 @@ public sealed record GearCandidate(uint Guid, string Name, uint ItemType, uint V
 /// <param name="Location">The EquipMask it occupies.</param>
 /// <param name="Coverage">Its ClothingPriority (CoverageMask), 0 when none.</param>
 /// <param name="Appraisal">The appraisal the session holds of it, or null.</param>
-public sealed record WornPiece(uint Guid, string Name, uint ItemType, uint Location, uint Coverage, Appraisal? Appraisal);
+public sealed record WornPiece(uint Guid, string Name, uint ItemType, uint Location, uint Coverage, Appraisal? Appraisal)
+{
+    // ACE PropertyInt.ImbuedEffect and ImbuedEffectType.MeleeDefense. Preview only on a copy.
+    internal static bool HasPeridot(IReadOnlyDictionary<uint, int>? ints) => ((ints?.GetValueOrDefault(179u) ?? 0) & 0x0400) != 0;
+    internal bool PreviewPeridot { get; init; }
+    internal bool MeleeImbued => PreviewPeridot || HasPeridot(Appraisal?.Ints);
+}
 
 /// <summary>What the self-equip decided of one item.</summary>
 public enum SelfEquipKind
