@@ -53,7 +53,7 @@ public sealed class CharacterRoleTests(DatSetFixture fixture) : IClassFixture<Da
         Assert.Same(KeepAsideRule.FighterDefault, policy.KeepAsideDefault);
         Assert.Same(BuffProfiles.Swordsman, BuffProfiles.For("Someone", policy));
         Assert.Equal("fighter", LadderLoader.For(new GameState { Policy = policy }).Key);
-        Assert.True(Policies.Of("plays_as = fighter").BanksWithBuffBot); // the key's default is on: his file says off
+        Assert.False(Policies.Of("plays_as = fighter").BanksWithBuffBot); // the key's default is on: a swordsman's file that leaves it out reads off
     }
 
     [Theory]

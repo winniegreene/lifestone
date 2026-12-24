@@ -342,7 +342,8 @@ without it his settings file decides, and that names none.
 - **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
   `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
   copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
-  included (`JourneyPlan.FirstJourneyUnderPolicy`).
+  included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
+  (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
   swing (`KindRating`), so only an order (`hunt`) names him a hunting ground, and until the job has a swing that order ends

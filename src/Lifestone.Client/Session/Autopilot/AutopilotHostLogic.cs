@@ -135,17 +135,17 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         var asked = row?.PlaysAs ?? AutopilotPlaysAs.Climber;
         var key = AutopilotSettingsFile.PlaysAsKey + " = " + AutopilotSettingsFile.Word(asked);
         var plays = $"the level-up job plays {CharacterRole.Of(asked).Title}'s ladder";
+        // The settings' defaults are the war mage's and a file for another role names that role's values, so one line makes a file hers and no other role's.
+        var mend = asked == AutopilotPlaysAs.Climber || row is null
+            ? null
+            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it and the rest of his values";
         if (policy.PlaysLadder)
         {
-            return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} (a first file from tools/templates has it)";
+            return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} ({mend ?? "a first file from tools/templates has it"})";
         }
 
-        // The settings' defaults are the war mage's, so one line makes a file hers and no other role's.
-        var mend = row is null || row.PlaysAs == AutopilotPlaysAs.Climber
-            ? $"add {key} to it (a first file from tools/templates has it)"
-            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it: every line a file leaves out reads as the war mage's";
         return options.GroundRules?.File is { } file
-            ? $"{plays}, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); {mend}"
+            ? $"{plays}, and {file} does not say {key}: it says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(AutopilotPlaysAs.Other)}, or has no such line (a file written before the key); {mend ?? $"add {key} to it (a first file from tools/templates has it)"}"
             : $"{plays}, and no settings file was read for {options.Climber} ({AutopilotSettingsFile.FileName(options.Climber)}): this host has no store for it, or it was not given one; {key} in that file is what makes a character a climber";
     }
 

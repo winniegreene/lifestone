@@ -1197,14 +1197,20 @@ public static partial class AutopilotSettingsFile
         var role = Mage.CharacterRole.Fighter;
         var settings = First(role);
         settings.PlaysAs = AutopilotPlaysAs.Fighter;
+        SwordsmanValues(settings);
+        settings.BuffBotWord = role.BuffBotRound;
+        settings.PcWindow = new AutopilotWindow(800, 600);
+        return settings;
+    }
+
+    /// <summary>The swordsman's values where they are not the settings' own defaults: in his first file, and for a line his file leaves out (<see cref="Parse"/>), so a missing line never makes him bank with the buff bot.</summary>
+    private static void SwordsmanValues(AutopilotSettings settings)
+    {
         settings.BanksWithBuffBot = false;
         settings.Loot = true;
-        settings.BuffBotWord = role.BuffBotRound;
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
         settings.Villa = false;
-        settings.PcWindow = new AutopilotWindow(800, 600);
-        return settings;
     }
 
     /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
@@ -1600,7 +1606,7 @@ public static partial class AutopilotSettingsFile
     }
 
     /// <summary>
-    /// Reads <paramref name="text"/> (null or empty: every default). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
+    /// Reads <paramref name="text"/> (null or empty: every default; a swordsman's file: <see cref="SwordsmanValues"/> over them). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
     /// comment at the start of a line, and after a value or a section. When <paramref name="knownGrounds"/> is given, a ground it does not hold is a problem; when <paramref name="knownQuests"/> is given, a quest it does
     /// not hold is.
     /// </summary>
@@ -1612,6 +1618,11 @@ public static partial class AutopilotSettingsFile
         if (lines.Any(l => l.Header == SalvageSection))
         {
             settings.SalvageWants.Clear(); // the section is in the file: its lines alone are the materials
+        }
+
+        if (lines.Any(l => l is { Good: true, Section: "Settings", Key: PlaysAsKey } && l.Canonical == Word(AutopilotPlaysAs.Fighter)))
+        {
+            SwordsmanValues(settings);
         }
 
         foreach (var line in lines.Where(l => l.Good))
