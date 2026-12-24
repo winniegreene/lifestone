@@ -92,8 +92,8 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
     /// stands, so the chance is counted here by hand as ACE rolls it.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("sword", "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 31")]
-    [InlineData("all", "Impenetrability II at 5; Impenetrability III at 13; Impenetrability IV at 22; Heavy Weapon Mastery Self IV at 26")]
+    [InlineData("sword", "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 28")]
+    [InlineData("all", "Impenetrability II at 5; Impenetrability III at 10; Impenetrability IV at 20; Heavy Weapon Mastery Self IV at 26")]
     [InlineData("off", "Impenetrability I at 5; Armor Self I at 9; Armor Self II at 17; Impenetrability II at 17; Armor Self III at 22; Heavy Weapon Mastery Self III at 26; Impenetrability III at 26; Armor Self IV at 27; Heavy Weapon Mastery Self IV at 27; Impenetrability IV at 32")]
     public void Each_scroll_of_his_own_buffs_falls_due_when_he_lands_it(string round, string expected)
     {

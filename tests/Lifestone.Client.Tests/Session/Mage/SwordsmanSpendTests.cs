@@ -104,10 +104,10 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     /// <c>CreatureSkill.Current</c> (CreatureSkill.cs:154-195) and <c>SkillCheck.GetMagicSkillChance</c> (SkillCheck.cs:19, @95ef426d) against the spell table's power.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("sword", false, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 85 at 32")]
+    [InlineData("sword", false, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 88 at 30")]
     [InlineData("sword", true, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 78 at 26")]
-    [InlineData("all", false, "Impenetrability III: 18 at 13; Impenetrability IV: 58 at 22; Heavy Weapon Mastery Self IV: 53 at 26")]
-    [InlineData("tusker", false, "Impenetrability III: 18 at 13; Impenetrability IV: 58 at 22; Heavy Weapon Mastery Self IV: 53 at 26")]
+    [InlineData("all", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
+    [InlineData("tusker", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
     [InlineData("off", false, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 63 at 26; Heavy Weapon Mastery Self IV: 100 at 37; Armor Self IV: 100 at 38")]
     [InlineData("off", true, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 41 at 26; Heavy Weapon Mastery Self IV: 82 at 27; Armor Self IV: 82 at 40")]
     public void The_ranks_his_own_buffs_need_are_bought_before_the_shares(string round, bool book, string expected)

@@ -19,9 +19,9 @@ public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixtu
 {
     private static OwnBuffRanks Own => CharacterRole.Fighter.Split.OwnBuffs!;
 
-    private SpendClimb Climbed(int level, BuffBotProfile? bot)
+    private SpendClimb Climbed(int level, BuffBotProfile? bot, int more = 0)
     {
-        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot);
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot, more: more);
         climb.To(level);
         return climb;
     }
@@ -29,31 +29,33 @@ public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixtu
     private static List<string> Pushed(SpendClimb climb) => [.. climb.H.Log.Lines.Where(l => l.Contains("xp: push: ", StringComparison.Ordinal))];
 
     /// <summary>
-    /// Impenetrability IV costs its base mana 40 and 8 for each piece (the spell table's row; <c>CalculateManaUsage</c>, Creature_Magic.cs @95ef426d): 104 by the eight he wears from 27 on. His maximum is his Self with the round's Willpower
-    /// on it, 63 and 40 when the spend of level 31 begins. So its ranks wait for the Self that pays, whatever the experience does.
+    /// Impenetrability IV costs its base mana 40 and 8 for each piece of clothing he wears (the spell table's row; <c>CalculateManaUsage</c>, Creature_Magic.cs @95ef426d): 96 by the seven he wears from 27 on, 104 with one more. His maximum
+    /// is his Self with the round's Willpower on it, 61 and 40 when the spend of level 30 begins, 63 and 40 at 31. So the seven have its ranks at 30, and with eight they wait for the Self that pays, whatever the experience does.
     /// </summary>
     [RequiresDatsFact]
     public void Ranks_wait_for_the_maximum_mana_that_holds_the_cast()
     {
-        var climb = Climbed(30, BuffBotWire.Sword);
-        var iv = climb.View.Spell(CharacterRole.Fighter.Buffs.LineNamed("Impenetrability")!.Spells[3].Id)!;
-        var self = climb.Qualities.Attributes[MageTemplate.Self];
-        Assert.Equal((40u, 8u, 8), (iv.BaseMana, iv.ManaMod, SpendClimb.Pieces(30)));
+        var (seven, eight) = (Climbed(30, BuffBotWire.Sword), Climbed(30, BuffBotWire.Sword, more: 1));
+        var iv = eight.View.Spell(CharacterRole.Fighter.Buffs.LineNamed("Impenetrability")!.Spells[3].Id)!;
+        var self = eight.Qualities.Attributes[MageTemplate.Self];
+        Assert.Equal((40u, 8u, 7), (iv.BaseMana, iv.ManaMod, SpendClimb.Pieces(30)));
         Assert.Equal(63u, self.Start + self.Ranks);
+        Assert.Contains("brings Impenetrability IV under the bar", Pushed(seven)[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(Pushed(eight), l => l.Contains("brings Impenetrability IV", StringComparison.Ordinal));
 
-        climb.To(31);
-        Assert.EndsWith("Impenetrability IV waits: a cast costs up to 104 mana and the maximum with the buffs up is 103", Pushed(climb)[^1], StringComparison.Ordinal);
-        climb.To(32);
-        Assert.Contains("brings Impenetrability IV under the bar", Pushed(climb)[^1], StringComparison.Ordinal);
+        eight.To(31);
+        Assert.EndsWith("Impenetrability IV waits: a cast costs up to 104 mana and the maximum with the buffs up is 103", Pushed(eight)[^1], StringComparison.Ordinal);
+        eight.To(32);
+        Assert.Contains("brings Impenetrability IV under the bar", Pushed(eight)[^1], StringComparison.Ordinal);
     }
 
-    /// <summary>A rank bought is never taken back and the pieces a death leaves on the corpse are fetched, so a level is priced on the whole set. By the five pieces left IV would cost 80 mana, which his 103 hold.</summary>
+    /// <summary>A rank bought is never taken back and the pieces a death leaves on the corpse are fetched, so a level is priced on the whole set. By the five pieces left of eight IV would cost 80 mana, which his 103 hold.</summary>
     [RequiresDatsFact]
     public void Pieces_on_a_corpse_make_no_level_cheaper()
     {
-        var climb = Climbed(30, BuffBotWire.Sword);
+        var climb = Climbed(30, BuffBotWire.Sword, more: 1);
         climb.Lose(3);
-        Assert.Equal(SpendClimb.Pieces(30) - 3, ArmourBuffLedger.For(climb.H.State).PiecesCharged(climb.H.State));
+        Assert.Equal(SpendClimb.Pieces(30) + 1 - 3, ArmourBuffLedger.For(climb.H.State).PiecesCharged(climb.H.State));
         climb.To(31);
         Assert.EndsWith("Impenetrability IV waits: a cast costs up to 104 mana and the maximum with the buffs up is 103", Pushed(climb)[^1], StringComparison.Ordinal);
     }
