@@ -62,9 +62,41 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 22520, 10)] // 0.0 %
     public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: false);
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10)
+    /// <summary>Half his health given for stamina is gone for what he takes on, as after a hit, whether or not the move that gives it back still runs. A cast on its way is the race's own to count, so what it took already stays in.</summary>
+    [RequiresDatsTheory]
+    [InlineData(12, 1627, "hit", 4)]
+    [InlineData(12, 1627, "given", 4)]
+    [InlineData(12, 1627, "given, and the move is over", 4)]
+    [InlineData(12, 1627, "a cast is on its way", 6)]
+    [InlineData(35, 24306, "hit", 2)]
+    [InlineData(35, 24306, "given", 2)]
+    [InlineData(35, 24306, "given, and the move is over", 2)]
+    [InlineData(35, 24306, "a cast is on its way", 4)]
+    public void What_he_gave_of_his_health_is_gone_for_the_group_rule(int level, uint wcid, string how, int count) => TakesOn(level, wcid, count, staminaRanks: true, before: rig =>
+    {
+        Assert.True(rig.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out var health, out _));
+        var (own, takes) = (OwnHealthSpent.Of(rig.State), health / 2);
+        if (how != "hit")
+        {
+            own.Begins(health, takes, 0);
+        }
+
+        rig.HealthIs(health - takes);
+        if (how.StartsWith("given", StringComparison.Ordinal))
+        {
+            own.Ends(takes, health - takes);
+        }
+
+        if (how.EndsWith("over", StringComparison.Ordinal))
+        {
+            own.Over();
+        }
+    });
+
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, Action<SwingRig>? before = null)
     {
         var (rig, view, guard) = Him(level, staminaRanks);
+        before?.Invoke(rig);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
         for (var i = 0u; i < offered; i++)

@@ -50,6 +50,19 @@ public sealed class StaminaWaysTests
         Assert.Equal(said, why);
     }
 
+    /// <summary>What his kits and his mana do not give back at once comes back at 0.18 health a second as he lies, 5.6 s a point: two of the 50 points short still pay, three do not.</summary>
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(48, true)]
+    [InlineData(47, false)]
+    [InlineData(0, false)]
+    public void Health_that_nothing_gives_back_at_once_is_priced_lying_down(double repays, bool pays)
+    {
+        var pick = StaminaWays.Pick(Known(133, 1), new WindInput(132, 0, 155, 78, 20, 1.8, 1 / 25.0, 0.2, 1.9) { Repays = repays, LyingSeconds = 1 / 0.18 }, out var why);
+
+        Assert.Equal((pays, pays), (pick is not null, why.Length == 0));
+    }
+
     /// <summary>A level he often fails is passed over for a lower one: each fizzle takes 5 mana and the seconds of a cast.</summary>
     [Fact]
     public void Its_chance_counts()

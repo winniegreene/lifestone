@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -100,6 +101,52 @@ public sealed class AutopilotRetreatTests(ITestOutputHelper output)
             });
 
         Assert.Contains(w.Lines, l => l.StartsWith("retreat: decide health=40% ", StringComparison.Ordinal) && l.Contains(" aside=yes ", StringComparison.Ordinal)); // the guard's own set-aside is off here
+    }
+
+    /// <summary>Health given for stamina sends nobody home from a fight or a walk while the move that gives it back runs. Once that is over, what is left counts: the hit before it is not a second old.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Health_that_a_move_gives_back_calls_for_no_retreat(bool over)
+    {
+        JourneyContext? context = null;
+        var w = World(Temple, out var hurt);
+        w.Prime = c => context = c;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotTransition>();
+        autopilot.StateChanged = arrows.Add;
+        var own = OwnHealthSpent.Of(w.Trip.View.State);
+        var (frame, walk) = (0, (string?)"unasked");
+        w.Run(
+            autopilot,
+            _ => frame > 8 || (frame > 3 && Retreated(arrows)),
+            perFrame: a =>
+            {
+                if (frame == 0 ? a.State == AutopilotState.Fight && a.CurrentRun is IStoppableFight { Kills: >= 2 } : true)
+                {
+                    frame++;
+                }
+
+                switch (frame)
+                {
+                    case 1:
+                        hurt.Hit();
+                        break;
+                    case 2:
+                        own.Begins(100, 95, w.Now);
+                        hurt.Health(5);
+                        own.Ends(95, 5);
+                        if (over)
+                        {
+                            own.Over();
+                        }
+
+                        walk = context!.Facts.WalkLeave!(w.Trip.View, 50, "the walk's line");
+                        break;
+                }
+            });
+
+        Assert.Equal((over, over), (walk is not null, Retreated(arrows)));
     }
 
     [Fact]

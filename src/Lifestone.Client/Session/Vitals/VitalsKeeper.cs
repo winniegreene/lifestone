@@ -2017,7 +2017,7 @@ public sealed partial class VitalsKeeper
 
     private void Note(uint h, uint hMax, uint s, uint sMax, uint m, uint mMax)
     {
-        NoteHealth(100.0 * h / hMax);
+        NoteHealth(100.0 * (OwnHealthSpent.TryByOthers(_session, out var low, out _) ? low : h) / hMax);
         NoteStamina(100.0 * s / sMax);
         if (mMax != 0)
         {

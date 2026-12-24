@@ -308,6 +308,10 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         var (steps, state) = (run.Steps, autopilot.State);
         Runs(3);
         Assert.Equal(given, autopilot.SurvivalHolds == 0 && state == AutopilotState.Trip && run.Steps > steps);
+
+        own.Over(); // the move that gives it back is over, and what is left counts
+        Runs(5);
+        Assert.True(autopilot.SurvivalHolds > 0 || autopilot.State != AutopilotState.Trip);
     }
 
     [Theory]

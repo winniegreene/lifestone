@@ -204,6 +204,10 @@ internal sealed class SwingRig
         Shows(guid, null, string.Empty, (89, Remedies.Stamina), (90, gives)); // BoosterEnum, BoostValue
     }
 
+    /// <summary>The server says what health he has now.</summary>
+    public void HealthIs(uint value) =>
+        Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceWireWriters.PrivateUpdateAttribute2ndLevel((byte)++_sequence, MageTemplate.MaxHealth + 1, value), _h.Reducer).Outcome);
+
     /// <summary>A Handy Healing Kit in his pack: SELECT type, value FROM weenie_properties_int WHERE object_Id = 628 AND type IN (89, 90, 91).</summary>
     public void HoldsAKit(uint guid)
     {

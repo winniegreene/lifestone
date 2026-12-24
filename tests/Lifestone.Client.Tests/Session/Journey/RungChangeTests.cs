@@ -9,6 +9,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
@@ -1689,6 +1690,25 @@ public sealed partial class RungChangeTests
         Assert.Contains(t.Lines("retreat due on the walk: why=health:"), l => l.Contains("50% (from the attackers present: 'Tusker Slave'", StringComparison.Ordinal) && l.Contains("the general fallback 50% for 1 attacker(s) with no facts", StringComparison.Ordinal));
         Assert.DoesNotContain(t.R.H.Log.Lines, l => l.Contains("fight.retreat_health_percent", StringComparison.Ordinal)); // the destination's number is not the walk's
         Assert.DoesNotContain(t.Events, e => e.StartsWith("cast:", StringComparison.Ordinal) && e.Contains('@', StringComparison.Ordinal)); // no bolt: the recall only
+    }
+
+    /// <summary>The same health, given for stamina by a move that gives it back: no line of the walk is under it, the fight-back goes on, kills, and the run arrives.</summary>
+    [Fact]
+    public void Health_that_a_move_gives_back_is_not_under_the_attackers_line()
+    {
+        var (t, ground) = RetreatRig(recall: true, line: 40);
+        FirstRunAttacked(t, () =>
+        {
+            t.Attacker(0x80001944, "Tusker Slave", 3f, wcid: 999_999);
+            var own = OwnHealthSpent.Of(t.R.H.State);
+            own.Begins(170, 160, t.Now + 1);
+            t.Caster.SetHealth(10);
+            own.Ends(160, 10);
+        });
+        t.CastAt = (spell, target) => t.Kill(target);
+        var (run, status) = t.RunStation(new RungChangeStation(), t.Context(ground));
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", t.R.H.Log.Lines.TakeLast(14)));
+        Assert.Empty(t.Lines("retreat due"));
     }
 
     /// <summary>

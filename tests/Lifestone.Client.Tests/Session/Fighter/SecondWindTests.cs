@@ -40,6 +40,10 @@ public sealed class SecondWindTests
             Assert.Contains($"wind_casts={did.Casts} wind_fizzles=0 wind_health={did.Took} wind_stamina={did.Gave} wind_s=", rig.Fight!.VerdictFields(), StringComparison.Ordinal);
             Assert.Contains($" health_min={WindRig.Health}", rig.Fight.VerdictFields(), StringComparison.Ordinal); // nothing hit him
         }
+        else
+        {
+            Assert.Equal(100, rig.Keeper!.MinHealthPercent);
+        }
     }
 
     /// <summary>Where the spell can not go he rests, his hands untouched, and the log says why.</summary>
