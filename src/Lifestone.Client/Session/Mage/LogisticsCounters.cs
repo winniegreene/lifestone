@@ -115,6 +115,9 @@ public readonly record struct LogisticsVerdict(LogisticsKind Kind, LogisticsCaus
     /// <summary>M6 7 AU: the focus behind a <see cref="LogisticsCause.Foci"/> trip, else null.</summary>
     public FocusNeed? Focus { get; init; }
 
+    /// <summary>For the healing kits' line, the uses left in all the kits held; else null.</summary>
+    public int? KitUses { get; init; }
+
     /// <summary>M6 14 T: the pyreals the sale behind a <see cref="LogisticsCause.Sale"/> trip is expected to pay (each offered item's Value at its best buyer's rate), else 0.</summary>
     public long SalePayout { get; init; }
 
@@ -1684,7 +1687,7 @@ public sealed class LogisticsCounters
         OutlookCounted = true;
         if (due >= 0)
         {
-            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0);
+            return new LogisticsVerdict(LogisticsKind.Trip, LogisticsCause.StockLow, _lines[due], _held[due], _outlook[due].Under, 0, 0) { KitUses = IsRemedy(due) ? (int)_remedies!.Amount(RemedyKind.Kit) : null };
         }
 
         return LogisticsVerdict.AllWell;

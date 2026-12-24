@@ -1392,6 +1392,11 @@ public sealed partial class ResupplyRun : ShopLeg
 
     private void LogBuyList()
     {
+        foreach (var (text, _) in TripDesk.For(S.State).Standing(Context.Dungeon)?.RemedyLines?.News() ?? [])
+        {
+            Log("resupply: " + text);
+        }
+
         foreach (var b in _buyList)
         {
             Log(Text($"resupply: {b.Line.Name} held {b.Held} keep {b.Line.Keep}: buy {b.Count} at {b.Vendor.Name}"));

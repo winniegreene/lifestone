@@ -472,7 +472,8 @@ public static class EverySpellPlan
     /// <param name="feeCount">The count of the fee's ware to price, or null for the stock of it she needs, never over the line's keep.</param>
     /// <param name="potions">The Mana Potion rule's two figures (<see cref="ManaPotionRule"/>), or null for the defaults: over <c>MaxLevel</c> the line is left out, at or under it the line is the count to carry.</param>
     /// <param name="scarabs">The scarab counts of her settings file; the defaults when null.</param>
-    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null, ScarabFigures? scarabs = null)
+    /// <param name="state">The read model, for the lines her role has a use for (<see cref="SupplyLines"/>); null: the ground's own.</param>
+    public static EverySpellReserve ReserveOf(HuntingGround ground, int level, bool botOn, bool villaOn, HouseOwnership house, long planned, string plannedWhy, bool drinksDitched = false, int? feeCount = null, PotionFigures? potions = null, ScarabFigures? scarabs = null, GameState? state = null)
     {
         var figures = potions ?? PotionFigures.Defaults;
         var needs = (scarabs ?? ScarabFigures.Defaults).TownStopUnder; // the fee term is the stock of the ware she needs
@@ -482,7 +483,7 @@ public static class EverySpellPlan
         long home = 0, town = 0, fee = 0;
         int homeLines = 0, townLines = 0, ditched = 0;
         string feeLine = "no fee line";
-        foreach (var line in ground.Supplies.Stock)
+        foreach (var line in state is null ? ground.Supplies.Stock : SupplyLines.Home(state, ground))
         {
             if (ground.PriceOf(line.Wcid) is not { } price || price <= 0)
             {
@@ -507,7 +508,7 @@ public static class EverySpellPlan
             homeLines++;
         }
 
-        foreach (var line in ground.TownStock)
+        foreach (var line in state is null ? ground.TownStock : SupplyLines.Town(state, ground))
         {
             if (Out(line.Wcid))
             {

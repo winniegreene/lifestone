@@ -88,7 +88,14 @@ public sealed partial class ResupplyRun
         }
 
         var counters = TripDesk.For(S.State).On(ground);
-        var stock = counters.Check(S.State).Kind != LogisticsKind.Unread
+        var read = counters.Check(S.State).Kind != LogisticsKind.Unread;
+        if (read && Enumerable.Range(0, counters.LineCount).Any(i => counters.IsRemedy(i) && counters.LineAt(i).Wcid == buy.Line.Wcid))
+        {
+            tripPart = buy.Count; // what heals him comes before a focus and a scroll
+            return AllotTier.Keep;
+        }
+
+        var stock = read
             ? Enumerable.Range(0, counters.LineCount).Any(i => counters.LineAt(i).Wcid == buy.Line.Wcid)
             : buy.Line.TripUnder > 1;
         if (!stock)

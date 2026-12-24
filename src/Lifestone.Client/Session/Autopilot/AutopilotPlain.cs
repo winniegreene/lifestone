@@ -593,6 +593,7 @@ public static partial class AutopilotPlain
         var line = v.Line?.Name;
         return v.Cause switch
         {
+            LogisticsCause.StockLow when v.KitUses is { } uses && v.Line is { } kits => KitsLow(uses, kits.StopUnder > 0),
             LogisticsCause.StockLow when v.Line is { Keep: > 0 } full && v.Threshold >= full.Keep =>
                 string.Create(CultureInfo.InvariantCulture, $"Topping up her {Plural(full.Name)} ({v.Held:N0} of {full.Keep:N0})."),
             LogisticsCause.StockLow when line is not null => string.Create(CultureInfo.InvariantCulture, $"Low on {Plural(line)} ({v.Held:N0} left)."),

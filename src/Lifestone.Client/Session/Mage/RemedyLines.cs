@@ -34,11 +34,32 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     /// <summary>True once a visit measured what he uses.</summary>
     public bool IsMeasured => _record is not null;
 
-    /// <summary>A number that changes with a ware or a count of a line, for a caller that logs <see cref="Why"/>.</summary>
+    /// <summary>A number that changes with a ware or a count of a line.</summary>
     public int Version { get; private set; }
+
+    private int _said;
+
+    /// <summary>
+    /// The words of <see cref="Why"/> when a ware or a count changed since they were last asked for, else none: whoever asks logs them. The first time they begin with the open figure, which is <c>Loud</c>.
+    /// </summary>
+    public IReadOnlyList<(string Text, bool Loud)> News()
+    {
+        if (_said == Version)
+        {
+            return [];
+        }
+
+        var first = _said == 0;
+        _said = Version;
+        var why = Why().Select(w => (w, false));
+        return first ? [(role.FloorTodo, true), .. why] : [.. why];
+    }
 
     /// <summary>The choice for <paramref name="kind"/>, or null when no healer of the home town sells any.</summary>
     public RemedyChoice? Choice(RemedyKind kind) => _choices[(int)kind];
+
+    /// <summary>The lines that keep any, as stock lines.</summary>
+    public IEnumerable<StockLine> Lines => Kinds.Select(Choice).OfType<RemedyChoice>().Where(c => c.Keep > 0).Select(c => new StockLine(c.Ware.Wcid, c.Ware.Name, c.Keep, c.TripUnder, 0));
 
     /// <summary>What the pack holds of <paramref name="kind"/>: uses of kits, points of drinks.</summary>
     public long Amount(RemedyKind kind) => _amount[(int)kind];

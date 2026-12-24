@@ -219,7 +219,7 @@ public sealed record SaleContext
         });
         var burns = new Lazy<IReadOnlyDictionary<uint, int>>(() =>
             state.Self.Spellbook is { IsKnown: true, Count: > 0 } book ? FociComponents.BookBurns(book.Spells.Keys, spells, out _) : new Dictionary<uint, int>());
-        var allFoci = new Lazy<bool>(() => FociComponents.AllFociHeld(w => HoldsFocus(state, w)));
+        var allFoci = new Lazy<bool>(() => AllFoci(state));
         var leather = new Lazy<(List<uint> Worn, List<(uint Guid, uint Wcid)> Carried)>(() => (WornWcids(state), LeatherSwap.Carried(state)));
         var hands = new Lazy<IReadOnlyDictionary<uint, string>>(() => RoleHands.Keeps(state));
         var scrolls = new Lazy<Func<WorldObject, string?>>(() =>
@@ -285,7 +285,7 @@ public sealed record SaleContext
             {
                 var wcid = o.Weenie.WeenieClassId;
                 return FociComponents.IsComponent(wcid, o.ItemType)
-                    ? FociComponents.Judge(wcid, o.ItemType, allFoci.Value, burns.Value, ground.Supplies.StockOf(wcid) is not null || ground.TownStock.Any(t => t.Wcid == wcid))
+                    ? FociComponents.Judge(wcid, o.ItemType, allFoci.Value, burns.Value, SupplyLines.Buys(state, ground, wcid))
                     : null;
             },
         };
@@ -323,6 +323,16 @@ public sealed record SaleContext
             var judge = wardrobe.WithWearTerms(ground, wardrobe.JudgeOn(ground, spells), () => For(state, ground, character, spells), keptBurden: false, out var terms);
             return (judge.Context(new QualitiesSkills(state.Self.Qualities), SelfEquipJudge.Worn(state)), terms);
         };
+    }
+
+    /// <summary>
+    /// True when the pack holds the focus of every school the character casts: a mage's four, and for a role that casts its own buffs alone those of the schools it has trained.
+    /// </summary>
+    public static bool AllFoci(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return FociComponents.AllFociHeld(w => HoldsFocus(state, w)
+            || (!state.Policy.Role.CastsInTheField && ScrivenerCatalog.Default.Foci.FirstOrDefault(f => f.Wcid == w) is { } focus && !FociPlan.Trained(focus.School, state.Self.Qualities)));
     }
 
     /// <summary>True when she holds the focus weenie <paramref name="wcid"/>: beside the side packs (ACE lists a focus there as ContainerType 2, <c>WorldObject.cs</c> 453-462 @95ef426d) or as an item of the main pack.</summary>

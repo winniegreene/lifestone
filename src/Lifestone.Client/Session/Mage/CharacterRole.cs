@@ -1,3 +1,4 @@
+using System.Globalization;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
@@ -29,7 +30,11 @@ public sealed record RoleRest(int StaminaPercent, int HealthPercent, int UntilPe
 /// <param name="HealthFills">How many times its full health an hour of fighting takes from it, less what comes back meanwhile.</param>
 /// <param name="StaminaFills">The same of its stamina.</param>
 /// <param name="DrinkHeals">The health drinks fill it from its heal line to the top this many times: they stand behind the kits.</param>
-public sealed record RoleRemedies(double HealthFills, double StaminaFills, int DrinkHeals);
+public sealed record RoleRemedies(double HealthFills, double StaminaFills, int DrinkHeals)
+{
+    /// <summary>The open figures in words, for the log.</summary>
+    public string FloorTodo => string.Create(CultureInfo.InvariantCulture, $"TODO(fighter-supply-floor): however little a visit measured, the kits and the drinks are never fewer than a model's hour takes (tools/fight-sim.ps1, three Tusker Crimsonbacks at a time at level 12): the full health {HealthFills} times and the full stamina {StaminaFills} times");
+}
 
 /// <summary>
 /// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ

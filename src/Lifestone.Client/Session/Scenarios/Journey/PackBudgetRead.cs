@@ -100,7 +100,7 @@ internal static class PackBudgetRead
         }
 
         var level = state.Self.Qualities.Level;
-        foreach (var town in ground.TownStock)
+        foreach (var town in SupplyLines.Town(state, ground))
         {
             if (!seen.Add(town.Wcid))
             {
@@ -193,11 +193,11 @@ internal static class PackBudgetRead
             if (seen.Add(line.Wcid))
             {
                 var keep = Math.Max(line.Keep, counters.ProfileLineAt(i).Keep);
-                lines.Add(new StockFitLine(line.Wcid, line.Name, GearInventory.CountOf(state, scratch, line.Wcid), keep, Math.Max(counters.TripUnderOf(i), counters.StopUnderOf(i)), UnitOf(state, ground, line.Wcid), trims?.Invoke(line.Wcid) == true));
+                lines.Add(new StockFitLine(line.Wcid, line.Name, counters.IsRemedy(i) ? counters.HeldOf(i) : GearInventory.CountOf(state, scratch, line.Wcid), keep, Math.Max(counters.TripUnderOf(i), counters.StopUnderOf(i)), UnitOf(state, ground, line.Wcid), trims?.Invoke(line.Wcid) == true));
             }
         }
 
-        foreach (var town in ground.TownStock)
+        foreach (var town in SupplyLines.Town(state, ground))
         {
             if (seen.Add(town.Wcid))
             {

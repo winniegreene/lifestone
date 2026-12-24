@@ -372,14 +372,18 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : 
     }
 
     [Fact]
-    public void What_he_heals_and_drinks_with_is_named_once_as_not_counted()
+    public void What_he_heals_and_drinks_with_is_chosen_aloud_and_the_open_figure_is_said_once()
     {
         var (w, hands) = Swordsman(Den, atHome: false);
         DirkAndShieldInHand(hands);
+        SwordsmanSheet.Supplies(hands, kits: 7);
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, _ => w.Factory.Made.Count(m => m.Kind == StationKinds.DenFight) > 1, 6000, _ => hands.Pump()); // the counters are read as a fight ends
 
-        Assert.Single(w.Lines, l => l.Contains("TODO(fighter-supplies): the swordsman's healing kits, health drinks and stamina drinks", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.Contains("TODO(fighter-supply-floor)", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot supplies: healing kits: Adept Healing Kit at 68, the best the trip's money buys: ", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot supplies: stamina drinks: Stamina Potion at 102, ", StringComparison.Ordinal));
+        Assert.Single(w.Lines, l => l.StartsWith("autopilot supplies: health drinks: Health Draught at 115, ", StringComparison.Ordinal));
     }
 
     /// <summary>Under the emergency line with no drink to take, the vitals guard starts no cast, asks no magic mode and holds no state.</summary>
