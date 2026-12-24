@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
@@ -82,6 +83,26 @@ public sealed class SwordsmanReadDatTests(DatSetFixture fixture) : IClassFixture
             Assert.Equal((best.SecondsPerKill, best.StaminaPerKill, best.LandChance), (KindRating.Of(live, kind).Best.SecondsPerKill, KindRating.Of(live, kind).Best.StaminaPerKill, KindRating.Of(live, kind).Best.LandChance));
             Assert.Equal((best, Incoming.Of(saved, kind, times, paces).PerSecond), (KindRating.Of(file, kind).Best, Incoming.Of(file, kind, times, paces).PerSecond));
         }
+    }
+
+    /// <summary>The Flaming Cestus (4191) beside his shield, by its rows of <c>weenie_properties_int</c> and <c>_float</c>: the stance of a sword and a shield holds no punch, so no swing of it could be rated there.</summary>
+    [RequiresDatsFact]
+    public void A_weapon_of_the_fists_is_swung_in_the_stance_of_bare_hands_beside_a_shield_too()
+    {
+        var tables = HerTables.FromDats(fixture.Dats, string.Empty);
+        var rig = new SwingRig(fixture.Dats);
+        rig.IsWhole(12);
+        rig.Has(SwingRig.Sword, "a cestus", 135);
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(4 + 22, 0, 1.17, type: 0x10, variance: 0.75), string.Empty, (47, 0x1), (GearScore.WeaponDefenseFloat, 1.22)); // with the round's auras on it, as the server shows it
+        (int Type, string Dirk, string Cestus)[] rows = [(5, "50", "135"), (44, "18", "4"), (45, "3", "16"), (46, "2", "1"), (47, "6", "1"), (49, "15", "20"), (353, "6", "1"), (22, "0.5", "0.75"), (29, "1.03", "1.05"), (62, "1.03", "1")];
+        var text = rows.Aggregate(Saved, (all, row) => all.Replace($"{{\"object_Id\": 10, \"type\": {row.Type}, \"value\": {row.Dirk}}}", $"{{\"object_Id\": 10, \"type\": {row.Type}, \"value\": {row.Cestus}}}", StringComparison.Ordinal));
+        var (live, saved) = (HerSheetLive.FromState(rig.State, tables, 0), HerSheetFile.FromJson(text, tables));
+
+        Assert.Equal((CombatStances.HandCombat, CombatStances.HandCombat), (live.Swing!.Sheet!.Stance, saved.Swing!.Sheet!.Stance));
+        Assert.Equal((26, 26), (live.Swing.Sheet.Weapon.Top, saved.Swing.Sheet.Weapon.Top));
+        var kind = Bestiary.Find(DrudgeSkulker)!;
+        Assert.InRange(KindRating.Of(live, kind).Best.SecondsPerKill, 1, 60);
+        Assert.Equal(KindRating.Of(live, kind).Best.SecondsPerKill, KindRating.Of(saved, kind).Best.SecondsPerKill);
     }
 
     /// <summary>One who casts holds none of it, and her file has no word of it.</summary>

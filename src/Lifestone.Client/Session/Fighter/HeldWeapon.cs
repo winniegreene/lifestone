@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Fighter;
 /// <see cref="Sheet"/> makes him out of it.
 /// </summary>
 /// <param name="Name">Its name, for a line.</param>
-/// <param name="Stance">The stance he swings in, by what he holds.</param>
+/// <param name="Stance">The stance of the places his weapon and his shield are in.</param>
 /// <param name="Burden">The burden of what is in his two hands.</param>
 internal sealed record HeldWeapon(string Name, uint Stance, int Burden)
 {
@@ -28,6 +28,9 @@ internal sealed record HeldWeapon(string Name, uint Stance, int Burden)
     public static readonly IReadOnlyList<uint> RetiredMelee = [1, 4, 5, 9, 10, 11, 13], InTheirPlace = [45, 44, FinesseWeapons];
 
     private const uint FinesseWeapons = 46;
+
+    /// <summary>ACE's AttackType.Unarmed. Every weapon of the fists states one of its bits, and of the other melee weapons one does (SELECT weenie_properties_int types 46 and 47).</summary>
+    private const uint Fists = 0x1 | 0x8 | 0x10;
 
     /// <summary>What a mastered weapon adds to his damage rating (<c>DamageEvent</c>'s HeritageMod): every weapon but the ones that say they are tough to master, by the server's universal_masteries.</summary>
     private const int Mastery = 5;
@@ -68,6 +71,9 @@ internal sealed record HeldWeapon(string Name, uint Stance, int Burden)
     /// <summary>What it does that no figure here counts, each a named TODO.</summary>
     public ImmutableArray<string> NotCounted { get; init; } = [];
 
+    /// <summary>The stance he swings it in: for a weapon of the fists that of bare hands, with a shield too (<c>Creature.GetWeaponStance</c>, <c>AddShieldStance</c>).</summary>
+    private uint SwungIn => (AttackType & Fists) != 0 ? CombatStances.HandCombat : Stance;
+
     /// <summary>The attribute behind its damage (<c>Creature.GetAttributeMod</c>).</summary>
     public uint Attribute => Skill == FinesseWeapons ? FighterTemplate.Coordination : FighterTemplate.Strength;
 
@@ -103,7 +109,7 @@ internal sealed record HeldWeapon(string Name, uint Stance, int Burden)
         };
         return new SwingSheet(
             weapon,
-            Stance,
+            SwungIn,
             SwingMath.AttackSkill(attack.Current, Offence + (Enchantable ? auras.Offence : 0)),
             SwingMath.AttributeFactor(attribute),
             SwingMath.AnimationSpeed(quickness, (uint)Math.Max(0, Time + auras.Time)),
