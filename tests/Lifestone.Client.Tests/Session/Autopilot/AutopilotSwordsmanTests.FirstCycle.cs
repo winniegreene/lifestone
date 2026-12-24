@@ -149,7 +149,7 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.DoesNotContain("no weapon in the hands", Said(), StringComparison.Ordinal);
     }
 
-    /// <summary>The rating prices war bolts alone, so it rates no ground for him: he waits at home for the next assessment, and without any assessment the run ends by name.</summary>
+    /// <summary>With an assessment that leaves him no ground he waits at home for the next one, and without any assessment the run ends by name.</summary>
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, "failed:no-eligible-hunt")]

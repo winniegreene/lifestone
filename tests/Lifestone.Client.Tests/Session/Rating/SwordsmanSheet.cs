@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -11,7 +12,7 @@ namespace Lifestone.Client.Tests.Session.Rating;
 /// <summary>
 /// Hazzard at the levels his rating is held at, as the simulator prints him: <c>tools/fight-sim.ps1 her --her Hazzard --build &lt;build file&gt; --build-level &lt;level&gt; --build-buffs bot</c>, with the Academy Dirk and the
 /// Round Shield in his hands under level 20 (<c>--wield "wcid:12750;wcid:93"</c>), the Sword of Lost Light and the Superior Shield from there (<c>"wcid:24598;wcid:1457"</c>), and his Pathwarden plate on
-/// (<c>--wear "wcid:33597;wcid:33601;wcid:33605;wcid:33606;wcid:33607"</c>).
+/// (<c>--wear "wcid:33597;wcid:33601;wcid:33605;wcid:33606;wcid:33607"</c>). <see cref="Plain"/> keeps the dirk and the Round Shield at every level: no rule of his brings him the other two.
 /// </summary>
 internal static class SwordsmanSheet
 {
@@ -40,11 +41,10 @@ internal static class SwordsmanSheet
     };
 
     /// <summary>His sheet at <paramref name="level"/> on the dats.</summary>
-    public static HerSheet At(int level, DatSet dats)
-    {
-        var tables = HerTables.FromDats(dats, string.Empty);
-        return HerSheet.Build(Read(level), tables);
-    }
+    public static HerSheet At(int level, DatSet dats) => HerSheet.Build(Read(level), HerTables.FromDats(dats, string.Empty));
+
+    /// <summary>His sheet at <paramref name="level"/> with the dirk and the shield he starts with.</summary>
+    public static HerSheet Plain(int level, DatSet dats) => HerSheet.Build(Read(level, better: false), HerTables.FromDats(dats, string.Empty));
 
     /// <summary>What the rating reads of him beside his sheet. The quests are those of the start every climber has.</summary>
     public static RatedBody Body(int level)
@@ -53,23 +53,49 @@ internal static class SwordsmanSheet
         return new RatedBody("Hazzard", level) { RunSkill = f.Run, JumpSkill = f.Jump, WarInitPlusRanks = 0, Quests = new HashSet<string>(["CallingStoneGiven", "PathwardenComplete", "PathwardenFound1111"], StringComparer.OrdinalIgnoreCase) };
     }
 
-    /// <summary>
-    /// Him at 6 with no buff bot (<c>--build-buffs self</c>), as the double of him that hunted the Redoubt live. His armour is left as the bot makes it: a drudge hits him for 2 at the most either way.
-    /// </summary>
+    /// <summary>Him at 8 with no buff bot (<c>--build-buffs self</c>), as the double of him that hunted the Redoubt live was for half of its hunt.</summary>
     public static (HerSheet Sheet, RatedBody Body) Alone(DatSet dats)
     {
-        var (read, sheet) = (Read(6), SwingSimulatorTests.Him(6, "self") with { DamageRating = 5 });
-        read = read with { HealthMax = 24, StaminaMax = 34, StrengthBase = 106, RunSkill = 40, Defence = new DefenceRead(94, 35, 31), MeleeDefenceMod = 1.03, Swing = read.Swing! with { Sheet = sheet, Healing = 90 } };
-        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(6) with { RunSkill = 40, JumpSkill = (121 + 120) / 2 }); // his Strength and Coordination over two
+        var sheet = SwingSimulatorTests.Him(6, "self") with
+        {
+            Attack = SwingMath.AttackSkill(136, 1.03),
+            AttributeFactor = SwingMath.AttributeFactor(125),
+            AnimationSpeed = SwingMath.AnimationSpeed(33, 15),
+            StaminaShare = SwingMath.StaminaShare(20),
+            DamageRating = 5,
+        };
+        var read = Read(6);
+        read = read with
+        {
+            Level = 8,
+            HealthMax = 31,
+            StaminaMax = 40,
+            StrengthBase = 110,
+            EnduranceBase = 20,
+            RunSkill = 43,
+            Defence = new DefenceRead(105, 36, 31),
+            MeleeDefenceMod = 1.03,
+            RegenHealth = 1,
+            RegenStamina = 1,
+            RegenMana = 1,
+            Armour = Factors(Plate[2]),
+            ArmourLevels = Levels(Plate[2], Plate[3], Plate[2], Plate[3]),
+            BodyArmour = 0,
+            RegistryResistance = [.. Enumerable.Repeat(1.0, RatingElements.Count)],
+            Swing = read.Swing! with { Sheet = sheet, SparedMelee = SwingDefence.Spared(20, trained: true), Healing = 93 },
+        };
+        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(6) with { Level = 8, RunSkill = 43, JumpSkill = 135 });
     }
 
-    public static HerRead Read(int level)
+    public static HerRead Read(int level) => Read(level, level >= Better);
+
+    private static HerRead Read(int level, bool better)
     {
         var f = At(level);
         return new HerRead($"swordsman {level}", level)
         {
             Defence = f.Defence,
-            MeleeDefenceMod = (level < Better ? 1.03 : 1.05) + 0.17f,
+            MeleeDefenceMod = (better ? 1.05 : 1.03) + 0.17f,
             HealthMax = f.Health,
             StaminaMax = f.Stamina,
             ManaMax = f.Mana,
@@ -80,22 +106,27 @@ internal static class SwordsmanSheet
             RegenMana = 2.15f,
             RunSkill = (uint)f.Run,
             Knows = _ => false,
-            Armour = [.. Plate[0].SelectMany(l => Enumerable.Repeat(ArmorReport.FactorOf(l), ArmorReport.HitShares.Count))],
-            ArmourLevels = [.. Plate.SelectMany(t => t).SelectMany(l => Enumerable.Repeat(l, ArmorReport.HitShares.Count))],
+            Armour = Factors(Plate[0]),
+            ArmourLevels = Levels(Plate),
             BodyArmour = 225,
             RegistryResistance = [.. Enumerable.Repeat((double)0.35f, RatingElements.Count)],
             XpModifier = 1.04f,
-            Swing = Swing(level, f),
+            Swing = Swing(f, better),
         };
     }
 
-    private static SheetSwing Swing(int level, Figures f)
+    /// <summary>One armour level a damage type, the same on every part of him.</summary>
+    private static ImmutableArray<double> Factors(double[] levels) => [.. Levels(levels).Select(ArmorReport.FactorOf)];
+
+    private static ImmutableArray<double> Levels(params double[][] layers) => [.. layers.SelectMany(t => t).SelectMany(l => Enumerable.Repeat(l, ArmorReport.HitShares.Count))];
+
+    private static SheetSwing Swing(Figures f, bool better)
     {
-        var (name, top, critical, offence, burden) = level < Better ? ("Academy Dirk", 40.0, 0.1, 1.2, 740) : ("Sword of Lost Light", 44.0, 0.25, 1.22, 900);
+        var (name, top, critical, offence, burden) = better ? ("Sword of Lost Light", 44.0, 0.25, 1.22, 900) : ("Academy Dirk", 40.0, 0.1, 1.2, 740);
         var most = (int)Math.Round(f.Shield / 2.0);
-        double[] shield = level < Better
-            ? [20, 16, 24, 12, 12, 20, 12, 20, 16, 24, 12, 12, 20, 12]
-            : [.. ShieldTypes.Select(t => Math.Min(most, Math.Round(220 * t))), .. ShieldTypes.Select(t => Math.Min(most, Math.Round(120 * t)))]; // Impenetrability IV adds 100
+        double[] shield = better
+            ? [.. ShieldTypes.Select(t => Math.Min(most, Math.Round(220 * t))), .. ShieldTypes.Select(t => Math.Min(most, Math.Round(120 * t)))] // Impenetrability IV adds 100
+            : [20, 16, 24, 12, 12, 20, 12, 20, 16, 24, 12, 12, 20, 12];
         return new SheetSwing(new SwingSheet(
             new SwingWeapon(name, 0x3, 0x6, top, 0.5) { CriticalChance = critical, Cuts = Enumerable.Range(0, RatingElements.Count).ToDictionary(RatingElements.BitOf, _ => 1.0) },
             CombatStances.SwordShieldCombat,

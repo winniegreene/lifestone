@@ -201,6 +201,12 @@ public static class RatedSpotHer
     /// <summary>The largest pack of one kind the ranking's one-kind numbers reach (<see cref="SpotKill.Death"/>: one to six).</summary>
     public const int MostOfOneKind = 6;
 
+    /// <summary>
+    /// How many of his best spots a round is tried from (<see cref="SpotHer.TourStarts"/>). The round goes on to the nearest stop, so one start may miss the longer round: at 12 the Tusker Cave has 110 kills an hour from his best spot alone and
+    /// 194 from the best of eight. Over the catalogue's 41 rounds of his at 5, 12, 30 and 60 the best of twelve is 0.7 % under the best of every spot in the mean and 6 % at the most.
+    /// </summary>
+    private const int SwungTourStarts = 12;
+
     /// <summary>What the ranking reads as the death chance of a fight the rating calls lost without a chance of its own: certain.</summary>
     private const double Lost = 1.0;
 
@@ -250,6 +256,7 @@ public static class RatedSpotHer
             RunSkill = body.RunSkill,
             JumpSkill = body.JumpSkill,
             RunMetresPerSecond = her.RunSpeed,
+            TourStarts = her.Swing is null ? 1 : SwungTourStarts,
             Quests = body.Quests,
             PackDeaths = packs,
             PackDeathAfterIdle = packs.AfterIdle,

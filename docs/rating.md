@@ -2369,6 +2369,11 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 - **A pull finds him between two rests,** so it starts midway between his rest's lines: 52.5 % of his stamina, and 72.5 %
   of his health with something to heal with or 62.5 % without (`SheetSwing.AtPull`).
 - **A level fills his bars.** Each kill counts the share of a level it gives as that share of a refill.
+- **His round of a dungeon** is tried from his twelve best spots, and the best round is kept (`SpotHer.TourStarts`). It
+  goes on to the nearest stop ([dungeon-fit.md](dungeon-fit.md), "The tour"), so one start may miss the longer round:
+  at 12 the Tusker Cave has 110 kills an hour from his best spot alone, and 194 from the best of eight. Over 41 rounds
+  of his at 5, 12, 30 and 60 the best of twelve is 0.7 % under the best of every spot in the mean and 6 % at the most.
+  A mage's has one start.
 - **Not read:** what his kits cost, and that he runs out of them before the next stop in town.
 
 The walls of a walk's plan (`UnbeatableWalls`), the race on a leg (`AsTheyCome`, `PullOnPurpose`) and the early daily

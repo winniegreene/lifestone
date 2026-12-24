@@ -208,6 +208,27 @@ public sealed class SpotRankingTests
         Assert.Empty(SpotRanking.Rank(map, Her() with { RunMetresPerSecond = 5 }).BestSpots);
     }
 
+    /// <summary>
+    /// The best place, three slots, lies above a drop: there is no way back to it, so no round starts there. The two rooms below it, two slots each, close a round of four. It is found from the second best start on, and the spots stay as ranked.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 60000.0, 1)]
+    [InlineData(2, 80000.0, 2)]
+    [InlineData(9, 80000.0, 2)]
+    public void A_round_is_the_best_of_the_starts_it_is_tried_from(int starts, double xpPerHour, int stops)
+    {
+        const uint A = 0x57480142, B = 0x5748013D, C = 0x57480150;
+        var map = Map([.. Enumerable.Range(0, 7).Select(i => Slot(i))], [Candidate(0, A, [0, 1, 2]), Candidate(1, B, [3, 4]), Candidate(2, C, [5, 6])]);
+        MapWay Way(uint from, uint to, int at) => new("doorway", from, to, null, new Vector3(0, at, 0), [], 10f, 2f);
+        map = map with { Ways = [.. map.Ways, Way(A, B, 1), Way(B, C, 2), Way(C, B, 1)] };
+        var her = Her() with { RunMetresPerSecond = 5, Pace = new SpotPace(0, 2, 1), TourStarts = starts };
+
+        var ranked = SpotRanking.Rank(map, her, 1, null, out var tour);
+
+        Assert.Equal((0, 60000.0), (Assert.Single(ranked.BestSpots).Candidate, ranked.BestSpots[0].XpPerHour));
+        Assert.Equal((xpPerHour, stops), (Math.Round(tour!.XpPerHour), tour.Stops.Count));
+    }
+
     [Fact]
     public void No_round_is_worked_out_without_her_run_speed()
     {

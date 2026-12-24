@@ -662,9 +662,10 @@ the portals' `MinLevel` (SELECT `weenie_properties_int` type 86).
 | 20 to 39 | Tusker Abode | the entry 22654 admits from 20 |
 | 40 on | Tusker Barracks | the entry 22661 admits from 40 |
 
-The simulator chose them: `tools\fight-sim.ps1 rank`, on Hazzard grown to each level with the bot's round, his plate and the
-weapon of that level. Each cell is the experience an hour of swinging alone, with no walk and no rest, and how often the
-ground's usual pack kills him with no heal counted.
+The simulator chose them: `tools\fight-sim.ps1 rank`, on Hazzard grown to each level with the bot's round and his plate,
+at 20 with the Academy Dirk and the Round Shield and from 30 with the Sword of Lost Light and the Superior Shield. Each
+cell is the experience an hour of swinging alone, with no walk and no rest, and how often the ground's usual pack kills
+him with no heal counted.
 
 | Ground, pack | 20 | 30 | 40 | 60 |
 |---|---|---|---|---|
@@ -683,33 +684,44 @@ ground's usual pack kills him with no heal counted.
 
 Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
 file). The floor of a rung is half the kills an hour he makes on its ground, with his walks, his looting and his rests in
-them. The simulator's rank has none of those.
+them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with,
+since no errand of his fetches a better pair.
 
-**His kills an hour live** at the Holtburg Redoubt: 185. A double of him at level 6, with no round of the bot, made 38 kills
-in 738 s of fighting there (run `d06-b`, 2026-12-24 08:20 UTC). A kill took 19.4 s: 5.5 of swinging, 5.6 of looting and
-8.3 of walks and waits. The rating has 157 an hour on that double's sheet, and 223 with the bot's round.
+**His kills an hour live** at the Holtburg Redoubt: 187. A double of him with no round of the bot made 38 kills in 733 s of
+fighting there (run `d06-b`, 2026-12-24, 07:59:51 to 08:12:16 UTC). He was level 6 for the first 44 s, 7 for 249 s, 8 for
+350 s and 9 for the last 90 s. A kill took 19.3 s: 5.5 of swinging, 4.9 at its corpse and 8.9 of walks and waits. The rating
+has 172 an hour on his sheet at 8 with his own buffs alone, and 225 at 6 with the bot's round.
 
 **The ground he hunts is the live rating's pick,** as a mage's is ([rating.md](rating.md), section 11, and section 16 for
 his figures). He leaves his ladder's ground for one that pays a fifth more, at his next departure from town. These are the
-picks over the whole catalogue: the experience and the kills an hour, with his walks, his looting, his rests, the bot's
-round and the way in (`SwordsmanPickDatTests`; his sheet at that level with the bot's round and a Handy Healing Kit).
+picks over the whole catalogue: the experience and the kills an hour, with his walks, his looting, his rests and the way in
+(`SwordsmanPickDatTests`). He is in his first plate, with the bot's round on him and a Handy Healing Kit of 18 uses in the pack. The
+dirk is the Academy Dirk with the Round Shield, the sword the Sword of Lost Light with the Superior Shield. Under 20 the
+sword is not worked out.
 
-| Level | His ladder's ground | The rating's best |
-|---|---|---|
-| 5 | the Redoubt: 219,000, 222 | the same |
-| 6 | the Redoubt: 220,000, 223 | the same |
-| 10 | the Lodge: 678,000, 201 | Tusker Retreat: 737,000, 219. That is no fifth more, so he stays |
-| 12 | the Cave: 535,000, 110 | Tusker Retreat: 751,000, 223 |
-| 20 | the Abode: 2.50 M, 143 | the same |
-| 30 | the Abode: 3.01 M, 172 | the Sho Black Spawn Den: 4.09 M, 135 |
-| 40 | the Barracks: 6.20 M, 207 | the same |
-| 60 | the Barracks: 6.87 M, 229 | Crystalline Crag: 13.58 M, 126, by the outdoor estimate, which knows no packs |
+| Level | In his hands | His ladder's ground | The rating's best |
+|---|---|---|---|
+| 5 | the dirk | the Redoubt: 221,000, 224 | the same |
+| 6 | the dirk | the Redoubt: 222,000, 225 | the same |
+| 10 | the dirk | the Lodge: 678,000, 201 | Tusker Retreat: 737,000, 219. That is no fifth more, so he stays |
+| 12 | the dirk | the Cave: 943,000, 194 | the same |
+| 20 | the dirk | the Abode: 1.05 M, 60 | the same |
+| 20 | the sword | the Abode: 2.56 M, 146 | the same |
+| 30 | the dirk | the Abode: 2.80 M, 160 | Tusker Quarters: 3.36 M, 112. That is no fifth more, so he stays |
+| 30 | the sword | the Abode: 3.13 M, 179 | Tusker Quarters: 4.18 M, 139 |
+| 40 | the dirk | the Barracks: 5.35 M, 178 | the same |
+| 40 | the sword | the Barracks: 6.20 M, 207 | the same |
+| 60 | the dirk | the Barracks: 6.22 M, 207 | Crystalline Crag: 9.75 M, 90, by the outdoor estimate, which knows no packs |
+| 60 | the sword | the Barracks: 6.87 M, 229 | Crystalline Crag: 13.58 M, 126, by the same estimate |
 
+- **His own line on the shield counts for nearly as much as the sword.** The sheets hold no line of his own pass. With his
+  own Impenetrability II on the Round Shield and on what he wears, the dirk makes 127 kills an hour of the Abode at 20 in
+  place of 60.
 - **His first settings file keeps him to his ladder.** Its `[Grounds]` gives the rating the ladder's ground of each level
-  and its alternate, and every other ground by order only. So he goes where the middle column says until a line there is
-  changed to `auto` or to a range of levels.
-- **Without his shield** he picks the same but at 30, where it is Tusker Quarters. Where the others of a pack stand is not
-  known, so the shield is read as in front of all of them.
+  and its alternate, and every other ground by order only. So he goes to his ladder's ground until a line there is changed
+  to `auto` or to a range of levels.
+- **Without his shield** he picks the same. Where the others of a pack stand is not known, so the shield is read as in
+  front of all of them.
 - **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
   priced without its kills, and a pack with one is refused. The Black Spawn Dens hold them in 16 of 117 slots and the
   Tusker Temple in 19 of 145. No ground of his ladder holds one.

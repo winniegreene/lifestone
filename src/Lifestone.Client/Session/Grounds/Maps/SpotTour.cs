@@ -47,8 +47,8 @@ public static partial class SpotRanking
 {
     /// <summary>
     /// The best spots as <see cref="Rank(DungeonMap, SpotHer, int, ICollection{string}?)"/> gives them, and the dungeon's walked tour beside them (docs/dungeon-fit.md, "The tour"). The tour's stops are each room's
-    /// place with the most slots in line among the places that score (so each is safe by the spot's own rules: her walk to it, where she stands, every shot in line). The round starts at the best spot and goes
-    /// on to the nearest stop that adds a slot, by the map's walk over the ways she can take; it ends where one more stop stops paying. A slot is back once a round at most, and once every return time when the
+    /// place with the most slots in line among the places that score (so each is safe by the spot's own rules: her walk to it, where she stands, every shot in line). The round starts at the best spot, or at each of the best
+    /// <see cref="SpotHer.TourStarts"/> with the best round kept, and goes on to the nearest stop that adds a slot, by the map's walk over the ways she can take; it ends where one more stop stops paying. A slot is back once a round at most, and once every return time when the
     /// round is shorter. Null when no spot scores or her run speed is not known.
     /// </summary>
     /// <param name="map">A map with candidates.</param>
@@ -67,9 +67,17 @@ public static partial class SpotRanking
             Shut = doors is null ? new HashSet<MapWay>() : new HashSet<MapWay>(doors.Ways.Select(i => map.Ways[i]), ReferenceEqualityComparer.Instance),
             Behind = doors?.Slots ?? new HashSet<int>(),
         };
-        var ranked = Rank(walked, her, most, context);
-        tour = ranked.BestSpots.Count == 0 ? null : context.Tour(ranked.BestSpots[0]);
-        return ranked with { Candidates = map.Candidates };
+        var ranked = Rank(walked, her, Math.Max(most, her.TourStarts), context);
+        tour = null;
+        foreach (var first in ranked.BestSpots.Take(her.TourStarts))
+        {
+            if (context.Tour(first) is { } round && (tour is null || round.XpPerHour > tour.XpPerHour))
+            {
+                tour = round;
+            }
+        }
+
+        return ranked with { BestSpots = [.. ranked.BestSpots.Take(most)], Candidates = map.Candidates };
     }
 
     private sealed partial class Context
@@ -126,9 +134,12 @@ public static partial class SpotRanking
             return new MapTour([.. kept.Select((s, i) => new MapTourStop(s.Stand.C.Id, s.Stand.C.Cell, s.Stand.C.Point, [.. s.Hits.Select(h => h.Slot.Id)], i == 0 ? bestBack : s.Leg))], slots, Math.Round(metres, 1), Math.Round(best.Round, 1), Math.Round(best.Kills, 1), Math.Round(best.Xp), reason);
         }
 
+        private readonly Dictionary<int, Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)>> _from = [];
+
         /// <summary>Her walk from a stop to every room, over the ways she can take (<see cref="Opens"/>).</summary>
         private Dictionary<uint, (float Metres, Vector3 Entry, float Need, float Drop, uint? From)> From(Stand stop) =>
-            SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
+            _from.TryGetValue(stop.C.Id, out var walks) ? walks
+                : _from[stop.C.Id] = SpotFacts.Distances(map, [(stop.C.Cell, stop.C.Point)], reverse: false, Opens, p => Safe(p.Wakes, p.Destination, p.DestinationPoint, p.Reaches));
 
         /// <summary>
         /// What a round pays an hour in a session (docs/rating.md, "A session on a ground"). A round leaves her idle only while she walks: its walking seconds over its kills. A stop whose shots

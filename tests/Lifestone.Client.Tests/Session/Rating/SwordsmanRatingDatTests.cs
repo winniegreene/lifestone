@@ -12,7 +12,7 @@ namespace Lifestone.Client.Tests.Session.Rating;
 
 /// <summary>
 /// What the rating says to one who swings, on his own sheets (<see cref="SwordsmanSheet"/>). The simulator's figures are <c>tools/fight-sim.ps1</c>'s with that sheet's command line, <c>kills --wcid-list</c> and
-/// <c>matchup &lt;wcid&gt;</c>, of 2026-12-24. It fights with the swing that does the most a second, so the margin of a cheaper one is 1 where the two are compared.
+/// <c>matchup &lt;wcid&gt;</c>. It fights with the swing that does the most a second, so the margin of a cheaper one is 1 where the two are compared.
 /// </summary>
 public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {

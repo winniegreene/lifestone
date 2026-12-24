@@ -140,6 +140,9 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
     /// <summary>What a kill costs her beyond its casting and its recovery (<see cref="SpotPace"/>); nothing unless the caller sets it.</summary>
     public SpotPace Pace { get; init; } = SpotPace.None;
 
+    /// <summary>How many of the best spots a round is tried from, the best round kept.</summary>
+    public int TourStarts { get; init; } = 1;
+
     /// <summary>Which creatures of a pack count as reaching her (<see cref="PackReachRule"/>; the spots verb's <c>--pack-reach</c>).</summary>
     public PackReachRule ReachRule { get; init; } = PackReachRule.Line;
 
