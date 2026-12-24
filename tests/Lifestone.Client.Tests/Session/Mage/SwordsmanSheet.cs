@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -62,6 +63,14 @@ internal static class SwordsmanSheet
             ],
         };
     }
+
+    /// <summary>His sheet at level 12 under the buff bot's round, folded into the numbers themselves: 61 health, 82 stamina and Healing 161 (tools/fight-sim.ps1, his <c>her</c> at 12).</summary>
+    public static PlayerDescriptionMsg Grown(int coins = 0, int level = 12) => Description(level, coins: coins) with
+    {
+        Attributes = [new(1, 0, 161, 0), new(2, 0, 71, 0), new(3, 0, 68, 0), new(4, 0, 159, 0), new(5, 0, 150, 0), new(6, 0, 60, 0)],
+        Vitals = [new(1, 25, 0, 0, 61), new(3, 11, 0, 0, 82), new(5, 0, 0, 0, 60)],
+        Skills = [.. Description().Skills.Select(s => s.Id == FighterTemplate.Healing ? s with { Ranks = 53 } : s)],
+    };
 
     /// <summary><paramref name="sheet"/> with <paramref name="max"/> Self, and so with as much mana at most, of which <paramref name="now"/> are left (null: all).</summary>
     public static PlayerDescriptionMsg WithMana(PlayerDescriptionMsg sheet, uint max, uint? now = null) => sheet with
