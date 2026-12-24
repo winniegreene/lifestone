@@ -10,10 +10,13 @@ namespace Lifestone.Client.Session.Rating;
 /// <param name="Loss">The mean health they take, each until it falls.</param>
 /// <param name="Variance">Its variance.</param>
 /// <param name="Third">Its third cumulant.</param>
-/// <param name="GoneAt">The second his stamina is gone; infinity when it lasts.</param>
+/// <param name="GoneAt">The second his stamina is gone by the means; infinity when it lasts.</param>
 /// <param name="Left">What he has of it at the end.</param>
 internal readonly record struct SwingFight(double Seconds, double Loss, double Variance, double Third, double GoneAt, double Left)
 {
+    /// <summary>ACE counts stamina in whole points: a mean lack under a thousandth of one is none.</summary>
+    private const double LeastLack = 0.001;
+
     /// <summary>The fight against <paramref name="members"/> from <paramref name="stamina"/>, while he heals up to <paramref name="healPerSecond"/> of what they take.</summary>
     public static SwingFight Walk(HerSheet him, ReadOnlySpan<GroupMember> members, ReadOnlySpan<int> order, double stamina, double healPerSecond)
     {
@@ -27,41 +30,57 @@ internal readonly record struct SwingFight(double Seconds, double Loss, double V
             (variance, third) = (variance + (n * m.Incoming.VariancePerSecond), third + (n * m.Incoming.ThirdPerSecond));
         }
 
-        var (clock, left, gone) = (0.0, stamina, double.PositiveInfinity);
+        // what the swings and the attacks take of his stamina spreads with the seconds of the kills, as the loss does, so what he lacks is the mean of the part over what he has (TailMath.Excess)
+        var (clock, left, gone) = (0.0, stamina, double.PositiveInfinity); // left: by the means, under 0 past the end of it
         var (loss, lossVariance, lossThird) = (0.0, 0.0, 0.0);
+        var (used, shared, lacked, dearer) = (0.0, 0.0, 0.0, 0.0); // the variance of what is used, its covariance with the loss, the mean he lacks and the loss that adds
         foreach (var at in order)
         {
             ref readonly var m = ref members[at];
             var best = m.Rating.Best;
             for (var k = 0; k < m.Count; k++)
             {
-                var takes = (best.StaminaPerKill / best.SecondsPerKill) + drain + (Math.Min(healPerSecond, rate) * RaceStamina.KitShare);
+                var each = best.SecondsPerKill;
+                var takes = (best.StaminaPerKill / each) + drain + (Math.Min(healPerSecond, rate) * RaceStamina.KitShare);
                 var net = takes - him.StaminaRegen;
-                var fresh = net * best.SecondsPerKill > left ? left / net : best.SecondsPerKill;
-                var (seconds, taken) = (fresh, rate * fresh);
-                left = Math.Clamp(left - (net * fresh), 0, him.StaminaMax);
-                if (fresh < best.SecondsPerKill)
+                gone = net * each > left ? Math.Min(gone, clock + (Math.Max(0, left) / net)) : gone;
+                left = Math.Min(left - (net * each), him.StaminaMax);
+                used += net * net * best.SecondsVariance;
+                shared += rate * Math.Max(0, net) * best.SecondsVariance;
+                var lacks = Math.Max(lacked, TailMath.Excess(-left, used).Mean);
+                var tiredShare = net > 0 && lacks - lacked > LeastLack ? Math.Min(1, (lacks - lacked) / (net * each)) : 0; // of the kill, swung with none left
+                lacked = lacks;
+                var (seconds, taken) = (each, rate * each);
+                if (tiredShare > 0)
                 {
-                    gone = Math.Min(gone, clock + fresh);
-                    var paid = him.StaminaRegen / takes; // under 1: he takes more than comes back
-                    var pace = (paid / best.SecondsPerKill) + ((1 - paid) * best.SpentPerSecond / m.Rating.Health);
-                    var tired = (1 - (fresh / best.SecondsPerKill)) / pace;
-                    (seconds, taken) = (seconds + tired, taken + (tired * ((paid * rate) + ((1 - paid) * Math.Max(rate, spent)))));
+                    // the few points of a heartbeat keep his defences up until they are taken, but a swing they pay for finds none left at its strike, so he swings without power unless they pay for most of them
+                    var paid = him.StaminaRegen / takes;
+                    var tired = tiredShare / Math.Max(paid / each, best.SpentPerSecond / m.Rating.Health);
+                    seconds = ((1 - tiredShare) * each) + tired;
+                    taken = (rate * (1 - tiredShare) * each) + (tired * ((paid * rate) + ((1 - paid) * Math.Max(rate, spent))));
+                    dearer += taken - (rate * each);
                 }
 
                 // the hits spread as their mean grows; a kill's seconds spread with the strikes that miss, and all that stand hit him through them; a spawn holds what it rolled until it falls
                 clock += seconds;
-                var (more, longer, dies) = (rate > 0 ? taken / rate : seconds, seconds / best.SecondsPerKill, clock - best.AfterSeconds);
+                var (more, dies) = (rate > 0 ? taken / rate : seconds, clock - best.AfterSeconds);
                 var (one, after) = (m.Incoming, best.AfterSeconds);
                 loss += taken - (one.PerSecond * after) + Math.Max(0, one.OpeningLoss);
-                lossVariance += (variance * more) - (one.VariancePerSecond * after) + (best.SecondsVariance * longer * longer * rate * rate) + (one.SpawnVariance * dies * dies);
-                lossThird += (third * more) - (one.ThirdPerSecond * after) + (best.SecondsThird * longer * longer * longer * rate * rate * rate) + (one.SpawnThird * dies * dies * dies);
+                lossVariance += (variance * more) - (one.VariancePerSecond * after) + (best.SecondsVariance * rate * rate) + (one.SpawnVariance * dies * dies);
+                lossThird += (third * more) - (one.ThirdPerSecond * after) + (best.SecondsThird * rate * rate * rate) + (one.SpawnThird * dies * dies * dies);
                 (rate, spent, drain) = (Math.Max(0, rate - one.PerSecond), Math.Max(0, spent - one.SpentPerSecond), Math.Max(0, drain - one.StaminaPerSecond));
                 (variance, third) = (Math.Max(0, variance - one.VariancePerSecond), third - one.ThirdPerSecond);
             }
         }
 
-        return new SwingFight(clock, loss, lossVariance, lossThird, gone, left);
+        if (dearer > 0 && double.IsFinite(dearer))
+        {
+            var (each, over) = (dearer / lacked, TailMath.Excess(-left, used)); // each point he lacks costs him this much health
+            lossVariance += (each * each * over.Variance) + (2 * each * over.Chance * shared);
+            lossThird += each * each * each * over.Third;
+        }
+
+        return new SwingFight(clock, loss, lossVariance, lossThird, gone, Math.Max(0, left));
     }
 
     /// <summary>The stamina side of the race at the fight's first moment, as his fight reads it (<see cref="RaceStamina"/>).</summary>

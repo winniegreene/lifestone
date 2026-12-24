@@ -36,6 +36,27 @@ public static class TailMath
     private const double MinSkew = 1e-4;
 
     /// <summary>
+    /// What a normal sum lies over a level, 0 where it does not reach it: the chance that it does, and the mean, the variance and the third central moment of the part over it.
+    /// </summary>
+    /// <param name="over">The sum's mean less the level.</param>
+    /// <param name="variance">The sum's variance.</param>
+    public static (double Chance, double Mean, double Variance, double Third) Excess(double over, double variance)
+    {
+        if (!(variance > 0))
+        {
+            return (over > 0 ? 1.0 : 0.0, Math.Max(0, over), 0, 0);
+        }
+
+        var sigma = Math.Sqrt(variance);
+        var chance = RatingMath.UpperTail(-over / sigma);
+        var density = sigma * Math.Exp(-(over * over) / (2 * variance)) / Math.Sqrt(2 * Math.PI);
+        var mean = Math.Max(0, (over * chance) + density);
+        var square = ((over * over) + variance) * chance + (over * density);
+        var cube = ((over * over * over) + (3 * over * variance)) * chance + (((over * over) + (2 * variance)) * density);
+        return (chance, mean, Math.Max(0, square - (mean * mean)), cube - (3 * mean * square) + (2 * mean * mean * mean));
+    }
+
+    /// <summary>
     /// The regularized upper incomplete gamma function Q(a, x): its series under x &lt; a + 1 and its continued fraction over (Press et al., Numerical Recipes, 3rd ed., section 6.2). A shape over
     /// <see cref="WilsonHilfertyShape"/> is read by the Wilson-Hilferty cube root (1931).
     /// </summary>
