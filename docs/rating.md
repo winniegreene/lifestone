@@ -1691,6 +1691,10 @@ every five levels. Short samples (under five kills or one minute), quest errands
 placements, grants and reconnects are excluded. The log shows the model and any measurement separately.
 
 One who swings is picked for by the same rule. [hazzard.md](hazzard.md), "Where he climbs", has his picks.
+His sheet is read only while his weapon and his shield are in his hands and the server has shown them and what he
+wears (`HandsSeen`). During a swap for a wand, or right after a login, it would hold no swing: no kind would have a
+figure and the pick would be none. A pass waits for his hands, 60 s at most (`RatingPlay.HandsWaitSeconds`). Then he is
+rated as he stands, under `TODO(rating-hands-wait)`. A change of what is in his hands asks a new pass, in the field too.
 
 The first choice maximizes net XP per hour among eligible areas. Once hunting, the character
 keeps that area until another eligible area improves the estimate by at least 20% or the current

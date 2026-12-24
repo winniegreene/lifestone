@@ -37,6 +37,22 @@ public sealed record SwingSheetRead(SwingSheet? Sheet, IReadOnlyList<string> Unk
 /// <param name="Reading">Whether to appraise it.</param>
 internal sealed record WeaponRead(HeldWeapon? Weapon, IReadOnlyList<string> Unknown, WeaponReading Reading = WeaponReading.Enough);
 
+/// <summary>What his sheet reads of what he wields and wears, and how much of it the server has shown. It is seen each frame, so it allocates nothing.</summary>
+/// <param name="Swings">False for a role that casts its attack: the rest is empty then.</param>
+/// <param name="Weapon">The melee weapon he stands with, once its figures are known; else 0.</param>
+/// <param name="Shield">His shield, or 0.</param>
+/// <param name="Unread">How many of his shield, his armour and his clothing have no appraisal yet.</param>
+/// <param name="Swapped">True while a caster swap holds a piece of his (<see cref="HandsAside"/>).</param>
+internal readonly record struct HandsSeen(bool Swings, uint Weapon, uint Shield, int Unread, bool Swapped)
+{
+    /// <summary>What a sheet of him waits for, or null. A sheet taken before it has no swing, or no armour.</summary>
+    public string? Waits => !Swings ? null
+        : Swapped ? "a swap has his weapon or his shield in the pack"
+        : Weapon == 0 ? "he holds no melee weapon the server has shown the figures of"
+        : Unread > 0 ? "a piece he wears has not been appraised"
+        : null;
+}
+
 /// <summary>
 /// Him as a swing reads him, from the live state: the one place that reads it. Nothing is filled in: what the state does not hold is named. The formulas are <see cref="SwingMath"/>'s. docs/hazzard.md, "How he fights".
 /// </summary>
@@ -101,6 +117,30 @@ public static class SwingSheetLive
 
     /// <summary>What a heartbeat of a fight gives back of his stamina with <paramref name="on"/> on him (<see cref="SwingMath.StaminaPerBeat"/>).</summary>
     internal static double StaminaPerBeat(ImmutableArray<EnchantmentDesc> on) => SwingMath.StaminaPerBeat(Vitals.FightLines.ResistanceMod(on, StaminaRate));
+
+    /// <summary>What is known of what he wields and wears now.</summary>
+    internal static HandsSeen SeenOf(GameState state)
+    {
+        const EquipMask Weapons = EquipMask.MeleeWeapon | EquipMask.TwoHanded, Covers = EquipMask.Shield | (EquipMask)0x7FFF; // every place of clothing and armour, HeadWear to LowerLegArmor
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Policy.Role is not { Attack: RoleAttack.Swing })
+        {
+            return default;
+        }
+
+        var (weapon, shield, unread) = (0u, 0u, 0);
+        var equipped = state.Self.Inventory.Equipped;
+        for (var i = 0; i < equipped.Count; i++)
+        {
+            var (guid, at) = (equipped[i].Guid, (EquipMask)equipped[i].Location);
+            var shown = state.Appraisals.TryGet(guid, out var a);
+            weapon = (at & Weapons) != 0 && shown && a!.Weapon is not null ? guid : weapon;
+            shield = (at & EquipMask.Shield) != 0 ? guid : shield;
+            unread += (at & Covers) != 0 && !shown ? 1 : 0;
+        }
+
+        return new HandsSeen(true, weapon, shield, unread, HandsAside.Open(state));
+    }
 
     /// <summary>The weapon in his hand now.</summary>
     internal static WeaponRead WeaponOf(GameState state)

@@ -65,11 +65,11 @@ internal sealed class SwingRig
     private readonly SkillTableData _skills;
     private uint _sequence;
 
-    public SwingRig(DatSet dats)
+    public SwingRig(DatSet dats, uint cell = 0x860201AD)
     {
         _spells = SpellTableData.Load(dats).Spells;
         _skills = SkillTableData.Load(dats);
-        _h.EnterWorld();
+        _h.EnterWorld(cell);
     }
 
     /// <summary>What <see cref="Is"/> sends of him besides: his Focus and Self, his health and the ranks in it, and his other skills by class and value without enchantments.</summary>
