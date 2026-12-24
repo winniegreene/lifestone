@@ -123,7 +123,8 @@ public static class TownVisitRoute
             var notes = g.Any(n => n.Notes);
             var trade = g.Any(n => n.Trade);
             var rest = g.Any(n => n.Buys.Any(b => b.Rest)); // paid by the coin the sales bring
-            var phase = notes ? TownStopPhase.Notes : gear || back ? TownStopPhase.Answer : trade ? TownStopPhase.Free : rest ? TownStopPhase.Rest : TownStopPhase.Free;
+            var heals = g.Any(n => n.Buys.Any(b => b.Rest && b.Remedy is not null)); // the healer buys spare kits too, and what he pays is only a part of the coin his own wares wait for
+            var phase = notes ? TownStopPhase.Notes : gear || back ? TownStopPhase.Answer : trade && !heals ? TownStopPhase.Free : rest ? TownStopPhase.Rest : TownStopPhase.Free;
             return new TownStop(g.First().Vendor, [.. g.SelectMany(n => n.Buys)], peas, gear, back, notes, phase, trade, g.Any(n => n.Swap), false, g.Any(n => n.Foci), g.Any(n => n.Ust));
         }).ToList();
 

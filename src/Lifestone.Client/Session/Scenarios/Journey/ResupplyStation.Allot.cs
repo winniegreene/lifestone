@@ -81,6 +81,12 @@ public sealed partial class ResupplyRun
             return AllotTier.Scroll;
         }
 
+        if (buy.Remedy is not null)
+        {
+            tripPart = buy.Count;
+            return AllotTier.Keep;
+        }
+
         if (_restStock.Contains(buy))
         {
             tripPart = _restTrip.Contains(buy) ? buy.Count : 0;
@@ -96,13 +102,71 @@ public sealed partial class ResupplyRun
             return AllotTier.Scroll;
         }
 
-        tripPart = TripPart(counters, buy.Line, buy.Held, buy.Count);
+        tripPart = TripPart(buy, buy.Held, buy.Count);
         return AllotTier.Keep;
     }
 
     /// <summary>The part of a line's buy that comes before a focus and a scroll: up to its trip line, and all of what heals him.</summary>
-    private static int TripPart(LogisticsCounters counters, StockLine line, int held, int count) =>
-        Enumerable.Range(0, counters.LineCount).Any(i => counters.IsRemedy(i) && counters.LineAt(i).Wcid == line.Wcid) ? count : Math.Clamp(line.TripUnder - held, 0, count);
+    private static int TripPart(ResupplyBuy buy, int held, int count) => buy.Remedy is not null ? count : Math.Clamp(buy.Line.TripUnder - held, 0, count);
+
+    /// <summary>
+    /// The visit's stock with his kits and drinks cut to what the coin held now pays. A sale is to come, so the rest of them is a rest buy, which puts the healer's stop after the stops that sell.
+    /// </summary>
+    private List<ResupplyBuy> RemediesPaidNow(IReadOnlyList<ResupplyBuy> stock)
+    {
+        var left = FloorPurse();
+        var paid = new List<ResupplyBuy>(stock.Count);
+        foreach (var buy in stock)
+        {
+            var price = buy.Remedy is null ? 0 : PriceAt(buy);
+            var count = price > 0 ? (int)Math.Min(buy.Count, left / price) : buy.Count;
+            left -= (long)count * price;
+            if (count > 0)
+            {
+                paid.Add(count == buy.Count ? buy : buy with { Count = count });
+            }
+        }
+
+        return paid;
+    }
+
+    /// <summary>
+    /// The buys of a stop at <paramref name="vendor"/>, with the route's kits and drinks chosen again by the coin held now when some of them waited for the sales (<see cref="LogisticsCounters.ChooseRemedies"/>). The sales can have brought more
+    /// than the plan counted on, or less, and the ware worth buying changes with it. Asked at every stop that buys, so the coin that pays a cheap kit goes to no scroll while the plan still names a dear one.
+    /// </summary>
+    private IReadOnlyList<ResupplyBuy> RemediesNow(HuntingGround ground, GroundVendor vendor, IReadOnlyList<ResupplyBuy> stopBuys)
+    {
+        var planned = _allotPending.Where(b => b.Remedy is not null).ToList();
+        if (planned.Count == 0)
+        {
+            return stopBuys;
+        }
+
+        var counters = TripDesk.For(S.State).On(ground);
+        if (planned.Any(b => b.Rest) && counters.Check(S.State).Kind != LogisticsKind.Unread)
+        {
+            counters.ChooseRemedies(S.State, FloorPurse());
+            var now = ResupplyPlanner.BuyList(ground, counters).Where(b => planned.Any(p => p.Remedy == b.Remedy && p.Vendor.Guid == b.Vendor.Guid)).Select(b => b with { Rest = true }).ToList();
+            if (Words(now) is var chosen && Words(planned) is var before && chosen != before)
+            {
+                Log(Text($"town visit: his kits and drinks are chosen again by the {FloorPurse()} held: {chosen} (before: {before})"));
+                bool Gone(ResupplyBuy buy) => planned.Any(p => ReferenceEquals(p, buy));
+                _buyList = [.. _buyList.Where(b => !Gone(b)), .. now];
+                _restTrip.RemoveWhere(Gone);
+                _restStock.RemoveAll(Gone);
+                _restStock.AddRange(now);
+                _allotPending.RemoveAll(Gone);
+                _allotPending.InsertRange(0, now);
+            }
+        }
+
+        return [.. RemediesAt(vendor), .. stopBuys.Where(b => b.Remedy is null)];
+
+        static string Words(IEnumerable<ResupplyBuy> buys) =>
+            string.Join(", ", buys.GroupBy(b => b.Line.Wcid).Select(g => Text($"{g.Sum(b => b.Count)} {g.First().Line.Name}"))) is { Length: > 0 } said ? said : "none";
+    }
+
+    private IEnumerable<ResupplyBuy> RemediesAt(GroundVendor vendor) => _allotPending.Where(b => b.Remedy is not null && b.Vendor.Guid == vendor.Guid);
 
     private List<AllotPart> AllotParts(HuntingGround ground, IEnumerable<ResupplyBuy> buys)
     {

@@ -136,7 +136,7 @@ public sealed partial class ResupplyStationTests
                 var shop = Shops.Add(v.Guid, v.BuysItemTypes);
                 foreach (var ware in v.Sells.Concat(Ground.Healers.Where(h => h.Guid == v.Guid && !ReferenceEquals(h, v)).SelectMany(h => h.Sells)))
                 {
-                    shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, MiscType, ware.Price));
+                    shop.Rows.Add((-1, ++_row, ware.Name, ware.Wcid, GearKit.FloorWeenieOf(ware.Wcid) is { ItemType: ClothingType } ? ClothingType : MiscType, ware.Price)); // who buys odds and ends takes no robe
                 }
 
                 shop.AddTradeNotes(() => ++_row);

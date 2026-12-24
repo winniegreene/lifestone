@@ -117,13 +117,14 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     /// Chooses each kind's ware and counts on what <see cref="Count"/> read, and writes the lines that changed, from <paramref name="at"/> on. Allocation-free while nothing changes.
     /// </summary>
     /// <param name="state">The read model.</param>
-    /// <param name="budget">What one trip may spend.</param>
+    /// <param name="share">What one trip may spend.</param>
+    /// <param name="purse">All there is to spend: with nothing left that heals him, what the share does not pay may take the whole of it.</param>
     /// <param name="lines">The counters' lines.</param>
     /// <param name="profile">The same before a visit cuts one.</param>
     /// <param name="held">Their counts.</param>
     /// <param name="at">The index of the first kind's line.</param>
     /// <param name="cut">Over 0 for a line whose keep the visit's burden budget has cut (<see cref="LogisticsCounters.CutKeep"/>): its keep does not rise again in this visit.</param>
-    internal void Apply(GameState state, long budget, StockLine[] lines, StockLine[] profile, int[] held, int at, int[]? cut)
+    internal void Apply(GameState state, long share, long purse, StockLine[] lines, StockLine[] profile, int[] held, int at, int[]? cut)
     {
         ReadHim(state.Self.Qualities);
         if (_him.HealthMax == 0)
@@ -137,7 +138,13 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
         for (var k = 0; k < Kinds.Count; k++)
         {
             var kind = Kinds[k];
-            var choice = RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget), kind == caller);
+            var none = kind == caller && NoneLeft;
+            var choice = Choose(kind, share);
+            if (none && choice is { Paid: false })
+            {
+                choice = Choose(kind, purse);
+            }
+
             _choices[(int)kind] = choice;
             var (wcid, name, keep, trip) = choice is { } c ? (c.Ware.Wcid, c.Ware.Name, c.Keep, c.TripUnder) : (0u, string.Empty, 0, 0);
             if (cut is not null && cut[at + k] > 0)
@@ -145,9 +152,10 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
                 keep = Math.Min(keep, lines[at + k].Keep);
             }
 
-            var stop = kind == caller && NoneLeft ? trip : 0;
+            var stop = none ? trip : 0;
             held[at + k] = choice?.Held ?? 0;
-            budget -= choice is { } bought ? (long)bought.Price * Math.Max(0, bought.Keep - bought.Held) : 0;
+            var cost = choice is { } bought ? (long)bought.Price * Math.Max(0, bought.Keep - bought.Held) : 0;
+            (share, purse) = (share - cost, purse - cost);
             var line = lines[at + k];
             if (line.Wcid != wcid || line.Keep != keep || line.TripUnder != trip || line.StopUnder != stop)
             {
@@ -165,6 +173,8 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
         {
             Version++;
         }
+
+        RemedyChoice? Choose(RemedyKind kind, long budget) => RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget), kind == caller);
     }
 
     /// <summary>
@@ -218,7 +228,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
             lines.Count(state, item);
         }
 
-        lines.Apply(state, long.MaxValue, [.. Kinds.Select(_ => new StockLine(0, string.Empty, 0, 0, 0))], new StockLine[Kinds.Count], new int[Kinds.Count], 0, null);
+        lines.Apply(state, long.MaxValue, long.MaxValue, [.. Kinds.Select(_ => new StockLine(0, string.Empty, 0, 0, 0))], new StockLine[Kinds.Count], new int[Kinds.Count], 0, null);
         return lines;
     }
 

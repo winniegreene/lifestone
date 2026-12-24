@@ -1300,7 +1300,7 @@ public sealed class LogisticsCounters
     /// the coin can pay it. A line under its <c>stop_under</c> is never held back.
     /// </summary>
     /// <param name="index">The line's index.</param>
-    public bool IsHeldBack(int index) => _heldBack[index] || (IsRemedy(index) && _remedies?.Choice(RemedyLines.Kinds[index - _groundStock.Count]) is { Paid: false });
+    public bool IsHeldBack(int index) => _heldBack[index] || (RemedyAt(index) is { } kind && _remedies?.Choice(kind) is { Paid: false });
 
     /// <summary>M6 14 T: the pyreals the purse must hold before the held-back line <paramref name="index"/> calls its trip (the wares to <see cref="ClearOf"/> at the vendor's price, over the trip's share); 0 for a line not held back.</summary>
     /// <param name="index">The line's index.</param>
@@ -1552,6 +1552,21 @@ public sealed class LogisticsCounters
     /// <param name="index">The line's index.</param>
     public bool IsRemedy(int index) => index >= _groundStock.Count;
 
+    /// <summary>What the line <paramref name="index"/> is carried for when it is one of <see cref="RemedyLines"/>, else null.</summary>
+    /// <param name="index">The line's index.</param>
+    public RemedyKind? RemedyAt(int index) => IsRemedy(index) ? RemedyLines.Kinds[index - _groundStock.Count] : null;
+
+    /// <summary>What a trip pays his kits and his drinks with: the purse, and what the loot he carries brings when the visit sells it first.</summary>
+    private long RemedyPurse(GameState state) => PurseOf(state) + CarriedSalePayout(state);
+
+    /// <summary>
+    /// Chooses the kits and the drinks by <paramref name="purse"/>. A check counts the loot he carries in it. A visit that has sold, or has nothing to sell, asks again with the coin alone, which stands until the next check.
+    /// </summary>
+    /// <param name="state">The read model, read by the last check.</param>
+    /// <param name="purse">The coin there is for them.</param>
+    internal void ChooseRemedies(GameState state, long purse) =>
+        _remedies?.Apply(state, TripShare(purse), purse, _lines, _profile, _held, _groundStock.Count, _keepBeforeCut);
+
     /// <summary>The ground's lines stand first for every role, and a role that carries kits and drinks has a line a kind after them.</summary>
     private void TakeRole(CharacterRole role)
     {
@@ -1649,7 +1664,7 @@ public sealed class LogisticsCounters
         ApplyScarabLines(state);
         if (_remedies is not null)
         {
-            _remedies.Apply(state, TripShare(PurseOf(state)), _lines, _profile, _held, _groundStock.Count, _keepBeforeCut);
+            ChooseRemedies(state, RemedyPurse(state));
             TripDesk.For(state).Remedies = _remedies;
         }
 
@@ -1822,10 +1837,12 @@ public sealed class LogisticsCounters
                 // vendor's price (the profile's), inside one trip's share of the purse; no price listed: the trip stands.
                 purse = purse < 0 ? PurseOf(state) : purse;
                 var cost = (long)price * (ClearOf(_lines[i]) - _held[i]);
-                if (TripShare(purse) < cost)
+                var spends = IsRemedy(i) ? RemedyPurse(state) : purse;
+                var whole = IsRemedy(i) && _lines[i].StopUnder > 0; // nothing is left that heals him
+                if ((whole ? spends : TripShare(spends)) < cost)
                 {
                     _heldBack[i] = true;
-                    _heldBackCoin[i] = PurseFor(cost);
+                    _heldBackCoin[i] = whole ? cost : PurseFor(cost);
                     call = StockCall.HeldBack;
                 }
             }

@@ -166,6 +166,9 @@ public sealed record ResupplyBuy(StockLine Line, GroundVendor Vendor, int Held, 
     /// <summary>The components the buy list planned for this scroll, by name and count (<c>Silver Scarab x2</c>), or empty.</summary>
     public string ComponentNote { get; init; } = string.Empty;
 
+    /// <summary>What it is for when it is a kit or a drink of the role's own lines (<see cref="RemedyLines"/>), else null. The line can name another ware once a sale has paid, so the visit knows the buy by this and not by its weenie.</summary>
+    public RemedyKind? Remedy { get; init; }
+
     /// <summary>
     /// The buy of one kit line (M5 3 F5): a kit line has no keep or trip count, so its stock line is a stand-in of one (<c>Keep = TripUnder = StopUnder = 1</c>, never read by the buy), held 0, count 1.
     /// </summary>
@@ -286,7 +289,7 @@ public static class ResupplyPlanner
         long spent = 0; // everything this list has bought so far: the scarabs over the stock she needs may spend only the spare money that is left
         var pool = long.MaxValue;
         var order = Enumerable.Range(0, rows.Count).OrderBy(r => counters.LineAt(rows[r].Index).StopUnder > 0 ? 0 : 1).ToList(); // stable: the profile's order within a class
-        for (var pass = 0; pass < 5; pass++)
+        for (var pass = -1; pass < 5; pass++)
         {
             if (pass == 3)
             {
@@ -298,7 +301,7 @@ public static class ResupplyPlanner
                 var (index, vendor, bought) = rows[r];
                 var line = counters.LineAt(index);
                 var have = counters.HeldOf(index) + bought;
-                var target = pass switch { 0 => Math.Min(line.Keep, Math.Max(line.TripUnder, counters.BuyStopTargetOf(index))), 1 => ClearTarget(line), 2 => line.Keep, 3 => scarabs.KeepOf(line.Wcid, line.Keep), _ => CastingComponentKeep(line) }; // pass 3: the scarab stock, after every keep; M6 sprint: pass 4, from the whole purse
+                var target = pass switch { -1 => NoneLeftTarget(counters, index), 0 => RemedyKeepOr(counters, index, Math.Min(line.Keep, Math.Max(line.TripUnder, counters.BuyStopTargetOf(index)))), 1 => ClearTarget(line), 2 => line.Keep, 3 => scarabs.KeepOf(line.Wcid, line.Keep), _ => CastingComponentKeep(line) }; // pass 3: the scarab stock, after every keep; M6 sprint: pass 4, from the whole purse
                 target = Math.Min(target, scarabs.VisitCeiling(line.Wcid, counters.HeldOf(index))); // early, a visit buys only a share of a scarab's count
                 var want = target - have;
                 if (want <= 0)
@@ -320,7 +323,7 @@ public static class ResupplyPlanner
 
                 if (ground.SupplyPriceOf(line.Wcid) is { } price && price > 0 && budget != long.MaxValue)
                 {
-                    want = (int)Math.Min(want, (pass == 4 ? left : Math.Min(budget, left)) / price);
+                    want = (int)Math.Min(want, (pass is -1 or 4 ? left : Math.Min(budget, left)) / price);
                     budget = Math.Max(0, budget - ((long)want * price));
                     left -= (long)want * price;
                 }
@@ -344,6 +347,15 @@ public static class ResupplyPlanner
     /// Indigo Tapers to 1 of 2, one burn from a trip each; their keeps would have cost 324 pyreals more, and she left with 2,051.
     /// </summary>
     private static int CastingComponentKeep(StockLine line) => line.StopUnder > 0 && ComponentWeenies.TryGetByWcid(line.Wcid, out _) ? line.Keep : 0;
+
+    /// <summary>
+    /// What the whole purse buys before the trip's share is spent: with nothing left that heals him, the line that calls his trips clear of its trip line, by the count that lets him go (<see cref="LogisticsCounters.IsHeldBack"/>). 0 for every
+    /// other line.
+    /// </summary>
+    private static int NoneLeftTarget(LogisticsCounters counters, int index) => counters.IsRemedy(index) && counters.LineAt(index).StopUnder > 0 ? ClearTarget(counters.LineAt(index)) : 0;
+
+    /// <summary>The first pass of the trip's share: a kit's and a drink's line to its keep, so no scroll and no focus takes their coin; any other to <paramref name="otherwise"/>.</summary>
+    private static int RemedyKeepOr(LogisticsCounters counters, int index, int otherwise) => counters.IsRemedy(index) ? counters.LineAt(index).Keep : otherwise;
 
     /// <summary>M6 14 T: the count the clear pass lifts a line to: clear of its trip line (<see cref="LogisticsCounters.ClearOf"/>), never over its keep.</summary>
     private static int ClearTarget(StockLine line) => Math.Min(line.Keep, LogisticsCounters.ClearOf(line));
@@ -390,7 +402,7 @@ public static class ResupplyPlanner
             if (count > 0)
             {
                 var line = counters.LineAt(index);
-                list.Add(new ResupplyBuy(line with { Keep = scarabs.KeepOf(line.Wcid, line.Keep) }, vendor, counters.HeldOf(index), count));
+                list.Add(new ResupplyBuy(line with { Keep = scarabs.KeepOf(line.Wcid, line.Keep) }, vendor, counters.HeldOf(index), count) { Remedy = counters.RemedyAt(index) });
             }
         }
 
@@ -486,7 +498,8 @@ public static class ResupplyPlanner
             return buy;
         }
 
-        Fill((index, line) => counters.BuyStopTargetOf(index), wholePurse: false);
+        Fill((index, line) => NoneLeftTarget(counters, index), wholePurse: true);
+        Fill((index, line) => RemedyKeepOr(counters, index, counters.BuyStopTargetOf(index)), wholePurse: false);
         foreach (var line in shopping)
         {
             var stock = StockIndexOf(counters, line.Line.Wcid);
@@ -1283,11 +1296,17 @@ public sealed partial class ResupplyRun : ShopLeg
         var scrolls = LearnsOn(ground) && LearnPlanDue(ground) ? PlanLearns(ground) : []; // M6 1 c: the ground's list or the plan's lines at the home town's scriveners; M5 7 P7j (D143): a scroll the spellbook needs joins the walk at its vendor
         var waiting = new List<ResupplyBuy>();
         var scarabs = Scarabs;
+        var sells = saleExpected && _options.Kit is null;
+        if (!sells)
+        {
+            counters.ChooseRemedies(S.State, FloorPurse()); // no loot pays for his kits and drinks on this visit
+        }
+
         var stockList = ResupplyPlanner.BuyList(ground, counters, FloorPurse(), scrolls, waiting, ShoppingBuys(ground), TripDesk.For(S.State).InHand?.Verdict.Line?.Wcid, scarabs); // M6 16 Q10 (engine-trip-order-acts): the line the trip was called for is lifted clear first; // M6 7 V: within the ground's trip budget; M6 7 X: the scrolls inside it, in the plan's order
         ScarabTopUpLines(ground, counters, scarabs, stockList);
         ErrandStockLine(counters, stockList);
-        var fullList = saleExpected && _options.Kit is null ? UnionStock(ground, ResupplyPlanner.BuyList(ground, counters, -1, null, scarabs), scarabs, budgeted: false, log: false) : []; // the same lines with no budget: what the sale's coin is for
-        stockList = UnionStock(ground, stockList, scarabs);
+        var fullList = sells ? UnionStock(ground, ResupplyPlanner.BuyList(ground, counters, -1, null, scarabs), scarabs, budgeted: false, log: false) : []; // the same lines with no budget: what the sale's coin is for
+        stockList = UnionStock(ground, sells ? RemediesPaidNow(stockList) : stockList, scarabs);
         counters.UncutKeeps(); // M6 16 E5d: the cut keeps were this visit's buy list's alone: the session's counters are the fight's too, which keeps the profile's
         _buyList = [.. floor, .. HoldUnseen([.. stockList, .. PackBuys(ground, stockList)])]; // M6 7 AX: a buy that has not shown is not bought twice; M6 8 D: a side pack rides on this trip when the layout is short
         var rest = new List<ResupplyBuy>();
@@ -1302,7 +1321,7 @@ public sealed partial class ResupplyRun : ShopLeg
             }
 
             // the sale's coin pays every line to its trip line first (the casts and the recall need them), and only then the keeps and the scrolls
-            var toTrip = TripPart(counters, full.Line, full.Held + planned, missing);
+            var toTrip = TripPart(full, full.Held + planned, missing);
             if (toTrip > 0)
             {
                 var trip = full with { Count = toTrip, Rest = true };
@@ -1461,7 +1480,7 @@ public sealed partial class ResupplyRun : ShopLeg
         foreach (var h in BuyListedHere(ground, visit, guid, opened)) { yield return h; } // M6 sprint (m6-component-derived): a derived line no profile vendor lists, bought where the shop lists it
         foreach (var h in BuyUstHere(visit.Vendor, guid, opened)) { yield return h; }
 
-        var allotted = Allot(ground, visit.Buys, log: true, visit.Vendor.Name, visit.Vendor, commit: true); // the allotment is made again after the stop's sale
+        var allotted = Allot(ground, RemediesNow(ground, visit.Vendor, visit.Buys), log: true, visit.Vendor.Name, visit.Vendor, commit: true); // the allotment is made again after the stop's sale
         foreach (var h in MakeRoomForBuys(ground, visit.Vendor, guid, [.. allotted.Where(b => !_floorBuys.Contains(b))], refused: false)) { yield return h; } // the stop's sale has paid its coin into the slots: the notes make room before the first buy
 
         foreach (var buy in allotted)
