@@ -1393,10 +1393,14 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
         var line = _mode == AutopilotMode.Halted
             ? "Lifestone: the kill switch halted the autopilot; the controls are yours. Turn the switch off, then type /auto."
-            : "Lifestone: the autopilot stopped (" + _decision + "); the controls are yours. Type /auto to start it again.";
+            : "Lifestone: the autopilot stopped (" + EndInWords() + "); the controls are yours. Type /auto to start it again.";
         _log.Info(LogCategory, "autopilot chat: " + line);
         ChatNotice?.Invoke(line);
     }
+
+    /// <summary>What ended the run, for the chat. A failure's own text names stages and classes: the log line of the end has it, the player gets <see cref="AutopilotPlain.StopReason"/>.</summary>
+    private string EndInWords() =>
+        _mode == AutopilotMode.Done && _scenario is { Ok: false, StopName: { } stop } ? "failed: " + AutopilotPlain.StopReason(stop).TrimEnd('.') : _decision;
 
     /// <summary>The nearest things that will change the state: the stop rules, the forced trip, the stock line closest to the count the trip trigger judges it against, with the trigger's call.</summary>
     private string NextTrigger()
