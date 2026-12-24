@@ -239,6 +239,11 @@ public static class RatedSpotHer
         // one on her over its own kill: its debuffs on her, and its own enchantments on itself, stand for the share of those seconds they have landed by (ForFight)
         Span<GroupMember> one = [target with { Count = 1 }];
         ForFight(her, one, times, paces);
+        if (her.Swing is { } his)
+        {
+            return Swung(her, his, in one[0], death, tables, body, options);
+        }
+
         var rating = one[0].Rating;
         var best = rating.Best;
         double? reach = rating.Rated && body.WarInitPlusRanks is { } skill && tables.Spell(best.Bolt.SpellId) is { } info ? FightScenario.CastRange(info, skill) : null;
@@ -249,12 +254,11 @@ public static class RatedSpotHer
         // ACE Player_Xp.CheckForLevelup fills the bars. Budget only what she can
         // draw above her pull lines, never a refill during a safety judgment.
         var (levelMana, levelHealth) = (0.0, 0.0);
-        if (rating.Rated && tables.Experience is { } xp && body.Level > 0 && body.Level < xp.LevelCap)
+        if (rating.Rated)
         {
-            var cost = xp.XpForLevel(body.Level + 1) - xp.XpForLevel(body.Level);
-            if (cost > 0)
+            var share = LevelShare(best.XpPerKill, body.Level, tables);
+            if (share > 0)
             {
-                var share = Math.Clamp(best.XpPerKill / cost, 0, 1);
                 var lines = SessionStart.Lines(her, in one[0]);
                 levelMana = share * Math.Max(0.0, (double)her.ManaMax - lines.PullMana);
                 levelHealth = share * Math.Max(0.0, (double)her.HealthMax - lines.PullHealth);
@@ -278,6 +282,42 @@ public static class RatedSpotHer
             DeathAnimSeconds = options?.DeathAnimSeconds?.Invoke(kind.Wcid),
         };
     }
+
+    /// <summary>
+    /// One kind's numbers for one who swings. He has to stand at it, so his reach is how far off he looks and the way to it is walked, at the speed and with the pause measured of a tour's walks (<see cref="SpotPace.MeasuredLive"/>).
+    /// What a mage's mana is to her his stamina is to him: his swings, the attacks on him and his kits take it. It comes back at the fight's rate while he fights and walks, and at twice that while he rests standing in peace
+    /// (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236 @95ef426d).
+    /// </summary>
+    private static SpotKill Swung(HerSheet him, SheetSwing his, in GroupMember one, double[] death, HerTables tables, RatedBody body, RatedSpotOptions? options)
+    {
+        const double Rested = 2;
+        var (kind, best, incoming) = (one.Kind, one.Rating.Best, one.Incoming);
+        var kills = one.Rating.Rated;
+        var seconds = kills ? best.SecondsPerKill - best.AfterSeconds : 0; // it hits him until the strike that kills it; the swing's end and its bar are his time all the same
+        var heal = his.HealAgainst(incoming.PerSecond, incoming.LargestHit, him.HealthMax);
+        var level = kills ? LevelShare(best.XpPerKill, body.Level, tables) : 0;
+        var pull = his.AtPull(him, RetreatShare);
+        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, kills ? best.SecondsPerKill : null, kills ? his.SearchMetres : null, kills ? him.RunSpeed * SpotPace.MeasuredLive.WalkSpeedShare : null, death)
+        {
+            ApproachPauseSeconds = SpotPace.MeasuredLive.WalkPauseSeconds,
+            RatedSpell = kills ? best.Bolt.Name : null,
+            RatedLandChance = kills ? best.LandChance : null,
+            ManaPerKill = kills ? best.StaminaPerKill + (incoming.StaminaPerSecond * seconds) : null,
+            LossPerKill = kills ? incoming.PerSecond * seconds : null,
+            HealthPerSecond = heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * Rested,
+            ManaPerHealth = heal.Heal > 0 ? RaceStamina.KitShare : 0,
+            ManaPerSecond = options?.RestManaPerSecond ?? him.StaminaRegen * Rested,
+            PassiveMana = him.StaminaRegen,
+            PassiveHealth = him.HealthRegen,
+            LevelMana = level * him.StaminaMax * (1 - pull.StaminaShare),
+            LevelHealth = level * Math.Max(0, him.HealthMax - pull.Health),
+            DeathAnimSeconds = options?.DeathAnimSeconds?.Invoke(kind.Wcid),
+        };
+    }
+
+    /// <summary>The share of a level that <paramref name="experience"/> is; 0 at the last level or with no table.</summary>
+    private static double LevelShare(double experience, int level, HerTables tables) =>
+        tables.Experience is { } xp && level > 0 && level < xp.LevelCap && xp.XpForLevel(level + 1) - xp.XpForLevel(level) is var cost && cost > 0 ? Math.Clamp(experience / cost, 0, 1) : 0;
 
     /// <summary>The death chance the ranking reads of a rated fight: the chance her loss reaches the line with the heals her mana pays, and certain for a fight the rating calls lost within the bar's reach.</summary>
     public static double Death(in GroupRating fight, double deathBar) => fight.Won ? fight.DeathTailHealed : fight.DeathTailHealed > deathBar ? fight.DeathTailHealed : Lost;

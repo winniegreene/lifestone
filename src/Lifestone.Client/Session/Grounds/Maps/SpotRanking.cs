@@ -18,8 +18,8 @@ public sealed record MapCrossing(float Metres, string? Refused, string? Unread);
 /// <param name="Name">Its name.</param>
 /// <param name="Xp">The experience a kill gives her.</param>
 /// <param name="SecondsPerKill">Her mean seconds a kill with her fastest bolt, or null when she cannot kill it.</param>
-/// <param name="ReachMetres">Her cast range with that bolt (ACE's <c>VerifySpellRange</c>), or null.</param>
-/// <param name="BoltMetresPerSecond">That bolt's speed (its projectile's MaximumVelocity), or null.</param>
+/// <param name="ReachMetres">Her cast range with that bolt (ACE's <c>VerifySpellRange</c>), or null. For one who swings, how far off he walks to a creature.</param>
+/// <param name="BoltMetresPerSecond">That bolt's speed (its projectile's MaximumVelocity), or null. For one who swings, the speed he walks to it at.</param>
 /// <param name="Death">Her chance of dying with one to six of it on her at once; index 0 is one.</param>
 /// <param name="Attackable">False for a kind ACE does not let be attacked (PropertyBool Attackable false): it never counts as a hit, and it fights her only when <see cref="FightsUnharmed"/>.</param>
 public sealed record SpotKill(uint Wcid, string Name, double Xp, double? SecondsPerKill, double? ReachMetres, double? BoltMetresPerSecond, IReadOnlyList<double> Death, bool Attackable = true)
@@ -35,7 +35,10 @@ public sealed record SpotKill(uint Wcid, string Name, double Xp, double? Seconds
 
     public double? RatedLandChance { get; init; }
 
-    /// <summary>Her mean mana a kill, or null when the numbers do not say.</summary>
+    /// <summary>The pause before he walks to it, for one who swings (<see cref="SpotPace.WalkPauseSeconds"/>); 0 for a bolt.</summary>
+    public double ApproachPauseSeconds { get; init; }
+
+    /// <summary>Her mean mana a kill, or null when the numbers do not say. Of one who swings, every figure of mana here is his stamina.</summary>
     public double? ManaPerKill { get; init; }
 
     /// <summary>Her mean health lost a kill with one on her, or null.</summary>
@@ -983,7 +986,7 @@ public static partial class SpotRanking
                 return null;
             }
 
-            var flight = kill.BoltMetresPerSecond is { } speed and > 0 ? line.Metres / speed : 0;
+            var flight = kill.BoltMetresPerSecond is { } speed and > 0 ? (line.Metres / speed) + kill.ApproachPauseSeconds : 0;
             if (kill.RestSeconds(her.Pace.StandSecondsPerKill + flight) is not { } rest)
             {
                 return null;
