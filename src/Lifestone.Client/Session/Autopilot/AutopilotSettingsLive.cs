@@ -29,6 +29,11 @@ public sealed class AutopilotSettingsLive
     private sealed record Pending(AutopilotGroundRules Rules, IReadOnlyList<AutopilotSettingsProblem> Notes, bool FromChat, GroundLibrary.Change? Grounds = null);
     private volatile Pending? _pending;
     internal bool HasPending => _pending is not null;
+    internal bool FightReloadPending => _pending is { FromChat: true, Grounds: null };
+    internal AutopilotTuning? Tuning { get; private set; }
+
+    /// <summary>Explicit options before the host added the settings file's switches.</summary>
+    public IReadOnlySet<string>? LaunchOptions { get; init; }
     private long _revision;
     private long _readRevision;
 
@@ -124,7 +129,7 @@ public sealed class AutopilotSettingsLive
 
                 if (!dryRun)
                 {
-                    AutopilotSettingsFile.PrepareReload(_current.Settings, read.Settings);
+                    AutopilotSettingsFile.PrepareReload(_current.Settings, read.Settings, LaunchOptions);
                     var pending = new Pending(_rules(read.Settings, _catalog), read.Problems, false);
                     _write(candidate);
                     write = true;
@@ -173,7 +178,7 @@ public sealed class AutopilotSettingsLive
                     return lines;
                 }
 
-                var (changes, restart) = AutopilotSettingsFile.PrepareReload(_current.Settings, read.Settings);
+                var (changes, restart) = AutopilotSettingsFile.PrepareReload(_current.Settings, read.Settings, LaunchOptions, lines);
                 var rules = _rules(read.Settings, keys);
                 var refused = rules.RefusedRanges.Except(_current.RefusedRanges).ToList();
                 if (refused.Count > 0)
@@ -284,6 +289,7 @@ public sealed class AutopilotSettingsLive
                 log.Warn(category, $"autopilot settings: a line kept out: {problem} ({File})");
             }
 
+            Tuning = AutopilotTuning.Update(Tuning, _current.Settings, pending.Rules.Settings);
             _current = pending.Rules;
             foreach (var note in _current.Notes)
             {

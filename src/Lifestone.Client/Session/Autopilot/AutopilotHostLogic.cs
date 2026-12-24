@@ -54,7 +54,8 @@ public sealed record AutopilotCarry(int Cycles, AutopilotTally Totals, Autopilot
     {
         ArgumentNullException.ThrowIfNull(options);
         var minutes = options.Minutes > 0 && Seed is null ? Math.Max(1.0 / 60, options.Minutes - (ElapsedSeconds / 60)) : options.Minutes;
-        return options with { Minutes = minutes, TripAfterKills = ForcedTripDone ? 0 : options.TripAfterKills, TestDeath = options.TestDeath && !TestDeathDone, Task = Task ?? options.Task };
+        return options with { Minutes = minutes, MinutesAlreadyUsed = Seed is null ? ElapsedSeconds / 60 : 0,
+            TripAfterKills = ForcedTripDone ? 0 : options.TripAfterKills, TestDeath = options.TestDeath && !TestDeathDone, Task = Task ?? options.Task };
     }
 }
 

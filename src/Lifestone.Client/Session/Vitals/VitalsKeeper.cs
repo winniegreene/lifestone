@@ -161,7 +161,14 @@ public sealed partial class VitalsKeeper
 
     private readonly IGameSessionView _session;
     private readonly IReadOnlyDictionary<uint, SpellInfo> _spells;
-    private readonly VitalsOptions _options;
+    private readonly VitalsOptions _initial;
+    private VitalsOptions _options;
+
+    internal void Retune(Autopilot.AutopilotTuning tuning)
+    {
+        _options = tuning.Apply(_initial);
+        _recovery = _options.Recovery;
+    }
     private readonly ILogSink _log;
     private readonly CasterSwap? _swap;
     private readonly List<uint> _scratch = [];
@@ -238,6 +245,7 @@ public sealed partial class VitalsKeeper
         _spells = spells ?? throw new ArgumentNullException(nameof(spells));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _initial = options;
         _recovery = options.Recovery;
         if (options.FighterOrder)
         {

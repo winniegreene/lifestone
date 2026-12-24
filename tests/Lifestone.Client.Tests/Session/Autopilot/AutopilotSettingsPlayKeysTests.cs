@@ -129,7 +129,7 @@ public sealed class AutopilotSettingsPlayKeysTests : IDisposable
         foreach (var k in Keys)
         {
             var row = AutopilotSettingsFile.SettingRows.Single(r => r.Key == k.Key);
-            Assert.True(row.AtStart);
+            Assert.Equal(k.Key is not ("fight_survival_mana" or "gear_spares" or "outfit_score" or "outfit_search" or "outfit_field" or "vitals_infight_potion"), row.AtStart);
             Assert.Equal(k.Option, row.Run!.Option);
             Assert.True(OptionCatalog.Registry.IsKnown(k.Option), k.Option);
         }

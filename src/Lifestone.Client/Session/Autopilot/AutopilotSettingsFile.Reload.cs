@@ -4,7 +4,8 @@ public static partial class AutopilotSettingsFile
 {
     // Compare parsed values, including defaults on deletion. Keep the launch options out of the
     // new rules even when live and next-launch edits share a file.
-    internal static (List<string> Live, List<string> Restart) PrepareReload(AutopilotSettings current, AutopilotSettings next)
+    internal static (List<string> Live, List<string> Restart) PrepareReload(AutopilotSettings current, AutopilotSettings next,
+        IReadOnlySet<string>? launchOptions = null, List<string>? notes = null)
     {
         var before = Wanted(current, lootKeys: true);
         var after = Wanted(next, lootKeys: true);
@@ -25,6 +26,11 @@ public static partial class AutopilotSettingsFile
             {
                 row.Value.Set(next, old!);
                 restart.Add(change);
+            }
+            else if (section == "Settings" && RowByKey[key] is { Run: { } run } pinned && launchOptions?.Contains(run.Option) == true)
+            {
+                pinned.Value.Set(next, old!);
+                notes?.Add($"Launch override: {run.Option} keeps control of {key}.");
             }
             else if (section == "Quests" && value == NowWord)
             {

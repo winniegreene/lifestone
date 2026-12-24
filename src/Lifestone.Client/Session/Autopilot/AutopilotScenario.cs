@@ -292,7 +292,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private static readonly IReadOnlyDictionary<string, string> UnattendedField = new Dictionary<string, string>(StringComparer.Ordinal) { [JourneyStations.UnattendedArgument] = "yes", [JourneyStations.FieldArgument] = "yes" }; // M5 7 F23: the driver's fight guard never holds the autopilot's own buff station; M6 14 (m6-banes): the upkeep's pass runs in the ground, so the six other banes are left to the pass at home
     private static readonly IReadOnlyDictionary<string, string> StartPass = new Dictionary<string, string>(StringComparer.Ordinal) { [JourneyStations.UnattendedArgument] = "yes", [JourneyStations.StartPassArgument] = "yes" }; // D126 (a): the start's pass recasts every line due within one buff cycle
 
-    private readonly AutopilotOptions _options;
+    private AutopilotOptions _options;
     private readonly IStationFactory _factory;
     private readonly JourneyContext _context;
 
@@ -569,6 +569,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.VisitScrolls = options.VisitScrolls && options.Job == AutopilotJob.LevelUp;
         _context.Facts.DailySpells = DailiesOn && options.DailyQuests == DailyQuestMode.On ? DailyShopping : null;
         _context.Facts.LightTownStock = options.LightTownStock;
+        if (_options.SettingsLive?.Tuning is { } tuning)
+        {
+            ApplyTuning(tuning, null);
+        }
         _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
         _context.Facts.ReturnForOrder = ReturnForTravelOrder;
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs
@@ -1666,6 +1670,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return DenRunDied() ?? UnscriptedDeath(); // a death in any state: the station in progress is ended here (the real fight ends itself on it too); M6 item 14: a death on the den run ends the run, with no death station
         }
 
+        if (_options.SettingsLive is { FightReloadPending: true } &&
+            (_state == AutopilotState.Fight ? StoppableFight() : (run as IStationSubFight)?.SubFight) is FightScenario { StopReason: null } active)
+        {
+            active.BeforeNextTarget ??= ReadBetweenFights;
+        }
+
         if (ReferenceEquals(_spec, DenRunSpec))
         {
             DenRunFrame(session); // M6 item 14: where she last stood alive, and the Travel state's progress
@@ -1673,6 +1683,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_state != AutopilotState.Fight && _questTripActive)
         {
+            // A revised run limit can mature during a long quest hunt. Use the existing
+            // safe return request, which keeps the server's quest count and the loot.
+            if (_stopAsked is null && run is IStationSubFight { SubFight: { StopReason: null } } &&
+                _options.SettingsLive?.Tuning is { } tuning &&
+                ((tuning.For(AutopilotSettingsFile.StopAfterMinutesKey)?.StopAfterMinutes is not null && MinutesDue()) ||
+                 (tuning.For(AutopilotSettingsFile.StopAtLevelKey)?.StopAtLevel is not null && _options.Level > 0)) &&
+                StopDue() is { } limit)
+            {
+                RequestStop("settings-" + limit);
+            }
+
             WatchErrandFight(session); // M6 14 errand lapse: the quest station's own fight keeps her lines as every fight does, and her own lines cover the bot's
             if (OrderAtErrandLull(session) is { } cut)
             {

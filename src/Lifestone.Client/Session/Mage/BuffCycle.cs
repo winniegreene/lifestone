@@ -390,7 +390,9 @@ public sealed class BuffCycle
 
     private readonly IActionApi _actions;
     private readonly GameState _state;
-    private readonly BuffOptions _options;
+    private BuffOptions _options;
+
+    internal void Retune(Autopilot.AutopilotTuning tuning, bool field = false) => _options = tuning.Apply(_options, field);
     private readonly ILogSink _log;
     private readonly WantedLine[] _order;
     private readonly sbyte[] _byPlayNoted; // M5 7 P7j: per line learned by play, what was last logged of it (0 nothing, -1 not in the spellbook, 1 in it, 2 in it with the school untrained: M6 0, 3 in it and left to the pass at home: M6 14)
