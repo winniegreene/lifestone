@@ -558,10 +558,10 @@ is not made (`LogisticsCounters.IsHeldBack`). What pays is his coin and what his
 ground's share of the two (`trip_spend_percent`), and all of both when nothing is left that heals him. The first audit of a
 session fills his stock up before he goes out, when the money pays one kit or one drink at least.
 
-**In a visit what heals him comes first.** His kits and his drinks are bought to their counts before a focus and a scroll.
-When he has loot to sell, the healer's stop comes after the stops that buy it, and what the healer himself buys, his spare
-kits among it, goes at the same stop. The ware is chosen again by the coin held then (`ResupplyRun.RemediesNow`), since a sale
-can bring more than the plan counted on, or less.
+**In a visit what heals him comes first.** The money goes to his kits and his drinks, up to their counts, before a focus and a
+scroll. Those two get only what pays no more of them. When he has loot to sell, the healer's stop comes after the stops that
+buy it, and what the healer himself buys, his spare kits among it, goes at the same stop. The ware is chosen again by the coin
+held then (`ResupplyRun.RemediesNow`), since a sale can bring more than the plan counted on, or less.
 
 **A sale leaves him the stock of two trips** (`RemedyLines.TripsKept`), since a kit sold today and bought again at the next
 trip costs him both of the healer's rates. Of what is over, the kit that heals him worst goes first, and of two alike the
