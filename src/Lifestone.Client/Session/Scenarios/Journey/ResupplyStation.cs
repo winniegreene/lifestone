@@ -1684,7 +1684,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
             NotesBought += count;
             Log(Text($"purse: bought {count} x {note.Name} at {vendor.Name} for {Math.Max(0, before - Coins())} pyreals ({wirePrice} each; the coin {before} -> {Coins()}, the floor {floor})"));
-            foreach (var h in MergeBought(note.Wcid, heldBefore + count, note.Name, mainPackTarget: true)) { yield return h; }
+            foreach (var h in MergeBought(note.Wcid, heldBefore + count, note.Name)) { yield return h; }
 
             LogNoteStacks(note);
         }
@@ -1701,13 +1701,13 @@ public sealed partial class ResupplyRun : ShopLeg
     /// </summary>
     private int NoteRoom(VendorStockEntry entry) => (int)Math.Min(int.MaxValue, (long)Math.Max(0, PackView.ReceiveRoom(S.State)) * entry.MaxStackSize);
 
-    /// <summary>M5 7 D136: one line of the notes held after a buy: each stack in the main pack with its size, so a live run shows the notes in one stack (<c>TODO(m5-note-merge)</c> closed).</summary>
+    /// <summary>M5 7 D136: one line of the notes held after a buy: each stack with its location and size, so a live run shows the notes in one stack (<c>TODO(m5-note-merge)</c> closed).</summary>
     private void LogNoteStacks(PurseNote note)
     {
         var stacks = new List<string>();
         foreach (var g in HeldOf(note.Wcid).Order())
         {
-            var where = S.State.Self.Inventory.Find(g).Kind == InventoryPlaceKind.MainPack ? "main pack" : "elsewhere";
+            var where = S.State.Self.Inventory.Find(g).Kind == InventoryPlaceKind.MainPack ? "main pack" : "side pack";
             stacks.Add(Text($"0x{g:X8} x{(S.State.Objects.TryGet(g, out var o) ? GearInventory.StackOf(S.State, o) : 0)} ({where})"));
         }
 
@@ -2465,15 +2465,15 @@ public sealed partial class ResupplyRun : ShopLeg
     /// <summary>
     /// M5 7: ACE never merges a bought stack into a held one (<c>Player_Commerce.cs</c> 59-102 <c>FinalizeBuyTransaction</c> creates each ware as a new object), so every purchase of a stackable (spell components, potions) would take new
     /// pack slots. Waits up to <see cref="BoughtArrivalSeconds"/> for the bought items to be in the model (<paramref name="expectedTotal"/> held in all), then merges the smallest held stack of the weenie into the fullest other one with room (<see cref="StackMerge"/>,
-    /// GameAction 0x0054) until none is left to merge; a refused merge is logged, counted and that stack is left. A ware that does not stack does nothing. M5 7 D136: the trade notes and the coin pass <paramref name="mainPackTarget"/>, so
-    /// they join only a stack in the main pack (D121).
+    /// GameAction 0x0054) until none is left to merge; a refused merge is logged, counted and that stack is left. A ware that does not stack does nothing. Only coin passes <paramref name="mainPackTarget"/>.
+    /// New notes prefer a held side-pack stack.
     /// </summary>
     private IEnumerable<ActionHandle?> MergeBought(uint wcid, int expectedTotal, string name, bool mainPackTarget = false)
     {
         foreach (var h in VendorCounter.Merge(S, new TownTripCounter(this, null, null, null), wcid, expectedTotal, name, BoughtArrivalSeconds, mainPackTarget)) { yield return h; } // M6 16 E5b: the one merge after a buy, the vendor counter's; the trip's lines and counters through its host
     }
 
-    /// <summary>The trade note stacks a buy can change: the main pack's (<see cref="StationLeg.InPack"/>), every one of ACE's ten faces.</summary>
+    /// <summary>The trade note stacks a buy can change: all ten faces in main and side packs.</summary>
     private List<(uint Guid, PurseNote Note)> HeldNotes(HuntingGround ground) =>
         [.. PurseNotes.Read(S.State, ground.Supplies.Purse.Notes).Notes.Select(h => (h.Guid, h.Note))]; // M6 16 E5b: the one read of the purse's notes, the vendor counter's too (M6 7 AU: every one of ACE's ten faces, not only the profile's)
 

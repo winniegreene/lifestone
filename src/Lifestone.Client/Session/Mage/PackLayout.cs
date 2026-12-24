@@ -7,13 +7,13 @@ using Lifestone.Client.Session.Quartermaster;
 
 namespace Lifestone.Client.Session.Mage;
 
-/// <summary>M5 7 D121 (the owner, polish point 1): the job of a pack. The main pack holds the loot to sell, the coins and the trade notes; each of the three side packs holds one job.</summary>
+/// <summary>M5 7 D121 (the owner, polish point 1): the job of a pack. The main pack holds the loot to sell and loose coins; each of the three side packs holds one job.</summary>
 public enum PackJob
 {
-    /// <summary>The main pack: the loot to sell, the coins and the trade notes, nothing else.</summary>
+    /// <summary>The main pack: the loot to sell and loose coins, nothing else.</summary>
     Main,
 
-    /// <summary>The spell components: the scarabs, the tapers, any spell component.</summary>
+    /// <summary>Spell components, kept gems and trade notes.</summary>
     Components,
 
     /// <summary>The equipment the mage wears and rotates through, with its kit: a spare of a worn or wielded kit line, a piece the self-equip took off, the healing kits, the mana stones, the potions of the stock.</summary>
@@ -65,11 +65,10 @@ public readonly record struct PackMove(uint Guid, string Name, PackJob From, Pac
 /// PromissoryNote 0x40000, ManaStone 0x80000). Two memories the caller holds are asked by guid: the keep-aside rule's "worth a look" (<c>SaleMemory.KeptAside</c>) and the pieces the self-equip took off (<see cref="PackMemory.Rotation"/>).
 /// </summary>
 /// <remarks>
-/// <para><b>The rule, in order.</b> Money, a trade note (the PromissoryNote type or a purse note's class): the main pack. A spell component (the SpellComponents type, or a class the ground's <c>components</c> names): the components pack. A stock line that is no
-/// component (the Mana Potion), a mana stone (the ManaStone type), a healing kit (a name that ends "Healing Kit"), a worn or wielded kit line (a spare robe, gauntlets or wand), or a piece the self-equip took off: the kit pack. A find kept for the
+/// <para><b>The rule, in order.</b> Loose coin stays in main. Trade notes share the components pack. A spell component (the SpellComponents type, or a class the ground's <c>components</c> names): the components pack. A stock line that is no
+/// component (the Mana Potion), a mana stone (the ManaStone type), a healing kit (a name that ends "Healing Kit"), a worn or wielded kit line (a spare robe or gauntlets), or a piece the self-equip took off: the kit pack. A find kept for the
 /// owner: the review pack. Everything else, the loot to sell: the main pack.</para>
-/// <para><b>Tolerance.</b> An item already in the kit pack that is equipment (armour, clothing, jewellery, a caster or a weapon) stays: it is gear the mage rotates through, kept by an earlier run whose memory a restart emptied. An item already in the
-/// review pack that is not money, a note, a component or kit stays: the owner's. Neither is ever sold (the sale reads the main pack only).</para>
+/// <para><b>Tolerance.</b> Previously rotated gear may stay in kit. Casters require a current combat pick, even if previously wielded.</para>
 /// </remarks>
 public sealed class PackRules
 {
@@ -137,6 +136,23 @@ public sealed class PackRules
     /// <summary>M5 7 D139 (d): true for an empty mana stone beyond the keep (<see cref="ItemManaKeeper.Shed"/>), which is loot to sell in the main pack, not kit; the session's <see cref="PackMemory.Shed"/> unless set.</summary>
     public Func<uint, bool> Shed { get; init; }
 
+    internal Func<uint, bool> CombatPick { get; init; } = static _ => false;
+    private Func<uint, bool> KeepMaterial { get; init; } = static _ => true;
+
+    // Snapshot once per sort. The sale keeps other casters for mana, appraisal, future
+    // requirements and Wren's bench. None of those reasons alone makes a combat spare.
+    internal static PackRules ForSort(GameState state, HuntingGround ground, PackMemory packs, IReadOnlyDictionary<uint, Lifestone.Data.Magic.SpellInfo> spells)
+    {
+        var picks = new Lazy<HashSet<uint>>(() => CantripRoom.GearKeeps(state, ground, spells, Wardrobe.For(state).KeepCastChance)
+            .Verdicts.Where(v => v.CombatPick).Select(v => v.Guid).ToHashSet());
+        var salvage = SalvageGoals.For(state);
+        return new PackRules(ground, packs)
+        {
+            CombatPick = guid => picks.Value.Contains(guid),
+            KeepMaterial = guid => state.Objects.TryGet(guid, out var o) && salvage.Keeps(state, o) is not null,
+        };
+    }
+
     /// <summary>The job of the pack an item belongs in (see the class remarks).</summary>
     /// <param name="item">The item.</param>
     /// <param name="keptAside">True for a piece the owner wants to see: the callers pass a great-cantrip piece (<see cref="CantripRoom.IsGreatPiece(GameState, uint, Func{uint, string})"/>, the owner, 2026-11-16), nothing else.</param>
@@ -148,9 +164,24 @@ public sealed class PackRules
             return PackJob.Review; // a rare find is held in the last pack
         }
 
-        if ((item.ItemType & (MoneyType | NoteType)) != 0 || _notes.Contains(item.Wcid))
+        if ((item.ItemType & NoteType) != 0 || _notes.Contains(item.Wcid))
+        {
+            return PackJob.Components;
+        }
+
+        if ((item.ItemType & MoneyType) != 0)
         {
             return PackJob.Main;
+        }
+
+        if ((item.ItemType & SelfEquipJudge.CasterType) != 0)
+        {
+            return CombatPick(item.Guid) ? PackJob.Kit : keptAside ? PackJob.Review : PackJob.Main;
+        }
+
+        if ((item.ItemType & SalvageRules.TinkeringMaterialType) != 0)
+        {
+            return KeepMaterial(item.Guid) ? PackJob.Kit : PackJob.Main;
         }
 
         if ((item.ItemType & ComponentType) != 0 || _components.Contains(item.Wcid))
@@ -181,12 +212,14 @@ public sealed class PackRules
     {
         _ when item.Rare => "a rare find",
         PackJob.Main when (item.ItemType & MoneyType) != 0 => "coin",
-        PackJob.Main when (item.ItemType & NoteType) != 0 || _notes.Contains(item.Wcid) => "a trade note",
+        PackJob.Components when (item.ItemType & NoteType) != 0 || _notes.Contains(item.Wcid) => "a trade note",
         PackJob.Main when (item.ItemType & ManaStoneType) != 0 => "an empty mana stone beyond the keep, to sell",
         PackJob.Main => "loot to sell",
         PackJob.Components when PackRuleBook.IsPortalGem(item.Name) => "a portal gem she keeps",
         PackJob.Components when SelfBuffGems.Of(item.Wcid) is not null => "an eternal buff gem she keeps",
         PackJob.Components => "a spell component",
+        PackJob.Kit when (item.ItemType & SelfEquipJudge.CasterType) != 0 => "a combat caster",
+        PackJob.Kit when (item.ItemType & SalvageRules.TinkeringMaterialType) != 0 => "a salvage bag",
         PackJob.Kit when rotation => "taken off by the self-equip",
         PackJob.Kit when (item.ItemType & ManaStoneType) != 0 => "a mana stone",
         PackJob.Kit when _kit.Contains(item.Wcid) => "a line of the kit or the stock",
@@ -210,7 +243,7 @@ public sealed class PackRules
         return where switch
         {
             _ when item.Rare => false,
-            PackJob.Kit => (item.ItemType & EquipmentTypes) != 0 && job is PackJob.Main or PackJob.Review,
+            PackJob.Kit => (item.ItemType & SelfEquipJudge.CasterType) == 0 && (item.ItemType & EquipmentTypes) != 0 && job is PackJob.Main or PackJob.Review,
             PackJob.Review => false, // the owner, 2026-11-16: only the pieces the owner wants to see (the great-cantrip ones) stay in the review pack; anything else goes back to the main pack when it has room
             _ => false,
         };
@@ -235,7 +268,7 @@ public readonly record struct PackMerge(uint From, uint To, int Amount, int ToSi
 
 /// <summary>
 /// M5 7 D121: the side packs' jobs, chosen stably, and the free slots per job. The rule (Lifestone's own, logged): a pack that already holds items of a job keeps that job (the most such items wins, in the order components, kit, review), and the
-/// jobs left go to the packs left in their slot order (ACE's PlacementPosition, kept with the character). With the three side packs empty (the database on 2026-10-29) the first takes the components, the second the kit and the third the review; once
+/// jobs left go to the packs left in their slot order (ACE's PlacementPosition, kept with the character). With the three side packs empty (the database on 2026-10-29) the first takes the kit, the second the components and the third the review; once
 /// filled, the contents keep each pack's job whatever the slot order does. A job with no pack (fewer than three side packs) falls to the main pack, logged.
 /// </summary>
 public sealed class PackLayout
@@ -246,6 +279,8 @@ public sealed class PackLayout
     private const uint ContainersCapacityProperty = 7;
 
     private static readonly PackJob[] SideJobs = [PackJob.Components, PackJob.Kit, PackJob.Review];
+
+    private static readonly PackJob[] ColumnJobs = [PackJob.Kit, PackJob.Components, PackJob.Review];
 
     private readonly SidePack?[] _packs = new SidePack?[4];
 
@@ -308,6 +343,9 @@ public sealed class PackLayout
 
     /// <summary>The side pack of <paramref name="job"/>, or null (the main pack's job, or no pack left for it).</summary>
     public SidePack? PackOf(PackJob job) => _packs[(int)job];
+
+    /// <summary>Physical side column order, independent of which packs won the contents vote.</summary>
+    public ColumnOrder Column => new(PackOf(PackJob.Kit)?.Guid ?? 0, PackOf(PackJob.Components)?.Guid ?? 0, PackOf(PackJob.Review)?.Guid ?? 0);
 
     /// <summary>The container an item of <paramref name="job"/> goes to: its side pack, else the main pack (the player).</summary>
     public uint ContainerOf(PackJob job) => _packs[(int)job]?.Guid ?? Owner;
@@ -396,7 +434,7 @@ public sealed class PackLayout
             }
         }
 
-        foreach (var job in SideJobs)
+        foreach (var job in packs.Count >= 2 ? ColumnJobs : SideJobs)
         {
             if (layout._packs[(int)job] is not null)
             {

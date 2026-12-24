@@ -46,11 +46,11 @@ public sealed class PackLayoutTests
     {
         var layout = PackLayout.Assign(Me, 102, 88, EmptyPacks(), Database(), Rules, KeptAside, None);
 
-        Assert.Equal(Pack1, layout.ContainerOf(PackJob.Components));
-        Assert.Equal(Pack2, layout.ContainerOf(PackJob.Kit));
+        Assert.Equal(Pack2, layout.ContainerOf(PackJob.Components));
+        Assert.Equal(Pack1, layout.ContainerOf(PackJob.Kit));
         Assert.Equal(Sack, layout.ContainerOf(PackJob.Review));
         Assert.Equal(Me, layout.ContainerOf(PackJob.Main));
-        Assert.Equal("components='Pack' 0x80001001 (side slot 1); kit='Pack' 0x80001002 (side slot 2); review='Sack' 0x80001003 (side slot 3)", layout.Why);
+        Assert.Equal("kit='Pack' 0x80001001 (side slot 1); components='Pack' 0x80001002 (side slot 2); review='Sack' 0x80001003 (side slot 3)", layout.Why);
         Assert.Equal("packs free: main=14/102 components=24/24 kit=24/24 review=24/24", layout.SlotsLine());
     }
 
@@ -69,7 +69,7 @@ public sealed class PackLayoutTests
     }
 
     [Fact]
-    public void The_audit_sort_moves_components_kit_and_finds_out_of_the_main_pack_and_leaves_the_loot_the_coin_and_the_notes()
+    public void The_audit_files_notes_with_components_and_leaves_loose_coin_and_unselected_wands_in_main()
     {
         var items = Database();
         var layout = PackLayout.Assign(Me, 102, 88, EmptyPacks(), items, Rules, KeptAside, None);
@@ -78,16 +78,16 @@ public sealed class PackLayoutTests
 
         Assert.Equal(
             [
-                (0x90000001u, PackJob.Components, Pack1), (0x90000002u, PackJob.Components, Pack1),
-                (0x90000004u, PackJob.Kit, Pack2),
-                (0x90000008u, PackJob.Kit, Pack2), // the spare kit wand
+                (0x90000001u, PackJob.Components, Pack2), (0x90000002u, PackJob.Components, Pack2),
+                (0x90000004u, PackJob.Kit, Pack1),
+                (0x90000005u, PackJob.Components, Pack2),
                 (0x90000009u, PackJob.Review, Sack), (0x9000000Au, PackJob.Review, Sack),
-                (0x9000000Bu, PackJob.Kit, Pack2),
+                (0x9000000Bu, PackJob.Kit, Pack1),
             ],
             moves.Select(m => (m.Guid, m.To, m.Container)));
         Assert.All(moves, m => Assert.Equal(PackJob.Main, m.From));
-        Assert.DoesNotContain(moves, m => m.Name is "Pyreal" or "Trade Note (250,000)" or "Shoes" or "Mana Potion"); // the coin, the note and the loot stay, and a Mana Potion no stock line names (the owner, 2026-12-14: the den buys none) is no kit
-        Assert.Equal("packs: move 'Pyreal Scarab' 0x90000001 main -> components pack 0x80001001 (a spell component)", moves[0].ToString());
+        Assert.DoesNotContain(moves, m => m.Name is "Pyreal" or "Wand" or "Shoes" or "Mana Potion"); // the coin, the wand and the loot stay, and a Mana Potion no stock line names (the owner, 2026-12-14: the den buys none) is no kit
+        Assert.Equal("packs: move 'Pyreal Scarab' 0x90000001 main -> components pack 0x80001002 (a spell component)", moves[0].ToString());
         Assert.Equal("packs: move 'Compass' 0x90000009 main -> review pack 0x80001003 (worth a look)", moves[4].ToString());
     }
 
@@ -95,7 +95,7 @@ public sealed class PackLayoutTests
     public void A_full_pack_leaves_the_item_where_it_is_named_and_the_slots_are_counted_per_job()
     {
         var items = Database();
-        var packs = new List<SidePack> { new(Pack1, "Pack", 24, 23), new(Pack2, "Pack", 24, 0), new(Sack, "Sack", 24, 24) };
+        var packs = new List<SidePack> { new(Pack1, "Pack", 24, 0), new(Pack2, "Pack", 24, 23), new(Sack, "Sack", 24, 24) };
         var layout = PackLayout.Assign(Me, 102, 88, packs, items, Rules, KeptAside, None);
         var stays = new List<string>();
 
@@ -104,7 +104,7 @@ public sealed class PackLayoutTests
         Assert.Equal(1, moves.Count(m => m.To == PackJob.Components)); // one free slot: the scarabs go, the tapers stay
         Assert.DoesNotContain(moves, m => m.To == PackJob.Review);
         Assert.Contains("packs: 'Prismatic Taper' 0x90000002 belongs in the components pack (a spell component) but it is full: stays in the main pack", stays);
-        Assert.Equal(3, stays.Count);
+        Assert.Equal(4, stays.Count);
     }
 
     /// <summary>
@@ -116,7 +116,7 @@ public sealed class PackLayoutTests
     {
         var items = new List<PackItem>
         {
-            new(0x91000001, "Fire Sceptre", 9_002, 0x8000, Pack2), // rotation gear from an earlier run: stays in the kit pack
+            new(0x91000001, "Robe", 9_002, 0x4, Pack2), // rotation gear from an earlier run: stays in the kit pack
             new(0x91000002, "Gold Ring", 9_003, 0x8, Sack), // a find that is no great-cantrip piece: back to the main pack
             new(0x91000003, "Pyreal Scarab", 690, 0x1000, Sack), // a component in the review pack: moves
             new(0x91000004, "Bread", 9_004, 0x20, Pack1), // junk in the components pack: to the main pack
@@ -182,10 +182,33 @@ public sealed class PackLayoutTests
     }
 
     [Fact]
+    public void Combat_selection_overrides_old_rotation_and_the_contents_vote_survives_column_sorting()
+    {
+        var rules = new PackRules(null, new PackMemory()) { CombatPick = g => g == 1 };
+        PackItem[] items =
+        [
+            InMain(1, "Blunt Baton", 9001, 0x8000),
+            new(2, "Old Wand", 9002, 0x8000, Pack2),
+            InMain(3, "Salvage (32)", 9003, SalvageRules.TinkeringMaterialType),
+            InMain(4, "Salvage (100)", 9004, SalvageRules.TinkeringMaterialType),
+            new(5, "Mana Stone", 9005, PackRules.ManaStoneType, Pack2),
+            new(6, "Trade Note", 2625, PackRules.NoteType, Pack1),
+            InMain(7, "Workshop blank", 9007, 0x8000),
+        ];
+        var layout = PackLayout.Assign(Me, 102, 4, EmptyPacks(), items, rules, None, g => g == 2);
+        var moves = layout.Sort(items, rules, None, g => g == 2);
+        Assert.Equal([(1u, Pack2), (2u, Me), (3u, Pack2), (4u, Pack2)], moves.Select(m => (m.Guid, m.Container)));
+        List<ColumnEntry> column = [new(Pack1, "Pack", false), new(10, "Focus", true), new(Sack, "Sack", false), new(Pack2, "Pack", false)];
+        var after = SideColumn.Plan(column, layout.Column).Aggregate(column, (c, m) => SideColumn.Apply(c, m));
+        Assert.Equal([10u, Pack2, Pack1, Sack], after.Select(e => e.Guid));
+        Assert.Empty(SideColumn.Plan(after, layout.Column));
+    }
+
+    [Fact]
     public void The_rules_name_each_job()
     {
         Assert.Equal(PackJob.Main, Rules.JobOf(InMain(1, "Pyreal", 273, 0x40), false, false));
-        Assert.Equal(PackJob.Main, Rules.JobOf(InMain(1, "Trade Note (10,000)", 2625, 0x40000), false, false));
+        Assert.Equal(PackJob.Components, Rules.JobOf(InMain(1, "Trade Note (10,000)", 2625, 0x40000), false, false));
         Assert.Equal(PackJob.Components, Rules.JobOf(InMain(1, "Powdered Quartz", 9_005, 0x1000), false, false)); // any spell component
         Assert.Equal(PackJob.Kit, Rules.JobOf(InMain(1, "Lesser Mana Stone", 2434, 0x80000), false, false));
         Assert.Equal(PackJob.Kit, Rules.JobOf(InMain(1, "Old Robe", 9_006, 0x4), true, rotation: true)); // taken off by the self-equip: rotation gear
@@ -295,7 +318,7 @@ public sealed class PackLayoutTests
 
         // The column as the live run left it: the packs above the two starter foci. The plan puts the foci on top and the review pack, the first pack, lowest.
         List<ColumnEntry> column = [new(Pack1, "Pack", false), new(Pack2, "Pack", false), new(Sack, "Sack", false), new(0x80000101, "Foci of Verdancy", true), new(0x80000102, "Foci of Strife", true)];
-        var after = SideColumn.Plan(column, layout.PackOf(PackJob.Review)!.Value.Guid).Aggregate(column, (c, m) => SideColumn.Apply(c, m));
+        var after = SideColumn.Plan(column, layout.Column).Aggregate(column, (c, m) => SideColumn.Apply(c, m));
 
         Assert.Equal([0x80000101u, 0x80000102u, Pack2, Sack, Pack1], after.Select(e => e.Guid));
     }

@@ -779,7 +779,7 @@ public static class VendorCounter
     /// <summary>
     /// M5 7: ACE never merges a bought stack into a held one (<c>Player_Commerce.cs</c> 59-102 <c>FinalizeBuyTransaction</c> creates each ware as a new object), so every purchase of a stackable would take new pack slots. Waits up to
     /// <paramref name="arrivalSeconds"/> for <paramref name="expectedTotal"/> of the weenie to be held, then merges the smallest held stack into the fullest other one with room (<see cref="StackMerge"/>, GameAction 0x0054) until none
-    /// is left to merge, at most <see cref="MergeRounds"/> times; a refused merge leaves that stack. A ware that does not stack does nothing. M5 7 D136: with <paramref name="mainPackTarget"/> (the trade notes, the coin) a stack joins
+    /// is left to merge, at most <see cref="MergeRounds"/> times; a refused merge leaves that stack. A ware that does not stack does nothing. M5 7 D136: with <paramref name="mainPackTarget"/> (loose coin) a stack joins
     /// only a stack in the main pack (D121).
     /// </summary>
     /// <param name="session">The session.</param>

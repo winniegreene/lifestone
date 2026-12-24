@@ -81,6 +81,7 @@ public sealed partial class ResupplyRun
             }
         }
 
+        _packRules = PackRules.ForSort(S.State, ground, Packs, Context.Spells);
         var layout = Layout(ground);
         Log(Text($"packs: layout ({why}): {layout.Why}; {layout.SlotsLine()}"));
         var stays = new List<string>();

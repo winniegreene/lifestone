@@ -126,7 +126,7 @@ public sealed class PackGemTests
         var stack = Assert.Single(stacks);
         Assert.True(r.H.State.Self.Inventory.TryGetStack(stack, out var size, out _));
         Assert.Equal(5u, size);
-        Assert.Equal(PackA, r.H.State.Self.Inventory.Find(stack).Container); // the components pack: the first, by slot order
+        Assert.Equal(PackB, r.H.State.Self.Inventory.Find(stack).Container); // the components pack follows the kit
         Assert.Equal(0, r.H.State.Self.Inventory.Pack.Count(e => e.ContainerType == 0)); // 5 main slots freed
         Assert.Equal((4, 0, 1), (sorter.Merged, sorter.MergeRefused, sorter.Moved));
         Assert.Contains(log.Lines, l => l.Contains($"packs: move '{GemName}'", StringComparison.Ordinal) && l.Contains("a portal gem she keeps", StringComparison.Ordinal));

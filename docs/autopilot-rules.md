@@ -915,9 +915,12 @@ with that option on until Dora's proof flips the default. Each option needs the 
   replaces the last Sack among her side packs with a Pack, the same backpack as her other packs. When no home shop
   sells one, she cannot pay for it, or her pack has no room to empty the Sack, the swap is set aside for one buff
   cycle and the trip goes on.
-- **The side column** (2026-11-25; session.md section 53, "The side column"). Her four foci sit at the top, her packs
-  below them, and the lowest pack holds her pieces with major cantrips. She puts the column back in this order
-  whenever it has drifted: after a purchase, a death or a reconnect.
+- **The side column** (2026-11-25; session.md section 53, "The side column"). Her four foci sit at the top.
+  The first pack below them holds her kit, including kept mana stones, combat casters and the full and partial
+  salvage bags she collects. An implement needs a combat selection or a usable winning rend for a paired element.
+  A workshop blank, mana reserve, old rotation entry or future upgrade alone does not qualify. The next pack holds
+  components, kept gems and trade notes. Loose pyreals stay in main. The lowest pack holds rares and review pieces.
+  She restores the order after a purchase, death or reconnect. A full destination leaves the item where it is.
 - **Packs, then a villa** (2026-11-15; session.md sections 117 and 118). The finds she keeps go into a villa's storage
   chests once her packs are full. She buys the villa with her own money. A general keep-aside mark alone
   never sends an item there. A fresh Qwinnie’s purge clears the previous owner’s verified villa chests

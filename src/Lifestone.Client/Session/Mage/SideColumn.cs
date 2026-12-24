@@ -20,9 +20,12 @@ public readonly record struct ColumnMove(uint Guid, string Name, int Placement, 
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"packs: column: move '{Name}' 0x{Guid:X8} to place {Placement + 1} ({Why})");
 }
 
+/// <summary>The assigned packs in display order. Zero means the role has no side pack.</summary>
+public readonly record struct ColumnOrder(uint Kit, uint Components, uint Review);
+
 /// <summary>
 /// The order of the side column as ruled (docs/autopilot-rules.md, section "The side column"): the foci at the top, then the side packs, and the pack that holds her major-cantrip pieces (<see cref="PackJob.Review"/>) lowest.
-/// The foci keep their order among themselves, and so do the other packs; nothing else is moved. Pure over the column as the read model lists it.
+/// The kit and components packs follow the foci. Unassigned packs stay in their relative order. Pure over the column as the read model lists it.
 /// </summary>
 /// <remarks>
 /// ACE keeps one order for the containers and the foci together: every item with <c>UseBackpackSlot</c> has a <c>PlacementPosition</c> in that one list (Container.cs 176-181 and 513-570 @95ef426d). A put into the player's own
@@ -47,34 +50,30 @@ public static class SideColumn
         return list;
     }
 
-    /// <summary>The column as ruled: the foci in their order, the packs other than <paramref name="lowest"/> in their order, then <paramref name="lowest"/>.</summary>
+    /// <summary>The column as ruled: foci, kit, components, unassigned packs, review.</summary>
     /// <param name="column">The column now.</param>
-    /// <param name="lowest">The pack that goes last (the major-cantrip pack), or 0 for none.</param>
-    public static List<ColumnEntry> Target(IReadOnlyList<ColumnEntry> column, uint lowest)
+    /// <param name="order">The assigned side packs.</param>
+    public static List<ColumnEntry> Target(IReadOnlyList<ColumnEntry> column, ColumnOrder order)
     {
         ArgumentNullException.ThrowIfNull(column);
-        var target = new List<ColumnEntry>(column.Count);
-        target.AddRange(column.Where(e => e.Focus));
-        target.AddRange(column.Where(e => !e.Focus && e.Guid != lowest));
-        target.AddRange(column.Where(e => !e.Focus && e.Guid == lowest));
-        return target;
+        return [.. column.OrderBy(e => e.Focus ? 0 : e.Guid == order.Kit ? 1 : e.Guid == order.Components ? 2 : e.Guid == order.Review ? 4 : 3)];
     }
 
     /// <summary>True when the column is as ruled.</summary>
     /// <param name="column">The column now.</param>
-    /// <param name="lowest">The pack that goes last, or 0.</param>
-    public static bool InOrder(IReadOnlyList<ColumnEntry> column, uint lowest) => column.SequenceEqual(Target(column, lowest));
+    /// <param name="order">The assigned side packs.</param>
+    public static bool InOrder(IReadOnlyList<ColumnEntry> column, ColumnOrder order) => column.SequenceEqual(Target(column, order));
 
     /// <summary>
     /// The fewest moves that put the column in order: the longest run of entries already in the target's order stays (the first such run, top first), and each other entry, in the target's order, is put right after the
     /// entry that comes before it in the target (the top for the first). Applying them in order by ACE's rule (<see cref="Apply"/>) gives <see cref="Target"/>. Empty when the column is in order.
     /// </summary>
     /// <param name="column">The column now.</param>
-    /// <param name="lowest">The pack that goes last (the major-cantrip pack), or 0 for none.</param>
-    public static List<ColumnMove> Plan(IReadOnlyList<ColumnEntry> column, uint lowest)
+    /// <param name="order">The assigned side packs.</param>
+    public static List<ColumnMove> Plan(IReadOnlyList<ColumnEntry> column, ColumnOrder order)
     {
         ArgumentNullException.ThrowIfNull(column);
-        var target = Target(column, lowest);
+        var target = Target(column, order);
         var stays = LongestInOrder(column, target);
         var now = column.ToList();
         var moves = new List<ColumnMove>();
@@ -87,7 +86,8 @@ public static class SideColumn
             }
 
             var place = i == 0 ? 0 : now.Where(x => x.Guid != e.Guid).ToList().FindIndex(x => x.Guid == target[i - 1].Guid) + 1;
-            var why = e.Focus ? "a focus: the foci head the column" : e.Guid == lowest ? "the pack of her major-cantrip pieces: lowest" : "a pack: below the foci";
+            var why = e.Focus ? "a focus: the foci head the column" : e.Guid == order.Review ? "the pack of her major-cantrip pieces: lowest"
+                : e.Guid == order.Kit ? "kit below the foci" : e.Guid == order.Components ? "components and trade notes below the kit" : "a pack: below the foci";
             var move = new ColumnMove(e.Guid, e.Name, place, why);
             moves.Add(move);
             now = Apply(now, move);

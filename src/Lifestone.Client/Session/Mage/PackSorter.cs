@@ -29,7 +29,6 @@ public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func
     private int _nextColumn;
     private ColumnMove _currentColumn;
     private ActionHandle? _pendingColumn;
-    private uint _lowest;
 
     /// <summary>The moves the server confirmed.</summary>
     public int Moved { get; private set; }
@@ -163,9 +162,9 @@ public sealed class PackSorter(PackRules rules, Func<uint, bool> keptAside, Func
     {
         if (_column is null)
         {
-            _lowest = PackLayout.Of(session.State, rules, keptAside, rotation).PackOf(PackJob.Review)?.Guid ?? 0;
+            var order = PackLayout.Of(session.State, rules, keptAside, rotation).Column;
             var now = SideColumn.Read(session.State);
-            _column = SideColumn.Plan(now, _lowest);
+            _column = SideColumn.Plan(now, order);
             log.Info(category, string.Create(CultureInfo.InvariantCulture, $"packs: column ({why}): {SideColumn.Words(now)}: {(_column.Count == 0 ? "in order (the foci on top, the major-cantrip pack lowest)" : $"{_column.Count} move(s) to put it in order")}"));
             if (_column.Count > 0)
             {

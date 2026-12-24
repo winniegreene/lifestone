@@ -67,7 +67,7 @@ would sell the item (docs/session.md, "Salvage").
 |---|---|---|---|---|
 | Foci | `foci-held` | keep, one of each | | A focus casts its school on the foci formula (`Player.HasFoci`, Player_Spells.cs:460-488). If one is lost, the trip buys it back (below). |
 | Money | `money-coin` | keep the float | | The coin over the float becomes trade notes, but only when that frees a slot (below). |
-| Money | `money-notes` | keep | | Trade notes are the purse. 250 share a slot, and a death takes none of them. One is changed back at 1.0 when the coin is short, from whichever pack it lies in (below). |
+| Money | `money-notes` | keep | | Trade notes share the components pack below the kit. Bought notes merge into filed stacks first. 250 share a slot, and a death takes none of them. One is changed back at 1.0 when the coin is short, from whichever pack it lies in (below). |
 | Containers | `containers-in-use` | keep | | A side pack the layout uses (components, kit, review), or any pack that holds something. |
 | Containers | `containers-spare` | sell | Fispur Ansel the Grocer (Container 0x200) | An empty pack beyond the three the layout wants. ACE refuses to buy a container that is not empty (Player_Commerce.cs:285-290). |
 | Gear | `gear-worn` | keep | | Worn or wielded. |

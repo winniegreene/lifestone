@@ -56,7 +56,7 @@ public sealed partial class AutopilotScenario
         }
 
         var packs = SaleDesk.For(session.State).Packs;
-        _deathPackSorter ??= new PackSorter(new PackRules(_ground, packs), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "after the death");
+        _deathPackSorter ??= new PackSorter(PackRules.ForSort(session.State, _ground, packs, _context.Spells), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "after the death");
         if (_deathPackSorter.Step(session))
         {
             return ScenarioStatus.Running;

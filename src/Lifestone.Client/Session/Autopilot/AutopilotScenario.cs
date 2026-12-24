@@ -2428,7 +2428,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             else
             {
                 var packs = SaleDesk.For(session.State).Packs;
-                _packSorter ??= new PackSorter(new PackRules(_ground, packs), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "the start-up audit"); // the review pack: great-cantrip pieces only (the owner, 2026-11-16)
+                _packSorter ??= new PackSorter(PackRules.ForSort(session.State, _ground, packs, _context.Spells), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "the start-up audit"); // the review pack: great-cantrip pieces only (the owner, 2026-11-16)
                 if (_packSorter.Step(session))
                 {
                     if (audit.BeginWait(StartupAudit.WaitPacks, _clock))

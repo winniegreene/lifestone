@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 
 /// <summary>
 /// M5 7 D136 point 3: trade notes stack as in retail. Every note weenie stacks to 250 and the coin to 25,000 (ACE-World-Database v0.9.296, PropertyInt 11); ACE never joins a bought or paid stack to a held one (<c>Player_Commerce.cs</c>
-/// 59-102 and 194-218, <c>Container.cs</c> 499-575), so the trip joins them with GameAction 0x0054 into a stack in the main pack (D121), and changes one note of a stack by splitting it off first (0x0055), for ACE sells the whole object.
+/// 59-102 and 194-218, <c>Container.cs</c> 499-575), so the trip joins them with GameAction 0x0054 into a held stack, and changes one note of a stack by splitting it off first (0x0055), for ACE sells the whole object.
 /// </summary>
 public sealed partial class ResupplyStationTests
 {
@@ -49,7 +49,22 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void M5_7_D136_a_note_stack_in_a_side_pack_is_never_a_merge_target_and_comes_home_to_the_main_packs_stack()
+    public void Town_sort_files_the_purse_under_the_kit_and_leaves_loose_pyreal_in_main()
+    {
+        var g = new GearHome(emptyStones: 2);
+        var note = g.Home.Own("Trade Note (250,000)", Note250k, VendorStock.PromissoryNoteType, 250_000, stack: 1, maxStack: NoteMax);
+        var coin = g.Home.Own("Pyreal", 273, 0x40, 500, stack: 500, maxStack: 25_000);
+        var run = g.Home.Start(new ResupplyOptions(true, () => [], Gear: true));
+        Assert.Equal(ScenarioStatus.Succeeded, g.Run(run));
+        Assert.Equal(g.Kit, g.Inventory.SidePacks[0].Guid);
+        Assert.Equal(g.Components, g.Inventory.SidePacks[1].Guid);
+        Assert.Equal(g.Components, g.Inventory.Find(note).Container);
+        Assert.Equal(InventoryPlaceKind.MainPack, g.Inventory.Find(coin).Kind);
+        Assert.Contains(PurseNotes.Read(g.Home.Vendor.State).Notes, n => n.Guid == note && n.Container == g.Components);
+    }
+
+    [Fact]
+    public void Bought_notes_join_the_smaller_filed_stack_in_place()
     {
         var home = new Home(Den, 615_000, notes: false); // 575,000 above the floor: two 250,000 notes and nothing else (the follow-up's greedy)
         home.ShopOf(Note250k).MaxStacks[Note250k] = NoteMax;
@@ -57,19 +72,17 @@ public sealed partial class ResupplyStationTests
         home.Vendor.Arrive(pack, "Pack", 136, 0x200, 65);
         home.Vendor.R.Raw(AceM3Writers.PutObjInContainer(VendorRig.Player, 9_002, pack, VendorRig.Player, 0, 1)); // a side pack (ContainerType 1)
         var away = home.Vendor.NextGuid();
-        home.Vendor.Arrive(away, "Trade Note (250,000)", Note250k, VendorStock.PromissoryNoteType, 750_000, 3, NoteMax);
+        home.Vendor.Arrive(away, "Trade Note (250,000)", Note250k, VendorStock.PromissoryNoteType, 250_000, 1, NoteMax);
         home.Vendor.Put(away, pack);
         var run = home.Start(new ResupplyOptions(true));
 
         Assert.Equal(ScenarioStatus.Succeeded, home.Run(run));
 
         var inventory = home.Vendor.State.Self.Inventory;
-        Assert.False(inventory.Contains(away)); // the side pack's stack was the source, never the target
-        var bought = inventory.Pack.Single(e => home.Vendor.State.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == Note250k).Guid;
-        Assert.Equal(InventoryPlaceKind.MainPack, inventory.Find(bought).Kind);
-        Assert.True(inventory.TryGetStack(bought, out var size, out _));
-        Assert.Equal(5u, size);
-        Assert.True(home.Logged($"purse: Trade Note (250,000) held in 1 stack(s): 0x{bought:X8} x5 (main pack)"));
+        Assert.Equal(pack, inventory.Find(away).Container);
+        Assert.True(inventory.TryGetStack(away, out var size, out _));
+        Assert.Equal(3u, size);
+        Assert.True(home.Logged($"purse: Trade Note (250,000) held in 1 stack(s): 0x{away:X8} x3 (side pack)"));
     }
 
     [Fact]

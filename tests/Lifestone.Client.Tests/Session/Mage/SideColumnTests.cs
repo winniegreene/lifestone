@@ -40,21 +40,21 @@ public sealed class SideColumnTests
         var column = Column(start);
         var lowest = reviewIsLowest ? Review : 0u;
 
-        var plan = SideColumn.Plan(column, lowest);
+        var plan = SideColumn.Plan(column, new ColumnOrder(0, 0, lowest));
         var after = plan.Aggregate(column, (c, m) => SideColumn.Apply(c, m));
 
-        Assert.Equal(expected, Words(SideColumn.Target(column, lowest)));
+        Assert.Equal(expected, Words(SideColumn.Target(column, new ColumnOrder(0, 0, lowest))));
         Assert.Equal(expected, Words(after));
         Assert.Equal(moves, plan.Count);
-        Assert.True(SideColumn.InOrder(after, lowest));
-        Assert.Empty(SideColumn.Plan(after, lowest)); // a second sort finds nothing to do
+        Assert.True(SideColumn.InOrder(after, new ColumnOrder(0, 0, lowest)));
+        Assert.Empty(SideColumn.Plan(after, new ColumnOrder(0, 0, lowest))); // a second sort finds nothing to do
         Assert.All(plan, m => Assert.InRange(m.Placement, 0, column.Count - 1));
     }
 
     [Fact]
     public void A_move_is_logged_with_its_place_counted_from_one_and_its_reason()
     {
-        var plan = SideColumn.Plan(Column("R F1 P1"), Review);
+        var plan = SideColumn.Plan(Column("R F1 P1"), new ColumnOrder(0, 0, Review));
 
         Assert.Equal(["packs: column: move 'Pack' 0x00000700 to place 3 (the pack of her major-cantrip pieces: lowest)"], plan.Select(m => m.ToString()));
         Assert.Equal("focus 'Foci of Enchantment' 0x00000101, pack 'Pack' 0x00000501, pack 'Pack' 0x00000700", SideColumn.Words(plan.Aggregate(Column("R F1 P1"), (c, m) => SideColumn.Apply(c, m))));

@@ -8,7 +8,7 @@ namespace Lifestone.Client.Session.Fighter;
 /// (<c>Player_Commerce.cs</c> 59-102 <c>FinalizeBuyTransaction</c> into <c>Player_Inventory.cs</c> 90 <c>TryCreateInInventoryWithNetworking</c>) both add a new object, so every looted or bought stack takes a pack slot until the client
 /// sends GameAction 0x0054 (<see cref="IActionApi.MergeStack"/>; <c>HandleActionStackableMerge</c> <c>Player_Inventory.cs</c> 2849ff). This is the one place that decides it, for the corpse looter and the resupply's buys.
 /// The target is the fullest other held stack of the weenie class that has room, in the pack or a side pack and not an equipped one; the amount is the smaller of the source and the room. With <c>mainPackTarget</c> (M5 7 D136, the
-/// trade notes and the coin, which D121 keeps in the main pack) only a stack in the main pack itself is a target, so a merge never moves them into a side pack (and a stack ACE put in a side pack when the main pack was full comes home).
+/// loose coin) only a stack in the main pack itself is a target, so a merge never moves them into a side pack (and a stack ACE put in a side pack when the main pack was full comes home).
 /// </summary>
 internal static class StackMerge
 {
@@ -22,7 +22,7 @@ internal static class StackMerge
     /// <param name="amount">How many of the source go: the smaller of its size and the target's room.</param>
     /// <param name="targetSize">The target's size now.</param>
     /// <param name="room">The target's room now.</param>
-    /// <param name="mainPackTarget">True to take only a stack in the main pack itself as the target (D121's notes and coin).</param>
+    /// <param name="mainPackTarget">True to take only a stack in the main pack itself as the target (loose coin).</param>
     internal static bool TryPlan(GameState state, uint source, List<uint> scratch, out uint target, out int amount, out int targetSize, out int room, bool mainPackTarget = false)
     {
         target = 0;
@@ -117,6 +117,7 @@ internal static class StackMerge
         amount = 0;
         GearInventory.Collect(state, scratch);
         var partial = new List<(uint Guid, int Size, int Max, bool Main)>();
+        var note = false;
         foreach (var guid in scratch)
         {
             var kind = state.Self.Inventory.Find(guid).Kind;
@@ -128,6 +129,7 @@ internal static class StackMerge
             var size = GearInventory.StackOf(state, o);
             if (size > 0 && size < max)
             {
+                note = !mainPackTarget && (o.ItemType & VendorStock.PromissoryNoteType) != 0;
                 partial.Add((guid, size, (int)max, kind == InventoryPlaceKind.MainPack));
             }
         }
@@ -137,7 +139,9 @@ internal static class StackMerge
             return false;
         }
 
-        partial.Sort((a, b) => a.Size != b.Size ? a.Size.CompareTo(b.Size) : a.Guid.CompareTo(b.Guid));
+        // Bought notes join a filed stack even when the new stack is larger.
+        partial.Sort((a, b) => note && a.Main != b.Main ? b.Main.CompareTo(a.Main)
+            : a.Size != b.Size ? a.Size.CompareTo(b.Size) : a.Guid.CompareTo(b.Guid));
         foreach (var from in partial)
         {
             if (skip.Contains(from.Guid))
@@ -149,7 +153,7 @@ internal static class StackMerge
             for (var i = partial.Count - 1; i >= 0; i--)
             {
                 var to = partial[i];
-                var above = to.Size > from.Size || (to.Size == from.Size && to.Guid > from.Guid);
+                var above = note && to.Main != from.Main ? from.Main : to.Size > from.Size || (to.Size == from.Size && to.Guid > from.Guid);
                 if (to.Guid == from.Guid || (mainPackTarget && !to.Main) || !(above || (mainPackTarget && !from.Main)))
                 {
                     continue;

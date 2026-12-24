@@ -111,7 +111,7 @@ public sealed partial class ResupplyStationTests
         Assert.DoesNotContain(f.Home.Vendor.H.Net.Of(FakeSendKind.DropItem), s => s.Guid == dead);
     }
 
-    private const byte MainSlotsAfterTheSort = 5; // the 5 items the sort leaves in the main pack (the outskirts' 6 stock lines go to the side packs; 18 before M6 D148 removed the account formula's lines)
+    private const byte MainSlotsAfterTheSort = 4; // the six stock lines and the trade note move to the side packs
 
     [Fact]
     public void A_piece_the_wear_pick_chose_is_not_sold_when_the_full_pack_refused_the_swap_and_the_equip_pass_after_the_sale_wears_it()
