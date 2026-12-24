@@ -1103,7 +1103,7 @@ public sealed partial class AutopilotScenario
             {
                 var creation = ClimberCreateScenario.PlanFromDats(dats, _options.BuffBot); // M6 item 14 S3: the order is the buff bot's option's (a character keeps what she trained: the plan skips it)
                 _ladderCreation = creation;
-                _ladderCreditOrder = SkillCreditPlan.OrderOf(creation, JobNeedsSkill);
+                _ladderCreditOrder = ClimberCreditOrder(creation, session);
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))}"));
                 foreach (var line in _ladderCreditOrder.Where(l => session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
                 {
@@ -1118,7 +1118,7 @@ public sealed partial class AutopilotScenario
 
         if (_ladderCreation is { } plan)
         {
-            var order = SkillCreditPlan.OrderOf(plan, JobNeedsSkill); // M6 14 D136: a job's need joins the order at each spend (the jobs are read at the cycle's start, LadderJobNeeds)
+            var order = ClimberCreditOrder(plan, session);
             if (_ladderCreditOrder is null || !order.SequenceEqual(_ladderCreditOrder))
             {
                 _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
@@ -2962,6 +2962,11 @@ public sealed partial class AutopilotScenario
     /// <param name="atTripEnd">True for the probe at a logistics trip's end at home: that end is counted, as the check after it reads it.</param>
     private LadderErrandCall? LadderErrandCalled(TrophyQuestInput input, string asker, bool log = true, bool beforeOut = false, bool atTripEnd = false)
     {
+        if (_options.QuestsByFile && _session is { } climber)
+        {
+            input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities);
+        }
+
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
@@ -3106,6 +3111,13 @@ public sealed partial class AutopilotScenario
         {
             _errandWalkFails.Remove(key); // a done errand's walk tries count from nothing
             _again.Forget(key);
+            if (key == AutopilotSettingsFile.AlchemyDowngrade && _session is { } owner
+                && owner.State.OwnerFigures.MeleeDefenseFromLevel is { } train && owner.State.Self.Qualities.Level >= train)
+            {
+                // A late or manually ordered swap can refund the credits after this level's normal spend.
+                _ladderSpendOwed = true;
+                _ladderSpendOwedWhy = "Alchemy refunded, check Melee Defense";
+            }
         }
 
         if (done && errand && !villaFetch)

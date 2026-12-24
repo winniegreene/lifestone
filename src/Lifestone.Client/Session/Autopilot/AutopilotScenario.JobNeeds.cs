@@ -28,7 +28,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The quests whose ladder band holds <paramref name="level"/>, run by the selection. One set aside after a failure is still a job: it is weighed again, and its needs are bought meanwhile.</summary>
     private IReadOnlyList<Quest> LadderJobs(int level) =>
-        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && level >= band.FromLevel && level < band.BeforeLevel && Picks(level).Allows(q.Key))];
+        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && band.Fits(level) && Picks(level).Allows(q.Key)
+            && QuestMaterials.StillToRun(q, _context.QuestTimersInUse))];
 
     /// <summary>
     /// M6 14 (the Atlan wand's ingot): true when a quest station's <c>fail=</c> is a lost roll (<c>combine:failed-roll</c> or <c>apply:failed-roll</c>, <see cref="RecipeOutcomes.FailedRoll"/>): the roll's sources are gone and ACE's fail result is in

@@ -128,7 +128,9 @@ public sealed class LevelUpSpend
                         return Fail("credits: the character's description has not arrived: the credits and the skills are unknown", null);
                     }
 
-                    var step = SkillCreditPlan.Next(_order!, q.AvailableSkillCredits, id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass);
+                    var melee = _view.State.OwnerFigures.MeleeDefenseFromLevel;
+                    var step = SkillCreditPlan.Next(_order!, q.AvailableSkillCredits, id => q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass,
+                        allowMeleeDefense: melee is { } from && q.Level >= from);
                     LastStep = step;
                     _log?.Info(XpSpendRule.LogCategory, string.Create(CultureInfo.InvariantCulture, $"credits: level {q.Level} credits={q.AvailableSkillCredits} order={TrainedField(_order!.Select(l => l.Skill))}: {step}"));
                     if (step.Kind != CreditStepKind.Train)

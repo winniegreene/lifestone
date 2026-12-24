@@ -396,6 +396,58 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
 
     private static readonly uint[] Untrained = [MageTemplate.ManaConversion, MageTemplate.MeleeDefense];
 
+    [RequiresDatsFact]
+    public void The_level_79_refund_and_banked_XP_fund_trained_Melee_Defense_at_80()
+    {
+        // The 79 snapshot, after the proposed Alchemy refund. Carry the measured XP gain
+        // through the 80 snapshot with no intervening spend.
+        const long pool = 15_661_858 + 2_432_373 + (493_060_656 - 464_706_638);
+        var table = XpTableData.Load(fixture.Dats);
+        var h = new ActionHarness();
+        h.Present();
+        static int Rank(StatTarget t) => (t.Kind, t.Id) switch
+        {
+            (A, MageTemplate.Strength) => 129,
+            (A, MageTemplate.Endurance) => 125,
+            (A, MageTemplate.Coordination or MageTemplate.Quickness) => 116,
+            (A, MageTemplate.Focus) => 132,
+            (A, MageTemplate.Self) => 131,
+            (V, MageTemplate.MaxHealth) => 130,
+            (V, MageTemplate.MaxStamina) => 124,
+            (V, MageTemplate.MaxMana) => 136,
+            (S, MageTemplate.WarMagic or MageTemplate.LifeMagic) => 176,
+            (S, MageTemplate.CreatureEnchantment or MageTemplate.ItemEnchantment or MageTemplate.ArcaneLore) => 146,
+            (S, MageTemplate.ManaConversion) => 132,
+            (S, MageTemplate.Run) => 111,
+            (S, MageTemplate.MeleeDefense) => 0,
+            _ => 109,
+        };
+
+        var server = new Server(h, total: 493_060_656, available: pool, table: table,
+            start: t => (Rank(t), t.Kind == S && t.Id == MageTemplate.MeleeDefense),
+            ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = 80, [PlayerQualities.AvailableSkillCreditsProperty] = 10 },
+            classOf: t => t.Id switch { MageTemplate.MeleeDefense => 1u, MageTemplate.WarMagic or MageTemplate.LifeMagic => 3u, _ => 2u },
+            attributeStart: id => id is MageTemplate.Strength or MageTemplate.Coordination or MageTemplate.Quickness ? 10u : 100u,
+            untrainedSkills: [MageTemplate.Alchemy]);
+        var settings = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Sprint();
+        h.State.Policy = CharacterPolicy.Of(settings);
+        h.State.OwnerFigures = OwnerFigures.Of(settings);
+        var q = h.State.Self.Qualities;
+        q.Skills.Remove(Server.Healing); // synthetic extra skill on the general-purpose server
+        var spend = new LevelUpSpend(table, [new CreditLine(MageTemplate.MeleeDefense, 10)], null, h.R.Log);
+        spend.Begin(new View(h));
+        XpSpendRuleTests.Frames(h, server, spend.Tick);
+        Assert.True(spend.Done);
+        Assert.Null(spend.Failure);
+        Assert.Equal([(MageTemplate.MeleeDefense, 10)], server.TrainedSkills);
+        Assert.True(q.TryGetSkill(MageTemplate.MeleeDefense, out var melee));
+        Assert.Equal(SkillRules.TrainedClass, melee.AdvancementClass);
+        output.WriteLine($"Melee Defense {melee.Ranks} ranks, {melee.Experience} XP, {server.Available} unspent from {pool}");
+        Assert.True(melee.Experience >= SkillFloor.FloorXp(493_060_656));
+        Assert.Equal(SkillRules.SpecializedClass, server.ClassOf(S, MageTemplate.LifeMagic));
+        Assert.Equal(1u, server.ClassOf(S, MageTemplate.Alchemy));
+    }
+
     private (ActionHarness H, Server Server, XpSpendRule Rule) Replay(XpTableData table, Func<bool>? standingBot, bool cover = false)
     {
         var h = new ActionHarness();

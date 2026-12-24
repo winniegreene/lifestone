@@ -449,12 +449,20 @@ section of [session.md](session.md).
   Mastery Self of the roll's skill that she knows, and her chance is weighed with it counted.
 - **Alchemy** (M6 D136; confirmed 2026-11-22). Her level-up credits bank. She trains Alchemy from them only when a job
   she takes needs it (the Atlan wand is the first). It is never trained at creation and never granted.
+- **Qwinnie's M7 skill change** uses `downgrade-alchemy = 79` in `[Quests]` and
+  `melee_defense_from_level = 80` in `[Settings]`. At 79 she banks XP, including the Alchemy refund.
+  Once the Atlan wand is recorded complete and Alchemy is trained, the next eligible errand takes her
+  through Eastham and Midhill Cottages to the Temple of Forgetfulness. The usual quest and gear checks
+  still apply. Completing a one-time recipe removes it from the credit order.
+  At 80 she resumes spending. The credit plan trains Melee Defense when she has its ten credits.
+  Newly trained skills get the normal XP floor. If the trip finishes at 80 or later, she checks her
+  credits again that level. A completed downgrade stays completed across logins.
 - **Lockpick** (2026-11-27; session.md section 80, "A skill, a lock, a lever and a deadline"). She trains Lockpick only
   at the start of an ordered quest that needs it (the file's `needs_skill`), and raises it with her unspent experience to
   the level the file asks. Her credit order and her level-up spend never train or raise it, not even by the every-skill
   floor. When her credits or experience fall short, the order is refused and nothing is spent.
 - **Downgrading a skill** (2026-11-27; session.md section 80, "Downgrading a skill"). She lowers a skill one step
-  (specialized to trained, or trained to untrained) only when ordered by name (`downgrade-<skill>`), at the Temple of
+  (specialized to trained, or trained to untrained) when ordered by name (`downgrade-<skill>`), at the Temple of
   Forgetfulness. The Lockpick order never does it for her: short of credits it only refuses. A downgrade is refused,
   with nothing spent, when the skill is untrained, when the game keeps it trained, when an augmentation holds it
   specialized, when a quest she may still run needs it, when she wields something that needs it, and when the

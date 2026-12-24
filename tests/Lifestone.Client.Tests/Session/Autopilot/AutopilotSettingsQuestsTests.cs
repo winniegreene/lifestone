@@ -187,7 +187,9 @@ public sealed class AutopilotSettingsQuestsTests
             Assert.Equal(AutopilotQuestUse.Command, s.Quests[key]);
             Assert.Null(s.QuestLevelsOf(key));
         }
-        Assert.All(first.Quests.Where(q => q.Key != Wand && !byOrder.Contains(q.Key) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        Assert.Equal(new AutopilotQuestLevels(79, null), s.QuestLevelsOf(AutopilotSettingsFile.AlchemyDowngrade));
+        Assert.Equal(80, s.MeleeDefenseFromLevel);
+        Assert.All(first.Quests.Where(q => q.Key != Wand && q.Key != AutopilotSettingsFile.AlchemyDowngrade && !byOrder.Contains(q.Key) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
         Assert.All(AutopilotSettingsFile.SprintQuestsOff, q => Assert.Equal(AutopilotQuestUse.Off, s.Quests[q]));
 
         var rules = AutopilotGroundRules.Of("Autopilot-Qwinnie.ini", s);

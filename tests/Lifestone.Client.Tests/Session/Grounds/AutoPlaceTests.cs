@@ -76,13 +76,13 @@ public sealed class AutoPlaceTests
         return TravelRoutes.Parse(TravelRoutes.FileName, Read(Files(Key, overlay)).TravelJson!);
     }
 
-    /// <summary>The hand travel file with a made-up place of the temple Guardian's landblock 0x7FEE merged in, for the downgrade quests' test.</summary>
-    internal static TravelRoutes GuardianRoutes()
+    /// <summary>A travel file missing the Guardian's landblock, for the no-route refusal.</summary>
+    internal static TravelRoutes WithoutGuardian()
     {
-        var first = Hand.Edge("holtburg-to-network");
-        MapPortal[] world = [P(first.Guid, first.Name, first.Cell, first.Origin, first.DestCell, first.DestOrigin), P(0x70070098, "Portal to the Guardian", 0x00070180, new(75, -60, 0), 0x7FEE0024, new(102.3f, 73.5f, 108))];
-        var (overlay, _) = Make("temple-guardian", 0x7FEE0000, new(92.3f, 93.3f, 106.2f), world);
-        return TravelRoutes.Parse(TravelRoutes.FileName, Read(Files("temple-guardian", overlay)).TravelJson!);
+        var json = JsonNode.Parse(TravelRoutes.ResourceText()!)!;
+        var guardian = json["places"]!.AsArray().Single(p => p!["key"]!.GetValue<string>() == "temple-guardian")!;
+        guardian["landblocks"] = new JsonArray("0x81E9");
+        return TravelRoutes.Parse(TravelRoutes.FileName, json.ToJsonString());
     }
 
     [Fact]

@@ -216,9 +216,10 @@
       "name": "Eastham",
       "landblocks": [
         "0xCE94",
-        "0xCE95"
+        "0xCE95",
+        "0xCC95"
       ],
-      "source": "0xCE94: weenie_properties_position object_Id 42815 position_Type 2 (facility-hub-to-eastham): destination; 0xCE95: landblock_instance guid 0x7CE95089 (weenie 43065, eastham-to-network): cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+      "source": "0xCE94: weenie_properties_position object_Id 42815 position_Type 2 (facility-hub-to-eastham): destination; 0xCE95: landblock_instance guid 0x7CE95089 (weenie 43065, eastham-to-network): cell; 0xCC95: Midhill Cottages Portal 0x7CC9500B; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
       "key": "new-colier",
@@ -428,6 +429,15 @@
         "0xCB64"
       ],
       "source": "0xCB64: weenie_properties_position object_Id 14273 position_Type 2 (sawato-to-mire-hill): destination 0xCB640024; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+    },
+    {
+      "key": "temple-guardian",
+      "name": "Guardian of the Temple of Forgetfulness",
+      "landblocks": [
+        "0x81E9",
+        "0x7FEE"
+      ],
+      "source": "Midhill Cottages Portal (15175) drops in 0x81E9, then walk to Guardian 22754 at landblock_instance 0x77FEE000, checked by TravelRoutesSqlTests. The offline walk from Holtburg reached all four legs."
     }
   ],
   "edges": [
@@ -460,6 +470,66 @@
       "max_level": null,
       "bitmask": 129,
       "source": "landblock_instance guid 0x7A9B4080 (weenie_Class_Id 43065, Portal to Town Network): cell and origin; weenie_properties_position object_Id 43065 position_Type 2: destination; weenie_properties_int object_Id 43065 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
+      "key": "network-to-eastham",
+      "name": "Eastham Portal",
+      "from": "town-network",
+      "to": "eastham",
+      "wcid": 42815,
+      "guid": "0x7000707B",
+      "cell": "0x00070161",
+      "origin": {
+        "x": 86.4907,
+        "y": -20.0299,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0.707107,
+        "x": 0,
+        "y": 0,
+        "z": -0.707107
+      },
+      "dest_cell": "0xCE940035",
+      "dest_origin": {
+        "x": 151.053,
+        "y": 112.61,
+        "z": 17.417
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "AutoPlace.Overlay from MapWorld.Portals: landblock_instance guid 0x7000707B (weenie_Class_Id 42815, Eastham Portal): cell, origin and facing; weenie_properties_position object_Id 42815 position_Type 2: destination; weenie_properties_int types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)"
+    },
+    {
+      "key": "eastham-to-temple-guardian",
+      "name": "Midhill Cottages Portal",
+      "from": "eastham",
+      "to": "temple-guardian",
+      "wcid": 15175,
+      "guid": "0x7CC9500B",
+      "cell": "0xCC95000C",
+      "origin": {
+        "x": 45.0225,
+        "y": 90.52,
+        "z": 20.005
+      },
+      "facing": {
+        "w": 0.658522,
+        "x": 0,
+        "y": 0,
+        "z": -0.752562
+      },
+      "dest_cell": "0x81E9001D",
+      "dest_origin": {
+        "x": 89.847,
+        "y": 113.437,
+        "z": 118.398
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "AutoPlace.Overlay from MapWorld.Portals: landblock_instance guid 0x7CC9500B (weenie_Class_Id 15175, Midhill Cottages Portal): cell, origin and facing; weenie_properties_position object_Id 15175 position_Type 2: destination; weenie_properties_int types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit)"
     },
     {
       "key": "network-to-refuge",

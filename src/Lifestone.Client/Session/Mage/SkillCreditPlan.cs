@@ -50,7 +50,7 @@ public sealed record CreditLine(uint Skill, int Cost);
 /// <para><b>The rule.</b> The order's first skill the character holds untrained is the next; it is trained when the credits cover its cost, else the plan waits for the difference (a later, cheaper skill is not trained first:
 /// the order is the template's). A skill the order names that the character already holds trained or specialised is skipped. Only a trained class is bought: specialising after creation is not part of the plan (an unpaid
 /// specialisation is left out of the order).</para>
-/// <para><b>Never.</b> Melee Defense (D5: the traditional mage soaks the damage) is never in the order, whatever the creation's lines say.</para>
+/// <para>Melee Defense stays out of the creation order. Only an explicit training level can add it to the climber's later spends.</para>
 /// <para><b>On a need.</b> M6 14 D136 (the owner's ruling, 2026-11-13, amending D132's rule of Alchemy as soon as the credits reach its cost): Alchemy (<see cref="MageTemplate.ClimberCreditsOnNeed"/>) joins the order, last, at the SkillTable's
 /// trained cost the creation read, only when a job needs it (<see cref="OrderOf"/>'s <c>needed</c>); until then the credits bank. Never before the creation's lines, whatever they say; never raised with experience (it is not on
 /// <see cref="MageTemplate.ClimberSpendSkills"/>: the raises are the wand chain's).</para>
@@ -100,13 +100,14 @@ public static class SkillCreditPlan
     /// <param name="order">The credit order (<see cref="OrderOf"/>).</param>
     /// <param name="credits">The character's available skill credits.</param>
     /// <param name="trained">Whether the character holds a skill trained or specialised.</param>
-    public static CreditStep Next(IReadOnlyList<CreditLine> order, int credits, Func<uint, bool> trained)
+    /// <param name="allowMeleeDefense">True only when the owner's training level has arrived.</param>
+    public static CreditStep Next(IReadOnlyList<CreditLine> order, int credits, Func<uint, bool> trained, bool allowMeleeDefense = false)
     {
         ArgumentNullException.ThrowIfNull(order);
         ArgumentNullException.ThrowIfNull(trained);
         foreach (var line in order)
         {
-            if (Never.Contains(line.Skill) || trained(line.Skill))
+            if ((Never.Contains(line.Skill) && !(allowMeleeDefense && line.Skill == MageTemplate.MeleeDefense)) || trained(line.Skill))
             {
                 continue;
             }
