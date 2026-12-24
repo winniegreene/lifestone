@@ -190,14 +190,13 @@ internal static class SwingReach
         return null;
     }
 
-    /// <summary>Whether a body at <paramref name="at"/> stands in his way from <paramref name="from"/>, up to where he and the target touch. Bodies touch at their physics radii.</summary>
+    /// <summary>Whether a body at <paramref name="at"/> stands in his way from <paramref name="from"/>, up to where he and the target touch.</summary>
     private static bool Meets(in Pair pair, in CellFrame from, in CellFrame at, in ShotBody body)
     {
-        var me = PhysicsShotCheck.SweptRadius(pair.Me);
         var way = from.GetOffset(pair.There);
-        var end = way * ToTouch(in pair, way, me + PhysicsShotCheck.SweptRadius(pair.It));
+        var end = way * ToTouch(in pair, way);
         var place = from.GetOffset(at);
-        var (centre, to, radii) = (new Vector2(place.X, place.Y), new Vector2(end.X, end.Y), me + PhysicsShotCheck.SweptRadius(in body));
+        var (centre, to, radii) = (new Vector2(place.X, place.Y), new Vector2(end.X, end.Y), PhysicsShotCheck.SweptRadius(pair.Me) + PhysicsShotCheck.SweptRadius(in body));
         return NpcBodies.SegmentDistance(centre, Vector2.Zero, to) < radii && NpcBodies.SharesHeight(centre, place.Z, body.Height, radii, Vector2.Zero, 0f, to, end.Z);
     }
 
@@ -277,15 +276,16 @@ internal static class SwingReach
     private static CellFrame Short(in Pair pair, in CellFrame from)
     {
         var way = from.GetOffset(pair.There);
-        return Off(pair.There, way * (ToTouch(in pair, way, pair.Me.Radius + pair.It.Radius) - 1f));
+        return Off(pair.There, way * (ToTouch(in pair, way) - 1f));
     }
 
     /// <summary>
-    /// The share of <paramref name="way"/> before the two bodies touch: nearer than <paramref name="radii"/>, and the upper one's feet no higher than the lower one's head. The one sphere of <see cref="IShotCheck.SweepPlayer"/> leaves the same
-    /// piece of his body out at the head and at the feet, so it goes that much farther; else it would stop short of the floor between two storeys.
+    /// The share of <paramref name="way"/> before the two bodies touch: nearer than their physics radii together, and the upper one's feet no higher than the lower one's head. The one sphere of <see cref="IShotCheck.SweepPlayer"/> leaves the
+    /// same piece of his body out at the head and at the feet, so it goes that much farther; else it would stop short of the floor between two storeys.
     /// </summary>
-    private static float ToTouch(in Pair pair, Vector3 way, float radii)
+    private static float ToTouch(in Pair pair, Vector3 way)
     {
+        var radii = PhysicsShotCheck.SweptRadius(pair.Me) + PhysicsShotCheck.SweptRadius(pair.It);
         var flat = new Vector2(way.X, way.Y).Length();
         var rise = MathF.Abs(way.Z);
         var height = (way.Z > 0f ? pair.Me.Height : pair.It.Height) - MathF.Max(0f, (pair.Me.Height / 2f) - PhysicsShotCheck.SweptRadius(pair.Me));
