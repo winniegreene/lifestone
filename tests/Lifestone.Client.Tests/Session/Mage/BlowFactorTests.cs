@@ -27,12 +27,7 @@ public sealed class BlowFactorTests
     /// <summary>A blow on him, with what <paramref name="stands"/> says on his pieces.</summary>
     private static BlowFactor Blow(SwordsmanPassRig t, uint types, BlowFactor.OnPiece? stands = null, ImmutableArray<EnchantmentDesc>? registry = null)
     {
-        foreach (var piece in t.Pieces.Append(t.Shield))
-        {
-            t.View.Actions.Identify(piece);
-            t.Tick();
-        }
-
+        t.Examine();
         return new BlowFactor(t.State, t.Shield, types, registry ?? [], stands ?? ((_, _, value) => value));
     }
 

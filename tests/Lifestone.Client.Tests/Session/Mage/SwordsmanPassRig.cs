@@ -127,6 +127,18 @@ internal sealed class SwordsmanPassRig
 
     public BuffCycle Pass() => BuffPasses.Pass(View, Caster.Table, Options, R.H.Log);
 
+    /// <summary>What he wears and the shield are examined, as after the start audit.</summary>
+    public void Examine()
+    {
+        uint[] all = [.. Pieces, Shield];
+        foreach (var piece in all)
+        {
+            View.Actions.Identify(piece);
+        }
+
+        Assert.True(While(_ => !all.All(piece => State.Appraisals.TryGet(piece, out var a) && !a.IsNotFound), 60), "a piece is not examined");
+    }
+
     public static ProfileLine? LineOf(uint spell) => CharacterRole.Fighter.Buffs.Lines.FirstOrDefault(l => l.Spells.Any(s => s.Id == spell));
 
     /// <summary>One frame of the server, then one of the client.</summary>

@@ -47,7 +47,7 @@ public sealed partial class AutopilotSwordsmanTests
 
     /// <summary>
     /// Home after the bot's round with lines of his own due. An empty pool pays for none of them: he goes out at once with what he has, his weapon and shield stay in his hands, and the panel says why. The other row is the same evening
-    /// with his mana full.
+    /// with his mana full. A trip that ends at home asks the same (<see cref="JourneyFacts.PassAtHomeDue"/>).
     /// </summary>
     [Theory]
     [InlineData(0u, false)]
@@ -55,6 +55,8 @@ public sealed partial class AutopilotSwordsmanTests
     public void At_home_after_the_bots_round_an_empty_pool_begins_no_pass(uint mana, bool pass)
     {
         var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (prime, context) = (w.Prime!, (JourneyContext?)null);
+        w.Prime = c => prime(context = c);
         w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 60, mana));
         DirkAndShieldInHand(hands);
         HasLinesToCast(w, hands);
@@ -81,6 +83,7 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal(pass, kinds.Contains(StationKinds.Buff));
         Assert.Equal(!pass, said.Any(p => p.Why == AutopilotPlain.BuffsUnpaidWhy));
         Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith(AutopilotScenario.OwnPassPrefix + "passed over: the mana does not pay for the lines that are due: ", StringComparison.Ordinal)));
+        Assert.Equal(pass, context!.Facts.PassAtHomeDue!(w.Trip.View) is not null);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
     }
 
