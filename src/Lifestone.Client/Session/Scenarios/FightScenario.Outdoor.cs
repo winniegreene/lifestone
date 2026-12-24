@@ -17,6 +17,8 @@ namespace Lifestone.Client.Session.Scenarios;
 /// </summary>
 public sealed partial class FightScenario
 {
+    internal int OutdoorStops => (_walk as OutdoorFightWalk)?.StopsVisited ?? 0;
+
     private readonly IReadOnlyList<GroundTarget> _targets;
     private int _bandLevel = -1;
     private IReadOnlyList<uint> _bandWcids = [];

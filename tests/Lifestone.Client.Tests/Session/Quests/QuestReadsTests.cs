@@ -10,6 +10,20 @@ namespace Lifestone.Client.Tests.Session.Quests;
 /// </summary>
 public sealed class QuestReadsTests
 {
+    [Fact]
+    public void A_long_talk_stays_open_only_for_the_same_npc_until_the_last_clue_or_a_bounded_silence()
+    {
+        const uint npc = 0x800028D3;
+        ChatLine Clue(double time) => new(time, ChatKind.Tell, 3, "Kleeoh", npc, "A clue");
+        var chat = Chat(Clue(7), Tell("unrelated") with { Time = 8 }, Clue(8) with { SenderGuid = npc + 1 });
+        double Left(ChatLog lines, double now, long mark = 0) => QuestReads.TalkWaitLeft(lines, mark, npc, "Kleeoh", 0, now, 8);
+        Assert.Equal(7, Left(chat, 8));
+        Assert.Equal(0, Left(chat, 8, 1));
+        Assert.Equal(0, Left(chat, 15));
+        Assert.Equal(6, Left(Chat(Clue(25) with { SenderGuid = 0 }), 27));
+        Assert.Equal(0, Left(Chat(Clue(44)), 45));
+    }
+
     private const string Brighteyes = "Brighteyes, the Tailor";
 
     private static ChatLine System(string text) => new(0, ChatKind.System, 1, null, 0, text);

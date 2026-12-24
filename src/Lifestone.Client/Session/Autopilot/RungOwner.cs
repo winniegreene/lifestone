@@ -95,6 +95,8 @@ public sealed record RungAsk(int Level, uint? Cell, PlayerQualities Qualities, F
     /// <summary>Why a ground failed her and is set aside for one buff cycle (<see cref="ApproachHolds.GivenUpOf"/>), or null: a kill task's ground that is set aside is not steered to (<see cref="RungOwner.Decide"/>); null: none is.</summary>
     public Func<string, string?>? SetAsideOf { get; init; }
 
+    internal Func<string, bool>? Resting { get; init; }
+
     /// <summary>
     /// M6 sprint (the owner's decision of 2026-11-18: the vitae burnt first, the corpse after): why a rung's key or a ground's key is held for the vitae burn after a death (<see cref="VitaeBurn.HeldWhy"/>), or null: none. Every check reads it, a way out
     /// too: a held rung is never chosen, and she hunts the rung below it (<c>vitae-held:&lt;rung&gt;</c>), a ground she has climbed through.
@@ -194,6 +196,10 @@ public sealed record RungGateRead(RungGate Gate, IReadOnlyList<GateCondition> Co
 /// <param name="Gates">The gates read, in the order they were asked.</param>
 public sealed record RungChoice(LadderDecision Decision, HuntingGround? Ground, int HeldLevel, string Reason, string Why, IReadOnlyList<RungGateRead> Gates)
 {
+    /// <summary>An armed daily has won the normal ground choice and needs a move from the current hunt.</summary>
+    internal bool ResumesDaily => KillTask is { Steers: true } task && DailyQuests.Is(task.Key)
+        && Decision.Kind == LadderStepKind.Moved && Decision.Rung?.GroundKey == task.Ground;
+
     /// <summary>True when the chosen rung's own gate was read and is open: a run built below it moves on, which is no mismatch.</summary>
     public bool Opened => Decision.Rung is { } rung && Gates.Any(g => g.Gate.Rung == rung.Key && g.Open);
 
@@ -667,6 +673,11 @@ public static class RungOwner
         if (ask.SetAsideOf?.Invoke(task.Ground) is { } aside)
         {
             return own with { KillTask = new KillTaskRead(task.Key, task.Ground, null, $"set-aside: {task.Ground} failed her and is set aside for one buff cycle: {aside}", null, false) };
+        }
+
+        if (ask.Resting?.Invoke(task.Ground) == true)
+        {
+            return own with { KillTask = new KillTaskRead(task.Key, task.Ground, null, "a full circuit gave no credit, hunting elsewhere while targets return", null, false) };
         }
 
         if (KillTaskRefusal(ladder, task.Ground, ask.Level, out var gate, GatesIgnored(ask), task.DailyOn) is { } refused)
@@ -1753,7 +1764,7 @@ public static class RungOwner
         return ground;
     }
 
-    /// <summary>The rung's move-on, when its level is reached on the level the gates left and the cycle's check would change something (<see cref="AutopilotScenario.MoveOnDue"/>), else null.</summary>
+    /// <summary>A daily's return, an early move or the rung change due at the level the gates allow. Otherwise null.</summary>
     /// <param name="ladder">The ladder.</param>
     /// <param name="rung">The rung the run is on.</param>
     /// <param name="choice">This class's answer.</param>
@@ -1763,6 +1774,13 @@ public static class RungOwner
     {
         ArgumentNullException.ThrowIfNull(rung);
         ArgumentNullException.ThrowIfNull(choice);
+        // A retreat can leave a daily on a fallback hunt in the same level band.
+        // Use the choice that already checked the hold, priority and ground restrictions.
+        if (choice.ResumesDaily)
+        {
+            return choice.Decision;
+        }
+
         if (choice.Decision is { Kind: LadderStepKind.Moved, Reason: AutopilotScenario.AheadReason, Rung: { } next } && next.Key != rung.Key)
         {
             return choice.Decision; // M6 14 (D135): the rung after the band's, before her level reaches the move-on level: its portal admits her and its gate reads open

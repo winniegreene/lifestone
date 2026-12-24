@@ -1,0 +1,150 @@
+{
+  "key": "aidene-iron-spined-chittick-kill-task",
+  "name": "Iron Spined Chittick Kill Task",
+  "giver": {
+    "wcid": 31645,
+    "name": "Aidene"
+  },
+  "start": {
+    "name": "Aidene in Oolutanga's Refuge",
+    "cell": "0xF6810040",
+    "point": null
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Visit Aidene in Oolutanga's Refuge",
+      "place": {
+        "name": "Aidene in Oolutanga's Refuge",
+        "cell": "0xF6810040",
+        "point": [
+          177.943,
+          184.554,
+          54.764
+        ]
+      },
+      "target": {
+        "wcid": 31645,
+        "name": "Aidene"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World landblock_instance 0x7F681005, weenie 31645. Portal 43002 leads to the Refuge.",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Ask Aidene for the hunt",
+      "place": null,
+      "target": {
+        "wcid": 31645,
+        "name": "Aidene"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Track down and slay 50 of the terrible Iron-Spined Chitticks",
+        "stamp": null,
+        "item": null
+      },
+      "source": "Use 51799 checks the timer. Emote 51805 sets the counter, 51802 reports 1 to 49 kills and 51800 asks the player to wait.",
+      "todo": null,
+      "armed_reply": "I see that the hunt is progressing!",
+      "wait_reply": "Give them a day to replenish their numbers"
+    },
+    {
+      "kind": "kill",
+      "what": "Hunt 50 Iron Spined Chitticks",
+      "place": null,
+      "target": {
+        "wcid": 22506,
+        "name": "Iron Spined Chittick"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Your task is complete!",
+        "stamp": null,
+        "item": null
+      },
+      "source": "Quest 3415 IronSpinedChittickKills has max_Solves 50. Only 22506 has that KillQuest (weenie_properties_string type 45).",
+      "todo": null,
+      "count": 50,
+      "ground": "tusker-island-chitticks",
+      "alternate_ground": "tusker-food-storage"
+    },
+    {
+      "kind": "go",
+      "what": "Return to Aidene in Oolutanga's Refuge",
+      "place": {
+        "name": "Aidene in Oolutanga's Refuge",
+        "cell": "0xF6810040",
+        "point": [
+          177.943,
+          184.554,
+          54.764
+        ]
+      },
+      "target": {
+        "wcid": 31645,
+        "name": "Aidene"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World landblock_instance 0x7F681005, weenie 31645. Portal 43002 leads to the Refuge.",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Collect the reward from Aidene",
+      "place": null,
+      "target": {
+        "wcid": 31645,
+        "name": "Aidene"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Congratulations! You are now truly an Iron-Spined Chittick Immolator!",
+        "stamp": null,
+        "item": null
+      },
+      "source": "Emote 51801 stamps the wait, clears the counter, awards XP and grants the title and item before this last line.",
+      "todo": null
+    }
+  ],
+  "done": {
+    "reply": "Congratulations! You are now truly an Iron-Spined Chittick Immolator!",
+    "stamp": null,
+    "item": null
+  },
+  "timer_seconds": 72000,
+  "level": {
+    "min": 53,
+    "max": null,
+    "early_hunt": {
+      "before_level": 90,
+      "health": 220,
+      "bolt_element": "pierce",
+      "spell_level": 6,
+      "protection_seconds": 1320,
+      "companion_wcid": 22747
+    }
+  },
+  "experience": {
+    "amount": 59000000,
+    "kind": "fixed",
+    "max": null,
+    "percent": null,
+    "source": "ACE World weenie_properties_emote_action 51801, type 62, amount_64 59000000."
+  },
+  "sources": [
+    "ACE World v0.9.296, quest 3416 IronSpinedChittickTask. Its min_Delta is 72000 seconds.",
+    "Aidene has no level check. The Facility Hub portal requires level 40. From 53 to 89 require the live mixed hunt check. The protected level-53 mage finished 15999 of 16000 FightSim trials across eight island groups. The companion is a Reaper."
+  ]
+}

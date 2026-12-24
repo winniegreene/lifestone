@@ -40,6 +40,18 @@
       "source": "0x0007: weenie_properties_position object_Id 43065 position_Type 2 (holtburg-to-network): destination; landblock_instance guid 0x70007079 (weenie 43002, network-to-refuge): cell (+16 more); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
+      "key": "behind-the-waterfall",
+      "name": "Behind the Waterfall",
+      "landblocks": ["0x6044"],
+      "source": "TravelRoutesSqlTests checks ACE World weenie_properties_position 22651 type 2 and landblock_instance 0x76044003."
+    },
+    {
+      "key": "tusker-warriors-lair",
+      "name": "Tusker Warrior's Lair",
+      "landblocks": ["0x6043"],
+      "source": "TravelRoutesSqlTests checks ACE World weenie_properties_position 22704 type 2 and landblock_instance 0x76043017."
+    },
+    {
       "key": "island",
       "name": "Tusker Island's surface (Oolutanga's Refuge, the Facility Hub drops and the dungeons' Surface exits)",
       "landblocks": [
@@ -56,6 +68,7 @@
         "0xFA7F",
         "0xF07F",
         "0xEA7B",
+        "0xEA74",
         "0xEF7F",
         "0xF97E",
         "0xF47C",
@@ -123,7 +136,13 @@
         "0xFB7F",
         "0xFB80"
       ],
-      "source": "0xF682: weenie_properties_position object_Id 43002 position_Type 2 (network-to-refuge): destination; landblock_instance guid 0x7F682018 (weenie 42852, refuge-to-network): cell (+1 more); 0xF681: landblock_instance guid 0x7F681000 (weenie 22725, the Refuge's Healer): cell 0xF6810000; 0xF981: weenie_properties_position object_Id 42177 position_Type 2 (hub-burrow): destination; 0xF97F: weenie_properties_position object_Id 42181 position_Type 2 (hub-lodge): destination; weenie_properties_position object_Id 42178 position_Type 2 (hub-cave): destination; 0xF880: weenie_properties_position object_Id 42179 position_Type 2 (hub-cavern): destination; 0xF67B: weenie_properties_position object_Id 42175 position_Type 2 (hub-abode): destination; 0xF77E: weenie_properties_position object_Id 42180 position_Type 2 (hub-habitat): destination; 0xF67C: weenie_properties_position object_Id 42182 position_Type 2 (hub-quarters): destination; 0xF07E: weenie_properties_position object_Id 42176 position_Type 2 (hub-barracks): destination; 0xF982: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xFA7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xF07F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEA7B: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEF7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests; M6 14 armory: the Tusker Armory's Surface 22658 drops at 0xEF7F000B); 0xF97E: the Tusker Retreat's entry portal (landblock_instance guid 0x7F97E000, weenie 22694) and the destination of its Surface exit (weenie_properties_position object_Id 22695 position_Type 2: 0xF97E0035; M6 retreat); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28); 64 landblocks more (the island's surface outside any portal's landblock): the encounter rows of the island's generators (the danger_cells tables, each cell an encounter row checked by TravelRoutesSqlTests Every_danger_table_is_what_the_pinned_world_SQL_holds), where she stands on the island with no Lifestone Recall (m6r7 one-window.log 2026-12-08T03:58:39Z: 0xF87F had no way home)"
+      "source": "0xEA74: landblock_instance guid 0x7EA74000 (weenie 22651, Behind the Waterfall). 0xF682: weenie_properties_position object_Id 43002 position_Type 2 (network-to-refuge): destination; landblock_instance guid 0x7F682018 (weenie 42852, refuge-to-network): cell (+1 more); 0xF681: landblock_instance guid 0x7F681000 (weenie 22725, the Refuge's Healer): cell 0xF6810000; 0xF981: weenie_properties_position object_Id 42177 position_Type 2 (hub-burrow): destination; 0xF97F: weenie_properties_position object_Id 42181 position_Type 2 (hub-lodge): destination; weenie_properties_position object_Id 42178 position_Type 2 (hub-cave): destination; 0xF880: weenie_properties_position object_Id 42179 position_Type 2 (hub-cavern): destination; 0xF67B: weenie_properties_position object_Id 42175 position_Type 2 (hub-abode): destination; 0xF77E: weenie_properties_position object_Id 42180 position_Type 2 (hub-habitat): destination; 0xF67C: weenie_properties_position object_Id 42182 position_Type 2 (hub-quarters): destination; 0xF07E: weenie_properties_position object_Id 42176 position_Type 2 (hub-barracks): destination; 0xF982: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xFA7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xF07F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEA7B: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests); 0xEF7F: the destination of an island dungeon's Surface exit portal (weenie_properties_position object_Id 22664, 22689, 22666, 22668, 22655, 22679, 22693, 22662, 22681, 22658 position_Type 2; the list in TravelRoutesSqlTests; M6 14 armory: the Tusker Armory's Surface 22658 drops at 0xEF7F000B); 0xF97E: the Tusker Retreat's entry portal (landblock_instance guid 0x7F97E000, weenie 22694) and the destination of its Surface exit (weenie_properties_position object_Id 22695 position_Type 2: 0xF97E0035; M6 retreat); checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28); 64 landblocks more (the island's surface outside any portal's landblock): the encounter rows of the island's generators (the danger_cells tables, each cell an encounter row checked by TravelRoutesSqlTests Every_danger_table_is_what_the_pinned_world_SQL_holds), where she stands on the island with no Lifestone Recall (m6r7 one-window.log 2026-12-08T03:58:39Z: 0xF87F had no way home)"
+    },
+    {
+      "key": "kleeoh-coast",
+      "name": "Kleeoh on western Tusker Island",
+      "landblocks": ["0xF07E", "0xEB7C"],
+      "source": "TravelRoutesSqlTests checks the Facility Hub Barracks portal 42176 drop in F07E. ACE World landblock_instance 0x7EB7C001 places Kleeoh in EB7C."
     },
     {
       "key": "facility-hub",
@@ -1335,6 +1354,75 @@
       "max_level": null,
       "bitmask": 49,
       "source": "landblock_instance guid 0x78A02076 (weenie_Class_Id 42176, Tusker Barracks): cell and origin; weenie_properties_position object_Id 42176 position_Type 2: destination; weenie_properties_int object_Id 42176 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
+      "key": "hub-kleeoh",
+      "name": "Facility Hub: Tusker Barracks",
+      "from": "facility-hub",
+      "to": "kleeoh-coast",
+      "wcid": 42176,
+      "guid": "0x78A02076",
+      "cell": "0x8A02011E",
+      "origin": {
+        "x": 80,
+        "y": -40,
+        "z": -12.0504
+      },
+      "facing": {
+        "w": 1,
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "dest_cell": "0xF07E0040",
+      "dest_origin": {
+        "x": 171.613,
+        "y": 188.834,
+        "z": 10.9496
+      },
+      "min_level": 40,
+      "max_level": null,
+      "bitmask": 49,
+      "source": "landblock_instance guid 0x78A02076 (weenie_Class_Id 42176, Tusker Barracks): cell and origin; weenie_properties_position object_Id 42176 position_Type 2: destination; weenie_properties_int object_Id 42176 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
+      "key": "island-to-waterfall",
+      "name": "Behind the Waterfall",
+      "from": "island",
+      "to": "behind-the-waterfall",
+      "wcid": 22651,
+      "guid": "0x7EA74000",
+      "cell": "0xEA740000",
+      "origin": { "x": 111.171, "y": 118.111, "z": 79.5765 },
+      "facing": { "w": -0.999749, "x": 0, "y": 0, "z": -0.022382 },
+      "dest_cell": "0x604401E4",
+      "dest_origin": { "x": 10, "y": -90, "z": 0.005 },
+      "min_level": 80,
+      "max_level": null,
+      "bitmask": 49,
+      "quest_restriction": "KingOolutangaEnter",
+      "walk_in": [
+        { "cell": "0xEA740025", "origin": { "x": 111.5, "y": 107.5, "z": 80 }, "why": "Approach from the south on the flat shelf. The cliff starts at y 120, across the portal's facing point." },
+        { "cell": "0xEA740025", "origin": { "x": 111.5, "y": 113.5, "z": 80 }, "why": "Stop within five metres on the shelf and approach the portal from here." }
+      ],
+      "source": "ACE World landblock_instance 0x7EA74000 gives the portal in 0xEA74 and its rotation. For 22651 see weenie_properties_position type 2, weenie_properties_int types 86, 87 and 111 and weenie_properties_string type 37."
+    },
+    {
+      "key": "waterfall-to-warriors-lair",
+      "name": "Tusker Warrior's Lair",
+      "from": "behind-the-waterfall",
+      "to": "tusker-warriors-lair",
+      "wcid": 22704,
+      "guid": "0x76044003",
+      "cell": "0x60440108",
+      "origin": { "x": 89.9254, "y": -93.643, "z": -35.995 },
+      "facing": { "w": 0.020795, "x": 0, "y": 0, "z": 0.999784 },
+      "dest_cell": "0x604304F5",
+      "dest_origin": { "x": 40, "y": -63.1219, "z": 6.005 },
+      "min_level": 80,
+      "max_level": null,
+      "bitmask": 49,
+      "source": "ACE World landblock_instance 0x76044003 gives the portal and rotation. For 22704 see weenie_properties_position type 2 and weenie_properties_int types 86, 87 and 111."
     },
     {
       "key": "hub-cavern",
@@ -3682,6 +3770,58 @@
             "source": "straight line on global x/y (landblock index * 192 + local) from the last drop 0x2681001D to the entry portal's landblock_instance row (guid 0x72A80000, weenie 22696); a hint: the run is planned at run time from the profile's entry front point; facing: the entry row's angles_W/X/Y/Z"
           },
           "note": "used when the profile's tie record is not tied (D50: a tied tie record recalls to the portal instead); the plateau drop is z 240, the portal z 70, a descent"
+        }
+      ]
+    },
+    "tusker-food-storage": {
+      "routes": [
+        {
+          "key": "by-waterfall",
+          "start": "holtburg",
+          "steps": [
+            { "edge": "holtburg-to-network", "walk_m": 80.0 },
+            { "edge": "network-to-facility-hub", "walk_m": 43.2 },
+            { "edge": "hub-barracks", "walk_m": 54.3 },
+            { "edge": "island-to-waterfall", "walk_m": 2330.9 },
+            { "edge": "waterfall-to-warriors-lair", "walk_m": 80.0 }
+          ],
+          "run": {
+            "to": {
+              "wcid": 22671,
+              "name": "Tusker Food Storage",
+              "guid": "0x76043017",
+              "cell": "0x60430192",
+              "origin": { "x": 191.157, "y": -111.192, "z": -41.995 },
+              "facing": { "w": -0.375659, "x": 0, "y": 0, "z": 0.926758 }
+            },
+            "metres": 158.6,
+            "source": "Straight line in x/y from weenie_properties_position 22704 type 2 to landblock_instance 0x76043017, which gives the entry position and rotation."
+          },
+          "note": "The portal Behind the Waterfall requires KingOolutangaEnter. Descend through Tusker Warrior's Lair to the Food Storage portal."
+        }
+      ]
+    },
+    "tusker-island-chitticks": {
+      "routes": [
+        {
+          "key": "by-barracks",
+          "start": "holtburg",
+          "steps": [
+            { "edge": "holtburg-to-network", "walk_m": 80.0 },
+            { "edge": "network-to-facility-hub", "walk_m": 43.2 },
+            { "edge": "hub-barracks", "walk_m": 54.3 }
+          ],
+          "run": null,
+          "via": {
+            "below_level": 275,
+            "points": [
+              { "cell": "0xF07E0013", "origin": { "x": 70, "y": 62, "z": 0 }, "why": "Leave the Barracks drop to the southwest, clear of the row of camps to the west." },
+              { "cell": "0xED7E001A", "origin": { "x": 92, "y": 34, "z": 0 }, "why": "Cross the shallows south of the encounters along the inlet." },
+              { "cell": "0xED7E0018", "origin": { "x": 60, "y": 181, "z": 0 }, "why": "Turn north before crossing to the gap on the west beach." }
+            ],
+            "source": "ACE World v0.9.296 encounter positions and the terrain walk from hub-barracks. In the offline walk, four generators are within 28 m of the approach. The old direct run to EC7E passed fourteen."
+          },
+          "note": "Use the Barracks surface drop and cross the inlet to the first casting position in EC7F."
         }
       ]
     },

@@ -1,0 +1,2019 @@
+{
+  "key": "tusker-food-storage",
+  "name": "Tusker Food Storage",
+  "kind": "dungeon",
+  "sources": {
+    "landblocks": "the dats: landblock 0x5E44 (GroundDraft)",
+    "arrival": "the pinned world SQL v0.9.296: weenie 22671's Destination (PositionType 2) is the arrival cell 0x5E440367 (GroundDraft)",
+    "walk": "Use the Tusker Holding doorway lean and leg limits.",
+    "storeys": "the dats (GroundDraft.Cells): every cell the arrival 0x5E440367 reaches over the doorways RoomGraph.IsPassable accepts at lean 0.3, grouped by origin z; 545 walkable cells in 9 storeys of 638; 93 floorless and 0 unreached pocket cells left out",
+    "no_go": "The exit portal 22650 in 0x5E440101 leads to 0x5F4301D6 (ACE World landblock_instance and weenie_properties_position).",
+    "targets": "GroundDraft reads each linked creature's attributes and damage types from ACE World. Only 22506 has IronSpinedChittickKills in weenie_properties_string type 45. Avoid voluntary pulls of the other six kinds even where the route crosses their rooms. The bestiary supplies health, magic defence, XP and drain resistance.",
+    "level_band": "Iron Spined Chittick 22506 is level 115 (weenie_properties_int type 25).",
+    "portal": "none: the entry portal, weenie 22671 Tusker Food Storage (guid 0x76043017), has PortalBitmask 0x31 (PropertyInt 111), which carries NoRecall (0x20, ACE.Entity/Enum/PortalBitmask.cs:15 @95ef426d), and ACE's Portal.NoTie is NoRecall (Portal_Properties.cs:14-16), so it cannot be tied and the ground has no tie record (the entry section holds its place)",
+    "home": "Use the Tusker Holding mage kit (tusker-holding.json, home).",
+    "vendors": "Use the Tusker Holding mage kit (tusker-holding.json, vendors).",
+    "spell_plan": "Use the Tusker Holding mage kit (tusker-holding.json, spell_plan).",
+    "components": "Use the Tusker Holding mage kit (tusker-holding.json, components).",
+    "supplies": "Use the Tusker Holding mage kit (tusker-holding.json, supplies).",
+    "hold_spots": "Visit all eight rooms with Iron Spined Chitticks.",
+    "respawn": "the pinned world SQL v0.9.296: every generator instance of the landblock, its delay from its first profile row (weenie_properties_generator) and its tick from RegenerationInterval (PropertyFloat 41); its slots are its landblock_instance_link children (cell, wcid), or its profile rows' creatures",
+    "tour": "GroundDraft.FirstTour restricted to the ten slots of 22506 linked to generator 4219. Two rooms each hold two slots.",
+    "outdoor": "none: a dungeon"
+  },
+  "landblocks": [
+    "0x5E44"
+  ],
+  "arrival": {
+    "cell": "0x5E440367",
+    "origin": {
+      "x": 110.288,
+      "y": -147.132,
+      "z": 0.005
+    },
+    "heading": {
+      "w": 1,
+      "z": 0
+    }
+  },
+  "walk": {
+    "doorway_lean": 0.3,
+    "stop_within_m": 1.0,
+    "stop_dwell_s": 0.25,
+    "leg_s": 90
+  },
+  "storeys": [
+    {
+      "name": "z 0",
+      "z_min": 0,
+      "z_max": 0,
+      "cells": [
+        "0x5E44034C",
+        "0x5E44034D",
+        "0x5E44034E",
+        "0x5E44034F",
+        "0x5E440350",
+        "0x5E440351",
+        "0x5E440352",
+        "0x5E440353",
+        "0x5E440354",
+        "0x5E440355",
+        "0x5E440356",
+        "0x5E440357",
+        "0x5E440358",
+        "0x5E440359",
+        "0x5E44035A",
+        "0x5E44035B",
+        "0x5E44035C",
+        "0x5E44035D",
+        "0x5E44035E",
+        "0x5E44035F",
+        "0x5E440360",
+        "0x5E440361",
+        "0x5E440362",
+        "0x5E440363",
+        "0x5E440364",
+        "0x5E440365",
+        "0x5E440366",
+        "0x5E440367",
+        "0x5E440368",
+        "0x5E440369",
+        "0x5E44036A",
+        "0x5E44036B",
+        "0x5E44036C",
+        "0x5E44036D",
+        "0x5E44036E",
+        "0x5E44036F",
+        "0x5E440370",
+        "0x5E440371",
+        "0x5E440372",
+        "0x5E440373",
+        "0x5E440374",
+        "0x5E440375",
+        "0x5E440376",
+        "0x5E440377",
+        "0x5E440378",
+        "0x5E440379",
+        "0x5E44037A",
+        "0x5E44037B",
+        "0x5E44037C",
+        "0x5E44037D"
+      ]
+    },
+    {
+      "name": "z -6",
+      "z_min": -6,
+      "z_max": -6,
+      "cells": [
+        "0x5E44028E",
+        "0x5E44028F",
+        "0x5E440290",
+        "0x5E440292",
+        "0x5E440293",
+        "0x5E440295",
+        "0x5E440296",
+        "0x5E440297",
+        "0x5E440298",
+        "0x5E440299",
+        "0x5E44029A",
+        "0x5E44029B",
+        "0x5E44029C",
+        "0x5E44029D",
+        "0x5E44029E",
+        "0x5E44029F",
+        "0x5E4402A0",
+        "0x5E4402A1",
+        "0x5E4402A2",
+        "0x5E4402A3",
+        "0x5E4402A4",
+        "0x5E4402A5",
+        "0x5E4402A6",
+        "0x5E4402A7",
+        "0x5E4402A8",
+        "0x5E4402A9",
+        "0x5E4402AA",
+        "0x5E4402AB",
+        "0x5E4402AC",
+        "0x5E4402AD",
+        "0x5E4402AE",
+        "0x5E4402AF",
+        "0x5E4402B0",
+        "0x5E4402B1",
+        "0x5E4402B2",
+        "0x5E4402B3",
+        "0x5E4402B4",
+        "0x5E4402B5",
+        "0x5E4402B6",
+        "0x5E4402B7",
+        "0x5E4402B8",
+        "0x5E4402B9",
+        "0x5E4402BA",
+        "0x5E4402BB",
+        "0x5E4402BC",
+        "0x5E4402BD",
+        "0x5E4402BE",
+        "0x5E4402BF",
+        "0x5E4402C0",
+        "0x5E4402C1",
+        "0x5E4402C2",
+        "0x5E4402C3",
+        "0x5E4402C4",
+        "0x5E4402C5",
+        "0x5E4402C6",
+        "0x5E4402C7",
+        "0x5E4402C8",
+        "0x5E4402C9",
+        "0x5E4402CA",
+        "0x5E4402CB",
+        "0x5E4402CC",
+        "0x5E4402CD",
+        "0x5E4402CE",
+        "0x5E4402CF",
+        "0x5E4402D0",
+        "0x5E4402D1",
+        "0x5E4402D2",
+        "0x5E4402D3",
+        "0x5E4402D4",
+        "0x5E4402D5",
+        "0x5E4402D6",
+        "0x5E4402D7",
+        "0x5E4402D8",
+        "0x5E4402D9",
+        "0x5E4402DA",
+        "0x5E4402DB",
+        "0x5E4402DC",
+        "0x5E4402DD",
+        "0x5E4402DE",
+        "0x5E4402DF",
+        "0x5E4402E0",
+        "0x5E4402E1",
+        "0x5E4402E2",
+        "0x5E4402E3",
+        "0x5E4402E4",
+        "0x5E4402E5",
+        "0x5E4402E6",
+        "0x5E4402E7",
+        "0x5E4402E8",
+        "0x5E4402E9",
+        "0x5E4402EA",
+        "0x5E4402EB",
+        "0x5E4402ED",
+        "0x5E4402EE",
+        "0x5E4402EF",
+        "0x5E4402F0",
+        "0x5E4402F1",
+        "0x5E4402F2",
+        "0x5E4402F4",
+        "0x5E4402F5",
+        "0x5E4402F6",
+        "0x5E4402F7",
+        "0x5E4402F8",
+        "0x5E4402F9",
+        "0x5E4402FA",
+        "0x5E4402FB",
+        "0x5E4402FC",
+        "0x5E4402FD",
+        "0x5E4402FE",
+        "0x5E4402FF",
+        "0x5E440300",
+        "0x5E440301",
+        "0x5E440302",
+        "0x5E440303",
+        "0x5E440304",
+        "0x5E440305",
+        "0x5E440306",
+        "0x5E440307",
+        "0x5E440308",
+        "0x5E440309",
+        "0x5E44030A",
+        "0x5E44030B",
+        "0x5E44030C",
+        "0x5E44030D",
+        "0x5E44030E",
+        "0x5E44030F",
+        "0x5E440310",
+        "0x5E440311",
+        "0x5E440312",
+        "0x5E440313",
+        "0x5E440314",
+        "0x5E440315",
+        "0x5E440316",
+        "0x5E440317",
+        "0x5E440318",
+        "0x5E440319",
+        "0x5E44031A",
+        "0x5E44031B",
+        "0x5E44031C",
+        "0x5E44031D",
+        "0x5E44031E",
+        "0x5E44031F",
+        "0x5E440320",
+        "0x5E440321",
+        "0x5E440322",
+        "0x5E440323",
+        "0x5E440324",
+        "0x5E440325",
+        "0x5E440326",
+        "0x5E440327",
+        "0x5E440328",
+        "0x5E440329",
+        "0x5E44032A",
+        "0x5E44032B",
+        "0x5E44032C",
+        "0x5E44032D",
+        "0x5E44032E",
+        "0x5E44032F",
+        "0x5E440330",
+        "0x5E440331",
+        "0x5E440332",
+        "0x5E440333",
+        "0x5E440334",
+        "0x5E440335",
+        "0x5E440336",
+        "0x5E440337",
+        "0x5E440338",
+        "0x5E440339",
+        "0x5E44033A",
+        "0x5E44033B",
+        "0x5E44033C",
+        "0x5E44033D",
+        "0x5E44033E",
+        "0x5E440340",
+        "0x5E440341",
+        "0x5E440343",
+        "0x5E440344",
+        "0x5E440345",
+        "0x5E440346",
+        "0x5E440347",
+        "0x5E440348",
+        "0x5E440349",
+        "0x5E44034A",
+        "0x5E44034B"
+      ]
+    },
+    {
+      "name": "z -12",
+      "z_min": -12,
+      "z_max": -12,
+      "cells": [
+        "0x5E44023E",
+        "0x5E44023F",
+        "0x5E440240",
+        "0x5E440241",
+        "0x5E440242",
+        "0x5E440243",
+        "0x5E440244",
+        "0x5E440245",
+        "0x5E440246",
+        "0x5E440247",
+        "0x5E440248",
+        "0x5E440249",
+        "0x5E44024A",
+        "0x5E44024B",
+        "0x5E44024C",
+        "0x5E44024D",
+        "0x5E44024E",
+        "0x5E440252",
+        "0x5E440253",
+        "0x5E440254",
+        "0x5E440255",
+        "0x5E440259",
+        "0x5E44025A",
+        "0x5E44025B",
+        "0x5E44025C",
+        "0x5E44025D",
+        "0x5E44025E",
+        "0x5E44025F",
+        "0x5E440260",
+        "0x5E440261",
+        "0x5E440262",
+        "0x5E440263",
+        "0x5E440264",
+        "0x5E440265",
+        "0x5E440266",
+        "0x5E440267",
+        "0x5E440268",
+        "0x5E440269",
+        "0x5E44026A",
+        "0x5E44026B",
+        "0x5E44026C",
+        "0x5E44026D",
+        "0x5E44026E",
+        "0x5E44026F",
+        "0x5E440270",
+        "0x5E440271",
+        "0x5E440272",
+        "0x5E440276",
+        "0x5E440277",
+        "0x5E440278",
+        "0x5E440279",
+        "0x5E44027D",
+        "0x5E44027E",
+        "0x5E44027F",
+        "0x5E440280",
+        "0x5E440281",
+        "0x5E440282",
+        "0x5E440283",
+        "0x5E440284",
+        "0x5E440285",
+        "0x5E440286",
+        "0x5E440287",
+        "0x5E440288",
+        "0x5E440289",
+        "0x5E44028A",
+        "0x5E44028B",
+        "0x5E44028C",
+        "0x5E44028D"
+      ]
+    },
+    {
+      "name": "z -18",
+      "z_min": -18,
+      "z_max": -18,
+      "cells": [
+        "0x5E440187",
+        "0x5E440188",
+        "0x5E44018B",
+        "0x5E44018C",
+        "0x5E44018D",
+        "0x5E440190",
+        "0x5E440191",
+        "0x5E440192",
+        "0x5E440193",
+        "0x5E440194",
+        "0x5E440197",
+        "0x5E440198",
+        "0x5E440199",
+        "0x5E44019A",
+        "0x5E44019B",
+        "0x5E44019C",
+        "0x5E44019D",
+        "0x5E44019E",
+        "0x5E44019F",
+        "0x5E4401A0",
+        "0x5E4401A1",
+        "0x5E4401A2",
+        "0x5E4401A3",
+        "0x5E4401A4",
+        "0x5E4401A5",
+        "0x5E4401A6",
+        "0x5E4401A7",
+        "0x5E4401A8",
+        "0x5E4401A9",
+        "0x5E4401AA",
+        "0x5E4401AB",
+        "0x5E4401AC",
+        "0x5E4401AD",
+        "0x5E4401AE",
+        "0x5E4401AF",
+        "0x5E4401B0",
+        "0x5E4401B1",
+        "0x5E4401B2",
+        "0x5E4401B3",
+        "0x5E4401B4",
+        "0x5E4401B5",
+        "0x5E4401B6",
+        "0x5E4401B7",
+        "0x5E4401B8",
+        "0x5E4401B9",
+        "0x5E4401BA",
+        "0x5E4401BB",
+        "0x5E4401BC",
+        "0x5E4401BD",
+        "0x5E4401BE",
+        "0x5E4401BF",
+        "0x5E4401C0",
+        "0x5E4401C1",
+        "0x5E4401C2",
+        "0x5E4401C3",
+        "0x5E4401C4",
+        "0x5E4401C5",
+        "0x5E4401C6",
+        "0x5E4401C7",
+        "0x5E4401C8",
+        "0x5E4401C9",
+        "0x5E4401CA",
+        "0x5E4401CB",
+        "0x5E4401CC",
+        "0x5E4401CD",
+        "0x5E4401CE",
+        "0x5E4401CF",
+        "0x5E4401D0",
+        "0x5E4401D1",
+        "0x5E4401D2",
+        "0x5E4401D3",
+        "0x5E4401D4",
+        "0x5E4401D5",
+        "0x5E4401D6",
+        "0x5E4401D7",
+        "0x5E4401D8",
+        "0x5E4401D9",
+        "0x5E4401DA",
+        "0x5E4401DB",
+        "0x5E4401DC",
+        "0x5E4401DD",
+        "0x5E4401DE",
+        "0x5E4401E0",
+        "0x5E4401E1",
+        "0x5E4401E2",
+        "0x5E4401E3",
+        "0x5E4401E4",
+        "0x5E4401E5",
+        "0x5E4401E6",
+        "0x5E4401E7",
+        "0x5E4401E8",
+        "0x5E4401E9",
+        "0x5E4401EA",
+        "0x5E4401EB",
+        "0x5E4401EC",
+        "0x5E4401ED",
+        "0x5E4401EF",
+        "0x5E4401F0",
+        "0x5E4401F1",
+        "0x5E4401F4",
+        "0x5E4401F5",
+        "0x5E4401F6",
+        "0x5E4401F7",
+        "0x5E4401FA",
+        "0x5E4401FB",
+        "0x5E4401FC",
+        "0x5E4401FD",
+        "0x5E4401FE",
+        "0x5E440200",
+        "0x5E440201",
+        "0x5E440202",
+        "0x5E440203",
+        "0x5E440204",
+        "0x5E440205",
+        "0x5E440206",
+        "0x5E440207",
+        "0x5E440208",
+        "0x5E440209",
+        "0x5E44020A",
+        "0x5E44020B",
+        "0x5E44020C",
+        "0x5E44020D",
+        "0x5E44020F",
+        "0x5E440212",
+        "0x5E440213",
+        "0x5E440214",
+        "0x5E440215",
+        "0x5E440216",
+        "0x5E44021B",
+        "0x5E44021D",
+        "0x5E44021E",
+        "0x5E44021F",
+        "0x5E440220",
+        "0x5E440221",
+        "0x5E440222",
+        "0x5E440223",
+        "0x5E440224",
+        "0x5E440225",
+        "0x5E440226",
+        "0x5E440227",
+        "0x5E440228",
+        "0x5E440229",
+        "0x5E44022A",
+        "0x5E44022B",
+        "0x5E44022C",
+        "0x5E44022D",
+        "0x5E44022E",
+        "0x5E44022F",
+        "0x5E440231",
+        "0x5E440236",
+        "0x5E440237",
+        "0x5E44023B",
+        "0x5E44023D"
+      ]
+    },
+    {
+      "name": "z -24",
+      "z_min": -24,
+      "z_max": -24,
+      "cells": [
+        "0x5E440149",
+        "0x5E44014A",
+        "0x5E44014B",
+        "0x5E44014C",
+        "0x5E44014D",
+        "0x5E44014F",
+        "0x5E440150",
+        "0x5E440151",
+        "0x5E440152",
+        "0x5E440153",
+        "0x5E440154",
+        "0x5E440155",
+        "0x5E440156",
+        "0x5E440157",
+        "0x5E440158",
+        "0x5E440159",
+        "0x5E44015A",
+        "0x5E44015B",
+        "0x5E44015F",
+        "0x5E440160",
+        "0x5E440161",
+        "0x5E440162",
+        "0x5E440163",
+        "0x5E440164",
+        "0x5E440165",
+        "0x5E440169",
+        "0x5E44016A",
+        "0x5E44016B",
+        "0x5E44016F",
+        "0x5E440170",
+        "0x5E440171",
+        "0x5E440172",
+        "0x5E440173",
+        "0x5E440175",
+        "0x5E440176",
+        "0x5E440177",
+        "0x5E440178",
+        "0x5E440179",
+        "0x5E44017A",
+        "0x5E44017B"
+      ]
+    },
+    {
+      "name": "z -30",
+      "z_min": -30,
+      "z_max": -30,
+      "cells": [
+        "0x5E44012E",
+        "0x5E44012F",
+        "0x5E440130",
+        "0x5E440131",
+        "0x5E440132",
+        "0x5E440133",
+        "0x5E440134",
+        "0x5E440136",
+        "0x5E440137",
+        "0x5E440138",
+        "0x5E44013B",
+        "0x5E44013C",
+        "0x5E44013D",
+        "0x5E44013E",
+        "0x5E44013F",
+        "0x5E440141",
+        "0x5E440142",
+        "0x5E440143",
+        "0x5E440144",
+        "0x5E440145",
+        "0x5E440146",
+        "0x5E440148"
+      ]
+    },
+    {
+      "name": "z -36",
+      "z_min": -36,
+      "z_max": -36,
+      "cells": [
+        "0x5E440111",
+        "0x5E440113",
+        "0x5E440114",
+        "0x5E440117",
+        "0x5E440118",
+        "0x5E44011D",
+        "0x5E440120",
+        "0x5E440123",
+        "0x5E440126",
+        "0x5E440127",
+        "0x5E440128",
+        "0x5E44012A",
+        "0x5E44012B"
+      ]
+    },
+    {
+      "name": "z -42",
+      "z_min": -42,
+      "z_max": -42,
+      "cells": [
+        "0x5E440106",
+        "0x5E440107",
+        "0x5E440108",
+        "0x5E440109",
+        "0x5E44010A",
+        "0x5E44010B",
+        "0x5E44010C",
+        "0x5E44010D",
+        "0x5E44010E",
+        "0x5E44010F",
+        "0x5E440110"
+      ]
+    },
+    {
+      "name": "z -48",
+      "z_min": -48,
+      "z_max": -48,
+      "cells": [
+        "0x5E440100",
+        "0x5E440101",
+        "0x5E440102",
+        "0x5E440103"
+      ]
+    }
+  ],
+  "no_go": [
+    "0x5E440101"
+  ],
+  "targets": [
+    {
+      "wcid": 22053,
+      "name": "Assailer",
+      "level": 115,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 230,
+        "endurance": 320,
+        "coordination": 220,
+        "quickness": 200,
+        "focus": 80,
+        "self": 60
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 22506,
+      "name": "Iron Spined Chittick",
+      "level": 115,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 180,
+        "endurance": 190,
+        "coordination": 160,
+        "quickness": 165,
+        "focus": 140,
+        "self": 130
+      },
+      "damage_types": "0x0003"
+    },
+    {
+      "wcid": 22507,
+      "name": "Obsidian Chittick",
+      "level": 135,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 200,
+        "endurance": 120,
+        "coordination": 180,
+        "quickness": 185,
+        "focus": 160,
+        "self": 150
+      },
+      "damage_types": "0x0003"
+    },
+    {
+      "wcid": 22514,
+      "name": "Tusker Sycophant",
+      "level": 100,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 140,
+        "endurance": 200,
+        "coordination": 30,
+        "quickness": 60,
+        "focus": 240,
+        "self": 240
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 22517,
+      "name": "Annihilator",
+      "level": 240,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 380,
+        "endurance": 450,
+        "coordination": 350,
+        "quickness": 300,
+        "focus": 80,
+        "self": 60
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 22518,
+      "name": "Devastator",
+      "level": 135,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 240,
+        "endurance": 320,
+        "coordination": 230,
+        "quickness": 210,
+        "focus": 80,
+        "self": 60
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 22747,
+      "name": "Reaper",
+      "level": 115,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp",
+        "resist_health_drain"
+      ],
+      "attributes": {
+        "strength": 170,
+        "endurance": 210,
+        "coordination": 170,
+        "quickness": 190,
+        "focus": 140,
+        "self": 120
+      },
+      "damage_types": "0x0002"
+    }
+  ],
+  "level_band": {
+    "min": 115,
+    "max": 115
+  },
+  "portal": null,
+  "entry": {
+    "wcid": 22671,
+    "guid": "0x76043017",
+    "cell": "0x60430192",
+    "origin": {
+      "x": 191.157,
+      "y": -111.192,
+      "z": -41.995
+    },
+    "front_cell": "0x60430192",
+    "front_point": {
+      "x": 193.2459,
+      "y": -113.3453,
+      "z": -42
+    },
+    "min_level": 80,
+    "max_level": null,
+    "tieable": false,
+    "source": "ACE World v0.9.296 instance 0x76043017 in Tusker Warrior's Lair. GroundDraft.FrontOf places the approach 3 m along its facing (w -0.375659, z 0.926758). Portal 22671 has MinLevel 80, no MaxLevel and PortalBitmask 0x31 (NoRecall)."
+  },
+  "exit": {
+    "kind": "portal",
+    "wcid": 22650,
+    "cell": "0x5E440101",
+    "origin": {
+      "x": 131.557,
+      "y": -237.417,
+      "z": -47.995
+    },
+    "destination": "0x5F4301D6",
+    "from_arrival_m": 104.4,
+    "source": "ACE World v0.9.296 instance 0x75E44000. Portal 22650 leads to 0x5F4301D6. GroundDraft measures the straight line from arrival."
+  },
+  "home": {
+    "town": "Holtburg",
+    "lifestone_cell": "0xA9B40019",
+    "lifestone_point": {
+      "x": 84,
+      "y": 7.7,
+      "z": 94
+    }
+  },
+  "vendors": [
+    {
+      "name": "Shopkeeper Renald the Elder",
+      "wcid": 718,
+      "guid": "0x7A9B4021",
+      "cell": "0xA9B40141",
+      "point": {
+        "x": 139.234,
+        "y": 18.3293,
+        "z": 94.005
+      },
+      "stop_cell": "0xA9B4013F",
+      "stop_point": {
+        "x": 133.9,
+        "y": 15.7,
+        "z": 94
+      },
+      "buys_item_types": "0x480467A7",
+      "buy_price": 0.9,
+      "sells": [
+        {
+          "wcid": 56,
+          "name": "Leather Gauntlets",
+          "price": 1485
+        },
+        {
+          "wcid": 136,
+          "name": "Pack",
+          "price": 88
+        }
+      ]
+    },
+    {
+      "name": "Archmage Cindrue",
+      "wcid": 2304,
+      "guid": "0x7A9B4033",
+      "cell": "0xA9B4011B",
+      "point": {
+        "x": 152.347,
+        "y": 132.546,
+        "z": 69.005
+      },
+      "stop_cell": "0xA9B40117",
+      "stop_point": {
+        "x": 152.3,
+        "y": 132.5,
+        "z": 66
+      },
+      "buys_item_types": "0x000CB000",
+      "buy_price": 0.9,
+      "sells": [
+        {
+          "wcid": 20631,
+          "name": "Prismatic Taper",
+          "price": 30
+        },
+        {
+          "wcid": 2472,
+          "name": "Wand",
+          "price": 270
+        },
+        {
+          "wcid": 4612,
+          "name": "Tiny Mana Charge",
+          "price": 473
+        },
+        {
+          "wcid": 4613,
+          "name": "Small Mana Charge",
+          "price": 878
+        },
+        {
+          "wcid": 4614,
+          "name": "Moderate Mana Charge",
+          "price": 2025
+        },
+        {
+          "wcid": 4615,
+          "name": "High Mana Charge",
+          "price": 3375
+        },
+        {
+          "wcid": 2625,
+          "name": "Trade Note (10,000)",
+          "price": 11500
+        },
+        {
+          "wcid": 686,
+          "name": "Copper Scarab",
+          "price": 135
+        },
+        {
+          "wcid": 688,
+          "name": "Silver Scarab",
+          "price": 338
+        },
+        {
+          "wcid": 1649,
+          "name": "Pink Taper",
+          "price": 34
+        },
+        {
+          "wcid": 772,
+          "name": "Hawthorn",
+          "price": 14
+        },
+        {
+          "wcid": 1643,
+          "name": "Blue Taper",
+          "price": 34
+        },
+        {
+          "wcid": 790,
+          "name": "Powdered Onyx",
+          "price": 7
+        },
+        {
+          "wcid": 762,
+          "name": "Turpeth",
+          "price": 7
+        },
+        {
+          "wcid": 741,
+          "name": "Birch Talisman",
+          "price": 7
+        },
+        {
+          "wcid": 1647,
+          "name": "Indigo Taper",
+          "price": 34
+        },
+        {
+          "wcid": 1653,
+          "name": "Yellow Taper",
+          "price": 34
+        },
+        {
+          "wcid": 1651,
+          "name": "Violet Taper",
+          "price": 34
+        },
+        {
+          "wcid": 746,
+          "name": "Hazel Talisman",
+          "price": 7
+        },
+        {
+          "wcid": 767,
+          "name": "Comfrey",
+          "price": 14
+        },
+        {
+          "wcid": 769,
+          "name": "Dragonsblood",
+          "price": 14
+        },
+        {
+          "wcid": 788,
+          "name": "Powdered Malachite",
+          "price": 7
+        },
+        {
+          "wcid": 792,
+          "name": "Powdered Turquoise",
+          "price": 7
+        },
+        {
+          "wcid": 750,
+          "name": "Rowan Talisman",
+          "price": 7
+        },
+        {
+          "wcid": 1652,
+          "name": "White Taper",
+          "price": 34
+        }
+      ]
+    },
+    {
+      "name": "Thelnoth Cort the Healer",
+      "wcid": 715,
+      "guid": "0x7A9B4027",
+      "cell": "0xA9B40111",
+      "point": {
+        "x": 30.0196,
+        "y": 159.683,
+        "z": 66.005
+      },
+      "stop_cell": "0xA9B40111",
+      "buys_item_types": "0x00044080",
+      "buy_price": 0.9,
+      "sells": []
+    },
+    {
+      "name": "Ecutha the Tailor",
+      "wcid": 719,
+      "guid": "0x7A9B4025",
+      "cell": "0xA9B4012A",
+      "point": {
+        "x": 56.52,
+        "y": 132,
+        "z": 66.12
+      },
+      "stop_cell": "0xA9B4012A",
+      "buys_item_types": "0x00040004",
+      "buy_price": 0.9,
+      "sells": [
+        {
+          "wcid": 5851,
+          "name": "Faran Robe with Hood",
+          "price": 68
+        }
+      ]
+    },
+    {
+      "name": "Monyra the Jeweler",
+      "wcid": 716,
+      "guid": "0x7A9B4020",
+      "cell": "0xA9B40117",
+      "point": {
+        "x": 157.19,
+        "y": 135.298,
+        "z": 66.12
+      },
+      "stop_cell": "0xA9B40117",
+      "buys_item_types": "0x00040808",
+      "buy_price": 0.9,
+      "sells": []
+    },
+    {
+      "name": "Fispur Ansel the Grocer",
+      "wcid": 714,
+      "guid": "0x7A9B4024",
+      "cell": "0xA9B4016A",
+      "point": {
+        "x": 78.9714,
+        "y": 38.5313,
+        "z": 94.005
+      },
+      "stop_cell": "0xA9B4016A",
+      "buys_item_types": "0x00446220",
+      "buy_price": 0.9,
+      "sells": []
+    }
+  ],
+  "spell_plan": [
+    {
+      "min_level": 60,
+      "max_level": 125,
+      "family": "Flame Bolt",
+      "spell_level": 6
+    },
+    {
+      "min_level": 126,
+      "max_level": 126,
+      "family": "Flame Bolt",
+      "spell_level": 7
+    }
+  ],
+  "components": [
+    {
+      "wcid": 690,
+      "name": "Pyreal Scarab",
+      "spell_level": 6,
+      "per_cast": 1
+    },
+    {
+      "wcid": 20631,
+      "name": "Prismatic Taper",
+      "spell_level": 6,
+      "per_cast": 4
+    },
+    {
+      "wcid": 8897,
+      "name": "Platinum Scarab",
+      "spell_level": 7,
+      "per_cast": 1
+    },
+    {
+      "wcid": 20631,
+      "name": "Prismatic Taper",
+      "spell_level": 7,
+      "per_cast": 4
+    }
+  ],
+  "supplies": {
+    "stock": [
+      {
+        "wcid": 20631,
+        "name": "Prismatic Taper",
+        "keep": 850
+      },
+      {
+        "wcid": 688,
+        "name": "Silver Scarab"
+      },
+      {
+        "wcid": 686,
+        "name": "Copper Scarab"
+      }
+    ],
+    "kit": [],
+    "burden_trip_percent": 150,
+    "purse": {
+      "coin": 66000,
+      "min_note": 10000,
+      "notes": [
+        {
+          "wcid": 2625,
+          "name": "Trade Note (10,000)",
+          "value": 10000,
+          "count": 1
+        }
+      ]
+    }
+  },
+  "hold_spots": [],
+  "respawn": {
+    "generators": [
+      {
+        "guid": "0x75E4408D",
+        "cell": "0x5E440367",
+        "delay_s": 420,
+        "tick_s": 60
+      }
+    ],
+    "slots": [
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440102",
+        "wcid": 22517
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440103",
+        "wcid": 22517
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440108",
+        "wcid": 22053
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440109",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44010B",
+        "wcid": 22053
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44010C",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44010C",
+        "wcid": 22514
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44010C",
+        "wcid": 22514
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44010E",
+        "wcid": 22053
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44010F",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440132",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440148",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44014A",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44014D",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440152",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440153",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440154",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440156",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440157",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440158",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440159",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44015A",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44015B",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44015F",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440160",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440161",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440161",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44016A",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44016B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44016B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440171",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440171",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440176",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440177",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440179",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44017A",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440187",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440193",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44019E",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401A5",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401AC",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401B6",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401BE",
+        "wcid": 22518
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401C7",
+        "wcid": 22053
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401DE",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401E5",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401E9",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401ED",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401F4",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4401FE",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440205",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440209",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44020D",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440213",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44021B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440222",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44022B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44022F",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44023B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44023B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44023F",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44023F",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440244",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440244",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440246",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440246",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44024E",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44024E",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440253",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440259",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440259",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440261",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440261",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440263",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440263",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440263",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440268",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440269",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440269",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44026A",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44026A",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440272",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440272",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440278",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44027D",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44027D",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440285",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440285",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440287",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440287",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44028C",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44028C",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44029B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44029C",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402A4",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402A5",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402A9",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402AB",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402AF",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402B3",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402B7",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402BC",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402C0",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402C9",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402C9",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402CE",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402CE",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402D1",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402D6",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402DA",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402DE",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402E2",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402E6",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402E6",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402FA",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E4402FA",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440306",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440306",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44030B",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44030B",
+        "wcid": 22506
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44030E",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440313",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440317",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44031B",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44031F",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440322",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440324",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440328",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44032A",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44032B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44032D",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440331",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440335",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440339",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440353",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440353",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440355",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440355",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440356",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440356",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440369",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E440369",
+        "wcid": 22507
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44036B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44036B",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44036D",
+        "wcid": 22747
+      },
+      {
+        "generator": "0x75E4408D",
+        "cell": "0x5E44036D",
+        "wcid": 22747
+      }
+    ]
+  },
+  "tour": [
+    "0x5E4402CE",
+    "0x5E44030B",
+    "0x5E440187",
+    "0x5E440193",
+    "0x5E440159",
+    "0x5E440156",
+    "0x5E440157",
+    "0x5E44015A"
+  ],
+  "outdoor": null,
+  "town_stock": [
+    {
+      "wcid": 687,
+      "name": "Gold Scarab",
+      "price": 775,
+      "burden": 4,
+      "town": "Uziz",
+      "vendor": {
+        "name": "Archmage Sammam al-Ashiz",
+        "wcid": 1824,
+        "guid": "0x7A260006",
+        "cell": "0xA2600112",
+        "point": {
+          "x": 182.987,
+          "y": 40.1413,
+          "z": 17.205
+        }
+      },
+      "source": "Tusker Holding town stock for Gold Scarab (tusker-holding.json)."
+    },
+    {
+      "wcid": 690,
+      "name": "Pyreal Scarab",
+      "price": 1550,
+      "burden": 4,
+      "town": "Uziz",
+      "vendor": {
+        "name": "Archmage Sammam al-Ashiz",
+        "wcid": 1824,
+        "guid": "0x7A260006",
+        "cell": "0xA2600112",
+        "point": {
+          "x": 182.987,
+          "y": 40.1413,
+          "z": 17.205
+        }
+      },
+      "source": "Tusker Holding town stock for Pyreal Scarab (tusker-holding.json)."
+    },
+    {
+      "wcid": 8897,
+      "name": "Platinum Scarab",
+      "price": 15500,
+      "burden": 4,
+      "town": "Uziz",
+      "vendor": {
+        "name": "Archmage Sammam al-Ashiz",
+        "wcid": 1824,
+        "guid": "0x7A260006",
+        "cell": "0xA2600112",
+        "point": {
+          "x": 182.987,
+          "y": 40.1413,
+          "z": 17.205
+        }
+      },
+      "source": "Tusker Holding town stock for Platinum Scarab (tusker-holding.json)."
+    }
+  ],
+  "fight": {
+    "pull_full_percent": 100,
+    "pull_health_percent": 70,
+    "pull_rest_until_percent": 100,
+    "pull_aggro_metres": 25,
+    "source": "Use the Tusker Holding fight settings (tusker-holding.json)."
+  },
+  "loot": {
+    "max_item_burden": 150,
+    "trip_every_buff_cycles": 2,
+    "min_free_slots": 5,
+    "load_line_percent": 85,
+    "keep_aside": {
+      "min_war_bonus_percent": 3,
+      "cantrip_tiers": [
+        "Major",
+        "Epic",
+        "Legendary"
+      ],
+      "cantrips": [
+        "War Magic Aptitude",
+        "Life Magic Aptitude",
+        "Creature Enchantment Aptitude",
+        "Item Enchantment Aptitude",
+        "Focus",
+        "Willpower",
+        "Mana Conversion Prowess",
+        "Arcane Prowess",
+        "Magic Resistance",
+        "Invulnerability",
+        "Impregnability"
+      ],
+      "source": "Use the Tusker Holding caster and cantrip criteria (tusker-holding.json)."
+    },
+    "source": "Use the Tusker Holding loot settings (tusker-holding.json)."
+  }
+}

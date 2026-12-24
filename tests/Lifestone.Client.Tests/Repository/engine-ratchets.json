@@ -236,7 +236,7 @@
   },
   "FightChanceCopies": {
     "src/Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs": 1,
-    "src/Lifestone.Client/Session/Mage/LadderPlan.cs": 4,
+    "src/Lifestone.Client/Session/Mage/LadderPlan.cs": 1,
     "src/Lifestone.Client/Session/Scenarios/Journey/EverySpellKeep.cs": 1
   },
   "BoltLevelChoice": {

@@ -320,6 +320,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private readonly LootStep? _loot; // M5 item 3 m2 (D38): null with --fight-loot off, so nothing of the loot step exists
     private string? _seenName; // the target's name and position as last seen (the loot step's, kept only with looting on)
     private CellFrame? _seenAt;
+    private CellFrame? _seenReportedAt;
     private IDisposable? _diedSubscription;
     private IDisposable? _createdSubscription;
     private IDisposable? _movedSubscription;
@@ -996,6 +997,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _inNoGo = noGo;
     }
 
+    // Keep the captured state in the one-time check. The optimized build otherwise allocates
+    // its closure on every frame, even while waiting for mana or for a shot to land.
+    private GroundWantsVerdict CheckGroundWants(GameState state) =>
+        GroundWants.Check(_ground, state.Self.Qualities.Level, state.Self.Spellbook.Knows, wcid => HardestOn(state, wcid));
+
     /// <inheritdoc/>
     public ScenarioStatus Step(IGameSessionView session, double now)
     {
@@ -1016,8 +1022,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         if (Failure is null && !_wantsChecked)
         {
             _wantsChecked = true;
-            var state = session.State;
-            var wants = GroundWants.Check(_ground, state.Self.Qualities.Level, state.Self.Spellbook.Knows, wcid => HardestOn(state, wcid)); // M6 14 the element line: a target no line she casts can hurt is the stop
+            var wants = CheckGroundWants(session.State);
             foreach (var line in wants.Lines)
             {
                 _log.Warn(LogCategory, line);
@@ -1558,7 +1563,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             (_seenTarget, _seenWcid, _seenCell) = (_target, seen.Weenie.WeenieClassId, seenAt.CellId);
             if (_loot is not null)
             {
-                (_seenName, _seenAt) = (seen.Name, seenAt);
+                (_seenName, _seenAt, _seenReportedAt) = (seen.Name, seenAt, seen.Position);
             }
         }
 
@@ -3627,6 +3632,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         if (guid == 0 || TargetGone(session.State.Objects, guid))
         {
+            var killedAt = _killPendingAt;
             _killPendingAt = -1;
             _killPendingGuid = 0;
             if (guid != 0 && !_killed.Contains(guid) && session.State.Objects.TryGet(guid, out _))
@@ -3636,7 +3642,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             NoteDefenceKill(guid); // M5 7 F4: defended=
             FeedKill(guid); // g6: the tour's schedule takes the kill at once, before the fight's own end checks
-            if (_loot is not null && NoteLootKill(session, guid) is { } lootName)
+            if (_loot is not null && NoteLootKill(session, guid, killedAt) is { } lootName)
             {
                 ConsumeClaim(lootName); // M5 7 P7b (D139 i): the target's own notice is spent; the others pair with their corpses
             }
@@ -4130,21 +4136,24 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     }
 
     /// <summary>The kill notice named the target: the loot step is told which creature died and where it lay (its last known name and position), so it can look for the corpse. Returns the name queued, or null when none was.</summary>
-    private string? NoteLootKill(IGameSessionView session, uint target)
+    private string? NoteLootKill(IGameSessionView session, uint target, double killedAt)
     {
         var guid = target == 0 ? _seenTarget : target;
         string? name = null;
         CellFrame? at = null;
         var wcid = 0u;
+        CellFrame? reportedPosition = null;
         if (guid != 0 && session.State.Objects.TryGet(guid, out var body))
         {
             (name, at, wcid) = (body.Name, StandsAt(session, body), body.Weenie.WeenieClassId);
+            reportedPosition = body.Position;
         }
 
         if (guid != 0 && guid == _seenTarget)
         {
             name ??= _seenName;
             at ??= _seenAt;
+            reportedPosition ??= _seenReportedAt;
             wcid = wcid != 0 ? wcid : _seenWcid;
         }
 
@@ -4154,7 +4163,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return null;
         }
 
-        _loot!.NoteKill(name, where, guid, session.Clock.Now, wcid: wcid);
+        _loot!.NoteKill(name, where, guid, killedAt, wcid: wcid, reportedPosition: reportedPosition);
         return name;
     }
 
@@ -4170,7 +4179,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// </summary>
     private sealed partial class LootStep(ILogSink log, MageLootRules rules, FightScenario owner) : IDisposable
     {
-        /// <summary>The seconds the corpse may take to appear after the step began looking (ACE shows it after the death animation; the hunt's value).</summary>
+        /// <summary>The seconds the corpse may take to appear after the kill (ACE shows it after the death animation; the hunt's value).</summary>
         public const double CorpseAppearSeconds = HuntScenario.CorpseAppearSeconds;
 
         /// <summary>How near the kill's last position the corpse must be, in metres (the hunt's value).</summary>
@@ -4235,6 +4244,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             public uint Wcid { get; } = wcid;
 
             public CellFrame At { get; } = at;
+
+            public CellFrame? ReportedPosition { get; init; }
 
             public uint Guid { get; } = guid;
 
@@ -4454,9 +4465,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         public bool Holds(uint guid) => _handled.Contains(guid) || _corpse == guid && _stage != Stage.Idle || Bound(guid, null);
 
         /// <summary>A kill is told: its creature's name and where it lay; M5 7 P7b (D139 i): with <paramref name="corpse"/> set (a splash kill paired with its corpse), that corpse and no other is the kill's.</summary>
-        public void NoteKill(string name, CellFrame at, uint guid, double clock, uint corpse = 0, uint wcid = 0)
+        public void NoteKill(string name, CellFrame at, uint guid, double clock, uint corpse = 0, uint wcid = 0, CellFrame? reportedPosition = null)
         {
-            _kills.Enqueue(new LootKill(name, at, guid, clock, wcid) { Corpse = corpse, CorpseAt = corpse != 0 ? at : null });
+            _kills.Enqueue(new LootKill(name, at, guid, clock, wcid) { Corpse = corpse, CorpseAt = corpse != 0 ? at : null, ReportedPosition = reportedPosition });
             log.Info(LogCategory, corpse != 0 ? $"loot: the splash kill of '{name}' (its corpse 0x{corpse:X8}) waits for the loot step ({_kills.Count} waiting)" : $"loot: the kill of '{name}' 0x{guid:X8} waits for the loot step ({_kills.Count} waiting)");
         }
 
@@ -4948,7 +4959,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 case Stage.Seek when _kill.Corpse == 0:
                     if (!Find(session, out var found))
                     {
-                        if (clock - _stageStart > CorpseAppearSeconds)
+                        if (!CorpseSearch.Waiting(clock, _kill.KilledAt, CorpseAppearSeconds))
                         {
                             return null; // the seek names the miss
                         }
@@ -5105,7 +5116,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     return true;
                 }
 
-                if (clock - _stageStart > CorpseAppearSeconds)
+                if (!CorpseSearch.Waiting(clock, _kill.KilledAt, CorpseAppearSeconds))
                 {
                     Left++;
                     log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"loot: no '{MageLootRules.CorpseNameOf(_kill.Name)}' within {CorpseRangeMetres:0} m of where '{_kill.Name}' 0x{_kill.Guid:X8} lay appeared within {CorpseAppearSeconds:0} s; counted, the fight goes on"));
@@ -6052,28 +6063,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         /// <summary>The nearest corpse named for <paramref name="k"/>'s creature within <see cref="CorpseRangeMetres"/> of where it lay, not handled and held by no other kill; 0 for none.</summary>
-        private uint Nearest(IGameSessionView session, LootKill k)
-        {
-            var origin = k.At.ToGlobal();
-            var best = (double)CorpseRangeMetres;
-            var found = 0u;
-            foreach (var o in session.State.Objects.All)
-            {
-                if ((o.DescriptionFlags & WorldObjectTable.CorpseFlag) == 0 || o.Position is not { } p || !MageLootRules.IsCorpseOf(o.Name, k.Name) || _handled.Contains(o.Guid) || Bound(o.Guid, k))
-                {
-                    continue;
-                }
-
-                var d = p.ToGlobal().DistanceTo(origin);
-                if (d <= best)
-                {
-                    best = d;
-                    found = o.Guid;
-                }
-            }
-
-            return found;
-        }
+        private uint Nearest(IGameSessionView session, LootKill k) =>
+            CorpseSearch.Find(session.State, k.Name, k.At, k.KilledAt, CorpseAppearSeconds, CorpseRangeMetres,
+                guid => _handled.Contains(guid) || Bound(guid, k), k.ReportedPosition);
 
         /// <summary>True when a kill other than <paramref name="except"/> holds corpse <paramref name="guid"/>: the kill in hand, a queued one or a put-off one.</summary>
         private bool Bound(uint guid, LootKill? except)

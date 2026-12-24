@@ -292,19 +292,39 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    // The arm and turn-in talks both omit the kill step. Only the arm prepares for a hunt.
+    // Orders and resumed quests can also select just the final steps without a kill-task reason.
+    internal static IReadOnlyList<JobBoltNeed> ErrandBolts(Quest quest, QuestReason reason, string? steps, Func<uint, int> held)
+    {
+        if (reason.HandIn || reason.Purpose == QuestPurpose.Trophy)
+        {
+            return [];
+        }
+
+        var (first, last) = StepRange(reason.Purpose == QuestPurpose.KillTask ? null : steps, quest.Steps.Count);
+        if (steps is null && quest.Steps.Any(s => s.Kind is QuestStepKind.Combine or QuestStepKind.Apply))
+        {
+            first = QuestResume.From(quest, held).Step;
+        }
+
+        return JobBolt.Needs([quest], step => step.Index >= first && step.Index <= last &&
+            (step.Kind != QuestStepKind.HuntUntil || QuestCombineChain.HuntHeld(quest, step, held) < (step.Count ?? 1)));
+    }
+
     /// <summary>
     /// The ladder errand <paramref name="key"/> waits for one trip's learn (M6 14 the element line): the book lacks the planned level of a bolt line the quest's hunt needs (<see cref="JobBolt.Needs"/>, the learn plan's answer Due or off
     /// home). At a way home the fight stopped for a trip the trip goes first and its end calls the errand again (<see cref="TripEnded"/>); elsewhere the errand is asked at the next way home. Once a key a run: after one trip the errand runs
     /// with what she has, named (the fight casts the best line her book holds, <c>FightScenario.Element.cs</c>; a scroll the trip could not buy is never a stall).
     /// </summary>
-    private bool ErrandWaitsForLearn(string key, bool atTrip)
+    private bool ErrandWaitsForLearn(string key, QuestReason reason, string? steps, bool atTrip)
     {
         if (_session is not { } session || QuestCatalog.All.FirstOrDefault(q => q.Key == key) is not { } quest)
         {
             return false;
         }
 
-        var lacking = JobBolt.Missing(session.State, _ground, _ladder ?? LadderLoader.WarMage, JobBolt.Needs([quest]));
+        int Held(uint wcid) => GearInventory.CountOf(session.State, _huntScratch, wcid);
+        var lacking = JobBolt.Missing(session.State, _ground, _ladder ?? LadderLoader.WarMage, ErrandBolts(quest, reason, steps, Held));
         if (lacking.Count == 0)
         {
             return false;

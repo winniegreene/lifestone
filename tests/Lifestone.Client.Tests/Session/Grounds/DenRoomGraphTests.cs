@@ -20,7 +20,7 @@ namespace Lifestone.Client.Tests.Session.Grounds;
 /// Every dungeon profile's room graph on the dats (M5 item 2 g2, D39, D46), as per-ground checks over <see cref="GroundCatalog.All"/>: the graph of a ground is its walkable cells at its doorway
 /// lean (<see cref="RoomGraph"/>); every target slot's cell is reached from the arrival without entering a no-go cell, every no-go cell is refused by every plan into it, and the storeys are
 /// joined (every walkable cell is reached from the arrival); the profile's storeys, generators, slots, targets, exits and arrival equal the draft's (<see cref="GroundDraft"/> over the dats and the
-/// pinned world SQL), no walkable cell is cut off, avoided creatures stand in no-go cells and the tour covers the hunted slots. Then the den's own checks: its literals (the draft's counts, the wing, the
+/// pinned world SQL), no walkable cell is cut off, the tour covers the hunted slots and the loop excludes avoided creatures. Then the den's own checks: its literals (the draft's counts, the wing, the
 /// 13 cut-off cells, the first-draft tour, the two Surface Portals) and the ramp walks (<c>m5-den-storeys</c>): an <see cref="OfflineWalker"/> built as GroundWalk.Create builds it walks the storeys' ramps down
 /// and back up. Skipped without the dats.
 /// </summary>
@@ -194,7 +194,7 @@ public sealed class DenRoomGraphTests(DatSetFixture fixture, ITestOutputHelper o
 
     /// <summary>
     /// Per ground (D46): the profile's storeys are the dats' draft at its lean, band for band (a profile adds no walkable cell and drops none: the no-go set is the only cut); the no-go set leaves no walkable
-    /// cell cut off from the arrival; every avoided creature's slot stands in a no-go cell (the loop never walks to one); and the tour covers every hunted slot's cell. The first draft over the hunted cells is
+    /// cell cut off from the arrival; avoided creatures are excluded from voluntary pulls; and the tour covers every hunted slot's cell. The first draft over the hunted cells is
     /// printed for the person who sets a tour (a profile's tour is hand-set from it; the tour's own logic is item 2 g6's).
     /// </summary>
     [DatsGapTheory]
@@ -219,9 +219,20 @@ public sealed class DenRoomGraphTests(DatSetFixture fixture, ITestOutputHelper o
         var cutOff = GroundDraft.CutOff(all, ground.Arrival.Cell, ground.Walk.DoorwayLean, draft.Walkable, ground.IsNoGo, ground.Jumps, ground.Galleries);
         Assert.True(cutOff.Count == 0, $"{key}: the no-go set cuts off walkable cells, which are no-go too: {string.Join(", ", cutOff.Select(c => $"\"0x{c:X8}\""))}");
 
-        // The loop never walks to an avoided creature: every slot of one stands in a no-go cell.
+        // Food Storage shares its corridors with monsters that give no credit for Aidene.
         var avoided = ground.Respawn.Slots.Where(s => ground.RoleOf(s.Wcid) == GroundRole.Avoid && !ground.IsNoGo(s.Cell)).ToArray();
-        Assert.True(avoided.Length == 0, $"{key}: avoided creatures stand in walkable cells: {string.Join(", ", avoided.Select(s => $"wcid {s.Wcid} in 0x{s.Cell:X8}"))}");
+        if (key == "tusker-food-storage")
+        {
+            Assert.Equal([22506u], ground.TargetWcids());
+            Assert.All(avoided, slot => Assert.False(ground.MayHunt(slot.Wcid)));
+            var chitticks = Hunted(ground);
+            Assert.Equal(10, chitticks.Length);
+            Assert.Equal(chitticks.Select(s => s.Cell).Distinct().Order(), ground.Tour.Order());
+        }
+        else
+        {
+            Assert.True(avoided.Length == 0, $"{key}: avoided creatures stand in walkable cells: {string.Join(", ", avoided.Select(s => $"wcid {s.Wcid} in 0x{s.Cell:X8}"))}");
+        }
 
         // The tour covers every hunted slot's cell.
         var hunted = Hunted(ground).Select(s => s.Cell).Distinct().ToArray();

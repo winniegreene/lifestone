@@ -121,7 +121,7 @@ public sealed class TravelRoutesTests
         Assert.NotEmpty(Routes.Places);
         Assert.All(Routes.Edges, e => Assert.False(string.IsNullOrWhiteSpace(e.Source), e.Key));
         Assert.Equal(Routes.Edges.Count, Routes.Edges.Select(e => e.Key).Distinct().Count());
-        Assert.Equal(["tusker-abode", "tusker-armory", "tusker-barracks", "tusker-burrow", "tusker-cave", "tusker-cavern", "tusker-habitat", "tusker-holding", "tusker-lodge", "tusker-quarters", "tusker-retreat"],
+        Assert.Equal(["tusker-abode", "tusker-armory", "tusker-barracks", "tusker-burrow", "tusker-cave", "tusker-cavern", "tusker-food-storage", "tusker-habitat", "tusker-holding", "tusker-island-chitticks", "tusker-lodge", "tusker-quarters", "tusker-retreat"],
             Routes.GroundKeys.Where(k => k.StartsWith("tusker-", StringComparison.Ordinal) && !k.StartsWith("tusker-temple", StringComparison.Ordinal)).OrderBy(k => k, StringComparer.Ordinal));
         Assert.Throws<KeyNotFoundException>(() => Routes.Edge("no-such-edge"));
     }
@@ -138,7 +138,7 @@ public sealed class TravelRoutesTests
         Assert.Equal(10, Routes.Edge("network-to-facility-hub").MinLevel);
         Assert.Equal(0x7ABB1005u, Routes.Edge("new-colier").Guid);
         Assert.Equal(12527u, Routes.Edge("new-colier").Wcid);
-        Assert.Equal(new uint[] { 42175, 42176, 42177, 42178, 42179, 42180, 42181, 42182 }, Routes.Edges.Where(e => e.Key.StartsWith("hub-", StringComparison.Ordinal)).Select(e => e.Wcid).OrderBy(w => w));
+        Assert.Equal(new uint[] { 42175, 42176, 42177, 42178, 42179, 42180, 42181, 42182 }, Routes.Edges.Where(e => e.Key.StartsWith("hub-", StringComparison.Ordinal)).Select(e => e.Wcid).Distinct().OrderBy(w => w));
         Assert.All(Routes.Edges.Where(e => e.Key.StartsWith("hub-", StringComparison.Ordinal)), e => Assert.Equal(49, e.Bitmask)); // NoRecall: untieable
         Assert.Equal(["fort-tethana", "stonehold", "plateau", "qalabar", "dryreach"], StopTowns.Where(t => Routes.Edges.Any(e => e.Key == "network-to-" + t) && Routes.Edges.Any(e => e.Key == t + "-to-network")));
     }

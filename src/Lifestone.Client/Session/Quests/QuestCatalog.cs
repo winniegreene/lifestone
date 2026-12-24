@@ -324,6 +324,8 @@ public static class QuestCatalog
             var count = Count(s.TakeOptional("count"), s.Path + ".count");
             var groundFrom = s.TakeOptional("ground_from") is { } fromElement ? Text(fromElement, s.Path + ".ground_from") : null;
             var ground = GroundKey(s.TakeOptional("ground"), s.Path + ".ground", groundFrom, s.Path + ".ground_from");
+            var alternate = GroundKey(s.TakeOptional("alternate_ground"), s.Path + ".alternate_ground", null, s.Path + ".ground_from");
+            Unused(alternate, kind == QuestStepKind.Kill && ground is not null && ground != alternate, word, s.Path + ".alternate_ground", "alternate_ground", "kill with a different primary ground");
             var huntDepth = Count(s.TakeOptional("hunt_depth"), s.Path + ".hunt_depth");
             var spell = Spell(s.TakeOptional("spell"), s.Path + ".spell");
             var answer = Answer(s.TakeOptional("answer"), s.Path + ".answer");
@@ -454,7 +456,7 @@ public static class QuestCatalog
             {
                 HuntDepth = huntDepth,
                 Index = index, Kind = kind, What = what, Place = place, Target = target, Item = item, Expect = expect, Source = source, Todo = todo,
-                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
+                Way = way, Opens = opens, Chest = chest, Burden = burden, Traps = traps, Count = count, Ground = ground, AlternateGround = alternate, Spell = spell, Answer = answer, ArmedReply = armedReply, WaitReply = waitReply, FailItem = failItem, FailReply = failReply,
                 RecipeSkill = (uint?)recipeSkill, RecipeDifficulty = (uint?)recipeDifficulty, Carriers = carriers, KillRate = killRate, Counts = counts ?? [], GroundFrom = groundFrom,
             };
         }
@@ -811,7 +813,10 @@ public static class QuestCatalog
 
             var gate = new Section(this, rule, "$.level.early_hunt");
             int Required(string key) => Count(gate.Take(key), gate.Path + "." + key)!.Value;
-            var hunt = new EarlyHunt(Required("before_level"), Required("health"), gate.Text("bolt_element"), Required("spell_level"), Required("protection_seconds"));
+            var hunt = new EarlyHunt(Required("before_level"), Required("health"), gate.Text("bolt_element"), Required("spell_level"), Required("protection_seconds"))
+            {
+                CompanionWcid = (uint?)Count(gate.TakeOptional("companion_wcid"), gate.Path + ".companion_wcid"),
+            };
             gate.End();
             if (hunt.BeforeLevel <= min || !band.Fits(hunt.BeforeLevel))
             {

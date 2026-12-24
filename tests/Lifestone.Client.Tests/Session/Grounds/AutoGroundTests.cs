@@ -1418,8 +1418,8 @@ public sealed class AutoGroundReproductionTests(DatSetFixture dats, MapWorldFixt
         ["galleries"] = ([Redoubt], "TODO(auto-ground-galleries)"),
         ["storeys"] = ([Redoubt], "TODO(auto-ground-galleries): the four walkway cells"),
         ["no_go"] = ([DenA, DenS, Redoubt], "the dens' keep-out cells are the hand's, for its character; the Redoubt's cut-off follows from its missing walkway"),
-        ["tour"] = ([DenA, DenS, Redoubt], "the tour follows the roles and the no-go set"),
-        ["level_band"] = ([DenA, DenS], "the band follows the hand's avoid roles"),
+        ["tour"] = ([DenA, DenS, Redoubt, "tusker-food-storage"], "the tour follows the roles and the no-go set"),
+        ["level_band"] = ([DenA, DenS, "tusker-food-storage"], "the band follows the hand's avoid roles"),
         ["jumps"] = (["tusker-abode", "tusker-holding"], "the hand need is 10.75 m, the runner's measured one 10.47 m"),
         ["plates"] = (["tusker-holding"], "the hand section also lists the two plates on the lower level's bridge 0x5B4801B0, which no walk reaches; the weenie, Setup and spells are the same"),
     };

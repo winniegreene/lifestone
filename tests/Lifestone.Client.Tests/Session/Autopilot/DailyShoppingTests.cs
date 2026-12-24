@@ -129,6 +129,65 @@ public sealed class DailyShoppingTests
     }
 
     [Fact]
+    public void A_missing_bolt_matters_before_a_kill_task_but_never_to_collect_its_reward()
+    {
+        var ground = GroundCatalog.Get("tusker-quarters");
+        _state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 44;
+        var tasks = QuestCatalog.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Kill)).ToList();
+        Assert.Contains(tasks, q => q.Key == ZahirBolt.Quest);
+        foreach (var quest in tasks)
+        {
+            // A built-in ground keeps this check independent of generated routes. She lacks Lightning Bolt V.
+            var task = new LadderKillTask(quest with
+            {
+                Steps = [.. quest.Steps.Select(s => s.Kind == QuestStepKind.Kill ? s with { Ground = "crater-caves", HuntDepth = null } : s)],
+            });
+            IReadOnlyList<LearnNeed> Missing(QuestReason reason, string? steps) =>
+                JobBolt.Missing(_state, ground, LadderLoader.WarMage, AutopilotScenario.ErrandBolts(task.Quest, reason, steps, _ => 0));
+
+            Assert.Equal(Bolt, Assert.Single(Missing(QuestPurpose.KillTask, task.ArmSteps)).Line.Name);
+            Assert.Empty(Missing(new QuestReason(QuestPurpose.KillTask, HandIn: true), task.TurnInSteps));
+            Assert.Empty(Missing(QuestPurpose.Order, task.TurnInSteps));
+            Assert.Empty(Missing(QuestPurpose.Resume, task.TurnInSteps));
+            Assert.Single(Missing(QuestPurpose.Resume, null));
+        }
+    }
+
+    [Fact]
+    public void A_hunt_for_items_checks_its_bolt_only_until_the_required_count_is_held()
+    {
+        var quest = QuestCatalog.Get("atlan-wand");
+        var hunt = Assert.Single(quest.Steps, s => s.Kind == QuestStepKind.HuntUntil);
+        var count = hunt.Count!.Value;
+        IReadOnlyList<JobBoltNeed> Bolts(int have) => AutopilotScenario.ErrandBolts(quest, QuestPurpose.Ladder, null,
+            wcid => wcid == hunt.Item!.Wcid ? have : 0);
+
+        Assert.Single(Bolts(count - 1));
+        Assert.Empty(Bolts(count));
+        Assert.Empty(AutopilotScenario.ErrandBolts(quest, QuestPurpose.Trophy, null, _ => 0));
+    }
+
+    [Fact]
+    public void Aidene_uses_the_outdoor_creature_list_before_90_and_accepts_a_castable_higher_bolt()
+    {
+        var quest = QuestCatalog.Get("aidene-iron-spined-chittick-kill-task");
+        var options = Options("90-126", quest.Key) with { KillTasks = [new LadderKillTask(quest)] };
+        var bolt = Assert.Single(JobBolt.Needs([quest]));
+        Assert.Contains(bolt.Element, new[] { "pierce", "acid" });
+        Assert.Equal("electric", JobBolt.ElementFor(GroundCatalog.Get("kryst-mosswart-holding"), out _));
+        var q = _state.Self.Qualities;
+        q.Ints[PlayerQualities.LevelProperty] = 88;
+        Assert.Empty(Shopping(options));
+        q.Ints[PlayerQualities.LevelProperty] = 89;
+        var need = Assert.Single(Shopping(options));
+        Assert.Equal(new DailySpell(quest.Key, bolt.Line, 5, 90), need);
+        _state.Self.Spellbook.Learn(WarSpellData.BoltLineIds[bolt.Element][6]);
+        Assert.Single(Shopping(options));
+        q.Skills[MageTemplate.WarMagic] = new SkillDesc(MageTemplate.WarMagic, 300, 1, 2u, 0, 0u, 0, 0);
+        Assert.Empty(Shopping(options));
+    }
+
+    [Fact]
     public void A_daily_without_an_early_gate_shops_for_the_hunts_preferred_bolt_on_a_normal_visit()
     {
         var quest = QuestCatalog.Get("zahir-elemental-kill-task");

@@ -293,6 +293,21 @@ target 235 Goldenback Tusker level 30 role Target health 130 defence 103 xp none
 target 22591 Goldenback Tusker level 30 role Target health 130 defence 103 xp none drain 1
 kind 235 health 130 from the world database's creature table defence 103 drain 1 xp 5000 awareness 25 pinned True run none scale none
 kind 22591 health 130 from the world database's creature table defence 103 drain 1 xp 5000 awareness 18 pinned False run none scale none
+[tusker-food-storage]
+target 22053 Assailer level 115 role Avoid health 760 defence 310 xp 125000 drain 0.75
+target 22506 Iron Spined Chittick level 115 role Target health 555 defence 323 xp 125000 drain 1
+target 22507 Obsidian Chittick level 135 role Avoid health 780 defence 358 xp 250000 drain 1
+target 22514 Tusker Sycophant level 100 role Avoid health 225 defence 334 xp 80000 drain 1
+target 22517 Annihilator level 240 role Avoid health 2425 defence 375 xp 1850000 drain 0
+target 22518 Devastator level 135 role Avoid health 760 defence 365 xp 250000 drain 0.1
+target 22747 Reaper level 115 role Avoid health 517 defence 362 xp 125000 drain 1
+kind 22053 health 760 from tusker-holding:approach max_health defence 310 drain 0.75 xp 125000 awareness 18 pinned False run 270 scale 1.5
+kind 22506 health 555 from tusker-holding:approach max_health defence 323 drain 1 xp 125000 awareness 18 pinned False run 245 scale 1.5
+kind 22507 health 780 from the world database's creature table defence 358 drain 1 xp 250000 awareness 18 pinned False run none scale none
+kind 22514 health 225 from the world database's creature table defence 334 drain 1 xp 80000 awareness 18 pinned False run none scale none
+kind 22517 health 2425 from the world database's creature table defence 375 drain 0 xp 1850000 awareness 18 pinned False run none scale none
+kind 22518 health 760 from the world database's creature table defence 365 drain 0.1 xp 250000 awareness 18 pinned False run none scale none
+kind 22747 health 517 from tusker-holding:approach max_health defence 362 drain 1 xp 125000 awareness 18 pinned False run 335 scale 2.3
 [tusker-habitat]
 target 22519 Tusker Liberator level 60 role Target health 250 defence 203 xp none drain 1
 target 22595 Tusker Liberator level 60 role Target health 250 defence 203 xp none drain 1
@@ -326,6 +341,9 @@ kind 22599 health 435 from tusker-holding:targets max_health defence 251 drain 1
 kind 22746 health 375 from tusker-armory:approach max_health defence 335 drain 1 xp 80000 awareness 18 pinned False run 265 scale 2.2
 kind 22747 health 517 from tusker-holding:approach max_health defence 362 drain 1 xp 125000 awareness 18 pinned False run 335 scale 2.3
 kind 27800 health 760 from tusker-holding:approach max_health defence 302 drain 0.75 xp 125000 awareness 18 pinned False run 240 scale 1.5
+[tusker-island-chitticks]
+outdoor 22506 Iron Spined Chittick level 115 health 0 drain 1
+kind 22506 health 555 from tusker-holding:approach max_health defence 323 drain 1 xp 125000 awareness 18 pinned False run 245 scale 1.5
 [tusker-lodge]
 target 11 Male Tusker level 20 role Target health 100 defence 63 xp none drain 1
 target 22597 Male Tusker level 20 role Target health 100 defence 63 xp none drain 1

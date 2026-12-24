@@ -65,6 +65,12 @@ public sealed class QuestWordsTests(ITestOutputHelper output)
         Assert.Null(rules.QuestRefusal("zahir-elemental-kill-task", QuestTaker.Self, 80));
         Assert.NotNull(rules.QuestRefusal("zahir-elemental-kill-task", QuestTaker.Self, 81));
         Assert.Null(rules.QuestRefusal("rothe-tumerok-kill-task", QuestTaker.Self, 80)); // not named: today's word, auto
+        const string aidene = "aidene-iron-spined-chittick-kill-task";
+        Assert.Null(rules.QuestRefusal(aidene, QuestTaker.Self, 90));
+        Assert.Null(rules.QuestRefusal(aidene, QuestTaker.Order, 90));
+        var trial = AutopilotGroundRules.Of(File, AutopilotSettingsFile.Parse($"[Quests]\n{aidene} = 90-126\n", null, Quests).Settings);
+        Assert.NotNull(trial.QuestRefusal(aidene, QuestTaker.Self, 89));
+        Assert.Null(trial.QuestRefusal(aidene, QuestTaker.Self, 90));
     }
 
     [Fact]

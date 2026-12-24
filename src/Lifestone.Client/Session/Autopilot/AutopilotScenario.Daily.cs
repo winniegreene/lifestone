@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -17,6 +18,53 @@ public sealed partial class AutopilotScenario
     private readonly HashSet<string> _dailyGoAhead = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DailyCall> _dailyCalls = new(StringComparer.Ordinal);
     private long _dailyChatMark = -1;
+    private readonly DailyCircuit _dailyCircuit = new();
+    private static FightStopReason DailyDepletedStop { get; } = new("daily-depleted");
+
+    private bool DailyDepleted(IStoppableFight fight)
+    {
+        if (fight is not FightScenario hunt || _ground.Outdoor is not { MaxPullSize: > 0 } outdoor ||
+            SteeringKillTask() is not { Phase: KillTaskPhase.Armed, DailyOn: true } task ||
+            task.Ground != _ground.Key || !DailyQuests.Is(task.Key))
+        {
+            return false;
+        }
+
+        return _dailyCircuit.Dry(hunt, task.Counter, hunt.OutdoorStops, outdoor.Cells.Count)
+            && hunt.Target == 0 && _departureWait.Quiet(_hostiles, _clock);
+    }
+
+    private int _dailyUpgradeCycle = -1;
+
+    // A hand-over can carry a complete pass whose last upgrade fizzled. Give a
+    // required, castable protection one fresh pass before the daily decision.
+    private bool DailyUpgradeDue(IGameSessionView home)
+    {
+        if (!DailiesOn || _options.DailyQuests != DailyQuestMode.On || _dailyUpgradeCycle == _cycles)
+        {
+            return false;
+        }
+
+        var level = home.State.Self.Qualities.Level;
+        foreach (var task in _options.KillTasks)
+        {
+            if (!task.DailyOn || task.TurnInDue || task.Quest.Level?.EarlyHunt is not { } early || level >= early.BeforeLevel ||
+                (!task.InRound && ((_options.QuestsByFile && !Picks(level).Allows(task.Key)) ||
+                    DailyQuests.Judge(task.Quest, level, _context.QuestTimersInUse, home.Clock.Time.GetUtcNow()).Call != DailyCall.NotReady)))
+            {
+                continue;
+            }
+
+            if (DailyHuntReadiness.NeedsUpgrade(early, BuffReads(home), home.Clock.Now))
+            {
+                _dailyUpgradeCycle = _cycles;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private Quest? _dailyWaitFrom;
     private int _dailyWaitLines;
 
@@ -52,6 +100,7 @@ public sealed partial class AutopilotScenario
         foreach (var key in DailyQuests.Keys)
         {
             var task = _options.KillTasks.FirstOrDefault(t => t.Key == key);
+            task?.SelectHunt(_options.GroundRules);
             var quest = task?.Quest ?? QuestCatalog.Get(key);
             if (task is { InRound: true })
             {
@@ -62,7 +111,7 @@ public sealed partial class AutopilotScenario
             var read = _options.QuestsByFile && Picks(level).Refusal(key) is { } word
                 ? new DailyRead(quest, DailyCall.Settings, word, null) // her file's word for the daily (off, command, or once and done) comes before the rule's own reads
                 : DailyQuests.Judge(quest, level, _context.QuestTimersInUse, now,
-                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= LadderLoader.WarMage).PlanCastChance));
+                    early => DailyHuntReadiness.Refusal(early, session.State, BuffReads(session), session.Clock.Now, _context.Spells, (_ladder ??= LadderLoader.WarMage).RequiredCastChance(), task?.Kill.Target?.Wcid));
             _log.Info(LogCategory, $"{read.Line(mode, level)} ({why}; her ground {_ground.Key})");
             if (mode != DailyQuestMode.On)
             {
@@ -140,5 +189,25 @@ public sealed partial class AutopilotScenario
         }
 
         _dailyChatMark = chat.Total;
+    }
+}
+
+/// <summary>Only completed patrol legs count. A fresh fight or new server credit starts a new circuit.</summary>
+internal sealed class DailyCircuit
+{
+    private object? _visit;
+    private int? _counter;
+    private int _start;
+
+    internal bool Dry(object visit, int? counter, int stops, int length)
+    {
+        if (!ReferenceEquals(visit, _visit) || counter != _counter)
+        {
+            _visit = visit;
+            _counter = counter;
+            _start = stops;
+        }
+
+        return length > 0 && stops - _start >= length;
     }
 }

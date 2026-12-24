@@ -181,10 +181,13 @@ public sealed class AutopilotSettingsQuestsTests
         Assert.Contains("\r\natlan-wand = 65\r\n", AutopilotSettingsFile.SprintText(), StringComparison.Ordinal);
         Assert.All(AutopilotSettingsFile.SprintWindows, w => Assert.Equal(new AutopilotQuestLevels(w.From, w.To), s.QuestLevelsOf(w.Quest)));
         var first = AutopilotSettingsFile.First();
-        const string crag = "oorjit-crystalline-wisp-kill-task";
-        Assert.Equal(AutopilotQuestUse.Command, s.Quests[crag]);
-        Assert.Null(s.QuestLevelsOf(crag));
-        Assert.All(first.Quests.Where(q => q.Key != Wand && q.Key != crag && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
+        string[] byOrder = ["oorjit-crystalline-wisp-kill-task", "aidene-iron-spined-chittick-kill-task"];
+        foreach (var key in byOrder)
+        {
+            Assert.Equal(AutopilotQuestUse.Command, s.Quests[key]);
+            Assert.Null(s.QuestLevelsOf(key));
+        }
+        Assert.All(first.Quests.Where(q => q.Key != Wand && !byOrder.Contains(q.Key) && !AutopilotSettingsFile.SprintQuestsOff.Contains(q.Key) && AutopilotSettingsFile.SprintWindows.All(w => w.Quest != q.Key)), q => Assert.Equal(q.Value, s.Quests[q.Key]));
         Assert.All(AutopilotSettingsFile.SprintQuestsOff, q => Assert.Equal(AutopilotQuestUse.Off, s.Quests[q]));
 
         var rules = AutopilotGroundRules.Of("Autopilot-Qwinnie.ini", s);
@@ -211,6 +214,7 @@ public sealed class AutopilotSettingsQuestsTests
         var read = AutopilotSettingsFile.Parse(written, null, Quests).Settings;
         Assert.Equal(AutopilotQuestUse.Off, read.Quests[Wand]);
         Assert.Equal(AutopilotQuestUse.Command, read.Quests[KillTask]);
+        Assert.Equal(AutopilotQuestUse.Auto, read.Quests["aidene-iron-spined-chittick-kill-task"]);
         Assert.Equal(Quests.Order(StringComparer.Ordinal), read.Quests.Keys.Order(StringComparer.Ordinal));
         Assert.Null(AutopilotSettingsFile.WithCatalog(written, read, ["tusker-armory"], AutopilotSettingsFile.QuestDefaults()));
 

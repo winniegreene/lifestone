@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
@@ -50,6 +51,16 @@ internal sealed class WrenWorkshop(ILogSink log)
 
     internal static bool Allowed(uint materialWcid, bool spare) =>
         materialWcid == FoolproofPeridot || (spare && materialWcid == Peridot.BagWcid);
+
+    // ACE RecipeManager broadcasts the result to everyone nearby (ChatMessageType.Craft).
+    // A consumed bag alone is normal on success. The inventory and chat can arrive in either order.
+    internal static bool ConfirmedLoss(ChatLog chat, long mark, bool targetHeld, bool materialHeld) =>
+        !targetHeld && !materialHeld && QuestReads.Since(chat, mark).Any(line =>
+            line.Kind == ChatKind.System && string.IsNullOrEmpty(line.Sender) &&
+            ((line.ChatType == 0x18 &&
+                line.Text.StartsWith(TestAccounts.WrenCharacter + " fails to apply the ", StringComparison.OrdinalIgnoreCase) &&
+                line.Text.EndsWith(" The target is destroyed.", StringComparison.OrdinalIgnoreCase)) ||
+             line.Text.Contains("destroy the target", StringComparison.OrdinalIgnoreCase)));
 
     private static bool Eligible(Appraisal a) => a.Success && a.ArmorLevel is > 0 && a.Workmanship is > 0 &&
         (a.Int(114) ?? 0) == 0 && (a.Int(171) ?? 0) == 0 && (a.Int(179) ?? 0) == 0;
@@ -110,19 +121,18 @@ internal sealed class WrenWorkshop(ILogSink log)
             return session.Actions.RespondToConfirmation(5, prompt.Context, now < _until && inv.Contains(_crafting) &&
                 (!_fireJob || SafeRoll(state, _crafting, _material, _work)));
         }
-        if (_recipe != null && now < _until)
+        if (_recipe != null)
         {
             // A dialog can end the initial Use before the actual recipe runs.
-            if (!inv.Contains(_crafting) && !inv.Contains(_material) &&
-                QuestReads.Since(state.Chat, _chatMark).Any(l => string.IsNullOrEmpty(l.Sender) &&
-                    l.Text.Contains("destroy the target", StringComparison.OrdinalIgnoreCase)))
+            if (inv.ListsComplete && ConfirmedLoss(state.Chat, _chatMark, inv.Contains(_crafting), inv.Contains(_material)) &&
+                _activeJob != null && WrenOffice.Read("job") == _activeJob)
             {
-                log.Info("wren", $"tinkering failed on spare {_crafting:X8}");
-                WrenOffice.Publish("lost", _activeJob!);
+                log.Info("wren", $"tinkering consumed {_material:X8} and destroyed {_crafting:X8}");
+                WrenOffice.Publish("lost", _activeJob);
                 _recipe = null;
                 _until = 0;
             }
-            else if (inv.Contains(_material) || !_recipe.IsCompleted) return null;
+            else if (now < _until && (inv.Contains(_material) || !_recipe.IsCompleted)) return null;
         }
         if (_buffs.Leadership(session, now) is { } tell) return tell;
         var job = WrenOffice.Read("job");
@@ -294,7 +304,7 @@ internal sealed class WrenWorkshop(ILogSink log)
         return null;
     }
 
-    internal static IEnumerable<ActionHandle?> Visit(IGameSessionView session, HuntingGround ground)
+    internal static IEnumerable<ActionHandle?> Visit(IGameSessionView session, HuntingGround ground, Action<string> note)
     {
         var state = session.State;
         if (!WrenOffice.Paired(state) || !uint.TryParse(WrenOffice.Read("ready"), out var wren) ||
@@ -318,10 +328,10 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (string.IsNullOrEmpty(WrenOffice.Read("job")))
                 foreach (var action in WrenCasters.Deposit(session, wren, ground)) yield return action;
         }
-        foreach (var action in Service(session, wren, allowFire: true)) yield return action;
+        foreach (var action in Service(session, wren, allowFire: true, note)) yield return action;
     }
 
-    private static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowFire)
+    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowFire, Action<string>? note = null)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
@@ -329,9 +339,11 @@ internal sealed class WrenWorkshop(ILogSink log)
         var offer = WrenOffice.Read("offer");
         var job = WrenOffice.Read("job");
         uint item = 0, slot = 0;
-        if (job?.Split(' ') is [var owner, var target, var risk] && uint.TryParse(owner, out var guid) && guid == state.Self.Guid &&
-            uint.TryParse(target, out item))
+        var resumed = !string.IsNullOrEmpty(job);
+        if (resumed)
         {
+            if (job!.Split(' ') is not [var owner, var target, var risk] || !uint.TryParse(owner, out var guid) ||
+                guid != state.Self.Guid || !uint.TryParse(target, out item) || item == 0) yield break;
             uint.TryParse(risk, out slot);
         }
         else if (allowFire && WrenCasters.Active(state) && uint.TryParse(WrenOffice.Read("fire-next"), out var next) && next != 0 &&
@@ -339,7 +351,8 @@ internal sealed class WrenWorkshop(ILogSink log)
         {
             item = next;
             WrenOffice.Publish("defer", "");
-            WrenOffice.Publish("job", FormattableString.Invariant($"{state.Self.Guid} {item} fire"));
+            job = FormattableString.Invariant($"{state.Self.Guid} {item} fire");
+            WrenOffice.Publish("job", job);
         }
         else
         {
@@ -363,37 +376,48 @@ internal sealed class WrenWorkshop(ILogSink log)
             }
             if (item == 0 || WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, item)) != null) yield break;
             var mode = slot == 0 ? "spare" : slot.ToString(CultureInfo.InvariantCulture);
-            WrenOffice.Publish("job", FormattableString.Invariant($"{state.Self.Guid} {item} {mode}"));
+            job = FormattableString.Invariant($"{state.Self.Guid} {item} {mode}");
+            WrenOffice.Publish("job", job);
             if (slot != 0) yield return session.Actions.MoveToPack(item);
             if (inv.Contains(item) && !inv.TryGetEquipped(item, out _) && !wardrobe.IsPinned(item))
                 yield return session.Actions.Give(wren, item, 1, ActionSource.Automation);
         }
 
         var until = session.Clock.Now + 100;
-        var pending = WrenOffice.Read("job");
         var poll = session.Clock.Now;
-        while (!inv.Contains(item) && session.Clock.Now < until)
+        while (!inv.Contains(item))
         {
-            if (slot == 0 && session.Clock.Now >= poll)
+            if (session.Clock.Now >= poll)
             {
-                if (allowFire && pending != null && WrenOffice.Read("defer") == pending)
-                {
-                    WrenOffice.Publish("job", "");
-                    // A hard caster can wait for skill without blocking an armor job.
-                    foreach (var action in Service(session, wren, allowFire: false)) yield return action;
-                    yield break;
-                }
-                if (pending != null && WrenOffice.Read("lost") == pending)
+                if (WrenOffice.Read("job") != job) yield break;
+                if (WrenOffice.Read("lost") == job)
                 {
                     WrenCasters.Remove(item);
                     WrenOffice.Publish("job", "");
+                    note?.Invoke($"Wren confirmed the loss of 0x{item:X8} during tinkering. The job is closed.");
                     yield break;
                 }
-                poll += 1;
+                if (allowFire && slot == 0 && WrenOffice.Read("defer") == job)
+                {
+                    WrenOffice.Publish("job", "");
+                    // A hard caster can wait for skill without blocking an armor job.
+                    foreach (var action in Service(session, wren, allowFire: false, note)) yield return action;
+                    yield break;
+                }
+                poll = session.Clock.Now + 1;
+            }
+            // Only the visit that requested a transfer waits for it. Keep an unresolved record
+            // so Wren can still return the item and the next visit can reconcile it without another timeout.
+            if (resumed || session.Clock.Now >= until)
+            {
+                note?.Invoke(resumed
+                    ? $"Wren has no result yet for 0x{item:X8}. Continuing without waiting again."
+                    : $"Wren has not returned 0x{item:X8} within the visit. Keeping the request open for a late return.");
+                yield break;
             }
             yield return null;
         }
-        if (inv.Contains(item))
+        if (WrenOffice.Read("job") == job)
         {
             WrenCasters.Remove(item);
             WrenArmor.Remove(item);
@@ -401,7 +425,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (slot != 0 && !inv.TryGetEquipped(item, out _))
                 foreach (var action in Wardrobe.PutOn(session, new WieldRequest(item) { Location = slot }, new WieldResult()))
                     yield return action;
-            WrenOffice.Publish("job", "");
+            if (WrenOffice.Read("job") == job) WrenOffice.Publish("job", "");
         }
     }
 }

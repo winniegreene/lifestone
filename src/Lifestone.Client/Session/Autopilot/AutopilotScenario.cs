@@ -2599,6 +2599,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_session is { } home)
         {
+            if (DailyUpgradeDue(home))
+            {
+                return BeginRun(AutopilotState.Buff, BuffSpec, "a daily protection needs an upgrade before leaving home");
+            }
+
             DailyPass(home, $"{why}: before she leaves home"); // --daily-quests: each daily judged and logged; under on, the arm's go-ahead the kill task's errand reads next
         }
 
@@ -2938,13 +2943,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         {
             reason = KillTaskDone; // M6 14 guard task: the server's counter read complete on the task's ground, in a lull: the cycle ends and the turn-in starts from here
         }
+        else if (DailyDepleted(fight))
+        {
+            reason = DailyDepletedStop;
+        }
         else if (VitaeBurnOver(session))
         {
             reason = VitaeBurnt; // M6 sprint: the vitae is gone (or the owed corpse's rot is near), in a lull: the cycle ends at once and its check takes her rung again
         }
-        else if (LadderMoveOnReached(session))
+        else if (LadderMoveOnReached(session) is { } move)
         {
-            reason = MoveOnReached; // M6 7 R: the rung's move-on level, in a lull: the cycle ends at once, no trip needed
+            reason = move;
         }
         else if (LadderErrandDueAtLevel(session))
         {
@@ -3608,6 +3617,19 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         {
             EndCycle("vitae"); // M6 sprint: the cycle's check releases the hold and takes her rung again (rung-moved:<rung>); the run there fetches the corpse
             return EnterKnown("the vitae burn is over (M6 sprint: the vitae burnt first, the corpse after)");
+        }
+
+        if (reason == DailyDepletedStop)
+        {
+            _options.ApproachHolds.RestHunt(_ground.Key);
+            EndCycle("daily-depleted");
+            return EnterKnown("a full circuit gave no quest credit, hunting elsewhere for five minutes");
+        }
+
+        if (reason == DailyResumed)
+        {
+            EndCycle("daily-resumed");
+            return EnterKnown("the interrupted daily can resume");
         }
 
         if (reason == MoveOnReached)

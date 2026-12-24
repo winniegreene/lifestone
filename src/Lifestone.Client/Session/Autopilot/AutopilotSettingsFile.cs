@@ -1017,7 +1017,7 @@ public static partial class AutopilotSettingsFile
     public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// True for a quest a rule of hers may pick with no order: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
+    /// True for a quest a rule of hers may pick by default: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
     /// <see cref="AutopilotQuestRule.Trophies"/>), a daily (<see cref="DailyQuests"/>, which <c>daily_quests</c> also has to allow) or one of the villa's stone fetches (<see cref="Housing.WritFacts.Caves"/>), never another kill task.
     /// A kill task is picked by herself only when the file says so (<see cref="LadderKillTask"/>).
     /// </summary>
@@ -1067,6 +1067,7 @@ public static partial class AutopilotSettingsFile
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
         settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
+        settings.SetQuestWord("aidene-iron-spined-chittick-kill-task", AutopilotQuestUse.Command);
         foreach (var (quest, from, to) in SprintWindows)
         {
             settings.SetQuestLevels(quest, new AutopilotQuestLevels(from, to));

@@ -531,7 +531,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
-            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon))
+            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon, Log))
             {
                 yield return action;
             }
