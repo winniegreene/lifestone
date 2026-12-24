@@ -153,8 +153,10 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
-- **Every armour line at once.** From level 32 on his mana does not hold them all up at home: 4 to 7 of 20 stand there
-  ("His own buffs"). Impenetrability and Bludgeon Bane come first, on what he wears and then on the shield.
+- **His own lines that change no blow.** Mana Renewal and his three magic masteries are cast last, and at level 32 under the
+  `sword` round they still take 8 of 17 casts: the pool waits for them too, so Bludgeon Bane at the shield stands for half of
+  the hour. Without them the hour has 6 passes for 11 and 40 s for 50, and a blow keeps 1.3% of its damage for 1.2% ("His
+  own buffs"). Whether his profile keeps them is open.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -411,19 +413,20 @@ He learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tr
 ## His own buffs
 
 He casts what the buff bot's round does not hold: the armour lines, on what he wears and on the shield. With no round he
-casts every line his skills allow. The pass is the buff cycle's, as a mage's is: its mana, its rests, the level of each line
-and their order (`BuffCycle`). His own is the way to the wand and back, and the shield.
+casts every line his skills allow. The pass is the buff cycle's (`BuffCycle`), as a mage's is, and so is the level of each
+line. His own are what begins a pass, what the mana goes to (`BuffCycle.FromThePool.cs`), the way to the wand and back, and
+the shield.
 
 **The order.** A caster cannot be in the hand beside a weapon or a shield (`Player_Inventory.cs` `CheckWeaponCollision`), so
 `CasterSwap` frames the cycle for every caller of it: at home, in the ground, after a death and on a trip.
 
 1. The run of swings ends, then peace, the shield to the pack, the weapon to the pack, the wand in the hand, the magic mode.
-2. The lines on himself, then the armour lines on what he wears.
-3. Each armour line once more, at the shield in the pack.
-4. Peace, the wand to the pack, the weapon in the hand, the shield on the arm. The fighting stance waits for a fight.
+2. The lines his mana pays for, the most useful first. An armour line is one cast at himself, for what he wears, and
+   another at the shield in the pack.
+3. Peace, the wand to the pack, the weapon in the hand, the shield on the arm. The fighting stance waits for a fight.
 
-The swap begins at the first line that is really cast, so a pass with nothing due moves nothing. It asks for two free slots
-in his packs and says so by name when they are not there: the server takes a piece off before it looks for the room
+The swap begins at the first line that is really cast, so a pass with nothing to cast moves nothing. It asks for two free
+slots in his packs and says so by name when they are not there: the server takes a piece off before it looks for the room
 (`Player_Inventory.cs` `DoHandleActionPutItemInContainer`).
 
 **The shield in the pack.** An armour line cast at himself reaches what he wears and nothing else (`WorldObject_Magic.cs`
@@ -432,11 +435,28 @@ server takes (`Player_Magic.cs` `GetTargetCategory`, `VerifyNonComponentTargetTy
 mana, with nothing added for the pieces he wears. Its time runs in the pack as on the arm (`Container_Tick.cs`), and the
 ledger counts it by the shield's own id (`ArmourBuffLedger`).
 
-**What is due.** His fight is stopped only for a line a pass begun then could cast (`BuffCycle.RebuffDue`): a wand is held
-and his packs have room for what comes off, his skill, his maximum mana and his components allow a level of the line, and the
-mana pays for the lines due or is full. With no wand or no room he goes on without the lines, and the log and the panel say why.
-The pass casts what the mana pays for and ends. He never stands with the wand in his hand for mana to come back; the
-lines left are due again when it is back.
+**When a pass begins.** Every caller asks one question first (`PassPays`): at home after the bot's round, on a trip, in the
+hunt between two fights, after a death. A wand is held and his packs have room for what comes off, a line is due, and the
+mana pays for every due line or is full. With no wand or no room he goes on without the lines, and the log and the panel say
+why. A pass casts what the mana at hand pays for and ends. It turns no stamina into mana, drinks nothing and rests for
+nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait until the pool is full again.
+It fills while he fights, and his weapon is not put away while it does.
+
+**What is due.** A line is due while a piece it lands on would gain by it: the piece carries less than the level he would
+cast, or loses it within 300 s. What it carries is the stronger of an earlier cast and its own spell, for of one family the
+server counts the strongest (`PropertiesEnchantmentRegistryExtensions.cs` `GetEnchantmentsTopLayer`). A cast at himself
+lands on all he wears. The five pieces of his first armour carry Impenetrability II, so at level II that line is due only for
+the shirt and the breeches under them, which are a layer of armour too (`Monster_Melee.cs` `GetArmorLayers`). A piece's own
+spell counts while the server has it on the piece: it goes with the last of the piece's mana (`Player_Tick.cs`
+`HandleManaDepleted`), and it never comes on for a wearer who does not meet what it asks (`Player_Inventory.cs`
+`TryActivateSpells`). The shield is asked for itself, since a cast at himself does not reach it.
+
+**The most useful line first** (`BlowFactor`). A line is worth the share it takes off a blow of the creatures of his ground,
+the mean over the damage types they deal. The blow meets the armour of the pieces, the shield, and his resistance. Of the
+shield the server counts no more than his Shield skill, and half of it while the skill is only trained
+(`Creature_Combat.cs` `GetShieldMod`). A line that takes nothing off a blow is not due: a bane against damage nothing on his
+ground deals, or more armour on a shield that is over that cap. The lines that change no blow at all come last: his magic
+masteries and Mana Renewal. The log names the due lines as a pass begins, each with its price and its worth.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
@@ -445,27 +465,39 @@ shield back and fights, and the rest is cast later.
 
 **A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
 an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
-(`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn restore
-and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands ("What his
-hands hold"). A swap the server refuses ends the pass, not the run, and its lines are not due again for 900 s
-(`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open, so the wand is never remembered as
-his gear.
+(`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn
+restore and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands
+("What his hands hold"). A swap the server refuses, or a cast it does not answer, ends the pass and not the run, and its
+lines are not due again for 900 s (`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open,
+so the wand is never remembered as his gear.
 
-**The cost,** over an hour, two lives of a line (1,800 s), from full mana under the `sword` round, each cast at the server's own
-seconds and none a fizzle. Mana comes back at its base rate of 1 in 5 s, and stamina not at all, for his swings take what does
-(`SwordsmanOwnBuffsTests`). A swap both ways is six moves of the hands and 0.8 s.
+**The cost,** over an hour, two lives of a line (1,800 s), from full mana, with his first armour over his clothes and the
+Round Shield, in the ground of his level, whose creatures bludgeon (`SwordsmanOwnBuffsTests` prints it). Each cast takes the
+server's own seconds and none fizzles. Mana comes back at its base rate of 1 in 5 s, whatever his stance
+(`Creature_Vitals.cs` `GetStanceMod`), times his own Mana Renewal. A blow is the share of its damage that armour, shield and
+resistance let through (`BlowFactor`), as he stands before the first pass and as the mean over the hour.
 
-| Level | Passes | Seconds in all | The longest | Buff casts | Lines that stand after a pass |
-|---|---|---|---|---|---|
-| 5 | 9 | 35 | 5 | 12 | all 4 from 357 s on |
-| 5 and 10, with no round | 0 | 0 | | 0 | none: no line fits a maximum of 11 or 17 mana |
-| 18 | 10 | 44 | 9 | 15 | all 5 from 454 s on |
-| 18, with no round | 9 | 26 | 3 | 9 | 3 of 5: two fit no level in 32 mana |
-| 32, at home | 9 | 45 | 13 | 18 | 4 to 7 of 20 |
-| 32, in a ground whose creatures bludgeon | 9 | 48 | 13 | 19 | all 8 from 1,173 s to 1,712 s, then 6 or 7 |
-| 32, there, with no round | 17 | 57 | 11 | 22 | 7 or 8 of 8 from 899 s on |
+| Level | Passes | Casts | Seconds in all | The longest | A blow, before and over the hour | On himself, with its share of the hour | At the shield |
+|---|---|---|---|---|---|---|---|
+| 5 | 9 | 9 | 30 | 5 | 3.7%, 2.1% | Impenetrability II 91%, Bludgeon Bane II 97% | Impenetrability II 100% |
+| 5, with no round | 0 | 0 | 0 | | 20.7% | none | none |
+| 18 | 9 | 12 | 39 | 7 | 3.7%, 1.5% | Impenetrability III 85%, Bludgeon Bane III 93%, Mana Renewal II 100% | Impenetrability III 100% |
+| 18, with no round | 6 | 6 | 19 | 5 | 20.7%, 12.8% | Mana Renewal II 97% | Impenetrability II 100% |
+| 32 | 11 | 17 | 50 | 8 | 3.7%, 1.2% | Impenetrability III, later IV, 86%, Bludgeon Bane III, later IV, 99%, Mana Renewal IV 63%, the three masteries III 63 to 71% | Impenetrability III, later IV, 100%, Bludgeon Bane III 50% |
+| 32, with no round | 17 | 20 | 59 | 9 | 18.4%, 7.3% | Impenetrability II 85%, Bludgeon Bane II 91%, Mana Renewal III 65%, the three masteries III 67 to 78% | Impenetrability III 100%, Bludgeon Bane III 100% |
 
-Stamina to Mana pays for part of it at 18 and 32: of his stamina 34 of 112 and 23 of 189 are left at the end of the hour.
+- **He keeps all of his stamina:** 55, 112 and 189 at the three levels under the round, at the end of the hour as at its
+  beginning, with none coming back.
+- **What stands for nothing has its reason in the log.** At level 5 with no round his Item Enchantment is 46, and no level of
+  a line reaches the chance of 0.75 a cast is held to. At 18 with no round an armour line on himself costs up to 48 mana at
+  level II and his maximum is 32. Bludgeon Bane at the shield takes nothing off a blow while Impenetrability has the shield
+  at the cap his skill sets.
+- **The shield's line is worth the most,** because the shield's share multiplies the armour's. The simulator says the same of
+  a stronger shield: with 60 armour on it in place of 20, five Tusker Redeemers (22520) at level 20 take 46.3 health from him
+  in place of 69.9 (`fight-sim matchup 22520 --build-buffs bot`, the Tower Shield 95 for the Round Shield 93), and 50 more
+  armour on every part of him 64.9.
+- **A swap both ways** is six moves of the hands. The seconds above hold 0.8 s for it, which is the scripted server's; the
+  live server's is in the log line that ends a pass (`swap_s=`).
 
 `own_buffs = off` in the settings file turns the pass off, and the bot's round then stands alone.
 
