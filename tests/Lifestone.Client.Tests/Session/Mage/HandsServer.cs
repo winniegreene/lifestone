@@ -43,6 +43,9 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
 
     /// <summary>What it covers when worn (ClothingPriority), 0 for no piece of clothing.</summary>
     public uint Coverage { get; init; }
+
+    /// <summary>What the server says it is (ObjectDescriptionFlag): a healing kit, a drink.</summary>
+    public uint Flags { get; init; }
 }
 
 /// <summary>
@@ -118,6 +121,7 @@ internal sealed class HandsServer
                 {
                     Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize | WeenieHeaderFlags.Value | (item.Coverage == 0 ? 0 : WeenieHeaderFlags.Priority),
                     WeenieClassId = item.Wcid,
+                    ObjectDescriptionFlags = item.Flags,
                     ContainerId = container ?? WorldActionRig.Player,
                     ValidLocations = (uint)item.Valid,
                     Burden = (ushort)item.Burden,

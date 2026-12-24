@@ -3,6 +3,7 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
+using Lifestone.Data.Animation;
 
 namespace Lifestone.Client.Session.Contracts;
 
@@ -52,9 +53,10 @@ public sealed partial class MoveIntents : IRunByDefaultSource
     public HumanKeyLock KeyLock { get; }
 
     /// <summary>
-    /// M5 7 D145: what automation holds on the controller now (the commands it started and has not stopped, the run and sidestep holds, the autorun it turned on). 0 after <see cref="ReleaseAutomation"/>: the check after a /stop reads it.
+    /// What automation holds on the controller now: the commands it started and has not stopped, the run and sidestep holds, the autorun it turned on. A stance and the stop key are done once they are pressed and hold nothing,
+    /// though a rest presses both and releases neither. 0 after <see cref="ReleaseAutomation"/>: the check after a /stop reads it.
     /// </summary>
-    public int AutomationHeld => _heldByAutomation.Count + (_runHeldByAutomation ? 1 : 0) + (_sidestepHeldByAutomation ? 1 : 0) + (_autoRunToggledByAutomation ? 1 : 0);
+    public int AutomationHeld => KeysHeld() + (_runHeldByAutomation ? 1 : 0) + (_sidestepHeldByAutomation ? 1 : 0) + (_autoRunToggledByAutomation ? 1 : 0);
 
     /// <summary>M5 7 D145: the automation actions still waiting in their lanes (all kinds, not only movement): the check after a /stop reads it.</summary>
     public int QueuedAutomation => _api.QueuedAutomation;
@@ -399,6 +401,17 @@ public sealed partial class MoveIntents : IRunByDefaultSource
         }
 
         return new ActionOutcome(ActionOutcomeKind.Local);
+    }
+
+    private int KeysHeld()
+    {
+        var held = 0;
+        foreach (var command in _heldByAutomation)
+        {
+            held += command == MotionCommands.Ready || MotionCommands.IsStyle(command) ? 0 : 1;
+        }
+
+        return held;
     }
 
     /// <summary>

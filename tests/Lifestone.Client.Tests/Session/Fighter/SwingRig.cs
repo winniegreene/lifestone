@@ -24,7 +24,7 @@ internal sealed class SwingRig
     private static readonly uint[] RestOfRound = [2060, 2066, 2090, 2242, 2244, 2280, 5849, 2052, 2148, 2150, 2152, 2154, 2156, 2158, 2160, 2184, 2186, 6005];
 
     // SELECT id, stat_Mod_Type, stat_Mod_Key, stat_Mod_Val FROM spell
-    private static readonly Dictionary<uint, (uint Type, uint Key, float Value)> Mods = new()
+    internal static readonly Dictionary<uint, (uint Type, uint Key, float Value)> Mods = new()
     {
         [1328] = (0x9001, 1, 15), // Strength Self II
         [1350] = (0x9001, 2, 15), // Endurance Self II
