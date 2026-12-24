@@ -135,6 +135,7 @@ public sealed class SwordsmanPullRestTests
         Assert.Contains("lying down in peace, at ", Line("rest: begins before the next pull: "), StringComparison.Ordinal);
         Assert.Contains("ACE lying down in peace: 1.8 stamina and 0.18 health a second", Line("rest: waiting lying down where nothing is in sight in peace: "), StringComparison.Ordinal);
         Assert.Contains(rate + "before Rejuvenation", Line("rest: stretch: " + was), StringComparison.Ordinal);
+        Assert.Equal(0, r.R.Api.Move.AutomationHeld); // no key of the rest reads as a walk that keeps him from his next swing
     }
 
     [Fact]

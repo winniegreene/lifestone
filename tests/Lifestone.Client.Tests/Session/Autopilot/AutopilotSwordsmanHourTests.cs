@@ -1,6 +1,9 @@
+using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
+using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -11,6 +14,14 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
 {
     private readonly BurnPlan _before = ComponentNeeds.Shared.Plan;
 
+    private const double Hour = 3600;
+
+    /// <summary>The hunt's own waits: for the weapon's appraisal, and for a body that is to stand still before a swing (<c>FightScenario.Swing.cs</c>).</summary>
+    private const double NamedWait = 3;
+
+    /// <summary>The spell table's Impenetrability II and Bludgeon Bane II, and the margin at which a line is due (<c>--buff-rebuff-margin-s</c>).</summary>
+    private const double LineSeconds = 1800, Margin = 300;
+
     public void Dispose() => ComponentNeeds.Shared.StatePlan(_before);
 
     [RequiresDatsFact]
@@ -19,13 +30,40 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         using var dats = DatSet.Open();
         using var hour = new SwordsmanHour(dats, output);
 
-        hour.Run(() => false, 4000);
+        hour.Run(() => hour.WayOut, 300);
+        Assert.True(hour.WayOut, "he never came to the way out of town");
+        var left = hour.Now;
+        hour.Run(() => false, Hour);
+        output.WriteLine(hour.Table());
+        output.WriteLine("the hour's log: cache/swordsman-hour.log");
+        File.WriteAllLines(Path.Combine(Directory.CreateDirectory(Path.Combine(RepositoryFiles.Root, "cache")).FullName, "swordsman-hour.log"), hour.Log.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.At:0.0} [{l.Category}] {l.Text}")));
 
-        foreach (var (at, category, text) in hour.Log)
+        Assert.True(hour.Now - left > Hour - (2 * SwordsmanHour.Frame) && hour.Autopilot.StopName is null, $"the job ended after {hour.Now - left:0} s: {hour.Autopilot.StopName}");
+        Assert.DoesNotContain(hour.Log, l => l.Text.StartsWith("watchdog:", StringComparison.Ordinal) || l.Text.Contains("Not explained yet", StringComparison.Ordinal));
+        Assert.Empty(hour.Wrong);
+        Assert.Equal((0, 0), (hour.Swallowed, hour.TooBusy)); // nothing the server swallows or refuses
+        Assert.DoesNotContain(hour.SentWhileHeld.Keys, k => k is not (FakeSendKind.UseWithTarget or FakeSendKind.CancelAttack or FakeSendKind.RaiseAttribute or FakeSendKind.RaiseVital or FakeSendKind.RaiseSkill
+            or FakeSendKind.QueryHealth or FakeSendKind.Identify)); // and nothing that costs him the swing under way
+        Assert.True(hour.LongestIdle.Seconds <= NamedWait, $"he stood {hour.LongestIdle.Seconds:0.0} s until {hour.LongestIdle.At:0}");
+        Assert.Equal(1, hour.Kits); // the one that was nearly used up is gone
+
+        var role = CharacterRole.Fighter;
+        Assert.NotEmpty(hour.Rests);
+        Assert.All(hour.Rests, r => Assert.True(r.From < role.PullRest!.StaminaPercent / 100.0 && r.To >= role.PullRest.UntilPercent / 100.0, $"the rest at {r.At:0} went from {r.From:P0} to {r.To:P0}"));
+
+        // each line on his armour and on his shield before it lapses; in the ground not before its margin, at home whenever his mana pays for it
+        var lines = hour.Casts.GroupBy(c => (c.Spell, c.On)).ToArray();
+        Assert.Equal(4, lines.Length);
+        Assert.All(lines, l =>
         {
-            output.WriteLine($"{at:0.0} [{category}] {text}");
-        }
+            Assert.True(l.Count() >= 2, "a line of his own was cast once");
+            Assert.All(l.Zip(l.Skip(1)), pair => Assert.InRange(pair.Second.At - pair.First.At, pair.Second.State == AutopilotState.Upkeep ? LineSeconds - Margin : 0, LineSeconds));
+        });
 
-        output.WriteLine($"{hour.Autopilot.State} {hour.Autopilot.Stage} stop={hour.Autopilot.StopName}");
+        // the pack at its top line brings him home, and he hunts again after the sale
+        Assert.Contains(hour.Log, l => l.Text.Contains("station logistics ended Succeeded", StringComparison.Ordinal) && l.Text.Contains("trigger=cycle-full", StringComparison.Ordinal));
+        var trip = hour.States.FindIndex(s => s.State == AutopilotState.Trip);
+        Assert.Contains(hour.States.Skip(trip), s => s.State == AutopilotState.Fight);
+        Assert.True(hour.SecondsIn(AutopilotState.Fight) > Hour * 2 / 3, $"he hunted for {hour.SecondsIn(AutopilotState.Fight):0} s of the hour");
     }
 }

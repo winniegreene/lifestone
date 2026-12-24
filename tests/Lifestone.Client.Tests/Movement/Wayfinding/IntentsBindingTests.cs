@@ -169,6 +169,28 @@ public sealed class IntentsBindingTests(ITestOutputHelper output)
         Assert.Equal(["SetHoldRun False"], spy.Calls); // only the kill switch's release of the run hold reached the controller: the cancelled walk never did
     }
 
+    /// <summary>A stance and the stop key hold nothing once they are pressed, a step does until it is released; the kill switch releases all three.</summary>
+    [Fact]
+    public void A_stance_and_the_stop_key_hold_nothing_and_a_step_does()
+    {
+        var h = new ActionHarness(offline: true);
+        var spy = new IntentSpy();
+        h.Api.Move.Bind(spy, false);
+
+        h.Api.Move.Command(CombatStances.NonCombat, true, ActionSource.Automation);
+        h.Api.Move.Command(MotionCommands.Ready, true, ActionSource.Automation);
+        h.Tick(1);
+        Assert.Equal((2, 0), (spy.Calls.Count, h.Api.Move.AutomationHeld));
+
+        h.Api.Move.Command(MotionCommands.WalkForward, true, ActionSource.Automation);
+        h.Tick(1);
+        Assert.Equal(1, h.Api.Move.AutomationHeld);
+
+        spy.Calls.Clear();
+        h.Api.KillSwitch = true;
+        Assert.Equal((3, 0), (spy.Calls.Count, h.Api.Move.AutomationHeld));
+    }
+
     [Theory]
     [InlineData(false, true, true)]
     [InlineData(false, false, false)]

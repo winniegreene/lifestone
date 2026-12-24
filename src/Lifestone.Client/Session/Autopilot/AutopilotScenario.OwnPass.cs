@@ -157,6 +157,12 @@ public sealed partial class AutopilotScenario
     private string? PassWaits(IGameSessionView session) =>
         !session.State.Policy.Role.CastsInTheField ? SwapQuiet.Blocks(session, session.Clock.Now) : HostileInReach(out var what) ? what : null;
 
+    /// <summary>
+    /// True while a role that swings rests before its next pull. A pass in the middle would end the rest, and the fight after it would not take it up again: it asks by the first line, not by the one a rest goes to. The rest is over
+    /// long before the line lapses.
+    /// </summary>
+    private bool RestsFirst(IGameSessionView session) => !session.State.Policy.Role.CastsInTheField && LootFight() is { PullRestWaiting: true };
+
     /// <summary>A pass that needs nothing, casts nothing and ends well at its first step.</summary>
     private sealed class SkippedPass(string name) : IStation, IStationRun
     {

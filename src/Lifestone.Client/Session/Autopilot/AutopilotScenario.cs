@@ -3366,6 +3366,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return null;
         }
 
+        if (RestsFirst(session))
+        {
+            return null;
+        }
+
         if (PassWaits(session) is { } what)
         {
             // M5 7 F23: never stop the fight for a buff margin while a hostile is in reach or attacking: the upkeep waits until it is clear (a line that runs out is the lesser harm)

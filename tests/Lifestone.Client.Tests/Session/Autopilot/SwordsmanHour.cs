@@ -58,20 +58,18 @@ internal sealed partial class SwordsmanHour : IDisposable
     private readonly HourPosture _posture;
     private readonly List<(double At, Action Do)> _due = [];
     private int _seen;
-    private string _trace = string.Empty;
-    private int _traced;
     private int _wave;
     private double _quietSince = double.NaN;
 
     /// <summary>What comes at him in the ground, round and round: after so many quiet seconds, so many at once.</summary>
     private static readonly Wave[] Timetable =
     [
-        new(15, 1), new(20, 1), new(10, 2), new(25, 1, Leaves: true), new(15, 2), new(30, 1), new(10, 1, Hard: true), new(20, 2),
+        new(15, 1), new(20, 1), new(10, 2), new(25, 1, Leaves: true), new(15, 2), new(30, 1), new(10, 1), new(20, 2),
         .. Enumerable.Repeat(new Wave(0, 2), 8), // no pause between them: his stamina runs down
-        new(40, 1), new(15, 2, Hard: true), new(20, 1), new(10, 1, Leaves: true),
+        new(40, 1), new(15, 2), new(20, 1), new(10, 1, Leaves: true),
     ];
 
-    private readonly record struct Wave(double After, int Count, bool Hard = false, bool Leaves = false);
+    private readonly record struct Wave(double After, int Count, bool Leaves = false);
 
     public SwordsmanHour(DatSet dats, ITestOutputHelper output)
     {
@@ -120,9 +118,9 @@ internal sealed partial class SwordsmanHour : IDisposable
             _hands.Give(item);
         }
 
-        foreach (var uses in new[] { 2, 20 })
+        foreach (var uses in new[] { 20, 2 })
         {
-            // SELECT type, value FROM weenie_properties_int WHERE object_Id = 628 AND type IN (89, 90, 91): it boosts health by 50 and has 20 uses; the first of the two is nearly used up
+            // SELECT type, value FROM weenie_properties_int WHERE object_Id = 628 AND type IN (89, 90, 91): it boosts health by 50 and has 20 uses; the one on top is nearly used up
             _kits[_hands.Give(SwordsmanSheet.HealingKit with { Flags = Remedies.HealerFlag, Ints = new Dictionary<uint, int> { [89] = 2, [90] = 50, [91] = 20, [92] = uses } })] = uses;
         }
 
@@ -133,7 +131,7 @@ internal sealed partial class SwordsmanHour : IDisposable
 
         _view = new HourView(_r, dats, _spells);
         _r.Api.UseShots(new OpenFloor());
-        var options = new AutopilotOptions { CharacterPolicy = policy, Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = false };
+        var options = new AutopilotOptions { CharacterPolicy = policy, Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, LadderQuests = false, HourLoad = new CycleLoadSettings(true, 25, 150) }; // the load line at its top before the hour is over
         options.Leases.Arm(new HuntLease("h1", Key, new HuntUntil(HuntUntilKind.Level, 40), DateTimeOffset.UnixEpoch));
         var plan = AutopilotHostLogic.PlanFor(options, Ground);
         string[] arguments = ["--fight-loot"]; // as tools/climb.ps1 starts him
@@ -180,6 +178,8 @@ internal sealed partial class SwordsmanHour : IDisposable
 
     private CellFrame Here => State.Self.Position!.Value;
 
+    private bool InGround => Here.CellId >> 16 == Arrival.CellId >> 16;
+
     /// <summary>Steps the server and the job until <paramref name="until"/> says so or the job ends.</summary>
     public void Run(Func<bool> until, double seconds)
     {
@@ -197,20 +197,13 @@ internal sealed partial class SwordsmanHour : IDisposable
             Weigh();
             _r.Tick();
             var ended = _autopilot.Step(_view, Now) != ScenarioStatus.Running;
-            for (var entries = _r.H.Log.Entries; Log.Count - _traced < entries.Count;)
+            for (var entries = _r.H.Log.Entries; Log.Count < entries.Count;)
             {
-                var entry = entries[Log.Count - _traced];
+                var entry = entries[Log.Count];
                 Log.Add((Now, entry.Category, entry.Message));
             }
 
-            var trace = $"TRACE charging={_charging} held={_held:X} auto={_r.Api.Move.AutomationHeld} lies={_posture.Lies} busy={Busy}";
-            if (trace != _trace)
-            {
-                _trace = trace;
-                Log.Add((Now, "trace", trace));
-                _traced++;
-            }
-
+            Count();
             if (ended)
             {
                 return;
@@ -219,6 +212,9 @@ internal sealed partial class SwordsmanHour : IDisposable
     }
 
     public void Dispose() => _autopilot.Dispose();
+
+    /// <summary>He is through with the buff bot and his own pass: the way out of town.</summary>
+    public bool WayOut => _roundUntil > 0 && _autopilot.State == AutopilotState.Travel;
 
     private void Serve()
     {
@@ -259,7 +255,7 @@ internal sealed partial class SwordsmanHour : IDisposable
     /// <summary>The next of the timetable, once the last ones are dead for as long as it says and he is in the ground.</summary>
     private void Come()
     {
-        if (Here.CellId >> 16 != Arrival.CellId >> 16)
+        if (!InGround)
         {
             _quietSince = double.NaN;
             return;
@@ -280,7 +276,7 @@ internal sealed partial class SwordsmanHour : IDisposable
 
         for (var i = 0; i < wave.Count; i++)
         {
-            Comes(16 + (4 * i), (_wave * 2.4) + (i * 1.5), wave.Hard, wave.Leaves);
+            Comes(16 + (4 * i), (_wave * 2.4) + (i * 1.5), wave.Leaves);
         }
 
         _wave++;
@@ -291,27 +287,34 @@ internal sealed partial class SwordsmanHour : IDisposable
 
     private static CellFrame Standing(uint cell, Vector3 at) => new(cell, new AcFrame(at, Quaternion.Identity));
 
-    /// <summary>A portal puts him there, and the client says that it has loaded the place.</summary>
+    /// <summary>A portal puts him there; the client says that it has loaded the place, and the server shows him.</summary>
     private void StandAt(in CellFrame at)
     {
-        _w.Trip.Vendor.TeleportTo(at.CellId, at.Origin);
-        At(2 * Frame, () => _r.Api.LoginComplete());
+        _w.Trip.Vendor.TeleportHidden(at.CellId, at.Origin);
+        if (!InGround)
+        {
+            LeaveGround();
+        }
+
+        At(Frame, () => _r.Api.LoginComplete());
+        At(3 * Frame, _w.Trip.Vendor.Present);
     }
 
     /// <summary>A station that takes <paramref name="seconds"/> and then does <paramref name="what"/>.</summary>
     private ScriptedRun Lasts(string name, double seconds, Action what, string fields)
     {
         var began = double.NaN;
+        var done = false;
         return new ScriptedRun(name, _ =>
         {
             began = double.IsNaN(began) ? Now : began;
-            if (Now - began < seconds)
+            if (!done && Now - began >= seconds)
             {
-                return null;
+                done = true;
+                what();
             }
 
-            what();
-            return ScenarioStatus.Succeeded;
+            return done && Now - began >= seconds + 1 ? ScenarioStatus.Succeeded : null;
         }, () => fields);
     }
 
@@ -393,14 +396,14 @@ internal sealed partial class SwordsmanHour : IDisposable
 
             public TravelStatus Step(IGameSessionView session, double now)
             {
+                var before = _left;
                 _left -= Frame;
-                if (_left > 0)
+                if (before > 0 && _left <= 0)
                 {
-                    return TravelStatus.Running;
+                    hour.StandAt(to);
                 }
 
-                hour.StandAt(to);
-                return TravelStatus.Arrived;
+                return _left > -1 ? TravelStatus.Running : TravelStatus.Arrived;
             }
 
             public void Pause()

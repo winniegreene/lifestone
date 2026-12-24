@@ -423,7 +423,9 @@ So with attackers on him he goes only while his health outlasts those seconds, w
 keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and the
 panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the
 race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
-needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
+needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). Over the line it counts the kit or the drink he holds
+at what it gives him on the line, where he will use it: a kit gives a whole man nothing. A trip waits for its lull as a mage's
+does.
 
 The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
 one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes
@@ -516,8 +518,9 @@ lines left are due again when it is back.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
-it is quiet, and until then the panel says why the buffs wait. What attacks in the middle ends the pass: he takes weapon and
-shield back and fights, and the rest is cast later.
+it is quiet, and until then the panel says why the buffs wait. A rest before a pull goes to its end first, since the fight
+after the pass would not take it up again. What attacks in the middle ends the pass: he takes weapon and shield back and
+fights, and the rest is cast later.
 
 **A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
 an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs

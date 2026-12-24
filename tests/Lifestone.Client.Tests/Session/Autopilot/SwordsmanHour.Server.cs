@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Vitals;
@@ -21,7 +22,7 @@ internal sealed partial class SwordsmanHour
 
     // the creature: one attack in 60 / 21.1 s
     private const double AttackSeconds = 2.84;
-    private const int CreatureHealth = 110, LargestHit = 8;
+    private const int CreatureHealth = 110, MeanHit = 3;
 
     // SELECT value FROM weenie_properties_int WHERE object_Id = 1627 AND type = 146
     private const int KillExperience = 5000;
@@ -57,6 +58,8 @@ internal sealed partial class SwordsmanHour
     private bool _swinging;
     private bool _cancelled;
     private bool _moved;
+    private bool _reaching;
+    private int _castsSent;
     private Vector3 _chargeFrom;
 
     public int Kills { get; private set; }
@@ -73,7 +76,13 @@ internal sealed partial class SwordsmanHour
     /// <summary>The asks the server answered with "too busy".</summary>
     public int TooBusy { get; private set; }
 
-    /// <summary>What was wrong at a swing: his hands, or his own health at 0.</summary>
+    /// <summary>What he sent while the server held his attack.</summary>
+    public SortedDictionary<FakeSendKind, int> SentWhileHeld { get; } = [];
+
+    /// <summary>The kits he still holds.</summary>
+    public int Kits => _kits.Count;
+
+    /// <summary>What was wrong: his hands at a swing, or his health at 0.</summary>
     public List<string> Wrong { get; } = [];
 
     private GameStateReducer Reducer => _r.H.R.Reducer;
@@ -91,6 +100,11 @@ internal sealed partial class SwordsmanHour
     private void OnFight(in FakeSend send)
     {
         var (guid, target) = (send.Guid, send.Target);
+        if (_held != 0)
+        {
+            SentWhileHeld[send.Kind] = SentWhileHeld.GetValueOrDefault(send.Kind) + 1;
+        }
+
         switch (send.Kind)
         {
             case FakeSendKind.MeleeAttack:
@@ -118,6 +132,10 @@ internal sealed partial class SwordsmanHour
             case FakeSendKind.UseWithTarget when _kits.ContainsKey(guid):
                 UseKit(guid);
                 break;
+            case FakeSendKind.CastTargetedSpell:
+                _castsSent++;
+                Casts.Add((Now, _autopilot.State, (uint)send.Index, guid));
+                break;
             case FakeSendKind.Use when _corpses.TryGetValue(guid, out var corpse):
                 UseCorpse(corpse);
                 break;
@@ -126,6 +144,7 @@ internal sealed partial class SwordsmanHour
                 break;
             case FakeSendKind.PutItemInContainer when _corpses.Values.FirstOrDefault(c => c.Items.Any(i => i.Guid == guid)) is { } from:
                 var into = uint.Parse(target!, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                _reaching = true;
                 At(1.35, () => PickUp(from, guid, into));
                 break;
             case FakeSendKind.TeleToLifestone:
@@ -288,6 +307,11 @@ internal sealed partial class SwordsmanHour
         Reducer.OnUpdateMotion(_r.H.R.Context, new UpdateMotionMsg(creature.Guid, stamps.Instance, unchecked((ushort)(stamps.Movement + 1)), stamps.ServerControl, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x3D, Style = 0x3D, Forward = 0x11 }));
         At(0.54, () =>
         {
+            if (!_creatures.ContainsKey(creature.Guid))
+            {
+                return;
+            }
+
             Fall(creature);
             Reducer.OnDeleteObject(_r.H.R.Context, new DeleteObjectMsg(creature.Guid, 1));
             _creatures.Remove(creature.Guid);
@@ -297,10 +321,10 @@ internal sealed partial class SwordsmanHour
     // ---- creatures
 
     /// <summary>A creature that stands <paramref name="metres"/> from him and comes at him.</summary>
-    private Creature Comes(double metres, double side, bool hard = false, bool leaves = false)
+    private Creature Comes(double metres, double side, bool leaves)
     {
         var at = Here.Origin + new Vector3((float)(metres * Math.Cos(side)), (float)(metres * Math.Sin(side)), 0);
-        var creature = new Creature(++_guid, Ground.Targets[0].Name, at) { Hard = hard, Leaves = leaves };
+        var creature = new Creature(++_guid, Ground.Targets[0].Name, at) { Leaves = leaves };
         _creatures[creature.Guid] = creature;
         var basis = ReducerHarness.Create(creature.Guid, ReducerHarness.Stamps(), new AcPosition(Here.CellId, at, Quaternion.Identity), name: creature.Name, itemType: ItemTypeIds.Creature);
         Reducer.OnCreateObject(_r.H.R.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = Ground.Targets[0].Wcid, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
@@ -334,6 +358,19 @@ internal sealed partial class SwordsmanHour
         }
     }
 
+    /// <summary>What he leaves behind goes out of his sight.</summary>
+    private void LeaveGround()
+    {
+        foreach (var guid in _creatures.Keys.Concat(_corpses.Keys).ToArray())
+        {
+            Reducer.OnDeleteObject(_r.H.R.Context, new DeleteObjectMsg(guid, 1));
+        }
+
+        _creatures.Clear();
+        _corpses.Clear();
+        _open = 0;
+    }
+
     private void Tell(Creature c)
     {
         if (State.Objects.TryGet(c.Guid, out var o))
@@ -346,7 +383,7 @@ internal sealed partial class SwordsmanHour
     private void Attack(Creature c)
     {
         var blow = Blows[c.Attacks++ % Blows.Length];
-        blow = c.Hard ? LargestHit : _caster.Stamina == 0 ? Math.Max(blow, 3) : blow;
+        blow = _caster.Stamina == 0 ? Math.Max(blow, MeanHit) : blow;
         Stamina(-1);
         if (blow == 0)
         {
@@ -433,6 +470,7 @@ internal sealed partial class SwordsmanHour
 
     private void PickUp(Corpse from, uint item, uint into)
     {
+        _reaching = false;
         if (_open != from.Guid)
         {
             _r.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, item, 0));
@@ -459,8 +497,8 @@ internal sealed partial class SwordsmanHour
         {
             KitsUsed++;
             var uses = --_kits[kit];
-            var healing = 161; // the simulator's sheet: his Healing under the round
-            var heal = Math.Min(Most(MageTemplate.MaxHealth) - _caster.Health, (uint)Math.Round(healing * (KitsUsed % 2 == 0 ? 0.25 : 0.4)));
+            _ = RecoveryRules.ReadHealingSkill(State.Self.Qualities, out var healing, out _);
+            var heal = (uint)Math.Min(Math.Min(Most(MageTemplate.MaxHealth) - _caster.Health, _caster.Stamina * 5), Math.Round(healing * (KitsUsed % 2 == 0 ? 0.25 : 0.4))); // the roll is 0.2 to 0.5
             Stamina(-(int)Math.Round(heal / 5.0));
             Health((int)heal);
             _r.H.ServerMessage($"You heal yourself for {heal} Health points. Your Handy Healing Kit {(uses > 0 ? $"has {uses} {(uses == 1 ? "use" : "uses")} left" : "is used up")}.", 0);
@@ -606,9 +644,6 @@ internal sealed partial class SwordsmanHour
 
         /// <summary>When it went away; not a number before.</summary>
         public double Left { get; set; } = double.NaN;
-
-        /// <summary>Every attack of it lands for its largest hit.</summary>
-        public bool Hard { get; init; }
 
         public bool Leaves { get; init; }
 
