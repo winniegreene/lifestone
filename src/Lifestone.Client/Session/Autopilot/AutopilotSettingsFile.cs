@@ -1199,7 +1199,6 @@ public static partial class AutopilotSettingsFile
         settings.PlaysAs = AutopilotPlaysAs.Fighter;
         SwordsmanValues(settings);
         settings.BuffBotWord = role.BuffBotRound;
-        settings.PcWindow = new AutopilotWindow(800, 600);
         return settings;
     }
 

@@ -328,7 +328,7 @@ pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -Recreate   # delete him 
 `-PlanOnly` on any of them prints what it would run and starts nothing. `-TargetLevel` names the level the run ends at;
 without it his settings file decides, and that names none.
 
-- **His window** stands off the desktop at 800x600, so he can play beside another game.
+- **His window** stands off the desktop, so he can play beside another game.
 - **Beside another climber** he takes his turn at the buff bot, which serves one character at a time:
   `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then asks the bot for nothing until that file has been
   written within the last minute, by whoever watches the other climber finish a round. Each ask looks at the file anew: the
