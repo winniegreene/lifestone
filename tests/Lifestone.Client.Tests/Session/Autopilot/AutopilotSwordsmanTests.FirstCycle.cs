@@ -8,16 +8,13 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Tests.Session.Mage;
-using Lifestone.Client.World;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Physics.World;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
-using Lifestone.Net.Types;
 using Lifestone.Tests.Shared;
 using Lifestone.Tests.Shared.Net;
-using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -226,6 +223,37 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal((stop, assessed ? 1 : 0), (autopilot.StopName, again));
         Assert.Equal(["bind", "buff-bot", "buff"], Started(w));
         NothingOfAMages(w, hands, held);
+    }
+
+    /// <summary>A hunt ordered while he waits at home for a ground the rating can price: he sets off at once, not at the next assessment.</summary>
+    [Fact]
+    public void A_hunt_ordered_while_he_waits_at_home_sends_him_off_at_once()
+    {
+        var (w, hands) = AfterHisFirstJourney();
+        var options = Climb;
+        var asks = 0;
+        options.FirstPick.Arm(w.Trip.Context().Log, () => asks++, () => asks++);
+        var autopilot = w.Autopilot(options);
+        bool Waits() => w.Lines.Any(l => l.Contains("no safe reachable hunt. Waiting at home", StringComparison.Ordinal));
+
+        w.Run(autopilot, _ => Waits(), 6000, _ =>
+        {
+            hands.Pump();
+            if (asks > 0)
+            {
+                options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Redoubt, [], true, false) with { Level = 6, Pass = 1, HuntKinds = new Dictionary<string, IReadOnlySet<uint>>() });
+            }
+        });
+        Assert.True(Waits());
+        Assert.DoesNotContain("rung-change", Started(w));
+
+        options.Leases.Arm(new HuntLease("h1", Redoubt, new HuntUntil(HuntUntilKind.Kills, 10), DateTimeOffset.UnixEpoch));
+        var since = w.Now;
+        w.Run(autopilot, _ => Started(w).Contains("rung-change"), 6000, _ => hands.Pump());
+
+        Assert.Equal("rung-change", Started(w)[^1]);
+        Assert.InRange(w.Now - since, 0, 1);
+        Assert.Null(autopilot.StopName);
     }
 
     /// <summary>A visit that waits its turn at the bot (<see cref="BuffBotTurn"/>) is no stuck state, however long. A visit that stands there without saying so goes over the state's bound.</summary>

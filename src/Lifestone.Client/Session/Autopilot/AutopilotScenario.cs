@@ -1169,7 +1169,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_waitingForHunt is { } pendingHunt)
         {
-            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null && !HostileInReach(out _))
+            if (WaitsForAPick() && !HostileInReach(out _))
             {
                 _watchdogs.Hold(_state);
                 return ScenarioStatus.Running;
@@ -1181,7 +1181,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_firstPickLeaving is { } leaving)
         {
-            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null)
+            if (WaitsForAPick())
             {
                 _watchdogs.Hold(_state); // the wait has its own bound (FirstPickGate.BoundSeconds); an order her pick asks is taken above
                 return ScenarioStatus.Running;
@@ -2600,6 +2600,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         && _options.Trial is not { Steers: true } && SteeringKillTask() is null
         && _options.Leases.Current is not { Steers: true, Until.Kind: not HuntUntilKind.Rating }
         && RungReason?.StartsWith(RungOwner.JobPrefix, StringComparison.Ordinal) != true;
+
+    /// <summary>The rating's pick is still to come, and it still decides: a hunt ordered while she waits names its own ground.</summary>
+    private bool WaitsForAPick() => AutomaticHunt() && _options.FirstPick.Hold(_clock, _ground.Key) is not null;
 
     /// <summary>The Travel state out of town: <c>den-travel</c>, the rung change, or the named gap (<see cref="AutopilotTravelRule.Out"/>).</summary>
     private ScenarioStatus BeginTravelOut(string why)
