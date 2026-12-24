@@ -547,7 +547,7 @@ public sealed partial class VitalsKeeper
         {
             _staminaActive = true;
             var at = string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% ({stamina.Words})");
-            if (VitalPotionStep(false, s, at) is { } staminaPotion)
+            if ((_session.State.Policy.Role.CastsInTheField ? VitalPotionStep(false, s, at) : FieldStaminaStep(now, s, sMax)) is { } staminaPotion)
             {
                 return staminaPotion;
             }
@@ -986,7 +986,7 @@ public sealed partial class VitalsKeeper
     {
         _fieldHeal ??= new FieldHeal(_log, LogCategory);
         var nothing = default(IncomingRead);
-        if (_fieldHeal.Pending && _fieldHeal.Step(_session, now, in nothing, "vitals"))
+        if ((_fieldHeal.Pending && _fieldHeal.Step(_session, now, in nothing, "vitals")) || (_fieldStamina is { Pending: true } && _fieldStamina.Step(_session, now, in nothing, "vitals")))
         {
             return State;
         }
@@ -1003,6 +1003,11 @@ public sealed partial class VitalsKeeper
         var at = string.Create(CultureInfo.InvariantCulture, $"health {pct:0}% ({hMax - h} missing; below {_recovery.BelowPercent}%, until {_recovery.UntilPercent}%)");
         if (_fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
         {
+            if (_fieldHeal.Asking)
+            {
+                return State = VitalsKeeperState.Working; // he does not lie down for the moment the server takes to describe what he holds
+            }
+
             if (pct < _recovery.BelowPercent)
             {
                 return RestFor(Rest.Health, now, at);
@@ -1021,7 +1026,27 @@ public sealed partial class VitalsKeeper
         return State = VitalsKeeperState.Working;
     }
 
-    private FieldHeal? _fieldHeal;
+    // And its stamina: null with nothing to restore it, for the rest
+    private VitalsKeeperState? FieldStaminaStep(double now, uint s, uint sMax)
+    {
+        _fieldStamina ??= new FieldHeal(_log, LogCategory, Remedies.Stamina);
+        var nothing = default(IncomingRead);
+        _fieldStamina.Learn(_session, now);
+        if (_fieldStamina.Look(_session, s, sMax, in nothing).Use is null)
+        {
+            return _fieldStamina.Asking ? State = VitalsKeeperState.Working : null;
+        }
+
+        if (StandFirst())
+        {
+            return State;
+        }
+
+        _actions += _fieldStamina.Step(_session, now, in nothing, "vitals") ? 1 : 0;
+        return State = VitalsKeeperState.Working;
+    }
+
+    private FieldHeal? _fieldHeal, _fieldStamina;
 
     private VitalsKeeperState UseKit(uint kit, int uses, double chance, string at)
     {

@@ -40,6 +40,26 @@ public sealed class VitalsKeeperFieldHealTests
         Assert.True(keeper.State == VitalsKeeperState.Ready, string.Join("\n##", rig.Lines(VitalsKeeper.LogCategory)));
     }
 
+    /// <summary>His stamina begins to be restored under 30 percent and is up at 80, the keeper's own line for a character with no bar of mana to fill.</summary>
+    [Theory]
+    [InlineData(29u, 2, 2)]
+    [InlineData(29u, 0, 0)]
+    [InlineData(30u, 2, 0)]
+    public void Under_its_line_his_stamina_is_drunk_for_or_he_lies_down(uint stamina, int held, int drunk)
+    {
+        var rig = new FieldHealRig(60, 60, stamina, mode: CombatModes.NonCombat);
+        if (held > 0)
+        {
+            rig.Holds(FieldHealRig.Tonic, "Stamina Tonic", false, 26, held, vital: Remedies.Stamina);
+        }
+
+        var keeper = Keeper(rig.Enter());
+        Assert.Equal(stamina >= 30, keeper.NeedsFor(new VitalsNeeds()));
+        rig.Run(20, () => keeper.Step(rig.Now));
+        Assert.Equal((drunk, stamina < 30 && held == 0 ? VitalsKeeperState.Resting : VitalsKeeperState.Ready), (rig.Used.Count, keeper.State));
+        Assert.Equal(stamina < 30 && held == 0, rig.Lines(VitalsKeeper.LogCategory).Any(x => x.Contains("rest for stamina", StringComparison.Ordinal) && x.Contains("posture lie", StringComparison.Ordinal)));
+    }
+
     /// <summary>No mana is asked of him, whatever the state after it asks.</summary>
     [Fact]
     public void A_need_of_mana_alone_is_met_at_once()

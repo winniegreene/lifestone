@@ -82,6 +82,9 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <summary>True while a kit or a drink is being used: he can not swing, and a second one would be refused.</summary>
     public bool Pending => _action is not null;
 
+    /// <summary>True while the server is asked what a thing of the pack gives back.</summary>
+    public bool Asking => _ask is { IsCompleted: false };
+
     /// <summary>Told each use's end: whether it healed him, whether the kit's roll lost, and the seconds it took.</summary>
     public Action<bool, bool, double>? Ended { get; init; }
 
