@@ -222,7 +222,7 @@ public static partial class AutopilotPlain
     public const string NoBuffDueWhy = "None of his buffs needs casting now.";
 
     /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
-    public const string BuffsWaitWhy = "His buffs are running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
+    public const string BuffsWaitWhy = "Some of his buffs are off or running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
 
     /// <summary>A move in a player's words.</summary>
     /// <param name="f">The move's facts.</param>
@@ -354,7 +354,7 @@ public static partial class AutopilotPlain
                 return new("Going on without casting buffs.", goesOn, null);
 
             case StationKinds.Buff when f.Role is { CastsInTheField: false }:
-                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? f.RebuffDue is > 0 and var lapsing ? RebuffWhy(lapsing, f.RebuffMarginSeconds) : "Some were about to wear off."
+                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffMarginSeconds)
                     : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 
             case StationKinds.Buff:
