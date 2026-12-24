@@ -75,7 +75,8 @@ server/
     my.ini  secrets.json  mariadb-root.cnf  mariadb-ace.cnf  pids.json  setup-state.json
 ```
 
-The retail DATs are read from `client\` (`DatFilesDirectory`), never copied.
+Setup reads the retail DATs in place. The launcher supplies the selected folder in `LIFESTONE_DAT_DIR`.
+Manual setup defaults to `<repo>/client/` when that variable is unset.
 
 ## What setup does
 
@@ -136,7 +137,7 @@ server\mod folder>` builds another checkout's or worktree's mod; `-AddAccount <n
 | `Server.WorldName` | `Lifestone` | |
 | `Server.Network.Host` / `Port` | `127.0.0.1` / `9000` (+9001) | Loopback only |
 | `Server.Accounts.AllowAutoAccountCreation` | `true` | The client's first login creates the account, as a Player (`DefaultAccessLevel` 0, which the mod requires). ACE's own rule would make a new account an Admin while no Admin exists; the sentinel Admin account and the mod keep that from happening. |
-| `Server.DatFilesDirectory` | `<repo>\client\` (the absolute path, filled in by setup) | Retail end-of-retail DATs |
+| `Server.DatFilesDirectory` | Absolute `LIFESTONE_DAT_DIR` or `<repo>/client/`, filled in by setup | End-of-retail DATs |
 | `Server.ModsDirectory` | `server\runtime\ace-mods\` | ACE creates this folder if it is missing; its default (`c:\ACE\Mods\`) would be outside the repo |
 | `Offline.AutoServerUpdateCheck` | `false` | It would call the GitHub API at boot |
 | `Offline.AutoUpdateWorldDatabase` / `AutoApplyWorldCustomizations` | `false` | Versions are pinned; it would download the latest world release at boot |

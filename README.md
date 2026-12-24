@@ -1,96 +1,156 @@
 # Lifestone
 
-Asheron's Call, just for you, on your own computer. And if you like, it plays itself while you watch.
+**Asheron’s Call for one player.** Walk out of Holtburg again, play a character of your own, or pull up a chair
+and watch a mage learn her way around Dereth.
 
-## What this is
+**M6 · The level ladder** &nbsp; **29:29:36** from character creation to level 80.
+By then Qwinnie owned a villa and had made her Minor Smoldering Atlan Wand.
 
-Asheron's Call closed its doors in January 2017. If you were there, some of it has probably stayed with you: the road
-out of Holtburg, the purple swirl of a portal, a drudge that turned out to be much tougher than it looked, the long
-walk back to your corpse.
+[Start on Windows](#windows) · [Start on Mac](#mac) · [Follow the climb](#qwinnies-run) · [Controls](TECHNICAL.md#controls) · [Technical guide](TECHNICAL.md)
 
-Lifestone is a way to go back. It's a new game client that draws Dereth from your own copy of the game's files and
-plays on a small private server that lives on your computer. There's no account and no subscription, and nobody else
-is online. It's just the world, the way it was.
+## Welcome back
 
-Most of us don't have the hours we had back then, so Lifestone adds one thing the old game never had: you can hand
-your character to an autopilot. Make a new mage, tell her to go, and she takes it from there. She learns her first
-spells at the Training Academy, hunts the fields around Holtburg, and works her way down into the tusker dungeons.
-She sells her loot, buys new spells, does a few quests and keeps her buffs up. When she dies, she goes back for her
-corpse like the rest of us had to.
+If you remember the purple swirl of a portal, you probably remember the sinking feeling of seeing your
+health bar disappear on the other side. And then trying to remember *exactly* where you’d left your corpse.
 
-You can leave her running and look in now and then to see what level she's reached, or take the controls back
-whenever you feel like playing yourself.
+Lifestone is a new Godot client that draws the world from your own Asheron’s Call files. A private
+[ACEmulator](https://github.com/ACEmulator/ACE) server runs on the same computer. You can fly over the
+landscape without a server, log in through the old character screens, or hand the controls to an autopilot.
+There’s no public account to create or subscription to buy.
 
-She plays fair, too. There are no cheats: she only does what a player at the keyboard could do, casting from her
-spell bar and drinking from her hotbar.
+## Get started
 
-## What you can do today
+Use a Git checkout and your own **end-of-retail Asheron’s Call files**. The first build needs internet access.
+The launcher can download and verify the .NET SDK and Godot for this folder with your permission.
+The game files stay where you keep them.
 
-- **Wander.** Fly or walk anywhere in Dereth at any time of day, into the buildings and down into the dungeons.
-- **Play.** Log in through the old character screens and play in the interface you remember, with its chat, vitals,
-  inventory, spellbook, map, fellowship and house tabs, and vendors. Fight with magic, a sword or a bow, and loot what
-  you kill.
-- **Watch.** Qwinnie has already climbed from creation to level 80 unattended. Now she's racing her own time.
-  In [the sprint](docs/milestones/m6-finalization.md#current-acceptance-criteria), the clock freezes at 80
-  and stays on screen while she explores new hunts and quests on the way to 126. She still has to earn the
-  Atlan wand and a villa of her own. In ordinary play you can give her an order in chat.
+### Windows
 
-It's still early days. Most quests and NPC conversations aren't in yet, and neither is crafting. Villa purchase has been observed live.
-Work on fellowships and housing continues. A few windows
-still say "Not in Lifestone".
-
-## Behind the sprint
-
-Moving development from Claude to OpenAI Codex has shortened the time between spotting a delay and testing a
-fix. One example is the pause inside the portal networks. Qwinnie can now start walking as soon as the game
-confirms she's arrived. Her running speed is unchanged.
-
-## What you need
-
-- A Windows PC. A Mac has [support in the scripts](docs/macos.md) that has not been tried on one end to end.
-- Your own copy of Asheron's Call, from the end of its run. Lifestone doesn't include any of the game's files. It
-  reads yours and never changes them.
-- A little patience. There's no installer yet, so setting up means a few free tools and a handful of commands. The
-  [technical guide](TECHNICAL.md#quick-start) walks you through it step by step.
-
-Once that's done, this takes a look around Holtburg:
+On Windows 10 or 11 x64, install Git and PowerShell 7 from Windows Terminal if you need them.
 
 ```powershell
-pwsh -File tools\godot.ps1 -Run
+winget install --id Git.Git --source winget
+winget install --id Microsoft.PowerShell --source winget
 ```
 
-And this logs you in to play:
+Open a **new** terminal and run these commands, or double-click **`Start.cmd`** in an existing checkout.
 
 ```powershell
-pwsh -File tools\play.ps1
+git clone https://github.com/winniegreene/lifestone.git
+cd lifestone
+.\Start.cmd
 ```
 
-## A few honest notes
+### Mac
 
-- This is a fan project. It isn't official, and it isn't affiliated with or endorsed by the game's owners. Asheron's
-  Call and its data files belong to them.
-- It's single-player. Everything runs on your own computer and nothing goes online, so you can't play with friends.
-- There are no screenshots here, on purpose. Every picture of the game shows the original art, and that isn't ours
-  to hand out.
-- It's free software under the GNU Affero General Public License v3.0 ([LICENSE](LICENSE)), and it comes with no
-  warranty.
+On Apple silicon or Intel, use [Homebrew](https://brew.sh/) in Terminal. You can leave out `mariadb` for Explore.
 
-## Want the details?
+```bash
+brew install git powershell mariadb
+git clone https://github.com/winniegreene/lifestone.git
+cd lifestone
+./Start.command
+```
 
-The [technical guide](TECHNICAL.md) has the rest: where the project stands, the full setup, the controls, how it all
-fits together, how to build and test it, and the licences of everything it builds on. The design notes are in
-[docs/](docs/).
+Next time, double-click **`Start.command`** in Finder. You can also run `bash Start.command` from the checkout.
+The Mac launch paths have offline checks. A full run on Mac hardware still needs verification.
+See the [Mac guide](docs/macos.md) for manual setup and limitations.
+
+### Your first visit
+
+Choose **1 · Explore**. Paste the path to your game folder when asked. On Windows, it’s the folder
+with `acclient.exe`. The launcher remembers the path for next time. You can also put the files in
+`client/` inside the checkout.
+
+| Choose | What happens |
+| --- | --- |
+| **1 · Explore** | Start over Holtburg. Hold the right mouse button to look around, use `WASD` to move and press `F` to land. |
+| **2 · Play** | Set up the local world, then log in and create or select a character. In chat, `/auto` hands over control and `/stop` gives it back. |
+| **3 · Check** | Check for the tools and files needed to play. Nothing gets installed or launched. |
+| **4 · Fresh sprint** | Start Qwinnie’s timed climb after confirming the reset. Read the warning below first. |
+| **5 · Gear, Stats and Wren** | Open a second launcher while she plays, choose 5, then visit [the dashboard](http://127.0.0.1:8787/). |
+
+Explore needs `client_portal.dat` and `client_cell_1.dat`. Play and Sprint also need `client_local_English.dat`.
+Add `client_highres.dat` for sharper textures. [File versions and manual setup](TECHNICAL.md#quick-start)
+are in the technical guide. The first Play or Sprint builds ACE and loads the world database, so give it time.
+
+> [!WARNING]
+> **Fresh sprint is a reset.** Typing `FRESH` authorizes replacing Qwinnie and Wren, clearing Koji’s bank
+> for her and clearing the previous villa’s linked chests. Use a dedicated world. To return to your own
+> character, choose **Play**. Never use Fresh sprint to resume a climb.
+
+## Qwinnie’s run
+
+At level 39, Qwinnie went to see Corporal Massein about some Mosswarts. She walked away with
+**15,599,999 XP**. The next level message said **45**. That’s why the timer watches for the first
+message *at or above* 80. A good quest can skip the number altogether.
+
+These are the splits from [M6 Candidate #2](docs/milestones/m6-finalization.md#m6-candidate-2). The clock starts when the character is created.
+Shopping, portal trips, buff rounds and corpse runs all cost time.
+
+| Elapsed | What happened |
+| ---: | --- |
+| 00:00:00 | Qwinnie entered the world at level 1. |
+| 01:06:12 | Level 20. |
+| 05:09:56 | Massein’s reward took her from 39 to 45. |
+| 12:48:16 | Level 60. |
+| 18:07:44 | The server confirmed she owned her villa. |
+| 18:51:38 | She set the Minor Smoldering Stone in her Atlan Wand. |
+| **29:29:36** | **Level 80. The on-screen clock froze.** |
+
+Qwinnie has already made the climb to 80 unattended. The next challenge is to beat her time.
+For a [full sprint verdict](docs/milestones/m6-finalization.md#current-acceptance-criteria), the run
+must also finish in one window with the wand, the villa, no outside orders and a clean stop.
+Candidate #2 needed a restart during the preview, after the clock had stopped at 80.
+
+**M7 preview.** By default she keeps playing in the same window until 126, with the time to 80 still on
+screen. Lady Aerfalle, Olthoi Chasm and Crystalline Crag are works in progress. The preview gives us
+room to try them without changing the timed course.
+
+## How she gets there
+
+- **Qwinnie** starts in the Training Academy. She weighs travel time, quest rewards, the spells she can
+  cast and the fights she can survive. She’ll buy supplies, switch damage types, salvage unwanted loot
+  and keep gear she can grow into. When a hunt goes badly, she has to deal with vitae and find her corpse.
+- **Koji** runs the buff and banking desk in Holtburg. Qwinnie pays for a round, picks up supplies and
+  leaves things she won’t need on the next hunt. A trip back to town has to earn its keep.
+- **[Wren the Blurry](docs/wren.md)** is her monarch and tinkerer. She turns salvage into upgrades, weighs
+  the chance of losing a piece and hands gear back. Her own skills, equipment and packs have a read-only
+  tab on the [gear page](docs/gear-page.md).
+
+The [autopilot settings](tools/templates/Autopilot-Qwinnie.ini) give quests a level range. They leave the
+choice of what to do next to the planner. Each sprint also keeps a private [character history](docs/sprint-history.md).
+We can load Qwinnie as she was at 35, buffs and gear included, and try a dangerous fight in the
+[fight simulator](docs/fight-sim.md) before risking another climb.
+
+### Behind the stopwatch
+
+Moving development from Claude to OpenAI Codex has shortened the time between noticing a delay, finding
+it in a log and testing a fix. One small example was the pause just inside a portal network. Qwinnie used to
+stand there after she arrived. Now she can start moving as soon as the game confirms her arrival.
+Her running speed stayed the same.
+
+## What’s still unfinished
+
+This is a single-player fan project. You can fight with magic, a sword or a bow. The unattended climb
+focuses on a mage. Many quests and NPC conversations, parts of crafting, fellowships and housing, and
+some interface panels are unfinished. For the current details, see the [technical guide](TECHNICAL.md),
+[chat commands](docs/commands.md) and [design notes](docs/).
+
+Asheron’s Call belongs to its owners. Lifestone is independent and has no official affiliation or endorsement.
+The repository contains no retail game files or screenshots. Lifestone is free software under the
+[GNU Affero General Public License v3.0](LICENSE) and comes with no warranty.
 
 ## Thank you
 
-Lifestone only exists because the Asheron's Call community never let the game go. Thank you to:
+Dereth is still here because the Asheron’s Call community kept working on it.
 
-- the [ACEmulator](https://github.com/ACEmulator/ACE) team, for the server, the
-  [world database](https://github.com/ACEmulator/ACE-World-16PY-Patches) and years of patient work recovering how the
-  game behaved;
-- [Chorizite](https://github.com/Chorizite), for [DatReaderWriter](https://github.com/Chorizite/DatReaderWriter) and
-  [WorldBuilder](https://github.com/Chorizite/WorldBuilder);
-- [OpenAC](https://github.com/eriknihlen/OpenAC) and [ACViewer](https://github.com/ACEmulator/ACViewer);
-- [Mag-nus/acclient-AI-RE](https://github.com/Mag-nus/acclient-AI-RE), for documenting the original client;
-- the [Godot Engine](https://godotengine.org) contributors;
-- and Turbine's original team, for Dereth.
+- The [ACEmulator](https://github.com/ACEmulator/ACE) team built the server and recovered the
+  [world database](https://github.com/ACEmulator/ACE-World-16PY-Patches).
+- [Chorizite](https://github.com/Chorizite) built [DatReaderWriter](https://github.com/Chorizite/DatReaderWriter)
+  and [WorldBuilder](https://github.com/Chorizite/WorldBuilder).
+- [OpenAC](https://github.com/eriknihlen/OpenAC), [ACViewer](https://github.com/ACEmulator/ACViewer) and
+  [Mag-nus/acclient-AI-RE](https://github.com/Mag-nus/acclient-AI-RE) helped us understand the original client.
+- The [Godot Engine](https://godotengine.org) contributors made the new client possible.
+
+And thank you to Turbine’s original team for giving us Dereth in the first place.

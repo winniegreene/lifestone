@@ -298,6 +298,11 @@ written is said once on stderr, and the pictures are still served from memory.
 
 ## Starting it
 
+Open a second [launcher](../README.md#your-first-visit) and choose **5**. This uses the launcher's SDK
+and publishes the current dashboard. Visit [127.0.0.1:8787](http://127.0.0.1:8787/) in a browser.
+Ctrl+C in that terminal stops the page. Live window capture requires Windows.
+For manual startup with an installed SDK, use PowerShell 7.
+
 ```powershell
 pwsh -File tools\gear-page.ps1            # publish, then serve the discovered run on http://127.0.0.1:8787/
 pwsh -File tools\gear-page.ps1 -Port 8790 -RunDir cache\avatar\<run> -BotDir server\runtime\buffbot\desk
