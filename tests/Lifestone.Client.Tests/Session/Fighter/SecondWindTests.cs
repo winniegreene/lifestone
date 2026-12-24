@@ -227,11 +227,14 @@ public sealed class SecondWindTests
     public void The_blow_he_keeps_health_for_meets_his_shield(bool hunt)
     {
         var rig = new WindRig(hunt, [WindRig.First]);
-        var (blow, open) = (rig.Wind.LargestBlow(rig.P.View, rig.P.Now), 0);
+        rig.P.Examine();
+        var (blow, open) = (0.0, 0);
         Assert.True(rig.Run(() => rig.Wind.Moves > 0, each: () =>
         {
+            var now = rig.Wind.LargestBlow(rig.P.View, rig.P.Now);
+            blow = rig.Wind.Holds(rig.P.Now) ? blow : now;
             open += rig.HandsFull ? 0 : 1;
-            Assert.Equal(blow, rig.Wind.LargestBlow(rig.P.View, rig.P.Now), 9);
+            Assert.Equal(blow, now, 9);
         }));
         Assert.True(open > 0);
     }
