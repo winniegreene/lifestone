@@ -306,7 +306,7 @@ public static class ResupplyPlanner
                     continue;
                 }
 
-                if (pass == 3 && pool != long.MaxValue && scarabs.Covers(line.Wcid) && ground.PriceOf(line.Wcid) is { } excessPrice && excessPrice > 0)
+                if (pass == 3 && pool != long.MaxValue && scarabs.Covers(line.Wcid) && ground.SupplyPriceOf(line.Wcid) is { } excessPrice && excessPrice > 0)
                 {
                     var stockNeeded = Math.Clamp(line.Keep - have, 0, want); // the rest of the stock she needs comes from the purse, what is over it from spare money only
                     var excess = (int)Math.Min(want - stockNeeded, pool / excessPrice);
@@ -318,14 +318,14 @@ public static class ResupplyPlanner
                     }
                 }
 
-                if (ground.PriceOf(line.Wcid) is { } price && price > 0 && budget != long.MaxValue)
+                if (ground.SupplyPriceOf(line.Wcid) is { } price && price > 0 && budget != long.MaxValue)
                 {
                     want = (int)Math.Min(want, (pass == 4 ? left : Math.Min(budget, left)) / price);
                     budget = Math.Max(0, budget - ((long)want * price));
                     left -= (long)want * price;
                 }
 
-                if (ground.PriceOf(line.Wcid) is { } paid && paid > 0)
+                if (ground.SupplyPriceOf(line.Wcid) is { } paid && paid > 0)
                 {
                     spent += (long)want * paid;
                 }
@@ -354,7 +354,7 @@ public static class ResupplyPlanner
         long Cost(int r)
         {
             var line = counters.LineAt(rows[r].Index);
-            return (long)(ground.PriceOf(line.Wcid) ?? 0) * Math.Max(0, ClearTarget(line) - counters.HeldOf(rows[r].Index) - rows[r].Count);
+            return (long)(ground.SupplyPriceOf(line.Wcid) ?? 0) * Math.Max(0, ClearTarget(line) - counters.HeldOf(rows[r].Index) - rows[r].Count);
         }
 
         return [.. order.OrderBy(r => called is { } wcid && counters.LineAt(rows[r].Index).Wcid == wcid ? 0 : 1).ThenBy(Cost)]; // stable; M6 16 Q10: the line the trip was called for is lifted first, then the cheapest lift
@@ -367,7 +367,7 @@ public static class ResupplyPlanner
         for (var i = 0; i < counters.LineCount; i++)
         {
             var line = counters.LineAt(i);
-            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.VendorSelling(line.Wcid) is not { } vendor)
+            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.SupplierOf(line.Wcid) is not { } vendor)
             {
                 continue; // M6 14 pack rules: an account formula's line is not bought while every focus is held (FociComponents)
             }
@@ -427,7 +427,7 @@ public static class ResupplyPlanner
                     continue;
                 }
 
-                if (pool != long.MaxValue && scarabs.Covers(line.Wcid) && ground.PriceOf(line.Wcid) is { } excessPrice && excessPrice > 0)
+                if (pool != long.MaxValue && scarabs.Covers(line.Wcid) && ground.SupplyPriceOf(line.Wcid) is { } excessPrice && excessPrice > 0)
                 {
                     var stockNeeded = Math.Clamp(line.Keep - have, 0, want); // the rest of the stock she needs comes from the purse, what is over it from spare money only
                     var excess = (int)Math.Min(want - stockNeeded, pool / excessPrice);
@@ -439,7 +439,7 @@ public static class ResupplyPlanner
                     }
                 }
 
-                if (ground.PriceOf(line.Wcid) is { } price && price > 0)
+                if (ground.SupplyPriceOf(line.Wcid) is { } price && price > 0)
                 {
                     want = (int)Math.Min(want, (wholePurse ? left : Math.Min(budget, left)) / price);
                     left -= (long)want * price;
@@ -491,7 +491,7 @@ public static class ResupplyPlanner
         {
             var stock = StockIndexOf(counters, line.Line.Wcid);
             var row = stock < 0 ? -1 : rows.FindIndex(r => r.Index == stock);
-            var buy = Afford(Math.Max(0, line.Count - (row >= 0 ? rows[row].Count : 0)), ground.PriceOf(line.Line.Wcid) ?? 0);
+            var buy = Afford(Math.Max(0, line.Count - (row >= 0 ? rows[row].Count : 0)), ground.SupplyPriceOf(line.Line.Wcid) ?? 0);
             if (buy > 0)
             {
                 Place(line.Line.Wcid, line.Line.Name, line.Line.Keep, line.Held, line.Vendor, buy);
@@ -633,7 +633,7 @@ public static class ResupplyPlanner
                 continue;
             }
 
-            if (ground.VendorSelling(line.Wcid) is { } vendor)
+            if (ground.SupplierOf(line.Wcid) is { } vendor)
             {
                 list.Add(ResupplyBuy.ForKit(line, vendor));
             }

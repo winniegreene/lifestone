@@ -149,9 +149,9 @@ public sealed class SwordsmanSuppliesTests : IDisposable
 
                 // the coin kept for a visit, and the coin no scroll may spend
                 _ = CoinFloat.Spend(ground, _ => 0, allFociHeld: false, out var coinHome, out var coinTown, level, him);
-                Assert.Equal((home.Sum(l => (long)l.Keep * (ground.PriceOf(l.Wcid) ?? 0)), 0L), (coinHome, coinTown));
+                Assert.Equal((home.Sum(l => (long)l.Keep * (ground.SupplyPriceOf(l.Wcid) ?? 0)), 0L), (coinHome, coinTown));
                 EverySpellReserve Reserve(GameState? of) => EverySpellPlan.ReserveOf(ground, level, botOn: true, villaOn: false, HouseOwnership.None, planned: 0, "none", state: of);
-                Assert.Equal(home.Where(l => l.Wcid != BuffBotWire.FeeWcid).Sum(l => (long)l.Keep * (ground.PriceOf(l.Wcid) ?? 0)), Reserve(him).Supplies);
+                Assert.Equal(home.Where(l => l.Wcid != BuffBotWire.FeeWcid).Sum(l => (long)l.Keep * (ground.SupplyPriceOf(l.Wcid) ?? 0)), Reserve(him).Supplies);
                 Assert.Equal(Reserve(null).BuffBot, Reserve(him).BuffBot);
             }
         }

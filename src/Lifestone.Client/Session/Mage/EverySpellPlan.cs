@@ -485,7 +485,7 @@ public static class EverySpellPlan
         string feeLine = "no fee line";
         foreach (var line in state is null ? ground.Supplies.Stock : SupplyLines.Home(state, ground))
         {
-            if (ground.PriceOf(line.Wcid) is not { } price || price <= 0)
+            if (ground.SupplyPriceOf(line.Wcid) is not { } price || price <= 0)
             {
                 continue; // carried: no home vendor sells it, no coin buys it
             }

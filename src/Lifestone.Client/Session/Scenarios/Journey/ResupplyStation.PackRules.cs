@@ -51,7 +51,7 @@ public static class CoinFloat
         town = 0;
         foreach (var line in state is null ? ground.Supplies.Stock : SupplyLines.Home(state, ground))
         {
-            if (ground.VendorSelling(line.Wcid) is null || FociComponents.IsAccountOnly(line.Wcid) || ground.PriceOf(line.Wcid) is not { } price || price <= 0)
+            if (ground.SupplierOf(line.Wcid) is null || FociComponents.IsAccountOnly(line.Wcid) || ground.SupplyPriceOf(line.Wcid) is not { } price || price <= 0)
             {
                 continue;
             }

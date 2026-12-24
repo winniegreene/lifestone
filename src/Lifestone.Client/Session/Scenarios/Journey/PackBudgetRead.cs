@@ -93,7 +93,7 @@ internal static class PackBudgetRead
                 continue;
             }
 
-            var kind = (counters?.IsCarried(i) ?? ground.IsCarried(line.Wcid)) || ground.VendorSelling(line.Wcid) is null ? PackLineKind.Held : PackLineKind.Stock;
+            var kind = (counters?.IsCarried(i) ?? ground.IsCarried(line.Wcid)) || ground.SupplierOf(line.Wcid) is null ? PackLineKind.Held : PackLineKind.Stock;
             var keep = scarabs.KeepOf(line.Wcid, line.Keep);
             var ruled = Math.Min(keep, counters?.RuledKeepOf(i) ?? 0); // the taper ruling's keep (TaperRuling): the budget never cuts under it
             lines.Add(new PackLine(line.Wcid, line.Name, kind, Held(line.Wcid), keep, Math.Max(line.TripUnder, line.StopUnder), UnitOf(state, ground, line.Wcid), ResupplyRun.DrinkInUse(line.Wcid), Math.Max(scarabs.Covers(line.Wcid) ? keep : 0, ruled)));

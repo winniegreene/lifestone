@@ -129,7 +129,7 @@ public sealed class RemedyLinesTests
     [Fact]
     public void No_trip_is_called_that_his_purse_cannot_use()
     {
-        var kit = new Him().Ground.PriceOf(Handy)!.Value;
+        var kit = new Him().Ground.SupplyPriceOf(Handy)!.Value;
         Assert.Equal(Enumerable.Repeat(LogisticsKind.None, 3 * kit).Append(LogisticsKind.Trip), Enumerable.Range(0, (3 * kit) + 1).Select(coins => new Him(coins).Check().Kind));
 
         var poor = new Him((3 * kit) - 1);

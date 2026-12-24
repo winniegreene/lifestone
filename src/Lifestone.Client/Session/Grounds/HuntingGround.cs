@@ -503,7 +503,7 @@ public sealed record HuntingGround(
     /// The loader allows a supply line's ware under one vendor only, so there is one answer. Allocates nothing.
     /// </summary>
     /// <param name="wcid">The ware's weenie class id.</param>
-    public GroundVendor? VendorSelling(uint wcid) => Selling(Vendors, wcid) ?? Selling(Scriveners, wcid) ?? Selling(Healers, wcid); // the home town's scriveners and healers after the profile's vendors
+    public GroundVendor? VendorSelling(uint wcid) => Selling(Vendors, wcid) ?? Selling(Scriveners, wcid); // M6 1 c: the home town's scriveners after the profile's vendors
 
     /// <summary>
     /// M6 item 1 c (D40): the scrivener catalog's scriveners of the home town (<see cref="ScrivenerCatalog.VendorsIn"/>), merged at load by <see cref="GroundCatalog"/> after the profile's own vendors (additive: a scrivener the profile
@@ -534,9 +534,17 @@ public sealed record HuntingGround(
 
     /// <summary>The price in pyreals of the ware <paramref name="wcid"/> at its home vendor (from <see cref="GroundVendor.Sells"/>), or null when no vendor of the profile lists it (carried). Allocates nothing.</summary>
     /// <param name="wcid">The ware's weenie class id.</param>
-    public int? PriceOf(uint wcid)
+    public int? PriceOf(uint wcid) => PriceAt(VendorSelling(wcid), wcid);
+
+    /// <summary>Who sells <paramref name="wcid"/> for a character's supply lines: the profile's vendor, else the home town's healer, whose wares no ground stocks (<see cref="Mage.RemedyLines"/>).</summary>
+    public GroundVendor? SupplierOf(uint wcid) => VendorSelling(wcid) ?? Selling(Healers, wcid);
+
+    /// <summary>The price <see cref="SupplierOf"/> asks, or null when nobody at home sells it.</summary>
+    public int? SupplyPriceOf(uint wcid) => PriceAt(SupplierOf(wcid), wcid);
+
+    private static int? PriceAt(GroundVendor? vendor, uint wcid)
     {
-        if (VendorSelling(wcid) is not { } vendor)
+        if (vendor is null)
         {
             return null;
         }
@@ -574,14 +582,6 @@ public sealed record HuntingGround(
             if (Scriveners[i].Wcid == wcid)
             {
                 return Scriveners[i];
-            }
-        }
-
-        for (var i = 0; i < Healers.Count; i++)
-        {
-            if (Healers[i].Wcid == wcid)
-            {
-                return Healers[i];
             }
         }
 

@@ -333,7 +333,7 @@ public sealed partial class ResupplyRun
         var purse = FloorPurse();
         var shortBy = target - held;
         var why = shortBy <= 0 ? string.Empty
-            : ground.PriceOf(need.Ware) is { } price && price > 0 && purse < (long)shortBy * price
+            : ground.SupplyPriceOf(need.Ware) is { } price && price > 0 && purse < (long)shortBy * price
                 ? Text($"; {shortBy} short of the target {target}: capped by money (the purse left, {purse} pyreals, does not pay them at {price} each)")
                 : Text($"; {shortBy} short of the target {target}: not bought, the visit's own lines name why");
         Log(Text($"resupply: errand stock ({HuntStockRule.Tag}): check after: {need.WareName} held {held} for the errand {need.Quest}: {need.CorpsesWith(held - floor)} corpses before its trip line {floor}, a chance of {need.ChanceWith(held - floor):0.###} of the {need.Missing} missing in one hunt{(hold.LoadCapped ? Text($"; capped by burden (the load line {hold.LoadLine} holds {hold.Fits} of the {hold.Want} needed)") : string.Empty)}{why}"));

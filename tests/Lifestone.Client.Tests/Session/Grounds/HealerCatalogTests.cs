@@ -23,8 +23,8 @@ public sealed class HealerCatalogTests
             Assert.NotEmpty(healers);
             foreach (var ware in healers.SelectMany(h => h.Sells))
             {
-                Assert.Contains(healers, h => h.Guid == ground.VendorSelling(ware.Wcid)!.Guid);
-                Assert.Equal(ware.Price, ground.PriceOf(ware.Wcid));
+                Assert.Contains(healers, h => h.Guid == ground.SupplierOf(ware.Wcid)!.Guid);
+                Assert.Equal(ware.Price, ground.SupplyPriceOf(ware.Wcid));
                 Assert.Null(ground.Supplies.StockOf(ware.Wcid));
             }
 

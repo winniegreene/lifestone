@@ -109,7 +109,7 @@ public sealed partial class AutopilotScenario
     private int ErrandStockLine(uint wcid)
     {
         var i = LineIndexOf(_counters, wcid);
-        return i >= 0 && !_counters.IsCarried(i) && _ground.VendorSelling(wcid) is not null ? i : -1;
+        return i >= 0 && !_counters.IsCarried(i) && _ground.SupplierOf(wcid) is not null ? i : -1;
     }
 
     /// <summary>

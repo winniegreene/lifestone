@@ -501,7 +501,7 @@ public sealed partial class ResupplyRun
         {
             var line = counters.LineAt(i);
             var held = counters.HeldOf(i);
-            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.VendorSelling(line.Wcid) is null || held >= line.TripUnder)
+            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.SupplierOf(line.Wcid) is null || held >= line.TripUnder)
             {
                 continue;
             }

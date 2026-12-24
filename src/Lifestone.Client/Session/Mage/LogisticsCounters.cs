@@ -1812,7 +1812,7 @@ public sealed class LogisticsCounters
                 _skipShort[i] = true; // docs/session.md section 194.1 (m6-burn-skip): only buffs she may skip burn it: no trip of its own; the buff waits for the next trip, which buys it
                 call = StockCall.WaitsForTrip;
             }
-            else if (_ground.PriceOf(_lines[i].Wcid) is { } price && price > 0)
+            else if (_ground.SupplyPriceOf(_lines[i].Wcid) is { } price && price > 0)
             {
                 // M6 7 V (r1h: level 10, 14 coin, the Mana Potion trip called again and again): a trip the purse cannot pay for is no trip. M6 14 T: nor is one that would leave the line on its trip line: the wares to lift it clear (ClearOf) at the
                 // vendor's price (the profile's), inside one trip's share of the purse; no price listed: the trip stands.

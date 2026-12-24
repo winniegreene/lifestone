@@ -532,6 +532,7 @@ public static partial class AutopilotSettingsFile
         BuffBotWordHelp +
         SwingHelp +
         PullRestHelp +
+        RemedyHelp +
         OwnBuffsHelp +
         FightGroupRuleHelp +
         PickHelp +
