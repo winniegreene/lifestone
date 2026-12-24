@@ -111,6 +111,9 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 /// <param name="Pushes">The buff pushes the plan raised first.</param>
 public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int Credits, IReadOnlyList<uint> Trained, IReadOnlyList<uint> Untrained, HealthBuy Health, int StrengthFloorRanks, IReadOnlyList<SkillPush> Pushes)
 {
+    /// <summary>What the plan leaves out for a build of this kind, by name, for the report that prints it; null: nothing.</summary>
+    public string? Open { get; init; }
+
     /// <summary>The target ranks of a stat, or 0 when the plan does not raise it.</summary>
     /// <param name="kind">The stat's kind.</param>
     /// <param name="id">Its id.</param>
@@ -175,7 +178,7 @@ public static class BuildGrowth
         var floor = StrengthFloor.Ranks(strengthWant, build.Start[MageTemplate.Strength]);
 
         // What the creation gives for nothing stands before anything is bought, and the live spend's every-attribute and every-skill floors alone raise what no share names: a swordsman's Focus and Self are among it.
-        // TODO(dungeon-fit-build-floors): a mage's recorded builds rest on a plan without the free ranks and the two floors.
+        // A mage's recorded builds rest on a plan without the free ranks and the two floors, which her grown build then says (GrownBuild.Open).
         var floors = split.CountsFreeRanks;
         static StatTarget Held(uint skill, bool specialised, int ranks) => new(MageStatKind.Skill, skill, MageTemplate.SkillName(skill), specialised, ranks);
         StatTarget[] held = !floors ? [] :
@@ -211,7 +214,10 @@ public static class BuildGrowth
             plan = pushes.Count == 0 ? plan : Plan(pushes, []);
         }
 
-        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes);
+        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes)
+        {
+            Open = floors ? null : "TODO(dungeon-fit-build-floors): the plan counts neither the ranks a creation gives for nothing nor the floors of every attribute and every skill",
+        };
     }
 
     /// <summary>

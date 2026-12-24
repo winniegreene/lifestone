@@ -167,6 +167,7 @@ public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixtu
             Assert.Equal(his ? "1 of 1" : "0 of 0", Warned("xp: ", Figures));
             Assert.Equal(his ? "1 of 3" : "0 of 0", Warned("xp: lore: ", Worth));
             Assert.Equal(his ? "1 of 3" : "0 of 0", Warned("xp: run: ", Worth));
+            Assert.Equal(his ? "1 of 1" : "0 of 0", Warned("xp: wield: ", "TODO(fighter-wield-spend)"));
         }
     }
 }

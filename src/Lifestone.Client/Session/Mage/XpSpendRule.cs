@@ -566,8 +566,13 @@ public sealed class XpSpendRule
             }
         }
 
-        // TODO(fighter-wield-spend): a sword asks for its own skill (the Minor Atlan Swords, 46091 the first: 325 base Heavy Weapons, SELECT weenie_properties_int types 158 to 160). Its points are bought here, as a wand's are, once a
-        // rule reads the swords he holds.
+        // A sword asks for its own skill (the Minor Atlan Swords, 46091 the first: 325 base Heavy Weapons, SELECT weenie_properties_int types 158 to 160). Its points are bought here, as a wand's are, once a rule reads the swords he
+        // holds.
+        if (_ladder is not null && !casts && _view is { } swings && SpendNotes.For(swings.State).First(WieldGap))
+        {
+            _log?.Warn(LogCategory, "xp: wield: " + WieldGap);
+        }
+
         if (casts && _wieldFacts?.Invoke() is { } wield)
         {
             // the owner's ruling of 2026-11-25: base War Magic follows the wield path to the errand's item by its first level; after the floors, the lore and the roll, before every share, on the Focus and Self the plan gives
@@ -840,6 +845,9 @@ public sealed class XpSpendRule
         CasterDecision is { Chosen: { } chosen } d && t.Kind == MageStatKind.Skill && d.Pushes.Any(p => p.Skill == t.Id && ranks < p.Ranks)
             ? string.Create(CultureInfo.InvariantCulture, $" (the caster's points: toward '{chosen.Name}' 0x{chosen.Guid:X8}'s wield requirement, before the shares)")
             : string.Empty;
+
+    /// <summary>What no rule buys yet for a role that casts nothing: a warning once a session, as the spend's other open figures are.</summary>
+    private const string WieldGap = "TODO(fighter-wield-spend): no rule buys toward the skill a sword asks for, so the shares alone bring it";
 
     /// <summary>
     /// Logs what a rule that buys before the shares decided, a loud line as a warning. The gap that every spend of the role has (<see cref="LoreSpend.Unweighed"/>) is a warning once a session for each rule.

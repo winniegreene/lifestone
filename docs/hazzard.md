@@ -141,7 +141,7 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 
 - **His sword's own requirement.** A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT `weenie_properties_int`
   types 158 to 160 of 46091). The shares bring it at level 62 under a round of the bot's and at 61 without one. No
-  rule buys toward it, as one does for a mage's wand (`TODO(fighter-wield-spend)`).
+  rule buys toward it, as one does for a mage's wand, and the log says so once a session (`TODO(fighter-wield-spend)`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
