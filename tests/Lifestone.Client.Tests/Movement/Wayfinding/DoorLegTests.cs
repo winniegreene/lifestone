@@ -46,6 +46,24 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
 
     private DatSet Dats => fixture.Dats;
 
+    [RequiresDatsFact]
+    public void The_Arcade_doors_cross_the_corridor_at_the_leaf_even_when_the_sill_is_further_on()
+    {
+        var structures = new CellStructureLibrary(Dats);
+        void Check(uint guid, uint cell, Vector3 point, Quaternion rotation)
+        {
+            var graph = new RoomGraph(LandblockCellSet.Load(structures, new LandblockCoord((byte)(cell >> 24), (byte)(cell >> 16))));
+            var pose = new CellFrame(cell, new AcFrame(point, rotation));
+            var radius = DoorCrossings.SetupExtents(Dats)(0x020005F2)!.Value;
+            var crossing = Assert.Single(DoorCrossings.Map([new NavDoor(guid, pose, radius, false, null)], graph, null));
+            Assert.Equal(point, crossing.Sill);
+            Assert.Equal(cell, crossing.CellId);
+        }
+
+        Check(0x75B4300D, 0x5B430139, new Vector3(60.064f, -341.508f, -23.995f), Quaternion.Identity);
+        Check(0x75B44093, 0x5B44028C, new Vector3(113.756f, -140.019f, -17.995f), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+    }
+
     private static CellFrame LifestoneStart() => new(0xA9B40019, new AcFrame(new Vector3(81.33f, 11.80f, 94.01f), Quaternion.Identity));
 
     private static NavGoal Renald() => NavGoal.ToObject(0x7A9B4021, new NavPoint(0xA9B40000, RenaldAt), 6.5f, needSight: false, RenaldFrontRoomCell);

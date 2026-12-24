@@ -1870,8 +1870,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
     {
         var portalCell = TravelLeg.CellAt(portal.Cell, portal.Origin);
         var from = here();
-        var near = from.CellId >> 16 == portalCell >> 16 && Vector2.Distance(new Vector2(from.Origin.X, from.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= TravelLeg.HopNearMetres;
-        if (!near)
+        if (!TravelLeg.NearPortal(from, portalCell, portal.Origin))
         {
             var others = portal.KeepOffTheOthers();
             var own = portal.KeepOffForFront();
@@ -1973,6 +1972,7 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
     /// </summary>
     private (bool Arrived, int Legs, double WallSeconds) WalkGoals(OfflineWalkRig rig, CellFrame at, IReadOnlyList<WalkGoal> goals, string label, List<string> lines, bool refuses)
     {
+        var planner = new JourneyLegPlanner(dats.Dats) { Land = AutoGroundHost.Land };
         var lastPortal = 0u; // the portal whose drop the walk starts at; 0: the start
         var (legs, wallSeconds) = (0, 0.0);
         WalkGoal? before = null;
@@ -2016,7 +2016,14 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
                         ? _ => new AuthoredWaySource(w)
                         : goal.Rooms && InDungeon(start.CellId, cell) is { } rooms
                             ? _ => new RoomPathSource(rooms)
-                            : map => new JourneyLegPlanner(dats.Dats) { Land = AutoGroundHost.Land }.SourceFor(start.CellId, JourneyLegPlanner.GoalCellOf(navGoal), map),
+                            : map =>
+                            {
+                                var to = JourneyLegPlanner.GoalCellOf(navGoal);
+                                var source = planner.SourceFor(start.CellId, to, map);
+                                // Match JourneyRunLeg and the skills of the body OfflineWalkRig actually moves.
+                                planner.GiveDungeonLegs(source, start.CellId, to, () => (RunSkill, OfflinePlayerWeenie.PlaceholderJumpSkill), NullLogSink.Instance, "way-in");
+                                return source;
+                            },
                     JourneyKeepOff = true,
                     KeepOff = keep,
                     TouchAt = touch,

@@ -233,10 +233,13 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
         using var streamer = new HeadlessStreamer(dats, geometry, world, map, log, workers: 1, build: build);
         streamer.EnsureNow(request.Start.CellId);
         request.TamperAfterAttach?.Invoke(map);
+        var source = request.PathSource?.Invoke(map) ?? new OutdoorPathSource(new PathPlanner(map));
+        var dungeonLegs = source is IndoorOutdoorPathSource { Rooms.LegSource: not null };
 
         var now = 0.0;
         using var audit = new MovementAudit(new NullMovementSink(), session.Events, () => now, request.Name);
-        var walker = OfflineWalker.Create(dats, world, log, new OfflinePlayerWeenie(request.RunSkill), geometry, animations, sink: audit);
+        var walker = OfflineWalker.Create(dats, world, log, new OfflinePlayerWeenie(request.RunSkill), geometry, animations, sink: audit,
+            options: dungeonLegs ? new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep } : null);
         session.Actions.Move.Bind(walker.Controller, walker.Controller.Options.RunByDefault);
         world.UseTime(0.0);
         if (!walker.Place(request.Start))
@@ -306,13 +309,21 @@ public sealed class OfflineWalkRig(DatSet dats, PhysicsGeometryLibrary geometry,
         }
 
         using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);
-        var source = request.PathSource?.Invoke(map) ?? new OutdoorPathSource(new PathPlanner(map));
         if (request.Routes is { } routes && ((source as OutdoorPathSource)?.Planner ?? (source as IndoorOutdoorPathSource)?.Planner) is { } planner)
         {
             planner.WorldRoutes = _routeSearch ??= new WorldRouteSearch(routes);
         }
 
-        using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), source, request.NoRouteCheck ? null : confirmer, audit, new NavRunnerOptions { Name = request.Name, ScarClock = time }, log, request.Creatures);
+        // A dungeon approach can require a drop between floors. Plan its inputs on a ghost at the body's fixed frame rate.
+        var options = new NavRunnerOptions
+        {
+            Name = request.Name,
+            ScarClock = time,
+            FrameSeconds = 1.0 / Fps,
+            Pilot = dungeonLegs ? new GhostPilotHost(walker.Controller) : null,
+            PilotLeadDeadline = !dungeonLegs,
+        };
+        using var runner = new NavRunner(session.Actions.Move, new ControllerNavBody(walker.Controller), source, request.NoRouteCheck ? null : confirmer, audit, options, log, request.Creatures);
         if (request.JourneyKeepOff && Session.Scenarios.Journey.JourneyRunLeg.LegKeepOffOf(request.KeepOff, [], NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global) is { } keep)
         {
             runner.KeepOff = keep.Near(NavMap.FromCellFrame(request.Start).Global, request.Goal.Point.Global, Session.Scenarios.Journey.JourneyRunLeg.KeepOffReachMetres); // as JourneyRunLeg sets it

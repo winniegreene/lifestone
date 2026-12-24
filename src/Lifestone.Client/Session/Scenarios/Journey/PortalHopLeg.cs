@@ -284,8 +284,7 @@ internal abstract partial class TravelLeg
         _hopFront = null; // a hop that starts near its portal walks to no front, so its seek hands over from where it stands
         var touchMark = TravelMark;
         var touched = false;
-        var near = from.CellId >> 16 == portalCell >> 16 && Vector2.Distance(new Vector2(from.Origin.X, from.Origin.Y), new Vector2(portal.Origin.X, portal.Origin.Y)) <= HopNearMetres;
-        if (!near)
+        if (!NearPortal(from, portalCell, portal.Origin))
         {
             HopStep = key + ":walk";
             var (frontCell, front, frontBasis, frontWhy) = HopFront(portal, portalCell, from, frontKeep, FrontStands);
@@ -1453,6 +1452,11 @@ internal abstract partial class TravelLeg
 
     private static (uint Cell, Vector3 At, string Basis) FirstFrontOf(RungPortal portal, uint portalCell, CellFrame from) =>
         portal.Facing is null && (portalCell & 0xFFFF) >= 0x100 ? (portalCell, portal.Origin, FrontBasisPortal) : FrontOf(portal, portalCell, from);
+
+    /// <summary>Looking for a portal before walking requires a nearby portal on this storey, even where two dungeon floors overlap.</summary>
+    internal static bool NearPortal(CellFrame from, uint portalCell, Vector3 origin) =>
+        from.CellId >> 16 == portalCell >> 16 && !PortalUseReach.OffHerLevel(from.Origin.Z, origin.Z)
+        && Vector2.Distance(new Vector2(from.Origin.X, from.Origin.Y), new Vector2(origin.X, origin.Y)) <= HopNearMetres;
 
     /// <summary>The point <see cref="HopFrontMetres"/> from the portal toward the body (global coordinates outdoors), in the portal's cell indoors or its land cell outdoors (<see cref="FrontRoom"/> then finds the room that holds it).</summary>
     internal static (uint Cell, Vector3 At, string Basis) FrontOf(RungPortal portal, uint portalCell, CellFrame from)

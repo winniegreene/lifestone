@@ -9442,6 +9442,19 @@ The route judged is the land graph's (`AutoGroundHost.LandLine`): from her start
 
 - **The Magma Tubes (0x0146) under it.** With the exits open, the deep half of the dungeon is still cut off. This covers all nine stops of the level-80 loop and its best spot 0x0146012E. The cut is 153 cells behind the locked door 0x70146053 (wcid 4462, Locked and DefaultLocked, ResistLockpick 40, no lock code) in 0x014601F5, which the walk cannot open. The source is the generator's `sources.no_go` for Qwinnie at level 80 with `-ExitPortalCells clearance`.
 
+#### Olthoi Arcade and Chasm
+
+Generate each approach from Holtburg with the character's current sheet. For the southern Arcade, start with the Central map. The arrival cell in the southern section (`0x5D49014D`) also holds the return portal. Use `-ExitPortalCells clearance` for that ground and `exit_portal_cells = clearance` in the hunting profile. This keeps the portal's touch area closed while allowing the rest of the landing room. The Chasm takes the default setting.
+
+```powershell
+pwsh -File tools/auto-ground.ps1 -Her Qwinnie -Dungeon 5B44 -Kit tusker-armory -ExitPortalCells clearance -WayInCreatures
+pwsh -File tools/auto-ground.ps1 -Her Qwinnie -Dungeon 5D4A -Kit tusker-armory -WayInCreatures
+```
+
+The Arcade approach crosses doors inside corridors. When the door spans the passage between two openings, the walk stops relative to the door itself. In the Chasm the Shallow portal lies about 4 m away in plan and 66 m below the entrance. The hop checks height before skipping its approach. The offline walk plans the drop with the body's Run and Jump skills and plays the inputs on the same physics time step as the ghost.
+
+Check both `walk_passed` and `way_in_passed` and an empty `refusals` list. These walks check travel and doors. A live hunt is still needed to measure pulls, combat and loot.
+
 ### 217.2 What is not derived
 
 A refusal keeps the profile from being used. A note is a limit that does not.
