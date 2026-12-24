@@ -67,6 +67,20 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal(count, rule.Fits);
     }
 
+    /// <summary>The race of a hunt, of a walk's guard and of the group before a pull is one read, and the stamina drinks of his pack are in it.</summary>
+    [RequiresDatsFact]
+    public void The_stamina_drinks_of_his_pack_are_in_the_race()
+    {
+        var (rig, view, guard) = Him(35);
+        Assert.True(guard.Race(view, 0, out var without, out _));
+        rig.HoldsStaminaDrinks(0x80000C11, 8, 25);
+        Assert.True(guard.Race(view, 0, out var with, out _));
+
+        Assert.Equal(default, without.Stamina!.Value.Drinks);
+        Assert.Equal(new StaminaDrinks(8, 25, RemedyTimes.Drink(rig.State.Self.Qualities.CombatMode).Whole), with.Stamina!.Value.Drinks);
+        Assert.Equal(without.Stamina.Value.Now, with.Stamina.Value.Now);
+    }
+
     private sealed class View(SwingRig rig, DatSet dats) : IGameSessionView
     {
         public GameState State => rig.State;

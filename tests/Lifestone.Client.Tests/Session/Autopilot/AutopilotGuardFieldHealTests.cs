@@ -149,6 +149,20 @@ public sealed class AutopilotGuardFieldHealTests
     }
 
     [Fact]
+    public void His_stamina_drinks_are_counted_with_what_one_gives_and_a_kit_is_none()
+    {
+        var rig = new FieldHealRig(55, 60)
+            .Holds(FieldHealRig.Drink, "Stamina Potion", false, 25, 8, vital: Remedies.Stamina)
+            .Holds(FieldHealRig.SmallDrink, "Stamina Brew", false, 10, 4, vital: Remedies.Stamina)
+            .Holds(FieldHealRig.Tonic, "Potion of Healing", false, 25, 5)
+            .Holds(FieldHealRig.Kit, "Stamina Kit", true, 10, 30, vital: Remedies.Stamina);
+        var (_, guard) = Make(rig);
+        rig.Run(10, () => guard.Step(rig.Session, rig.Now, "travel")); // the server says what each gives back
+
+        Assert.Equal(new StaminaDrinks(12, 20, RemedyTimes.Drink(CombatModes.Melee).Whole), Remedies.StaminaDrinksOf(rig.Session.State, [], []));
+    }
+
+    [Fact]
     public void Over_the_line_it_uses_nothing()
     {
         var rig = new FieldHealRig(55, 60);

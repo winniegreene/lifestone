@@ -11,8 +11,14 @@ public readonly record struct StaminaCost(double Kills, double PerSecond, double
     public StaminaCost Plus(in StaminaCost more) => new(Kills + more.Kills, PerSecond + more.PerSecond, Incoming + more.Incoming, KillSeconds + more.KillSeconds);
 }
 
+/// <summary>The stamina drinks he holds.</summary>
+/// <param name="Count">How many.</param>
+/// <param name="Gift">What one gives back, on average.</param>
+/// <param name="Seconds">The seconds of one, in which he neither swings nor heals.</param>
+public readonly record struct StaminaDrinks(int Count, double Gift, double Seconds);
+
 /// <summary>A fight as his stamina lets it go (<see cref="RaceStamina.Walk"/>).</summary>
-/// <param name="GoneAt">The seconds until his stamina is gone; infinity when it lasts to the last kill.</param>
+/// <param name="GoneAt">The seconds until his stamina and his drinks are gone; infinity when they last to the last kill.</param>
 /// <param name="KillSeconds">The seconds until the last of them falls; infinity when he can count on no kill.</param>
 /// <param name="LiveSeconds">The seconds his health lasts; infinity when it lasts to the last kill.</param>
 public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, double LiveSeconds);
@@ -30,6 +36,9 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     /// <summary>The share of what a healing kit gives that it takes of his stamina (<c>Healer.GetHealAmount</c>).</summary>
     private const double KitShare = 1 / 5.0;
 
+    /// <summary>What he can drink of it in the fight: one as the last of his stamina goes (<see cref="StaminaNeed"/>).</summary>
+    public StaminaDrinks Drinks { get; init; }
+
     /// <summary>
     /// The fight walked kill by kill: they fall one after another, each after its share of the kills' seconds. His health lasts while it holds two things. All of them hitting him to the end leave him a largest hit: that is the
     /// margin for bad luck. And as they fall he keeps, at every moment, the health the way out needs from those that still stand.
@@ -43,34 +52,45 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     /// <param name="killSeconds">The seconds he needs for them with stamina to spare; infinity when he can count on no kill.</param>
     public StaminaWalk Walk(double health, double incoming, double largest, double wayOut, double heal, int attackers, double killSeconds)
     {
-        var (count, kills) = (Math.Max(1, attackers), double.IsFinite(killSeconds));
-        var (left, at, gone, live) = (Now, 0.0, Now > 0 ? double.PositiveInfinity : 0, double.PositiveInfinity);
+        var (count, kills, drinks) = (Math.Max(1, attackers), double.IsFinite(killSeconds), Drinks is { Gift: > 0 } held ? held.Count : 0);
+        var (left, at, gone, live) = (Now, 0.0, double.PositiveInfinity, double.PositiveInfinity);
         var (margin, course) = (health - largest, health);
         for (var standing = count; standing > 0; standing--)
         {
             var share = (double)standing / count;
-            var (step, spent) = kills ? (killSeconds / count, OnHim.KillSeconds / count) : (double.PositiveInfinity, double.PositiveInfinity);
-            if (left > 0)
+            var struck = (OnHim.PerSecond * share) - BackPerSecond;
+            var drain = struck + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heal, incoming * share) * KitShare);
+            var rest = 1.0; // the part of this kill that is still to do
+            while (rest > 0)
             {
-                var drain = (kills ? OnHim.Kills / killSeconds : 0) + (OnHim.PerSecond * share) + (Math.Min(heal, incoming * share) * KitShare) - BackPerSecond;
-                var lasts = drain > 0 ? left / drain : double.PositiveInfinity;
-                if (lasts >= step)
+                if (left <= 0 && drinks > 0)
                 {
-                    Pass(step, incoming, share, heal);
-                    left = Math.Min(Most, left - (drain * step));
-                    if (!kills)
-                    {
-                        break;
-                    }
-
+                    drinks--;
+                    Pass(Drinks.Seconds, incoming, share, 0);
+                    left = Math.Min(Most, Drinks.Gift - (struck * Drinks.Seconds));
                     continue;
                 }
 
+                if (left <= 0)
+                {
+                    gone = Math.Min(gone, at);
+                    Pass(kills ? OnHim.KillSeconds / count * rest : double.PositiveInfinity, Math.Max(incoming, OnHim.Incoming), share, 0);
+                    break;
+                }
+
+                var needs = kills ? killSeconds / count * rest : double.PositiveInfinity;
+                var lasts = drain > 0 ? left / drain : double.PositiveInfinity;
+                if (lasts >= needs)
+                {
+                    Pass(needs, incoming, share, heal);
+                    left = kills ? Math.Min(Most, left - (drain * needs)) : left;
+                    break;
+                }
+
                 Pass(lasts, incoming, share, heal);
-                (left, gone, spent) = (0, at, kills ? spent * (1 - (lasts / step)) : spent);
+                (left, rest) = (0, kills ? rest - (lasts * count / killSeconds) : rest);
             }
 
-            Pass(spent, Math.Max(incoming, OnHim.Incoming), share, 0);
             if (!kills)
             {
                 break;

@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Mage;
@@ -43,6 +44,50 @@ public sealed class RaceStaminaTests
         var walk = new RaceStamina(now, 100, back, new StaminaCost(kills, 0, 4, 40)).Walk(50, 1, 10, 0, 0, 1, 20);
 
         Assert.Equal((gone, killed, lives), (walk.GoneAt, walk.KillSeconds, walk.LiveSeconds));
+    }
+
+    [Theory] // one of 20 s, with stamina for the half: his drinks, what one gives, what the attacks take a second; when he has none left, when it falls, how long he lives
+    [InlineData(1, 10, 0, Lasts, 23, Lasts)] // he drinks for 3 s and has what the other half takes
+    [InlineData(1, 4, 0, 17, 29, 22.75)] // 4 s more of it, and the last 6 take 12
+    [InlineData(2, 5, 0, Lasts, 26, Lasts)]
+    [InlineData(1, 13, 1, 13, 33, 19.75)] // the attacks take theirs while he drinks too
+    [InlineData(5, 0, 0, 10, 30, 17.5)] // drinks that give nothing are none
+    public void A_drink_goes_as_the_last_of_his_stamina_goes(int drinks, double gives, double attacks, double gone, double killed, double lives)
+    {
+        var his = new RaceStamina(10, 100, 0, new StaminaCost(20, attacks, 4, 40)) { Drinks = new StaminaDrinks(drinks, gives, 3) };
+        var walk = his.Walk(50, 1, 10, 0, 0, 1, 20);
+
+        Assert.Equal((gone, killed, lives), (Math.Round(walk.GoneAt, 9), Math.Round(walk.KillSeconds, 9), Math.Round(walk.LiveSeconds, 9)));
+    }
+
+    [Fact]
+    public void With_no_stamina_to_begin_with_he_drinks_first()
+    {
+        var walk = (new RaceStamina(0, 100, 0, new StaminaCost(20, 0, 4, 40)) { Drinks = new StaminaDrinks(1, 25, 3) }).Walk(50, 1, 10, 0, 0, 1, 20);
+
+        Assert.Equal((Lasts, 23), (walk.GoneAt, walk.KillSeconds));
+    }
+
+    [Theory] // the stamina potions in his pack, and whether he goes home: a copy of him that did at the Tusker Abode at full health, by the figures of its log
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(8, false)]
+    public void With_a_stamina_drink_in_his_pack_he_stays_in_a_fight_his_kits_hold(int drinks, bool leaves)
+    {
+        var input = new LosingRaceInput(129, 5.2, 31, 21, 2.3, RemedyTimes.Lifestone)
+        {
+            WayOutBinds = true,
+            Attackers = 4,
+            AttackersHealth = 804,
+            KillPerSecond = 18.7,
+            TrendPerSecond = -6.1,
+            HealPaid = true,
+            Stamina = new RaceStamina(85, 155, 0.3, new StaminaCost(34.3, 1.47, 15.76, 86)) { Drinks = new StaminaDrinks(drinks, 25, RemedyTimes.Drink(CombatModes.Melee).Whole) },
+        };
+        var answer = LosingRace.Decide(in input);
+
+        Assert.Equal((leaves, !leaves), (answer.Lost, answer.HealHolds));
+        Assert.Contains(leaves ? "21/s, holds, while his stamina lasts, the incoming" : "21/s, holds the incoming", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
     }
 
     [Fact]

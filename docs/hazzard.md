@@ -438,7 +438,8 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
   the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
 - **Whether he can win** counts it, for a group before he goes to it and for the creatures on him now ("How many at once",
-  above). The way home is priced with the stamina that is left for it.
+  above). The stamina drinks in his pack count too, each with its seconds, in which he neither swings nor heals
+  (`RaceStamina.Drinks`). The way home is priced with the stamina that is left for it.
 
 **The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:

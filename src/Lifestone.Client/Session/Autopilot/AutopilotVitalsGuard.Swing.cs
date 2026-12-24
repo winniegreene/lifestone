@@ -63,8 +63,12 @@ internal sealed partial class AutopilotVitalsGuard
         : new StaminaCost(double.IsFinite(seconds) ? seconds * pace.StaminaPerSecond : 0, 0, 0, double.PositiveInfinity);
 
     // The race's stamina side; null for a role that casts its attack, and while his is not read
-    private static RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
-        Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back) ? new RaceStamina(now, most, back, onHim) : null;
+    private RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
+        Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back)
+            ? new RaceStamina(now, most, back, onHim) { Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld) } : null;
+
+    private readonly List<uint> _packScratch = [];
+    private readonly List<Remedy> _drinksHeld = [];
 
     // The chance that a bolt of hers or a strike of his lands on a kind: ACE's resist roll, or its evade roll
     private double LandsOn(IGameSessionView session, uint wcid, uint war, uint defence) => Swing(session, wcid) is { } swing ? swing.Choice?.Blow.Lands ?? 1 : KillRate.LandChance(war, defence);

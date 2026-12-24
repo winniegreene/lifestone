@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
@@ -173,6 +174,16 @@ internal sealed class SwingRig
 
     public void Wields(uint guid, EquipMask at) =>
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.WieldObject(ReducerHarness.PlayerGuid, ++_sequence, guid, (int)at), _h.Reducer).Outcome);
+
+    /// <summary>Stamina drinks in his pack, as the server describes and appraises them.</summary>
+    public void HoldsStaminaDrinks(uint guid, int count, int gives)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Stamina Potion");
+        var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = ReducerHarness.PlayerGuid, ObjectDescriptionFlags = Remedies.FoodFlag, StackSize = (ushort)count };
+        _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = weenie }, isUpdate: false);
+        Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.PutObjInContainer(ReducerHarness.PlayerGuid, ++_sequence, guid, ReducerHarness.PlayerGuid, 0, 0), _h.Reducer).Outcome);
+        Shows(guid, null, string.Empty, (89, Remedies.Stamina), (90, gives)); // BoosterEnum, BoostValue
+    }
 
     /// <summary>The server's answer to an appraisal of <paramref name="guid"/>.</summary>
     public void Shows(uint guid, AppraisalWeaponProfile? weapon, string description = "", params (uint Id, double Value)[] numbers) =>

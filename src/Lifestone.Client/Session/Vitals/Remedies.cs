@@ -47,6 +47,22 @@ public static class Remedies
         return left > 0 && (kit || boost > 0) ? new Remedy(o.Guid, o.Name ?? (kit ? "healing kit" : "drink"), kit, a.BoostedVital.Value, boost, kit ? a.Float(HealkitMod) ?? 1 : 1, left) : null;
     }
 
+    /// <summary>The stamina drinks he holds, for a race that counts on them (<see cref="RaceStamina"/>): a kit is none of them, as it can fail.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="scratch">A reusable list.</param>
+    /// <param name="held">Another.</param>
+    public static StaminaDrinks StaminaDrinksOf(GameState state, List<uint> scratch, List<Remedy> held)
+    {
+        Held(state, scratch, Stamina, held, out _);
+        var (count, gift) = (0, 0.0);
+        foreach (var it in held)
+        {
+            (count, gift) = it.IsKit ? (count, gift) : (count + it.Left, gift + ((double)it.Left * it.Boost));
+        }
+
+        return count == 0 ? default : new StaminaDrinks(count, gift / count, RemedyTimes.Drink(state.Self.Qualities.CombatMode).Whole);
+    }
+
     /// <summary>Fills <paramref name="held"/> with the remedies of <paramref name="vital"/> in the pack and the side packs. <paramref name="unread"/> is one that was never appraised, or 0.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="scratch">A reusable list.</param>
