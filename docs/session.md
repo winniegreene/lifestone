@@ -10293,8 +10293,9 @@ Massein's and Zahir's dailies 77 to the run's top, 126, Rothe's 40 to the same t
 through `AutopilotQuestPicks.Refusal` (call `settings`), the trophy turn-in through `Allows`. `villa_from_level` (50)
 and `villa_stone_hours` (1) are `[Settings]` figures: the first is `VillaInput.FromLevel`, the second the hours
 `WritRule.NextFetch` lets pass after a cave's last stone, with the cave's own 3,600 s timer as the floor. `villa_house` is
-the one villa the purchase wants, by its number, or `any` (the default) for the purchase's own order (section 117). A file
-holds the line only where it says something, and of the first files only the swordsman's does.
+the one villa the purchase wants, by its number, or `any` for the purchase's own order (section 117). Left out or refused,
+the line means `any`, and 1422 in a swordsman's file (`SwordsmanValues`). A file holds the line only where it says
+something, and of the first files only the swordsman's does.
 
 Her own picks read it through `AutopilotQuestPicks` at her level now: the ladder errands (`LadderErrandCalled`,
 `ErrandBandClosing`, the errand stock), the trophy turn-ins and the fight's want (`QuestErrand`, `LadderFightSpec`),
