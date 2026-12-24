@@ -173,8 +173,13 @@ So a tusker is thrust at and a drudge is slashed.
 
 **The level up job has no swing yet** (`TODO(swing-fight)`). Its fight enters the magic mode and casts war spells
 (`FightScenario`, the stage `mode-magic`), so on the ground it would fail by name and leave him there. The job therefore
-asks the fight station before the way out (`IStationFactory.Refuses`), and the run ends in town as `failed:fight:no-swing`.
-The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+asks the fight station before the way out and before any fight of its own (`IStationFactory.Refuses`), and the run ends in
+town as `failed:fight:no-swing`. The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+A run that starts in the ground, with a hostile on him or not, begins no fight and goes home first.
+
+**Two fights do not ask and are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk
+(`Skirmish`). Each asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name. Both get
+the swing with the job's fight, and no rule of their own before it (`TODO(swing-fight)`).
 
 ## What his hands hold
 
