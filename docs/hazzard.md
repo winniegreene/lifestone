@@ -237,8 +237,11 @@ The simulator prints 77.9%, 45.73 a second, 8.3 swings and 8.8 seconds for the s
 such rows for four sheets (levels 6, 12, 35 and 60, with the round and without it), each with the command that made it, and
 kills in which his stamina runs out.
 
-**Two fights are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk (`Skirmish`). Each
-asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name.
+**The fight back** on a walk, a trip and a quest's steps (`Skirmish.Swing.cs`) swings by a hunt's own choice and run, and
+the corpse trip's fight is a hunt's. He takes first what he can swing at from where he stands and stays with it until it
+falls; one out of his reach he walks up to, and runs past when he is not there in 10 seconds
+(`Skirmish.FightBackDecisionSeconds`). The walk goes on, or another station's begins when his was dropped in the middle,
+once the run is over and the server holds no target.
 
 ### A run of swings
 
@@ -486,8 +489,9 @@ a cast (`CharacterRole.CastsInTheField`), so no trip is made for tapers, scarabs
 another reason buys the scrolls, and the tapers and scarabs his own buffs burn until the next planned one (`BurnPlan`). The
 Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
 
-Two more things ask for a caster in the hand and fail by name for him: a quest's own fights, and lighting a piece of gear.
-He learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home.
+One more thing asks for a caster in the hand and fails by name for him: lighting a piece of gear (`GearActivation`). He
+learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home. So a quest with a recall
+by spell stops there (`recall:not-known`).
 
 ## His own buffs
 
@@ -664,8 +668,8 @@ without it his settings file decides, and that names none.
   (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. Only an order (`hunt`) takes him
-  to a hunting ground ("How a hunt goes"). No quest starts without an order either: a quest's fight does not swing yet, and
-  each run's log says so once (`TODO(swing-quest-fights)`).
+  to a hunting ground ("How a hunt goes"). No quest starts without an order either: no rule says yet which quests are his.
+  Each run's log says so once, with the quests an order cannot finish (`TODO(swing-quest-offers)`).
 
 ### What a start refuses
 

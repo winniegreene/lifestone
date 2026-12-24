@@ -564,6 +564,8 @@ public sealed partial class DeathHandlerTests(ITestOutputHelper output)
                 _corpseCell = cell;
                 h.Reducer.OnCreateObject(h.Context, _corpseCreate, isUpdate: false);
                 Land(Ground.Home.LifestoneCell);
+                h.Reducer.OnUpdateMotion(h.Context, new UpdateMotionMsg(WorldActionRig.Player, 1, ++_movement, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003D })); // he stands up again (SetCombatMode, Player_Death.cs 255 @95ef426d)
+                R.CombatModeIs(CombatModes.NonCombat);
                 h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(CorpseGuid, 1)); // far from the lifestone: the client forgets it
                 At(3.0, () =>
                 {

@@ -2168,6 +2168,18 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// <summary>M6 7 K: the last sub-run fight's failure when it ended with no war spell it could cast (<see cref="FightScenario.NoCastableFailure"/>), else null: the step ends by that name.</summary>
     private string? NoCastable { get; set; }
 
+    /// <inheritdoc />
+    /// <remarks>A fight under way ends with its quest for a role that swings: the server swings on until it is asked to stop (<see cref="Skirmish.Drop"/>).</remarks>
+    protected override void Dispose(bool disposing)
+    {
+        if (_subFightRun is IDisposable fight && S.State.Policy.Role.Attack == Mage.RoleAttack.Swing)
+        {
+            fight.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
     /// <summary>Steps a sub-run until it ends (its own check, act, check lines), then disposes it.</summary>
     private IEnumerable<ActionHandle?> SubRunOf(IStationRun run)
     {

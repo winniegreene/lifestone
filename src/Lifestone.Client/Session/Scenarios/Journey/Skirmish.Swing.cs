@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
@@ -27,10 +28,25 @@ internal sealed partial class Skirmish
     private uint _told; // the attacker the player was told of last
     private bool _askedAfresh; // the server did not answer a run, and peace ended it: the next one is a new try
 
+    /// <summary>The run of a session's last fight-back, for <see cref="Drop"/>.</summary>
+    private static readonly ConditionalWeakTable<IGameSessionView, SwingRun> LastRun = [];
+
     private bool Swings => S.State.Policy.Role.Attack == RoleAttack.Swing;
 
     /// <summary>What a fight-back counts as its tries, in words.</summary>
     private string Tries => Swings ? "run(s) of swings" : "cast(s)";
+
+    /// <summary>
+    /// Ends the swings of a fight-back whose station was dropped. A dropped station's script is not stepped again and never ends them itself, and the server swings on, and pulls him to the target with each swing, until it is asked to
+    /// stop (<c>Player.Attack</c> and <c>DoSwingMotion</c>, Player_Melee.cs 375-383 and 420-427 @95ef426d).
+    /// </summary>
+    internal static void Drop(IGameSessionView? session)
+    {
+        if (session is not null && LastRun.TryGetValue(session, out var run))
+        {
+            run.Dispose();
+        }
+    }
 
     /// <summary>The run of a fight-back whose role swings, or null for a role that casts.</summary>
     private SwingRun? BeginSwings()
@@ -43,7 +59,10 @@ internal sealed partial class Skirmish
         _swingSide ??= new SwingSide(S.Dats, Context.Log);
         _stamina.BeginFight();
         (_fell, _swungAt, _askedAfresh, _told) = (null, default, false, 0);
-        return new SwingRun(S, Context.Log);
+        Drop(S);
+        var run = new SwingRun(S, Context.Log);
+        LastRun.AddOrUpdate(S, run);
+        return run;
     }
 
     /// <summary>Tells the player once of each attacker he stops for.</summary>

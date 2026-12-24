@@ -75,6 +75,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     private readonly List<string> _lines = [];
 
     private Phase _phase;
+    private IGameSessionView? _session;
     private double _clock;
     private double _phaseStart;
     private LoginScenario? _login;
@@ -243,6 +244,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     public ScenarioStatus Step(IGameSessionView session, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
+        _session = session;
         _clock = session.Clock.Now;
         _level = session.State.Self.Qualities.Level; // the climber line's level= (M6 0 a3b): the character's own property, read every frame
         switch (_phase)
@@ -1047,6 +1049,7 @@ public sealed class JourneyScenario : IScenario, IDisposable
     {
         (_run as IDisposable)?.Dispose();
         _run = null;
+        Skirmish.Drop(_session);
     }
 
     private static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
