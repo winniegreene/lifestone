@@ -48,6 +48,7 @@ public abstract partial class QuestStepLeg
     /// <summary>The steps' attacker now, or 0 (<see cref="LiveAttackerOwn"/> decides, as ever); the board is asked the same beside it (report-only). Allocates nothing of its own while the two agree.</summary>
     protected uint LiveAttacker()
     {
+        ReleaseSwingable();
         var attacker = LiveAttackerOwn();
         if (_shadowSteps is { } shadow)
         {

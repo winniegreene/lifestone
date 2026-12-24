@@ -30,6 +30,8 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     void ISkirmishHost.Log(string text) => Log(text);
 
+    double ISkirmishHost.HeldSeconds => HeldSeconds;
+
     IEnumerable<ActionHandle?> ISkirmishHost.Until(Func<bool> done, double max) => Until(done, max);
 
     uint ISkirmishHost.RefusalSince(int mark) => RefusalSince(mark);

@@ -164,11 +164,10 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             host.Killed(guid, name);
         }
 
-        void Swung(uint guid) // the server took a run of swings up: it stands for a cast in the counts and in the decision window
+        void Swung() // the server took a run of swings up: it stands for a cast in the counts
         {
             casts++;
             Casts++;
-            tallies[guid] = tallies[guid] with { Casts = tallies[guid].Casts + 1 };
             host.Counted(SkirmishTally.Cast);
         }
 
@@ -304,6 +303,27 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: target '{name}' 0x{guid:X8} at {metres:0.0} m; {host.NewTarget(guid, name)}"));
             }
 
+            if (swings is not null)
+            {
+                foreach (var h in SwingAt(swings, guid, name, leg, retreating, EndsNow, Swung))
+                {
+                    yield return h;
+                }
+
+                if (leaving is not null)
+                {
+                    if (TakeFallen() is { } last)
+                    {
+                        Killed(last.Guid, last.Name); // the blow was under way when the way out fell due
+                    }
+
+                    yield break;
+                }
+
+                yield return null; // every turn gives the frame back
+                continue;
+            }
+
             if (!tallies.TryGetValue(guid, out var tally))
             {
                 tallies[guid] = tally = (S.Clock.Now, ExcusedSeconds, 0);
@@ -314,28 +334,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             {
                 // M6 14 the hovering Zefir (rule 3): no cast at it in one decision window: never a fight-back that waits on an attacker it does not hit; the next attacker, or the walk goes on. It is fought again when it catches her
                 // (attacks from melee reach), not for attacking from where it stood
-                RunPastOutOfReach(guid, name, Vitals.RunPast.MeleeReachMetres, string.Create(CultureInfo.InvariantCulture, $"no {(Swings ? "swing" : "cast")} at it in {FightBackDecisionSeconds:0} s of this fight-back ({planar:0.0} m off)"));
-                continue;
-            }
-
-            if (swings is not null)
-            {
-                foreach (var h in SwingAt(swings, guid, name, leg, retreating, tally.Since, EndsNow, Swung))
-                {
-                    yield return h;
-                }
-
-                if (leaving is not null)
-                {
-                    yield break;
-                }
-
-                if (_askedAfresh)
-                {
-                    (_askedAfresh, tallies[guid]) = (false, (S.Clock.Now, ExcusedSeconds, 0)); // the wait for a server that did not answer is not the window of the next try
-                }
-
-                yield return null; // every turn gives the frame back
+                RunPastOutOfReach(guid, name, Vitals.RunPast.MeleeReachMetres, string.Create(CultureInfo.InvariantCulture, $"no cast at it in {FightBackDecisionSeconds:0} s of this fight-back ({planar:0.0} m off)"));
                 continue;
             }
 

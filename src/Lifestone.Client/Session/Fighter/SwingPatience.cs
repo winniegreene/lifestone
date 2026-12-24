@@ -1,0 +1,57 @@
+namespace Lifestone.Client.Session.Fighter;
+
+/// <summary>
+/// How long a fight has tried each creature in vain: the seconds in which he was turned to it, since he last asked for a swing at it and since the way to it last brought him nearer. docs/hazzard.md, "How he fights".
+/// </summary>
+internal sealed class SwingPatience
+{
+    /// <summary>How much nearer than before the way to a creature must bring him not to be in vain, in metres. Lifestone's own.</summary>
+    private const double NearerMetres = 1;
+
+    private readonly Dictionary<uint, (double Vain, double Nearest)> _tries = [];
+    private uint _target;
+    private double _seenAt;
+
+    /// <summary>The seconds he has tried <paramref name="target"/> in vain. The time since the last look counts when he looked at the same creature.</summary>
+    /// <param name="target">The creature he is turned to.</param>
+    /// <param name="way">How far off it stands when he has to walk to it, in metres, or NaN when it is in his reach.</param>
+    /// <param name="now">The time in seconds, without the time in which he was held.</param>
+    public double Look(uint target, double way, double now)
+    {
+        var (vain, nearest) = _tries.GetValueOrDefault(target, (0, double.PositiveInfinity));
+        if (ComesNearer(ref nearest, way))
+        {
+            vain = 0;
+        }
+        else if (target == _target)
+        {
+            vain += now - _seenAt;
+        }
+
+        _tries[target] = (vain, nearest);
+        (_target, _seenAt) = (target, now);
+        return vain;
+    }
+
+    /// <summary>He asks for a swing at <paramref name="target"/>, or leaves it: the next look at it begins a new try.</summary>
+    /// <param name="target">The creature.</param>
+    public void BeginAgain(uint target)
+    {
+        _tries.Remove(target);
+        _target = 0;
+    }
+
+    /// <summary>True when a way brought him a metre nearer to a creature than <paramref name="nearest"/>, which then is <paramref name="metres"/>.</summary>
+    /// <param name="nearest">The nearest it brought him before, in metres.</param>
+    /// <param name="metres">How far off the creature stands, or NaN.</param>
+    public static bool ComesNearer(ref double nearest, double metres)
+    {
+        if (!(metres < nearest - NearerMetres))
+        {
+            return false;
+        }
+
+        nearest = metres;
+        return true;
+    }
+}

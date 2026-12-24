@@ -1202,6 +1202,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             return null;
         }
 
+        ReleaseSwingable();
         _heard.Clear();
         foreach (var (who, (when, _)) in _attackers)
         {
