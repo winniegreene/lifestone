@@ -1758,7 +1758,10 @@ public sealed partial class OrderDesk
         var section = order.ArgText("section");
         var key = order.ArgText("key");
         var value = order.ArgText("value");
-        if (section is null || key is null || (value is null && order.Args.ValueKind == JsonValueKind.Object && order.Args.TryGetProperty("value", out var given) && given.ValueKind != JsonValueKind.Null))
+        var reload = order.ArgText("action") == "reload";
+        if (order.Args.ValueKind != JsonValueKind.Object || (reload
+            ? order.Args.EnumerateObject().Any(p => p.Name is not ("action" or "character" or "boot"))
+            : order.Args.TryGetProperty("action", out _) || section is null || key is null || (value is null && order.Args.TryGetProperty("value", out var given) && given.ValueKind != JsonValueKind.Null)))
         {
             return Make(order, SteerState.Refused, "bad-args", "section and key are text, and value is text or absent (empty or absent takes the line out)", session, logic, utc);
         }
@@ -1774,7 +1777,41 @@ public sealed partial class OrderDesk
             return Make(order, SteerState.Refused, "no-settings-file", "this run read no settings file (a host with no store for it), so none is written; nothing was done", session, logic, utc);
         }
 
-        var set = live.Set(section, key, value, order.DryRun);
+        if (reload)
+        {
+            // RunSwitch may have selected a different desk since the browser last drew the page.
+            if (session.State.Self.Guid == 0 || !string.Equals(order.ArgText("character"), SteerJson.Guid(session.State.Self.Guid), StringComparison.OrdinalIgnoreCase))
+            {
+                return Make(order, SteerState.Refused, "guard-character", "The character changed. Refresh the page.", session, logic, utc);
+            }
+
+            if (_boot == 0 || order.ArgText("boot") != _boot.ToString(CultureInfo.InvariantCulture))
+            {
+                return Make(order, SteerState.Refused, "guard-boot", "The game restarted. Refresh the page.", session, logic, utc);
+            }
+
+            var before = live.Revision;
+            var lines = live.ReloadProfile(order.DryRun, logic.Scenario?.Ground.Key, out var accepted);
+            var report = SteerJson.Text(w =>
+            {
+                w.WriteStartObject();
+                w.WriteNumber("revision", live.Revision);
+                w.WriteNumber("read_revision", live.ReadRevision);
+                w.WriteStartArray("lines");
+                foreach (var line in lines)
+                {
+                    w.WriteStringValue(line);
+                }
+
+                w.WriteEndArray();
+                w.WriteEndObject();
+            });
+            var result = !accepted ? SteerState.Refused : order.DryRun ? SteerState.Checked : SteerState.Done;
+            var name = !accepted ? "reload-refused" : order.DryRun ? "dry-run" : before == live.Revision ? "already" : "queued";
+            return Make(order, result, name, lines[0], session, logic, utc, report);
+        }
+
+        var set = live.Set(section!, key!, value, order.DryRun);
         var evidence = SteerJson.Text(w =>
         {
             w.WriteStartObject();

@@ -16,6 +16,25 @@ public sealed partial class McpTools
 {
     private static readonly string[] SetSettingArgs = ["section", "key", "value", "why", "dry_run"];
 
+    // Bound only to the owner page. Keep reload out of the model's list of tools.
+    internal ToolSpec GearReload => new("gear_reload", "Check or reload the displayed character's saved profile.", Schema(), false,
+        (args, cancel) =>
+        {
+            if (_role != McpRole.Owner)
+            {
+                return Task.FromResult(ToolAnswer.Refused("owner-only: only the owner may reload the profile"));
+            }
+
+            if (args.Count != 3 || Arg(args, "guid") is not { } guid || Arg(args, "boot") is not { } boot ||
+                args["preview"] is not JsonValue value || !value.TryGetValue<bool>(out var preview))
+            {
+                return Task.FromResult(ToolAnswer.Refused("bad-args: a character, game session and preview flag are required"));
+            }
+
+            var body = new JsonObject { ["action"] = "reload", ["character"] = guid, ["boot"] = boot };
+            return SendEdit(InboxWriter.Settings, body, Web.GearApi.Why, InboxWriter.TakeBySeconds, cancel, dryRun: preview);
+        });
+
     private ToolSpec SettingsTool() => new(
         "settings",
         "Her autopilot settings file (Autopilot-<character>.ini), read now from the game: file, revision (the writes this game made) and read_revision (the one her last safe point read: a change is in force once it reaches the change's revision), the settings (gates, restock, stop_at_level, stop_after_minutes, loot, buff_bot, pick), the display values (display: pc_window, mac_window, pc_ui_scale, mac_ui_scale, graphics), each ground's word (never, command or auto, or a level range from-to: auto at those levels, command outside; a ground not listed is command), the bands the ranges make in level order (ladder: from, to and the grounds whose ranges hold there, the first her ground and the rest its alternates in the file's order), each item's word (KEEP or DROP; an item not listed is kept), each quest's word in force (quests: off, command, auto, now (run first, once, at the run's start), a level (auto from it up) or a range from-to (auto at those levels); a quest not listed has the game's own word), and every line the game keeps out (problems: line, kind, text). Read only.",

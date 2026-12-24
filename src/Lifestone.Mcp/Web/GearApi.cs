@@ -136,6 +136,11 @@ public sealed partial class GearApi
         {
             foreach (var key in new[] { "character", "level", "orders", "vitals", "burden", "capacity", "free_slots", "xp", "pyreals" })
                 state[key] = picture[key]?.DeepClone();
+            if (picture["autopilot_reload"] is JsonObject reload)
+            {
+                state["autopilot_reload"] = reload.DeepClone();
+            }
+
             if (picture["run_tally"] is JsonObject tally)
             {
                 var current = new JsonObject();
@@ -439,6 +444,17 @@ public sealed partial class GearApi
         if (ReadBody(body) is not { } args)
         {
             return (400, Refusal("the body is not a JSON object"));
+        }
+
+        if (path is "/api/autopilot/check" or "/api/autopilot/reload")
+        {
+            if (args.Count != 2 || Guid(args) is null || !long.TryParse(Text(args["boot"]), NumberStyles.None, CultureInfo.InvariantCulture, out var boot) || boot <= 0)
+            {
+                return (400, Refusal("the displayed character and game session are required"));
+            }
+
+            args["preview"] = path == "/api/autopilot/check";
+            return (200, Answer(await CallAsync("gear_reload", args, cancel, keepAnswer: true).ConfigureAwait(false)));
         }
 
         var (tool, call, problem) = path switch

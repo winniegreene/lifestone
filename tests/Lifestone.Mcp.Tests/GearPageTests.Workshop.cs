@@ -9,6 +9,31 @@ namespace Lifestone.Mcp.Tests;
 public sealed partial class GearPageTests
 {
     [Fact]
+    public async Task The_gear_markup_separates_tinkering_and_status_carries_the_displayed_session_and_revisions()
+    {
+        using var reader = new StreamReader(typeof(GearSite).Assembly.GetManifestResourceStream(GearSite.PageResource)!);
+        var page = await reader.ReadToEndAsync();
+        Assert.Contains("id=\"tabtinker\" aria-controls=\"tinkerview\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"tinkerview\" class=\"hidden\" role=\"tabpanel\" aria-labelledby=\"tabtinker\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"profilecheck\"", page, StringComparison.Ordinal);
+        Assert.Contains("id=\"profilereload\"", page, StringComparison.Ordinal);
+        Assert.Contains("/api/autopilot/check", page, StringComparison.Ordinal);
+        Assert.Contains("/api/autopilot/reload", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("tinkerHistory(", page[page.IndexOf("function renderWorkshop()", StringComparison.Ordinal)..page.IndexOf("function renderTinkering(", StringComparison.Ordinal)], StringComparison.Ordinal);
+
+        var tools = new[] { "status", "storage", "sheet" }.Select(name => new ToolSpec(name, name, [], false, (_, _) =>
+            Task.FromResult(new ToolAnswer(name == "status"
+                ? JsonNode.Parse("""{"orders":true,"character":{"guid":"0x50000A12"},"autopilot_reload":{"boot":"123","revision":3,"read_revision":2,"pending":true}}""")!
+                : new JsonObject())))).ToArray();
+        var result = await new GearApi(tools, null).StateAsync(CancellationToken.None);
+        var info = result["autopilot_reload"]!;
+        Assert.Equal("123", info["boot"]!.GetValue<string>());
+        Assert.Equal(3, info["revision"]!.GetValue<int>());
+        Assert.Equal(2, info["read_revision"]!.GetValue<int>());
+        Assert.True(info["pending"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task Old_games_show_only_visible_bags_and_count_each_guid_once_across_transfers()
     {
         var inventory = JsonNode.Parse("""

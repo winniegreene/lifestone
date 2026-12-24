@@ -33,7 +33,16 @@ public sealed class RunSwitch : IDisposable
         // The tool list is the same for every run: it is read once from tools over the root, which no call ever reaches.
         _template = new RunFolder(picker.Root);
         var tools = new List<ToolSpec>();
-        foreach (var spec in make(_template).All)
+        var template = make(_template);
+        GearReload = template.GearReload with
+        {
+            Run = (args, cancel) =>
+            {
+                var (run, why) = _picker.Current();
+                return run is null ? Task.FromResult(ToolAnswer.Refused(why)) : ToolsOf(run).GearReload.Run(args, cancel);
+            },
+        };
+        foreach (var spec in template.All)
         {
             if (spec.Name == "help")
             {
@@ -52,6 +61,7 @@ public sealed class RunSwitch : IDisposable
 
     /// <summary>The tools, as the server lists them.</summary>
     public IReadOnlyList<ToolSpec> All { get; }
+    internal ToolSpec GearReload { get; }
 
     /// <summary>The folder of the run every call reads now, or null when the root holds none (the gear page's picture of her is read from it).</summary>
     public string? CurrentDirectory => _picker.Current().Run?.Directory;

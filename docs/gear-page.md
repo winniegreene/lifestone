@@ -173,6 +173,19 @@ window for the piece clicked.
 The doll sheet is read at most every 15 s. A refusal's own words go to the browser's console; the page shows a plain
 sentence.
 
+## Refreshing autopilot from Gear
+
+The **Autopilot** panel shows the selected character's settings file and active revision. **Check changes**
+previews the saved INI, generated grounds and paths together. **Reload** reads them again and queues
+the validated changes. The panel distinguishes a queued revision from the one in use. A revision with
+ground or path changes waits for a safe decision at home. See [the in-game commands](commands.md#editing-autopilot-settings-during-play)
+for proof requirements and changes that need a restart.
+
+The controls appear on supported games with orders enabled. The page submits only the displayed
+character and game session. A switched character or restarted game refuses a stale request. The owner
+page uses the desk's existing settings order, with a dry run for the preview. Neither button writes a file
+or sends chat. The page cannot supply a path, and the new action is absent from the model's tool list.
+
 ## The orders
 
 The offline view is read-only. With Qwinnie's orders switched off the page hides the controls that require them.
@@ -197,11 +210,13 @@ Each order is sent in the owner's role, with the fixed `why` text `the owner's g
 While another MCP server holds the run folder's writer lock, every order answers `not-writer` and the page says it can
 only look.
 
-## Salvage and Wren
+## Salvage, tinkering and Wren
 
-The Gear and Stats tabs have a collapsible **Salvage & Wren** section. It starts closed on both tabs.
+The Gear and Stats tabs have a collapsible **Salvage** section. It starts closed on both tabs.
+The **Tinkering** tab shows Wren's activity, skills, the items she holds, success rates and the history
+of attempts during this climb.
 The separate read-only [Wren tab](wren.md#gear-page) shows her own skills, equipment and searchable packs.
-Both read the same workshop report from the selected game. The counts are for this session and follow the
+These views read the same workshop report from the selected game. The counts are for this session and follow the
 latest outcome for each item. A pickup can correct a miss. A salvage counts only after a bag gain is confirmed.
 The progress bars compare full bags against each material's goal. Units in partial bags are shown separately.
 
@@ -216,6 +231,8 @@ are labeled. Games predating the report show physical bag counts from inventory 
 | Request | Tool calls |
 |---|---|
 | `GET /` | The page, with this process's token |
+| `POST /api/autopilot/check` | Owner page preview with `{guid, boot}` through the settings order |
+| `POST /api/autopilot/reload` | Owner page reload with `{guid, boot}` through the settings order |
 | `GET /api/state` | `sheet section=armour`, `sheet section=equipped`, `sheet section=skills` (at most once a minute), `sheet section=buffs` (only when the armour sheet lists no `cantrips_in_effect`), `sheet section=away` (only with pieces in Koji's bank, at most once a minute), `status` (character, `queue.policy` pins and discards, `workshop`, offline), `sheet section=inventory` (only for older games without `workshop`), `storage where=all` (every page), the doll's slot table, and `cantrips` (the sorted table) |
 | `POST /api/wear` `{guid, pin?:{}\|{level}\|{hours}}` | `instruct items=[{do:equip, guid, pin:yes?, until_level?\|until_hours?}]` |
 | `POST /api/pin` `{guid, level?\|hours?}` | `policy set=pin value=<guid> until_level?\|until_hours?` |
