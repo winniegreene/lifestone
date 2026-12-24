@@ -101,6 +101,18 @@ public sealed class ClimbScriptTests
     }
 
     [Fact]
+    public void Villa_cleanup_only_plans_on_a_paired_resume()
+    {
+        var script = RepositoryFiles.PathOf("tools", "climb.ps1");
+        var plan = Pwsh("-File", script, "-PlanOnly", "-Climber", "Qwinnie", "-SkipCreate", "-ClearVillaChests");
+        Assert.Equal(0, plan.ExitCode);
+        Assert.Contains("archive and clear both villa chests once", plan.Output, StringComparison.Ordinal);
+        Assert.NotEqual(0, Pwsh("-File", script, "-PlanOnly", "-Climber", "Qwinnie", "-ClearVillaChests").ExitCode);
+        Assert.NotEqual(0, Pwsh("-File", script, "-PlanOnly", "-SkipCreate", "-ClearVillaChests").ExitCode);
+        Assert.NotEqual(0, Pwsh("-File", script, "-PlanOnly", "-Climber", "Qwinnie", "-SkipCreate", "-SoloResume", "-ClearVillaChests").ExitCode);
+    }
+
+    [Fact]
     public void Solo_resume_is_only_for_an_existing_unpaired_Qwinnie()
     {
         var script = RepositoryFiles.PathOf("tools", "climb.ps1");

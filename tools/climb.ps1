@@ -27,6 +27,9 @@
     Resume from the existing climber: steps 1 and 2 are skipped, with a WARN that their counts are not in the sum, and her settings file is kept. Without it she is re-created, and a settings file of hers that
     is not her template's is renamed aside (Autopilot-<climber>.ini.before-<UTC time>) and the template copied in its place.
 
+.PARAMETER ClearVillaChests
+    On a paired Qwinnie -SkipCreate resume, archive both villa chests and verify they are empty before either client starts.
+    A pending one-time request runs automatically. See docs/villa-resume.md for failure handling and backup locations.
 .PARAMETER SoloResume
     Resume an existing Qwinnie from before Wren pairing. Requires -SkipCreate and refuses a paired run.
 .PARAMETER OutDir
@@ -179,6 +182,7 @@ param(
     [ValidateRange(1, 275)]
     [int] $TargetLevel = 10,
     [switch] $SkipCreate,
+    [switch] $ClearVillaChests,
     [switch] $SoloResume,
     [string] $OutDir = '',
     [switch] $NoBuild,
@@ -241,6 +245,13 @@ if ($RequireM6 -and (-not $OneWindow -or -not $NoOrders -or $Climber -ne 'Qwinni
 }
 if ($SoloResume -and (!$SkipCreate -or $Climber -ne 'Qwinnie' -or $OneWindow)) {
     throw '-SoloResume requires -Climber Qwinnie -SkipCreate and the existing character.'
+}
+if ($ClearVillaChests -and (!$SkipCreate -or $Climber -ne 'Qwinnie' -or $SoloResume -or $OneWindow)) {
+    throw '-ClearVillaChests requires a paired -Climber Qwinnie -SkipCreate resume.'
+}
+if ($SkipCreate -and $Climber -eq 'Qwinnie' -and !$SoloResume) {
+    Import-Module (Join-Path $PSScriptRoot 'lib/VillaResume.psm1') -Force
+    $villaStore = Get-VillaResumeStore $repoRoot
 }
 if ($Climber -eq 'Qwinnie' -and -not $SteerRun) {
     # Publish the gear and career sheets on both creation and resume. Only explicit desks can take orders.
@@ -438,6 +449,13 @@ if ($OneWindow) {
 }
 
 if ($PlanOnly) {
+    if ($SkipCreate -and $Climber -eq 'Qwinnie' -and !$SoloResume) {
+        if (Test-Path -LiteralPath (Join-Path $villaStore 'Qwinnie.started.json')) {
+            Write-Host "[climb] villa cleanup needs review before resume in $villaStore"
+        } elseif ($ClearVillaChests -or (Test-Path -LiteralPath (Join-Path $villaStore 'Qwinnie.next.json'))) {
+            Write-Host '[climb] paired resume will archive and clear both villa chests once before login'
+        }
+    }
     $levelText = if ((& $fileDecides 'stop_at_level') -and -not $PSBoundParameters.ContainsKey('TargetLevel')) { "the settings file ($($settingsFile.Settings['stop_at_level']))" } else { "$TargetLevel" }
     $minutesPlan = if ((& $fileDecides 'stop_after_minutes') -and -not $PSBoundParameters.ContainsKey('Minutes')) { "the settings file ($($settingsFile.Settings['stop_after_minutes']))" } else { $minutesText }
     $lootText = if ((& $fileDecides 'loot') -and -not $NoLoot) { "the settings file ($($settingsFile.Settings['loot']))" } elseif ($NoLoot) { 'off (-NoLoot)' } else { 'on' }
@@ -665,6 +683,8 @@ try {
         $current = Join-Path $root 'current'
         if ($SkipCreate) {
             $run = [guid]::Parse([IO.File]::ReadAllText($current)).ToString('N')
+            $cleanup = Invoke-VillaResume -Runtime $runtime -Store $villaStore -Pair $run -ClearVillaChests:$ClearVillaChests -UserData (Get-ClimbUserDataFolder -RepoRoot $repoRoot)
+            if ($cleanup) { Write-Climb "[climb] $cleanup" }
         } else {
             $run = [guid]::NewGuid().ToString('N')
         }
