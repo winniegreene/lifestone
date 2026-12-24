@@ -78,12 +78,13 @@ public static class FightLines
     /// <param name="spellPerSecond">The damage a second one of it deals her with its spells
     /// (<see cref="AttackTiming.SpellPerSecond(Func{uint, double}?)"/>), 0 when none is priced.</param>
     /// <param name="largestSpellHit">Its largest spell hit on her (<see cref="AttackTiming.LargestSpellHit"/>), 0 when none is priced: the largest hit is the larger of it and the critical.</param>
-    public static double LossWhileLeaving(LadderHitter hitter, int pack, double damageFactor, AttackTiming? timing = null, double spellPerSecond = 0, double largestSpellHit = 0)
+    /// <param name="leaveSeconds">The seconds the way out takes (<see cref="RecallWayOut.SecondsOf"/>).</param>
+    public static double LossWhileLeaving(LadderHitter hitter, int pack, double damageFactor, AttackTiming? timing = null, double spellPerSecond = 0, double largestSpellHit = 0, double leaveSeconds = LeaveSeconds)
     {
         ArgumentNullException.ThrowIfNull(hitter);
         var t = TimingOrFallback(hitter, timing);
         var perSecond = Math.Max(1, pack) * ((hitter.Hit * damageFactor * t.HitsPerSecond) + Math.Max(0, spellPerSecond));
-        return RecallWayOut.Need(perSecond, Math.Max(CriticalHit(hitter) * damageFactor, largestSpellHit), LeaveSeconds);
+        return RecallWayOut.Need(perSecond, Math.Max(CriticalHit(hitter) * damageFactor, largestSpellHit), leaveSeconds);
     }
 
     /// <summary>
@@ -166,7 +167,8 @@ public static class FightLines
     /// <param name="attackers">The attackers read.</param>
     /// <param name="measuredPerSecond">The measured damage a second (the larger of the recent hits' rate and this fight-back's mean).</param>
     /// <param name="biggestHit">The largest hit measured.</param>
-    public static AttackersLine DeriveAttackers(uint healthMax, IReadOnlyList<AttackerRead> attackers, double measuredPerSecond, double biggestHit)
+    /// <param name="leaveSeconds">The seconds the way out takes (<see cref="RecallWayOut.SecondsOf"/>).</param>
+    public static AttackersLine DeriveAttackers(uint healthMax, IReadOnlyList<AttackerRead> attackers, double measuredPerSecond, double biggestHit, double leaveSeconds = LeaveSeconds)
     {
         ArgumentNullException.ThrowIfNull(attackers);
         var (model, critical, unknown) = (0.0, 0.0, 0);
@@ -185,11 +187,11 @@ public static class FightLines
 
         var measured = Math.Max(0, measuredPerSecond);
         var biggest = Math.Max(0, biggestHit);
-        var loss = RecallWayOut.Need(Math.Max(model, measured), Math.Max(critical, biggest), LeaveSeconds);
+        var loss = RecallWayOut.Need(Math.Max(model, measured), Math.Max(critical, biggest), leaveSeconds);
         var share = healthMax == 0 ? double.PositiveInfinity : 100.0 * loss / healthMax;
         var percent = LineOf(share);
         var fallback = unknown > 0 || attackers.Count == 0;
-        return new AttackersLine(fallback ? Math.Max(percent, GeneralFallbackPercent) : percent, percent, loss, model, measured, Math.Max(critical, biggest), unknown, healthMax, attackers);
+        return new AttackersLine(fallback ? Math.Max(percent, GeneralFallbackPercent) : percent, percent, loss, model, measured, Math.Max(critical, biggest), unknown, healthMax, attackers) { LeaveSeconds = leaveSeconds };
     }
 
     /// <summary>
@@ -370,7 +372,7 @@ public static class FightLines
         var model = Math.Max(1, input.Pack) * ((hitter.Hit * factor * timing.HitsPerSecond) + Math.Max(0, input.SpellPerSecond));
         var measured = Math.Max(0, input.IncomingPerSecond);
         var critical = Math.Max(Math.Max(CriticalHit(hitter) * factor, input.LargestSpellHit), Math.Max(0, input.BiggestHit));
-        var loss = RecallWayOut.Need(Math.Max(model, measured), critical, LeaveSeconds);
+        var loss = RecallWayOut.Need(Math.Max(model, measured), critical, input.LeaveSeconds);
         var share = input.HealthMax == 0 ? double.PositiveInfinity : 100.0 * loss / input.HealthMax;
         return new DerivedLine(LineOf(share), true, loss, model, measured, critical, factor, input);
     }
@@ -388,6 +390,9 @@ public static class FightLines
 /// <param name="ProfilePercent">The profile's hand-sized <c>fight.retreat_health_percent</c>, or null: a derived line ignores it, and the reader logs that it did.</param>
 public readonly record struct FightLineInput(string Ground, uint HealthMax, LadderHitter? Hitter, int Pack, double ArmourFactor, double Resistance, double IncomingPerSecond, double BiggestHit, int? ProfilePercent)
 {
+    /// <summary>The seconds the way out takes (<see cref="RecallWayOut.SecondsOf"/>).</summary>
+    public double LeaveSeconds { get; init; } = FightLines.LeaveSeconds;
+
     /// <summary>The worn pieces whose armour was read.</summary>
     public int ArmourPieces { get; init; }
 
@@ -444,7 +449,7 @@ public readonly record struct DerivedLine(int Percent, bool Derived, double Loss
         var ignored = i.ProfilePercent is { } p ? string.Create(CultureInfo.InvariantCulture, $"; the profile's fight.retreat_health_percent {p} is ignored") : string.Empty;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"retreat {Percent}% derived on {i.Ground}: the place's pack of {Math.Max(1, i.Pack)} x {hitter.Name}'s hit {hitter.Hit} x factor {Factor:0.####} (armour {armour} on {i.ArmourPieces} piece(s), {i.ArmourUnread} unread, body armour {i.BodyArmour:0}, Impenetrability {i.Impenetrability:0}, bane {i.Bane:0.###}{(i.ArmourNote is null ? string.Empty : "; " + i.ArmourNote)}; resistance {i.Resistance:0.###}) at {FightLines.TimingOrFallback(hitter, i.Timing).Short()}{(i.SpellPerSecond > 0 ? string.Create(CultureInfo.InvariantCulture, $" and its spells' {i.SpellPerSecond:0.##}/s") : string.Empty)} is {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {FightLines.LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {i.HealthMax} health ({share}){ignored}");
+            $"retreat {Percent}% derived on {i.Ground}: the place's pack of {Math.Max(1, i.Pack)} x {hitter.Name}'s hit {hitter.Hit} x factor {Factor:0.####} (armour {armour} on {i.ArmourPieces} piece(s), {i.ArmourUnread} unread, body armour {i.BodyArmour:0}, Impenetrability {i.Impenetrability:0}, bane {i.Bane:0.###}{(i.ArmourNote is null ? string.Empty : "; " + i.ArmourNote)}; resistance {i.Resistance:0.###}) at {FightLines.TimingOrFallback(hitter, i.Timing).Short()}{(i.SpellPerSecond > 0 ? string.Create(CultureInfo.InvariantCulture, $" and its spells' {i.SpellPerSecond:0.##}/s") : string.Empty)} is {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {i.LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {i.HealthMax} health ({share}){ignored}");
     }
 }
 
@@ -553,6 +558,9 @@ public readonly record struct KindMeasure(double Since, int Attacks, double Dama
 /// <param name="Attackers">The attackers read.</param>
 public readonly record struct AttackersLine(int Percent, int LossPercent, double Loss, double ModelPerSecond, double MeasuredPerSecond, double Critical, int Unknown, uint HealthMax, IReadOnlyList<AttackerRead> Attackers)
 {
+    /// <summary>The seconds the way out takes (<see cref="RecallWayOut.SecondsOf"/>).</summary>
+    public double LeaveSeconds { get; init; } = FightLines.LeaveSeconds;
+
     /// <summary>True when an attacker with no facts (or no attacker at all) set the line to the general fallback.</summary>
     public bool Fallback => Percent > LossPercent;
 
@@ -573,7 +581,7 @@ public readonly record struct AttackersLine(int Percent, int LossPercent, double
         var who = Attackers.Count == 0 ? string.Create(c, $"no attacker read in reach: the general fallback {FightLines.GeneralFallbackPercent}%") : string.Join(", ", parts);
         var share = HealthMax == 0 ? "unread" : string.Create(c, $"{100.0 * Loss / HealthMax:0.#}%");
         var lifted = Fallback ? string.Create(c, $"; lifted from {LossPercent}% to the general fallback {FightLines.GeneralFallbackPercent}% (rule 2)") : string.Empty;
-        return string.Create(c, $"retreat {Percent}% from the attackers present: {who}; their hits a second are {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {FightLines.LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {HealthMax} health ({share}){lifted}");
+        return string.Create(c, $"retreat {Percent}% from the attackers present: {who}; their hits a second are {ModelPerSecond:0.##}/s, measured {MeasuredPerSecond:0.##}/s; the larger for {LeaveSeconds:0.##} s and a critical of {Critical:0.#}: {Loss:0.#} of {HealthMax} health ({share}){lifted}");
     }
 
     /// <summary>
