@@ -1061,15 +1061,15 @@ public static partial class AutopilotSettingsFile
         settings.Loot = true;
         // Qwinnie's replenishable stock for Wren. See docs/wren.md for the roll and pack budgets.
         settings.SalvageWants.Clear();
-        settings.SalvageWants[SalvageMaterials.ByName("Peridot")!.Id] = new SalvageWant(6, 25);
-        settings.SalvageWants[SalvageMaterials.ByName("Steel")!.Id] = new SalvageWant(8, 16);
-        settings.SalvageWants[SalvageMaterials.ByName("Green Garnet")!.Id] = new SalvageWant(8, 6);
-        settings.SalvageWants[SalvageMaterials.ByName("Red Garnet")!.Id] = new SalvageWant(6, 20);
-        settings.SalvageWants[SalvageMaterials.ByName("White Sapphire")!.Id] = new SalvageWant(6, 9);
+        settings.SalvageWants[SalvageMaterials.ByName("Peridot")!.Id] = new SalvageWant(4, 25);
+        settings.SalvageWants[SalvageMaterials.ByName("Steel")!.Id] = new SalvageWant(8, 16, 6);
+        settings.SalvageWants[SalvageMaterials.ByName("Green Garnet")!.Id] = new SalvageWant(8, 6, 2);
+        settings.SalvageWants[SalvageMaterials.ByName("Red Garnet")!.Id] = new SalvageWant(4, 20);
+        settings.SalvageWants[SalvageMaterials.ByName("White Sapphire")!.Id] = new SalvageWant(4, 9);
         settings.SalvageWants[SalvageMaterials.ByName("Opal")!.Id] = new SalvageWant(8, 2);
-        settings.SalvageWants[SalvageMaterials.ByName("Zircon")!.Id] = new SalvageWant(6, 9);
+        settings.SalvageWants[SalvageMaterials.ByName("Zircon")!.Id] = new SalvageWant(4, 9);
         settings.SalvageWants[SalvageMaterials.ByName("Linen")!.Id] = new SalvageWant(8, 2);
-        settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(6, 9);
+        settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(4, 9);
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
         settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
@@ -1614,7 +1614,8 @@ public static partial class AutopilotSettingsFile
                     settings.Items[line.Key!] = ParseWord<AutopilotItemKeep>(line.Canonical!)!.Value;
                     break;
                 case SalvageSection:
-                    settings.SalvageWants[SalvageMaterials.ByName(line.Key!)!.Id] = ParseSalvage(line.Canonical!).Want;
+                    var salvageId = SalvageMaterials.ByName(line.Key!)!.Id;
+                    settings.SalvageWants[salvageId] = ParseSalvage(line.Canonical!, salvageId).Want;
                     break;
                 case QuestCashSection:
                     settings.QuestCash[line.Key!] = new QuestCashWant(line.Canonical == QuestCashWant.GateWord ? null : long.Parse(line.Canonical!, CultureInfo.InvariantCulture));
@@ -1802,10 +1803,12 @@ public static partial class AutopilotSettingsFile
         return RowByKey.TryGetValue(key, out var row) ? row.Value.Text(settings) : throw new ArgumentException($"no key {key} in [Settings] or [{DisplaySection}]", nameof(key));
     }
 
-    private static string SalvageText(SalvageWant? want) => want is null ? SalvageOffWord : string.Create(CultureInfo.InvariantCulture, $"{want.MinWorkmanship}, {want.FullBags}");
+    private static string SalvageText(SalvageWant? want) => want is null ? SalvageOffWord :
+        want.LowerBags == 0 ? FormattableString.Invariant($"{want.MinWorkmanship}, {want.FullBags}") :
+        FormattableString.Invariant($"{want.MinWorkmanship}, {want.FullBags}, {want.LowerBags}");
 
-    // A [Salvage] line's value: its canonical text, or null when it is neither 'off' nor 'workmanship, bags'; the want is null for 'off'.
-    private static (string? Canonical, SalvageWant? Want) ParseSalvage(string value)
+    // Steel and Green Garnet can add a separate WM4–7 target after the WM8+ target.
+    private static (string? Canonical, SalvageWant? Want) ParseSalvage(string value, uint material)
     {
         if (string.Equals(value, SalvageOffWord, StringComparison.OrdinalIgnoreCase))
         {
@@ -1813,14 +1816,17 @@ public static partial class AutopilotSettingsFile
         }
 
         var parts = value.Split(',');
-        if (parts.Length != 2
+        var lower = 0;
+        if (parts.Length is not (2 or 3)
             || !int.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var workmanship) || workmanship is < 1 or > MaxSalvageWorkmanship
-            || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bags) || bags is < 1 or > MaxSalvageBags)
+            || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var bags) || bags is < 1 or > MaxSalvageBags
+            || (parts.Length == 3 && (material is not (23 or 64) || workmanship != 8
+                || !int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out lower) || lower is < 1 or > MaxSalvageBags)))
         {
             return (null, null);
         }
 
-        var want = new SalvageWant(workmanship, bags);
+        var want = new SalvageWant(workmanship, bags, lower);
         return (SalvageText(want), want);
     }
 
@@ -1946,7 +1952,7 @@ public static partial class AutopilotSettingsFile
 
         foreach (var (material, want) in settings.SalvageWants)
         {
-            if (SalvageMaterials.ById(material) is null || ParseSalvage(SalvageText(want)).Canonical is null)
+            if (SalvageMaterials.ById(material) is null || ParseSalvage(SalvageText(want), material).Canonical is null)
             {
                 throw new ArgumentException($"salvage of material {material} = {SalvageText(want)} is not a value the file can hold", nameof(settings));
             }
@@ -2349,10 +2355,10 @@ public static partial class AutopilotSettingsFile
                     }
 
                     normal = material.Name.ToLowerInvariant();
-                    canonical = ParseSalvage(value).Canonical;
+                    canonical = ParseSalvage(value, material.Id).Canonical;
                     if (canonical is null)
                     {
-                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a material is {SalvageOffWord} or a lowest workmanship (1 to {MaxSalvageWorkmanship}) and a number of full bags (1 to {MaxSalvageBags}), as '8, 5'");
+                        Problem(AutopilotSettingsProblemKind.NotAWord, $"a material is {SalvageOffWord} or a lowest workmanship (1 to {MaxSalvageWorkmanship}) and a number of full bags (1 to {MaxSalvageBags}), as '8, 5'. Steel and Green Garnet may add a WM4–7 bag target after '8, 5'");
                         continue;
                     }
 

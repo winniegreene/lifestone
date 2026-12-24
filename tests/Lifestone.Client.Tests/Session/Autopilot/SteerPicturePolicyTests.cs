@@ -40,6 +40,18 @@ public sealed class SteerPicturePolicyTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void The_workshop_reports_both_workmanship_ranges_separately()
+    {
+        var rig = new Rig(output);
+        var goals = SalvageGoals.For(rig.Climb.World.Trip.View.State);
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [64] = new(8, 16, 6) });
+        var rows = rig.Status().GetProperty("workshop").GetProperty("materials").EnumerateArray().ToArray();
+        Assert.Equal(["Steel WM8+", "Steel WM4–7"], rows.Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal([16, 6], rows.Select(r => r.GetProperty("target").GetInt32()));
+        Assert.Equal([8, 4], rows.Select(r => r.GetProperty("min_workmanship").GetInt32()));
+    }
+
+    [Fact]
     public void The_workshop_shows_the_live_material_goals_and_no_invented_companion()
     {
         var rig = new Rig(output);

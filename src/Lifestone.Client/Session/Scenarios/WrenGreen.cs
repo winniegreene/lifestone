@@ -34,7 +34,7 @@ internal sealed record WrenGreen(uint Owner, uint Wren, uint Target, uint Wcid, 
 
     internal bool Supplied(string? manifest, int slot) =>
         manifest != null && slot is 2 or 3 && Enumerable.Range(slot, 4 - slot).All(i =>
-            manifest.Split('\n').Contains(FormattableString.Invariant($"{Green.Id} {Bag(i)}")));
+            WrenOffice.BagIds(Green.Id, manifest).Contains(Bag(i)));
 
     internal bool Matches(GameState state, Appraisal a) =>
         state.Objects.TryGet(Target, out var caster) && caster.Weenie.WeenieClassId == Wcid &&

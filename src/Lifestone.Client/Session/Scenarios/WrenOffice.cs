@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
@@ -98,19 +100,23 @@ public static class WrenOffice
         job?.Split(' ') is [var player, var target, var mode] && uint.TryParse(player, out var guid) && guid != 0 &&
         guid == owner && uint.TryParse(target, out var item) && item != 0 ? mode : null;
 
-    internal static int CountBags(IEnumerable<uint> held, uint material, string? inventory)
+    // Earlier manifests only named material and GUID. They can prove ownership,
+    // but cannot fill a particular quality quota until Wren refreshes her inventory.
+    internal static IEnumerable<uint> BagIds(uint material, string? inventory, SalvageBand band = default)
     {
-        var full = held.ToHashSet();
-        if (inventory != null)
+        if (inventory == null) yield break;
+        foreach (var row in inventory.Split('\n'))
         {
-            foreach (var row in inventory.Split('\n'))
-            {
-                if (row.Split(' ') is [var type, var id] && uint.TryParse(type, out var kind) && kind == material &&
-                    uint.TryParse(id, out var guid) && guid != 0) full.Add(guid);
-            }
+            var fields = row.Split(' ');
+            if (fields.Length is not (2 or 3) || !uint.TryParse(fields[0], out var kind) || kind != material ||
+                !uint.TryParse(fields[1], out var guid) || guid == 0) continue;
+            float? work = fields.Length == 3 && float.TryParse(fields[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var wm) ? wm : null;
+            if (band.MatchesBag(work)) yield return guid;
         }
-        return full.Count;
     }
+
+    internal static int CountBags(IEnumerable<uint> held, uint material, string? inventory, SalvageBand band = default) =>
+        held.Union(BagIds(material, inventory, band)).Count();
 
     internal static bool Verified(GameState state, uint wren) =>
         wren != 0 && state.Allegiance is { } tree && tree.MonarchId == wren &&

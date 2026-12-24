@@ -81,7 +81,7 @@ After buffs land for an armor or weapon job, Wren checks her own wield and activ
 
 ## Caster rending
 
-Red Garnet gives Fire Rending. White Sapphire gives Bludgeon Rending for an Olthoi caster. For the latter, collect full bags of material 47 (bag class 21086) and save Blunt Sceptres, Blunt Batons and Blunt Staffs. An existing profile with a `[Salvage]` section needs `white sapphire = 6, 9` in that section. The sprint template includes it.
+Red Garnet gives Fire Rending. White Sapphire gives Bludgeon Rending for an Olthoi caster. For the latter, collect full bags of material 47 (bag class 21086) and save Blunt Sceptres, Blunt Batons and Blunt Staffs. An existing profile with a `[Salvage]` section needs `white sapphire = 4, 9` in that section. The sprint template includes it.
 
 From **Qwinnie's level 20** on a paired climb, qualifying casters bypass vendor value floors. The usual space and burden limits still apply. Qwinnie checks intrinsic bonuses after removing enchantments. She skips bound, retained, rare, fixed-cleaving, previously tinkered and imbued items.
 
@@ -107,7 +107,7 @@ seeing the last trade. An existing job keeps its place. The offer still has to p
 
 ## Automatic follow-ups
 
-After a new spare wins Fire Rending, Bludgeon Rending or Melee Defense, Wren checks the result before giving it back. She compares stopping now with using as many of the remaining nine slots as her stock allows. She only uses full bags with workmanship at least 8. The workshop sets a **95% minimum combined chance of keeping the imbued item** across all follow-ups. The original imbue is already won and is excluded from this risk. Earlier successful follow-ups still count against the limit after a reconnect.
+After a new spare wins Fire Rending, Bludgeon Rending or Melee Defense, Wren checks the result before giving it back. She compares stopping now with using as many of the remaining nine slots as her stock allows. She uses full bags of Steel or Green Garnet with workmanship at least 4. Opal still requires 8. The workshop sets a **95% minimum combined chance of keeping the imbued item** across all follow-ups. The original imbue is already won and is excluded from this risk. Earlier successful follow-ups still count against the limit after a reconnect.
 
 | Newly imbued spare | Improvements Wren considers | How she estimates the benefit |
 | --- | --- | --- |
@@ -115,7 +115,9 @@ After a new spare wins Fire Rending, Bludgeon Rending or Melee Defense, Wren che
 | Rending caster, including a neutral base | Up to one Opal for +1 percentage point of Mana Conversion | Extra casts per mana bar from Qwinnie's matching bolt, Mana Conversion skill and Hermetic Link, using ManaConversionModel.ExpectedCost |
 | Armor with Melee Defense | Steel for +20 armor level per bag | Ratio of damage factors before and after, using ArmorReport.FactorOf on the piece's own armor level at neutral protection |
 
-Armor gain is local to the covered part. It estimates the value of improving a piece already selected by Qwinnie's outfit review. For a caster the two factors multiply to give relative fire damage per mana bar. If the bolt or skill is unknown Wren skips Opal. She tries each possible placement of the Opal among the Green Garnets. For each depth she takes the strongest available bags of the same material and saves the highest workmanship for later slots. She chooses the largest benefit factor times the probability of surviving the proposed rolls. Stopping scores 1 and a destruction scores 0.
+Armor gain is local to the covered part. It estimates the value of improving a piece already selected by Qwinnie's outfit review. For a caster the two factors multiply to give relative fire damage per mana bar. If the bolt or skill is unknown Wren skips Opal. She tries each possible placement of the Opal among the Green Garnets. For each depth she tries every available mix of lower and higher bags. Within each tier she picks the strongest bags and spends them in ascending order. She chooses the largest benefit factor times the probability of surviving the proposed rolls. Stopping scores 1 and a destruction scores 0.
+
+Once Wren finds the best depth and ingredients, she prefers the plan using the most lower bags at that depth with the same ingredients, provided combined survival is within **0.25 percentage points** of the best plan. The 95% floor and a score above 1 still apply. She favors higher expected value on ties and rechecks the decision after every success. Explicit Green Garnet orders keep their own requirements.
 
 Wren changes her work clothes for the relevant skill, checks her live odds and logs the selected depth. Each roll requires a fresh appraisal showing the correct imbue, tinker count and increased intrinsic stat before she plans again. An unresolved result stops the sequence. Wren's page shows each roll's chance and the estimated survival through the planned slot at that moment. Old items, explicit orders and worn armor do not enter this process. Bags named in an outstanding explicit order stay reserved.
 
@@ -140,17 +142,21 @@ ACE `RecipeManager_New.GetNewRecipe` selects world recipe 5202 for a caster (SEL
 
 ## Salvage reserve
 
-Qwinnie's [sprint profile](../tools/templates/Autopilot-Qwinnie.ini) sets a replenishment target across her and Wren's full bags. Workmanship is the minimum on **new salvage inputs**. Existing bags still count. Part bags stay with Qwinnie. The workshop uses ordinary peridot on spare armor and red garnet or white sapphire on eligible spare casters.
+Qwinnie's [sprint profile](../tools/templates/Autopilot-Qwinnie.ini) sets a replenishment target across her and Wren's full bags. Workmanship is the minimum on **new salvage inputs**. Part bags stay with Qwinnie. Existing single-tier bags still count. For Steel and Green Garnet she counts each full bag in its actual range and only pours partials into a batch in that same range. Wren reports the bag ID and average workmanship. The workshop page shows separate counts, loose units and targets.
 
-| Material | Min. workmanship | Full bags | Purpose | ACE recipe |
+The optional third number in `steel = 8, 16, 6` and `green garnet = 8, 6, 2` sets the WM4 to below WM8 target alongside the WM8+ target. Two-number profiles keep their single target. During migration, unknown workmanship cannot fill either split target or join a split batch. Older two-column manifests still identify reserved bags. Wren refreshes their quality on the next inventory read. The workshop uses ordinary peridot on spare armor and red garnet or white sapphire on eligible spare casters.
+
+| Material | Workmanship | Full bags | Purpose | ACE recipe |
 | --- | ---: | ---: | --- | ---: |
-| Peridot | 6 | 25 | Four melee defense imbues | 4435 |
-| Red garnet | 6 | 20 | Three Fire Rending successes on spare casters | 4452 |
-| White sapphire | 6 | 9 | One Bludgeon Rending success on a spare blunt caster | 4453 |
-| Zircon | 6 | 9 | One magic defense imbue | 4433 |
-| Yellow topaz | 6 | 9 | One missile defense imbue | 4434 |
-| Steel | 8 | 16 | Two +20 armor level attempts per armor position | 3860 |
-| Green garnet | 8 | 6 | Three elemental damage increases per caster on two survivors | 5202 |
+| Peridot | 4 | 25 | Four melee defense imbues | 4435 |
+| Red garnet | 4 | 20 | Three Fire Rending successes on spare casters | 4452 |
+| White sapphire | 4 | 9 | One Bludgeon Rending success on a spare blunt caster | 4453 |
+| Zircon | 4 | 9 | One magic defense imbue | 4433 |
+| Yellow topaz | 4 | 9 | One missile defense imbue | 4434 |
+| Steel | 4 to below 8 | 6 | Early armor improvements | 3860 |
+| Steel | 8+ | 16 | Two +20 armor level attempts per armor position | 3860 |
+| Green garnet | 4 to below 8 | 2 | Early elemental damage improvements | 5202 |
+| Green garnet | 8+ | 6 | Three elemental damage increases per caster on two survivors | 5202 |
 | Opal | 8 | 2 | One mana conversion increase on each of those casters | 3979 |
 | Linen | 8 | 2 | One 25% burden reduction attempt on each of two heavy pieces | 3854 |
 
@@ -160,7 +166,7 @@ Each ordinary attempt consumes one full 100-unit bag. A failure also destroys th
 
 The reserve assumes independent rolls at **25% per imbue** with sufficient spare items. This is a planning assumption. Wren's actual chance varies with the item, bag and buffed skill. For each desired number of successes `k`, take the smallest bag count `n` for which `1 - sum(comb(n,i) * 0.25**i * 0.75**(n-i) for i in range(k)) >= 0.90`. This gives 25 for four (90.4%), 20 for three (90.9%) and 9 for one (92.5%). The probabilities apply to each material separately. The ordinary improvements are budgets for a first pass, with replenishment after use. They do not assume ten successful tinkers.
 
-The 98 bags weigh 9,800 burden out of 15,000 at 100 Strength before other possessions. They fit in Wren's first five side packs. Moving them changes their location and leaves their burden unchanged.
+The 106 bags weigh 10,600 burden out of 15,000 at 100 Strength before other possessions. They fit in Wren's first five side packs. Moving them changes their location and leaves their burden unchanged.
 
 ### Side packs
 
@@ -171,8 +177,8 @@ After the oath and initial Leadership request, Wren walks from Koji to Renald th
 | 1 | Peridot | 24 |
 | 2 | One more peridot, yellow topaz and zircon | 19 |
 | 3 | Red garnet | 20 |
-| 4 | Green garnet, opal and white sapphire | 17 |
-| 5 | Linen and steel | 18 |
+| 4 | Green garnet, opal and white sapphire | 19 |
+| 5 | Linen and steel | 24 |
 | 6 | Fire and Bludgeon Rending candidates, best first | Up to 10 |
 
 Wren counts real containers in side slot order and skips foci. She groups full salvage bags by material and puts higher workmanship first within each material. She reserves space for other inventory and uses free slots in the first five packs for salvage overflow. Excess stays in her main pack. Sorting yields to buffs and workshop jobs. The saved bag list uses item IDs so a move between packs does not change Qwinnie's stock count.
@@ -183,9 +189,9 @@ The starting sack and pyreals come from ACE's `starterGear.json` for Jump, appli
 
 ACE calculates difficulty as `floor(M × (5 + 2 × itemWM − bagWM × B / 5) × attemptMultiplier)`. B is 2 when the bag matches or exceeds the item, otherwise 1. M is 20 for these imbues, 12 for steel and green garnet, and 11 for linen and opal. Attempt multipliers run from 1 to 4.5. An unaugmented ordinary imbue has chance `1 / (3 × (1 + exp(0.03 × (difficulty − skill))))`. The 25% planning chance takes at least 37 skill above difficulty.
 
-On a fresh workmanship-6 item, a workmanship-6 imbue bag gives difficulty 292 and needs skill 329 for that planning chance. On a workmanship-8 item the same bag gives difficulty 396, falling to 356 with a matching bag. Favor low-workmanship spares. Qwinnie's saved level-65 outfit had five workmanship-6 armor pieces, three workmanship-8 pieces and a workmanship-6 fire baton. Keeping inputs at 6 for imbues admits 79% of tier-4 workmanship rolls and 91% of tier-5 rolls. A floor of 8 admits 20% of either tier. Save that stricter floor for repeated improvements where difficulty rises each time. A bag averages contributors by item count, so older part bags can dilute the first batch.
+On a fresh workmanship-6 item, a workmanship-6 imbue bag gives difficulty 292 and needs skill 329 for that planning chance. On a workmanship-8 item the same bag gives difficulty 396, falling to 356 with a matching bag. Favor low-workmanship spares. Qwinnie's saved level-65 outfit had five workmanship-6 armor pieces, three workmanship-8 pieces and a workmanship-6 fire baton. Keeping inputs at 4 for imbues admits 99% of tier-4 and tier-5 workmanship rolls. A floor of 8 admits 20% of either tier. A bag averages contributors by item count, so older part bags can dilute the first batch.
 
-### Lower workmanship bags under consideration
+### Choosing lower workmanship bags
 
 For ordinary imbues with no augmentation, Wren's logged Weapon Tinkering of 449 gives the following chances. Each column uses the **finished bag's average**.
 
@@ -195,7 +201,7 @@ For ordinary imbues with no augmentation, Wren's logged Weapon Tinkering of 449 
 | WM6 | 32.57% | 33.04% | 33.15% |
 | WM8 | 26.47% | 27.69% | 31.40% |
 
-For the first two Green Garnets after a successful imbue, at 412 Magic Item Tinkering on a WM6 baton, two WM4 bags give 98.93% combined survival. WM4 then WM8 gives 99.48%, and two WM8 bags give 99.63%. The automatic planner still requires WM8+ bags. A separate WM4–7 collection for Steel or Green Garnet would need separate partial bags and stock counts so it could preserve WM8+ for harder slots.
+For the first two Green Garnets after a successful imbue, at 412 Magic Item Tinkering on a WM6 baton, two WM4 bags give 98.93% combined survival. WM4 then WM8 gives 99.48%, and two WM8 bags give 99.63%. With one WM4 and two WM8 bags available for these two rolls, the planner starts with WM4 and saves a WM8 bag.
 
 Expected units per 100 otherwise eligible single items of one material, before bag overflows and stock limits, using Qwinnie's observed 160 Salvaging and assuming no salvage augmentations. The estimate weights `1 + floor(160 × workmanship / 194)` by ACE's `Factories/Tables/WorkmanshipChance.cs` probabilities. These are alternative cuts of the same loot.
 

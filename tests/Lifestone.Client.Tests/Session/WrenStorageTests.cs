@@ -228,7 +228,7 @@ public sealed class WrenStorageTests
         return guid;
     }
 
-    private static uint Bag(VendorRig rig, string name, uint container, int workmanship = 8, ushort units = 100)
+    private static uint Bag(VendorRig rig, string name, uint container, float workmanship = 8, ushort units = 100)
     {
         var guid = rig.NextGuid();
         var material = SalvageMaterials.ByName(name)!;
@@ -281,8 +281,72 @@ public sealed class WrenStorageTests
         Assert.Equal(21086u, WrenCasters.MaterialFor(4).BagWcid);
     }
 
+    private static uint Scrap(VendorRig rig, string name, float workmanship)
+    {
+        var guid = rig.NextGuid();
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Scrap", itemType: 1);
+        rig.H.R.Reducer.OnCreateObject(rig.H.R.Context, basis with
+        {
+            Weenie = basis.Weenie with
+            {
+                Header = WeenieHeaderFlags.Container, WeenieClassId = 53308, ContainerId = VendorRig.Player,
+                Workmanship = workmanship, MaterialType = SalvageMaterials.ByName(name)!.Id,
+            },
+        }, isUpdate: false);
+        rig.Put(guid);
+        return guid;
+    }
+
+    [Theory]
+    [InlineData("Steel")]
+    [InlineData("Green Garnet")]
+    public void Existing_partials_only_join_their_own_tier_and_each_tier_closes_independently(string name)
+    {
+        var rig = new VendorRig();
+        var state = rig.State;
+        var id = SalvageMaterials.ByName(name)!.Id;
+        var pack = Pack(rig);
+        var low = Bag(rig, name, pack, 7.99f, 48);
+        var high = Bag(rig, name, pack, 8, 40);
+        Bag(rig, name, pack, 3, 7);
+        var first = Scrap(rig, name, 4);
+        var second = Scrap(rig, name, 8);
+        var ignored = Scrap(rig, name, 3);
+        rig.Tick();
+        var goals = SalvageGoals.For(state);
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [id] = new(8, 1, 1) });
+        uint[] candidates = [first, second, ignored];
+        Assert.False(goals.Takes(state, id, 3.99f));
+        Assert.True(goals.Takes(state, id, 4));
+        var press = goals.NextPress(state, candidates)!;
+        Assert.Equal([high, second], press.Listed);
+        Bag(rig, name, pack, 9);
+        rig.Tick();
+        Assert.False(goals.Takes(state, id, 8));
+        Assert.True(goals.Takes(state, id, 7));
+        Assert.Equal([low, first], goals.NextPress(state, candidates)!.Listed);
+        Bag(rig, name, pack, 5.75f);
+        rig.Tick();
+        Assert.False(goals.Open(state, id));
+        Assert.Null(goals.NextPress(state, candidates));
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [id] = new(8, 3) });
+        Assert.Equal([high, second], goals.NextPress(state, candidates)!.Listed);
+    }
+
     [Fact]
-    public void All_98_bags_fit_and_a_restart_has_nothing_to_move()
+    public void The_manifest_keeps_fractional_bag_work_and_deduplicates_a_handoff()
+    {
+        var material = SalvageMaterials.ByName("Steel")!;
+        var stock = WrenWorkshop.Manifest([new(1, material, 7.999f), new(2, material, 8), new(3, material, 3)]);
+        var bands = new SalvageWant(8, 16, 6).Bands.ToArray();
+        Assert.Equal(1, WrenOffice.CountBags([2], 64, stock, bands[0]));
+        Assert.Equal(1, WrenOffice.CountBags([], 64, stock, bands[1]));
+        Assert.Equal(0, WrenOffice.CountBags([], 64, "64 2", bands[1]));
+        Assert.Equal(3, WrenOffice.CountBags([], 64, stock));
+    }
+
+    [Fact]
+    public void All_106_bags_fit_and_a_restart_has_nothing_to_move()
     {
         var rig = new VendorRig();
         for (var i = 0; i < 6; i++) Pack(rig);
@@ -290,20 +354,24 @@ public sealed class WrenStorageTests
         var state = rig.State;
         var partial = Bag(rig, "Steel", VendorRig.Player, units: 99);
         foreach (var (id, want) in AutopilotSettingsFile.Sprint().SalvageWants)
+        {
             for (var i = 0; i < want!.FullBags; i++)
                 Bag(rig, SalvageMaterials.ById(id)!.Name, VendorRig.Player, 10 - i % 3);
+            for (var i = 0; i < want.LowerBags; i++)
+                Bag(rig, SalvageMaterials.ById(id)!.Name, VendorRig.Player, 4 + i % 4);
+        }
         rig.Tick();
 
         Assert.Null(WrenStorage.Order(state));
-        Assert.Equal(98, WrenWorkshop.Stock(state).Count);
-        Assert.Equal(98, Sort(state));
+        Assert.Equal(106, WrenWorkshop.Stock(state).Count);
+        Assert.Equal(106, Sort(state));
         Assert.Equal(0, Sort(state));
         var inv = state.Self.Inventory;
         Assert.Empty(inv.ItemsIn(focus));
         Assert.Equal(InventoryPlaceKind.MainPack, inv.Find(partial).Kind);
         var stock = WrenWorkshop.Stock(state).ToDictionary(b => b.Guid);
         var packs = PackLayout.SidePacks(state);
-        Assert.Equal([24, 19, 20, 17, 18, 0], packs.Select(p => p.Count));
+        Assert.Equal([24, 19, 20, 19, 24, 0], packs.Select(p => p.Count));
         string[] Names(int index) => [.. inv.ItemsIn(packs[index].Guid).Select(e => stock[e.Guid].Material.Name).Distinct()];
         Assert.Equal(["Peridot"], Names(0));
         Assert.Equal(["Peridot", "Yellow Topaz", "Zircon"], Names(1));

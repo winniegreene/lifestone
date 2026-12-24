@@ -176,7 +176,7 @@ public sealed class WrenWorkshopTests : IDisposable
     {
         var first = Bag(201, "Green Garnet", 170f / 21);
         var second = Bag(202, "Green Garnet", 8.25f);
-        var plan = WrenFollowups.Choose([second, first, first, Bag(203, "Steel"), Bag(204, "Green Garnet", 7.99f)],
+        var plan = WrenFollowups.Choose([second, first, first, Bag(203, "Steel"), Bag(204, "Green Garnet", 3.99f)],
             411, 6, 1, 1, null, 4, 7, null)!;
         Assert.Equal(2, plan.Count);
         Assert.Equal(first, plan.First);
@@ -189,6 +189,46 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.Null(WrenFollowups.Choose([second], 411, 6, 10, 1, null, 4, 7, null));
         // The risk cap alone is insufficient when the marginal gain is small.
         Assert.Null(WrenFollowups.Choose([first], 335, 6, 1, 1, null, 8, 7, null));
+    }
+
+    [Fact]
+    public void Paired_collection_reopens_only_the_tier_Wren_consumed()
+    {
+        var rig = new VendorRig();
+        rig.State.Self.Name = "Qwinnie";
+        var goals = SalvageGoals.For(rig.State);
+        goals.State(SalvageMode.On, new Dictionary<uint, SalvageWant> { [23] = new(8, 1, 1), [47] = new(4, 9) });
+        var high = Bag(101, "Green Garnet", 8.01f);
+        var low = Bag(102, "Green Garnet", 6.9f);
+        _desk.Publish("bags", WrenWorkshop.Manifest([high, low]));
+        Assert.False(goals.Open(rig.State, 23));
+        Assert.True(goals.Takes(rig.State, 47, 4));
+        Assert.False(goals.Takes(rig.State, 47, 3));
+        _desk.Publish("bags", WrenWorkshop.Manifest([high]));
+        Assert.True(goals.Takes(rig.State, 23, 4));
+        Assert.False(goals.Takes(rig.State, 23, 8));
+        _desk.Publish("bags", WrenWorkshop.Manifest([low]));
+        Assert.False(goals.Takes(rig.State, 23, 7));
+        Assert.True(goals.Takes(rig.State, 23, 8));
+    }
+
+    [Fact]
+    public void Easy_roll_saves_the_premium_bag_but_a_harder_roll_spends_it()
+    {
+        var lower = Bag(1, "Green Garnet", 4);
+        var higher = Bag(2, "Green Garnet", 8);
+        var spare = Bag(3, "Green Garnet", 8);
+        var plan = WrenFollowups.Choose([higher, spare, lower], 412, 6, 1, 1, null, 4, 0, null)!;
+        Assert.Equal(2, plan.Count);
+        Assert.Equal(lower, plan.First);
+        Assert.InRange(plan.Survival, 0.9947, 0.9949);
+        var last = WrenFollowups.Choose([lower, higher], 412, 6, 2, plan.Chance, null, 5, 0, null)!;
+        Assert.Equal(higher, last.First);
+        Assert.Equal(plan.Survival, last.Survival, 10);
+        Assert.Null(WrenFollowups.Choose([lower], 412, 6, 2, 0.955, null, 5, 0, null));
+        Assert.Equal(lower, WrenFollowups.Choose([lower], 412, 6, 1, 1, null, 4, 0, null)?.First);
+        Assert.Equal(1u, WrenFollowups.Choose([Bag(1, "Steel", 6.5f), Bag(2, "Steel", 9)],
+            450, 5, 1, 1, 200, null, 0, null)?.First.Guid);
     }
 
     [Fact]
@@ -208,6 +248,7 @@ public sealed class WrenWorkshopTests : IDisposable
         var spell = new WrenFollowups.Casting(1, 101, 250, 30, 250, 1.4, 0.05);
         WrenStorage.Bag[] bags = [Bag(1, "Opal"), Bag(2, "Opal"), Bag(3, "Steel")];
         Assert.True(spell.OpalFactor(7) > 1);
+        Assert.Null(WrenFollowups.Choose([Bag(4, "Opal", 7)], 500, 4, 1, 1, null, null, 7, spell));
         Assert.Null(WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, null));
         Assert.Null(WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, spell with { Skill = 0 }));
         var plan = WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, spell)!;
@@ -291,6 +332,7 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.False(Order.Supplied("23 202", 2));
         Assert.True(Order.Supplied("23 202\n23 201", 2));
         Assert.True(Order.Supplied("23 202", 3));
+        Assert.True(Order.Supplied("23 201 8.1\n23 202 8.25", 2));
         Assert.False(Order.Supplied("23 202", 4));
     }
 
