@@ -54,6 +54,18 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>pull_rest_until_percent</c> key: <see cref="OwnWord"/> or the percent such a rest stops at.</summary>
     public const string PullRestUntilKey = "pull_rest_until_percent";
 
+    /// <summary>The <c>healing_kits_to_carry</c> key: <see cref="OwnWord"/> or a count, for a role that carries kits and drinks (<see cref="Mage.CharacterRole.Remedies"/>).</summary>
+    public const string HealingKitsKey = "healing_kits_to_carry";
+
+    /// <summary>The <c>stamina_drinks_to_carry</c> key: as <see cref="HealingKitsKey"/>.</summary>
+    public const string StaminaDrinksKey = "stamina_drinks_to_carry";
+
+    /// <summary>The <c>health_drinks_to_carry</c> key: as <see cref="HealingKitsKey"/>.</summary>
+    public const string HealthDrinksKey = "health_drinks_to_carry";
+
+    /// <summary>The most a file may name of one of them.</summary>
+    public const int MaxRemedies = 100;
+
     /// <summary>The <c>own_buffs</c> key: <c>on</c> or <c>off</c>, whether the character casts buffs of its own (<see cref="Mage.CharacterPolicy.NoOwnBuffs"/>).</summary>
     public const string OwnBuffsKey = "own_buffs";
 
@@ -410,6 +422,7 @@ public static partial class AutopilotSettingsFile
     private const string BuffBotWordHelp = "; buff_bot_word: own | tusker | all | wasp | sword: the round she asks the buff bot for, by any word he knows. own, or no such line = her role's round (all with plays_as = climber, sword with plays_as = fighter). Read when the game starts.\r\n";
     private const string SwingHelp = "; cheaper_swing_percent, swing_search_metres: how a character that fights with a weapon fights (plays_as = fighter). It takes a swing that costs less stamina while the best one does less than cheaper_swing_percent more damage a second (0 to 100, 12 with no such line), and it walks to a creature up to swing_search_metres off (4 to 192, 60 with no such line). Read when the game starts.\r\n";
     private const string PullRestHelp = "; pull_rest_stamina_percent, pull_rest_health_percent, pull_rest_until_percent: own | 1 to 100. A character that fights with a weapon rests before the next fight with its stamina under the first or its health under the second, and stops at the third, which is raised to the higher of the two when under it. own, or no such line = 30, 50 and 75 with plays_as = fighter; with plays_as = climber they do nothing, as her rests follow her ground and her mana. Read when the game starts.\r\n";
+    private const string RemedyHelp = "; healing_kits_to_carry, stamina_drinks_to_carry, health_drinks_to_carry: own | 0 to 100. How many a character that fights with a weapon buys and carries (plays_as = fighter); with plays_as = climber they do nothing. own, or no such line = as many as it uses between two trips, the kits and the drinks its home town's healer sells that heal it best; 0 = none. Only the kits call a trip. Read when the game starts.\r\n";
     private const string OwnBuffsHelp = "; own_buffs: on | off. on, or no such line = the character casts its own buffs: the lines the buff bot's round does not hold, and every line without him (a swordsman puts sword and shield away for it and takes them back); off = it casts none, and the bot's round is all it has. Read when the game starts.\r\n";
 
     private const string FightGroupRuleHelp = "; fight_group_rule: on | off. For a character that fights with a weapon. on, or no such line = it goes to a creature only when it would outlast that one and those its call wakes, with the health and the stamina it has then; what is too much for it now it leaves alone and rests for; off = it goes whatever its health. What attacks it is fought back either way. Read when the game starts.\r\n";
@@ -783,6 +796,9 @@ public static partial class AutopilotSettingsFile
         new(PullRestStaminaKey, PercentOrOwn(s => s.PullRestStaminaPercent, (s, v) => s.PullRestStaminaPercent = v), PullRestHelp) { AtStart = true },
         new(PullRestHealthKey, PercentOrOwn(s => s.PullRestHealthPercent, (s, v) => s.PullRestHealthPercent = v), PullRestHelp) { AtStart = true },
         new(PullRestUntilKey, PercentOrOwn(s => s.PullRestUntilPercent, (s, v) => s.PullRestUntilPercent = v), PullRestHelp) { AtStart = true },
+        new(HealingKitsKey, CountOrOwn(s => s.HealingKitsToCarry, (s, v) => s.HealingKitsToCarry = v), RemedyHelp) { AtStart = true },
+        new(StaminaDrinksKey, CountOrOwn(s => s.StaminaDrinksToCarry, (s, v) => s.StaminaDrinksToCarry = v), RemedyHelp) { AtStart = true },
+        new(HealthDrinksKey, CountOrOwn(s => s.HealthDrinksToCarry, (s, v) => s.HealthDrinksToCarry = v), RemedyHelp) { AtStart = true },
         new(OwnBuffsKey, OnOff(s => s.OwnBuffs, (s, v) => s.OwnBuffs = v), OwnBuffsHelp) { AtStart = true },
         new(FightGroupRuleKey, OnOff(s => s.FightGroupRule, (s, v) => s.FightGroupRule = v), FightGroupRuleHelp) { AtStart = true },
     ];
@@ -826,9 +842,13 @@ public static partial class AutopilotSettingsFile
         s => get(s)?.Key ?? OwnWord,
         (s, text) => set(s, text == OwnWord ? null : BuffBot.BuffBotWire.ProfileOf(text)));
 
-    // own, or a percent.
-    private static SettingValue PercentOrOwn(Func<AutopilotSettings, int?> get, Action<AutopilotSettings, int?> set) => new(
-        static (key, value) => string.Equals(value, OwnWord, StringComparison.OrdinalIgnoreCase) ? (OwnWord, default, string.Empty) : ReadCount(key, value, 1, 100, false, OwnWord + " or a percent"),
+    private static SettingValue PercentOrOwn(Func<AutopilotSettings, int?> get, Action<AutopilotSettings, int?> set) => OwnOr(1, 100, "a percent", get, set);
+
+    private static SettingValue CountOrOwn(Func<AutopilotSettings, int?> get, Action<AutopilotSettings, int?> set) => OwnOr(0, MaxRemedies, "a count", get, set);
+
+    // own, or a whole number, low to high.
+    private static SettingValue OwnOr(int low, int high, string what, Func<AutopilotSettings, int?> get, Action<AutopilotSettings, int?> set) => new(
+        (key, value) => string.Equals(value, OwnWord, StringComparison.OrdinalIgnoreCase) ? (OwnWord, default, string.Empty) : ReadCount(key, value, low, high, false, OwnWord + " or " + what),
         s => get(s) is { } n ? n.ToString(CultureInfo.InvariantCulture) : OwnWord,
         (s, text) => set(s, text == OwnWord ? null : int.Parse(text, CultureInfo.InvariantCulture)));
 

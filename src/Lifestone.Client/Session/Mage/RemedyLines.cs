@@ -1,0 +1,205 @@
+using System.Globalization;
+using Lifestone.Client.Session.Actions;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Vitals;
+
+namespace Lifestone.Client.Session.Mage;
+
+/// <summary>
+/// The supply lines of the kits and the drinks a role carries (<see cref="CharacterRole.Remedies"/>), which <see cref="LogisticsCounters"/> holds after its ground's own: one line a kind, in the ware <see cref="RemedyPick"/> chooses at each
+/// counted check. What the pack holds of a kind counts whatever the ware, so a kit out of a corpse stands in for one from the shop. docs/hazzard.md, "What he carries".
+/// </summary>
+/// <param name="ground">The ground, whose home town's healers sell them.</param>
+/// <param name="role">The role's figures.</param>
+public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
+{
+    /// <summary>The kinds, in the order the purse is spent on them.</summary>
+    public static IReadOnlyList<RemedyKind> Kinds { get; } = [RemedyKind.Kit, RemedyKind.Stamina, RemedyKind.Health];
+
+    private readonly long[] _amount = new long[Kinds.Count];
+    private readonly RemedyChoice?[] _choices = new RemedyChoice?[Kinds.Count];
+    private RemedyBuyer _him;
+    private int _himKey;
+    private SupplyUse? _record;
+
+    /// <summary>His use an hour as the last count read it; zero before his visits measured any.</summary>
+    public RemedyUseAnHour Measured { get; private set; }
+
+    /// <summary>True once a visit measured what he uses.</summary>
+    public bool IsMeasured => _record is not null;
+
+    /// <summary>A number that changes with a ware or a count of a line, for a caller that logs <see cref="Why"/>.</summary>
+    public int Version { get; private set; }
+
+    /// <summary>The choice for <paramref name="kind"/>, or null when no healer of the home town sells any.</summary>
+    public RemedyChoice? Choice(RemedyKind kind) => _choices[(int)kind];
+
+    /// <summary>What the pack holds of <paramref name="kind"/>: uses of kits, points of drinks.</summary>
+    public long Amount(RemedyKind kind) => _amount[(int)kind];
+
+    /// <summary>Begins a count of the pack.</summary>
+    internal void BeginCount() => Array.Clear(_amount);
+
+    /// <summary>Counts <paramref name="item"/> when it is a kit or a drink. Allocation-free.</summary>
+    internal void Count(GameState state, WorldObject item)
+    {
+        if (KindOf(state, item, out var boost) is { } kind)
+        {
+            _amount[(int)kind] += (long)UnitsOf(state, item) * (kind == RemedyKind.Kit ? 1 : boost);
+        }
+    }
+
+    /// <summary>What <paramref name="item"/> is carried for, or null. The catalog knows the common wares; for any other the server's word is read, which an appraisal brings.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="item">The item.</param>
+    /// <param name="boost">What a drink of it gives back.</param>
+    public static RemedyKind? KindOf(GameState state, WorldObject item, out int boost)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (HealerCatalog.Default.Ware(item.Weenie.WeenieClassId) is { } ware)
+        {
+            boost = ware.Boost;
+            return ware.Kind;
+        }
+
+        var said = Remedies.Of(state, item);
+        boost = said?.Boost ?? 0;
+        return said is not { } r ? null : r.Vital switch
+        {
+            Remedies.Health => r.IsKit ? RemedyKind.Kit : RemedyKind.Health,
+            Remedies.Stamina when !r.IsKit => RemedyKind.Stamina,
+            _ => null,
+        };
+    }
+
+    /// <summary>The uses left of a kit, or the drinks in a stack: 1 while the server has said neither.</summary>
+    public static int UnitsOf(GameState state, WorldObject item)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(item);
+        var inventory = state.Self.Inventory;
+        return HealerCatalog.Default.Ware(item.Weenie.WeenieClassId) is { Kind: RemedyKind.Kit } || (item.DescriptionFlags & Remedies.HealerFlag) != 0
+            ? inventory.TryGetInt(item.Guid, AppraisalIds.Structure, out var uses) ? uses : item.Weenie.Structure ?? 1
+            : inventory.TryGetStack(item.Guid, out var size, out _) ? (int)Math.Min(size, int.MaxValue) : item.Weenie.StackSize ?? 1;
+    }
+
+    /// <summary>
+    /// Chooses each kind's ware and counts on what <see cref="Count"/> read, and writes the lines that changed, from <paramref name="at"/> on. Allocation-free while nothing changes.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="budget">What one trip may spend.</param>
+    /// <param name="lines">The counters' lines.</param>
+    /// <param name="profile">The same before a visit cuts one.</param>
+    /// <param name="held">Their counts.</param>
+    /// <param name="at">The index of the first kind's line.</param>
+    /// <param name="cut">Over 0 for a line whose keep the visit's burden budget has cut (<see cref="LogisticsCounters.CutKeep"/>): its keep does not rise again in this visit.</param>
+    internal void Apply(GameState state, long budget, StockLine[] lines, StockLine[] profile, int[] held, int at, int[]? cut)
+    {
+        ReadHim(state.Self.Qualities);
+        ReadUse(PackRoomMemory.For(state).UseRecord);
+        var changed = false;
+        for (var k = 0; k < Kinds.Count; k++)
+        {
+            var kind = Kinds[k];
+            var choice = RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget));
+            _choices[(int)kind] = choice;
+            var (wcid, name, keep, trip) = choice is { } c ? (c.Ware.Wcid, c.Ware.Name, c.Keep, c.TripUnder) : (0u, string.Empty, 0, 0);
+            if (cut is not null && cut[at + k] > 0)
+            {
+                keep = Math.Min(keep, lines[at + k].Keep);
+            }
+
+            var stop = kind == RemedyKind.Kit && NoneLeft ? trip : 0;
+            held[at + k] = choice?.Held ?? 0;
+            budget -= choice is { } bought ? (long)bought.Price * Math.Max(0, bought.Keep - bought.Held) : 0;
+            var line = lines[at + k];
+            if (line.Wcid != wcid || line.Keep != keep || line.TripUnder != trip || line.StopUnder != stop)
+            {
+                lines[at + k] = new StockLine(wcid, name, keep, trip, stop);
+                if (cut is null || cut[at + k] == 0)
+                {
+                    profile[at + k] = lines[at + k];
+                }
+
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Version++;
+        }
+    }
+
+    /// <summary>
+    /// True when nothing is left that heals him in a fight and his fights ask for it: he used some since a visit measured, or none has measured yet and what he began with is gone. The kit line then stands under its stop line,
+    /// and the trip is urgent.
+    /// </summary>
+    private bool NoneLeft => _amount[(int)RemedyKind.Kit] == 0 && _amount[(int)RemedyKind.Health] == 0 && (!IsMeasured || Measured.KitUses > 0 || Measured.HealthPoints > 0);
+
+    private void ReadHim(PlayerQualities q)
+    {
+        q.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var health);
+        q.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina);
+        var ranks = q.TryGetSkill(FighterTemplate.Healing, out var skill) ? skill.Ranks : 0;
+        var key = HashCode.Combine(health, stamina, ranks, q.Level, q.ActiveEnchantments.IsDefault ? 0 : q.ActiveEnchantments.Length);
+        if (key != _himKey) // the skill's read walks the enchantments and allocates
+        {
+            _himKey = key;
+            _ = RecoveryRules.ReadHealingSkill(q, out var healing, out var specialised);
+            _him = new RemedyBuyer(healing, specialised, health, stamina);
+        }
+    }
+
+    private void ReadUse(SupplyUse? record)
+    {
+        if (ReferenceEquals(record, _record))
+        {
+            return;
+        }
+
+        _record = record;
+        Measured = record is null ? default : UseOf(record);
+    }
+
+    /// <summary>What <paramref name="record"/> says an hour takes of each kind. A kit's count in it is of uses (<see cref="PackRoomMemory"/>).</summary>
+    public static RemedyUseAnHour UseOf(SupplyUse record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (record.Minutes <= 0)
+        {
+            return default;
+        }
+
+        Span<double> sums = stackalloc double[Kinds.Count];
+        foreach (var ware in HealerCatalog.Default.Wares)
+        {
+            sums[(int)ware.Kind] += record.Use.GetValueOrDefault(ware.Wcid) * (ware.Kind == RemedyKind.Kit ? 1.0 : ware.Boost) * 60 / record.Minutes;
+        }
+
+        return new RemedyUseAnHour(sums[(int)RemedyKind.Kit], sums[(int)RemedyKind.Stamina], sums[(int)RemedyKind.Health]);
+    }
+
+    /// <summary>Each line in words, for the log: the ware, what one use gives where he heals, and what the count comes from.</summary>
+    public IEnumerable<string> Why()
+    {
+        var c = CultureInfo.InvariantCulture;
+        foreach (var kind in Kinds)
+        {
+            var name = kind switch { RemedyKind.Kit => "healing kits", RemedyKind.Stamina => "stamina drinks", _ => "health drinks" };
+            if (Choice(kind) is not { } x)
+            {
+                yield return string.Create(c, $"{name}: no healer of {ground.Home.Town} sells any");
+                continue;
+            }
+
+            var measured = Measured.Of(kind);
+            var use = kind == RemedyKind.Kit
+                ? string.Create(c, $"{x.Use.Chance:P1} of the time, {x.Use.Heal:0.0} health each, {HealPick.Sustained(x.Use):0.0} a second at {RemedyPick.At(in _him).Health} of {_him.HealthMax} health with Healing {_him.Healing}")
+                : string.Create(c, $"{x.Use.Heal:0.0} each, {HealPick.Sustained(x.Use):0.0} a second");
+            yield return string.Create(c, $"{name}: {x.Ware.Name} at {x.Price}, {(x.Paid ? "the best the trip's money buys" : "the cheapest for what it gives, the trip's money is short")}: {use}; holds {x.Held} of {x.Keep}, {(IsMeasured ? string.Create(c, $"measured {measured:0.0} {(kind == RemedyKind.Kit ? "uses" : "points")} an hour") : "not measured yet")}");
+        }
+    }
+}

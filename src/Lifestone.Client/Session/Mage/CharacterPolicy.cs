@@ -5,6 +5,20 @@ using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Mage;
 
+/// <summary>How many kits and drinks a settings file says a character carries (<c>healing_kits_to_carry</c>, <c>stamina_drinks_to_carry</c>, <c>health_drinks_to_carry</c>); null: as many as it uses.</summary>
+public readonly record struct RemedyCounts(int? Kits, int? StaminaDrinks, int? HealthDrinks)
+{
+    /// <summary>The counts of <paramref name="settings"/>.</summary>
+    public static RemedyCounts Of(AutopilotSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new(settings.HealingKitsToCarry, settings.StaminaDrinksToCarry, settings.HealthDrinksToCarry);
+    }
+
+    /// <summary>The count for <paramref name="kind"/>.</summary>
+    public int? For(RemedyKind kind) => kind switch { RemedyKind.Kit => Kits, RemedyKind.Stamina => StaminaDrinks, _ => HealthDrinks };
+}
+
 /// <summary>
 /// How a character plays, as named policies on one small object, made from the character's own settings file (<see cref="Of"/>; <c>plays_as</c>, <c>cheat_free</c>, <c>banks_with_buff_bot</c> and the creation keys, docs/session.md section 220) and
 /// carried on the session's state (<see cref="Contracts.GameState.Policy"/>). A site asks the policy it means and never compares the character's name, so a policy has one definition
@@ -44,7 +58,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { Swings = Fighter.SwingFigures.Of(settings), PullRest = RestOf(settings) };
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { Swings = Fighter.SwingFigures.Of(settings), PullRest = RestOf(settings), Remedies = RemedyCounts.Of(settings) };
     }
 
     private static RoleRest? RestOf(AutopilotSettings settings)
@@ -60,6 +74,9 @@ public sealed class CharacterPolicy
 
     /// <summary>The lines of the rest before a pull: the role's with the file's figures over them, or null for a role that has none (<see cref="CharacterRole.PullRest"/>).</summary>
     public RoleRest? PullRest { get; private init; }
+
+    /// <summary>How many kits and drinks its file says it carries; a role that carries none (<see cref="CharacterRole.Remedies"/>) reads none of it.</summary>
+    public RemedyCounts Remedies { get; private init; }
 
     /// <summary>The file's word the policy was made from, for a line that quotes the file. A decision asks the policy it means.</summary>
     public AutopilotPlaysAs PlaysAs { get; }

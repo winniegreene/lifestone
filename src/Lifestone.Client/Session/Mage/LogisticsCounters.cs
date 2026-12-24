@@ -351,23 +351,24 @@ public sealed class LearnHolds
 /// </remarks>
 public sealed class LogisticsCounters
 {
-    private readonly StockLine[] _lines;
-    private readonly StockLine[] _profile;
-    private readonly bool[] _spare;
-    private readonly int[] _spareKeep;
-    private readonly StockOutlook[] _outlook;
-    private readonly bool[] _skipOnly;
-    private readonly bool[] _skipShort;
-    private readonly int[] _keepBeforePlan;
-    private readonly bool[] _carried;
-    private readonly bool[] _floorOnly;
-    private readonly bool[] _atFloor;
-    private readonly bool[] _heldBack;
-    private readonly bool[] _accountOnly;
+    private StockLine[] _lines;
+    private StockLine[] _profile;
+    private bool[] _spare;
+    private int[] _spareKeep;
+    private StockOutlook[] _outlook;
+    private bool[] _skipOnly;
+    private bool[] _skipShort;
+    private int[] _keepBeforePlan;
+    private bool[] _carried;
+    private bool[] _floorOnly;
+    private bool[] _atFloor;
+    private bool[] _heldBack;
+    private bool[] _accountOnly;
     private bool _accountOff;
-    private readonly bool[] _drinkLine;
+    private bool[] _drinkLine;
     private bool _drinksOff;
     private CharacterRole _role = CharacterPolicy.Other.Role;
+    private RemedyLines? _remedies;
     private int _level;
     private bool _ditchRead;
     private int _ditchKey;
@@ -378,7 +379,7 @@ public sealed class LogisticsCounters
     private readonly Func<uint, bool> _holdsFocus;
     private static readonly HashSet<uint> AllFociWcids = [.. GearKit.FociWcids];
     private long _noteFaces;
-    private readonly int[] _held;
+    private int[] _held;
     private readonly int _burdenTripPercent;
     private readonly int _lootLoadLinePercent;
     private readonly int _tripEveryCycles;
@@ -418,7 +419,7 @@ public sealed class LogisticsCounters
     private long _salePayout;
     private readonly List<LearnNeed> _learnQueue = new(8);
     private readonly List<LearnNeed?> _learnFloor = new(8); // M6 sprint (m6-gate-learn-floor): each queued need's gate level, or null
-    private readonly long[] _heldBackCoin;
+    private long[] _heldBackCoin;
     private readonly LootBuyer[] _buyers;
     private readonly int _tripSpendPercent;
     private bool _saleWaits;
@@ -1306,9 +1307,11 @@ public sealed class LogisticsCounters
     public static int ClearOf(StockLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        var floor = Math.Max(line.TripUnder, line.StopUnder);
-        return line.Keep <= floor ? floor : floor + ((line.Keep - floor + 1) / 2);
+        return ClearCount(line.Keep, Math.Max(line.TripUnder, line.StopUnder));
     }
+
+    /// <summary>The same for a line with <paramref name="keep"/> and the line <paramref name="floor"/>. Allocation-free.</summary>
+    internal static int ClearCount(int keep, int floor) => keep <= floor ? floor : floor + ((keep - floor + 1) / 2);
 
     /// <summary>
     /// M6 14 pack room (<c>m6-pack-room</c>): the visit's burden budget cuts the keep of the stock line <paramref name="index"/> to <paramref name="keep"/> (<see cref="PackBudgetRule"/>), never under its trip and stop lines nor over the
@@ -1534,10 +1537,58 @@ public sealed class LogisticsCounters
     /// <summary>True once a check counted the pack and judged the lines (<see cref="OutlookOf"/> before it holds the profile's lines, nothing held and no call).</summary>
     public bool OutlookCounted { get; private set; }
 
+    /// <summary>The lines of the kits and the drinks the character carries, after the ground's own; null for a role that carries none, and before a check has read the role.</summary>
+    public RemedyLines? RemedyLines => _remedies;
+
+    /// <summary>True for a line of <see cref="RemedyLines"/>: the role's, in no ground's file.</summary>
+    /// <param name="index">The line's index.</param>
+    public bool IsRemedy(int index) => index >= _groundStock.Count;
+
+    /// <summary>The ground's lines stand first for every role, and a role that carries kits and drinks has a line a kind after them.</summary>
+    private void TakeRole(CharacterRole role)
+    {
+        _role = role;
+        _needsSeen = int.MinValue; // a role that casts only its own buffs has its lines sized by the plan alone
+        _remedies = role.Remedies is { } own ? new RemedyLines(_ground, own) : null;
+        var (from, count) = (_groundStock.Count, _groundStock.Count + (_remedies is null ? 0 : RemedyLines.Kinds.Count));
+        if (count == _lines.Length)
+        {
+            return;
+        }
+
+        Array.Resize(ref _lines, count);
+        Array.Resize(ref _profile, count);
+        Array.Resize(ref _spare, count);
+        Array.Resize(ref _spareKeep, count);
+        Array.Resize(ref _outlook, count);
+        Array.Resize(ref _skipOnly, count);
+        Array.Resize(ref _skipShort, count);
+        Array.Resize(ref _keepBeforePlan, count);
+        Array.Resize(ref _carried, count);
+        Array.Resize(ref _floorOnly, count);
+        Array.Resize(ref _atFloor, count);
+        Array.Resize(ref _heldBack, count);
+        Array.Resize(ref _accountOnly, count);
+        Array.Resize(ref _drinkLine, count);
+        Array.Resize(ref _held, count);
+        Array.Resize(ref _heldBackCoin, count);
+        (_keepBeforeCut, _keepRaised) = (null, null);
+        for (var i = from; i < count; i++)
+        {
+            _lines[i] = _profile[i] = new StockLine(0, string.Empty, 0, 0, 0); // a check chooses the ware
+            _outlook[i] = new StockOutlook(_lines[i], 0, 0, 0, StockRule.Normal, StockCall.None, 0);
+        }
+    }
+
     /// <summary>Stock only. HUD refreshes need the same counts as Check without planning sales, foci or spell purchases.</summary>
     internal LogisticsVerdict CheckStock(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (_role != state.Policy.Role)
+        {
+            TakeRole(state.Policy.Role);
+        }
+
         if (_lines.Length == 0)
         {
             return LogisticsVerdict.AllWell;
@@ -1549,14 +1600,10 @@ public sealed class LogisticsCounters
             return Unread(LogisticsCause.PackUnread, 0);
         }
 
-        if (_role != state.Policy.Role)
-        {
-            _needsSeen = int.MinValue; // a role that casts only its own buffs has its lines sized by the plan alone
-        }
-
-        (_role, _level) = (state.Policy.Role, state.Self.Qualities.Level);
+        _level = state.Self.Qualities.Level;
         ApplyNeeds();
         Array.Clear(_held);
+        _remedies?.BeginCount();
         _noteFaces = PurseView.NotesHeld(state); // M6 16 E5a1: the quartermaster's read of every note held (M6 7 V: a note pays at its face), kept until the next check
         _fociHeld.Clear();
         var unsettled = CountPack(state, inventory.Pack);
@@ -1588,10 +1635,11 @@ public sealed class LogisticsCounters
         _taperFigures = state.OwnerFigures.Taper; // her settings file's taper line, read at each count
         RuleTapers(_accountOff ? cover.Tapers : TaperRule.Ground); // the ruling is for the climber with all four foci held, whose spells burn tapers and scarabs only
         _fillTapers = cover.FillTapers;
-        _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
+        _drinksOff = _role.CastsInTheField && DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
         ApplyPotionLine(state);
         ApplyScarabLines(state);
+        _remedies?.Apply(state, TripShare(PurseOf(state)), _lines, _profile, _held, _groundStock.Count, _keepBeforeCut);
 
         for (var i = 0; i < _lines.Length; i++)
         {
@@ -2133,6 +2181,7 @@ public sealed class LogisticsCounters
                 _fociHeld.Add(wcid);
             }
 
+            _remedies?.Count(state, item);
             for (var line = 0; line < _lines.Length; line++)
             {
                 if (_lines[line].Wcid == wcid)

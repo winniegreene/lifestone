@@ -218,6 +218,15 @@ public sealed class AutopilotSettings
     /// <summary>The <c>pull_rest_until_percent</c> setting; null as above.</summary>
     public int? PullRestUntilPercent { get; set; }
 
+    /// <summary>The <c>healing_kits_to_carry</c> setting; null (<c>own</c>, the default) is as many as he uses (<see cref="Mage.RemedyLines"/>), 0 none.</summary>
+    public int? HealingKitsToCarry { get; set; }
+
+    /// <summary>The <c>stamina_drinks_to_carry</c> setting; as above.</summary>
+    public int? StaminaDrinksToCarry { get; set; }
+
+    /// <summary>The <c>health_drinks_to_carry</c> setting; as above.</summary>
+    public int? HealthDrinksToCarry { get; set; }
+
     /// <summary>The <c>own_buffs</c> setting: whether the character casts buffs of its own.</summary>
     public bool OwnBuffs { get; set; } = true;
 

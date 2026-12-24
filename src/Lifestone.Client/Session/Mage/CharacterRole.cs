@@ -24,6 +24,14 @@ public enum RoleAttack
 public sealed record RoleRest(int StaminaPercent, int HealthPercent, int UntilPercent);
 
 /// <summary>
+/// The kits and the drinks a role carries beside what its ground's casts burn (<see cref="RemedyLines"/>). The two sums size a stock before its own use is measured, and are only the simulator's: <c>TODO(fighter-supply-floor)</c>.
+/// </summary>
+/// <param name="HealthAnHour">The health an hour of fighting takes from it, less what comes back meanwhile.</param>
+/// <param name="StaminaAnHour">The same of its stamina.</param>
+/// <param name="DrinkHeals">The health drinks fill it from its heal line to the top this many times: they stand behind the kits.</param>
+public sealed record RoleRemedies(int HealthAnHour, int StaminaAnHour, int DrinkHeals);
+
+/// <summary>
 /// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
 /// (docs/hazzard.md). The settings word <c>plays_as</c> picks the role. Nothing here follows the character's gender or name.
 /// </summary>
@@ -59,6 +67,7 @@ public sealed record CharacterRole
         CastsInTheField = true,
         HomeByCommand = false,
         PullRest = null,
+        Remedies = null,
         OilCrafts = [OilCraft.Wand],
         OilsOnFirstJourney = false,
         ArmourBlock = ArmourSet.Block,
@@ -96,6 +105,7 @@ public sealed record CharacterRole
         CastsInTheField = false,
         HomeByCommand = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
+        Remedies = new RoleRemedies(HealthAnHour: 1341, StaminaAnHour: 157, DrinkHeals: 2), // docs/hazzard.md, "What he carries": fight-sim at level 12 beside Tusker Crimsonbacks
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,
@@ -164,6 +174,9 @@ public sealed record CharacterRole
 
     /// <summary>The lines of its rest before a pull, as its settings file may change them (<see cref="CharacterPolicy.PullRest"/>); null for a role whose rests follow its ground and its mana.</summary>
     public required RoleRest? PullRest { get; init; }
+
+    /// <summary>The kits and the drinks it buys and carries, as its settings file may change them (<see cref="CharacterPolicy.Remedies"/>); null for a role that heals itself with a spell.</summary>
+    public required RoleRemedies? Remedies { get; init; }
 
     /// <summary>What the Academy's Oils of Rendering are used on, in this order.</summary>
     public required IReadOnlyList<OilCraft> OilCrafts { get; init; }
