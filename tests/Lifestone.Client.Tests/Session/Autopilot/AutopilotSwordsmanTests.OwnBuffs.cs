@@ -36,7 +36,7 @@ public sealed partial class AutopilotSwordsmanTests
         w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
         {
             hands.Pump();
-            said.Add(autopilot.Plain);
+            said.Add(HisWords.Of(autopilot.Plain));
         });
 
         Assert.Null(autopilot.StopName);
@@ -76,14 +76,14 @@ public sealed partial class AutopilotSwordsmanTests
         w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
         {
             hands.Pump();
-            said.Add(autopilot.Plain);
+            said.Add(HisWords.Of(autopilot.Plain));
         });
 
         Assert.Null(autopilot.StopName);
         var kinds = w.Factory.Made.Select(m => m.Kind).ToList();
         Assert.True(kinds.IndexOf(StationKinds.BuffBot) >= 0 && kinds.IndexOf(StationKinds.BuffBot) < kinds.IndexOf(StationKinds.DenFight), string.Join(",", kinds));
         Assert.Equal(pass, kinds.Contains(StationKinds.Buff));
-        Assert.Equal(!pass, said.Any(p => p.Why == AutopilotPlain.BuffsUnpaidWhy));
+        Assert.Equal(!pass, said.Any(p => p.Why == HisWords.Of(AutopilotPlain.BuffsUnpaidWhy)));
         Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith(AutopilotScenario.OwnPassPrefix + "passed over: the mana does not pay for the lines that are due: ", StringComparison.Ordinal)));
         Assert.Equal(pass, context!.Facts.PassAtHomeDue!(w.Trip.View) is not null);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
@@ -231,12 +231,14 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.DoesNotContain(arrows, a => a.To == AutopilotState.Upkeep);
         Assert.Contains(w.Lines, l => l.Contains("the upkeep is deferred while Tusker Guard 0x80000BD1 can attack within 24 m", StringComparison.Ordinal));
         Assert.Contains(said, p => p.Why == AutopilotPlain.BuffsWaitWhy);
+        Assert.Equal((true, 0), (autopilot.RebuffWaits, autopilot.NextRebuffInSeconds)); // due, and the panel's next moves say what it waits for
 
         CreatureGone(w);
         w.Run(autopilot, a => a.State == AutopilotState.Upkeep, perFrame: _ => hands.Pump());
         Assert.Contains(arrows, a => a.To == AutopilotState.Upkeep && a.Why.StartsWith("buff-margin: ", StringComparison.Ordinal));
         Assert.All(fights, f => Assert.Empty(f.Asked));
-        Assert.Equal("Seeing to his buffs.", autopilot.Plain.Doing);
+        Assert.Equal("Seeing to his buffs.", HisWords.Of(autopilot.Plain).Doing);
+        Assert.False(autopilot.RebuffWaits);
     }
 
     /// <summary>His book and the spell table hold his lines, his pack what a cast burns, his mana is full, and what stands on his gear is known: a pass has something to cast.</summary>
@@ -321,9 +323,9 @@ public sealed partial class AutopilotSwordsmanTests
         w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, a =>
         {
             hands.Pump();
-            if (said.Count == 0 || said[^1] != a.Plain)
+            if (said.Count == 0 || said[^1] != HisWords.Of(a.Plain))
             {
-                said.Add(a.Plain);
+                said.Add(HisWords.Of(a.Plain));
             }
         });
 

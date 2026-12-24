@@ -135,6 +135,7 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             progress,
             spellName,
             attackers,
-            ClosesIn: closesIn);
+            ClosesIn: closesIn,
+            Gender: session?.State.Self.Qualities.Gender ?? 0);
     }
 }

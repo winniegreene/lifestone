@@ -52,6 +52,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="OwnPassWhy">Why his own pass is passed over for now (<see cref="AutopilotPlain.BuffsUnpaidWhy"/>), or null.</param>
 /// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
 /// <param name="RebuffStronger">Of <paramref name="RebuffDue"/>, the lines that stand past the margin at a lower level than he casts now.</param>
+/// <param name="ChestSet">For the Pathwarden's chest: the armour the role takes there, or null for the mage's robe.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -93,7 +94,8 @@ public readonly record struct PlainFacts(
     bool OwnPassSkipped = false,
     string? OwnPassWhy = null,
     CharacterRole? Role = null,
-    int RebuffStronger = 0);
+    int RebuffStronger = 0,
+    ArmourSet? ChestSet = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -200,16 +202,16 @@ public static partial class AutopilotPlain
     /// <summary>The panel's words while the hands of a role that swings are swapped for its own buffs, or null when no swap is going on.</summary>
     /// <param name="move">What the swap is doing.</param>
     /// <param name="hands">The weapon and the shield it moves (<see cref="Fighter.HandsAside.InWords"/>).</param>
-    /// <param name="spent">True when they come back with buffs still due that his mana did not pay for.</param>
-    /// <param name="cut">True when they come back because something can attack him, with buffs still to cast.</param>
+    /// <param name="spent">True when they come back with buffs still due that the mana did not pay for.</param>
+    /// <param name="cut">True when they come back because something can attack, with buffs still to cast.</param>
     /// <param name="uncast">True when they come back and no buff could be cast.</param>
     public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool spent, bool cut, bool uncast = false) => move switch
     {
-        Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "His buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast his buffs."),
-        Fighter.HandsMove.Aside => new("Casting his buffs.", $"He takes {hands} back once they are cast.", null),
-        Fighter.HandsMove.TakingBack when uncast => new($"Taking back {hands}.", "No buff could be cast, so he goes on with the ones he has.", $"Took back {hands}: no buff could be cast."),
-        Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "His mana is spent, so he goes on with the buffs it paid for.", $"Took back {hands}: his mana paid for some of his buffs, and he goes on with those."),
-        Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack him here, so the rest of his buffs wait.", $"Took back {hands} with buffs still to cast: something could attack him."),
+        Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "Her buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast her buffs."),
+        Fighter.HandsMove.Aside => new("Casting her buffs.", $"She takes {hands} back once they are cast.", null),
+        Fighter.HandsMove.TakingBack when uncast => new($"Taking back {hands}.", "No buff could be cast, so she goes on with the ones she has.", $"Took back {hands}: no buff could be cast."),
+        Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "Her mana is spent, so she goes on with the buffs it paid for.", $"Took back {hands}: her mana paid for some of her buffs, and she goes on with those."),
+        Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack her here, so the rest of her buffs wait.", $"Took back {hands} with buffs still to cast: something could attack her."),
         Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
         _ => null,
     };
@@ -217,20 +219,20 @@ public static partial class AutopilotPlain
     /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>
     /// <param name="noCaster">True when no wand is held, false when the packs have no room for the weapon and the shield.</param>
     public static string NoPassWhy(bool noCaster) => noCaster
-        ? "He holds no wand, so he casts no buffs of his own until he has one."
-        : "His packs have no room for his weapon and his shield, so he casts no buffs of his own until they have.";
+        ? "She holds no wand, so she casts no buffs of her own until she has one."
+        : "Her packs have no room for her weapon and her shield, so she casts no buffs of her own until they have.";
 
     /// <summary>The why of going on without a pass whose buffs are due.</summary>
-    public const string BuffsUnpaidWhy = "His mana does not pay for the buffs that are due, so he goes on with the ones he has.";
+    public const string BuffsUnpaidWhy = "Her mana does not pay for the buffs that are due, so she goes on with the ones she has.";
 
     /// <summary>The why of going on without a pass that has nothing to cast.</summary>
-    public const string NoBuffDueWhy = "None of his buffs needs casting now.";
+    public const string NoBuffDueWhy = "None of her buffs needs casting now.";
 
     /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
-    public const string BuffsWaitWhy = "Some of his buffs are off or running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
+    public const string BuffsWaitWhy = "Some of her buffs are off or running out. She casts them once nothing can attack her: it takes her weapon and shield out of her hands.";
 
     /// <summary>As <see cref="BuffsWaitWhy"/>, when each of them stands and he can cast it at a higher level.</summary>
-    public const string StrongerBuffsWaitWhy = "He can cast some of his buffs at a higher level now. He does once nothing can attack him: it takes his weapon and shield out of his hands.";
+    public const string StrongerBuffsWaitWhy = "She can cast some of her buffs at a higher level now. She does once nothing can attack her: it takes her weapon and shield out of her hands.";
 
     /// <summary>A move in a player's words.</summary>
     /// <param name="f">The move's facts.</param>
@@ -254,7 +256,7 @@ public static partial class AutopilotPlain
 
         if (f.State == AutopilotState.Stopped)
         {
-            var why = StopReason(f.StopName);
+            var why = StopReason(f.StopName, f.Role is { HomeByCommand: true });
             return new("Stopped.", why, "Stopped: " + Lower(why));
         }
 
@@ -362,7 +364,7 @@ public static partial class AutopilotPlain
                 return new("Going on without casting buffs.", goesOn, null);
 
             case StationKinds.Buff when f.Role is { CastsInTheField: false }:
-                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffStronger, f.RebuffMarginSeconds)
+                return new("Seeing to her buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffStronger, f.RebuffMarginSeconds)
                     : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 
             case StationKinds.Buff:
@@ -374,7 +376,7 @@ public static partial class AutopilotPlain
                 return new("Getting buffs from the buff bot.", "To renew her buffs before she leaves town.", "Went to the buff bot.");
 
             case StationKinds.HarmHeal:
-                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health, f.Role) : $"{Upper(His(f.Role))} health was low.", "Stopped to heal.");
+                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health) : "Her health was low.", "Stopped to heal.");
 
             case StationKinds.Bind:
                 return new("Binding to the lifestone.", "So she comes back here if she dies.", "Started binding to the lifestone.");
@@ -404,7 +406,7 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Pathwarden:
-                return new("Opening the Pathwarden's chest.", "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
+                return new("Opening the Pathwarden's chest.", f.ChestSet is { } set ? $"It holds her first armour: {Joined([.. set.Pieces.Select(p => p.Name.Replace("Pathwarden ", string.Empty, StringComparison.Ordinal))])}." : "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
 
             case StationKinds.Academy:
                 return new("Doing the Academy's training.", "The training quest for a new character.", "Started the Academy's training.");
@@ -509,16 +511,21 @@ public static partial class AutopilotPlain
     /// set fetched, the set put on, or the swap undone.
     /// </summary>
     /// <param name="e">The event, with its count read from the stop.</param>
-    public static string ArmourStory(ArmourStoreEvent e) => OutfitStory(e) ?? e.Kind switch
+    /// <param name="robe">True for a role that starts in a mage's robe, false for one whose first armour is a set of pieces (<see cref="ArmourSet.FirstOf"/>).</param>
+    public static string ArmourStory(ArmourStoreEvent e, bool robe = true)
     {
-        ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
-        ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
-        ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats her robe: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
-        ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats her robe: took {Pieces(e.Count)} of it out of the villa's chests.",
-        ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
-        ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}.",
-        _ => "Could not put on the full set of cantrip armour, so the robe went back on.",
-    };
+        var (worn, before) = robe ? ("her robe", "the robe") : ("what she wears", "what she wore");
+        return OutfitStory(e) ?? e.Kind switch
+        {
+            ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
+            ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
+            ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats {worn}: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
+            ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats {worn}: took {Pieces(e.Count)} of it out of the villa's chests.",
+            ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than {before}: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
+            ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than {before}: put on the full set of {Pieces(e.Count)}.",
+            _ => $"Could not put on the full set of cantrip armour, so {before} went back on.",
+        };
+    }
 
     private static string Pieces(int count) => count == 1 ? "1 piece" : string.Create(CultureInfo.InvariantCulture, $"{count} pieces");
 
@@ -635,7 +642,8 @@ public static partial class AutopilotPlain
 
     /// <summary>Why the run stopped, as one short sentence.</summary>
     /// <param name="stop">The stop's token (<see cref="AutopilotScenario.StopName"/>), or null.</param>
-    public static string StopReason(string? stop)
+    /// <param name="byCommand">True when the way home is the lifestone command, not the recall spell.</param>
+    public static string StopReason(string? stop, bool byCommand = false)
     {
         if (string.IsNullOrEmpty(stop))
         {
@@ -684,7 +692,7 @@ public static partial class AutopilotPlain
         switch (stop)
         {
             case AutopilotScenario.NoBindStop:
-                return "Lifestone Recall still failed after binding again.";
+                return byCommand ? "The lifestone command still failed after binding again." : "Lifestone Recall still failed after binding again.";
             case AutopilotScenario.ReconnectFailedStop:
                 return "She could not reconnect to the game.";
             case AutopilotScenario.SessionClosedStop:
@@ -1022,9 +1030,8 @@ public static partial class AutopilotPlain
     /// <summary>Her rest to recharge a bar no potion or spell of hers can fill (the vitals policy's rest).</summary>
     /// <param name="bar">The bar: "health", "stamina" or "mana".</param>
     /// <param name="lying">True when she lies down for it.</param>
-    /// <param name="role">Whose words they are; null for the war mage's.</param>
-    public static string RestsFor(string bar, bool lying, CharacterRole? role = null) =>
-        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : $"resting on {His(role)} feet")}, only until {He(role)} has enough to go on.";
+    public static string RestsFor(string bar, bool lying) =>
+        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : "resting on her feet")}, only until she has enough to go on.";
 
     /// <summary>A quest's fight ran her out of mana with no drink held and nothing attacking her: she rests until she can cast again, then fights on.</summary>
     /// <param name="lying">True when she lies down for it.</param>
@@ -1165,6 +1172,12 @@ public static partial class AutopilotPlain
         return $"Out of {Plural(component)}, which only {names} {(one ? "uses" : "use")}: going on without {(one ? "it" : "them")} until her next trip home.";
     }
 
+    /// <summary>A component only her own buffs use is low, as she casts nothing in the field: no trip is made for it.</summary>
+    /// <param name="component">The component's name.</param>
+    /// <param name="held">How many are left.</param>
+    public static string OwnBuffsShort(string component, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"{(held > 0 ? "Low on" : "Out of")} {Plural(component)}{(held > 0 ? $" ({held} left)" : string.Empty)}, which only her own buffs use: she buys more on her next trip home.");
+
     /// <summary>The town trip failed twice: she goes back to hunting with what she holds, the supplies still short named.</summary>
     /// <param name="shortOf">The supplies under their stop line, by name; empty when none is short.</param>
     public static string TripGivenUp(IReadOnlyList<string> shortOf)
@@ -1185,10 +1198,16 @@ public static partial class AutopilotPlain
 
     /// <summary>A starter focus is not in her pack: she casts its school with the full set of components until she buys it back.</summary>
     /// <param name="lost">Each focus missing, by the item's name and its school in words.</param>
-    public static string CastsWithoutFoci(IReadOnlyList<(string Focus, string School)> lost)
+    /// <param name="waits">True for a role that casts nothing in the field: its pack holds no full set, so its own buffs of the school wait (<see cref="BurnPlanInput.OwnBuffsOnly"/>).</param>
+    public static string CastsWithoutFoci(IReadOnlyList<(string Focus, string School)> lost, bool waits = false)
     {
         ArgumentNullException.ThrowIfNull(lost);
         var one = lost.Count == 1;
+        if (waits)
+        {
+            return $"Her {string.Join(" and ", lost.Select(l => l.Focus))} {(one ? "is" : "are")} not in her pack: her own {string.Join(" and ", lost.Select(l => l.School))} buffs wait until she buys {(one ? "it" : "them")} back.";
+        }
+
         return $"Her {string.Join(" and ", lost.Select(l => l.Focus))} {(one ? "is" : "are")} not in her pack: she casts {string.Join(" and ", lost.Select(l => l.School))} with the full set of components until she buys {(one ? "it" : "them")} back.";
     }
 
@@ -1396,11 +1415,14 @@ public static partial class AutopilotPlain
     /// <summary>Why she recalls out of a fight-back that owed a trip and never got a lull.</summary>
     public const string NoLullRecall = "Due in town, but enemies kept coming: recalling home while she can still pay for it.";
 
+    /// <summary>The same where the way home is the lifestone command, which costs nothing and holds her still until it goes.</summary>
+    public const string NoLullCommand = "Due in town, but enemies kept coming: going home while her health still lasts the lifestone command.";
+
     private static string HomeReason(in PlainFacts f) =>
         f.SuppliesLeave && f.Trip is not null ? TripReason(f.Trip)
         : f.Retreating ? "Too dangerous to stay."
         : f.UrgentRecall && f.Trip is { Trigger: "buff-bot" } ? "Her buffs are expiring and combat has not let up."
-        : f.UrgentRecall && f.NoLull ? NoLullRecall
+        : f.UrgentRecall && f.NoLull ? f.Role is { HomeByCommand: true } ? NoLullCommand : NoLullRecall
         : f.UrgentRecall && f.Trip is { } trip ? TripReason(trip)
         : f.UrgentRecall ? "She needs to get back to town right away."
         : f.NextStoneFromHome ? "The next stone's cave cannot be reached from here: home first."

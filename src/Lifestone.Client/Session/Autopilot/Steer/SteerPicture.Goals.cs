@@ -97,7 +97,7 @@ public static partial class SteerPicture
             }
             else
             {
-                WriteProgress(w, quest, now, timers, packKnown, held);
+                WriteProgress(w, session.State, quest, now, timers, packKnown, held);
             }
 
             w.WriteEndObject();
@@ -155,7 +155,7 @@ public static partial class SteerPicture
 
             var running = run?.Running is { } r && r.Key == quest.Key ? r : (QuestRunningNow?)null;
             w.WriteBoolean("running", running is not null);
-            WriteProgress(w, quest, running, timers, packKnown, held);
+            WriteProgress(w, session.State, quest, running, timers, packKnown, held);
             WriteMaterialsHeld(w, quest, packKnown, held, running is not null);
             w.WriteEndObject();
         }
@@ -167,7 +167,7 @@ public static partial class SteerPicture
     /// <c>progress</c>: for the quest running, the step its run is at (<c>at</c> <c>running</c>), or, between its steps and for a quest not running, the step a run would start at from what she holds (<c>at</c> <c>resume</c>,
     /// <see cref="QuestResume.From"/>) when that is past the file's start and the quest is not done for good. Null otherwise. A hunt-until step adds <c>hunt</c>: the held count and the target.
     /// </summary>
-    private static void WriteProgress(Utf8JsonWriter w, Quest quest, QuestRunningNow? running, QuestTimers? timers, bool packKnown, Func<uint, int> held)
+    private static void WriteProgress(Utf8JsonWriter w, GameState state, Quest quest, QuestRunningNow? running, QuestTimers? timers, bool packKnown, Func<uint, int> held)
     {
         int index;
         string at;
@@ -193,8 +193,8 @@ public static partial class SteerPicture
         w.WriteNumber("step", index);
         w.WriteNumber("of", steps.Count);
         w.WriteString("kind", step is null ? null : QuestStepKinds.Word(step.Kind));
-        w.WriteString("what", step?.What);
-        w.WriteString("why", why);
+        WriteSentence(w, state, "what", step?.What);
+        WriteSentence(w, state, "why", why);
         if (step is { Kind: QuestStepKind.HuntUntil, Item.Wcid: { } item })
         {
             w.WriteStartObject("hunt");
@@ -428,7 +428,7 @@ public static partial class SteerPicture
         WriteNullable(w, "of", wand?.Steps.Count);
         var at = step is { } i && wand is not null && i < wand.Steps.Count ? wand.Steps[i] : null;
         w.WriteString("kind", at is null ? null : QuestStepKinds.Word(at.Kind));
-        w.WriteString("what", at?.What);
+        WriteSentence(w, state, "what", at?.What);
         w.WriteEndObject();
 
         w.WriteStartObject("turn_ins");

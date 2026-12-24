@@ -69,7 +69,7 @@ public static partial class AutopilotPlain
             (StockRule.NotCast, _) => "no spell needs them yet",
             (StockRule.Carried, _) => "unavailable in her shops",
             (StockRule.Fills, _) => string.Create(c, $"hunt target {o.Keep:N0}"),
-            (StockRule.SkipOnly, _) => "only buffs she can skip use them",
+            (StockRule.SkipOnly, _) => o.OwnBuffs ? "only her own buffs use them" : "only buffs she can skip use them",
             (StockRule.Normal, _) when o.Under > 0 => string.Create(c, $"town under {o.Under:N0}"),
             _ => null,
         };
@@ -129,7 +129,11 @@ public static partial class AutopilotPlain
         : buffLeft is > 0 and var left ? $"Buff bot trip due. First buff expires in {PlainNumbers.Span(left)}."
         : "Buff bot trip due.";
 
-    internal static string RebuffIn(double seconds) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}." : "Buff refresh due.";
+    /// <summary>When the next buffs are due.</summary>
+    /// <param name="seconds">The seconds left, 0 when they are due.</param>
+    /// <param name="waits">True while they wait for a moment in which nothing can attack, as the casting takes the weapon out of the hands.</param>
+    internal static string RebuffIn(double seconds, bool waits = false) => seconds > 0 ? $"Buff refresh due in {PlainNumbers.Span(seconds)}."
+        : waits ? "Buff refresh due once nothing can attack her." : "Buff refresh due.";
 
     internal static string SaleTripIn(double seconds) => seconds > 0 ? $"Sale trip due in {PlainNumbers.Span(seconds)}." : "Sale trip due.";
 
@@ -154,7 +158,7 @@ public static partial class AutopilotPlain
         ? $"One buff had less than {PlainNumbers.Span(marginSeconds)} left."
         : string.Create(CultureInfo.InvariantCulture, $"{due} buffs had less than {PlainNumbers.Span(marginSeconds)} left.");
 
-    /// <summary>Why a role that casts nothing in the field stops for its own buffs: <c>3 of his buffs are off or have less than 5m left, and he has the mana to cast.</c></summary>
+    /// <summary>Why a role that casts nothing in the field stops for its own buffs: <c>3 of her buffs are off or have less than 5m left, and she has the mana to cast.</c></summary>
     /// <param name="due">The lines a pass has to cast, or null when they were not counted.</param>
     /// <param name="stronger">Those of them that have more time left and that he can cast at a higher level.</param>
     /// <param name="marginSeconds">The time left a line is cast again at.</param>
@@ -163,17 +167,16 @@ public static partial class AutopilotPlain
         var running = PlainNumbers.Span(marginSeconds);
         return (due - stronger, stronger) switch
         {
-            (null, _) => "Some of his buffs are off or about to wear off, and he has the mana to cast.",
-            (1, 0) => $"One of his buffs is off or has less than {running} left, and he has the mana to cast it.",
-            (var off, 0) => string.Create(CultureInfo.InvariantCulture, $"{off} of his buffs are off or have less than {running} left, and he has the mana to cast."),
-            (0, 1) => "He can cast one of his buffs at a higher level now, and he has the mana to cast it.",
-            (0, _) => string.Create(CultureInfo.InvariantCulture, $"He can cast {stronger} of his buffs at a higher level now, and he has the mana to cast."),
-            var (off, more) => string.Create(CultureInfo.InvariantCulture, $"{(off == 1 ? "One of his buffs is off or has" : $"{off} of his buffs are off or have")} less than {running} left, he can cast {(more == 1 ? "another" : $"{more} others")} at a higher level now, and he has the mana to cast."),
+            (null, _) => "Some of her buffs are off or about to wear off, and she has the mana to cast.",
+            (1, 0) => $"One of her buffs is off or has less than {running} left, and she has the mana to cast it.",
+            (var off, 0) => string.Create(CultureInfo.InvariantCulture, $"{off} of her buffs are off or have less than {running} left, and she has the mana to cast."),
+            (0, 1) => "She can cast one of her buffs at a higher level now, and she has the mana to cast it.",
+            (0, _) => string.Create(CultureInfo.InvariantCulture, $"She can cast {stronger} of her buffs at a higher level now, and she has the mana to cast."),
+            var (off, more) => string.Create(CultureInfo.InvariantCulture, $"{(off == 1 ? "One of her buffs is off or has" : $"{off} of her buffs are off or have")} less than {running} left, she can cast {(more == 1 ? "another" : $"{more} others")} at a higher level now, and she has the mana to cast."),
         };
     }
 
     /// <summary>Why she heals in place: <c>Her health fell to 38%.</c></summary>
     /// <param name="percent">Her health in percent when the fight stopped for it.</param>
-    /// <param name="role">Whose words they are; null for the war mage's.</param>
-    internal static string HealthFellTo(int percent, CharacterRole? role = null) => string.Create(CultureInfo.InvariantCulture, $"{Upper(His(role))} health fell to {percent}%.");
+    internal static string HealthFellTo(int percent) => string.Create(CultureInfo.InvariantCulture, $"Her health fell to {percent}%.");
 }

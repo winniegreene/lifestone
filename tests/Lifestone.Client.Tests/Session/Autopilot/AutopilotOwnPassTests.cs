@@ -85,7 +85,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Equal((Armed, Armed), (atFight, hands.Hands));
         Assert.False(HandsAside.Open(w.Trip.Vendor.State));
         Assert.Contains(w.Lines, l => l.StartsWith("hands: filled: ", StringComparison.Ordinal));
-        Assert.DoesNotContain(autopilot.Plain.Doing, "Casting his buffs.", StringComparison.Ordinal);
+        Assert.DoesNotContain(HisWords.Of(autopilot.Plain).Doing, "Casting his buffs.", StringComparison.Ordinal);
     }
 
     /// <summary>A pass that waits is ended for an attacker, but not one that looks for the attacker itself and has a weapon to take back first.</summary>
@@ -229,7 +229,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Null(autopilot.StopName);
         Assert.Equal((Armed, 1), (fight!.Value.Hands, fight.Value.Casts));
         Assert.InRange(fight.Value.At - hitAt, 0, 10);
-        Assert.Contains(said, p => p.Why == "Something can attack him here, so the rest of his buffs wait.");
+        Assert.Contains(said, p => HisWords.Of(p).Why == "Something can attack him here, so the rest of his buffs wait.");
         Assert.Equal((AutopilotState.Fight, Armed), (autopilot.State, hands.Hands));
         Assert.True(caster.Charged.Count > 1);
         Assert.Equal(caster.OnItems.Count, caster.OnItems.Distinct().Count());
@@ -253,11 +253,11 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
             said.Add(a.Plain);
         });
 
-        string[] story = [.. Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text)];
+        string[] story = [.. Enumerable.Range(0, autopilot.Story.Count).Select(i => HisWords.Of(autopilot.Story.Back(i).Text))];
         output.WriteLine($"mana {caster.Mana}, charged {caster.Charged.Sum(c => c.Cost)}: {string.Join(" | ", story)}");
         Assert.Equal((AutopilotState.Fight, Armed, 40L), (autopilot.State, hands.Hands, caster.Charged.Sum(c => c.Cost)));
         Assert.Single(story, "Took back the Training Dirk and the Round Shield: his mana paid for some of his buffs, and he goes on with those.");
-        Assert.Contains(said, p => p.Why == "His mana is spent, so he goes on with the buffs it paid for.");
+        Assert.Contains(said, p => HisWords.Of(p).Why == "His mana is spent, so he goes on with the buffs it paid for.");
         Assert.DoesNotContain(said, p => $"{p.Doing} {p.Why} {p.Story}" is var words && words.Contains("mana", StringComparison.Ordinal) && (words.Contains("wait", StringComparison.OrdinalIgnoreCase) || words.Contains("rest", StringComparison.OrdinalIgnoreCase)));
     }
 

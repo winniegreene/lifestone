@@ -21,27 +21,27 @@ public sealed class AutopilotPlainStayingAliveTests
         var drink = new RemedyUse("Stamina Elixir", Remedies.Stamina, 3, 60);
         (PlainNow Said, PlainNow Wanted)[] moves =
         [
-            (AutopilotPlain.UsesRemedy(in kit, him), new("Using a Handy Healing Kit.", "His health was down to 12 of 33.", null)),
-            (AutopilotPlain.UsesRemedy(in drink, him), new("Using a Stamina Elixir.", "His stamina was down to 3 of 60.", null)),
-            (AutopilotPlain.RestsBeforeAFight(24, 45, 75, him), new("Resting before the next fight.", "His stamina is at 24% and his health at 45%: he goes on once both are at 75%.", null)),
+            (HisWords.Of(AutopilotPlain.UsesRemedy(in kit)), new("Using a Handy Healing Kit.", "His health was down to 12 of 33.", null)),
+            (HisWords.Of(AutopilotPlain.UsesRemedy(in drink)), new("Using a Stamina Elixir.", "His stamina was down to 3 of 60.", null)),
+            (HisWords.Of(AutopilotPlain.RestsBeforeAFight(24, 45, 75)), new("Resting before the next fight.", "His stamina is at 24% and his health at 45%: he goes on once both are at 75%.", null)),
             (Move(StationKinds.RecallHome, him), new("Heading home by the lifestone command.", "Too dangerous to stay.", "Left Drudge Hideout: too dangerous to stay.")),
             (Move(StationKinds.RecallHome, her), new("Heading home.", "Too dangerous to stay.", "Left Drudge Hideout: too dangerous to stay.")),
             (Move(StationKinds.RungChange, him), new("Heading home.", "Too dangerous to stay.", "Left Drudge Hideout: too dangerous to stay.")), // on foot or by portal
-            (Move(StationKinds.HarmHeal, him, 38), new("Healing up.", "His health fell to 38%.", "Stopped to heal.")),
+            (HisWords.Of(Move(StationKinds.HarmHeal, him, 38)), new("Healing up.", "His health fell to 38%.", "Stopped to heal.")),
             (Move(StationKinds.HarmHeal, her, 38), new("Healing up.", "Her health fell to 38%.", "Stopped to heal.")),
             (Move(StationKinds.HarmHeal, null, 38), new("Healing up.", "Her health fell to 38%.", "Stopped to heal.")),
         ];
         (string Said, string Wanted)[] lines =
         [
-            (AutopilotPlain.RestsFor("health", lying: true, him), "Low on health with nothing to restore it: lying down to rest, only until he has enough to go on."),
+            (HisWords.Of(AutopilotPlain.RestsFor("health", lying: true)), "Low on health with nothing to restore it: lying down to rest, only until he has enough to go on."),
             (AutopilotPlain.RestsFor("mana", lying: false), "Low on mana with nothing to restore it: resting on her feet, only until she has enough to go on."),
-            (AutopilotPlain.FightsOnForNow(RemedyTimes.Lifestone, him), "Too dangerous to stay, but the lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting on."),
-            (AutopilotPlain.FightsBeforeHome("Armored Tusker", RemedyTimes.Lifestone, him), "Attacked by an Armored Tusker on the way home. The lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting back first."),
-            (AutopilotPlain.GoesHomeAnyway(fought: false, him), "Nothing in reach to fight: taking the lifestone command, though his health may not last it."),
-            (AutopilotPlain.GoesHomeAnyway(fought: true, him), "Fighting back did not help: taking the lifestone command, though his health may not last it."),
-            (AutopilotPlain.WalksOutUnderAttack("the Redoubt", him), "Under attack, and his health would not last the lifestone command: walking out of the Redoubt instead."),
-            (AutopilotPlain.LeavesThemAlone("Armored Tusker", 1, him), "An Armored Tusker is more than his health and stamina hold right now: leaving it alone."),
-            (AutopilotPlain.LeavesThemAlone("Tusker Guard", 3, him), "A group of 3 with a Tusker Guard in it is more than his health and stamina hold right now: leaving it alone."),
+            (HisWords.Of(AutopilotPlain.FightsOnForNow(RemedyTimes.Lifestone)), "Too dangerous to stay, but the lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting on."),
+            (HisWords.Of(AutopilotPlain.FightsBeforeHome("Armored Tusker", RemedyTimes.Lifestone)), "Attacked by an Armored Tusker on the way home. The lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting back first."),
+            (HisWords.Of(AutopilotPlain.GoesHomeAnyway(fought: false)), "Nothing in reach to fight: taking the lifestone command, though his health may not last it."),
+            (HisWords.Of(AutopilotPlain.GoesHomeAnyway(fought: true)), "Fighting back did not help: taking the lifestone command, though his health may not last it."),
+            (HisWords.Of(AutopilotPlain.WalksOutUnderAttack("the Redoubt")), "Under attack, and his health would not last the lifestone command: walking out of the Redoubt instead."),
+            (HisWords.Of(AutopilotPlain.LeavesThemAlone("Armored Tusker", 1)), "An Armored Tusker is more than his health and stamina hold right now: leaving it alone."),
+            (HisWords.Of(AutopilotPlain.LeavesThemAlone("Tusker Guard", 3)), "A group of 3 with a Tusker Guard in it is more than his health and stamina hold right now: leaving it alone."),
         ];
 
         Assert.All(moves, m => Assert.Equal(m.Wanted, m.Said));
@@ -58,7 +58,7 @@ public sealed class AutopilotPlainStayingAliveTests
         var state = rig.Session.State;
         var heal = new FieldHeal(rig.R.H.Log, "test");
         Assert.Null(AutopilotPlain.StaysAlive(state, resting: false));
-        Assert.Equal("His stamina is at 20% and his health at 20%: he goes on once both are at 75%.", AutopilotPlain.StaysAlive(state, resting: true)?.Why); // 100 stamina and 60 health are his maxima
+        Assert.Equal("His stamina is at 20% and his health at 20%: he goes on once both are at 75%.", HisWords.Of(AutopilotPlain.StaysAlive(state, resting: true)!.Value).Why); // 100 stamina and 60 health are his maxima
 
         var said = new List<string?>();
         rig.Run(6, () =>
@@ -69,7 +69,7 @@ public sealed class AutopilotPlainStayingAliveTests
             }
 
             Assert.Equal(heal.Pending, AutopilotPlain.StaysAlive(state, resting: false) is not null);
-            said.Add(AutopilotPlain.StaysAlive(state, resting: false)?.Why);
+            said.Add(AutopilotPlain.StaysAlive(state, resting: false) is { } now ? HisWords.Of(now).Why : null);
         });
 
         Assert.Equal(["His health was down to 12 of 60."], said.Where(s => s is not null).Distinct());

@@ -138,7 +138,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         // The settings' defaults are the war mage's and a file for another role names that role's values, so one line makes a file hers and no other role's.
         var mend = asked == AutopilotPlaysAs.Climber || row is null
             ? null
-            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it and the rest of his values";
+            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it and the rest of her values";
         if (policy.PlaysLadder)
         {
             return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} ({mend ?? "a first file from tools/templates has it"})";
@@ -1404,7 +1404,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
 
     /// <summary>What ended the run, for the chat. A failure's own text names stages and classes: the log line of the end has it, the player gets <see cref="AutopilotPlain.StopReason"/>.</summary>
     private string EndInWords() =>
-        _mode == AutopilotMode.Done && _scenario is { Ok: false, StopName: { } stop } ? "failed: " + AutopilotPlain.StopReason(stop).TrimEnd('.') : _decision;
+        _mode == AutopilotMode.Done && _scenario is { Ok: false, StopName: { } stop } ? "failed: " + AutopilotPlain.StopReason(stop, _session?.State.Policy.Role.HomeByCommand == true).TrimEnd('.') : _decision;
 
     /// <summary>The nearest things that will change the state: the stop rules, the forced trip, the stock line closest to the count the trip trigger judges it against, with the trigger's call.</summary>
     private string NextTrigger()

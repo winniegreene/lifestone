@@ -224,6 +224,37 @@ public sealed class AutomationMenuTests(DatSetFixture fixture) : IClassFixture<D
         }
     }
 
+    /// <summary>The menu shows the same answers as the chat, and in the same words: a man's rows and answers say "he", a woman's stay as they are written.</summary>
+    [RequiresLocalDatsTheory]
+    [InlineData(null, "her", "she waits")]
+    [InlineData(2, "her", "she waits")]
+    [InlineData(AutopilotVoice.Man, "his", "he waits")]
+    public void The_menus_words_go_by_the_gender_the_server_sent(int? gender, string her, string waits)
+    {
+        var (rig, _, menu) = EnterGame();
+        using (rig)
+        {
+            var ints = rig.Session.State.Self.Qualities.Ints;
+            ints.Remove(PlayerQualities.GenderProperty);
+            if (gender is { } sent)
+            {
+                ints[PlayerQualities.GenderProperty] = sent;
+            }
+
+            var jobs = List();
+            menu.Source = new FakeJobs { Jobs = jobs with { Refused = [jobs.Refused[0] with { Refusal = "she waits for her Bone Dust" }] } };
+            menu.Choose = _ => "The autopilot starts: it checks her state first.";
+            menu.Stop = () => "Her autopilot stops.";
+            menu.Open();
+
+            Assert.Equal($"(refused) xp 900 | Bone Dust | {waits} for {her} Bone Dust", menu.RowText(4));
+            Assert.Equal($"Bone Dust is not open: {waits} for {her} Bone Dust", menu.ChooseRow(4));
+            Assert.Equal($"The autopilot starts: it checks {her} state first.", menu.ChooseRow(0));
+            menu.ChooseRow(5);
+            Assert.Equal(her == "her" ? "Her autopilot stops." : "His autopilot stops.", Assert.IsAssignableFrom<UiTextElement>(menu.Window!.GetChildRecursive(AutomationMenu.StatusId)).Text);
+        }
+    }
+
     [RequiresLocalDatsFact]
     public void A_click_on_the_list_chooses_its_row_and_a_second_click_on_it_chooses_it_again()
     {

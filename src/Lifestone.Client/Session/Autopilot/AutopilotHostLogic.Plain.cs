@@ -163,10 +163,11 @@ public sealed partial class AutopilotHostLogic
             hunting && held != TripHold.BotHour ? scenario.BotTripInSeconds : null,
             hunting ? scenario.NextRebuffInSeconds : null,
             hunting ? scenario.HourTripInSeconds : null,
-            hunting ? scenario.BotBuffLeft : null);
+            hunting ? scenario.BotBuffLeft : null,
+            scenario.RebuffWaits);
     }
 
-    internal static void AddTimers(List<string> lines, double? limit, double? visit, double? refresh, double? sale, double? buffLeft)
+    internal static void AddTimers(List<string> lines, double? limit, double? visit, double? refresh, double? sale, double? buffLeft, bool refreshWaits = false)
     {
         var stop = limit ?? double.PositiveInfinity;
         Span<(double At, Deadline Kind)> due = stackalloc (double, Deadline)[4];
@@ -198,7 +199,7 @@ public sealed partial class AutopilotHostLogic
             {
                 Deadline.Stop => AutopilotPlain.StopsIn(at),
                 Deadline.Bot => AutopilotPlain.BotVisitIn(at, buffLeft),
-                Deadline.Rebuff => AutopilotPlain.RebuffIn(at),
+                Deadline.Rebuff => AutopilotPlain.RebuffIn(at, refreshWaits),
                 _ => AutopilotPlain.SaleTripIn(at),
             });
         }

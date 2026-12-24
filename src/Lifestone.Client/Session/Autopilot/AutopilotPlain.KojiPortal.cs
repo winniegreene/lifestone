@@ -50,8 +50,8 @@ public static partial class AutopilotPlain
         "koji-portal:no-gateway" => "no portal appeared",
         "koji-portal:gate" => "the portal does not take her level",
         "koji-portal:no-teleport" => "the portal did not take her",
-        "koji-portal:tell-refused" => "her tell did not reach him",
-        "koji-portal:walk" => "she could not reach him",
+        "koji-portal:tell-refused" => $"her tell could not reach {KojiName}",
+        "koji-portal:walk" => $"she could not reach {KojiName}",
         _ => NotExplained,
     };
 

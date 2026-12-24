@@ -295,7 +295,7 @@ public static partial class SteerPicture
             else if (caster != 0 && caster == state.Self.Guid)
             {
                 w.WriteNull("from");
-                w.WriteString("from_why", "her own cast");
+                WriteSentence(w, state, "from_why", "her own cast");
             }
             else if (caster != 0 && state.Objects.TryGet(caster, out var other))
             {
@@ -304,12 +304,12 @@ public static partial class SteerPicture
                 w.WriteString("name", other.Name);
                 w.WriteNull("slot");
                 w.WriteEndObject();
-                w.WriteString("from_why", "not a piece she wears");
+                WriteSentence(w, state, "from_why", "not a piece she wears");
             }
             else
             {
                 w.WriteNull("from");
-                w.WriteString("from_why", "its caster is not known to her game");
+                WriteSentence(w, state, "from_why", "its caster is not known to her game");
             }
 
             w.WriteEndObject();

@@ -167,6 +167,9 @@ public sealed partial class AutopilotScenario
         }
     }
 
+    /// <summary>True while the buffs that are due wait for the hostiles, for a role that puts its weapon away to cast them.</summary>
+    internal bool RebuffWaits => _upkeepDeferLogged && _session is { State.Policy.Role.CastsInTheField: false };
+
     /// <summary>The sale's verdict the sale's floor held at the latest <see cref="CountersVerdict"/>, or null.</summary>
     private LogisticsVerdict? _saleFloorHeld;
 
@@ -302,10 +305,10 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        foreach (var (line, held, under, buffs) in _counters.SkipShort())
+        foreach (var (line, held, under, buffs, ownBuffs) in _counters.SkipShort())
         {
             _log.Info(LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"autopilot fight: {line.Name}: {held} held, under its trip line {under}: only buffs she may skip burn it ({string.Join(", ", buffs)}): no trip of its own; {(buffs.Count == 1 ? "that buff waits" : "those buffs wait")} for the next trip, which buys it to its keep {line.Keep} (m6-burn-skip)"));
-            _story.Add(_clock, AutopilotPlain.SkipsUntilTrip(line.Name, buffs));
+            _story.Add(_clock, ownBuffs ? AutopilotPlain.OwnBuffsShort(line.Name, held) : AutopilotPlain.SkipsUntilTrip(line.Name, buffs));
         }
     }
 

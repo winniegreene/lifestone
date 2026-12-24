@@ -523,7 +523,7 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.All(asked, a => Assert.Equal(2, a)); // the other hears its call
         Assert.Equal(rests, rig.Fight.PullRests);
         Assert.False(rig.Logged("rest: lying down"), rig.Tail(60));
-        Assert.Equal(rule ? "A group of 2 with a Tusker Slave in it is more than his health and stamina hold right now: leaving it alone." : null, ((IStationSays)rig.Fight).Said?.Text);
+        Assert.Equal(rule ? "A group of 2 with a Tusker Slave in it is more than her health and stamina hold right now: leaving it alone." : null, ((IStationSays)rig.Fight).Said?.Text);
 
         rig.SetPlayerHealthLater(0, (uint)Math.Ceiling(most * 0.75));
         Assert.True(rig.RunUntil(() => rig.Kills > 0, 30), rig.Tail(60));

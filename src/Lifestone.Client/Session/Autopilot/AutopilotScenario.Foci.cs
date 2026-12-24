@@ -102,6 +102,6 @@ public sealed partial class AutopilotScenario
         var why = TripReader.FociNote is { Length: > 0 } note ? note : "the foci plan names no buy";
         var aside = SetAsideNow(FocusReplaceKey, "focus-not-replaced:" + JourneyVerdict.Token(lost[0].Focus));
         _log.Warn(LogCategory, $"autopilot foci: the trip {how}: check after: still not in the pack: {FociWords(lost)} ({why}): the replacement is set aside for one buff cycle ({aside.MinutesLeft(_clock)} min); no stop: she plays on the account's full formula");
-        _story.Add(_clock, AutopilotPlain.CastsWithoutFoci(lost));
+        _story.Add(_clock, AutopilotPlain.CastsWithoutFoci(lost, waits: !session.State.Policy.Role.CastsInTheField));
     }
 }

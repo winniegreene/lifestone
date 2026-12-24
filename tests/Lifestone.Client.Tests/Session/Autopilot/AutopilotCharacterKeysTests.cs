@@ -176,7 +176,7 @@ public sealed class AutopilotCharacterKeysTests
         Assert.EndsWith("; add plays_as = climber to it (a first file from tools/templates has it)", Refused("Qwinnie"), StringComparison.Ordinal);
         foreach (var typed in new[] { "Hazzard", "hazzard" })
         {
-            Assert.EndsWith("; set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values", Refused(typed), StringComparison.Ordinal);
+            Assert.EndsWith("; set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values", HisWords.Of(Refused(typed)), StringComparison.Ordinal);
             Assert.DoesNotContain("add plays_as", Refused(typed), StringComparison.Ordinal);
         }
 
@@ -214,7 +214,7 @@ public sealed class AutopilotCharacterKeysTests
 
         Assert.Equal(
             "the level-up job plays the swordsman's ladder for Hazzard, and Autopilot-other.ini says plays_as = climber, which is the war mage's: Hazzard's file must say plays_as = fighter (set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values)",
-            AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "climber", "Autopilot-other.ini")));
+            HisWords.Of(AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "climber", "Autopilot-other.ini"))!));
         foreach (var her in new[] { "Winnie", "Qwinnie", "qwinnie" })
         {
             Assert.Equal(

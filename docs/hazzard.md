@@ -36,9 +36,9 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
 (`CharacterPolicy.PlaysLadder`).
 
-**His panel and his chat call him she.** The sentences are written for one woman, and a role is not a gender. The word is to
-come from the gender the server sends (PropertyInt 113), in one place where a finished sentence leaves for the panel or the
-chat. Until then a man's run says so once in its log (`TODO(hud-pronouns)`).
+**His panel, his chat and his status file say "he".** The word comes from the gender the server sends, never from the role
+([session.md](session.md) section 212). Where his reason is another than a mage's, the sentence takes the fact at hand: the
+plate in the Pathwarden's chest, the lifestone command, the buffs his tapers are for.
 
 **A rule asks the role, never the name and never the mage's own ladder.** `EngineRatchetTests` counts the reads of
 `LadderLoader.WarMage` and `BuffProfiles.Climber` that are left (`WarMageNamed`,

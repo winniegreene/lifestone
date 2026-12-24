@@ -31,6 +31,7 @@ public readonly record struct StoryEntry(double At, string Text);
 /// <param name="Attackers">The creatures attacking her now.</param>
 /// <param name="Rares">The rare finds not yet clicked away, oldest first; null or empty when there are none.</param>
 /// <param name="ClosesIn">True while the fight walks up to its target to swing at it.</param>
+/// <param name="Gender">The character's gender (<see cref="PlayerQualities.Gender"/>): it decides the pronoun of every sentence.</param>
 public sealed record AutopilotHudInput(
     AutopilotMode Mode,
     PlainNow Plain,
@@ -48,7 +49,8 @@ public sealed record AutopilotHudInput(
     string? SpellName = null,
     int Attackers = 0,
     IReadOnlyList<string>? Rares = null,
-    bool ClosesIn = false);
+    bool ClosesIn = false,
+    int Gender = 0);
 
 /// <summary>How the run is going, as the HUD's progress section reads it.</summary>
 /// <param name="LevelShare">The share of the current level's experience earned, 0-1, or null when not known.</param>

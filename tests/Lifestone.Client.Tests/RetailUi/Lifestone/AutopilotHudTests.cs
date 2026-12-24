@@ -15,6 +15,7 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Tests.RetailUi.Screens;
 using Lifestone.Client.Tests.RetailUi.TestSupport;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Data.Tests;
 using Xunit.Abstractions;
 
@@ -91,7 +92,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     [InlineData(AutopilotState.Upkeep, true, 3, "3 of his buffs are off or have less than 5m left, and he has the mana to cast.")]
     public void His_own_buffs_say_why_he_casts_them_now(AutopilotState state, bool inGround, int? due, string why)
     {
-        var plain = AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { RebuffDue = due, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter });
+        var plain = HisWords.Of(AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { RebuffDue = due, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter }));
 
         Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), plain);
         Assert.Null(AutopilotPlain.Jargon(plain.Why));
@@ -105,7 +106,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     [InlineData(5, 3, "2 of his buffs are off or have less than 5m left, he can cast 3 others at a higher level now, and he has the mana to cast.")]
     public void His_buffs_that_are_due_for_a_higher_level_are_told_as_that(int due, int stronger, string why)
     {
-        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Upkeep, StationKinds.Buff, inGround: true) with { RebuffDue = due, RebuffStronger = stronger, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter });
+        var plain = HisWords.Of(AutopilotPlain.Describe(Facts(AutopilotState.Upkeep, StationKinds.Buff, inGround: true) with { RebuffDue = due, RebuffStronger = stronger, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter }));
 
         Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), plain);
         Assert.All(new[] { plain.Why, AutopilotPlain.StrongerBuffsWaitWhy }, text => Assert.Null(AutopilotPlain.Jargon(text)));
@@ -118,10 +119,10 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     [InlineData(false, true)]
     public void Hands_that_come_back_with_nothing_cast_are_told_as_that(bool spent, bool cut)
     {
-        var plain = AutopilotPlain.Hands(HandsMove.TakingBack, "the Academy Dirk", spent, cut, uncast: true);
+        var plain = HisWords.Of(AutopilotPlain.Hands(HandsMove.TakingBack, "the Academy Dirk", spent, cut, uncast: true)!.Value);
 
         Assert.Equal(new PlainNow("Taking back the Academy Dirk.", "No buff could be cast, so he goes on with the ones he has.", "Took back the Academy Dirk: no buff could be cast."), plain);
-        Assert.All(new[] { plain!.Value.Doing, plain.Value.Why, plain.Value.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+        Assert.All(new[] { plain.Doing, plain.Why, plain.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
     }
 
     /// <summary>A pass of his that would cast nothing now is passed over, and the panel says why.</summary>
@@ -140,7 +141,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     public void Each_move_of_his_hands_for_a_buff_pass_is_told_with_its_why()
     {
         const string Hands = "the Academy Dirk and the Round Shield";
-        PlainNow?[] told =
+        PlainNow?[] raw =
         [
             AutopilotPlain.Hands(HandsMove.PuttingAway, Hands, spent: false, cut: false),
             AutopilotPlain.Hands(HandsMove.Aside, Hands, spent: false, cut: false),
@@ -149,6 +150,7 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
             AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: false, cut: true),
             new PlainNow("Hunting.", AutopilotPlain.BuffsWaitWhy, null),
         ];
+        PlainNow?[] told = [.. raw.Select(p => HisWords.Of(p!.Value))];
 
         Assert.Equal(["Putting away " + Hands + ".", "Casting his buffs.", "Taking back " + Hands + ".", "Taking back " + Hands + ".", "Taking back " + Hands + "."], told.SkipLast(1).Select(p => p!.Value.Doing));
         Assert.Equal("His mana is spent, so he goes on with the buffs it paid for.", told[2]!.Value.Why);

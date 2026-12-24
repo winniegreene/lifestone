@@ -38,7 +38,7 @@ public sealed partial class QuestRun
             if (choice.Recall && HomeNotNow() is { } lasts)
             {
                 Log($"quest exit: {step.What}: check before: {choice.Text}; /lifestone is not sent: {lasts}: the walk out, which fights back on its way");
-                Say(AutopilotPlain.WalksOutUnderAttack(AutopilotPlain.Place(PlaceKey(Here().CellId >> 16) ?? _quest.Name), S.State.Policy.Role));
+                Say(AutopilotPlain.WalksOutUnderAttack(AutopilotPlain.Place(PlaceKey(Here().CellId >> 16) ?? _quest.Name)));
             }
             else if (choice.Recall)
             {
