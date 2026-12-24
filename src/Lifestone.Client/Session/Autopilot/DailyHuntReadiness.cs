@@ -164,19 +164,17 @@ internal static class DailyHuntReadiness
                 : hunt.CompanionWcid is { } companion ? MixedRefusal(state, now, target, companion) : null);
     }
 
-    /// <summary>What the rating says of the swing in hand against two of the hunt's creature, and the other kind of a mixed hunt beside them: the group a caster's mixed hunt is judged by.</summary>
-    private static string? SwingRefusal(GameState state, double now, uint? target, uint? companion)
-    {
-        if (target is not { } id || Bestiary.Find(id) is not { } kind || OutfitScoreDesk.For(state).Rating?.Tables is not { } tables)
-        {
-            return state.Policy.Role.Pronoun + " needs a fight estimate for the hunt";
-        }
+    private static string? SwingRefusal(GameState state, double now, uint? target, uint? companion) =>
+        target is { } id && Bestiary.Find(id) is { } kind && OutfitScoreDesk.For(state).Rating?.Tables is { } tables
+            ? SwingRefusal(HerSheetLive.FromState(state, tables.Tables, now), kind, companion is { } beside ? Bestiary.Find(beside) : null, tables)
+            : state.Policy.Role.Pronoun + " needs a fight estimate for the hunt";
 
-        var sheet = HerSheetLive.FromState(state, tables.Tables, now);
-        var other = companion is { } beside ? Bestiary.Find(beside) : null;
+    /// <summary>What the rating says of the swing in hand against two of the hunt's creature, and the other kind of a mixed hunt beside them: the group a caster's mixed hunt is judged by.</summary>
+    internal static string? SwingRefusal(HerSheet him, CreatureCapabilities kind, CreatureCapabilities? other, RatingTables tables)
+    {
         Span<GroupMember> pack = other is null
-            ? [GroupMember.Of(sheet, kind, tables.Times, tables.Paces, 2)]
-            : [GroupMember.Of(sheet, kind, tables.Times, tables.Paces, 2), GroupMember.Of(sheet, other, tables.Times, tables.Paces)];
+            ? [GroupMember.Of(him, kind, tables.Times, tables.Paces, 2)]
+            : [GroupMember.Of(him, kind, tables.Times, tables.Paces, 2), GroupMember.Of(him, other, tables.Times, tables.Paces)];
         foreach (var m in pack)
         {
             if (!m.Rating.Rated)
@@ -190,7 +188,7 @@ internal static class DailyHuntReadiness
             }
         }
 
-        var risk = RatedSpotHer.Unbeatable(sheet, pack, tables.Times, tables.Paces).DeathTailHealed;
+        var risk = RatedSpotHer.Unbeatable(him, pack, tables.Times, tables.Paces).DeathTailHealed;
         return risk <= GroundPickRule.DeathBar ? null
             : string.Create(CultureInfo.InvariantCulture, $"the hunt's group carries a {risk:P1} chance of death even with healing");
     }

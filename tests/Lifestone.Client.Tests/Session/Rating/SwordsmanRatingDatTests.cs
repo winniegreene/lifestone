@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
@@ -226,6 +227,37 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         {
             Stamina = new StaminaCost(best.StaminaPerKill, one.Incoming.StaminaPerSecond, one.Incoming.SpentPerSecond, best.SpentPerSecond > 0 ? one.Rating.Health / best.SpentPerSecond : double.PositiveInfinity),
         };
+    }
+
+    /// <summary>An early daily asks his swing what it asks a mage's bolt: that it lands often enough, and that two of the hunt's creature, and the other kind of a mixed hunt, do not kill him.</summary>
+    [RequiresDatsTheory]
+    [InlineData(40, 235u, 0u, null)]
+    [InlineData(30, TuskerGuard, 0u, null)]
+    [InlineData(20, TuskerGuard, 0u, "a swing lands on the Tusker Guard 28.3 % of the time, too rarely for the hunt")]
+    [InlineData(40, 35389u, 0u, "no figure is known of a swing at the Mosswart Townsfolk")] // it may hold armour
+    [InlineData(60, 22506u, 22747u, "the hunt's group carries a 100.0 % chance of death even with healing")] // two Iron Spined Chitticks and a Reaper
+    public void An_early_daily_is_judged_by_his_swing(int level, uint target, uint companion, string? refused)
+    {
+        Assert.Equal(refused, Client.Session.Autopilot.DailyHuntReadiness.SwingRefusal(Him(level), Kind(target), companion == 0 ? null : Kind(companion), RatingTables.FromDats(fixture.Dats, string.Empty)));
+    }
+
+    /// <summary>An outfit's fast score rests one who swings by his stamina, which comes back twice as fast in peace (<c>GetStanceMod</c>), and by his kit for the health the fight left missing.</summary>
+    [RequiresDatsFact]
+    public void An_outfit_is_scored_with_his_rests()
+    {
+        var him = Him(40);
+        var pack = Pack(him, TuskerGuard, 3);
+        RatedSpotHer.ForFight(him, pack, Times, Paces);
+        var start = FightStart.Full(him, 0);
+        var fight = GroupRating.Of(him, pack, start, GroundPickBar);
+
+        var score = OutfitScore.Fast(him, pack, start);
+
+        var kit = him.Swing!.HealAgainst(fight.HealthLost / fight.Seconds, 0, him.HealthMax);
+        var rest = ((him.StaminaMax - fight.StaminaLeft) / (2 * him.StaminaRegen)) + (fight.HealthLost / kit.PerSecond);
+        Assert.Equal((FightVerdict.WinClean, true), (fight.Verdict, score.Survives));
+        Assert.Equal(3 * pack[0].Rating.Best.XpPerKill * 3600 / (fight.Seconds + rest), score.XpPerHour, 3);
+        Assert.Contains(" stamina and ", score.Why, StringComparison.Ordinal);
     }
 
     /// <summary>A build that may hold armour or a shield has no figure, only a ceiling (<c>SwingAnswer.DamagePerSecond</c>): it is rated as a creature he does not beat, by name.</summary>
