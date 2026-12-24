@@ -326,13 +326,13 @@ public sealed partial class BuffBotStationTests
                 return;
             }
 
-            if (AlwaysNeedsCredit || (T.R.H.State.Self.Qualities.Level >= BuffBotWire.FeeLevel && Credits == 0))
+            var paid = T.R.H.State.Self.Qualities.Level >= BuffBotWire.FeeLevel && !BuffBotWire.WaivesFee(T.R.H.State.Self.Name, profile);
+            if (AlwaysNeedsCredit || (paid && Credits == 0))
             {
                 After(first, () => Tell(BuffBotWire.NeedCredit));
                 return;
             }
 
-            var paid = T.R.H.State.Self.Qualities.Level >= BuffBotWire.FeeLevel;
             if (paid)
             {
                 Credits--;

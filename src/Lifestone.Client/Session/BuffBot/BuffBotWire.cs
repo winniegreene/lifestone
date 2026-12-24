@@ -274,6 +274,10 @@ public static class BuffBotWire
     /// </summary>
     public const int FeeLevel = 60;
 
+    /// <summary>Koji and the requesting client agree on Wren's free rounds, including both names for Sword.</summary>
+    public static bool WaivesFee(string? character, BuffBotProfile profile) =>
+        character == Credentials.TestAccounts.WrenCharacter && (profile == Sword || WorkshopProfiles.Contains(profile));
+
     /// <summary>The ware a credit is bought with: the Platinum Scarab (weenie 8897), the scarab of the bot's level VII formula, so a scarab given feeds the bot's own casting.</summary>
     public const uint FeeWcid = 8897;
 

@@ -380,7 +380,8 @@ section of [session.md](session.md).
   seven protections, Armor, the three defenses, health and stamina recovery, Run, Jump and Arcane Lore.
   Koji also casts the level VII Blood Drinker, Heart Seeker, Swift Killer and Defender auras on the
   fighter. The sword stays in the fighter's hands. Armor enchantments remain the fighter's job.
-  The usual price applies. Other hunters still get `all` by default.
+  Koji gives Wren the Blurry this round for free. Other fighters pay the usual price.
+  The default hunting word remains `all`.
 - **Koji's spellbook** includes ACE's player spells and those taught by world scrolls. His kit
   supplies components only for his configured rounds, his own buffs and portal work. On an existing
   Koji, `--scenario=bot-spells --account=buffbot` teaches missing spells while his desk is offline

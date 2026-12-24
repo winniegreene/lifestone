@@ -20,6 +20,20 @@ public sealed partial class BuffBotStationTests
     private static string CreditsRead(Match f) => f.Groups["credits"].Value;
 
     [Fact]
+    public void Wren_asks_for_sword_directly_without_a_credit_or_scarab()
+    {
+        var bot = new Bot { Profile = BuffBotWire.Sword };
+        bot.T.R.H.State.Self.Name = "Wren the Blurry";
+        bot.Level(BuffBotWire.FeeLevel);
+        var (run, status, f) = bot.Run();
+
+        Assert.True(status == ScenarioStatus.Succeeded && run.Ok, run.Failure + " / " + run.VerdictFields());
+        Assert.Equal(("free", "-", 0), (Fee(f), CreditsRead(f), Int(f, "gave")));
+        Assert.Equal(["sword"], bot.Heard.Select(h => h.Text));
+        Assert.Empty(bot.Given);
+    }
+
+    [Fact]
     public void Under_level_60_the_round_is_free_no_credit_is_asked_and_no_scarab_is_given()
     {
         var bot = new Bot();

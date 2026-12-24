@@ -62,7 +62,9 @@ showing her data. An older client may provide only the summary. Offline readings
 
 In Holtburg, Koji stands at (74.5, 6.0) and Wren at (74.5, 3.5) in cell `0xA9B40019`. Both face 50° northeast toward the lifestone. Wren is 2.5 metres behind and to Koji's right, clear of his two portal locations. After work or shopping each returns to their own spot and heading.
 
-Wren checks Koji's actual distance before whispering. She requests `leadership` on arrival and hourly, retrying a missed cast. Before an armor job she whispers `armor-tinkering` and checks for Focus, Endurance and Armor Tinkering Expertise. For a caster she whispers `weapon-tinkering` and checks for Focus, Strength and Weapon Tinkering Expertise (Koga's Boon). Koji waives his fee for these three requests from Wren alone. The spell identities and durations are checked against the retail spell table in BuffBotSpellsDatTests.
+Wren checks Koji's actual distance before whispering. She requests `leadership` on arrival and hourly, retrying a missed cast. Before an armor job she whispers `armor-tinkering` and checks for Focus, Endurance and Armor Tinkering Expertise. For a caster she whispers `weapon-tinkering` and checks for Focus, Strength and Weapon Tinkering Expertise (Koga's Boon). The spell identities and durations are checked against the retail spell table in BuffBotSpellsDatTests.
+
+Koji waives his fee for Wren's three workshop requests and for her `sword` round (also called `melee`). She can ask for the combat buffs before an outing without a Platinum Scarab. Any credits she already has stay in her account. Her other hunting requests follow the usual fee rules.
 
 At Koji's stop, Qwinnie gives Wren full bags. She keeps overflow and partial bags. Bag IDs count once across both characters. Other banking is unchanged. The pair records an outstanding transfer before unequipping an item and records the attempt before applying salvage. On an interrupted attempt, inspect the item before returning it and never repeat the roll.
 

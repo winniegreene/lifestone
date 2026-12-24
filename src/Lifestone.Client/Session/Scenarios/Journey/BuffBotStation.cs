@@ -493,8 +493,9 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             Require(at is not null, $"buff-bot: absent: {BuffBotWire.Name} (a player of that name on landblock 0x{BuffBotWire.Landblock:X4}) is not in view within {BuffBotStation.FindSeconds:0} s of {Where()}: he stands there while his own client runs (--scenario=bot-run)");
             BuffBotRule.Read(profile, S.State.Self.Qualities, S.Clock.Now, _reads);
             var level = S.State.Self.Qualities.Level;
-            _pays = BuffBotRule.Pays(level);
-            Log(string.Create(CultureInfo.InvariantCulture, $"check before: {BuffBotWire.Name} stands in cell 0x{at!.Value.CellId:X8} ({at.Value.Origin.X:0.#}, {at.Value.Origin.Y:0.#}); the profile '{profile.Key}' has {_lines} lines, {BuffBotRule.CountWith(_reads, 1)} of them up, the least {BuffBotRule.MinRemaining(_reads):0} s left; level {level}: {(_pays ? $"a round costs a credit (the fee from level {BuffBotWire.FeeLevel}), {Held()} {BuffBotWire.FeeName}(s) in the pack" : $"a round is free (under level {BuffBotWire.FeeLevel})")}"));
+            var waived = BuffBotWire.WaivesFee(S.State.Self.Name, profile);
+            _pays = BuffBotRule.Pays(level) && !waived;
+            Log(string.Create(CultureInfo.InvariantCulture, $"check before: {BuffBotWire.Name} stands in cell 0x{at!.Value.CellId:X8} ({at.Value.Origin.X:0.#}, {at.Value.Origin.Y:0.#}); the profile '{profile.Key}' has {_lines} lines, {BuffBotRule.CountWith(_reads, 1)} of them up, the least {BuffBotRule.MinRemaining(_reads):0} s left; level {level}: {(_pays ? $"a round costs a credit (the fee from level {BuffBotWire.FeeLevel}), {Held()} {BuffBotWire.FeeName}(s) in the pack" : waived ? "fee waived for Wren" : $"a round is free (under level {BuffBotWire.FeeLevel})")}"));
 
             // D138, a fallback: the bot off its post is at the shop for tapers (in normal play she is gone before it leaves).
             if (BuffBotRule.Away(at.Value))
