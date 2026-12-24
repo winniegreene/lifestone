@@ -1,7 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
-using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Autopilot;
@@ -39,6 +38,7 @@ public sealed class SecondWindTests
         if (hunt)
         {
             Assert.Contains($"wind_casts={did.Casts} wind_fizzles=0 wind_health={did.Took} wind_stamina={did.Gave} wind_s=", rig.Fight!.VerdictFields(), StringComparison.Ordinal);
+            Assert.Contains($" health_min={WindRig.Health}", rig.Fight.VerdictFields(), StringComparison.Ordinal); // nothing hit him
         }
     }
 
@@ -81,7 +81,10 @@ public sealed class SecondWindTests
         }
     }
 
-    /// <summary>A walk that halts the keeper in the middle: the cast in flight finishes, his hands come back, and no kit is used for it. One whose hunt is gone altogether is over, and the watch over his hands gives them back.</summary>
+    /// <summary>
+    /// A walk that halts the keeper in the middle: the cast in flight finishes, his hands come back, and no kit is used for it. One whose hunt is gone altogether is over, and the watch over his hands gives them back. The health
+    /// that nothing healed is gone for his lines then.
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -104,7 +107,9 @@ public sealed class SecondWindTests
         }
 
         Assert.Equal((1, 0), (rig.Wind.Moves, rig.KitsUsed));
-        Assert.True(OwnHealthSpent.TryLevels(rig.P.View, out var read, out _) && read == WindRig.Health);
+        Assert.True(OwnHealthSpent.TryLevels(rig.P.View, out var read, out _));
+        Assert.Equal(rig.Vital(MageTemplate.MaxHealth, out _), read);
+        Assert.True(read < WindRig.Health);
     }
 
     /// <summary>A sword or a shield that the server does not let go of: nothing is cast, his hands are as they were, he rests, and the next try waits.</summary>
@@ -122,6 +127,113 @@ public sealed class SecondWindTests
         _ = rig.Run(() => false, 20);
         Assert.True(rig.Rests && rig.HandsFull);
         Assert.Equal((0, 1, 1), (rig.Casts.Count, rig.Wind.Moves, rig.Lines("no such cast for 60 s")));
+        Assert.Equal((0, hunt ? 1 : 0), (rig.Lines("ended: he turned health into stamina"), rig.Lines("ended: he turned no health into stamina: the caster did not come to his hand")));
+    }
+
+    /// <summary>One slow answer of the server after another moves the price of his hands by a fifth of that swap, and one that failed moves it not at all: the next empty bar sends him to the spell again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_slow_swap_does_not_price_the_spell_out(bool hunt)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        var seed = rig.Wind.HandSeconds;
+        Assert.True(rig.Run(() => rig.Wind.Moves > 0, each: () => rig.P.Hands.Answers = rig.P.Now % 3 < 0.1));
+        Assert.True(rig.Wind.Last is { Did.Casts: > 0, Did.Seconds: > 15 }, $"{rig.Wind.Last}");
+        Assert.InRange(rig.Wind.HandSeconds, seed + 1, seed + 5);
+
+        (rig.P.Hands.Answers, var casts) = (true, rig.Casts.Count);
+        _ = rig.Run(() => false, 20);
+        rig.Spent();
+        Assert.True(rig.Run(() => rig.Casts.Count > casts, 30), string.Join("\n", rig.P.R.H.Log.Lines.TakeLast(5)));
+    }
+
+    /// <summary>Hands that are not filled again after the casts end no heal: his kits give the health back all the same.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_swap_that_fails_after_the_casts_leaves_his_health_healed(bool hunt)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        Assert.True(rig.Run(() => rig.Wind.Totals.Casts > 0));
+        _ = rig.P.Hands.RefusesPack.Add(HandItem.TrainingWand.Name);
+        Assert.True(rig.Run(() => rig.Wind.Moves > 0));
+        Assert.Contains("his hands were not filled again", rig.Wind.Last.Why, StringComparison.Ordinal);
+        Assert.True(rig.KitsUsed > 0 && rig.Vital(MageTemplate.MaxHealth, out var most) * 100 >= most * 80);
+    }
+
+    /// <summary>
+    /// A creature that comes near ends the move with his health not healed. From there on his lines read what he has left, and the emergency's kit follows at once: the hunt's own, and the guard's on a walk.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_move_that_a_creature_ends_leaves_him_to_the_emergency(bool hunt)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        Assert.True(rig.Run(() => rig.Wind.Totals.Casts > 0));
+        rig.Comes(0x80007009, 80);
+        Assert.True(rig.Run(() => rig.Wind.Moves > 0, 20));
+        var left = rig.Vital(MageTemplate.MaxHealth, out var most);
+        Assert.True(left * 2 < most && rig.HandsFull, $"health {left} of {most}");
+        Assert.Equal(0, rig.KitsUsed);
+
+        var guard = rig.Guard();
+        rig.Instead = hunt ? null : now => guard.Step(rig.P.View, now, "travel");
+        Assert.True(rig.Run(() => rig.KitsUsed > 0, 10), "no kit follows");
+    }
+
+    /// <summary>
+    /// The last half of a kit is kept for his fights, and he gives no more health than the uses over it give back: an average use heals him 51. With none over it the spell waits, the log says so, and he rests.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 10, 0)]
+    [InlineData(false, 10, 0)]
+    [InlineData(true, 11, 1)]
+    [InlineData(false, 11, 1)]
+    [InlineData(true, 12, 2)]
+    [InlineData(false, 12, 2)]
+    [InlineData(true, 20, 4)]
+    [InlineData(false, 20, 4)]
+    public void He_gives_what_his_kits_give_back_and_keeps_half_a_kit(bool hunt, int uses, int casts)
+    {
+        var rig = new WindRig(hunt, [WindRig.First], kits: uses);
+        Assert.True(rig.Run(() => casts == 0 ? rig.Rests : rig.Wind.Moves > 0));
+        _ = rig.Run(() => casts > 0, 20);
+        Assert.Equal(casts, rig.Casts.Count);
+        Assert.InRange(rig.KitsUsed, casts > 0 ? 1 : 0, uses - 10);
+        Assert.Equal(casts > 0 ? 1 : 0, rig.Lines($"by kits, {uses - rig.KitsUsed} uses left, 10 of them kept for his fights)"));
+        Assert.True(casts > 0 || rig.Lines("the spell waits: 10 of the 10 uses left of his kits are kept for his fights: ") == 1);
+        Assert.True(rig.Vital(MageTemplate.MaxHealth, out var most) * 100 >= most * 60, "under the emergency's line");
+    }
+
+    /// <summary>His health alone calls for a rest, with stamina over its own line: it comes back before his health does, and he gives none of that for it.</summary>
+    [Theory]
+    [InlineData(true, 100u)]
+    [InlineData(false, 140u)] // the kits of a walk take some of it
+    public void Low_health_alone_sends_him_to_no_spell(bool hunt, uint stamina)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        rig.P.Caster.SetVitals(WindRig.Mana, stamina);
+        rig.P.Caster.SetHealth(60);
+        _ = rig.Run(() => false, 30);
+        Assert.Empty(rig.Casts);
+    }
+
+    /// <summary>The blow he keeps health for is one on him as he fights, also with his shield in the pack for the next cast.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_blow_he_keeps_health_for_meets_his_shield(bool hunt)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        var (blow, open) = (rig.Wind.LargestBlow(rig.P.View, rig.P.Now), 0);
+        Assert.True(rig.Run(() => rig.Wind.Moves > 0, each: () =>
+        {
+            open += rig.HandsFull ? 0 : 1;
+            Assert.Equal(blow, rig.Wind.LargestBlow(rig.P.View, rig.P.Now), 9);
+        }));
+        Assert.True(open > 0);
     }
 
     /// <summary>The mana that a due line of his own needs is not free for the spell. The line cast, or paid for beside it, the spell goes.</summary>
@@ -194,7 +306,7 @@ public sealed class SecondWindTests
             fell = Math.Min(fell, trend.TryRead(rig.P.Now, out var slope, out _) ? slope : 0);
             lowest = Math.Min(lowest, rig.Vital(MageTemplate.MaxHealth, out _));
             Assert.True(OwnHealthSpent.TryLevels(rig.P.View, out var read, out _));
-            Assert.True(read >= before, $"the lines read {read} of {before}");
+            Assert.True(read >= before || rig.Wind.Moves > 0, $"the lines read {read} of {before}");
         }));
         Assert.True(lowest < before);
         Assert.Equal(0.0, fell, 6);
@@ -211,8 +323,7 @@ public sealed class SecondWindTests
     {
         var rig = new WindRig(hunt, [WindRig.First]);
         rig.P.Caster.SetHealth(WindRig.Health * 6 / 10);
-        var ground = GroundCatalog.Get("holtburg-redoubt");
-        var guard = new AutopilotVitalsGuard(rig.P.Caster.Table, ground, new AutopilotOptions(), 0.9, new HostileWatch(rig.P.View, ground, 20), rig.P.R.H.Log);
+        var guard = rig.Guard();
         var (woken, lowest) = (0, WindRig.Health);
         bool Wakes() => guard.Step(rig.P.View, rig.P.Now, "travel") || guard.Holding || guard.RaceLost || guard.NothingPaid;
         Assert.True(rig.Run(() => rig.Wind.Moves > 0, each: () =>

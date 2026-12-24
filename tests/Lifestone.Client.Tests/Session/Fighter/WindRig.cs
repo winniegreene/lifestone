@@ -1,7 +1,9 @@
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Recording;
 using Lifestone.Client.Session.Scenarios;
@@ -67,8 +69,7 @@ internal sealed class WindRig
         if (met)
         {
             // it is dead, and he knows what the blows of its kind take
-            var skulker = ReducerHarness.Create(0x80007001, ReducerHarness.Stamps(), ReducerHarness.Position(0x7F7F0101, 70), name: "Drudge Skulker", itemType: 0x10);
-            h.Reducer.OnCreateObject(h.Context, skulker with { Weenie = skulker.Weenie with { WeenieClassId = 7, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
+            Comes(0x80007001, 70);
             Assert.InRange(Wind.LargestBlow(P.View, P.Now), 1, 30);
             h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(0x80007001, 1));
         }
@@ -106,6 +107,28 @@ internal sealed class WindRig
     {
         Assert.True(Wind.InFight(P.View, P.Caster.Table, P.R.H.Log, P.Now).Count > 0);
         Wind.Call(P.Now);
+    }
+
+    /// <summary>A Drudge Skulker comes into sight at <paramref name="x"/>. He stands at 60.</summary>
+    public void Comes(uint guid, float x)
+    {
+        var h = P.R.H.R;
+        var skulker = ReducerHarness.Create(guid, ReducerHarness.Stamps(), ReducerHarness.Position(0x7F7F0101, x), name: "Drudge Skulker", itemType: 0x10);
+        h.Reducer.OnCreateObject(h.Context, skulker with { Weenie = skulker.Weenie with { WeenieClassId = 7, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
+    }
+
+    /// <summary>The guard of every walk, trip and quest.</summary>
+    public AutopilotVitalsGuard Guard()
+    {
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        return new AutopilotVitalsGuard(P.Caster.Table, ground, new AutopilotOptions(), 0.9, new HostileWatch(P.View, ground, 20), P.R.H.Log);
+    }
+
+    /// <summary>His stamina is spent and his health and mana are full once more.</summary>
+    public void Spent()
+    {
+        P.Caster.SetVitals(Mana, 0);
+        P.Caster.SetHealth(Health);
     }
 
     public void Hit() => P.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.03, 5, 4, false, 0));
