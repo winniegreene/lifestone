@@ -1066,6 +1066,7 @@ public static partial class AutopilotSettingsFile
         settings.SalvageWants[SalvageMaterials.ByName("Steel")!.Id] = new SalvageWant(8, 16);
         settings.SalvageWants[SalvageMaterials.ByName("Green Garnet")!.Id] = new SalvageWant(8, 6);
         settings.SalvageWants[SalvageMaterials.ByName("Red Garnet")!.Id] = new SalvageWant(6, 20);
+        settings.SalvageWants[SalvageMaterials.ByName("White Sapphire")!.Id] = new SalvageWant(6, 9);
         settings.SalvageWants[SalvageMaterials.ByName("Opal")!.Id] = new SalvageWant(8, 2);
         settings.SalvageWants[SalvageMaterials.ByName("Zircon")!.Id] = new SalvageWant(6, 9);
         settings.SalvageWants[SalvageMaterials.ByName("Linen")!.Id] = new SalvageWant(8, 2);

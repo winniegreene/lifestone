@@ -22,6 +22,12 @@ public sealed class WrenStorageTests
 
     [Theory]
     [InlineData(31823, 16, 6, 1, 0, 0, 0, true)]
+    [InlineData(31821, 4, 5, 1, 0, 0, 0, true)]
+    [InlineData(29260, 4, 5, 3, 0, 0, 0, true)]
+    [InlineData(37225, 4, 5, 7, 0, 0, 0, true)]
+    [InlineData(37225, 4, 5, 6, 0, 0, 0, false)]
+    [InlineData(31821, 16, 5, 4, 8, 6, 0, false)]
+    [InlineData(31823, 4, 5, 4, 8, 6, 0, false)]
     [InlineData(29262, 16, 1, 0, 8, 6, 1, false)]
     [InlineData(29262, 16, 7, 3, 7, 5, 0, true)]
     [InlineData(31823, 16, 7, 2, 7, 6, 0, false)]
@@ -37,6 +43,18 @@ public sealed class WrenStorageTests
     public void Only_qualifying_bases_enter_the_reserve(int wcid, int element, int work, int bonus, int defence, int mana, int useful, bool keep)
     {
         Assert.Equal(keep, WrenCasters.Rate(1, (uint)wcid, element, work, bonus, defence, mana, useful) != null);
+    }
+
+    [Fact]
+    public void Blunt_spares_can_displace_fire_even_when_the_fire_shortlist_is_full()
+    {
+        var fire = Enumerable.Range(1, 10).Select(i => WrenCasters.Rate((uint)i, 31823, 16, 3, 8, 8, 6, 1)!);
+        var blunt = Enumerable.Range(11, 10).Select(i => WrenCasters.Rate((uint)i, 31821, 4, 5, 2, 2, 1, 0)!);
+        var mixed = WrenCasters.Best(fire.Concat(blunt));
+        Assert.Equal(10, mixed.Count);
+        Assert.Equal(5, mixed.Count(c => c.Element == WrenCasters.Bludgeon));
+        Assert.Equal(9, WrenCasters.Best(fire.Append(blunt.First())).Count(c => c.Element == WrenCasters.Fire));
+        Assert.Equal(mixed, WrenCasters.Best(blunt.Concat(fire)));
     }
 
     [Theory]
@@ -246,7 +264,25 @@ public sealed class WrenStorageTests
     }
 
     [Fact]
-    public void All_89_bags_fit_and_a_restart_has_nothing_to_move()
+    public void Rending_uses_only_a_full_bag_of_the_matching_material()
+    {
+        var rig = new VendorRig();
+        var red = Bag(rig, "Red Garnet", VendorRig.Player, 10);
+        Bag(rig, "Sapphire", VendorRig.Player, 10);
+        Bag(rig, "White Sapphire", VendorRig.Player, 10, 99);
+        rig.Tick();
+        Assert.Equal(0u, WrenCasters.BestBag(WrenWorkshop.Stock(rig.State), 4).Guid);
+        Bag(rig, "White Sapphire", VendorRig.Player, 6);
+        var white = Bag(rig, "White Sapphire", VendorRig.Player, 8);
+        rig.Tick();
+        var stock = WrenWorkshop.Stock(rig.State);
+        Assert.Equal(white, WrenCasters.BestBag(stock, 4).Guid);
+        Assert.Equal(red, WrenCasters.BestBag(stock, 16).Guid);
+        Assert.Equal(21086u, WrenCasters.MaterialFor(4).BagWcid);
+    }
+
+    [Fact]
+    public void All_98_bags_fit_and_a_restart_has_nothing_to_move()
     {
         var rig = new VendorRig();
         for (var i = 0; i < 6; i++) Pack(rig);
@@ -259,20 +295,20 @@ public sealed class WrenStorageTests
         rig.Tick();
 
         Assert.Null(WrenStorage.Order(state));
-        Assert.Equal(89, WrenWorkshop.Stock(state).Count);
-        Assert.Equal(89, Sort(state));
+        Assert.Equal(98, WrenWorkshop.Stock(state).Count);
+        Assert.Equal(98, Sort(state));
         Assert.Equal(0, Sort(state));
         var inv = state.Self.Inventory;
         Assert.Empty(inv.ItemsIn(focus));
         Assert.Equal(InventoryPlaceKind.MainPack, inv.Find(partial).Kind);
         var stock = WrenWorkshop.Stock(state).ToDictionary(b => b.Guid);
         var packs = PackLayout.SidePacks(state);
-        Assert.Equal([24, 19, 20, 8, 18, 0], packs.Select(p => p.Count));
+        Assert.Equal([24, 19, 20, 17, 18, 0], packs.Select(p => p.Count));
         string[] Names(int index) => [.. inv.ItemsIn(packs[index].Guid).Select(e => stock[e.Guid].Material.Name).Distinct()];
         Assert.Equal(["Peridot"], Names(0));
         Assert.Equal(["Peridot", "Yellow Topaz", "Zircon"], Names(1));
         Assert.Equal(["Red Garnet"], Names(2));
-        Assert.Equal(["Green Garnet", "Opal"], Names(3));
+        Assert.Equal(["Green Garnet", "Opal", "White Sapphire"], Names(3));
         Assert.Equal(["Linen", "Steel"], Names(4));
         foreach (var pack in packs)
             foreach (var group in inv.ItemsIn(pack.Guid).Select(e => stock[e.Guid]).GroupBy(b => b.Material))

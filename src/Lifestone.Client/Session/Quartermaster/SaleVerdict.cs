@@ -93,7 +93,7 @@ public sealed record SaleContext
     /// <summary>Why her gear rules need a caster (<see cref="CasterKeep"/>, by guid), or null when they do not.</summary>
     public required Func<uint, string?> CasterNeed { get; init; }
 
-    /// <summary>A Fire Rending spare for Wren. The handoff checks all other sale rules independently.</summary>
+    /// <summary>A rending spare for Wren. The handoff checks all other sale rules independently.</summary>
     public Func<WorldObject, bool> FireReserve { get; init; } = static _ => false;
 
     /// <summary>Armor for Wren to wear while tinkering, after Qwinnie's own wardrobe has first choice.</summary>
@@ -521,7 +521,7 @@ public static class SaleVerdict
             }
             if (book.FireReserve(item))
             {
-                return Row("fire-reserve", SaleStep.KeptAside, "Fire Rending spare for Wren");
+                return Row("fire-reserve", SaleStep.KeptAside, "rending spare for Wren");
             }
         }
         else

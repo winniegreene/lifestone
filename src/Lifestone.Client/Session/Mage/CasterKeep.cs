@@ -139,18 +139,26 @@ public static class CasterKeep
         }
 
         var verdicts = Choose(facts, elements, floorElement, Score, spend);
-        if (WrenCasters.Active(state))
+        if (!WrenCasters.Active(state)) return verdicts;
+        foreach (var element in new[] { WrenCasters.Fire, WrenCasters.Bludgeon })
         {
-            // The wielded caster normally claims its element. Keep a better fire implement
+            // The wielded caster normally claims its element. Keep a better implement
             // through the next equip review, including a freshly returned imbue.
-            var best = facts.Where(x => x.Read && x.Usable && (x.Element == WrenCasters.Fire ||
-                WarFactor.RendsFire(held.First(h => h.Item.Guid == x.Guid).Appraisal!)))
-                .OrderByDescending(x => Score(WrenCasters.Fire, x.Guid)).ThenByDescending(x => x.Wielded).ThenBy(x => x.Guid).FirstOrDefault();
-            var index = verdicts.FindIndex(v => v.Guid == best.Guid && v.KeptFor == null);
-            if (index >= 0)
+            var ranked = facts.Where(x => x.Read && ((x.Usable && x.Element == element) ||
+                WarFactor.Rends(held.First(h => h.Item.Guid == x.Guid).Appraisal!, element)))
+                .OrderByDescending(x => Score(element, x.Guid)).ThenByDescending(x => x.Wielded).ThenBy(x => x.Guid);
+            // The current ground's spending plan may not cover a returned off-element
+            // upgrade. Save the leading rend until she can wield it, plus a usable backup.
+            foreach (var best in ranked.DistinctBy(x => x.Usable))
             {
-                const string reason = "best usable fire caster for review";
-                verdicts[index] = verdicts[index] with { KeptFor = reason, Line = $"'{best.Name}' 0x{best.Guid:X8}: {reason}" };
+                var index = verdicts.FindIndex(v => v.Guid == best.Guid && v.KeptFor == null);
+                if (index >= 0)
+                {
+                    var reason = best.Usable ? $"best usable {CasterTerms.ElementName(element)} caster for review"
+                        : $"stronger {CasterTerms.ElementName(element)} rending caster awaiting wield requirements";
+                    verdicts[index] = verdicts[index] with { KeptFor = reason, Line = $"'{best.Name}' 0x{best.Guid:X8}: {reason}" };
+                }
+                if (best.Usable) break;
             }
         }
         return verdicts;

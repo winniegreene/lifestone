@@ -11,7 +11,7 @@ EVENT = re.compile(
 COLUMNS = ("eligible", "collected", "salvaged", "retained", "dropped", "missed",
            "planned", "queued", "unconfirmed")
 MATERIALS = {"34": "Peridot", "64": "Steel", "23": "Green Garnet", "35": "Red Garnet",
-             "33": "Opal", "50": "Zircon", "4": "Linen", "49": "Yellow Topaz"}
+             "33": "Opal", "50": "Zircon", "4": "Linen", "49": "Yellow Topaz", "47": "White Sapphire"}
 
 
 def reconcile(lines):

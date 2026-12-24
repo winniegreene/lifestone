@@ -11,7 +11,7 @@ namespace Lifestone.Client.Session.Mage;
 /// WorldObject_Weapon.cs:382-401 @95ef426d);</item>
 /// <item>a quest weapon's resistance cleaving on its ResistanceModifierType: the bolt strikes as if the target had a vulnerability of 1 + ResistanceModifier (an absent modifier is ACE's 1), a factor on the target's own
 /// resistance (<c>GetWeaponResistanceModifier</c>, WorldObject_Weapon.cs:461-486; <c>Creature.GetResistanceMod</c>, Creature_Properties.cs:132-135, 185-205);</item>
-/// <item>Fire Rending on fire spells uses base War Magic divided by 144, capped at 2.5. The stronger of fixed cleaving and rending wins (WorldObject_Weapon.cs:461-486, 717-739, 812-823).</item>
+/// <item>Matching Fire or Bludgeon Rending uses base War Magic divided by 144, capped at 2.5. The stronger of fixed cleaving and rending wins (WorldObject_Weapon.cs:461-486, 717-739, 812-823).</item>
 /// <item>the mastery bonus x1.05 on every spell, which a caster that is tough to master lacks (SpellProjectile.cs:735, WorldObject_Weapon.cs:1012-1023): the same on every line, so it moves no choice.</item>
 /// </list>
 /// A plain caster (no element, no cleaving, masterable) is x1 on every line: the fight's choice with one in hand is the choice of before.
@@ -24,8 +24,10 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Tough">The caster is tough to master: no mastery bonus.</param>
 public readonly record struct WarFactor(bool OnElement, double Elemental, double ElementalAdd, bool Cleaves, double Cleave, bool Tough)
 {
-    private const int FireRending = 0x0200;
-    internal static bool RendsFire(Appraisal a) => ((a.Int(179) ?? 0) & FireRending) != 0;
+    // ACE WorldObject_Weapon.GetRendDamageType, ImbuedEffectType and DamageType.
+    private static int RendingBit(uint element) => element switch { 16 => 0x0200, 4 => 0x0020, _ => 0 };
+    internal static bool Rends(Appraisal a, uint element) => ((a.Int(179) ?? 0) & RendingBit(element)) != 0;
+    internal static bool RendsFire(Appraisal a) => Rends(a, 16);
 
     /// <summary>The whole factor against a plain caster she has mastered.</summary>
     public double Value => (OnElement ? 1.0 + (Elemental - 1.0 + ElementalAdd) : 1.0) * Cleave * (Tough ? 1.0 / GearScore.MasteryBonus : 1.0);
@@ -51,8 +53,8 @@ public readonly record struct WarFactor(bool OnElement, double Elemental, double
         bool tough, uint element, int imbue, int baseWar)
     {
         // ACE 95ef426d WorldObject_Weapon.GetWeaponResistanceModifier / GetRendingMod.
-        // Compare to fixed cleaving, never multiply the two. ImbuedEffectType.FireRending is 0x0200.
-        if (element == 16 && (imbue & FireRending) != 0)
+        // Compare to fixed cleaving, never multiply the two.
+        if ((imbue & RendingBit(element)) != 0)
         {
             cleave = Math.Max(cleave, Math.Clamp(baseWar / 144.0, 1.0, 2.5));
             cleaves |= cleave > 1;
@@ -160,7 +162,7 @@ public sealed class CasterWar
     /// <param name="name">Its name, or null.</param>
     /// <param name="a">Its appraisal.</param>
     /// <param name="fold">Her live auras and the caster she wields.</param>
-    /// <param name="baseWar">Base War Magic for Fire Rending.</param>
+    /// <param name="baseWar">Base War Magic for resistance rending.</param>
     public static CasterWar Of(uint guid, string? name, Appraisal a, CasterFold fold, int baseWar = 0)
     {
         ArgumentNullException.ThrowIfNull(a);

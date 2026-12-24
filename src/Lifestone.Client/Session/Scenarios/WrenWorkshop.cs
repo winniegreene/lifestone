@@ -29,19 +29,21 @@ internal sealed class WrenWorkshop(ILogSink log)
     private uint _material;
     private double _jobStarted;
     private string? _offer;
-    private uint? _fireOffer;
+    private uint? _fireOffer, _bludgeonOffer;
     private bool? _packReady;
-    private bool _fireJob;
+    private bool _casterJob;
+    private uint _element;
+    private SalvageMaterial RendBag => WrenCasters.MaterialFor(_element);
     private (WrenGreen Order, Appraisal Face, WrenHistory.Roll Roll)? _green;
     private WrenHistory.Roll? _ordinary;
     private bool _preparedFollowups;
     private int _work;
 
-    private static bool SafeRoll(GameState state, uint target, uint bag, int work)
+    private static bool SafeRoll(GameState state, uint target, uint bag, int work, SalvageMaterial material)
     {
         var inventory = state.Self.Inventory;
         return inventory.Contains(bag) && inventory.Contains(target) && !inventory.TryGetEquipped(target, out _) &&
-            state.Objects.TryGet(bag, out var o) && o.Weenie.WeenieClassId == WrenCasters.Red.BagWcid &&
+            state.Objects.TryGet(bag, out var o) && o.Weenie.WeenieClassId == material.BagWcid &&
             o.Weenie.Structure == SalvageMaterials.BagUnits &&
             WrenCasters.Chance(WrenCasters.Skill(state.Self.Qualities), work, o.Weenie.Workmanship ?? 0) >= 0.25;
     }
@@ -104,8 +106,6 @@ internal sealed class WrenWorkshop(ILogSink log)
             o.Weenie.WeenieClassId == FoolproofPeridot).Guid;
         var peridot = stock.Where(b => b.Material == Peridot && b.Workmanship is >= 1 and <= 10).OrderByDescending(b => b.Workmanship)
             .ThenBy(b => b.Guid).FirstOrDefault();
-        var red = stock.Where(b => b.Material == WrenCasters.Red && b.Workmanship > 0)
-            .OrderByDescending(b => b.Workmanship).ThenBy(b => b.Guid).FirstOrDefault();
         var bags = Manifest(stock);
         if (_bags != bags)
         {
@@ -127,8 +127,8 @@ internal sealed class WrenWorkshop(ILogSink log)
             var approve = now < _until && inv.Contains(_crafting) && WrenOffice.Read("job") == _activeJob;
             if (_ordinary is { } follow)
                 approve &= WrenFollowups.StillSafe(session, follow, _material);
-            else if (_fireJob)
-                approve &= SafeRoll(state, _crafting, _material, _work);
+            else if (_casterJob)
+                approve &= SafeRoll(state, _crafting, _material, _work, RendBag);
             if (_green is { } green)
                 approve &= WrenOffice.Read("job") == _activeJob && WrenGreen.Read(_craftOwner, state.Self.Guid) == green.Order &&
                     green.Order.Plan(session, green.Face, green.Roll.Slot) is { } check &&
@@ -166,14 +166,21 @@ internal sealed class WrenWorkshop(ILogSink log)
                 }
                 _putAway = false;
             }
-            var available = red.Guid == 0 ? null : WrenCasters.Roster().Where(c => inv.Contains(c.Id)).ToList();
-            var best = available?.FirstOrDefault(c => SafeRoll(state, c.Id, red.Guid, c.Work))
-                ?? available?.MinBy(c => c.Work);
-            var next = WrenBuffs.InReach(state) && packReady ? best?.Id ?? 0 : 0;
-            if (next != _fireOffer)
+            var ready = WrenBuffs.InReach(state) && packReady;
+            var roster = ready ? WrenCasters.Roster() : [];
+            Offer("fire-next", WrenCasters.Fire, ref _fireOffer);
+            Offer("bludgeon-next", WrenCasters.Bludgeon, ref _bludgeonOffer);
+
+            void Offer(string key, uint element, ref uint? previous)
             {
-                WrenOffice.Publish("fire-next", next.ToString(CultureInfo.InvariantCulture));
-                _fireOffer = next;
+                var bag = WrenCasters.BestBag(stock, element);
+                var available = bag.Guid == 0 ? [] : roster.Where(c => c.Element == element && inv.Contains(c.Id)).ToList();
+                var best = available.FirstOrDefault(c => SafeRoll(state, c.Id, bag.Guid, c.Work, bag.Material))
+                    ?? available.MinBy(c => c.Work);
+                var next = best?.Id ?? 0;
+                if (previous == next) return;
+                WrenOffice.Publish(key, next.ToString(CultureInfo.InvariantCulture));
+                previous = next;
             }
         }
         if (job?.Split(' ') is not [var owner, var target, var risk] ||
@@ -188,7 +195,8 @@ internal sealed class WrenWorkshop(ILogSink log)
             _jobStarted = now;
             _crafting = item;
             _craftOwner = qwinnie;
-            _fireJob = risk == "fire";
+            _casterJob = risk is "fire" or "bludgeon";
+            _element = risk == "bludgeon" ? WrenCasters.Bludgeon : WrenCasters.Fire;
             _green = null;
             _ordinary = null;
             _preparedFollowups = false;
@@ -210,7 +218,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             }
             return Return(session, now, qwinnie, item);
         }
-        if (risk is "fire" or "return" && !WrenCasters.Roster().Any(c => c.Id == item)) return null;
+        if ((_casterJob || risk == "return") && !WrenCasters.Roster().Any(c => c.Id == item)) return null;
         if (risk == "armor-return")
         {
             if (!state.Objects.TryGet(item, out var piece) ||
@@ -229,22 +237,23 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (_inspection == null) return _inspection = session.Actions.Identify(item);
             if (!_inspection.IsCompleted) return null;
             var face = _inspection.Result?.Appraisal;
-            var candidate = _fireJob ? WrenCasters.Roster().FirstOrDefault(c => c.Id == item) : null;
-            var valid = face != null && (_fireJob
-                ? candidate != null && WrenCasters.Untouched(face) && face.Workmanship == candidate.Work &&
+            var candidate = _casterJob ? WrenCasters.Roster().FirstOrDefault(c => c.Id == item) : null;
+            var valid = face != null && (_casterJob
+                ? candidate != null && WrenCasters.Matches(candidate, _element, face) && WrenCasters.Untouched(face) && face.Workmanship == candidate.Work &&
                     state.Objects.TryGet(item, out var caster) && caster.Weenie.WeenieClassId == candidate.Wcid &&
                     (caster.ItemType & SelfEquipJudge.CasterType) != 0 && !inv.TryGetEquipped(item, out _)
                 : Eligible(face));
             if (_recipe == null && valid && WrenOffice.Read(key) == null)
             {
-                var tool = _fireJob ? red.Guid : risk == "spare" ? peridot.Guid : foolproof;
+                var rend = _casterJob ? WrenCasters.BestBag(stock, _element) : default;
+                var tool = _casterJob ? rend.Guid : risk == "spare" ? peridot.Guid : foolproof;
                 if (tool != 0 && state.Objects.TryGet(tool, out var source) &&
-                    (_fireJob ? source.Weenie.WeenieClassId == WrenCasters.Red.BagWcid : Allowed(source.Weenie.WeenieClassId, risk == "spare")))
+                    (_casterJob ? source.Weenie.WeenieClassId == RendBag.BagWcid : Allowed(source.Weenie.WeenieClassId, risk == "spare")))
                 {
-                    if (!_buffs.Ready(session, item, now, _fireJob ? BuffBotWire.WeaponTinkering : BuffBotWire.ArmorTinkering, out var request))
+                    if (!_buffs.Ready(session, item, now, _casterJob ? BuffBotWire.WeaponTinkering : BuffBotWire.ArmorTinkering, out var request))
                     {
                         if (now - _jobStarted < 65) return request;
-                        if (_fireJob)
+                        if (_casterJob)
                         {
                             WrenOffice.Publish("defer", job);
                             return null;
@@ -256,23 +265,23 @@ internal sealed class WrenWorkshop(ILogSink log)
                     if (now - _jobStarted < 80)
                     {
                         if (now < _wearAfter) return null;
-                        if (Dress(session, now, _fireJob ? WrenScenario.Weapon : WrenScenario.Armor, WrenArmor.Roster()) is { } change)
+                        if (Dress(session, now, _casterJob ? WrenScenario.Weapon : WrenScenario.Armor, WrenArmor.Roster()) is { } change)
                             return change;
                     }
-                    if (_fireJob)
+                    if (_casterJob)
                     {
                         _work = candidate!.Work;
-                        if (!SafeRoll(state, item, tool, _work))
+                        if (!SafeRoll(state, item, tool, _work, RendBag))
                         {
-                            log.Info("wren", $"Fire Rending deferred on {item:X8}, below 25% with Weapon Tinkering {WrenCasters.Skill(state.Self.Qualities)}");
+                            log.Info("wren", $"{RendBag.Name} deferred on {item:X8}, below 25% with Weapon Tinkering {WrenCasters.Skill(state.Self.Qualities)}");
                             WrenOffice.Publish("defer", job);
                             return null;
                         }
                     }
-                    var skillNow = _fireJob ? WrenCasters.Skill(state.Self.Qualities) : WrenOffice.Skill(session, WrenScenario.Armor);
+                    var skillNow = _casterJob ? WrenCasters.Skill(state.Self.Qualities) : WrenOffice.Skill(session, WrenScenario.Armor);
                     var safe = tool == foolproof;
                     var work = face!.Workmanship!.Value;
-                    var bagWork = _fireJob ? red.Workmanship : peridot.Workmanship;
+                    var bagWork = _casterJob ? rend.Workmanship : peridot.Workmanship;
                     var odds = safe ? 1.0 : WrenCasters.Chance(skillNow ?? 0, work, bagWork);
                     if (!safe && (skillNow is not > 0 || !(odds > 0)))
                     {
@@ -280,13 +289,13 @@ internal sealed class WrenWorkshop(ILogSink log)
                         _checked = true;
                         return null;
                     }
-                    var material = _fireJob ? "Red Garnet" : safe ? "Foolproof Peridot" : "Peridot";
+                    var material = _casterJob ? RendBag.Name : safe ? "Foolproof Peridot" : "Peridot";
                     var name = state.Objects.TryGet(item, out var equipment) ? equipment.Name : null;
                     if (equipment?.MaterialType is > 0 and var type && session.MaterialName(type) is { Length: > 0 } prefix &&
                         name?.Contains(prefix, StringComparison.OrdinalIgnoreCase) == false) name = $"{prefix} {name}";
                     var roll = new WrenHistory.Roll(session.Clock.Time.GetUtcNow(), item, name ?? $"0x{item:X8}",
                         work, material, safe ? null : bagWork, skillNow, odds, "unconfirmed",
-                        AutoWcid: risk is "fire" or "spare" ? equipment?.Weenie.WeenieClassId ?? 0 : 0);
+                        AutoWcid: _casterJob || risk == "spare" ? equipment?.Weenie.WeenieClassId ?? 0 : 0);
                     if (!WrenHistory.Begin(qwinnie, roll))
                     {
                         log.Warn("wren", "Cannot record a new attempt, returning the item without another roll");
@@ -308,7 +317,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (WrenOffice.Read(key) is not null)
             {
                 WrenHistory.Resolve(qwinnie, item, destroyed: false, face);
-                if (risk is "fire" or "spare" && face is { Success: true } && face.Guid == item &&
+                if ((_casterJob || risk == "spare") && face is { Success: true } && face.Guid == item &&
                     face.Int(171) is > 0 and < WrenFollowups.Limit && now - _jobStarted < 80)
                 {
                     if (Follow(session, now, face, stock) is { } action) return action;
@@ -333,35 +342,35 @@ internal sealed class WrenWorkshop(ILogSink log)
         if (history == null) return null;
         var prior = history.Where(r => r.Target == _crafting).ToArray();
         var wcid = item.Weenie.WeenieClassId;
-        var survival = WrenHistory.Survival(prior, wcid, work, used, _fireJob);
+        var survival = WrenHistory.Survival(prior, wcid, work, used, _casterJob);
         if (survival < WrenFollowups.SurvivalFloor) return null;
-        if (_fireJob
-            ? (item.ItemType & SelfEquipJudge.CasterType) == 0 || !WarFactor.RendsFire(face)
+        if (_casterJob
+            ? (item.ItemType & SelfEquipJudge.CasterType) == 0 || !WarFactor.Rends(face, _element)
             : !WornPiece.HasPeridot(face.Ints) || !WrenFollowups.SteelTarget(item.ItemType, item.Weenie.ValidLocations, face))
             return null;
 
         // Refit once when moving from Weapon to Magic Item Tinkering. Koji's weapon
         // profile already supplies Focus. Never infer the new skill from the imbue.
-        var skillId = _fireJob ? WrenScenario.MagicItem : WrenScenario.Armor;
+        var skillId = _casterJob ? WrenScenario.MagicItem : WrenScenario.Armor;
         if (!_preparedFollowups)
         {
             _preparedFollowups = true;
-            if (_fireJob) _triedArmor.Clear();
+            if (_casterJob) _triedArmor.Clear();
         }
         _checked = false;
-        if (!_buffs.Ready(session, _crafting, now, _fireJob ? BuffBotWire.WeaponTinkering : BuffBotWire.ArmorTinkering,
+        if (!_buffs.Ready(session, _crafting, now, _casterJob ? BuffBotWire.WeaponTinkering : BuffBotWire.ArmorTinkering,
             out var request)) return request;
         if (now < _wearAfter) return null;
         if (Dress(session, now, skillId, WrenArmor.Roster()) is { } change) return change;
         _checked = true;
         if (WrenOffice.Skill(session, skillId) is not { } skill) return null;
-        int? armor = _fireJob ? null : ArmourBase.Level(face);
-        var fire = _fireJob && face.Int(SelfEquipJudge.DamageTypeInt) == WrenCasters.Fire
+        int? armor = _casterJob ? null : ArmourBase.Level(face);
+        var bonus = _casterJob && face.Int(SelfEquipJudge.DamageTypeInt) == _element
             ? WrenGreen.Bonus(face, CasterFold.None) : null;
-        var mana = _fireJob ? WrenFollowups.ManaBonus(face) : 0;
-        var casting = _fireJob ? WrenFollowups.ReadCasting(_craftOwner, _crafting) : null;
+        var mana = _casterJob ? WrenFollowups.ManaBonus(face) : 0;
+        var casting = _casterJob ? WrenFollowups.ReadCasting(_craftOwner, _crafting, _element) : null;
         var available = WrenFollowups.Available(stock, WrenGreen.Read(_craftOwner, state.Self.Guid), history, _crafting);
-        var plan = WrenFollowups.Choose(available, skill, work, used, survival, armor, fire, mana, casting);
+        var plan = WrenFollowups.Choose(available, skill, work, used, survival, armor, bonus, mana, casting);
         if (plan == null)
         {
             log.Info("wren", FormattableString.Invariant($"Stopping {_crafting:X8} at {used} tinks, no worthwhile series with available bags at skill {skill} and {WrenFollowups.SurvivalFloor:P0} minimum survival"));
@@ -371,7 +380,8 @@ internal sealed class WrenWorkshop(ILogSink log)
         var material = bag.Material.Name;
         var roll = new WrenHistory.Roll(session.Clock.Time.GetUtcNow(), _crafting, prior[0].Item, work, material,
             bag.Workmanship, skill, plan.Chance, "unconfirmed", Slot: used + 1, AutoWcid: wcid,
-            ExpectedFire: material == WrenGreen.Material ? fire + 1 : null,
+            ExpectedFire: material == WrenGreen.Material && _element == WrenCasters.Fire ? bonus + 1 : null,
+            ExpectedBludgeon: material == WrenGreen.Material && _element == WrenCasters.Bludgeon ? bonus + 1 : null,
             ExpectedArmor: material == WrenFollowups.Steel ? armor + WrenFollowups.ArmorGain : null,
             ExpectedMana: material == WrenFollowups.Opal ? mana + 1 : null,
             PlannedThrough: used + plan.Count, SeriesSurvival: plan.Survival);
@@ -433,7 +443,7 @@ internal sealed class WrenWorkshop(ILogSink log)
     }
 
     // Equip only Wren's registered work clothes. Her live skill, including effects
-    // that actually activated, remains the only input to the Red Garnet safety check.
+    // that actually activated, remains the only input to the rending safety check.
     internal ActionHandle? Dress(IGameSessionView session, double now, uint skill, IReadOnlyList<WrenArmor.Piece> roster)
     {
         var state = session.State;
@@ -503,7 +513,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (string.IsNullOrEmpty(WrenOffice.Read("job")))
                 foreach (var action in WrenCasters.Deposit(session, wren, ground)) yield return action;
         }
-        foreach (var action in Service(session, wren, allowFire: true, note)) yield return action;
+        foreach (var action in Service(session, wren, allowCaster: true, note)) yield return action;
     }
 
     internal static uint BestSpare(IEnumerable<GearKeepPiece> pieces, string? offer,
@@ -523,7 +533,7 @@ internal sealed class WrenWorkshop(ILogSink log)
         return best.Piece.Guid;
     }
 
-    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowFire, Action<string>? note = null)
+    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowCaster, Action<string>? note = null)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
@@ -532,7 +542,7 @@ internal sealed class WrenWorkshop(ILogSink log)
         var job = WrenOffice.Read("job");
         uint item = 0, slot = 0;
         var resumed = !string.IsNullOrEmpty(job);
-        var green = allowFire && !resumed && WrenOffice.Paired(state) && WrenOffice.Verified(state, wren)
+        var green = allowCaster && !resumed && WrenOffice.Paired(state) && WrenOffice.Verified(state, wren)
             ? WrenGreen.Read(state.Self.Guid, wren) : null;
         if (green != null && inv.Contains(green.Target) && !wardrobe.IsPinned(green.Target) &&
             WrenHistory.Read(state.Self.Guid)?.LastOrDefault(r => r.Target == green.Target) is { Outcome: "success", Slot: < 3 })
@@ -543,7 +553,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 green.Supplied(WrenOffice.Read("bags"), green.Next(a, CasterFold.Of(state))) &&
                 !wardrobe.IsPinned(green.Target) && string.IsNullOrEmpty(WrenOffice.Read("job")) &&
                 (!inv.TryGetEquipped(green.Target, out var worn) ||
-                    (worn.Location == SelfEquipJudge.Held && WrenCasters.HasUsableFire(state, green.Target))))
+                    (worn.Location == SelfEquipJudge.Held && WrenCasters.HasUsable(state, green.Target, WrenCasters.Fire))))
             {
                 item = green.Target;
                 slot = worn.Location;
@@ -569,13 +579,13 @@ internal sealed class WrenWorkshop(ILogSink log)
                 yield return session.Actions.Give(wren, item, 1, ActionSource.Automation);
             }
         }
-        else if (allowFire && WrenCasters.Active(state) && uint.TryParse(WrenOffice.Read("fire-next"), out var next) && next != 0 &&
-            WrenCasters.Roster().Any(c => c.Id == next) && !inv.Contains(next) && WrenCasters.HasUsableFire(state, next))
+        else if (allowCaster && WrenCasters.Active(state) && WrenCasters.Requested(state) is { } next)
         {
-            item = next;
-            WrenFollowups.PublishCasting(state, item);
+            item = next.Id;
+            var mode = next.Element == WrenCasters.Bludgeon ? "bludgeon" : "fire";
+            WrenFollowups.PublishCasting(state, item, next.Element);
             WrenOffice.Publish("defer", "");
-            job = FormattableString.Invariant($"{state.Self.Guid} {item} fire");
+            job = FormattableString.Invariant($"{state.Self.Guid} {item} {mode}");
             WrenOffice.Publish("job", job);
         }
         else
@@ -621,11 +631,11 @@ internal sealed class WrenWorkshop(ILogSink log)
                     note?.Invoke($"Wren confirmed the loss of 0x{item:X8} during tinkering. The job is closed.");
                     yield break;
                 }
-                if (allowFire && slot == 0 && WrenOffice.Read("defer") == job)
+                if (allowCaster && slot == 0 && WrenOffice.Read("defer") == job)
                 {
                     WrenOffice.Publish("job", "");
                     // A hard caster can wait for skill without blocking an armor job.
-                    foreach (var action in Service(session, wren, allowFire: false, note)) yield return action;
+                    foreach (var action in Service(session, wren, allowCaster: false, note)) yield return action;
                     yield break;
                 }
                 poll = session.Clock.Now + 1;

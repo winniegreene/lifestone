@@ -5619,7 +5619,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 if ((item.ItemType & SelfEquipJudge.CasterType) != 0 && Scenarios.WrenCasters.Active(state))
                 {
                     var candidate = Scenarios.WrenCasters.Read(state, item, appraised);
-                    log.Info(LogCategory, $"fire-reserve: 0x{item.Guid:X8} '{item.Name}' work={appraised?.Workmanship} {candidate?.ToString() ?? "ineligible"}");
+                    log.Info(LogCategory, $"caster-reserve: 0x{item.Guid:X8} '{item.Name}' work={appraised?.Workmanship} {candidate?.ToString() ?? "ineligible"}");
                 }
                 if (appraised != null && WrenArmor.Wanted(state, item, appraised))
                 {

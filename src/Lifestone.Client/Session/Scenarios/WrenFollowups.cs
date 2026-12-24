@@ -26,20 +26,22 @@ internal static class WrenFollowups
         }
     }
 
-    internal static void PublishCasting(GameState state, uint item)
+    private static string TermsKey(uint element) => element == WrenCasters.Bludgeon ? "bludgeon-terms" : "fire-terms";
+
+    internal static void PublishCasting(GameState state, uint item, uint element)
     {
         var skills = new QualitiesSkills(state.Self.Qualities);
-        var terms = CasterTerms.OfLadder(state, SaleDesk.For(state).Spells, WrenCasters.Fire, out _,
+        var terms = CasterTerms.OfLadder(state, SaleDesk.For(state).Spells, element, out _,
             Wardrobe.For(state).KeepCastChance);
         var skill = skills.AdvancementClass(MageTemplate.ManaConversion) >= SkillRules.TrainedClass
             ? skills.Current(MageTemplate.ManaConversion) ?? 0 : 0;
-        WrenOffice.Publish("fire-terms", JsonSerializer.Serialize(new Casting(state.Self.Guid, item, skill,
+        WrenOffice.Publish(TermsKey(element), JsonSerializer.Serialize(new Casting(state.Self.Guid, item, skill,
             terms.Bolt?.BaseMana ?? 0, terms.Bolt?.Power ?? 0, terms.Auras.ManaConversionFactor, terms.Auras.ElementalAdd)));
     }
 
-    internal static Casting? ReadCasting(uint owner, uint item)
+    internal static Casting? ReadCasting(uint owner, uint item, uint element)
     {
-        if (WrenOffice.Read("fire-terms") is not { } json) return null;
+        if (WrenOffice.Read(TermsKey(element)) is not { } json) return null;
         try
         {
             var terms = JsonSerializer.Deserialize<Casting>(json);
@@ -100,16 +102,16 @@ internal static class WrenFollowups
     // Try the best N bags, saving the strongest for the hardest slots. Consider one Opal at
     // every insertion point, including before Green Garnet. Replan on each fresh inspection.
     internal static Plan? Choose(IEnumerable<WrenStorage.Bag> stock, int skill, int work, int used,
-        double survival, int? armor, int? fire, int mana, Casting? casting)
+        double survival, int? armor, int? bonus, int mana, Casting? casting)
     {
         if (used is < 1 or >= Limit || survival is not (>= SurvivalFloor and <= 1)) return null;
         var bags = stock.Where(b => b.Guid != 0 && b.Workmanship is >= 8 and <= 10).DistinctBy(b => b.Guid)
             .OrderByDescending(b => b.Workmanship).ThenBy(b => b.Guid).ToArray();
-        var primary = armor > 0 ? Steel : fire > 0 ? WrenGreen.Material : null;
+        var primary = armor > 0 ? Steel : bonus > 0 ? WrenGreen.Material : null;
         var main = bags.Where(b => b.Material.Name == primary).Take(Limit - used).ToArray();
         var opal = bags.FirstOrDefault(b => b.Material.Name == Opal);
         var manaFactor = armor == null && opal.Guid != 0 ? casting?.OpalFactor(mana) ?? 1 : 1;
-        var elemental = 1 + (fire ?? 0) / 100.0 + (casting?.Drinker ?? 0);
+        var elemental = 1 + (bonus ?? 0) / 100.0 + (casting?.Drinker ?? 0);
         Plan? best = null;
         for (var n = 0; n <= main.Length; n++)
         {

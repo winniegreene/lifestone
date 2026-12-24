@@ -30,6 +30,21 @@ public sealed class GearScoreTests
     }
 
     [Fact]
+    public void Bludgeon_rending_counts_on_bludgeon_alone_for_the_spell_and_caster_judges()
+    {
+        var blunt = Caster(2, "Blunt Baton", Bludgeon, 1.04, ints: new() { [179] = 0x20 });
+        var lines = CasterWar.Of(2, blunt.Name, blunt.Appraisal!, CasterFold.None, 288);
+        Assert.Equal(2.08, lines.On("bludgeon"), 6);
+        Assert.Equal(1, lines.On("fire"));
+        Assert.Equal(1, lines.On("acid"));
+        var score = GearScore.Of(blunt, Ground(new Climber(warBase: 288), Bludgeon));
+        Assert.Equal(108, score.WarPercent, 6);
+        Assert.Contains("Bludgeon Rending", score.ToString(), StringComparison.Ordinal);
+        var fire = Caster(3, "Fire Baton", Fire, 1.06, ints: new() { [179] = 0x200 });
+        Assert.Equal(0, GearScore.Of(fire, Ground(new Climber(warBase: 288), Bludgeon)).WarPercent);
+    }
+
+    [Fact]
     public void Rending_works_on_plain_casters_and_takes_the_stronger_of_rend_and_fixed_cleave()
     {
         var plain = Appraised(2, new() { [179] = 512 });

@@ -1859,16 +1859,18 @@ function tinkerHistory(attempts) {
     fact("Success rate", known ? percent(wins / known) : "—", small("Confirmed results only"))));
   const rows = [...attempts].reverse().map(r => {
     const fire = r.material === "Red Garnet";
+    const blunt = r.material === "White Sapphire";
     const green = r.material === "Green Garnet";
     const opal = r.material === "Opal";
-    const improvement = green ? "+1% fire damage" : opal ? "+1% mana conversion" : r.material === "Steel" ? "+20 armor level" : null;
+    const improvement = green ? (r.expected_bludgeon ? "+1% bludgeon damage" : "+1% fire damage")
+      : opal ? "+1% mana conversion" : r.material === "Steel" ? "+20 armor level" : null;
     const result = r.outcome === "success" ? el("strong", { class: "good" }, "Success")
       : r.outcome === "destroyed" ? el("strong", { class: "bad" }, "Destroyed") : el("span", { class: "muted" }, "Unconfirmed");
     const id = Number.isInteger(r.target) ? "0x" + r.target.toString(16).toUpperCase().padStart(8, "0") : "";
     return [el("div", {}, r.item, small(when(r.at_utc) + (id ? " · " + id : ""))),
-      el("div", {}, improvement ? improvement + " · #" + r.slot : fire ? "Fire Rending" : "Melee Defense", small(r.material)),
+      el("div", {}, improvement ? improvement + " · #" + r.slot : blunt ? "Bludgeon Rending" : fire ? "Fire Rending" : "Melee Defense", small(r.material)),
       num(r.item_work), decimal(r.bag_work),
-      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(green || opal ? "Magic Item" : fire ? "Weapon" : "Armor")),
+      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(green || opal ? "Magic Item" : fire || blunt ? "Weapon" : "Armor")),
       r.planned_through ? el("div", {}, percent(r.chance), small(percent(r.series_survival) + " survival through #" + r.planned_through))
         : percent(r.chance), result];
   });
@@ -1929,6 +1931,7 @@ function renderWorkshop() {
       (w.paired ? "" : " Storage includes Koji and known villa chests.") + " A dash means unavailable."));
     if (person) {
       const job = person.job === "fire" ? "Tinkering a fire caster" : person.job === "spare" ? "Tinkering spare armor"
+        : person.job === "bludgeon" ? "Tinkering a bludgeon caster"
         : person.job === "green" || person.job === "green-worn" ? "Applying Green Garnet"
         : person.job === "return" ? "Returning a caster" : person.job === "armor-return" ? "Returning armor"
         : person.job ? "Tinkering worn armor" : person.stage === "workshop" ? "At the workshop" : person.stage || "Standing by";
