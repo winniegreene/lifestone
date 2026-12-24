@@ -1250,6 +1250,19 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private IEnumerable<ActionHandle?> UseStep(QuestStep step, long stepMark)
     {
         _ = step.Target ?? throw new InvalidOperationException($"use: step {step.Index} names no target (the loader requires one)");
+        // The approach can take the Sanctum on contact. Its near-side object
+        // remains visible across the transfer because both rooms share a landblock.
+        if (_quest.Downgrades is { Way: var way } && step.Target.Wcid == way.Sanctum.Wcid && step.Place == way.SanctumDrop)
+        {
+            foreach (var h in Until(() => S.State.Self.Travel == SelfTravel.Present, PortalSeconds)) { yield return h; }
+            if (S.State.Self.Travel == SelfTravel.Present && AtPortalDrop(way.SanctumDrop))
+            {
+                _read = string.Create(CultureInfo.InvariantCulture, $"taken=on-arrival at=0x{S.State.Self.Position?.CellId ?? 0:X8}");
+                Log($"use: already at the drop of {step.Target.Name}, continuing to the warden");
+                yield break;
+            }
+        }
+
         if (step.Chest is not null)
         {
             PlanChest(step); // check before: what she takes from the chest is decided before its one key is used (QuestRun.Chest.cs)

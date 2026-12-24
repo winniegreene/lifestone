@@ -311,6 +311,32 @@ public sealed class QuestDowngradeTests
         Assert.Contains(placed.Rig.Lines("downgrade"), l => l.Contains("downgrade: check before: Alchemy", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Sanctum_taken_on_contact_or_before_a_resume_never_sends_her_back_to_the_portal(bool resume)
+    {
+        var t = new Temple(MageTemplate.Alchemy, 2);
+        var drop = t.Way.SanctumDrop;
+        var start = resume ? drop : t.Way.Drop;
+        t.Rig.Put(start.Cell, start.Point!.Value);
+        t.Rig.Travel.TakenOnContact = request =>
+        {
+            if (request.ObjectGuid != Sanctum) return false;
+            t.Rig.Teleport(drop.Cell, drop.Point!.Value);
+            return true;
+        };
+
+        var (run, status) = t.Run();
+
+        Assert.True(status == ScenarioStatus.Succeeded, t.Dump);
+        Assert.True(run.QuestDone);
+        Assert.Equal(resume ? 0 : 1, t.Rig.Travel.Requests.Count(r => r.ObjectGuid == Sanctum));
+        Assert.DoesNotContain("use:75D483EC", t.Rig.Events);
+        Assert.Contains(t.Rig.Travel.Requests, r => r.ObjectGuid == Warden);
+        Assert.Single(t.Rig.Lines("use: already at the drop of Inner Sanctum"));
+    }
+
     [Fact]
     public void Begun_inside_the_temple_the_run_starts_at_the_walk_to_the_Inner_Sanctum()
     {

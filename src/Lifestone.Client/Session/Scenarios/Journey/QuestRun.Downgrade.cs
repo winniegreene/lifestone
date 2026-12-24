@@ -140,9 +140,9 @@ public sealed partial class QuestRun
 
         if (inside && _quest.Steps.Select((st, i) => (st, i)).FirstOrDefault(t => t.st.Kind == QuestStepKind.Go && t.st.Target?.Wcid == way.Sanctum.Wcid) is { st: not null } sanctum && _first < sanctum.i)
         {
-            // TODO(temple-resume-sanctum): begun past the Inner Sanctum, in the wardens' rooms, the walk to it finds no way back up the drops and stops by name
-            _first = sanctum.i;
-            Log(string.Create(CultureInfo.InvariantCulture, $"quest: resume: she stands in the temple's landblock 0x{here:X4}: the run starts at step {sanctum.i} ({sanctum.st.What})"));
+            // At the far end of the portal, resume with its arrival check.
+            _first = AtPortalDrop(way.SanctumDrop) ? sanctum.i + 1 : sanctum.i;
+            Log(string.Create(CultureInfo.InvariantCulture, $"quest: resume: she stands in the temple's landblock 0x{here:X4}: the run starts at step {_first} ({_quest.Steps[_first].What})"));
         }
 
         var cost = specialised ? entry!.SpecializedCost - entry.TrainedCost : entry!.TrainedCost; // ACE passes UpgradeCostFromTrainedToSpecialized (SpecializedCost - TrainedCost, SkillBase.cs) or TrainedCost
@@ -283,7 +283,10 @@ public sealed partial class QuestRun
 
     /// <summary>A portal inside one landblock is taken: her body left the cell it stood in for the drop's cell, or for a point within <see cref="DropArrivalMetres"/> of the drop.</summary>
     private bool ArrivedWithin(QuestPlace drop, uint cellBefore) =>
-        S.State.Self.Position is { } now && now.CellId != cellBefore
+        S.State.Self.Position is { } now && now.CellId != cellBefore && AtPortalDrop(drop);
+
+    private bool AtPortalDrop(QuestPlace drop) =>
+        S.State.Self.Position is { } now
         && (now.CellId == drop.Cell || (drop.Point is { } p && now.CellId >> 16 == drop.Cell >> 16 && Vector3.Distance(now.Frame.Origin, p) <= DropArrivalMetres));
 
     /// <summary>
