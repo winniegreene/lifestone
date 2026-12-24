@@ -36,13 +36,19 @@ internal sealed partial class Skirmish
     }
 
     /// <summary>
-    /// How far the bolt this fight-back would open on a creature of weenie class <paramref name="wcid"/> with reaches (the pick's own bolt, <see cref="Bolt"/>, at ACE's range, <see cref="SpellReach"/>),
-    /// 0 when no bolt is castable; the bolt and its reach in <paramref name="why"/>. Reads only: no cast, no refusal noted.
+    /// How far this fight-back opens on a creature of weenie class <paramref name="wcid"/>: the reach of its bolt (the pick's own, <see cref="Bolt"/>, at ACE's range, <see cref="SpellReach"/>), 0 when none is castable; for a role that
+    /// swings, how near it must stand (<see cref="Fighter.SwingReach.StickyMetres"/>). In words in <paramref name="why"/>. Reads only: no cast, no refusal noted.
     /// </summary>
     /// <param name="wcid">The creature's weenie class.</param>
-    /// <param name="why">The bolt and its reach in words.</param>
+    /// <param name="why">The bolt, or the swing, and its reach in words.</param>
     internal float OpeningReach(uint wcid, out string why)
     {
+        if (Swings)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"a swing reaches {Fighter.SwingReach.StickyMetres:0.#} m");
+            return Fighter.SwingReach.StickyMetres;
+        }
+
         if (Bolt(wcid, out var pick, out _) is not { } spell)
         {
             why = "no bolt castable: " + pick;

@@ -916,11 +916,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     /// <summary>
     /// Whether her bolt flies clear from a point of the route to a creature, swept as the fight-back's step for a line sweeps it (the session's shot check's world, <c>Skirmish.FindLineSpot</c>): the point placed on the outdoor ground,
     /// the creature where the shot check aims (the server's last report of it). Each answer is kept for the leg by the point and the creature's place to the metre. A point or a creature not read counts clear: the cast's own check
-    /// decides there. Null when the session has no physics world to sweep, or she is not outdoors.
+    /// decides there. Null when the session has no physics world to sweep, she is not outdoors, or her role swings: it walks up to what it opens on.
     /// </summary>
     private Func<WakePoint, WakeCreature, bool>? LineRead()
     {
-        if (S.Actions.Shots is not { } shots || shots.ReachWorld(S) is not { } world || host.WhereSheStands() is not { } here || !LandDefs.IsOutdoorCell(here.CellId))
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing || S.Actions.Shots is not { } shots || shots.ReachWorld(S) is not { } world || host.WhereSheStands() is not { } here || !LandDefs.IsOutdoorCell(here.CellId))
         {
             return null;
         }

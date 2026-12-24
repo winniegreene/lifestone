@@ -123,6 +123,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         _fireSeconds = 0;
         using var recovery = FightScenario.RecoveryFor(Context, Account, WarBoltPick.FightChance(S.State), _attackers, Picker);
         recovery.ExcludeSpells(_permanentRefusals);
+        using var swings = BeginSwings();
         _drain = recovery.AttackDrain;
         _heals = recovery.AttackHeals;
         (_lineSeconds, _lineWhy) = (0, string.Empty);
@@ -134,7 +135,15 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         var kills = 0;
         host.Watch?.BeginTally(); // M6 14 retreat attackers (rule 3): the hits this fight-back sees are the line's floor
         Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg{(retreating ? " (retreating)" : string.Empty)}: the walk is stopped; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}; the way out's reserve {reserveWhy} (M5 D88: always fight back an attacker)"));
-        foreach (var h in host.MagicNow())
+        if (swings is not null)
+        {
+            foreach (var h in EndEarlierSwings(swings))
+            {
+                yield return h;
+            }
+        }
+
+        foreach (var h in host.FightStance())
         {
             yield return h;
         }
@@ -153,6 +162,25 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             host.Counted(SkirmishTally.Kill);
             Log($"fight-back: '{name}' 0x{guid:X8} is dead ({casts} cast(s) in this fight-back)");
             host.Killed(guid, name);
+        }
+
+        void Swung(uint guid) // the server took a run of swings up: it stands for a cast in the counts and in the decision window
+        {
+            casts++;
+            Casts++;
+            tallies[guid] = tallies[guid] with { Casts = tallies[guid].Casts + 1 };
+            host.Counted(SkirmishTally.Cast);
+        }
+
+        string? leaving = null;
+        string? EndsNow(uint guid, string name) // the loop's own ends, for a run of swings or the way to its target, which outlast many of its turns
+        {
+            if (S.Clock.Now - started - ExcusedSeconds > FightBackSeconds)
+            {
+                return "the fight-back's bound";
+            }
+
+            return retreating ? null : host.EndsTheFight() ?? (leaving = host.LeaveDue(name, guid));
         }
 
         while (true)
@@ -180,6 +208,11 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     pending.Clear();
                     Killed(previous.Guid, previous.Name);
                 }
+            }
+
+            if (TakeFallen() is { } fell)
+            {
+                Killed(fell.Guid, fell.Name);
             }
 
             if (kills != before)
@@ -239,6 +272,13 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             if (S.Clock.Now - started - ExcusedSeconds > FightBackSeconds) // M6 14 fire dance: the dance's seconds are not the attacker's, nor the steps for a line
             {
                 var timedOut = string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8} still attacks after {FightBackSeconds:0} s of fight-back ({casts} cast(s), {kills} kill(s))");
+                if (!retreating && host.WayHomeShort() is { } unlasting)
+                {
+                    Log($"fight-back: {timedOut}, but no way home begins under it now: {unlasting}: the fight goes on, and its bound begins again");
+                    started = S.Clock.Now;
+                    continue;
+                }
+
                 host.Leave(guid, name, forRange: false, "given up: " + timedOut, double.PositiveInfinity); // M6 6 E: the walk back (or the walk on, retreating) does not stop for it again
                 if (!retreating)
                 {
@@ -275,6 +315,22 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 // M6 14 the hovering Zefir (rule 3): no cast at it in one decision window: never a fight-back that waits on an attacker it does not hit; the next attacker, or the walk goes on. It is fought again when it catches her
                 // (attacks from melee reach), not for attacking from where it stood
                 RunPastOutOfReach(guid, name, Vitals.RunPast.MeleeReachMetres, string.Create(CultureInfo.InvariantCulture, $"no cast at it in {FightBackDecisionSeconds:0} s of this fight-back ({planar:0.0} m off)"));
+                continue;
+            }
+
+            if (swings is not null)
+            {
+                foreach (var h in SwingAt(swings, guid, name, leg, retreating, tally.Since, EndsNow, Swung))
+                {
+                    yield return h;
+                }
+
+                if (leaving is not null)
+                {
+                    yield break;
+                }
+
+                yield return null; // every turn gives the frame back
                 continue;
             }
 

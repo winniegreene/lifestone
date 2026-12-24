@@ -98,7 +98,7 @@ public abstract partial class QuestStepLeg
         var (killWcid, victim, killRest) = (_killWcid, _victim, _fightRest); // a kill's own walk can meet a creature in the lane: the kill's step creature and its rest are its own again after this fight
         try
         {
-            foreach (var h in ReadyMagic()) { yield return h; }
+            foreach (var h in ReadyToFight()) { yield return h; }
 
             var rest = new ManaRest();
             _fightRest = rest;

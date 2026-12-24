@@ -591,6 +591,39 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         foreach (var h in PeaceMode()) { yield return h; }
     }
 
+    /// <summary>
+    /// Hands and stance for a fight, by the role (<see cref="RoleHands"/>): the caster and the magic mode (<see cref="ReadyMagic"/>), or the weapon and the shield it holds and the melee stance. Bare hands are no obstacle when it holds no
+    /// weapon.
+    /// </summary>
+    private protected IEnumerable<ActionHandle?> ReadyToFight()
+    {
+        var stance = RoleHands.FightMode(S.State.Policy.Role);
+        if (stance == CombatMode.Magic)
+        {
+            foreach (var h in ReadyMagic()) { yield return h; }
+
+            yield break;
+        }
+
+        if (!RoleHands.Settled(S.State))
+        {
+            var hands = new HandsRun(); // bounds itself (HandsRun.MaxSeconds)
+            while (hands.Step(S, S.Clock.Now) == HandsStatus.Running) { yield return null; }
+
+            Log($"hands: {hands.Why}; they hold {RoleHands.Names(S.State)}");
+            Require(Verify(RoleHands.Settled(S.State), $"hands: no weapon in the hand: {hands.Why}"), "hands: no weapon in the hand");
+        }
+
+        if (S.State.Self.Qualities.CombatMode != (int)stance)
+        {
+            var mode = S.Actions.SetCombatMode(stance, ActionSource.Host);
+            yield return mode;
+            foreach (var h in Until(() => S.State.Self.Qualities.CombatMode == (int)stance, AfterSeconds)) { yield return h; }
+
+            Require(Verify(S.State.Self.Qualities.CombatMode == (int)stance, $"stance: the combat mode is {S.State.Self.Qualities.CombatMode} after asking for {stance} ({Describe(mode)})"), "stance: no " + stance);
+        }
+    }
+
     /// <summary>A caster in the hands and the magic combat mode: check (a caster held, the mode), act (wield the pack's caster, at the held slot as the recovery table does; set the mode), check, with one recovery (unwield what the hands hold, then wield again).</summary>
     protected IEnumerable<ActionHandle?> ReadyMagic()
     {

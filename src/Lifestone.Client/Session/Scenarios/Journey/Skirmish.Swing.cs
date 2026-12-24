@@ -1,0 +1,281 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Threat;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.World;
+using Lifestone.Data.World;
+
+namespace Lifestone.Client.Session.Scenarios.Journey;
+
+/// <summary>
+/// The fight-back of a role that swings (docs/hazzard.md, "How he fights"): where a mage's bolt would go out, a run of swings at the one attacker (<see cref="SwingRun"/>), the way to it first when it is out of his reach. His kits and
+/// drinks go beside a run and end it; the health is the vitals guard's, the stamina is <see cref="FieldStamina"/>'s.
+/// </summary>
+internal sealed partial class Skirmish
+{
+    /// <summary>The time between two looks at what ends the fight or leaves its target, while he swings or walks to it, in seconds. Lifestone's own; a swing takes longer.</summary>
+    private const double SwingLookSeconds = 0.25;
+
+    /// <summary>How far the target may move before the way to it is planned again, in metres.</summary>
+    private const float ApproachMovedMetres = 1;
+
+    /// <summary>The movement of the target since the last plan under which it counts as standing, in metres.</summary>
+    private const float ApproachStillMetres = 0.2f;
+
+    /// <summary>The least time between two plans of the way to a target that moves, in seconds.</summary>
+    private const double ApproachPlanSeconds = 0.5;
+
+    private readonly SwingHand _hand = new(host.Context.Log, FightScenario.LogCategory);
+    private readonly FieldStamina _stamina = new(host.Context.Log, FightScenario.LogCategory);
+    private SwingSide? _swingSide;
+    private (uint Guid, string Name)? _fell;
+    private (uint Guid, double At) _swungAt;
+
+    private bool Swings => S.State.Policy.Role.Attack == RoleAttack.Swing;
+
+    /// <summary>The run of a fight-back whose role swings, or null for a role that casts.</summary>
+    private SwingRun? BeginSwings()
+    {
+        if (!Swings)
+        {
+            return null;
+        }
+
+        _swingSide ??= new SwingSide(S.Dats, Context.Log);
+        _stamina.BeginFight();
+        (_fell, _swungAt) = (null, default);
+        return new SwingRun(S, Context.Log);
+    }
+
+    /// <summary>The attacker that fell to his last run, told once.</summary>
+    private (uint Guid, string Name)? TakeFallen()
+    {
+        var fell = _fell;
+        _fell = null;
+        return fell;
+    }
+
+    /// <summary>A cell the walk may not enter: one of the dungeon ground it lies in.</summary>
+    private bool MayNotEnter(uint cell) => JourneyGrounds.DungeonOf(cell, Context.Dungeon)?.IsNoGo(cell) == true;
+
+    /// <summary>Whether the server would swing at <paramref name="guid"/> from where he stands, and the swing would not carry him where the walk may not go.</summary>
+    private SwingReading SwingReachOf(uint guid) => SwingHand.Reach(S, guid, MayNotEnter);
+
+    /// <summary>An attack that is still the server's from before this fight-back, waited out: it would swallow a new one (<c>Player_Melee.cs</c> 99 @95ef426d) and pull him along on any walk. <see cref="SwingHold"/> bounds it.</summary>
+    private IEnumerable<ActionHandle?> EndEarlierSwings(SwingRun run)
+    {
+        while (run.ServerHolds)
+        {
+            _ = run.Step(S.Clock.Now);
+            yield return null;
+        }
+    }
+
+    /// <summary>
+    /// One turn at an attacker: the stance, the way to it, the weapon's figures, then one run of swings. It ends only when the run is over and the server holds no target, so what comes next may walk, ask for peace or leave.
+    /// </summary>
+    /// <param name="run">The fight-back's run.</param>
+    /// <param name="guid">The attacker.</param>
+    /// <param name="name">Its name.</param>
+    /// <param name="leg">The host's word in a failure's name.</param>
+    /// <param name="retreating">True on the walk back: he walks to no attacker.</param>
+    /// <param name="since">When this fight-back first looked at it.</param>
+    /// <param name="ends">What ends the fight or leaves the attacker now, or null.</param>
+    /// <param name="accepted">Told once when the server took the run up.</param>
+    private IEnumerable<ActionHandle?> SwingAt(SwingRun run, uint guid, string name, string leg, bool retreating, double since, Func<uint, string, string?> ends, Action<uint> accepted)
+    {
+        var move = S.Actions.Move;
+        if (S.Actions.BusyReason is not null || _stamina.Step(S, S.Clock.Now, guid, null, Heard))
+        {
+            yield break; // bounded by the Action API's own waits
+        }
+
+        foreach (var h in host.Until(() => move is not { AutomationHeld: > 0 } and not { ServerMoving: true }, SwingHand.StandSeconds))
+        {
+            yield return h;
+        }
+
+        var stance = RoleHands.FightMode(S.State.Policy.Role);
+        if (S.State.Self.Qualities.CombatMode != (int)stance)
+        {
+            foreach (var h in host.FightStance())
+            {
+                yield return h;
+            }
+
+            if (S.State.Self.Qualities.CombatMode != (int)stance)
+            {
+                host.Fail($"fight-back:{leg}:no-fight-stance", string.Create(CultureInfo.InvariantCulture, $"the stance to swing in was not reached before a swing at '{name}' 0x{guid:X8} (the mode is {S.State.Self.Qualities.CombatMode}, his hands hold {RoleHands.Names(S.State)})"));
+            }
+        }
+
+        foreach (var h in host.Until(() => !Alive(guid) || SwingReachOf(guid).Gap != SwingGap.Unknown, SwingHand.StandSeconds))
+        {
+            yield return h; // the ground is still loading
+        }
+
+        if (!Alive(guid))
+        {
+            yield break;
+        }
+
+        if (SwingReachOf(guid) is { InReach: false } reach)
+        {
+            _ = _hand.ReadsWeapon(S, S.Clock.Now);
+            foreach (var h in WalkUpTo(guid, name, retreating, since, reach, () => ends(guid, name)))
+            {
+                yield return h;
+            }
+
+            yield break;
+        }
+
+        foreach (var h in host.Until(() => !_hand.ReadsWeapon(S, S.Clock.Now), SwingHand.ReadSeconds))
+        {
+            yield return h;
+        }
+
+        var wcid = S.State.Objects.TryGet(guid, out var o) ? o.Weenie.WeenieClassId : 0u;
+        var answer = _swingSide!.Now(S, wcid, S.Clock.Now);
+        if (answer is { IsCeiling: false, Choice.DamagePerSecond: <= 0 })
+        {
+            const string Harmless = "no swing of his hurts it";
+            host.Leave(guid, name, forRange: false, "given up: " + Harmless, double.PositiveInfinity);
+            Log($"fight-back: '{name}' 0x{guid:X8}: {Harmless}: left; the walk goes on (its hits are still read by the safety lines; {host.LastAttackWord()})");
+            yield break;
+        }
+
+        foreach (var h in RunOfSwings(run, _hand.Request(S, guid, answer), answer, () => ends(guid, name), accepted))
+        {
+            yield return h;
+        }
+
+        var report = run.Report;
+        if (report.Swings > 0)
+        {
+            _swungAt = (guid, S.Clock.Now);
+        }
+
+        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: swung at '{name}' 0x{guid:X8}: {report.Swings} swing(s), {report.Hits} hit(s) for {report.Damage}, {report.Evades} evaded; {report.End}: {report.Why}; health {VitalWord(MageTemplate.MaxHealth)}, stamina {VitalWord(MageTemplate.MaxStamina)}"));
+        switch (_hand.After(guid, in report))
+        {
+            case SwingNext.Killed:
+                _fell = (guid, name);
+                break;
+
+            case SwingNext.SetAside:
+                RunPastOutOfReach(guid, name, SwingReach.StickyMetres, report.Why);
+                break;
+
+            case SwingNext.Free:
+                Context.Log.Warn(FightScenario.LogCategory, $"fight-back: the server did not answer his swings ({report.Why}); recovery: peace, then the stance again, which end an attack on its side");
+                var peace = S.Actions.SetCombatMode(CombatMode.NonCombat, ActionSource.Automation);
+                foreach (var h in host.Until(() => peace.IsCompleted, TravelLeg.ModeSeconds))
+                {
+                    yield return h;
+                }
+
+                break;
+
+            case SwingNext.Fail:
+                host.Fail($"fight-back:{leg}:{FightScenario.SwingStalled}", "the server did not answer his swings, nor after peace and the stance again: " + report.Why);
+                break;
+        }
+    }
+
+    /// <summary>The run itself, stepped each frame until it is over and the server let go. What ends the fight stops it and waits for its end; so does a swing that would carry him where the walk may not go.</summary>
+    private IEnumerable<ActionHandle?> RunOfSwings(SwingRun run, SwingRequest request, SwingAnswer answer, Func<string?> ends, Action<uint> accepted)
+    {
+        var (told, lookAt) = (false, S.Clock.Now + SwingLookSeconds);
+        _ = run.Start(in request, S.Clock.Now);
+        while (run.State is not (SwingState.Idle or SwingState.Ended) || run.ServerHolds)
+        {
+            yield return null;
+            var now = S.Clock.Now;
+            _ = run.Step(now);
+            if (!told && (run.State is SwingState.Approaching or SwingState.Swinging || run.Report.Swings > 0))
+            {
+                told = true;
+                accepted(request.Target);
+            }
+
+            if (SwingHand.CarriedInto(S, request.Target, MayNotEnter) is not 0 and var cell)
+            {
+                run.Stop($"the next swing would carry him into the cell 0x{cell:X8}, where the walk may not go", now);
+            }
+            else if (now >= lookAt)
+            {
+                lookAt = now + SwingLookSeconds;
+                if (Alive(request.Target) && ends() is { } why)
+                {
+                    run.Stop(why, now);
+                }
+            }
+
+            _ = _stamina.Step(S, now, request.Target, answer, Heard); // its motion makes him busy, which ends the run (Player_Use.cs 268-311, Player_Melee.cs 262-264 @95ef426d)
+        }
+    }
+
+    /// <summary>
+    /// The way to an attacker out of his reach: to a place from where the server swings at it (<see cref="SwingReach.StandFor"/>). It ends when he can swing, when another attacker comes into his reach, when the target went elsewhere, and
+    /// at what ends the fight. An attacker he can not get to is run past.
+    /// </summary>
+    private IEnumerable<ActionHandle?> WalkUpTo(uint guid, string name, bool retreating, double since, SwingReading reach, Func<string?> ends)
+    {
+        var from = _swungAt.Guid == guid ? Math.Max(since, _swungAt.At) : since;
+        var spot = SwingReach.Read(S, guid).InReach ? null : SwingReach.StandFor(S, guid);
+        var none = retreating ? $"he walks to no attacker on the way back ({reach.Why})"
+            : S.Clock.Now - from > FightBackDecisionSeconds ? string.Create(CultureInfo.InvariantCulture, $"he did not get to it in {FightBackDecisionSeconds:0} s ({reach.Why})")
+            : spot is not { } place ? $"no floor beside it has a clear line to it ({reach.Why})"
+            : MayNotEnter(place.CellId) ? $"the floor beside it is in the cell 0x{place.CellId:X8}, where the walk may not go"
+            : null;
+        if (none is null && S.State.Objects.TryGet(guid, out var it) && PlaceOf(it) is { } planned)
+        {
+            var (began, lookAt, stop) = (S.Clock.Now, S.Clock.Now + SwingLookSeconds, false);
+            var result = new LineStepResult();
+            foreach (var h in host.StepForLine(spot!.Value, $"to swing at '{name}' 0x{guid:X8} ({reach.Why})", LineStepSeconds, result, Arrived))
+            {
+                yield return h;
+            }
+
+            none = result.Failure is { } failure ? "no way to it: " + failure : null;
+
+            bool Arrived()
+            {
+                if (!Alive(guid) || PlaceOf(it) is not { } at)
+                {
+                    return true;
+                }
+
+                var now = S.Clock.Now;
+                var moved = at.ToGlobal().DistanceTo(planned.ToGlobal());
+                if (SwingReachOf(guid) is { InReach: true } there && (there.Metres <= SwingReach.StandMetres || moved <= ApproachStillMetres))
+                {
+                    return true; // one that moves would be out of reach again by the time he stands
+                }
+
+                if (now >= lookAt)
+                {
+                    lookAt = now + SwingLookSeconds;
+                    GatherThreats(_attackers);
+                    stop = _attackers.Exists(a => a.Guid != guid && SwingReachOf(a.Guid).InReach) || ends() is not null;
+                }
+
+                return stop || (moved > ApproachMovedMetres && now - began >= ApproachPlanSeconds);
+            }
+        }
+
+        if (none is not null)
+        {
+            RunPastOutOfReach(guid, name, SwingReach.StickyMetres, none);
+        }
+    }
+
+    private CellFrame? PlaceOf(WorldObject o) => S.Live.At(o) ?? o.Position;
+
+    /// <summary>The attacks on him the session heard so far, hits and evades alike.</summary>
+    private long Heard => ThreatBoard.For(S).Attacks;
+}

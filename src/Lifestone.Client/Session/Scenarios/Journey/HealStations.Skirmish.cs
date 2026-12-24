@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
@@ -45,7 +46,9 @@ public sealed partial class HarmHealRun : ISkirmishHost
 
     uint ISkirmishHost.RefusalSince(int mark) => ChatRefusalSince(mark);
 
-    IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => MagicNow();
+    IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => Stance(CombatMode.Magic);
+
+    IEnumerable<ActionHandle?> ISkirmishHost.FightStance() => Stance(RoleHands.FightMode(S.State.Policy.Role));
 
     IEnumerable<ActionHandle?> ISkirmishHost.PeaceNow() => []; // the fight-back goes to peace after the skirmish, however it ended (FightBack)
 
@@ -95,6 +98,8 @@ public sealed partial class HarmHealRun : ISkirmishHost
 
     void ISkirmishHost.RetreatDue(string why, string detail) => _fightBackRefusal ??= why + ": " + detail;
 
+    string? ISkirmishHost.WayHomeShort() => null; // its way out is a step away on foot, no way home
+
     void ISkirmishHost.Counted(SkirmishTally what, double netted)
     {
         if (what == SkirmishTally.Cast)
@@ -138,15 +143,15 @@ public sealed partial class HarmHealRun : ISkirmishHost
         _fightBackGuid = 0;
     }
 
-    /// <summary>The magic mode for the skirmish (the station's own: asked once, five seconds for it); not reached is the skirmish's check before each cast to name.</summary>
-    private IEnumerable<ActionHandle?> MagicNow()
+    /// <summary>The stance for the skirmish (the station's own: asked once, five seconds for it); not reached is the skirmish's check before each cast or swing to name.</summary>
+    private IEnumerable<ActionHandle?> Stance(CombatMode wanted)
     {
-        if (S.State.Self.Qualities.CombatMode == CombatModes.Magic)
+        if (S.State.Self.Qualities.CombatMode == (int)wanted)
         {
             yield break;
         }
 
-        var mode = S.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
-        foreach (var h in Until(() => mode.IsCompleted && S.State.Self.Qualities.CombatMode == CombatModes.Magic, 5)) { yield return h; }
+        var mode = S.Actions.SetCombatMode(wanted, ActionSource.Automation);
+        foreach (var h in Until(() => mode.IsCompleted && S.State.Self.Qualities.CombatMode == (int)wanted, 5)) { yield return h; }
     }
 }
