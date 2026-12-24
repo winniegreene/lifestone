@@ -547,7 +547,7 @@ public sealed partial class FightScenario
                 : Approach(session, clock, in here, in reach);
         }
 
-        if (clock - _approachPlanAt < ApproachPlanSeconds || moved <= Math.Max(ApproachMovedMetres, ApproachMovedShare * metres))
+        if (reach.InReach || clock - _approachPlanAt < ApproachPlanSeconds || moved <= Math.Max(ApproachMovedMetres, ApproachMovedShare * metres))
         {
             return ScenarioStatus.Running;
         }

@@ -78,10 +78,15 @@ public sealed record SwingTarget(string Name, uint MeleeDefence, CreatureArmourR
     /// <summary>A creature of which nothing is known: no armour, no resistance. A swing at it says what he does to bare skin and nothing of the creature.</summary>
     public static SwingTarget Bare(string name) => new(name, 0, BareBody, _ => 1, 0, 0);
 
-    /// <summary>The creature of class <paramref name="wcid"/> as the bestiary holds it, with no enchantment on it. What it does not hold goes to <paramref name="unknown"/>; without all a swing reads it is <see cref="Bare"/>.</summary>
+    /// <summary>The creature of class <paramref name="wcid"/> as the bestiary holds it, with no enchantment on it, or <see cref="Bare"/> for 0. What it does not hold goes to <paramref name="unknown"/>; without all a swing reads it is <see cref="Bare"/>.</summary>
     public static SwingTarget Of(uint wcid, SkillTableData? skills, ICollection<string> unknown)
     {
         ArgumentNullException.ThrowIfNull(unknown);
+        if (wcid == 0)
+        {
+            return Bare("no creature");
+        }
+
         var kind = Bestiary.Find(wcid);
         var name = kind?.Identity.Name ?? "creature";
         if (Bestiary.ArmourOf(wcid) is not { } body || kind?.Vitals is not { MaxHealth: { } health, HealthPerSecond: { } regains } || Bestiary.MeleeDefenceOf(wcid, skills?.TryGetSkill(FighterTemplate.MeleeDefense, out var entry) == true ? entry : null) is not { } defence)

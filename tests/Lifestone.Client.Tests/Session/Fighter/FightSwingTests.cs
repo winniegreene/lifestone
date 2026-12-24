@@ -93,6 +93,31 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.InRange(rig.Walk.Legs.Count, 4, 12);
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    public void One_that_comes_to_him_is_swung_at_when_it_is_there(int metres)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, metres));
+
+        // it runs at him 3 m a second until it stands beside him
+        Assert.True(rig.RunUntil(() =>
+        {
+            if (rig.Walk.Legs.Count > 0 && rig.Swings == 0 && rig.MetresTo(First) > 1)
+            {
+                rig.MoveCreature(First, new Vector3(0, -0.15f, 0));
+            }
+
+            return rig.Status != ScenarioStatus.Running;
+        }, 60), rig.Tail(60));
+
+        Clean(rig);
+        Assert.True(rig.Status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Logged(" swing_asides=0 "), rig.Tail(60));
+    }
+
     [Fact]
     public void Far_off_the_way_to_a_target_that_moves_is_not_planned_again_at_every_metre()
     {
