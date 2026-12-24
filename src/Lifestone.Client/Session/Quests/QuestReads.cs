@@ -105,6 +105,23 @@ public static partial class QuestReads
     public static bool Replied(ChatLog chat, long mark, string? reply) =>
         reply is null || Since(chat, mark).Any(l => l.Text is { } text && text.Contains(reply, StringComparison.Ordinal));
 
+    /// <summary>Allow one quiet interval after the NPC's last line, with a hard stop even for a repeating conversation.</summary>
+    internal static double TalkWaitLeft(ChatLog chat, long mark, uint npc, string name, double started, double now, double quietSeconds)
+    {
+        // Kleeoh's access flag follows the last of nine tells roughly 30 seconds after Use (ACE emote 48418).
+        const double maxTalkSeconds = 45;
+        var last = started;
+        foreach (var line in Since(chat, mark))
+        {
+            if (line.Kind == ChatKind.Tell && (line.SenderGuid == 0 ? line.Sender == name : line.SenderGuid == npc))
+            {
+                last = Math.Max(last, line.Time);
+            }
+        }
+
+        return Math.Max(0, Math.Min(started + maxTalkSeconds, last + quietSeconds) - now);
+    }
+
     /// <summary>What the server said since <paramref name="mark"/>: every chat line, as <c>; said: Kind "text" | ...</c>, or <c>; said: nothing</c>.</summary>
     /// <param name="chat">The chat.</param>
     /// <param name="mark"><see cref="ChatLog.Total"/> before the act.</param>

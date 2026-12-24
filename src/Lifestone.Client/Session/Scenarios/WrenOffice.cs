@@ -19,8 +19,8 @@ public static class WrenOffice
 {
     private static IWrenOfficeStorage? _storage;
 
-    /// <summary>Supplies the paired climb's storage at host startup.</summary>
-    public static void Supply(IWrenOfficeStorage storage) => _storage = storage;
+    /// <summary>Supplies the paired climb's storage at host startup, or detaches it when the host stops.</summary>
+    public static void Supply(IWrenOfficeStorage? storage) => _storage = storage;
 
     internal static bool Enabled => _storage is not null;
     internal static bool StopRequested => _storage?.Exists("stop") == true;

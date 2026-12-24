@@ -18,23 +18,47 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 public sealed class LadderKillTaskTests
 {
     [Fact]
+    public void Aidene_counts_only_Iron_Spined_Chitticks_and_waits_for_the_reward()
+    {
+        var log = new RecordingLogSink(LogSeverity.Info);
+        var task = new LadderKillTask(QuestCatalog.Get("aidene-iron-spined-chittick-kill-task"));
+        Assert.Equal([22506u], task.HuntKinds(GroundCatalog.Get(task.Ground)));
+        var shreth = new LadderKillTask(QuestCatalog.Get("blood-shreth-kill-task"));
+        var reply = Line("So, you wish to prove your hunting prowess? Well then. Track down and slay 50 of the terrible Iron-Spined Chitticks for me, and I will reward you appropriately.", ChatKind.Tell, "Aidene");
+        Assert.False(shreth.Read(reply, log));
+        Assert.True(task.Read(reply, log));
+        Assert.True(task.Steers);
+        Assert.False(task.Read(Line("You have killed 50 Obsidian Chitticks! Your task is complete!"), log));
+        Assert.True(task.Read(Line("You have killed 49 Iron Spined Chitticks! You must kill 50 to complete your task."), log));
+        Assert.Equal(49, task.Counter);
+        Assert.True(task.Read(Line("You have killed 50 Iron Spined Chitticks! Your task is complete!"), log));
+        Assert.True(task.TurnInDue);
+        var beforePayment = Line("Excellent work, friend! You have slain many of the terrible beasts! Allow me to reward you!", ChatKind.Tell, "Aidene");
+        Assert.False(shreth.Read(beforePayment, log));
+        Assert.False(task.Read(beforePayment, log));
+        Assert.True(task.TurnInDue);
+        Assert.True(task.Read(Line("Congratulations! You are now truly an Iron-Spined Chittick Immolator!", ChatKind.Tell, "Aidene"), log));
+        Assert.Equal(KillTaskPhase.TurnedIn, task.Phase);
+    }
+
+    [Fact]
     public void Oorjit_resumes_on_his_reply_and_counts_mixed_wisps_until_the_server_pays()
     {
         var log = new RecordingLogSink(LogSeverity.Info);
         var task = new LadderKillTask(QuestCatalog.Get("oorjit-crystalline-wisp-kill-task"));
         Assert.Equal([40127u, 40128u, 40129u, 40130u, 40131u, 40134u], task.HuntKinds(GroundCatalog.Get(task.Ground)).Order());
-        Assert.True(task.Read(Line(task.ArmTalk.Expect.Reply!, ChatKind.Tell), log));
+        Assert.True(task.Read(Line(task.ArmTalk.Expect.Reply!, ChatKind.Tell, "Oorjit"), log));
         Assert.Equal(0, task.Counter);
-        Assert.True(task.Read(Line("You haven't made enough progress in your hunt yet. Return to me when you have killed 100 or more wisps in this region.", ChatKind.Tell), log));
+        Assert.True(task.Read(Line("You haven't made enough progress in your hunt yet. Return to me when you have killed 100 or more wisps in this region.", ChatKind.Tell, "Oorjit"), log));
         Assert.True(task.Steers);
         Assert.False(task.Read(Counter(25), log));
         Assert.True(task.Read(Line("You have killed 99 Corroding Crystalline Wisps! You must kill 100 to complete your task."), log));
         Assert.Equal(99, task.Counter);
         Assert.True(task.Read(Line("You have killed 100 Crystalline Wisps! Your task is complete!"), log));
         Assert.True(task.TurnInDue);
-        Assert.True(task.Read(Line("Excellent work in your hunt. We'll find your reports very useful.", ChatKind.Tell), log));
+        Assert.True(task.Read(Line("Excellent work in your hunt. We'll find your reports very useful.", ChatKind.Tell, "Oorjit"), log));
         Assert.Equal(KillTaskPhase.TurnedIn, task.Phase);
-        Assert.True(task.Read(Line("You've completed your quest already.", ChatKind.Tell), log));
+        Assert.True(task.Read(Line("You've completed your quest already.", ChatKind.Tell, "Oorjit"), log));
         Assert.Equal(KillTaskPhase.OnTimer, task.Phase);
     }
 
@@ -64,7 +88,7 @@ public sealed class LadderKillTaskTests
 
     private static Quest Guard => QuestCatalog.Get("tusker-guard-kill-task");
 
-    private static ChatLine Line(string text, ChatKind kind = ChatKind.System) => new(0, kind, 0, kind == ChatKind.Tell ? "Shoichi" : null, 0, text);
+    private static ChatLine Line(string text, ChatKind kind = ChatKind.System, string sender = "Shoichi") => new(0, kind, 0, kind == ChatKind.Tell ? sender : null, 0, text);
 
     private static ChatLine Counter(int n) => Line(n >= 500 ? $"You have killed {n} Tusker Guards! Your task is complete!" : $"You have killed {n} Tusker Guards! You must kill 500 to complete your task.");
 
@@ -185,6 +209,72 @@ public sealed class LadderKillTaskTests
         new(level, null, Trained(), static (_, _) => true, new RungBuffRead(active ?? (static _ => 8), static _ => 4)) { RunGround = run, Leaving = leaving, KillTask = task };
 
     private const string Armory = "tusker-armory";
+
+    [Fact]
+    public void A_daily_can_use_the_alternate_dungeon_only_on_request_and_keeps_the_same_counter()
+    {
+        var quest = QuestCatalog.Get("aidene-iron-spined-chittick-kill-task");
+        var task = new LadderKillTask(quest) { DailyOn = true };
+        Assert.Equal("tusker-island-chitticks", task.Ground);
+        var rules = AutopilotGroundRules.Of("trial", AutopilotSettingsFile.Parse("[Grounds]\ntusker-island-chitticks = never\ntusker-food-storage = command\n", new HashSet<string>(StringComparer.Ordinal) { "tusker-island-chitticks", "tusker-food-storage" }).Settings);
+        task.SelectHunt(rules);
+        Assert.Equal("tusker-food-storage", task.Ground);
+        Assert.NotNull(RungOwner.KillTaskRefusal(L, task.Ground, 79, out _, dailyArmed: true));
+        Assert.Null(RungOwner.KillTaskRefusal(L, task.Ground, 80, out _, dailyArmed: true));
+        Assert.True(task.Read(Line("You have killed 10 Iron Spined Chitticks! You must kill 50 to complete your task."), NullLogSink.Instance));
+        task.SelectHunt(null);
+        Assert.Equal("tusker-food-storage", task.Ground);
+        Assert.Equal(10, task.Counter);
+        Assert.Equal("tusker-island-chitticks", new LadderKillTask(quest).Ground);
+    }
+
+    [Fact]
+    public void A_dry_circuit_counts_only_walked_stops_since_the_last_credit_of_this_visit()
+    {
+        var lap = new DailyCircuit();
+        var hunt = new object();
+        Assert.False(lap.Dry(hunt, null, 0, 50));
+        Assert.False(lap.Dry(hunt, 1, 49, 50));
+        Assert.False(lap.Dry(hunt, 1, 98, 50));
+        Assert.True(lap.Dry(hunt, 1, 99, 50));
+        Assert.False(lap.Dry(hunt, 2, 99, 50));
+        Assert.False(lap.Dry(new object(), 2, 150, 50));
+    }
+
+    [Fact]
+    public void A_dry_daily_gives_the_ladder_five_minutes_and_resumes_without_a_failed_hunt_or_level_change()
+    {
+        var task = new LadderKillTask(QuestCatalog.Get("aidene-iron-spined-chittick-kill-task")) { DailyOn = true };
+        Assert.True(task.Read(Line("You have killed 10 Iron Spined Chitticks! You must kill 50 to complete your task."), NullLogSink.Instance));
+        var now = 10d;
+        var holds = new ApproachHolds { Clock = () => now };
+        holds.RestHunt(task.Ground);
+        var ask = Ask(55, task, Armory) with { Resting = holds.Resting };
+        now += 299;
+        Assert.Equal(Armory, RungOwner.Decide(L, ask).Decision.Rung?.GroundKey);
+        Assert.Null(holds.GivenUpOf(task.Ground));
+        Assert.Null(holds.TakeMiss(task.Ground));
+        now++;
+        Assert.True(RungOwner.Decide(L, ask).ResumesDaily);
+        Assert.Equal(10, task.Counter);
+    }
+
+    [Fact]
+    public void An_interrupted_daily_can_leave_the_Armory_without_a_level_change_when_its_hold_expires()
+    {
+        var task = new LadderKillTask(QuestCatalog.Get("aidene-iron-spined-chittick-kill-task")) { DailyOn = true };
+        Assert.True(task.Read(Line("You have killed 10 Iron Spined Chitticks! You must kill 50 to complete your task."), NullLogSink.Instance));
+        var rung = L.Rungs.Single(r => r.Key == "armory");
+        var ask = Ask(91, task, Armory);
+        var held = RungOwner.Decide(L, ask with { SetAsideOf = g => g == task.Ground ? "retreat" : null });
+        Assert.Null(RungOwner.MoveOnDue(L, rung, held, Armory, null));
+
+        var back = RungOwner.Decide(L, ask);
+        Assert.Equal(task.Ground, RungOwner.MoveOnDue(L, rung, back, Armory, null)?.Rung?.GroundKey);
+        var there = RungOwner.Decide(L, Ask(91, task, task.Ground));
+        Assert.Null(RungOwner.MoveOnDue(L, rung, there, task.Ground, null));
+        Assert.Equal(10, task.Counter);
+    }
 
     [Fact]
     public void An_armed_task_takes_the_Barracks_in_place_of_her_rungs_ground_with_her_own_rungs_plan()

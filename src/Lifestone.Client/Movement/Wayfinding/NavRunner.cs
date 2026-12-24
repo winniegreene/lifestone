@@ -777,10 +777,13 @@ public sealed partial class NavRunner : IDisposable
     /// The bodies of the NPCs and vendors the client sees (M6 4 W2, <c>m6-npc-in-door-lane</c>), or null for a run that knows none (its plans then run through an NPC's body, as
     /// before). With a feed and a lattice, each plan stamps the bodies near the way as blocked discs (<see cref="NpcBodies"/>, <see cref="NavScars.SetBodies"/>), the goal's own
     /// object left out, so the route goes round an NPC when there is room; a body the plan cannot go round (in a doorway lane, a gap narrower than the body and its disc) is
-    /// waited for <see cref="NpcBodies.LaneWaitSeconds"/> with every key released, then planned once more (<c>npc-in-lane</c>), then the run ends Blocked
+    /// normally waited for <see cref="NpcBodies.LaneWaitSeconds"/> with every key released, then planned once more (<c>npc-in-lane</c>), then the run ends Blocked
     /// <c>no path: npc-in-lane:0x&lt;guid&gt;</c>: it never pushes. Both journey hosts set it.
     /// </summary>
     public INavBodyFeed? BodyFeed { get; set; }
+
+    /// <summary>Report a blocked lane as soon as planning confirms that a body closes it, without waiting to replan.</summary>
+    public bool SkipNpcLaneWait { get; set; }
 
     /// <summary>Keep the client's walk pace through the rooms of a crowded building.</summary>
     public bool WalkIndoors { get; set; }
@@ -3207,7 +3210,7 @@ public sealed partial class NavRunner : IDisposable
 
     /// <summary>
     /// An NPC stands where the plan cannot go round (M6 4 W2): the first time in a row the body waits <see cref="NpcBodies.LaneWaitSeconds"/>, keys released, then plans once more;
-    /// the second ends the run Blocked <c>no path: npc-in-lane:0x&lt;guid&gt;</c>. Never a push. Returns false (no path to run now).
+    /// the second ends the run Blocked <c>no path: npc-in-lane:0x&lt;guid&gt;</c>. When <see cref="SkipNpcLaneWait"/> is set, the first block ends the run. Never a push. Returns false (no path to run now).
     /// </summary>
     private bool WaitForBody(double now, in NavBody body)
     {
@@ -3217,9 +3220,10 @@ public sealed partial class NavRunner : IDisposable
         _route = null;
         _confirming = false;
         ReleaseAll();
-        if (_npcLaneWaited)
+        if (SkipNpcLaneWait || _npcLaneWaited)
         {
-            End(NavRunState.Blocked, string.Create(CultureInfo.InvariantCulture, $"no path: npc-in-lane:0x{body.Guid:X8}: {where} stands where the plan cannot go round (waited {NpcBodies.LaneWaitSeconds:F0} s and planned once more; the walker never pushes)"), now);
+            var waited = _npcLaneWaited ? string.Create(CultureInfo.InvariantCulture, $"waited {NpcBodies.LaneWaitSeconds:F0} s and planned once more; ") : string.Empty;
+            End(NavRunState.Blocked, $"no path: npc-in-lane:0x{body.Guid:X8}: {where} stands where the plan cannot go round ({waited}the walker never pushes)", now);
             return false;
         }
 

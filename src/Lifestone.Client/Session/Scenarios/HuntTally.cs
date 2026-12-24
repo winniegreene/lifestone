@@ -31,6 +31,8 @@ public sealed class HuntTally : IDisposable
     /// <summary>The kills (0x01AD kill notices).</summary>
     public int Kills { get; private set; }
 
+    internal double LastKillAt { get; private set; }
+
     /// <summary>The player's swings over the run's attack sequences.</summary>
     public int Swings => _bankedSwings + _sequenceSwings;
 
@@ -158,6 +160,7 @@ public sealed class HuntTally : IDisposable
     public void Reset()
     {
         Kills = 0;
+        LastKillAt = 0;
         Hits = 0;
         Misses = 0;
         Blocked = 0;
@@ -204,7 +207,11 @@ public sealed class HuntTally : IDisposable
         }
     }
 
-    private void OnKill(in PlayerKilledSomething e) => Kills++;
+    private void OnKill(in PlayerKilledSomething e)
+    {
+        Kills++;
+        LastKillAt = _view!.Clock.Now;
+    }
 
     private void OnCombat(in CombatEvent e)
     {

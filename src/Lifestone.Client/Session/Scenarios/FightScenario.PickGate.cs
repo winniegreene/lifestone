@@ -76,7 +76,9 @@ internal static class CombatAttack
     {
         var state = supply.State;
         s.BoltElement = BoltElement.OfBolt(bolt.Row.Id);
-        var rating = planAttack ? WarBoltPick.BoltFactor(state, wcid, s.BoltElement) : CasterWar.DamageRatingOf(state);
+        var caster = planAttack ? CasterWar.Held(state) : null;
+        s.BoltCleaving = caster?.Cleaving(s.BoltElement) ?? 1;
+        var rating = caster is null ? CasterWar.DamageRatingOf(state) : WarBoltPick.BoltFactor(caster, wcid, s.BoltElement);
         int? levels = planAttack ? 0 : null;
         if (planAttack && s.AllowedDebuffs != 0 && state.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var skill))
         {
@@ -88,8 +90,8 @@ internal static class CombatAttack
     }
 
     // A null mask is the unplanned arena path. Zero means an attack with no usable vulnerability.
-    internal static int Price(ref FightSnapshot s, FightPicker picker, WarOption bolt, WarSpellPicker model,
-        IReadOnlyList<WarOption> options, Span<WarTarget> targets, double clock, double castSeconds, double rating, int? levels)
+    internal static void PriceBolt(ref FightSnapshot s, WarOption bolt, WarSpellPicker model,
+        double castSeconds, double rating, int? levels)
     {
         var war = (uint)s.WarSkill;
         var flight = bolt.Row.SpeedMetresPerSecond > 0 ? s.Distance / bolt.Row.SpeedMetresPerSecond : 0;
@@ -104,15 +106,20 @@ internal static class CombatAttack
         s.BoltMeanDamage = model.MeanHit(bolt, war, rating);
         s.BoltCastSeconds = castSeconds + flight;
         (s.BoltBaseMana, s.BoltPower, s.BoltLevel) = (bolt.BaseMana, bolt.Power, bolt.Row.Level);
+    }
+
+    internal static int PriceOptions(ref FightSnapshot s, FightPicker picker, WarOption bolt, WarSpellPicker model,
+        IReadOnlyList<WarOption> options, Span<WarTarget> targets, double clock, double rating)
+    {
         SeedHealRate(picker, in s);
         if (targets.IsEmpty || options.Count < 2)
         {
             return 0;
         }
 
-        if (levels.HasValue)
+        if (s.VulnerabilityLevels.HasValue)
         {
-            rating *= picker.BoltMultiplier(s.TargetGuid, s.BoltElement ?? BoltElement.Unknown, clock);
+            rating *= picker.BoltMultiplier(s.TargetGuid, s.BoltElement ?? BoltElement.Unknown, clock, s.BoltCleaving);
         }
 
         targets[0] = new WarTarget(s.Distance, s.TargetHealthFraction);

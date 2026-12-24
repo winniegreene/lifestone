@@ -61,6 +61,23 @@ public sealed class AutopilotSelfBuffTests(ITestOutputHelper output)
     private static ScenarioStatus ToTheFight(ApWorld w, AutopilotScenario run) => w.Run(run, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => AnswerWieldsAndModes(w));
 
     [Fact]
+    public void A_daily_order_at_home_keeps_its_place_while_the_mage_recasts_her_protections()
+    {
+        var (w, _) = AtHome();
+        w.Level(90);
+        var script = w.Factory.Script;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Quest
+            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Running, () => "done=no")
+            : script?.Invoke(spec);
+        var run = w.Autopilot(LevelUp with { Villa = false });
+        var order = new ScenarioOrder("aidene", ScenarioOrderKind.Quest, "aidene-iron-spined-chittick-kill-task");
+        Assert.Null(run.AskOrder(order));
+        w.Run(run, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.Quest) || order.Ended, 4000);
+        Assert.Equal([StationKinds.Buff, StationKinds.Quest],
+            w.Factory.Made.Where(m => m.Kind is StationKinds.Buff or StationKinds.Quest).Select(m => m.Kind));
+    }
+
+    [Fact]
     public void Crossing_the_threshold_between_the_first_read_and_the_home_pass_skips_the_bot_round()
     {
         var six = BuffBotWire.All.Lines.Take(8).Select(l => l.Line).ToHashSet();

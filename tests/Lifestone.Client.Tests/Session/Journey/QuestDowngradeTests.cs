@@ -293,15 +293,15 @@ public sealed class QuestDowngradeTests
     public void The_real_way_is_refused_without_the_Guardians_place_and_taken_with_it()
     {
         var t = new Temple(MageTemplate.Alchemy, 2);
-        var (run, _) = t.Run(QuestCatalog.Get("downgrade-alchemy"));
+        var (run, _) = t.Run(QuestCatalog.Get("downgrade-alchemy"), routes: Lifestone.Client.Tests.Session.Grounds.AutoPlaceTests.WithoutGuardian());
         Assert.Equal("downgrade:no-route", run.FailName);
         Assert.Contains("TODO(temple-route)", run.Failure, StringComparison.Ordinal);
         Assert.Equal("No known way to the Temple of Forgetfulness.", t.Said(run));
         Assert.Empty(t.Rig.Travel.Requests);
 
-        // The quest place of the Guardian's landblock merged into the travel file (AutoPlace, docs/session.md section 217.8): the refusal is not made, and the check before runs.
+        // The standard route includes the Guardian even without a generated places folder.
         var placed = new Temple(MageTemplate.Alchemy, 2);
-        var (taken, _) = placed.Run(QuestCatalog.Get("downgrade-alchemy"), routes: Lifestone.Client.Tests.Session.Grounds.AutoPlaceTests.GuardianRoutes());
+        var (taken, _) = placed.Run(QuestCatalog.Get("downgrade-alchemy"));
         Assert.NotEqual("downgrade:no-route", taken.FailName);
         Assert.Contains(placed.Rig.Lines("downgrade"), l => l.Contains("downgrade: check before: Alchemy", StringComparison.Ordinal));
     }

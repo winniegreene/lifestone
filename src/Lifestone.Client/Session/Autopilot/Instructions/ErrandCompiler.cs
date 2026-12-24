@@ -115,6 +115,10 @@ public static class ErrandCompiler
                     w.WriteString("bolt_element", early.BoltElement);
                     w.WriteNumber("spell_level", early.SpellLevel);
                     w.WriteNumber("protection_seconds", early.ProtectionSeconds);
+                    if (early.CompanionWcid is { } companion)
+                    {
+                        w.WriteNumber("companion_wcid", companion);
+                    }
                     w.WriteEndObject();
                 }
 
@@ -353,6 +357,11 @@ public static class ErrandCompiler
         if (step.Ground is { } ground)
         {
             w.WriteString("ground", ground);
+        }
+
+        if (step.AlternateGround is { } alternate)
+        {
+            w.WriteString("alternate_ground", alternate);
         }
 
         if (step.GroundFrom is { } from)

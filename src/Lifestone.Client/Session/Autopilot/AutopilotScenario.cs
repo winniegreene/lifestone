@@ -416,7 +416,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private double _lastCounters = double.NegativeInfinity;
     private bool _testDeathDone;
     private bool _forcedTripDone;
-    private bool _defendingBeforePick;
+    private bool _defendingWithoutHunt;
     private (StationSpec Spec, string Reason, bool Resume)? _waitingForHunt;
     private string? _firstPickLeaving; // the reason of the departure that waits for the rating's start pick (Rating.FirstPickGate)
     private int _buffStations; // M5 7 F29 (D96): upkeeps (the buff station run between fight segments) that ended well: each is a buff cycle
@@ -1440,7 +1440,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (state == AutopilotState.Fight)
         {
-            _defendingBeforePick = AutomaticHunt() && _options.FirstPick.Holding;
+            // A completed rating can also leave her with no voluntary targets on this ground.
+            _defendingWithoutHunt = AutomaticHunt() && (_options.FirstPick.Holding || _options.FirstPick.Unavailable(_ground.Key));
             _fightBeganAt = _clock; // M6 sprint (m6-trip-before-way-out): a fight since the last trip: the way out home asks the counters again
         }
 
@@ -2612,6 +2613,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_session is { } home)
         {
+            if (DailyUpgradeDue(home))
+            {
+                return BeginRun(AutopilotState.Buff, BuffSpec, "a daily protection needs an upgrade before leaving home");
+            }
+
             DailyPass(home, $"{why}: before she leaves home"); // --daily-quests: each daily judged and logged; under on, the arm's go-ahead the kill task's errand reads next
         }
 
@@ -2960,13 +2966,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         {
             reason = KillTaskDone; // M6 14 guard task: the server's counter read complete on the task's ground, in a lull: the cycle ends and the turn-in starts from here
         }
+        else if (DailyDepleted(fight))
+        {
+            reason = DailyDepletedStop;
+        }
         else if (VitaeBurnOver(session))
         {
             reason = VitaeBurnt; // M6 sprint: the vitae is gone (or the owed corpse's rot is near), in a lull: the cycle ends at once and its check takes her rung again
         }
-        else if (LadderMoveOnReached(session))
+        else if (LadderMoveOnReached(session) is { } move)
         {
-            reason = MoveOnReached; // M6 7 R: the rung's move-on level, in a lull: the cycle ends at once, no trip needed
+            reason = move;
         }
         else if (LadderErrandDueAtLevel(session))
         {
@@ -3551,8 +3561,18 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (status != ScenarioStatus.Succeeded)
         {
-            if (_defendingBeforePick && why?.Contains("no eligible target", StringComparison.Ordinal) == true)
+            if (_defendingWithoutHunt && why?.Contains("no eligible target", StringComparison.Ordinal) == true)
             {
+                if (_keeperBack is not null)
+                {
+                    return KeeperResume();
+                }
+
+                if (!_options.FirstPick.Holding && _options.FirstPick.Unavailable(_ground.Key))
+                {
+                    return RecoverTo($"return home to replace the unavailable hunt on {_ground.Key}");
+                }
+
                 return EnterKnown("defence ended, check the current hunting plan");
             }
 
@@ -3630,6 +3650,19 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         {
             EndCycle("vitae"); // M6 sprint: the cycle's check releases the hold and takes her rung again (rung-moved:<rung>); the run there fetches the corpse
             return EnterKnown("the vitae burn is over (M6 sprint: the vitae burnt first, the corpse after)");
+        }
+
+        if (reason == DailyDepletedStop)
+        {
+            _options.ApproachHolds.RestHunt(_ground.Key);
+            EndCycle("daily-depleted");
+            return EnterKnown("a full circuit gave no quest credit, hunting elsewhere for five minutes");
+        }
+
+        if (reason == DailyResumed)
+        {
+            EndCycle("daily-resumed");
+            return EnterKnown("the interrupted daily can resume");
         }
 
         if (reason == MoveOnReached)

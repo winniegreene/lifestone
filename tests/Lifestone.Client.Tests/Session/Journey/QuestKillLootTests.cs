@@ -82,6 +82,42 @@ public sealed class QuestKillLootTests
         }
     }
 
+    private sealed class QueuedLootProbe(JourneyContext context) : QuestStepLeg("queued-loot-probe", context)
+    {
+        public double DrainSeconds { get; private set; }
+
+        protected override IEnumerable<ActionHandle?> Script()
+        {
+            var skirmish = (ISkirmishHost)this;
+            skirmish.Killed(Reaver, ReaverName);
+            skirmish.Killed(Reaver + 1, ReaverName);
+            skirmish.Killed(Reaver + 2, ReaverName);
+            var afterFight = S.Clock.Now + CorpseSeconds + 1;
+            foreach (var h in Until(() => S.Clock.Now >= afterFight, CorpseSeconds + 2)) { yield return h; }
+
+            var started = S.Clock.Now;
+            foreach (var h in LootSlain()) { yield return h; }
+
+            DrainSeconds = S.Clock.Now - started;
+        }
+    }
+
+    [Fact]
+    public void Old_searches_finish_back_to_back_and_a_visible_corpse_is_still_looted_once()
+    {
+        var rig = Rig();
+        rig.Corpse(Corpse, ReaverName, 1.6f);
+        rig.OnOpen[Corpse] = () => rig.ChestOpens(Corpse);
+        var run = new QueuedLootProbe(Context(rig, true));
+
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Single(rig.Events, e => e == $"use:{Corpse:X8}");
+        Assert.Equal(2, rig.R.H.Log.Lines.Count(line => line.Contains("loot: no 'Corpse of Jungle Reaver'", StringComparison.Ordinal)));
+        Assert.InRange(run.DrainSeconds, 0, QuestStepLeg.CorpseSeconds);
+    }
+
     [Theory]
     [InlineData(1.6f, true)]
     [InlineData(2.0f, true)]

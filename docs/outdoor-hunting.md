@@ -44,12 +44,73 @@ attacks to qualifying kinds. She can still defend herself against other attacker
 Zahir's hunt loops through the first 11 stops, from the arrival down to z = −18.
 The route and monster selection for an ordinary Tabernacle hunt stay unchanged.
 
+## Aidene's Chittick hunt
+
+Use `/quest aidene-iron-spined-chittick-kill-task` for a full round. The [quest](../src/Lifestone.Client/Session/Quests/quests/aidene-iron-spined-chittick-kill-task.json)
+is available with `daily_quests = on` and `aidene-iron-spined-chittick-kill-task = auto`
+or a level window such as `53-126`. A saved `command` entry still requires an order.
+Qwinnie's sprint keeps Aidene at `command`. Both hunting grounds can stay at
+`command` for a daily that uses the shore.
+
+From level 53 through 89, the home pass checks for at least 220 maximum health,
+90% current health, a complete appraised
+outfit, a reliable piercing bolt and heal of rank VI or higher, and at least 22 minutes
+of rank VI or better protection, including the armour on every piece. The bolt needs
+a 60% chance to land per cast and the vulnerability an 80% chance to land
+within two casts against the target. The live fight estimate for
+two Chitticks with a Tusker Reaper must clear the usual 1% death bar with healing.
+
+Aidene stands in Oolutanga's Refuge. Her counter needs 50 Iron Spined Chitticks.
+Obsidian Chitticks give no credit. The [circuit](../src/Lifestone.Client/Session/Grounds/profiles/tusker-island-chitticks.json)
+crosses the shallows south of the Tusker Barracks drop to avoid the camps on the
+direct route. From the west beach she hunts the EC7E and EC7D stretch, turns back
+before the southwest bend and follows the northwest shore to E97D and back.
+The circuit has 50 stops. The casting stops are at
+least 36 m from the mapped encounter generators. Actual creatures can move closer.
+She opens on at most three enemies including any that would answer the target's
+call. She still defends herself against attackers. Encounters roll a mixture of
+creatures, so a stop can be empty.
+
+After a full circuit of completed patrol legs without new quest credit, she leaves
+at a lull. Her ordinary hunt gets five minutes before the armed daily can take
+priority again, even at the same level. Resupplying in Holtburg sends her back
+through the Barracks route. Neither break clears the counter.
+The client follows the server's count and waits for Aidene's final line after the
+59,000,000 XP award. Her repeat timer is 20 hours (ACE World quest 3416, emote 51801).
+
+### Testing Tusker Food Storage at level 80
+
+Talk to Kleeoh once on this character with `/quest kleeoh-waterfall-access`.
+Wait for the last clue about reading the signs. Behind the Waterfall checks both
+level 80 and the permanent `KingOolutangaEnter` flag. A copy made from a save
+without that flag must visit Kleeoh first.
+
+For a separate dungeon trial, enable dailies and use these entries before the
+next round.
+
+```ini
+[Quests]
+aidene-iron-spined-chittick-kill-task = 80-126
+
+[Grounds]
+tusker-island-chitticks = never
+tusker-food-storage = command
+```
+
+The daily selects Food Storage when the shore is disabled and Storage is allowed.
+An active round keeps its choice. The route runs from the Barracks drop to
+Behind the Waterfall and through Tusker Warrior's Lair. Only ten of the mapped
+Chitticks in Storage count toward Aidene's fifty. The fifty Obsidian Chitticks
+and the Tusker Reapers cost time without advancing the quest. The portal route
+and the kill rate both need live testing before enabling this for a sprint.
+
 ## Adding another circuit
 
 1. Start with [crystalline-crag.json](../src/Lifestone.Client/Session/Grounds/profiles/crystalline-crag.json).
    Give the file and its key the same name. Set the landblocks, first arrival, level band and
-   ordered `outdoor.cells`. Use a distinct outdoor cell for each stop, a walkable spot in each
-   cell and a path back from the last stop to the first. Put ranged stops outside the
+   ordered `outdoor.cells`. Give consecutive stops distinct outdoor cells, a walkable spot
+   in each cell and a path back from the last stop to the first. A return leg can use
+   a different spot in a previously visited cell. Put ranged stops outside the
    creatures' sight radius and within spell range. Check the shots with
    `OutdoorFightWalk.ClearOverTerrain`. If a fight interrupts the walk, she resumes the
    same leg unless she reached its cell. A blocked stop gets time to clear.

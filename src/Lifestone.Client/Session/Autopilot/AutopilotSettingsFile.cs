@@ -239,6 +239,9 @@ public sealed class AutopilotSettings
     /// <summary>The level at which the climber budgets 2% of lifetime XP for Loyalty. Null keeps the ordinary skill floor.</summary>
     public int? LoyaltyFromLevel { get; set; }
 
+    /// <summary>When to train Melee Defense and release any XP banked since the scheduled Alchemy downgrade.</summary>
+    public int? MeleeDefenseFromLevel { get; set; }
+
     /// <summary>The <c>taper_keep_with_bot</c> setting: the Prismatic Taper keep while she works with the buff bot.</summary>
     public int TaperKeepWithBot { get; set; } = DefaultTaperKeepWithBot;
 
@@ -1037,7 +1040,7 @@ public static partial class AutopilotSettingsFile
     public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// True for a quest a rule of hers may pick with no order: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
+    /// True for a quest a rule of hers may pick by default: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
     /// <see cref="AutopilotQuestRule.Trophies"/>), a daily (<see cref="DailyQuests"/>, which <c>daily_quests</c> also has to allow) or one of the villa's stone fetches (<see cref="Housing.WritFacts.Caves"/>), never another kill task.
     /// A kill task is picked by herself only when the file says so (<see cref="LadderKillTask"/>).
     /// </summary>
@@ -1087,6 +1090,7 @@ public static partial class AutopilotSettingsFile
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
         settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
+        settings.SetQuestWord("aidene-iron-spined-chittick-kill-task", AutopilotQuestUse.Command);
         foreach (var (quest, from, to) in SprintWindows)
         {
             settings.SetQuestLevels(quest, new AutopilotQuestLevels(from, to));
@@ -1098,6 +1102,8 @@ public static partial class AutopilotSettingsFile
         }
 
         settings.SetQuestLevels(SprintWand, new AutopilotQuestLevels(SprintWandLevel, null));
+        settings.SetQuestLevels(AlchemyDowngrade, new AutopilotQuestLevels(79, null));
+        settings.MeleeDefenseFromLevel = 80;
         settings.Finish = FinishGoals.Wand | FinishGoals.Villa; // the sprint's end goals (M6 D151): the Atlan wand and the villa
         settings.TimerToLevel = 80;
         settings.QuestCash[SprintCashQuest] = new QuestCashWant(null); // the first dungeon pays for the next gate
@@ -1253,6 +1259,9 @@ public static partial class AutopilotSettingsFile
 
     /// <summary>The owner's level for the Atlan wand in Qwinnie's file (M6 D148): <c>atlan-wand = 65</c>.</summary>
     public const int SprintWandLevel = 65;
+
+    /// <summary>The Temple of Forgetfulness order for Alchemy.</summary>
+    public const string AlchemyDowngrade = "downgrade-alchemy";
 
     /// <summary>
     /// <see cref="First()"/> with every range ending at <paramref name="topLevel"/> at the latest; a range that starts past it goes, its ground left <c>auto</c>. A level past the top is in no range, so the committed

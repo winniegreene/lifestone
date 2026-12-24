@@ -11,6 +11,13 @@ public sealed class ApproachHolds
     private readonly ConcurrentDictionary<string, string> _held = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, GiveUpRecord> _givenUp = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _news = new();
+    private readonly ConcurrentDictionary<string, double> _restUntil = new(StringComparer.Ordinal);
+
+    // Give the encounter generators time to repopulate while hunting elsewhere.
+    // This is not a failed approach, retreat or calibration miss.
+    internal void RestHunt(string key) => _restUntil[key] = Clock() + 300;
+
+    internal bool Resting(string key) => _restUntil.TryGetValue(key, out var until) && Clock() < until;
 
     private sealed class GiveUpRecord(string why, double until, GroundFailure kind)
     {
@@ -188,6 +195,7 @@ public sealed class ApproachHolds
     /// <summary>Forgets every hold (the tests).</summary>
     internal void Clear()
     {
+        _restUntil.Clear();
         _held.Clear();
         _givenUp.Clear();
         _news.Clear();

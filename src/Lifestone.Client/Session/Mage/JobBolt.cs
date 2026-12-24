@@ -45,10 +45,17 @@ public static class JobBolt
     {
         ArgumentNullException.ThrowIfNull(ground);
         var hunted = ground.Respawn.Slots.Where(s => ground.IsWalkable(s.Cell)).Select(s => s.Wcid).ToList();
-        var source = hunted.Count > 0 ? $"{hunted.Count} hunted slots" : $"{ground.Targets.Count} targets, one each (no slot the walk reaches)";
-        if (hunted.Count == 0)
+        var source = $"{hunted.Count} hunted slots";
+        if (hunted.Count == 0 && ground.Outdoor is { } outdoors)
+        {
+            // Outdoor profiles keep their creatures separately from dungeon targets.
+            hunted = [.. outdoors.Creatures.Where(c => c.SpawnMass > 0).Select(c => c.Wcid).Distinct()];
+            source = $"{hunted.Count} outdoor kinds";
+        }
+        else if (hunted.Count == 0)
         {
             hunted = [.. ground.Targets.Select(t => t.Wcid)];
+            source = $"{hunted.Count} targets, one each (no slot the walk reaches)";
         }
 
         var sums = SpellPlan.BoltLineNames.Keys
@@ -65,13 +72,15 @@ public static class JobBolt
     /// order; a line two quests need is named once.
     /// </summary>
     /// <param name="quests">The quests the job will run (the due ladder errands, the quest task).</param>
-    public static IReadOnlyList<JobBoltNeed> Needs(IEnumerable<Quest> quests)
+    /// <param name="include">Which hunts still need combat preparation. By default every hunt counts.</param>
+    public static IReadOnlyList<JobBoltNeed> Needs(IEnumerable<Quest> quests, Func<QuestStep, bool>? include = null)
     {
         ArgumentNullException.ThrowIfNull(quests);
         var needs = new List<JobBoltNeed>();
         foreach (var quest in quests)
         {
-            foreach (var key in quest.Steps.Where(s => s.Kind is QuestStepKind.HuntUntil or QuestStepKind.Kill && s.Ground is not null).Select(s => s.Ground!).Distinct(StringComparer.Ordinal))
+            var hunts = quest.Steps.Where(s => s.Kind is QuestStepKind.HuntUntil or QuestStepKind.Kill && s.Ground is not null);
+            foreach (var key in hunts.Where(s => include is null || include(s)).Select(s => s.Ground!).Distinct(StringComparer.Ordinal))
             {
                 if (GroundCatalog.TryGet(key) is not { } ground)
                 {

@@ -66,6 +66,13 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     /// <summary>The first level with a separate Loyalty budget, if selected in the character's file.</summary>
     public int? LoyaltyFromLevel { get; init; }
 
+    /// <summary>The explicit level window for the Alchemy errand and the first level to train Melee Defense.</summary>
+    public AutopilotQuestLevels? ForgetAlchemy { get; init; }
+    public int? MeleeDefenseFromLevel { get; init; }
+
+    public bool BankForMeleeDefense(int level) =>
+        MeleeDefenseFromLevel is { } from && level < from && ForgetAlchemy?.Holds(level) == true;
+
     /// <summary>The scarab counts.</summary>
     public ScarabFigures Scarabs { get; init; } = ScarabFigures.Defaults;
 
@@ -88,6 +95,8 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
         return new OwnerFigures(settings.PressWaitsForBest, [.. settings.StartOnlyLines], new TaperFigures(settings.TaperKeepWithBot, settings.TaperKeepSelfBuffed, settings.TaperTripUnder), settings.PlanCastChance, settings.WallHits, settings.FightBackCap, new Dictionary<string, QuestCashWant>(settings.QuestCash), settings.TriesBeforeMovingOn) {
             Potions = new PotionFigures(settings.PotionsMaxLevel, settings.PotionsToCarry),
             LoyaltyFromLevel = settings.LoyaltyFromLevel,
+            ForgetAlchemy = settings.QuestLevelsOf(AutopilotSettingsFile.AlchemyDowngrade),
+            MeleeDefenseFromLevel = settings.MeleeDefenseFromLevel,
             Scarabs = new ScarabFigures(settings.ScarabKeep, settings.PlatinumScarabKeep, settings.ScarabTownStopUnder, settings.ScarabTripUnder, settings.ScarabEarlyVisitPercent, settings.DiamondScarabKeep),
         };
     }

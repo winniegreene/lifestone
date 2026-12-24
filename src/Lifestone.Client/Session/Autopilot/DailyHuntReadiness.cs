@@ -1,6 +1,9 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -14,6 +17,10 @@ internal static class DailyHuntReadiness
 {
     private static readonly string[] Protections =
         ["Armor Self", "Bludgeon Protection Self", .. ArmourBanes.AllArmourLines];
+
+    private static readonly string[] MixedProtections = [.. Protections, "Blade Protection Self", "Piercing Protection Self"];
+
+    private static string[] ProtectionLines(EarlyHunt hunt) => hunt.CompanionWcid is null ? Protections : MixedProtections;
 
     // Shopping can prepare for an early hunt. Only the home pass can authorize it.
     private static IEnumerable<(string Name, uint School, IReadOnlyList<uint> Ids)> Required(EarlyHunt hunt)
@@ -53,7 +60,12 @@ internal static class DailyHuntReadiness
                 continue;
             }
 
+            task.SelectHunt(options.GroundRules);
             var opens = Math.Max(level, task.Quest.Level?.Min ?? level);
+            if (GroundCatalog.TryGet(task.Ground)?.Entry?.MinLevel is { } portal)
+            {
+                opens = Math.Max(opens, portal);
+            }
             if (options.QuestsByFile)
             {
                 opens = Math.Max(opens, options.QuestPicks(level, Completions).WaitsForLevel(task.Key) ?? level);
@@ -73,14 +85,15 @@ internal static class DailyHuntReadiness
 
             // An unchecked early hunt reaches NotReady only after its timer, band and route pass.
             if (call != DailyCall.NotReady || task.Quest.Level?.EarlyHunt is not { } hunt) continue;
-            foreach (var line in Missing(hunt, state, spells, ladder.PlanCastChance))
+            if (hunt.CompanionWcid is not null && opens > level + 1) continue;
+            foreach (var line in Missing(hunt, state, spells, ladder.RequiredCastChance()))
             {
                 needs.Add(new DailySpell(task.Key, line, hunt.SpellLevel, opens));
             }
 
             // The pass checks active effects, including buffs supplied by others. Ask the
             // shop about the same lines by their scroll names. It checks cover and usable upgrades.
-            foreach (var name in Protections)
+            foreach (var name in ProtectionLines(hunt))
             {
                 var line = RungGateRule.LineOf(state.Policy.Role.Buffs, name);
                 if (!state.Self.Spellbook.Knows(line.Spells[hunt.SpellLevel - 1].Id))
@@ -93,13 +106,35 @@ internal static class DailyHuntReadiness
         return needs;
     }
 
-    internal static string? Refusal(EarlyHunt hunt, GameState state, BuffCycle cycle, double now, IReadOnlyDictionary<uint, SpellInfo> spells, double chance)
+    internal static bool NeedsUpgrade(EarlyHunt hunt, BuffCycle cycle, double now)
+    {
+        var casts = new List<string>();
+        return cycle.PassCastsNow(now, casts, 0) > 0 &&
+            ProtectionLines(hunt).Any(name => casts.Contains(name) && cycle.ActiveLevel(name, now) < hunt.SpellLevel);
+    }
+
+    internal static string? HealthRefusal(EarlyHunt hunt, uint health, uint maximum)
+    {
+        if (hunt.CompanionWcid is not null)
+        {
+            if (maximum < hunt.Health)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"she has {maximum} maximum health and needs {hunt.Health}");
+            }
+
+            return health >= maximum * 0.9 ? null : "she needs to heal to at least 90% before a mixed hunt";
+        }
+
+        return health >= hunt.Health ? null : string.Create(CultureInfo.InvariantCulture, $"she has {health} health and needs {hunt.Health}");
+    }
+
+    internal static string? Refusal(EarlyHunt hunt, GameState state, BuffCycle cycle, double now, IReadOnlyDictionary<uint, SpellInfo> spells, double chance, uint? target = null)
     {
         var self = state.Self;
-        self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
-        if (health < hunt.Health)
+        self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var maximum);
+        if (HealthRefusal(hunt, health, maximum) is { } hold)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"she has {health} health and needs {hunt.Health}");
+            return hold;
         }
 
         var pieces = ArmorReport.Read(SelfEquipJudge.Worn(state), out var unread);
@@ -113,8 +148,34 @@ internal static class DailyHuntReadiness
             return $"she needs a reliable {name} {ScrivenerLearnPlan.Numeral(hunt.SpellLevel)} or higher";
         }
 
-        return ProtectionRefusal(hunt, cycle, now);
+        return ProtectionRefusal(hunt, cycle, now) ??
+            (hunt.CompanionWcid is { } companion ? MixedRefusal(state, now, target, companion) : null);
     }
+
+    private static string? MixedRefusal(GameState state, double now, uint? target, uint companion)
+    {
+        if (target is not { } id || Bestiary.Find(id) is not { } kind || Bestiary.Find(companion) is not { } other ||
+            kind.Defence.MagicDefence is not { } defence || OutfitScoreDesk.For(state).Rating?.Tables is not { } tables)
+        {
+            return "she needs a fight estimate for the mixed group";
+        }
+
+        var sheet = HerSheetLive.FromState(state, tables.Tables, now);
+        var bolt = ResistRoll.LandChance(sheet.WarMagic, (uint)defence);
+        var life = ResistRoll.LandChance(sheet.LifeMagic, (uint)defence);
+        if (!CanLand(bolt, life))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"her bolt lands {bolt:P1} and her vulnerability {life:P1} of the time, too rarely for the hunt");
+        }
+
+        Span<GroupMember> pack = [GroupMember.Of(sheet, kind, tables.Times, tables.Paces, 2), GroupMember.Of(sheet, other, tables.Times, tables.Paces)];
+        var risk = RatedSpotHer.Unbeatable(sheet, pack, tables.Times, tables.Paces).DeathTailHealed;
+        return risk <= GroundPickRule.DeathBar ? null
+            : string.Create(CultureInfo.InvariantCulture, $"the mixed group carries a {risk:P1} chance of death even with healing");
+    }
+
+    // The bolt has to land repeatedly. The opener needs to stick only once.
+    internal static bool CanLand(double bolt, double life) => bolt >= 0.60 && 1 - ((1 - life) * (1 - life)) >= 0.80;
 
     private static string? ProtectionRefusal(EarlyHunt hunt, BuffCycle cycle, double now)
     {
@@ -122,7 +183,7 @@ internal static class DailyHuntReadiness
         // so check every required line even when everything the pass attempted succeeded.
         var lines = new List<BuffCycle.LineState>();
         cycle.ReadLines(now, lines);
-        foreach (var name in Protections)
+        foreach (var name in ProtectionLines(hunt))
         {
             var line = lines.FirstOrDefault(l => l.Line.Name == name);
             if (!line.Active || cycle.ActiveLevel(name, now) < hunt.SpellLevel)

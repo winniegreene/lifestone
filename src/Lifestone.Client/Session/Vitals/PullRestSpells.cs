@@ -34,6 +34,9 @@ public readonly record struct PullRestSpellInput
     /// <summary>The ground's stamina line in points (0: none): a press that took her under it would only start a rest for stamina.</summary>
     public uint StaminaFloor { get; init; }
 
+    /// <summary>The planned rest's stamina target (0: none), which a press without a refill must leave available.</summary>
+    public uint StaminaTarget { get; init; }
+
     /// <summary>The press that nets the most from the stamina and the mana held.</summary>
     public PressMeans Now { get; init; }
 
@@ -85,7 +88,7 @@ public readonly record struct PullRestSpellPlan(PullRestSpellMove Move, double S
 /// <list type="bullet">
 /// <item><b>The stamina's means.</b> The rest waits until the stamina reaches the press share (<see cref="PullRestRule.PressStaminaShare"/>) at its measured standing rate; Revitalize Self gives its mean roll in its seconds. When Revitalize Self is
 /// payable, gives the stamina faster than the wait, and the stamina it gives presses for more mana than it costs (the share press's mana a point of stamina, ACE's transfer), the press does not wait for the share: the stamina it takes comes back
-/// by the fight's own refill (<c>FightScenario.BoltNeedsMana</c>'s whole-roll Revitalize Self, M6 stamina dance b, its no-overheal check). Otherwise the rest as before: the standing wait of the low rungs, where no spell beats it.</item>
+/// by the fight's own refill (<c>FightScenario.BoltNeedsMana</c>'s whole-roll Revitalize Self, M6 stamina dance b, its no-overheal check). With no refill available, a single press below the share can still beat the wait if it covers the whole mana need and leaves the planned stamina target intact.</item>
 /// <item><b>The press now</b> nets the most at the stamina held; it is made when it covers the need. When it falls short and Revitalize Self's whole roll fits the stamina missing, Revitalize Self first and the press from the fuller bar after it
 /// (the round's order of the walk dance, <c>Journey.StaminaDance.Next</c>); else the press now, and the rest point decides again.</item>
 /// <item><b>The ground's stamina line</b> is never crossed: a press or a round that would take her under it would only start a rest for stamina (the fullness bar of the low grounds, M6 7 AN), so there the rest stands.</item>
@@ -99,7 +102,7 @@ public static class PullRestSpells
     /// <summary>No press lands now or at the share: the rest regenerates the mana.</summary>
     public const string NoPress = "no press of Stamina to Mana Self lands now (none known or payable, the dance set aside, or the mana short of a landing): the rest";
 
-    /// <summary>No refill is available to fund a round or start a press below the usual share.</summary>
+    /// <summary>No refill is available for a round and one immediate press does not beat the rest.</summary>
     public const string NoRefill = "no Revitalize Self is available for a round (the roll may not fit, the spell may be unavailable, or the mana short)";
 
     /// <summary>Revitalize Self's seconds are not known (<c>TODO(m6-rest-dance-seconds)</c>).</summary>
@@ -112,6 +115,9 @@ public static class PullRestSpells
     public const string RefillDoesNotPay = "a Revitalize Self costs more mana than the stamina it gives presses for";
 
     public const string ReadyPress = "the stamina is already at the press share and one press covers the need without a refill";
+
+    /// <summary>One press from below the share covers the need sooner than waiting.</summary>
+    public const string SinglePress = "one press covers the need sooner than waiting and leaves enough stamina without a refill";
 
     /// <summary>The press now covers the need.</summary>
     public const string PressCovers = "the press now covers the need, and Revitalize Self gives back the stamina it takes faster than the standing wait";
@@ -147,7 +153,8 @@ public static class PullRestSpells
         // The standing rest would already press at this share for a mana deficit.
         // A health-only rest never does, even when a single press pays for the heal.
         var pressKeeps = f.Now.Net > 0 && f.Now.Taken <= f.Stamina && f.Stamina - f.Now.Taken >= f.StaminaFloor;
-        if (waitFor == 0 && pressKeeps && f.Now.Net >= missing && f.ManaNeed <= f.ManaMax)
+        var pressCovers = pressKeeps && f.Now.Net >= missing && f.ManaNeed <= f.ManaMax;
+        if (waitFor == 0 && pressCovers)
         {
             return new(PullRestSpellMove.Press, f.Now.Seconds, rest, regen, waitFor, ReadyPress);
         }
@@ -155,6 +162,11 @@ public static class PullRestSpells
         var r = f.Refill;
         if (r.Mean <= 0)
         {
+            if (pressCovers && f.Stamina - f.Now.Taken >= f.StaminaTarget && f.Now.Seconds > 0 && f.Now.Seconds < regen && (f.AtShare.Net < missing || f.Now.Seconds < rest))
+            {
+                return new(PullRestSpellMove.Press, f.Now.Seconds, rest, regen, waitFor, SinglePress);
+            }
+
             return None(NoRefill);
         }
 

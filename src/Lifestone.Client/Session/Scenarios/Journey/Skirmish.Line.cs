@@ -116,7 +116,10 @@ internal sealed partial class Skirmish
         {
             _lineSteppedFor[guid] = stepped + 1;
             var run = new ClearSpotRun();
-            foreach (var h in ClearSpotStep(S, host.WhereSheStands(), guid, name, wcid, spell.Id, spell.Name, SpellReach(spell), _lineWhy, "fight-back", host.StepForLine, Log, run))
+            var canHarm = !LifeSpent(guid) && ManaNow() is { } mana &&
+                LifeStrikeAt(null, guid, wcid, PlanarMetres(guid, double.PositiveInfinity)) is { } harm &&
+                mana >= GearCasts.ManaCeiling(harm.Spell, 0);
+            foreach (var h in ClearSpotStep(S, host.WhereSheStands(), guid, name, wcid, spell.Id, spell.Name, SpellReach(spell), _lineWhy, "fight-back", host.StepForLine, Log, run, canHarm))
             {
                 yield return h;
             }
@@ -189,14 +192,15 @@ internal sealed partial class Skirmish
     /// <param name="walk">The fight's walk to a point.</param>
     /// <param name="log">The fight's log.</param>
     /// <param name="run">What the step did.</param>
-    internal static IEnumerable<ActionHandle?> ClearSpotStep(IGameSessionView s, CellFrame? here, uint guid, string name, uint wcid, uint spellId, string spellName, double reach, string lineWhy, string prefix, LineWalk walk, Action<string> log, ClearSpotRun run)
+    /// <param name="canHarm">Harm is available now if the path is blocked.</param>
+    internal static IEnumerable<ActionHandle?> ClearSpotStep(IGameSessionView s, CellFrame? here, uint guid, string name, uint wcid, uint spellId, string spellName, double reach, string lineWhy, string prefix, LineWalk walk, Action<string> log, ClearSpotRun run, bool canHarm)
     {
         var c = CultureInfo.InvariantCulture;
         var range = reach - JourneyTravel.ToleranceMetres;
         if (SpotRound(s, here, guid, wcid, range, out var spotWhy) is { } spot)
         {
             log(string.Create(c, $"{prefix}: no clear line to '{name}' 0x{guid:X8} ({lineWhy}): she steps to 0x{spot.CellId:X8} [{spot.Frame.Origin.X:0.#} {spot.Frame.Origin.Y:0.#} {spot.Frame.Origin.Z:0.#}], {spotWhy}, within {spellName}'s range {reach:0.#} m less the walk's tolerance {JourneyTravel.ToleranceMetres:0.#} m"));
-            var result = new LineStepResult();
+            var result = new LineStepResult { CanHarm = canHarm };
             var at = s.Clock.Now;
             foreach (var h in walk(spot, $"a clear line to '{name}'", LineStepSeconds, result, null))
             {
@@ -211,7 +215,7 @@ internal sealed partial class Skirmish
             yield break;
         }
 
-        var approach = new LineStepResult();
+        var approach = new LineStepResult { CanHarm = canHarm };
         var from = s.Clock.Now;
         var lined = false;
         log(string.Create(c, $"{prefix}: no clear line to '{name}' 0x{guid:X8} ({lineWhy}) and no spot round her has one ({spotWhy}): she walks toward it, round the wall, until her bolt has a line within {spellName}'s range {reach:0.#} m less the walk's tolerance {JourneyTravel.ToleranceMetres:0.#} m (at most {LineApproachSeconds:0} s); Life Magic only if none comes"));
@@ -276,7 +280,8 @@ internal sealed partial class Skirmish
     {
         result.Failure = null;
         var until = session.Clock.Now + maxSeconds;
-        using var leg = travel.GoTo(session, new TravelRequest(to, TravelPurpose.Cell), session.Clock.Now);
+        // Live 2026-12-23 16:10:47–16:10:53 UTC: two plans for lines to Sewer Rats hit occupied lanes and each waited before Harm Other took the cast.
+        using var leg = travel.GoTo(session, new TravelRequest(to, TravelPurpose.Cell) { SkipNpcLaneWait = result.CanHarm }, session.Clock.Now);
         log($"step for a line: {why}: a walk to {to.Name}");
         TravelStatus status;
         while ((status = leg.Step(session, session.Clock.Now)) == TravelStatus.Running)

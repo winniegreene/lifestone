@@ -178,6 +178,10 @@ public sealed class SkillCreditTests(DatSetFixture fixture, ITestOutputHelper ou
 
         // With the need from level 32: after Creature Enchantment nothing is left; the XpTable grants one credit at 35, 40, 45, 50, 55 and 60: the 2 she holds at level 40 (the live log of 2026-11-12) wait for 4 more, and Alchemy is trained at level 60.
         Assert.Equal((MageTemplate.Alchemy, 60, 0), schedule[^1]);
+        // Refund Alchemy at 79. Only the three earlier training costs remain paid.
+        int AfterRefund(int level) => SkillCreditPlan.EarnedThrough(table, creation.Left, level) - banked.Sum(l => l.Cost);
+        Assert.Equal(9, AfterRefund(79));
+        Assert.Equal(10, AfterRefund(80));
         Assert.Equal((CreditStepKind.Wait, (uint?)MageTemplate.Alchemy, 4), Kind(SkillCreditPlan.Next(order, 2, id => id is Item or Conversion or Creature)));
         Assert.Equal("wait for 4 credits: Alchemy costs 6, the character has 2", SkillCreditPlan.Next(order, 2, id => id is Item or Conversion or Creature).ToString());
         Assert.Equal((CreditStepKind.Train, (uint?)MageTemplate.Alchemy, 0), Kind(SkillCreditPlan.Next(order, 2 + (int)table.SkillCreditsThroughLevel(60, 40), id => id is Item or Conversion or Creature)));

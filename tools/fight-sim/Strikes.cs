@@ -313,10 +313,10 @@ internal static class Strikes
     /// projectile a cast, so a shape of several (a volley, a blast, the ring) is left out and named in <see cref="LiveWarOn"/>'s notes. A tie between lines goes to <paramref name="inHand"/> (<c>--in-hand</c>) as the
     /// client's does to the line in hand. Empty when she holds no spell the client would cast.
     /// </summary>
-    public static IReadOnlyList<Spell> ClientBolts(Player her, string? with, string? element, Creature monster, string? inHand) => LiveWarOn(her, with, element, monster, inHand).Spells;
+    public static IReadOnlyList<Spell> ClientBolts(Player her, string? with, string? element, Creature monster, string? inHand, double distance = 0) => LiveWarOn(her, with, element, monster, inHand, distance).Spells;
 
     /// <summary><see cref="ClientBolts"/> with the client's own answer and what was left out.</summary>
-    public static (LiveWar War, IReadOnlyList<Spell> Spells, IReadOnlyList<string> Notes) LiveWarOn(Player her, string? with, string? element, Creature monster, string? inHand)
+    public static (LiveWar War, IReadOnlyList<Spell> Spells, IReadOnlyList<string> Notes) LiveWarOn(Player her, string? with, string? element, Creature monster, string? inHand, double distance = 0)
     {
         var book = (her.Biota.PropertiesSpellBook?.Keys ?? []).Select(id => (uint)id).ToHashSet();
         if (with is not null)
@@ -325,7 +325,9 @@ internal static class Strikes
         }
 
         var table = Build.ClientSpells;
-        var war = WarCap.LiveSpells(monster.WeenieClassId, id => table.TryGetValue(id, out var info) ? info : null, book.Contains, (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current, element, CasterOf(her, monster), inHand);
+        var facts = element is null ? Openers.FactsOf(her, monster, with, distance) : null;
+        var war = WarCap.LiveSpells(monster.WeenieClassId, id => table.TryGetValue(id, out var info) ? info : null, book.Contains,
+            (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current, element, facts?.Caster ?? CasterOf(her, monster), inHand, facts);
         var notes = new List<string>(war.LeftOut);
         var spells = new List<Spell>();
         foreach (var id in war.Spells)
@@ -373,7 +375,8 @@ internal static class Strikes
             return WorldObject.GetCasterElementalDamageModifier(wand, her, monster, type) * WorldObject.GetWeaponResistanceModifier(wand, her, war, type) * (mastered ? GearScore.MasteryBonus : 1.0);
         }
 
-        return CasterWar.OfWhole(wand.Guid.Full, wand.Name, Whole, mastered, $"'{wand.Name}': ACE's caster factors on these objects");
+        return CasterWar.OfWhole(wand.Guid.Full, wand.Name, Whole, mastered, $"'{wand.Name}': ACE's caster factors on these objects",
+            element => WorldObject.GetWeaponResistanceModifier(wand, her, war, Enum.Parse<DamageType>(element, ignoreCase: true)));
     }
 
     /// <summary>A spell's name without its level numeral ("Flame Bolt VI" gives "Flame Bolt").</summary>

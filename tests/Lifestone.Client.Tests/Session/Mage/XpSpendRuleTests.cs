@@ -814,6 +814,44 @@ public sealed class XpSpendRuleTests
     }
 
     [Fact]
+    public void The_sprint_banks_at_79_then_trains_Melee_Defense_and_spends_at_80()
+    {
+        foreach (var level in new[] { 79, 80, 82 })
+        {
+            var h = new ActionHarness();
+            h.Present();
+            // This table is linear. Give the existing stats their floors so the bounded spend
+            // models a climber with one new skill, rather than a character with every rank missing.
+            var server = new Server(h, total: 60_000, available: 6_000,
+                start: t => t.Kind == MageStatKind.Skill && t.Id == MageTemplate.MeleeDefense ? (0, true) : (t.Kind == MageStatKind.Vital ? 85 : 20, false),
+                classOf: t => t.Id switch { MageTemplate.MeleeDefense => 1u, MageTemplate.LifeMagic or MageTemplate.WarMagic => 3u, _ => 2u },
+                ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = level, [PlayerQualities.AvailableSkillCreditsProperty] = level == 79 ? 9 : 10 });
+            var settings = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Sprint();
+            h.State.Policy = CharacterPolicy.Of(settings);
+            h.State.OwnerFigures = OwnerFigures.Of(settings);
+            var spend = new LevelUpSpend(Table, [new CreditLine(MageTemplate.MeleeDefense, 10)], burdenTripPercent: null, h.R.Log);
+            spend.Begin(new View(h));
+            Frames(h, server, spend.Tick);
+            Assert.Null(spend.Failure);
+            if (level == 79)
+            {
+                Assert.Empty(server.TrainedSkills);
+                Assert.Empty(server.Raised);
+                Assert.Equal(6_000, server.Available);
+            }
+            else
+            {
+                Assert.Equal([(MageTemplate.MeleeDefense, 10)], server.TrainedSkills);
+                Assert.True(spend.SpentXp > 0);
+                Assert.True(h.State.Self.Qualities.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.Ranks > 0,
+                    string.Join(Environment.NewLine, h.Log.Lines.Where(l => l.Contains("xp:", StringComparison.Ordinal)).TakeLast(8)));
+                Assert.Equal(SkillRules.TrainedClass, melee.AdvancementClass);
+                Assert.Equal(SkillRules.SpecializedClass, server.ClassOf(MageStatKind.Skill, MageTemplate.LifeMagic));
+            }
+        }
+    }
+
+    [Fact]
     public void At_level_10_the_level_up_spend_trains_Creature_Enchantment_then_spends_with_Strength_first()
     {
         var h = new ActionHarness();

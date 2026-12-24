@@ -776,6 +776,17 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
+        // Orders run before the level-up cycle checks her protections. A full daily
+        // order can take her straight from the giver into combat. Keep it queued
+        // through the same bounded recast as an automatic hunt. A turn-in can go now.
+        var (first, last) = StepRange(order.Steps, quest.Steps.Count);
+        if (_ladderCycle != _cycle && DailyQuests.Is(key) && _session is { } session &&
+            quest.Steps.Any(s => s.Kind == QuestStepKind.Kill && s.Index >= first && s.Index <= last) &&
+            GateRecastFirst(session, _ladder ??= _options.RoleLadder, session.State.Self.Qualities.Level) is { } recast)
+        {
+            return recast;
+        }
+
         OrderTake(order, "known-state");
         WarnQuestGate(order, quest);
         var started = StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: quest.Ladder is not null, QuestPurpose.Order, $"order {order.Id}: the quest {key} now by the start-quest path, from home", order.Steps);

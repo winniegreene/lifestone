@@ -1,17 +1,21 @@
 using System.Globalization;
+using DatReaderWriter.Enums;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.World;
 using Lifestone.Data.Magic;
+using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios;
 
 /// <summary>
-/// M6 14 the element line (the owner, 2026-11-16: the Atlan wand's chain; closes <c>TODO(m6-fight-element-line)</c>): the fight casts, at each target, the bolt line of her book that hits that creature hardest (<c>CastElement.BestOn</c>: the
-/// highest level of each element's line she can cast at the fight's chance under its cap, times the creature's resistance to the element, <see cref="CreatureResists"/>), not the Flame Bolt alone. The line is read when a target is begun
+/// The fight compares the highest castable bolt in each line with and without its available vulnerabilities. The line is read when a target is begun
 /// (<see cref="ElementFor"/>), never per frame; a change takes the new line's level as the bolt in hand (range and mana read again, the war options built again) and is one line in the log. The fight starts on the ground's planned line
 /// (its <c>spell_plan</c> family) when the book holds a castable level of it, else on the Flame Bolt (<see cref="StartElement"/>).
 /// <para>The fire line's other shapes (the streak, the volley, the blast, the ring: the profile's war options) are fire too: they are offered only while the bolt in hand is the fire line (<see cref="WarBuildOptions"/>).</para>
@@ -74,11 +78,11 @@ public sealed partial class FightScenario
         if (WarBoltPick.TopLevel(ids, cap, id => BoltUsable(book, id) ? SpellOrNull(id) : null, skill, _buffOptions.CastChance) >= 0)
         {
             LoadLine(element);
-            _log.Info(LogCategory, $"element: the fight starts on {_boltLineName}, the ground's plan for level {state.Self.Qualities.Level} ({row.Family} {Numerals[Math.Clamp(row.SpellLevel, 1, Levels) - 1]}); each target then takes the line that hits it hardest");
+            _log.Info(LogCategory, $"element: the fight starts on {_boltLineName}, the ground's plan for level {state.Self.Qualities.Level} ({row.Family} {Numerals[Math.Clamp(row.SpellLevel, 1, Levels) - 1]}); each target is checked for a faster bolt and vulnerability combination");
             return;
         }
 
-        _log.Warn(LogCategory, $"element: the ground's plan names {row.Family} for level {state.Self.Qualities.Level} and the book holds no level of it castable at chance {_buffOptions.CastChance}: the fight starts on {_boltLineName}; each target then takes the line that hits it hardest (the learn plan buys the planned line)");
+        _log.Warn(LogCategory, $"element: the ground's plan names {row.Family} for level {state.Self.Qualities.Level} and the book holds no level of it castable at chance {_buffOptions.CastChance}: the fight starts on {_boltLineName}; each target is checked for a faster bolt and vulnerability combination (the learn plan buys the planned line)");
     }
 
     /// <summary>The bolt line of <paramref name="element"/> into the level slots (I to VII).</summary>
@@ -98,10 +102,97 @@ public sealed partial class FightScenario
         }
     }
 
-    /// <summary>
-    /// A target is begun: the line that hits it hardest becomes the bolt in hand when it is not already (one line), its level the highest castable the pack pays for. Nothing for a named spell, the arena's stand-in or a creature the
-    /// table does not hold.
-    /// </summary>
+    internal readonly record struct ElementPlan(BoltPick Bolt, double Seconds, string? Opener);
+
+    // The same comparison for a hunt, a fight on the road, and an offline forecast.
+    // Lines come in bare damage order, including the in-hand tie break. Keep that
+    // order if no useful vulnerability is available or already on the target.
+    internal static ElementPlan? PlanElement(IReadOnlyList<BoltPick> lines, uint wcid, CasterWar caster,
+        uint warRanks, FightSnapshot target, ForecastAttack attack, FightPicker picker,
+        double clock = 0, bool opens = true, Func<uint, double>? castCycle = null)
+    {
+        if (lines.Count == 0 || lines[0].Expected <= 0 || target.TargetMaxHealth <= 0 || target.TargetHealthFraction <= 0)
+        {
+            return null;
+        }
+
+        ElementPlan? best = null;
+        var useful = false;
+        PrepareForecast(ref target, in attack, wcid, creatureTrained: false, opens);
+        foreach (var line in lines)
+        {
+            if (line.Expected <= 0 || attack.Spell(line.SpellId) is not { } spell || !WarSpellData.TryGet(line.SpellId, out var row))
+            {
+                continue;
+            }
+
+            var bolt = WarOptionOf(spell, line.LineName, row, warRanks);
+            if (bolt.ReachMetres < target.Distance)
+            {
+                continue;
+            }
+
+            var s = target;
+            var forecast = castCycle is null ? attack : attack with { BoltCycle = castCycle(spell.Id) };
+            PriceForecastBolt(ref s, in forecast, wcid, bolt, line.Element, caster, caster.DamageRating, picker);
+            var (seconds, opener) = picker.ElementPrice(in s, clock);
+            useful |= opener is not null || picker.BoltMultiplier(s.TargetGuid, line.Element, clock, s.BoltCleaving) > 1;
+            if (double.IsFinite(seconds) && (best is null || seconds < best.Value.Seconds - 1e-9))
+            {
+                best = new ElementPlan(line, seconds, opener);
+            }
+        }
+
+        return useful ? best : null;
+    }
+
+    internal ElementPlan? LiveElement(IGameSessionView session, uint guid, uint wcid, double remaining,
+        double defence, double distance, int cap, string current, bool opens, Func<uint, bool>? excluded = null)
+    {
+        var state = session.State;
+        var q = state.Self.Qualities;
+        if (remaining <= 0 || !q.TryGetSkill(MageTemplate.WarMagic, out var warSkill)
+            || !GearCasts.TryCurrentSkill(q, MageTemplate.WarMagic, out var war, out _)
+            || !GearCasts.TryCurrentSkill(q, MageTemplate.LifeMagic, out var life, out _)
+            || !q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
+        {
+            return null;
+        }
+
+        var account = _buffOptions.AccountName;
+        var chance = _buffOptions.CastChance;
+        var held = LevelFloor.HeldForAccount(state, MagicSchool.WarMagic, account);
+        bool Refused(uint id) => _droppedSpells.Contains(id) || excluded?.Invoke(id) == true;
+        bool Short(uint id) => Refused(id) || _shortStockSpells.Contains(id)
+            || (held is not null && _spells.TryGetValue(id, out var info) && LevelFloor.ShortOf(held, info, out _, account));
+        var caster = CasterWar.Held(state);
+        var lines = CastElement.LinesOn(state, wcid, SpellOrNull, chance, cap, Short, current, caster);
+        if (lines.Count < 2)
+        {
+            return null;
+        }
+
+        ManaOrder.TryManaConversion(q, out var conversion);
+        var target = new FightSnapshot
+        {
+            TargetGuid = guid, TargetMaxHealth = remaining, TargetHealthFraction = 1, TargetMagicDefense = defence,
+            Distance = distance, LineClear = true,
+        };
+        CombatAttack.ReadCaster(ref target, q, war, life, conversion);
+        var meter = CastCycleMeter.For(state);
+        var attack = new ForecastAttack(SpellOrNull, id => !Refused(id) && state.Self.Spellbook.Knows(id), Picker.Rows, chance, cap)
+        {
+            LifeInitPlusRanks = lifeSkill.Init + lifeSkill.Ranks,
+            Floor = FloorFor,
+            ShortOf = WarBoltPick.ComponentFloor(LevelFloor.HeldForAccount(state, MagicSchool.LifeMagic, account), account),
+            OpenerCycle = _openerSpellId != 0 && meter.TryMean(_openerSpellId, out var measured, out _)
+                ? measured : _heals.Seconds(DebuffCastKey, double.NaN),
+        };
+        return PlanElement(lines, wcid, caster, warSkill.Init + warSkill.Ranks, target, attack, Picker, session.Clock.Now,
+            opens, id => meter.TryMean(id, out var cycle, out _) ? cycle : double.NaN);
+    }
+
+    /// <summary>Choose a line on taking a new target. Explicit spell orders and the arena keep their own spell.</summary>
     private void ElementFor(IGameSessionView session, uint guid)
     {
         if (_options.ArenaHere || _options.SpellId != 0 || !session.State.Objects.TryGet(guid, out var target))
@@ -110,7 +201,18 @@ public sealed partial class FightScenario
         }
 
         var wcid = target.Weenie.WeenieClassId;
-        if (BestBoltOn(session.State, wcid) is not { } pick)
+        ElementPlan? plan = null;
+        if (session.State.Self.Position is { } here && StandsAt(session, target) is { } at)
+        {
+            var (max, defence) = TargetStatsOf(wcid);
+            var now = session.Clock.Now;
+            var fraction = ReadHealth(session.State.Objects, guid, now, out var health, out _, out _, Threat.HealthReader.FightPicker) ? health : 1;
+            var remaining = max * fraction - InFlightDamageOn(guid, at.ToGlobal(), now);
+            plan = LiveElement(session, guid, wcid, remaining, defence, at.ToGlobal().DistanceTo(here.ToGlobal()),
+                LevelCapFor(session.State.Self.Qualities), _boltElement, !_openerSettled.Contains(guid));
+        }
+
+        if ((plan?.Bolt ?? BestBoltOn(session.State, wcid)) is not { } pick)
         {
             return; // no line castable: the bolt in hand stays and the fight's own rules name the end
         }
@@ -118,6 +220,11 @@ public sealed partial class FightScenario
         if (pick.Expected <= 0 && _elementNoted.Add(wcid))
         {
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"element: TODO(m6-element-immune): {target.Name ?? "creature"} ({wcid}) takes nothing from any line she can cast (resists: {Bestiary.ResistsText(wcid)}): the bolt goes and does 0; the learn plan has no line for it"));
+        }
+
+        if (plan is { } chosen)
+        {
+            _log.Info(LogCategory, FormattableString.Invariant($"element plan: {target.Name} ({wcid}): {chosen.Opener ?? "no opener"} then {pick.SpellName}, {chosen.Seconds:0.0} s including recovery"));
         }
 
         if (pick.Element == _boltElement)
@@ -138,7 +245,8 @@ public sealed partial class FightScenario
         _manaNeeded = GearCasts.ManaCeiling(info, 0);
         _manaFloor = FloorFor(info);
         var lines = CastElement.LinesOn(session.State, wcid, SpellOrNull, _buffOptions.CastChance, LevelCapFor(session.State.Self.Qualities), _droppedSpells.Contains, _boltElement); // M6 16 Q4: the pick's own reading, the caster in her hands counted
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"element: {target.Name ?? "creature"} ({wcid}): {from} -> {info.Name} ({info.Id}), the line that hits it hardest from her book: {string.Join(", ", lines.Take(3))}; range {_range:0.#} m, mana up to {_manaNeeded}"));
+        var reason = plan.HasValue ? "bare damage before vulnerabilities" : "the line that hits it hardest from her book";
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"element: {target.Name ?? "creature"} ({wcid}): {from} -> {info.Name} ({info.Id}), {reason}: {string.Join(", ", lines.Take(3))}; range {_range:0.#} m, mana up to {_manaNeeded}"));
     }
 
     /// <summary>D10's level on the line in hand (<see cref="ChooseLevel(uint, Spellbook?, double, out string, int)"/>'s rule over <see cref="_levelIds"/>): the highest the book holds at the fight's chance under the cap, or -1.</summary>

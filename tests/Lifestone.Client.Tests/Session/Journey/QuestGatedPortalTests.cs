@@ -75,16 +75,19 @@ public sealed class QuestGatedPortalTests
     /// <see cref="TravelRoutes.WayHomeFrom"/> read levels, not quests, so a gated portal on one of them would be walked to.
     /// </summary>
     [Fact]
-    public void Only_the_Blackmire_Temple_portal_asks_a_quest_and_no_ground_route_or_way_home_steps_through_it()
+    public void Only_Blackmire_and_the_Waterfall_require_quests_and_only_Food_Storage_uses_the_Waterfall()
     {
         var routes = TravelRoutes.Default;
-        Assert.Equal([Edge], routes.Edges.Where(e => e.QuestRestriction is not null).Select(e => e.Key));
+        const string waterfall = "island-to-waterfall";
+        Assert.Equal([waterfall, Edge], routes.Edges.Where(e => e.QuestRestriction is not null).Select(e => e.Key));
+        Assert.Equal("KingOolutangaEnter", routes.Edge(waterfall).QuestRestriction);
         Assert.Equal(Flag, RungPortal.Of(routes.Edge(Edge), routes).QuestRestriction);
         foreach (var ground in routes.GroundKeys)
         {
             foreach (var route in routes.RoutesFor(ground))
             {
-                Assert.DoesNotContain(route.Steps, s => s.Edge.QuestRestriction is not null);
+                var gated = route.Steps.Where(s => s.Edge.QuestRestriction is not null).Select(s => s.Edge.Key);
+                Assert.Equal(ground == "tusker-food-storage" && route.Key == "by-waterfall" ? new[] { waterfall } : [], gated);
             }
         }
 

@@ -2321,7 +2321,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private string? PlaceKey(uint landblock) => TownNetworkTrip.PlaceKeyOf(landblock, Context.Routes);
 
-    private bool SamePlace(uint landblock, uint goal) => landblock == goal || (PlaceKey(landblock) is { } a && a == PlaceKey(goal));
+    private bool SamePlace(uint landblock, uint goal) => InQuestPlace(landblock, goal, Context.Routes);
+
+    // A portal drop can serve more than one place. Check membership in the destination the trip chose.
+    internal static bool InQuestPlace(uint landblock, uint goal, Travel.TravelRoutes routes) =>
+        landblock == goal || (landblock <= ushort.MaxValue && routes.PlaceOf(RungRoute.Hex(goal))?.Landblocks.Contains((ushort)landblock) == true);
 
     /// <summary>The done reply with her name in place of <see cref="QuestDone.Her"/> (a world broadcast names its killer).</summary>
     private string? DoneReply => _quest.Done.ReplyFor(S.State.Self.Name);

@@ -1,0 +1,140 @@
+{
+  "key": "kleeoh-waterfall-access",
+  "name": "Kleeoh's Waterfall Access",
+  "giver": {
+    "wcid": 22461,
+    "name": "Kleeoh"
+  },
+  "start": {
+    "name": "Kleeoh on Tusker Island",
+    "cell": "0xEB7C0102",
+    "point": [
+      73.5167,
+      58.5034,
+      11.205
+    ]
+  },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Approach the house from the east",
+      "place": {
+        "name": "Approach the house from the east",
+        "cell": "0xEB7C002B",
+        "point": [
+          138,
+          54,
+          12
+        ]
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "EB7C terrain and encounter 22385. Split the approach so Dora can defend before crossing the next spawn line. The direct walk drew four kinds of Tusker at the house.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Clear the outer approach to the door",
+      "place": {
+        "name": "Clear the outer approach to the door",
+        "cell": "0xEB7C0023",
+        "point": [
+          116,
+          55,
+          12
+        ]
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "EB7C terrain and encounter 22385. Split the approach so Dora can defend before crossing the next spawn line. The direct walk drew four kinds of Tusker at the house.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Clear the east side of the house",
+      "place": {
+        "name": "Clear the east side of the house",
+        "cell": "0xEB7C001B",
+        "point": [
+          94,
+          61,
+          12
+        ]
+      },
+      "target": null,
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "EB7C terrain and encounter 22385. Split the approach so Dora can defend before crossing the next spawn line. The direct walk drew four kinds of Tusker at the house.",
+      "todo": null
+    },
+    {
+      "kind": "go",
+      "what": "Visit Kleeoh on the west side of Tusker Island",
+      "place": {
+        "name": "Kleeoh on Tusker Island",
+        "cell": "0xEB7C0102",
+        "point": [
+          73.5167,
+          58.5034,
+          11.205
+        ]
+      },
+      "target": {
+        "wcid": 22461,
+        "name": "Kleeoh"
+      },
+      "item": null,
+      "expect": {
+        "reply": null,
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World landblock_instance 0x7EB7C001 places Kleeoh in 0xEB7C0102.",
+      "todo": null
+    },
+    {
+      "kind": "talk",
+      "what": "Ask Kleeoh about the Waterfall",
+      "place": null,
+      "target": {
+        "wcid": 22461,
+        "name": "Kleeoh"
+      },
+      "item": null,
+      "expect": {
+        "reply": "Read da signs. Dey tell secrets dey do.",
+        "stamp": null,
+        "item": null
+      },
+      "source": "ACE World emote 48418, Kleeoh on use, gives the final clue and then stamps KingOolutangaEnter.",
+      "todo": null
+    }
+  ],
+  "done": {
+    "reply": "Read da signs. Dey tell secrets dey do.",
+    "stamp": null,
+    "item": null
+  },
+  "timer_seconds": null,
+  "level": {
+    "min": 80,
+    "max": null
+  },
+  "sources": [
+    "ACE World quest 859 KingOolutangaEnter has max_Solves 1. Behind the Waterfall, portal 22651, requires that stamp and level 80."
+  ]
+}

@@ -104,7 +104,7 @@ internal static partial class Ranking
     public static ((Strike Strike, KillStats Kill)? Best, (Strike Strike, KillStats Kill)? Pick, FightPlan? Plan) ChooseWithPlan(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options)
     {
         var (best, pick) = ChooseBoth(her, monster, bolts, options);
-        var plan = pick is { } p ? Openers.PlanFor(her, monster, p.Strike, Strikes.LiveWarOn(her, options.With, null, monster, options.InHand).War, Openers.FactsOf(her, monster, options.With, options.Distance), opens: true, options.Casts,
+        var plan = pick is { } p ? Openers.PlanFor(her, monster, p.Strike, Strikes.LiveWarOn(her, options.With, null, monster, options.InHand, options.Distance).War, Openers.FactsOf(her, monster, options.With, options.Distance), opens: true, options.Casts,
             options.CastOverhead, new PlanCache()) : null;
         return (best, pick, plan);
     }
@@ -116,7 +116,7 @@ internal static partial class Ranking
     private static ((Strike Strike, KillStats Kill)? Best, (Strike Strike, KillStats Kill)? Pick) Bolts(Player her, Creature monster, IReadOnlyList<ACE.Server.Entity.Spell> bolts, Options options, bool priced, bool opener, out FightPlan? pickPlan)
     {
         pickPlan = null;
-        var war = opener || priced ? Strikes.LiveWarOn(her, options.With, null, monster, options.InHand).War : null;
+        var war = opener || priced ? Strikes.LiveWarOn(her, options.With, null, monster, options.InHand, options.Distance).War : null;
         var facts = opener ? Openers.FactsOf(her, monster, options.With, options.Distance) : null;
         var plans = new PlanCache();
         var ends = KillEndsOn.Of(her, monster, options.Ends);
@@ -296,7 +296,7 @@ internal static partial class Ranking
                 }
 
                 verdicts[wcid] = fighter is null
-                    ? Evaluate(her, monster, Strikes.ClientBolts(her, options.With, null, monster, options.InHand), options, xpModifier, herFight, bySlots.GetValueOrDefault(wcid).Company)
+                    ? Evaluate(her, monster, Strikes.ClientBolts(her, options.With, null, monster, options.InHand, options.Distance), options, xpModifier, herFight, bySlots.GetValueOrDefault(wcid).Company)
                     : EvaluateSwing(her, monster, options, xpModifier, fighter);
                 monster.Destroy(false);
 

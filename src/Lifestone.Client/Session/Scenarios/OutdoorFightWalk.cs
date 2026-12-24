@@ -176,6 +176,8 @@ public sealed class OutdoorFightWalk : IFightWalk
     /// <summary>The legs begun so far, the recovery legs included.</summary>
     public int Legs { get; private set; }
 
+    internal int StopsVisited { get; private set; }
+
     /// <inheritdoc/>
     public IGroundTour Tour => _tour;
 
@@ -385,6 +387,7 @@ public sealed class OutdoorFightWalk : IFightWalk
 
         if (!_spot)
         {
+            StopsVisited++;
             ((IGroundTour)_tour).LegWalked(_goal, now, _pacing.WalkSeconds);
         }
 

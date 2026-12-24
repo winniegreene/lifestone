@@ -1115,7 +1115,7 @@ public sealed partial class AutopilotScenario
             {
                 var creation = ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot); // M6 item 14 S3: the order is the buff bot's option's (a character keeps what she trained: the plan skips it)
                 _ladderCreation = creation;
-                _ladderCreditOrder = SkillCreditPlan.OrderOf(creation, JobNeedsSkill, session.State.Policy.Role);
+                _ladderCreditOrder = ClimberCreditOrder(creation, session);
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))}"));
                 foreach (var line in _ladderCreditOrder.Where(l => session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
                 {
@@ -1130,7 +1130,7 @@ public sealed partial class AutopilotScenario
 
         if (_ladderCreation is { } plan)
         {
-            var order = SkillCreditPlan.OrderOf(plan, JobNeedsSkill, session.State.Policy.Role); // a job's need joins the order at each spend (the jobs are read at the cycle's start, LadderJobNeeds)
+            var order = ClimberCreditOrder(plan, session);
             if (_ladderCreditOrder is null || !order.SequenceEqual(_ladderCreditOrder))
             {
                 _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
@@ -1218,6 +1218,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The fight's stop at the rung's move-on level (<see cref="LadderMoveOnReached"/>): the cycle ends at once and its check takes the next rung, no trip needed.</summary>
     public static FightStopReason MoveOnReached { get; } = new("move-on-reached");
+
+    private static FightStopReason DailyResumed { get; } = new("daily-resumed");
 
     /// <summary>M6 7 lead (2026-11-06, live, stretch 15): the fight's stop in a lull when no whole pass stands on this book (<see cref="LadderPassOwed"/>): an audit's fight skipped the run's first pass, so the gates stayed shut on lines nobody cast.</summary>
     public static FightStopReason PassOwed { get; } = new("pass-owed");
@@ -1460,7 +1462,7 @@ public sealed partial class AutopilotScenario
     }
 
     private RungAsk RungInputs(IGameSessionView session, int level, RungBuffRead? buffs, bool leaving, bool probe) =>
-        new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, MinutesOnGround = (session.Clock.Now - _staySince) / 60.0, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, Now = session.Clock.Now, Solo = !_options.BuffBot || _botUnavailable || _botStationKnown == false, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable, session.State.Policy.Role), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, SetAsideOf = _options.ApproachHolds.GivenUpOf, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, GateFirst = _options.GateFirst, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
+        new RungAsk(level, session.State.Self.Position?.CellId, session.State.Self.Qualities, GateKnows(session), buffs) { RunGround = _ground.Key, MinutesOnGround = (session.Clock.Now - _staySince) / 60.0, Leaving = leaving, MidRun = _ladderMidRun, QuestDone = LadderQuestDone, TrophyDue = key => TrophyJobDue(session, key), StandsByAnother = GateStandsNow(), Trial = _options.Trial, Now = session.Clock.Now, Solo = !_options.BuffBot || _botUnavailable || _botStationKnown == false, PlanWar = PlanWarForTest ?? SpellPlan.PlanWarOf(session.XpTable, session.State.Policy.Role), KillTask = SteeringKillTask(), Approach = leaving ? ground => ApproachForRung(session, ground, probe) : null, AheadHeld = _options.ApproachHolds.IsHeld, SetAsideOf = _options.ApproachHolds.GivenUpOf, Resting = _options.ApproachHolds.Resting, VitaeHeld = _options.RungHoldsReportOnly ? null : _options.ApproachHolds.Vitae.HeldWhy, HoldsReportOnly = _options.RungHoldsReportOnly, GateFirst = _options.GateFirst, Ordered = _options.Leases.Steering, Grounds = _options.GroundRules }; // M6 sprint: the vitae burn's hold; M6 holding at 60: gates = ignore reads and reports, never holds
 
     /// <summary>
     /// M6 7 AW: every rung read of a run asks <see cref="RungOwner"/> here, with its live buffs (M6 7 AK: each gate's conditions are logged by name, met or not, once and at every change).
@@ -2235,24 +2237,33 @@ public sealed partial class AutopilotScenario
     internal static Func<string, int, bool> GateKnows(IGameSessionView session) => RungGateRule.BookKnows(session.State.Policy.Role.Buffs, session.State.Self.Spellbook.Knows);
 
     /// <summary>
-    /// M6 7 R (r1f: Winnie reached level 10 mid-cycle and hunted the outskirts on until a trip was due): true when the level has reached the rung's move-on level (<see cref="MoveOnDue"/>), in a lull: the fight ends with
-    /// <see cref="MoveOnReached"/> and <see cref="FightEnded"/> ends the cycle, so the cycle's check (the level-up spend first, then <see cref="DecideRung"/>) runs at once. One ask a level; the wait for the lull is logged once.
+    /// At a lull, finish this fight for a rung change or a return to an armed daily.
+    /// The daily's hold can expire at any level. It does not use up the level's move-on.
     /// </summary>
-    private bool LadderMoveOnReached(IGameSessionView session)
+    private FightStopReason? LadderMoveOnReached(IGameSessionView session)
     {
         if (_ladderMoveOnQuiet > _clock)
         {
-            return false; // M6 7 AK: the gate is read once every 30 s
+            return null; // M6 7 AK: the gate is read once every 30 s
         }
 
         _ladderMoveOnQuiet = _gateHeld ? _clock + 30 : 0;
-        if (_options.Job != AutopilotJob.LevelUp || _options.Task.Kind != AutopilotTaskKind.Job || _rung is not { } rung || !session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level) || level <= _ladderMoveOnAsked
-            || RungOwner.MoveOnDue(_ladder ??= _options.RoleLadder, rung, AskRung(session, _ladder, level, "the fight's read", fighting: true), _ground.Key, LadderQuestDone) is not { } decision)
+        if (_options.Job != AutopilotJob.LevelUp || _options.Task.Kind != AutopilotTaskKind.Job || _rung is not { } rung || !session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
-            return false;
+            return null;
         }
 
-        var reached = decision.Reason == AheadReason
+        var ladder = _ladder ??= _options.RoleLadder;
+        var choice = AskRung(session, ladder, level, "the fight's read", fighting: true);
+        if ((!choice.ResumesDaily && level <= _ladderMoveOnAsked)
+            || RungOwner.MoveOnDue(ladder, rung, choice, _ground.Key, LadderQuestDone) is not { } decision)
+        {
+            return null;
+        }
+
+        var reached = choice.ResumesDaily
+            ? $"resumes {choice.KillTask!.Key} on {choice.KillTask.Ground}"
+            : decision.Reason == AheadReason
             ? "takes " + decision.Rung?.Key + " ahead of the band (D135)"
             : string.Create(CultureInfo.InvariantCulture, $"reached {rung.Key}'s move-on level {rung.MoveOn.Level}");
         if (!_departureWait.Quiet(_hostiles, _clock))
@@ -2263,12 +2274,17 @@ public sealed partial class AutopilotScenario
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level} {reached}: the fight ends in the next lull ({_departureWait.Holding(_hostiles, _clock)})"));
             }
 
-            return false;
+            return null;
+        }
+
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level} {reached}, and the lull came ({LastHitNow()}): the fight ends and the cycle's check takes it: {decision.Why}"));
+        if (choice.ResumesDaily)
+        {
+            return DailyResumed;
         }
 
         _ladderMoveOnAsked = level;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: move-on: level {level} {reached}, and the lull came ({LastHitNow()}): the fight ends and the cycle's check takes it: {decision.Why}"));
-        return true;
+        return MoveOnReached;
     }
 
     /// <summary>
@@ -2958,6 +2974,11 @@ public sealed partial class AutopilotScenario
     /// <param name="atTripEnd">True for the probe at a logistics trip's end at home: that end is counted, as the check after it reads it.</param>
     private LadderErrandCall? LadderErrandCalled(TrophyQuestInput input, string asker, bool log = true, bool beforeOut = false, bool atTripEnd = false)
     {
+        if (_options.QuestsByFile && _session is { } climber)
+        {
+            input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities);
+        }
+
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
         var calls = all.Where(c => Picks(input.Level).Allows(c.Quest.Key)).ToList();
         var wayEnds = _wayEnds + (atTripEnd ? 1 : 0);
@@ -3033,7 +3054,7 @@ public sealed partial class AutopilotScenario
             return null; // her last failure of it was her death and vitae is still on her: not walked into again weaker; the next call asks again
         }
 
-        if (ladder && ErrandWaitsForLearn(key, then == QuestThen.Trip))
+        if (ladder && ErrandWaitsForLearn(key, reason, steps, then == QuestThen.Trip))
         {
             return null; // M6 14 the element line: the job's bolt line first (one trip's learn), then the errand
         }
@@ -3102,6 +3123,13 @@ public sealed partial class AutopilotScenario
         {
             _errandWalkFails.Remove(key); // a done errand's walk tries count from nothing
             _again.Forget(key);
+            if (key == AutopilotSettingsFile.AlchemyDowngrade && _session is { } owner
+                && owner.State.OwnerFigures.MeleeDefenseFromLevel is { } train && owner.State.Self.Qualities.Level >= train)
+            {
+                // A late or manually ordered swap can refund the credits after this level's normal spend.
+                _ladderSpendOwed = true;
+                _ladderSpendOwedWhy = "Alchemy refunded, check Melee Defense";
+            }
         }
 
         if (done && errand && !villaFetch)

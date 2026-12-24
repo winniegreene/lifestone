@@ -15,6 +15,9 @@ public enum XpSpendEnd
     /// <summary>The unassigned experience does not cover the next rank of any stat the plan still raises (each such stat is named once and passed over; the pool grows until one is covered). Not a failure: with nothing to cover, <c>spent_xp=0</c>.</summary>
     PoolCoversNothing,
 
+    /// <summary>The owner's skill change has a later release level for this XP.</summary>
+    BankedForMeleeDefense,
+
     /// <summary>Every stat the planner raises is at its planned rank for the experience the character has earned, or (M6 item 14) is held to the next allocation by the account of the owner's caps: nothing is left to raise now.</summary>
     PlanReached,
 
@@ -464,7 +467,7 @@ public sealed class XpSpendRule
     {
         _ladder = _healthLadder ?? (_followLevel && _view?.State is { Policy.PlaysLadder: true } state ? Grounds.LadderLoader.For(state) : null);
         var role = _view?.State.Policy.Role ?? CharacterRole.WarMage;
-        _split = SpendSplit.At(role, q.Level, _ladder?.StatCap is not null, q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= HeadlessCharacter.TrainedSkill ? MageBuild.Gate126 : MageBuild.Traditional);
+        _split = SpendSplit.At(role, q.Level, _ladder?.StatCap is not null, q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= SkillRules.SpecializedClass ? MageBuild.Gate126 : MageBuild.Traditional);
         if (_split.Open is { } open && _view is { } spending && SpendNotes.For(spending.State).First(open))
         {
             _log?.Warn(LogCategory, "xp: " + open);
@@ -981,6 +984,13 @@ public sealed class XpSpendRule
             Raises++;
             _spentHere[(target.Kind, target.Id)] = _spentHere.GetValueOrDefault((target.Kind, target.Id)) + (long)_pendingCost; // M6 item 14: the allocation's account
             _allocationSpent += (long)_pendingCost;
+        }
+
+        if (_everySkill && _view.State.OwnerFigures.BankForMeleeDefense(q.Level))
+        {
+            Banked = Math.Max(0, q.AvailableExperience);
+            _log?.Info(LogCategory, $"xp: banking {Banked} XP until Melee Defense at level {_view.State.OwnerFigures.MeleeDefenseFromLevel}");
+            return Finish(XpSpendEnd.BankedForMeleeDefense, null);
         }
 
         _plan ??= PlanFor(q);

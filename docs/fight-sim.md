@@ -314,13 +314,13 @@ win), or stalled (900 s with neither side won: Lifestone's own bound).
   `ladder: bolt: ... cap=`, at most the fight's last level (`FightScenario.Levels`). A spell is cast when its level (the
   client's `WarSpellData` row, else ACE's) is at most the cap and its own chance reaches the plan chance
   (`FightScenario.ChooseOnLine`'s test): at War Magic 287 the level V, not VI (93 %).
-- **The line.** At each target the fight casts the bolt line of her book that hits that creature hardest
-  (`BoltElement.Lines`, as `CastElement.BestOn` asks it when a target is begun, `FightScenario.ElementFor`): each
-  element's highest level under the cap, times the creature's resistance to it (the client's `CreatureResists`) and the
-  caster in her hands (`CasterWar`; offline its factor on each element is ACE's own, `GetCasterElementalDamageModifier`,
-  `GetWeaponResistanceModifier` and the heritage bonus). A tie goes to the line in hand when the creature is begun:
-  the client passes it as `CastElement.BestOn`'s `current`. The fight starts on the ground's planned line
-  (`FightScenario.StartElement`) and keeps a line until a target's line hits that target harder. The simulator holds no
+- **The line.** `BoltElement.Lines` ranks each element's highest usable bolt by damage against this creature
+  with the equipped caster. `FightScenario.PlanElement` then compares the time to kill with and without each
+  matching vulnerability, using remaining health, cast times, resistance and recovery costs. An opener needs
+  the spell, skill, mana, components and range to cast it. A vulnerability already on the target also counts.
+  Only the stronger of resistance cleaving and the matching vulnerability applies. The caster's elemental
+  bonus still applies separately. If no vulnerability helps, the bare damage order stands.
+  The line in hand wins ties. The simulator holds no
   line, so `--in-hand E` names it (`matchup`, `matchup --pack`, `rank`, `kills` and `packs`), and it goes to the
   client's own tie rule; matchup prints it beside the creature's line. Without it a tie goes to fire, the line a fight
   starts on when no ground plan names another. `matchup --element E` forces that line. `fight-sim elements` prints the

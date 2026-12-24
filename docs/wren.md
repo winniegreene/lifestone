@@ -34,6 +34,8 @@ Wren checks Koji's actual distance before whispering. She requests `leadership` 
 
 At Koji's stop, Qwinnie gives Wren full bags. She keeps overflow and partial bags. Bag IDs count once across both characters. Other banking is unchanged. The pair records an outstanding transfer before unequipping an item and records the attempt before applying salvage. On an interrupted attempt, inspect the item before returning it and never repeat the roll.
 
+Wren checks the server’s crafting message for her own failed roll and verifies that both the salvage and the target have left her inventory. Qwinnie closes that exact job on the next check. If an outcome is unclear, she keeps the request open for a late return. Only the visit that began the transfer waits for it. Later visits check the result and continue to Koji immediately.
+
 Only a spare selected by GearKeep may receive ordinary peridot. A worn piece needs foolproof peridot in Wren's inventory. Ordinary steel stays in storage. ACE's RecipeManager.GetTinkerChance uses SkillCheck.GetSkillChance and ShowDialog rounds the percentage. A rounded display cannot guarantee success. The allowlist comes from RecipeManager.foolproofTinkers and the world weenie for rare foolproof peridot (30101). World recipes 4435 and 8016 have zero difficulty, so RecipeManager.HandleRecipe bypasses Proficiency.OnSuccessUse.
 
 ## Tinkering armor
