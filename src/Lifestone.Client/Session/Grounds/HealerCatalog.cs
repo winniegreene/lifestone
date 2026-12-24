@@ -20,7 +20,7 @@ public enum RemedyKind
     Health,
 }
 
-/// <summary>A healing kit or a drink that a healer sells or a corpse can hold.</summary>
+/// <summary>A healing kit or a drink that a healer sells, a corpse can hold or a quest gives.</summary>
 /// <param name="Wcid">Its weenie class id.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Kind">What it is carried for.</param>
@@ -74,7 +74,7 @@ public sealed class HealerCatalog
     /// <summary>The embedded catalog.</summary>
     public static HealerCatalog Default => Loaded.Value;
 
-    /// <summary>Every kit and drink the file knows, in its order: what a healer sells, and what only a corpse holds.</summary>
+    /// <summary>Every kit and drink the file knows, in its order: what a healer sells, what only a corpse holds, and the kits of quests. The use of a kit that is not here is not measured.</summary>
     public IReadOnlyList<RemedyWare> Wares { get; }
 
     /// <summary>The ware of <paramref name="wcid"/>, or null.</summary>

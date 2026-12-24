@@ -74,6 +74,20 @@ public sealed class RemedyLinesTests
         Assert.Equal((Adept, 4), him.Kits());
     }
 
+    /// <summary>The Academy's kit, one from a shop elsewhere and two that quests give: no healer of his sells them, and their uses are his use of kits all the same.</summary>
+    [Theory]
+    [InlineData(13233)]
+    [InlineData(22449)]
+    [InlineData(27671)]
+    [InlineData(43479)]
+    public void The_uses_of_a_kit_he_was_given_size_the_stock_too(uint wcid)
+    {
+        var him = new Him();
+        PackRoomMemory.For(him.State).Carry(new SupplyUse(Cave, 12, 60, new Dictionary<uint, int> { [wcid] = 120 }, 1));
+
+        Assert.Equal((Adept, 7), him.Kits());
+    }
+
     [Theory]
     [InlineData("own", 4, 1)]
     [InlineData("9", 9, 1)]

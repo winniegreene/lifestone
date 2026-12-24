@@ -75,6 +75,19 @@ public sealed class SwordsmanVisitTests : IDisposable
         Assert.Equal(1, visit.Lines.Count(l => l.Contains("walking: purpose=vendor:Thelnoth Cort the Healer", StringComparison.Ordinal)));
     }
 
+    /// <summary>He has kits to spare and next to no coin. What the healer pays for them is a part of what the drinks cost, so his stop comes after the jeweler's, where the gems go.</summary>
+    [Theory]
+    [InlineData(Cave)]
+    [InlineData(Lodge)]
+    public void The_healer_waits_for_the_other_sales_although_he_buys_too(string ground)
+    {
+        var visit = Visit.Of(ground, 30, loot: 10_000, kits: [.. Enumerable.Repeat(Handy, 24), .. Enumerable.Repeat(Adept, 4)], run: true);
+
+        Assert.True(visit.Held(Handy) < 24, string.Join('\n', visit.Lines));
+        Assert.All([RemedyKind.Stamina, RemedyKind.Health], k => Assert.True(visit.Counters.RemedyLines!.Choice(k) is { } c && c.Held >= c.Keep, $"{k}"));
+        Assert.Equal(1, visit.Lines.Count(l => l.Contains("walking: purpose=vendor:Thelnoth Cort the Healer", StringComparison.Ordinal)));
+    }
+
     /// <summary>One visit of the swordsman to his home town and what it left him.</summary>
     private sealed class Visit
     {
