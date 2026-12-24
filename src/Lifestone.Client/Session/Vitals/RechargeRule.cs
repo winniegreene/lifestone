@@ -86,6 +86,9 @@ public readonly record struct RechargeFacts
 
     /// <summary>She may rest lying down for what nothing fills (<see cref="RestPolicy.MayLieDown"/>); false: she goes on.</summary>
     public bool MayRest { get; init; }
+
+    /// <summary>A rest is all that fills the bars: a role that casts nothing in the field, whose drinks are for the fight.</summary>
+    public bool RestsOnly { get; init; }
 }
 
 /// <summary>A choice: the move, the level's index (a press's in <see cref="RechargeFacts.Presses"/>, a Revitalize's in <see cref="VitalsMeans.RevitalizeSelf"/>; -1 otherwise), what it gives, and the reason.</summary>
@@ -104,6 +107,7 @@ public readonly record struct RechargeChoice(RechargeMove Move, int Index, doubl
 /// ground's potion line (<see cref="RechargeFacts.DrinkLine"/>), and never overflows. When no press nets from the stamina she holds: Revitalize Self first, when its mean fits whole in the missing stamina, she holds its most in mana,
 /// and the press from the stamina it restores nets more than it costs. None of these: she goes on.</item>
 /// <item><b>Then the stamina, only to its need.</b> Under <see cref="RechargeFacts.StaminaTarget"/>: Revitalize Self when its mean fits whole, else a Stamina Potion when it fits whole, else she goes on.</item>
+/// <item><b>A role that casts nothing in the field</b> (<see cref="RechargeFacts.RestsOnly"/>) rests for what is short, whatever it carries.</item>
 /// <item><b>No drain.</b> A recharge fights nothing: a drain at a creature that is not on her pulls it; one that is on her is fought back first (M5 D88).</item>
 /// </list>
 /// </summary>
@@ -140,6 +144,11 @@ public static class RechargeRule
         if (f.Mana >= f.ManaTarget && f.Stamina >= f.StaminaTarget)
         {
             return new RechargeChoice(RechargeMove.Done, -1, 0, 0, AtTargets);
+        }
+
+        if (f.RestsOnly)
+        {
+            return new RechargeChoice(RechargeMove.Rest, -1, 0, 0, "short of the bar his own rests stop at: he lies down until he has it, and keeps his drinks for the fight");
         }
 
         var staminaMissing = f.StaminaMax > f.Stamina ? f.StaminaMax - f.Stamina : 0;
