@@ -30,21 +30,21 @@ internal static class SwingDefence
     }
 
     /// <summary>
-    /// What his shield lets through of a blow of one DamageType bit from in front of him (<c>Creature.GetShieldMod</c>): its armour level and protection as a worn piece's, Impenetrability and the bane on it in, and no more of it
-    /// than his Shield skill, half of that unless he specialised it. With <paramref name="bare"/> the blow passes the magic on it. 1 with none in hand, and for one not appraised yet.
+    /// The level of the shield in his hand against a blow of one DamageType bit from in front of him (<c>Creature.GetShieldMod</c>): its armour level and protection as a worn piece's, Impenetrability and the bane on it in, and
+    /// no more of it than his Shield skill, half of that unless he specialised it. With <paramref name="bare"/> the blow passes the magic on it. 0 with none in hand, and for one not appraised yet.
     /// </summary>
-    public static double ShieldFactor(GameState state, uint type, double now, bool bare)
+    public static double ShieldLevel(GameState state, uint type, double now, bool bare)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (Held(state, EquipMask.Shield) is not var (guid, a))
         {
-            return 1;
+            return 0;
         }
 
         var (impenetrability, bane) = bare ? (0, 0) : LiveFightLine.PieceLines(ArmourBuffLedger.For(state), guid, type, now);
         var piece = new ArmorPiece(string.Empty, 1, ArmourBase.Level(a), GearScore.ModVs(a, type, out _), bare ? 0 : ArmorReport.OwnImpenetrability(a));
         var level = ArmorReport.PartArmourLevel([piece], piece.Coverage, 0, impenetrability, bane);
-        return ArmorReport.FactorOf(Math.Min(level, Most(state.Self.Qualities)));
+        return Math.Min(level, Most(state.Self.Qualities));
     }
 
     /// <summary>The most of a shield's level that counts for him.</summary>

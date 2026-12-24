@@ -1,7 +1,6 @@
-using Lifestone.Client.Diagnostics;
+using System.Globalization;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -19,6 +18,10 @@ internal sealed partial class AutopilotVitalsGuard
 
     private static string SideWords(IGameSessionView session) => Swings(session) ? "his swings" : "her bolts";
 
+    private static string RollWords(IGameSessionView session, double chance, uint war, uint defence) => Swings(session)
+        ? string.Create(CultureInfo.InvariantCulture, $"ACE's {chance:0.##} against its evade")
+        : string.Create(CultureInfo.InvariantCulture, $"ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}");
+
     // His swing at a kind, or at bare skin for 0; null for a role that casts its attack
     private SwingAnswer? Swing(IGameSessionView session, uint wcid) =>
         Swings(session) ? SwingSide?.At(session, wcid, session.Clock.Now) ?? new SwingAnswer(null, null, null, string.Empty, []) : null;
@@ -33,13 +36,12 @@ internal sealed partial class AutopilotVitalsGuard
     // His pace against a kind; null for a role that casts its attack
     private SwingPace? Pace(IGameSessionView session, uint wcid) => Swings(session) ? SwingSide?.Pace(session, wcid, session.Clock.Now) : null;
 
-    // The damage a second on a kind: the measured one once there is one, else the derived one in words. His measured one is less what the creature regains, which the derived one counts itself
+    // The damage a second on a kind: the measured one once there is one, else the derived one in words
     private bool AgainstKind(IGameSessionView session, double clock, uint wcid, string kind, double chance, out double perSecond, out string derived)
     {
         derived = string.Empty;
         if (_kills.TryAgainst(clock, kind, chance, out perSecond))
         {
-            perSecond = Swings(session) ? Math.Max(0, perSecond - (Bestiary.Find(wcid)?.Vitals.HealthPerSecond ?? 0)) : perSecond;
             return true;
         }
 
@@ -52,19 +54,8 @@ internal sealed partial class AutopilotVitalsGuard
         return true;
     }
 
-    // What the attacks of a creature of a kind take of his stamina and do to him once it is gone; nothing for a role that casts its attack
-    private StaminaCost CostOf(IGameSessionView session, uint wcid, string name, in KindOnHer onHim)
-    {
-        if (Swings(session) && !_shieldTodoSaid && !LiveFightLine.Shielded(session.State, wcid))
-        {
-            _shieldTodoSaid = true;
-            _log.Warn(AutopilotScenario.LogCategory, $"guard: '{name}' (weenie {wcid}): {LiveFightLine.ShieldTodo}");
-        }
-
-        return new StaminaCost(0, onHim.StaminaPerSecond, onHim.AtNone, 0);
-    }
-
-    private bool _shieldTodoSaid;
+    // What the attacks of a creature take of his stamina and do to him once it is gone; nothing for a role that casts its attack
+    private static StaminaCost CostOf(in KindOnHer onHim) => new(0, onHim.StaminaPerSecond, onHim.AtNone, 0);
 
     // What the swings of a kill of so many seconds take of his stamina, and the seconds it takes without any; nothing for a role that casts its attack
     private StaminaCost KillCost(IGameSessionView session, uint wcid, double seconds) => Pace(session, wcid) is not { } pace ? new StaminaCost(0, 0, 0, Swings(session) ? seconds : 0)

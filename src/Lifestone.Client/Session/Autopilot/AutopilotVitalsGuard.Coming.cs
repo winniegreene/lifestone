@@ -40,7 +40,7 @@ internal sealed partial class AutopilotVitalsGuard
         if (CreatureFacts.All.Find(wcid) is { } fact)
         {
             var one = _line.DerivedOn(state, wcid, name, fact, clock);
-            (incoming, largest, stamina) = (one.PerSecond, one.LargestHit, CostOf(session, wcid, name, in one));
+            (incoming, largest, stamina) = (one.PerSecond, one.LargestHit, CostOf(in one));
             incomingWords = string.Create(c, $"its derived {incoming:0.##}/s on her ({one.Words()}), largest hit {largest:0.#}");
         }
         else
@@ -70,7 +70,7 @@ internal sealed partial class AutopilotVitalsGuard
 
             kill = dps > 0 ? left / dps : double.PositiveInfinity;
             stamina = stamina.Plus(KillCost(session, wcid, kill.Value));
-            killWords = string.Create(c, $"{left} health left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}{derived}): {(dps > 0 ? kill.Value.ToString("0.0", c) + " s" : "never")} to kill");
+            killWords = string.Create(c, $"{left} health left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} ({RollWords(session, chance, war, defence)}{derived}): {(dps > 0 ? kill.Value.ToString("0.0", c) + " s" : "never")} to kill");
         }
 
         return new ComingCreature(guid, name, metres, heard, incoming, largest, health, kill, $"{chase}; {incomingWords}; {killWords}") { Stamina = stamina };

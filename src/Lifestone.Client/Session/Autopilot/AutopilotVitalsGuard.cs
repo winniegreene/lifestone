@@ -853,7 +853,7 @@ internal sealed partial class AutopilotVitalsGuard
             count++;
             if (Swings(session) && CreatureFacts.All.Find(o.Weenie.WeenieClassId) is { } fact)
             {
-                _onHim = _onHim.Plus(CostOf(session, o.Weenie.WeenieClassId, o.Name ?? "creature", _line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? "creature", fact, clock)));
+                _onHim = _onHim.Plus(CostOf(_line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? "creature", fact, clock)));
             }
 
             var listed = Listed(o.Weenie.WeenieClassId);
@@ -881,7 +881,7 @@ internal sealed partial class AutopilotVitalsGuard
             AddEach(new RaceAttacker(o.Guid, known.Name, health, _flight.DamageOn(o.Guid, p.ToGlobal(), clock, ProjectilesInFlight.DefaultModel), dps * BoltSecondsNow(session, out _),
                 o.Name is { } kind && _kindRates.TryGetValue(kind, out var share) ? share.Rate / share.OnHer : 0));
             var (landed, resisted) = _kills.Of(known.Name);
-            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
+            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} ({RollWords(session, chance, war, defence)}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
         }
 
         detail = _detail.ToString();
