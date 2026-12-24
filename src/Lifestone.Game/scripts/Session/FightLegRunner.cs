@@ -811,7 +811,8 @@ public sealed partial class FightLegRunner : Node
             tally?.WallHits ?? 0,
             scenario?.ManaFields(),
             scenario?.TourFields(),
-            scenario?.LootFields()); // M5 3 c2a: loot= looted= kept= loot_value= on the bsd-fight done line (report-only)
+            scenario?.LootFields(), // M5 3 c2a: loot= looted= kept= loot_value= on the bsd-fight done line (report-only)
+            SwingKills: tally?.SwingKills ?? 0);
         var outcome = FightLegVerdict.Compose(_failure ?? why ?? scenario?.Failure ?? (_scenarioEnded ? null : "the fight did not finish"), measures);
         if (!outcome.Ok)
         {

@@ -30,6 +30,46 @@ public sealed class FightTallyTests
         Assert.Equal(1, tally.DamageLinesDealt);
         Assert.Equal(0, tally.CriticalsDealt);
         Assert.Equal(0, tally.UnparsedMagicLines);
+        Assert.Equal((0L, 0, 0, true), (tally.SwingDamageDealt, tally.SwingHits, tally.SwingKills, tally.DealtAnything));
+    }
+
+    [Theory]
+    [InlineData(false, 12L, 1, 1)]
+    [InlineData(true, 0L, 0, 0)] // one blow: the server sends no damage for it, and the fight is still won
+    public void His_blows_are_damage_dealt_and_the_one_that_kills_is_a_kill(bool oneBlow, long damage, int hits, int evades)
+    {
+        var rig = new Fighter.SwingScriptRig();
+        using var tally = new FightTally();
+        tally.Start(rig);
+        Assert.False(tally.DealtAnything);
+        if (!oneBlow)
+        {
+            rig.Blows.Enqueue(Fighter.Blow.Hit);
+            rig.Blows.Enqueue(Fighter.Blow.Evaded);
+        }
+
+        rig.Blows.Enqueue(Fighter.Blow.Kill);
+        using var run = new Lifestone.Client.Session.Fighter.SwingRun(rig, rig.Log);
+        Assert.True(run.Start(new Lifestone.Client.Session.Fighter.SwingRequest(Fighter.SwingScriptRig.Target, AttackHeight.Medium, 0.5f), rig.Now));
+        rig.Run(run, 30, () => tally.Kills == 1);
+
+        Assert.Equal((damage, damage, hits, evades, 1), (tally.DamageDealt, tally.SwingDamageDealt, tally.SwingHits, tally.SwingEvades, tally.SwingKills));
+        Assert.Equal((0, 0), (tally.DamageLinesDealt, tally.UnparsedMagicLines)); // a bolt's hit mark: no blow makes one
+        Assert.True(tally.DealtAnything);
+        Assert.True(FightLegVerdict.Compose(null, new FightLegMeasures(tally.Kills, tally.DamageDealt, tally.Casts, tally.Misses, tally.XpGained, tally.DamageTaken, tally.HitsTaken, tally.Evades, null, null, null, null, null, SwingKills: tally.SwingKills)).Ok);
+
+        tally.Reset();
+        Assert.Equal((0L, 0L, 0, 0, 0, false), (tally.DamageDealt, tally.SwingDamageDealt, tally.SwingHits, tally.SwingEvades, tally.SwingKills, tally.DealtAnything));
+    }
+
+    [Fact]
+    public void A_kill_by_her_spell_is_no_kill_by_a_blow()
+    {
+        var rig = new Fighter.SwingScriptRig();
+        using var tally = new FightTally();
+        tally.Start(rig);
+        rig.A.Kill();
+        Assert.Equal((1, 0, false), (tally.Kills, tally.SwingKills, tally.DealtAnything));
     }
 
     [Theory]
