@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
@@ -97,5 +99,25 @@ public sealed class BlowLogTests
         Swings(Blow.Hit);
         var line = AutopilotScenario.HitLine(_rig, new CombatEvent(CombatEventKind.AttackLanded, SwingScriptRig.TargetName, 1, 12, 0.1f, true, 0, false, 0, string.Empty));
         Assert.Equal($"autopilot hit: blow damage=12 critical=yes target='{SwingScriptRig.TargetName}' target_guid=0x{SwingScriptRig.Target:X8} weapon=none wcid=0 guid=0x00000000", line);
+    }
+
+    /// <summary>The vitals guard weighs the creatures on him against his own blows, a second of his swings and not of a cast.</summary>
+    [Fact]
+    public void The_guards_race_counts_his_blows()
+    {
+        _rig.State.Policy = CharacterPolicy.Of(new AutopilotSettings { PlaysAs = AutopilotPlaysAs.Fighter });
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        var guard = new AutopilotVitalsGuard(new Dictionary<uint, SpellInfo>(), ground, new AutopilotOptions(), 0.9, new HostileWatch(_rig, ground, 20), _rig.Log);
+        guard.Sample(_rig, _rig.Now);
+        Swings(Blow.Hit, Blow.Evaded, Blow.Hit, Blow.Hit);
+        ReadRate();
+        _rig.A.W.Server((p, s) => AceM3Writers.DefenderNotification(p, s, SwingScriptRig.TargetName, 4, 0.1, 2, 4, false, 0));
+        guard.Sample(_rig, _rig.Now);
+
+        Assert.True(guard.Race(_rig, _rig.Now, out var input, out _));
+        Assert.True(_rate.TryAgainst(_rig.Now, SwingScriptRig.TargetName, 1, out var perSecond));
+        Assert.Equal((1, null), (input.Attackers, input.KillUnknown));
+        Assert.Equal(perSecond, input.KillPerSecond!.Value, 6);
+        Assert.Contains("his swings land", input.KillDetail, StringComparison.Ordinal);
     }
 }

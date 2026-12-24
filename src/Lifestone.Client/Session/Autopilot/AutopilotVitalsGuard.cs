@@ -422,7 +422,7 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     /// <summary>M6 the race against the kills: one bolt's seconds, the cast cycle meter's for her War Magic (<see cref="CastCycleMeter.BoltSecondsOf"/>: measured once measured, else its seed).</summary>
-    private double BoltSecondsNow(IGameSessionView session, out bool measured) => CastCycleMeter.BoltSecondsOf(session.State, _isWar, out measured);
+    private double BoltSecondsNow(IGameSessionView session, out bool measured) => Swing(session, 0) is { } swing ? SwingSecondsNow(session, swing, out measured) : CastCycleMeter.BoltSecondsOf(session.State, _isWar, out measured);
 
     private readonly Func<uint, bool> _isWar;
 
@@ -435,6 +435,13 @@ internal sealed partial class AutopilotVitalsGuard
     private bool DerivedAgainst(IGameSessionView session, uint wcid, string kind, double chance, double clock, out double perSecond, out string words)
     {
         (perSecond, words) = (0, string.Empty);
+        if (Swing(session, wcid) is { } swing)
+        {
+            perSecond = swing.DamagePerSecond ?? 0;
+            words = "derived: his swing: " + SwingChoice.Line(swing);
+            return perSecond > 0;
+        }
+
         if (CombatTargets.BestBolt(session.State, wcid, _spellOf) is not { Expected: > 0 } pick)
         {
             return false;
@@ -634,7 +641,7 @@ internal sealed partial class AutopilotVitalsGuard
         _trend.Sample(session.State, clock);
         PictureOf(session); // M6 16 E2d, Q5: the session's one health picture hears from the guard's first sample
         _kills.Read(session.ActionLog, session.State.Chat, _drainOwns, BlowLog.Of(session.State));
-        _kills.CycleSeconds = BoltSecondsNow(session, out _); // her damage a second on a kind is over the meter's bolt seconds
+        _kills.CycleSeconds = Swings(session) ? double.NaN : BoltSecondsNow(session, out _); // her damage a second on a kind is over the meter's bolt seconds
         ReadFlight(session);
         ReadKills(session, clock);
         _lastWalk = WalkTarget?.Invoke();
@@ -755,6 +762,12 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
+            if (Swings(session))
+            {
+                _log.Info(AutopilotScenario.LogCategory, $"guard: {StateWord}: killing blow \"{text}\": the server tells no damage of it, so it measures nothing");
+                continue;
+            }
+
             if (!_kills.TryKillingBolt(at, out var spell, out var target) || target == 0)
             {
                 _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {StateWord}: killing blow \"{text}\": not counted as a bolt: her latest cast before it was not a War Magic cast at a target (M6 14 the losing race, the kill side)"));
@@ -843,14 +856,14 @@ internal sealed partial class AutopilotVitalsGuard
             var health = HealthOf(session, known, clock, out _); // M6 16 Q5: the one picture
             remaining += health;
             var defence = (uint)Math.Max(0, known.MagicDefence);
-            var chance = KillRate.LandChance(war, defence);
+            var chance = LandsOn(session, o.Weenie.WeenieClassId, war, defence);
             var derived = string.Empty;
             if (!_kills.TryAgainst(clock, known.Name, chance, out var dps))
             {
                 // M6 the race against the kills (docs/session.md section 140): her bolts not measured yet, her expected damage a second on the kind as the fight derives it; none castable is no kill she can count on
                 if (!DerivedAgainst(session, o.Weenie.WeenieClassId, known.Name, chance, clock, out dps, out derived))
                 {
-                    unknown ??= _kills.Unmeasured(clock) + "; no bolt line of her book is derived on it";
+                    unknown ??= _kills.Unmeasured(clock) + (Swings(session) ? "; no swing of his is derived on it" : "; no bolt line of her book is derived on it");
                     continue;
                 }
 
@@ -861,7 +874,7 @@ internal sealed partial class AutopilotVitalsGuard
             AddEach(new RaceAttacker(o.Guid, known.Name, health, _flight.DamageOn(o.Guid, p.ToGlobal(), clock, ProjectilesInFlight.DefaultModel), dps * BoltSecondsNow(session, out _),
                 o.Name is { } kind && _kindRates.TryGetValue(kind, out var share) ? share.Rate / share.OnHer : 0));
             var (landed, resisted) = _kills.Of(known.Name);
-            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, her bolts land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
+            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
         }
 
         detail = _detail.ToString();

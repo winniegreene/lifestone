@@ -867,6 +867,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _guard ??= new AutopilotVitalsGuard(_context.Spells, _ground, _options, (_options.Buff ?? new BuffOptions()).CastChance, _hostiles, _log)
         {
             Times = Vitals.CreatureAttackTimes.For(_context.Dats),
+            SwingSide = new Fighter.SwingSide(_context.Dats, _log),
             FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
             LeaveRoad = RaceRoad,

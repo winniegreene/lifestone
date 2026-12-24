@@ -60,13 +60,13 @@ internal sealed partial class AutopilotVitalsGuard
             health = left;
             var war = GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var current, out _) ? current : 0u;
             var defence = (uint)Math.Max(0, known.MagicDefence);
-            var chance = KillRate.LandChance(war, defence);
+            var chance = LandsOn(session, wcid, war, defence);
             var derived = string.Empty;
             if (!_kills.TryAgainst(clock, known.Name, chance, out var dps))
             {
                 if (!DerivedAgainst(session, wcid, known.Name, chance, clock, out dps, out derived))
                 {
-                    killWords = string.Create(c, $"{left} health left, but {_kills.Unmeasured(clock)}; no bolt line of her book is derived on it");
+                    killWords = string.Create(c, $"{left} health left, but {_kills.Unmeasured(clock)}; {(Swings(session) ? "no swing of his" : "no bolt line of her book")} is derived on it");
                     return new ComingCreature(guid, name, metres, heard, incoming, largest, health, null, $"{chase}; {incomingWords}; {killWords}");
                 }
 
@@ -74,7 +74,7 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             kill = dps > 0 ? left / dps : double.PositiveInfinity;
-            killWords = string.Create(c, $"{left} health left, her bolts land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}{derived}): {(dps > 0 ? kill.Value.ToString("0.0", c) + " s" : "never")} to kill");
+            killWords = string.Create(c, $"{left} health left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}{derived}): {(dps > 0 ? kill.Value.ToString("0.0", c) + " s" : "never")} to kill");
         }
 
         return new ComingCreature(guid, name, metres, heard, incoming, largest, health, kill, $"{chase}; {incomingWords}; {killWords}");
