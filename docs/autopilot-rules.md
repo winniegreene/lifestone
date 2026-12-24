@@ -111,8 +111,9 @@ its figures are [hazzard.md](hazzard.md).
   wield and the best shield, by one rule ("What his hands hold"). He keeps one wand in the pack where she keeps two.
 - **His first armour is the starting chest's plate, and it stays on** ("His first armour"). The robe and the leather set are
   hers. A better piece takes its place when a judge of his own can weigh it (`TODO(fighter-armour-judge)`).
-- **He casts no buffs of his own yet** (`TODO(fighter-own-buffs)`): the bot's round is all he has. No trip is made for
-  tapers, scarabs, mana potions or a scroll.
+- **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and
+  shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs,
+  mana potions or a scroll: a visit made for another reason buys them.
 - **A healing kit stays with him,** since his Healing is trained ([pack-rules.md](pack-rules.md)).
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 

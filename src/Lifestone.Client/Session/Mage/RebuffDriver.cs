@@ -35,7 +35,7 @@ public enum RebuffDriverState
 /// <remarks>
 /// <para><b>The host</b> calls <see cref="Tick"/> with the session clock's time, once per frame or per scenario step. Between checks a tick is a comparison and allocates nothing; a check lists the due lines
 /// (one list, once per <see cref="BuffOptions.AutoCheckSeconds"/>); a waiting driver reads its guards every tick (they allocate nothing), so a pass starts the moment the last guard clears. The driver owns the combat
-/// mode of its own pass: the cycle needs the magic mode (it fails loudly otherwise), so the driver enters it (an awaited <see cref="IActionApi.SetCombatMode"/>, which <see cref="CombatModeGuard"/> refuses without a caster) and
+/// mode of a pass whose cycle has no <see cref="BuffCycle.Swap"/>: that cycle needs the magic mode (it fails loudly otherwise), so the driver enters it (an awaited <see cref="IActionApi.SetCombatMode"/>, which <see cref="CombatModeGuard"/> refuses without a caster) and
 /// puts the player back in peace afterwards when it was the driver that changed it.</para>
 /// <para><b>The guards</b>, each a named waiting reason (<see cref="WaitingFor"/>), logged once per change: <c>not in the world yet</c> (the session is not in the world, or the player is still arriving or materialising),
 /// <c>in portal space</c> (a teleport is announced or arrived), <c>dead</c> (the current health is 0), <c>another action holds a lane</c> (the Action API has an action queued or in flight), <c>the buff cycle is running another pass</c> (a host steps the same cycle), and <c>in a fight</c> (combat mode
