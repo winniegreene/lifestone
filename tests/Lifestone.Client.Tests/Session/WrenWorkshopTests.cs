@@ -155,7 +155,20 @@ public sealed class WrenWorkshopTests : IDisposable
         var bags = Enumerable.Range(1, 12).Select(i => Bag((uint)i, "Green Garnet"));
         var plan = WrenFollowups.Choose(bags, 411, work, 1, 1, null, 4, 7, null);
         Assert.Equal(depth, plan?.Count ?? 0);
-        if (plan != null) Assert.True(plan.Survival >= 0.99 && plan.Expected > 1);
+        if (plan != null) Assert.True(plan.Survival >= 0.95 && plan.Expected > 1);
+    }
+
+    [Fact]
+    public void Five_percent_is_the_total_loss_budget_and_steel_can_justify_more_risk_than_a_damage_point()
+    {
+        var bags = Enumerable.Range(1, 9).Select(i => Bag((uint)i, "Steel"));
+        var steel = WrenFollowups.Choose(bags, 411, 6, 1, 1, 200, null, 0, null)!;
+        Assert.Equal(3, steel.Count);
+        Assert.InRange(steel.Survival, 0.95, 0.99);
+        var chance = WrenFollowups.Chance(411, 6, 8, 3, "Steel");
+        var threshold = 0.95 / chance;
+        Assert.NotNull(WrenFollowups.Choose(bags, 411, 6, 2, threshold + 1e-8, 220, null, 0, null));
+        Assert.Null(WrenFollowups.Choose(bags, 411, 6, 2, threshold - 1e-8, 220, null, 0, null));
     }
 
     [Fact]
@@ -170,7 +183,8 @@ public sealed class WrenWorkshopTests : IDisposable
         var last = WrenFollowups.Choose([second], 411, 6, 2, plan.Chance, null, 5, 7, null)!;
         Assert.Equal(1, last.Count);
         Assert.Equal(plan.Survival, last.Survival, 10);
-        Assert.Null(WrenFollowups.Choose([second], 411, 6, 2, 0.991, null, 5, 7, null));
+        Assert.NotNull(WrenFollowups.Choose([second], 411, 6, 2, 0.991, null, 5, 7, null));
+        Assert.Null(WrenFollowups.Choose([second], 411, 6, 2, 0.951, null, 5, 7, null));
         Assert.Null(WrenFollowups.Choose([second], 411, 6, 1, 1, null, null, 7, null));
         Assert.Null(WrenFollowups.Choose([second], 411, 6, 10, 1, null, 4, 7, null));
         // The risk cap alone is insufficient when the marginal gain is small.
@@ -225,8 +239,8 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.Equal("unconfirmed", WrenHistory.Read(1)![1].Outcome);
         WrenHistory.Resolve(1, 101, false, Armor(220, 2));
         Assert.Equal("success", WrenHistory.Read(1)![1].Outcome);
-        Assert.False(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.994 }));
-        Assert.True(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.999 }));
+        Assert.False(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.954 }));
+        Assert.True(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.955 }));
         WrenHistory.Resolve(1, 101, true);
         Assert.False(WrenHistory.Begin(1, steel with { Slot = 4, ExpectedArmor = 260, Chance = 0.999 }));
     }

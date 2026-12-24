@@ -107,7 +107,7 @@ seeing the last trade. An existing job keeps its place. The offer still has to p
 
 ## Automatic follow-ups
 
-After a new spare wins Fire Rending, Bludgeon Rending or Melee Defense, Wren checks the result before giving it back. She compares stopping now with using as many of the remaining nine slots as her stock allows. She only uses full bags with workmanship at least 8. The workshop sets a **1% maximum combined risk of losing the imbued item** across all follow-ups. The original imbue is already won and is excluded from this risk. Earlier successful follow-ups still count against the limit after a reconnect.
+After a new spare wins Fire Rending, Bludgeon Rending or Melee Defense, Wren checks the result before giving it back. She compares stopping now with using as many of the remaining nine slots as her stock allows. She only uses full bags with workmanship at least 8. The workshop sets a **95% minimum combined chance of keeping the imbued item** across all follow-ups. The original imbue is already won and is excluded from this risk. Earlier successful follow-ups still count against the limit after a reconnect.
 
 | Newly imbued spare | Improvements Wren considers | How she estimates the benefit |
 | --- | --- | --- |
@@ -184,6 +184,26 @@ The starting sack and pyreals come from ACE's `starterGear.json` for Jump, appli
 ACE calculates difficulty as `floor(M × (5 + 2 × itemWM − bagWM × B / 5) × attemptMultiplier)`. B is 2 when the bag matches or exceeds the item, otherwise 1. M is 20 for these imbues, 12 for steel and green garnet, and 11 for linen and opal. Attempt multipliers run from 1 to 4.5. An unaugmented ordinary imbue has chance `1 / (3 × (1 + exp(0.03 × (difficulty − skill))))`. The 25% planning chance takes at least 37 skill above difficulty.
 
 On a fresh workmanship-6 item, a workmanship-6 imbue bag gives difficulty 292 and needs skill 329 for that planning chance. On a workmanship-8 item the same bag gives difficulty 396, falling to 356 with a matching bag. Favor low-workmanship spares. Qwinnie's saved level-65 outfit had five workmanship-6 armor pieces, three workmanship-8 pieces and a workmanship-6 fire baton. Keeping inputs at 6 for imbues admits 79% of tier-4 workmanship rolls and 91% of tier-5 rolls. A floor of 8 admits 20% of either tier. Save that stricter floor for repeated improvements where difficulty rises each time. A bag averages contributors by item count, so older part bags can dilute the first batch.
+
+### Lower workmanship bags under consideration
+
+For ordinary imbues with no augmentation, Wren's logged Weapon Tinkering of 449 gives the following chances. Each column uses the **finished bag's average**.
+
+| Fresh caster | WM4 bag | WM6 bag | WM8 bag |
+| --- | ---: | ---: | ---: |
+| WM5 | 33.10% | 33.24% | 33.28% |
+| WM6 | 32.57% | 33.04% | 33.15% |
+| WM8 | 26.47% | 27.69% | 31.40% |
+
+For the first two Green Garnets after a successful imbue, at 412 Magic Item Tinkering on a WM6 baton, two WM4 bags give 98.93% combined survival. WM4 then WM8 gives 99.48%, and two WM8 bags give 99.63%. The automatic planner still requires WM8+ bags. A separate WM4–7 collection for Steel or Green Garnet would need separate partial bags and stock counts so it could preserve WM8+ for harder slots.
+
+Expected units per 100 otherwise eligible single items of one material, before bag overflows and stock limits, using Qwinnie's observed 160 Salvaging and assuming no salvage augmentations. The estimate weights `1 + floor(160 × workmanship / 194)` by ACE's `Factories/Tables/WorkmanshipChance.cs` probabilities. These are alternative cuts of the same loot.
+
+| Loot tier | WM6+ | WM4+ | WM4–7 alone | WM8+ alone |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 464 | 559 | 419 | 140 |
+| 5 | 546 | 583 | 438 | 145 |
+| 6 | 615 | 639 | 299 | 340 |
 
 ### Evidence
 

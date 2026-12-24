@@ -10,7 +10,7 @@ namespace Lifestone.Client.Session.Scenarios;
 internal static class WrenFollowups
 {
     internal const string Steel = "Steel", Opal = "Opal";
-    internal const double SurvivalFloor = 0.99; // Policy for the whole series, conditional on winning the imbue.
+    internal const double SurvivalFloor = 0.95; // Policy for the whole series, conditional on winning the imbue.
     internal const int ArmorGain = 20; // ACE RecipeManager mutation 0x38000011.
     internal const int Limit = 10; // ACE RecipeManager.TinkeringDifficulty, including the imbue.
 
