@@ -293,6 +293,21 @@ Each end of a run has one answer:
 **What he sets aside** he does not pick again until it moves a metre or stands in his reach, for 120 s at most. After three
 times without a swing at it only his reach brings it back. The log gives the reason.
 
+**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health, for as long as
+he takes to kill them one after another. `SwingPackTests` holds it with his kill times. The deaths are the simulator's
+(`fight-sim packs`), with the bot's round and no heal:
+
+| Level | Creature | Kill, s | The rule takes on | He dies in | And in |
+|---|---|---|---|---|---|
+| 12 | Tusker Crimsonback (1627) | 5.6 | 6 | 0.8% | 77.1% of 8 |
+| 12 | Goldenback Tusker (235) | 7.0 | 4 | 0.7% | 14.1% of 5 |
+| 35 | Olthoi Swarm Worker (24306) | 16.4 | 4 | 0.0% | 9.6% of 5 |
+| 35 | Tusker Guard (1629) | 8.9 | 10 | 60.8% | 0.0% of 8 |
+| 35 | Armored Tusker (11540) | 71.8 | 3 | 47.4% | 0.0% of 2 |
+
+In the last two his stamina ends before the pack does, and his defence with it. The rule counts no stamina, so there it takes
+on too many.
+
 **A swing carries him.** Its motion holds the target (`Player_Melee.cs` 420, `StickToObject`), and the client glides his body
 up to it, as retail's does. A swing from 4 m at a creature inside a cell the walk may not enter would carry him in. So one
 that stands there is swung at only when the glide stays out of that cell (`FightScenario.CarriedInto`). Else he steps to
