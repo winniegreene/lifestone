@@ -82,20 +82,18 @@ internal sealed class SwingLine
     private readonly SwingTarget _it;
     private readonly SwingSheet _him;
     private readonly SwingOption? _swing;
+    private readonly Func<SwingTarget, double> _spent;
     private readonly BoltRating _plain;
     private Own? _own;
 
-    private SwingLine(SwingSheet him, SwingTarget it, SwingOption? swing, string? unrated, double spentPerSecond)
+    private SwingLine(SwingSheet him, SwingTarget it, SwingOption? swing, string? unrated, Func<SwingTarget, double> spent)
     {
-        (_him, _it, _swing, Unrated, SpentPerSecond) = (him, it, swing, unrated, spentPerSecond);
-        _plain = unrated is null ? Kill(it, 1) : default;
+        (_him, _it, _swing, Unrated, _spent) = (him, it, swing, unrated, spent);
+        _plain = unrated is null ? Kill(it, swing!, spent(it)) : default;
     }
 
     /// <summary>Why no swing at the kind is rated, or null.</summary>
     public string? Unrated { get; }
-
-    /// <summary>The health a second his swings take of it without stamina (<see cref="SwingPace.SpentPerSecond"/>).</summary>
-    public double SpentPerSecond { get; }
 
     /// <summary>The stamina a second his swings at it take, known for a kind with no figure of a kill too; 0 with no swing.</summary>
     public double StaminaPerSecond => _swing is { } swing ? swing.Stamina / swing.Clock.Seconds : 0;
@@ -105,12 +103,12 @@ internal sealed class SwingLine
         var it = SwingTarget.Of(wcid, skills, []);
         var swing = SwingChoice.Of(him, it, motions, margin).Choice;
         var why = it.IsBare ? UnknownTodo : !it.IsWhole ? GearTodo : swing is null ? NoSwingTodo : null;
-        return new SwingLine(him, it, swing, why, why is null ? SwingSide.PaceOf(him, it, motions, margin)?.SpentPerSecond ?? 0 : 0);
+        return new SwingLine(him, it, swing, why, at => SwingSide.PaceOf(him, at, motions, margin)?.SpentPerSecond ?? 0);
     }
 
     /// <summary>
-    /// The kill with what the kind casts on itself, its enchantments standing for their share of it (<see cref="TargetMagic.Standing"/>): its heals are health he must take too, and his strikes meet its own
-    /// protection. The swing is the one chosen for the creature without them, as his fight chooses it.
+    /// The kill with what the kind casts on itself, its enchantments standing for their share of it (<see cref="TargetMagic.StandingInKill"/>), or from the first second with no fight given. Its heals are health he must take
+    /// too. The swing is the one chosen for the creature without them, as his fight chooses it.
     /// </summary>
     public BoltRating Rating(in TargetMagic magic, FightExposure? fight)
     {
@@ -121,27 +119,41 @@ internal sealed class SwingLine
 
         if (_own is not { } own || !own.Magic.Equals(magic))
         {
-            var element = _plain.Bolt.Element;
             var healed = _it with { HealthPerSecond = _it.HealthPerSecond + magic.HealPerSecond };
-            var protection = magic.Protection(element);
-            var warded = _it with { HealthPerSecond = (_it.HealthPerSecond * magic.RegenFactor) + magic.HealPerSecond };
-            _own = own = new Own(magic, Kill(healed, 1), magic.Wards ? Kill(warded, protection) : default);
+            _own = own = new Own(magic, magic.HealPerSecond > 0 ? Kill(healed, _swing!, _spent(healed)) : _plain, magic.Wards ? Warded(magic, _swing!) : default);
         }
 
-        var standing = magic.Standing(fight, _plain.Bolt.Element);
-        return standing > 0 && magic.Wards ? KindRating.Mixed(in own.Plain, in own.Warded, standing) : own.Plain;
+        var element = _plain.Bolt.Element;
+        if (fight is not { } f || !double.IsFinite(f.Seconds))
+        {
+            return magic.Wards && magic.BuffsPerSecondOn(element) > 0 ? own.Warded : own.Plain;
+        }
+
+        var alone = At(own, magic.StandingInKill(own.Plain.SecondsPerKill, 0, element));
+        return f.Seconds > alone.SecondsPerKill ? At(own, magic.StandingInKill(own.Plain.SecondsPerKill, f.Seconds - alone.SecondsPerKill, element)) : alone;
+
+        static BoltRating At(Own own, double standing) => standing > 0 ? KindRating.Mixed(in own.Plain, in own.Warded, standing) : own.Plain;
     }
 
-    /// <summary>His kill of <paramref name="it"/> with <paramref name="protection"/> of its own on it: the mean from <see cref="SwingMath"/>, the spread by the sums a bolt's has (<see cref="KindRating.HitsAndSpread"/>).</summary>
-    private BoltRating Kill(SwingTarget it, double protection)
+    /// <summary>His kill of the kind with every enchantment on it that it casts on itself. Of several elements a weapon rolls between, its Armor is read against the first.</summary>
+    private BoltRating Warded(TargetMagic magic, SwingOption swing)
     {
-        var swing = _swing!;
-        if (protection < 1)
+        var it = _it with
         {
-            it = it with { Resist = element => _it.Resist(element) * protection };
-            swing = swing with { Blow = SwingMath.Blow(_him, it, swing.Motion.AttackType, swing.Height, swing.Power) };
-        }
+            HealthPerSecond = (_it.HealthPerSecond * magic.RegenFactor) + magic.HealPerSecond,
+            MeleeDefence = _it.MeleeDefence + (uint)Math.Round(magic.MeleeDefenceAdd),
+            Resist = element => _it.Resist(element) * magic.Protection(RatingElements.IndexOf(element)),
+            Body = magic.ArmourAdd > 0 ? _it.Body.Raised(swing.Blow.Element, magic.ArmourAdd) : _it.Body,
+        };
+        return Kill(it, swing with { Blow = SwingMath.Blow(_him, it, swing.Motion.AttackType, swing.Height, swing.Power) }, _spent(it));
+    }
 
+    /// <summary>
+    /// His kill of <paramref name="it"/>: the mean from <see cref="SwingMath"/>, the spread by the sums a bolt's has (<see cref="KindRating.HitsAndSpread"/>). <paramref name="spent"/> is the health a second his swings take of it without
+    /// stamina (<see cref="SwingPace.SpentPerSecond"/>).
+    /// </summary>
+    private BoltRating Kill(SwingTarget it, SwingOption swing, double spent)
+    {
         var (blow, clock) = (swing.Blow, swing.Clock);
         var (strikes, hurts) = (clock.Strikes.Count, 1 - blow.Hits[0]);
         var (cycle, square) = (clock.Seconds / strikes, 0.0);
@@ -175,7 +187,7 @@ internal sealed class SwingLine
             SecondsThird = third,
             StaminaPerKill = kill.Stamina,
             AfterSeconds = whole - kill.Seconds,
-            SpentPerSecond = SpentPerSecond,
+            SpentPerSecond = spent,
         };
     }
 

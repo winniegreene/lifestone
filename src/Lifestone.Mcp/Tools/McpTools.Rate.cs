@@ -191,6 +191,11 @@ public sealed partial class McpTools
                 ["xp_per_second_of_killing"] = Round(best.XpPerSecond),
                 ["source"] = "GroupMember.Of: the swing his fight would send at it, to the end of the last swing and its power bar (docs/rating.md, \"A swing\")",
             };
+            var own = row["its_own_magic"]!.AsObject();
+            own.Remove("magic_defence_add");
+            own["melee_defence_add"] = Round(m.Magic.MeleeDefenceAdd);
+            own["armour_add"] = Round(m.Magic.ArmourAdd);
+            own["source"] = "TargetMagic.Of: its heals, protections, armour, Melee Defense and Regeneration spells on itself";
         }
 
         return row;

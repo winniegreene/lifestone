@@ -16,7 +16,7 @@ namespace Lifestone.Client.Tests.Session.Rating;
 /// </summary>
 public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
-    private const uint DrudgeSkulker = 7, TuskerGuard = 1629, VirindiDirector = 5497, ViamontianFootman = 32767, RedPhyntosWasp = 19435;
+    private const uint DrudgeSkulker = 7, TuskerGuard = 1629, VirindiDirector = 5497, ViamontianFootman = 32767, RedPhyntosWasp = 19435, BoundCrystalGolem = 19426;
 
     private CreatureAttackTimes Times => CreatureAttackTimes.For(fixture.Dats);
 
@@ -109,7 +109,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
 
     /// <summary>
     /// The chance he dies with kits beside his swings, held against 4,000 lives played of each fight: the hits and the swings are the rating's own, a kit's motion, chance and roll are ACE's (Healer.cs:118-300 @95ef426d), and his
-    /// stamina comes back in heartbeats of 5 s. The lost ones are lost to his stamina, which his kits take a share of.
+    /// stamina comes back in heartbeats of 5 s. The lost ones are lost to his stamina, which his kits take a share of. No creature casts an enchantment on itself in them, so none does here.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(30, 19309u, 2, 0.0025)] // Bronze Statue of a Skeleton: 10.1 kits a fight
@@ -126,6 +126,8 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     {
         var him = With(Him(level), s => s with { Remedies = [new Remedy(0, "kit", true, Remedies.Health, level < 20 ? 50 : 100, 1, 100)] });
         var pack = Pack(him, wcid, count);
+        var healed = pack[0].Magic with { BuffsPerSecond = 0 };
+        pack[0] = pack[0] with { Magic = healed, Rating = KindRating.With(him, pack[0].Kind, in healed) };
         RatedSpotHer.ForFight(him, pack, Times, Paces);
 
         var fight = GroupRating.Of(him, pack, FightStart.Full(him, 0), GroundPickBar);
@@ -315,6 +317,68 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
 
         Assert.StartsWith(SwingLine.GearTodo, pack[0].Rating.Unrated!, StringComparison.Ordinal);
         Assert.Equal((FightVerdict.Lose, wall), (fight.Verdict, RatedSpotHer.Walls(fight)));
+    }
+
+    /// <summary>A strike meets the armour, the Melee Defense, the Quickness and the Coordination a creature casts on itself, and a bolt its Magic Defense, Focus and Self. Each value is the spell's in the dats.</summary>
+    [RequiresDatsTheory]
+    [InlineData(BoundCrystalGolem, 200, 0, 35)] // Armor Self VI and Magic Resistance Self VI
+    [InlineData(23u, 0, 20, 0)] // Virindi Servant, Invulnerability Self III
+    [InlineData(183u, 0, 10 / 3.0, 0)] // Banderling Raver, Coordination or Quickness Self I: a third of 10
+    public void A_strike_meets_another_set_of_a_creatures_own_enchantments_than_a_bolt(uint wcid, double armour, double meleeDefence, double magicDefence)
+    {
+        var (strike, bolt) = (TargetMagic.Of(Kind(wcid), Times, strike: true), TargetMagic.Of(Kind(wcid), Times));
+        Assert.Equal((armour, 0.0), (strike.ArmourAdd, strike.MagicDefenceAdd));
+        Assert.Equal(meleeDefence, strike.MeleeDefenceAdd, 9);
+        Assert.Equal((0.0, 0.0, magicDefence), (bolt.ArmourAdd, bolt.MeleeDefenceAdd, bolt.MagicDefenceAdd));
+        Assert.Equal(strike, GroupMember.Of(Him(40), Kind(wcid), Times, Paces).Magic);
+    }
+
+    /// <summary>His strikes meet a creature's own armour as ACE reads it (<c>SkillFormula.CalcArmorMod</c>): the golem's body is at -250, and at -50 with Armor Self VI on it.</summary>
+    [RequiresDatsFact]
+    public void Its_own_armour_and_protection_take_their_part_of_his_hits()
+    {
+        var him = Him(40);
+        var (plain, warded) = (KindRating.Of(him, Kind(BoundCrystalGolem)).Best, Pack(him, BoundCrystalGolem, 1)[0]);
+        var through = (1 + (50 / 66.6666)) / (1 + (250 / 66.6666)) * warded.Magic.Protection(plain.Bolt.Element);
+
+        Assert.InRange(warded.Rating.Best.MeanHit / plain.MeanHit / through, 0.98, 1.02); // each hit is a whole number
+        Assert.Equal(plain.LandChance, warded.Rating.Best.LandChance);
+        Assert.InRange(warded.Rating.Best.SpentPerSecond / plain.SpentPerSecond, 0.5 * through, 1.02 * through); // the same share of a swing without stamina, less what it regains
+    }
+
+    /// <summary>
+    /// A creature that wards itself falls at one pace until its first cast and at another after it. The mean over the moment of that cast is his kill of one. Each of a pack casts from the fight's start, so the later it falls the longer it
+    /// takes.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(1, 0.001)]
+    [InlineData(2, 0.1)]
+    [InlineData(3, 0.1)]
+    public void A_creatures_own_enchantments_stand_from_its_first_cast_in_the_fight(int count, double within)
+    {
+        var him = Him(40);
+        var pack = Pack(him, BoundCrystalGolem, count);
+        var (plain, warded) = (KindRating.Of(him, pack[0].Kind).Best.SecondsPerKill, pack[0].Rating.Best.SecondsPerKill);
+        var perSecond = pack[0].Magic.BuffsPerSecondOn(pack[0].Rating.Best.Bolt.Element);
+        RatedSpotHer.ForFight(him, pack, Times, Paces);
+
+        var (start, sum) = (0.0, 0.0);
+        for (var n = 0; n < count; n++)
+        {
+            const int Steps = 20_000;
+            var step = plain / Steps;
+            var seconds = Math.Exp(-perSecond * (start + plain)) * plain; // no cast before it falls
+            for (var i = 0; i < Steps; i++)
+            {
+                var at = (i + 0.5) * step;
+                seconds += perSecond * Math.Exp(-perSecond * (start + at)) * step * (at + ((1 - (at / plain)) * warded));
+            }
+
+            seconds += (1 - Math.Exp(-perSecond * start)) * warded; // cast while he was at another
+            (start, sum) = (start + seconds, sum + seconds);
+        }
+
+        Assert.InRange(pack[0].Rating.Best.SecondsPerKill / (sum / count), 1 - within, 1 + within);
     }
 
     /// <summary>He rates the bestiary, his packs and their fights on the heap no more than she does: not at all, once each kind's swing is chosen.</summary>

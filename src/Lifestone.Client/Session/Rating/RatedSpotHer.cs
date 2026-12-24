@@ -523,7 +523,7 @@ public static class RatedSpotHer
     /// Rates again, for this fight, each member whose kind lays debuffs on her (<see cref="Incoming.Laid"/>): over the fight's seconds, the kills of every creature of <paramref name="pack"/> one after
     /// another, with as many casting as the pack holds of the kind. A pack with a kind she does not kill, and a call with no <paramref name="times"/>, keep the members as given: each debuff as standing
     /// from the first second, the safe side. A kind that casts an enchantment on itself (<see cref="TargetMagic.Wards"/>) is rated again the same way: its kill over those seconds, which were summed
-    /// with its enchantments standing from the first second.
+    /// with its enchantments standing from the first second. His kills are longer, and such a sum would double some of them: his seconds are summed with each creature's enchantments over its own kill alone.
     /// </summary>
     public static void ForFight(HerSheet her, Span<GroupMember> pack, CreatureAttackTimes? times, CreaturePaces? paces)
     {
@@ -542,6 +542,17 @@ public static class RatedSpotHer
         if (!lays || !double.IsFinite(seconds))
         {
             return;
+        }
+
+        if (her.Swing is not null)
+        {
+            seconds = 0;
+            foreach (ref var member in pack)
+            {
+                var magic = member.Magic;
+                member = magic.Wards ? member with { Rating = KindRating.With(her, member.Kind, in magic, new FightExposure(0, 1)) } : member;
+                seconds += member.Count * member.Rating.Best.SecondsPerKill;
+            }
         }
 
         for (var i = 0; i < pack.Length; i++)

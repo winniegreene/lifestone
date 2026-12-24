@@ -12,12 +12,18 @@ namespace Lifestone.Client.Session.Rating;
 /// <param name="HealPerSecond">The health a second its heals and its transfers to its own health give it, each at its mean and as if it were never at full health.</param>
 /// <param name="BuffsPerSecond">How many enchantments of the ones below it casts on itself a second: the first of them stands from the first such cast.</param>
 /// <param name="RegenFactor">What its regeneration is multiplied by with its own Regeneration on it; 1 with none.</param>
-/// <param name="MagicDefenceAdd">What its own enchantments add to its Magic Defense: the skill's, and a seventh of its Focus's and its Self's (the skill's formula in the dats).</param>
+/// <param name="MagicDefenceAdd">What its own enchantments add to its Magic Defense: the skill's, and a seventh of its Focus's and its Self's (the skill's formula in the dats). 0 as a weapon's strike meets it.</param>
 public readonly record struct TargetMagic(double HealPerSecond, double BuffsPerSecond, double RegenFactor, double MagicDefenceAdd)
 {
     private readonly double _p0, _p1, _p2, _p3, _p4, _p5, _p6;
     private readonly double _r0, _r1, _r2, _r3, _r4, _r5, _r6, _every;
     private readonly bool _set;
+
+    /// <summary>What its own enchantments add to its Melee Defense: the skill's, and a third of its Quickness's and its Coordination's (the skill's formula in the dats). 0 as a bolt meets it.</summary>
+    public double MeleeDefenceAdd { get; init; }
+
+    /// <summary>What its own Armor adds to every part of its body (<c>EnchantmentManager.GetBodyArmorMod</c>, EnchantmentManager.cs:871-874 @95ef426d). 0 as a bolt meets it.</summary>
+    public double ArmourAdd { get; init; }
 
     private TargetMagic(double heal, double buffs, double regen, double defence, ReadOnlySpan<double> protection, ReadOnlySpan<double> rates, double every)
         : this(heal, buffs, regen, defence)
@@ -28,14 +34,14 @@ public readonly record struct TargetMagic(double HealPerSecond, double BuffsPerS
 
     /// <summary>
     /// How many enchantments a bolt of <paramref name="element"/> meets it casts on itself a second: its protection against that element, and the ones every bolt meets (its Regeneration, its Magic
-    /// Defense, its Focus and its Self). Its protection against another element is nothing to that bolt.
+    /// Defense, its Focus and its Self). Its protection against another element is nothing to that bolt. Every strike meets its Armor, its Melee Defense, its Quickness and its Coordination instead of the last three.
     /// </summary>
     public double BuffsPerSecondOn(int element) => !_set ? 0 : _every + element switch { 0 => _r0, 1 => _r1, 2 => _r2, 3 => _r3, 4 => _r4, 5 => _r5, 6 => _r6, _ => 0 };
 
     /// <summary>What its own protection leaves of a hit of <paramref name="element"/> (<see cref="RatingElements"/>); 1 with none.</summary>
     public double Protection(int element) => !_set ? 1.0 : element switch { 0 => _p0, 1 => _p1, 2 => _p2, 3 => _p3, 4 => _p4, 5 => _p5, 6 => _p6, _ => 1.0 };
 
-    /// <summary>True when it casts an enchantment on itself that her bolts meet.</summary>
+    /// <summary>True when it casts an enchantment on itself that her bolts meet, or his strikes.</summary>
     public bool Wards => _set && BuffsPerSecond > 0;
 
     /// <summary>
@@ -60,17 +66,34 @@ public readonly record struct TargetMagic(double HealPerSecond, double BuffsPerS
         return arrivals <= 1e-9 ? 0 : 1 - ((1 - Math.Exp(-arrivals)) / arrivals);
     }
 
+    /// <summary>
+    /// The same share of a kill by strikes, which is long enough for the enchantments themselves to make it longer. So it is read over the <paramref name="kill"/> seconds it takes without them, which is exact for one creature. In a pack
+    /// it falls at any place among the <paramref name="others"/> seconds of the other kills, and it casts on itself in those too.
+    /// </summary>
+    public double StandingInKill(double kill, double others, int element)
+    {
+        static double NotYet(double arrivals) => arrivals <= 1e-9 ? 1 : (1 - Math.Exp(-arrivals)) / arrivals;
+        var perSecond = BuffsPerSecondOn(element);
+        return Wards && perSecond > 0 ? 1 - (NotYet(perSecond * kill) * NotYet(perSecond * others)) : 0;
+    }
+
     /// <summary>ACE's DamageType.Health (0x80), what a heal's boost names, and PropertyAttribute2nd Health 2, Stamina 4 and Mana 6, a transfer's source and destination.</summary>
     private const int HealthDamage = 0x80, HealthVital = 2, StaminaVital = 4, ManaVital = 6;
 
-    /// <summary>ACE's PropertyFloat HealthRate 3 and ResistSlash 64, Skill MagicDefense 15, PropertyAttribute Focus 5 and Self 6.</summary>
-    private const uint HealthRate = 3, MagicDefenseSkill = 15, Focus = 5, Self = 6;
+    /// <summary>ACE's PropertyFloat HealthRate 3.</summary>
+    private const uint HealthRate = 3;
 
-    /// <summary>The divisor of Magic Defense's formula in the dats' SkillTable, (Focus + Self) / 7 (<see cref="GroundDraft.MagicDefenseOf"/>).</summary>
-    private const double MagicDefenseDivisor = 7.0;
+    /// <summary>A skill that an attack is rolled against, and its formula in the dats' SkillTable: two attributes over a divisor.</summary>
+    private readonly record struct Defence(uint Skill, uint First, uint Second, double Divisor);
 
-    /// <summary>What <paramref name="kind"/> casts on itself, at the rates of <paramref name="times"/>: over every outcome of its arms, each at its chance.</summary>
-    public static TargetMagic Of(CreatureCapabilities kind, CreatureAttackTimes times)
+    /// <summary>ACE's Skill MagicDefense 15, of PropertyAttribute Focus 5 and Self 6 over 7 (<see cref="GroundDraft.MagicDefenseOf"/>), and MeleeDefense 6, of Quickness 3 and Coordination 4 over 3.</summary>
+    private static readonly Defence OfBolts = new(15, 5, 6, 7.0), OfStrikes = new(6, 3, 4, 3.0);
+
+    /// <summary>
+    /// What <paramref name="kind"/> casts on itself, at the rates of <paramref name="times"/>: over every outcome of its arms, each at its chance. With <paramref name="strike"/> it is what a weapon's strike meets of it, else what a
+    /// bolt does.
+    /// </summary>
+    public static TargetMagic Of(CreatureCapabilities kind, CreatureAttackTimes times, bool strike = false)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(times);
@@ -81,31 +104,33 @@ public readonly record struct TargetMagic(double HealPerSecond, double BuffsPerS
 
         Span<double> protection = [1, 1, 1, 1, 1, 1, 1];
         Span<double> rates = [0, 0, 0, 0, 0, 0, 0];
-        var (heal, buffs, regen, defence, any, every) = (0.0, 0.0, 1.0, 0.0, false, 0.0);
+        var (heal, buffs, regen, defence, any, every, armour) = (0.0, 0.0, 1.0, 0.0, false, 0.0, 0.0);
         var armed = times.ArmedOf(kind);
         if (armed.IsDefaultOrEmpty)
         {
-            Add(kind, times.Of(kind.Wcid, kind.Identity.Name), 1.0, protection, rates, ref heal, ref buffs, ref regen, ref defence, ref any, ref every);
+            Add(kind, times.Of(kind.Wcid, kind.Identity.Name), 1.0, strike, protection, rates, ref heal, ref buffs, ref regen, ref defence, ref any, ref every, ref armour);
         }
         else
         {
             foreach (var (attack, timing) in armed)
             {
-                Add(kind, timing, attack.Chance, protection, rates, ref heal, ref buffs, ref regen, ref defence, ref any, ref every);
+                Add(kind, timing, attack.Chance, strike, protection, rates, ref heal, ref buffs, ref regen, ref defence, ref any, ref every, ref armour);
             }
         }
 
-        return any || heal > 0 ? new TargetMagic(heal, buffs, regen, defence, protection, rates, every) : default;
+        return !any && heal <= 0 ? default
+            : new TargetMagic(heal, buffs, regen, strike ? 0 : defence, protection, rates, every) { MeleeDefenceAdd = strike ? defence : 0, ArmourAdd = armour };
     }
 
-    private static void Add(CreatureCapabilities kind, AttackTiming timing, double weight, Span<double> protection, Span<double> rates, ref double heal, ref double buffs, ref double regen, ref double defence, ref bool any, ref double every)
+    private static void Add(CreatureCapabilities kind, AttackTiming timing, double weight, bool strike, Span<double> protection, Span<double> rates, ref double heal, ref double buffs, ref double regen, ref double defence, ref bool any, ref double every, ref double armour)
     {
         if (timing.Spells.IsDefaultOrEmpty || timing.Seconds <= 0)
         {
             return;
         }
 
-        var (focus, self, skill) = (0.0, 0.0, 0.0);
+        var rolled = strike ? OfStrikes : OfBolts;
+        var (first, second, skill) = (0.0, 0.0, 0.0);
         foreach (var s in timing.Spells)
         {
             if (s.Share <= 0 || CreatureArms.SpellFactOf(s.Id) is not { Self: true } fact)
@@ -139,17 +164,21 @@ public readonly record struct TargetMagic(double HealPerSecond, double BuffsPerS
             {
                 (regen, buffs, every, any) = (Math.Max(regen, fact.StatModValue), buffs + casts, every + casts, true);
             }
-            else if (fact.Adds(SpellFact.Skill, MagicDefenseSkill) && fact.StatModValue > 0)
+            else if (fact.Adds(SpellFact.Skill, rolled.Skill) && fact.StatModValue > 0)
             {
                 (skill, buffs, every, any) = (Math.Max(skill, fact.StatModValue), buffs + casts, every + casts, true);
             }
-            else if (fact.Adds(SpellFact.Attribute, Focus) && fact.StatModValue > 0)
+            else if (fact.Adds(SpellFact.Attribute, rolled.First) && fact.StatModValue > 0)
             {
-                (focus, buffs, every, any) = (Math.Max(focus, fact.StatModValue), buffs + casts, every + casts, true);
+                (first, buffs, every, any) = (Math.Max(first, fact.StatModValue), buffs + casts, every + casts, true);
             }
-            else if (fact.Adds(SpellFact.Attribute, Self) && fact.StatModValue > 0)
+            else if (fact.Adds(SpellFact.Attribute, rolled.Second) && fact.StatModValue > 0)
             {
-                (self, buffs, every, any) = (Math.Max(self, fact.StatModValue), buffs + casts, every + casts, true);
+                (second, buffs, every, any) = (Math.Max(second, fact.StatModValue), buffs + casts, every + casts, true);
+            }
+            else if (strike && fact.Adds(SpellFact.BodyArmour, 0) && fact.StatModValue > 0)
+            {
+                (armour, buffs, every, any) = (Math.Max(armour, fact.StatModValue), buffs + casts, every + casts, true);
             }
             else
             {
@@ -163,7 +192,7 @@ public readonly record struct TargetMagic(double HealPerSecond, double BuffsPerS
             }
         }
 
-        defence = Math.Max(defence, skill + ((focus + self) / MagicDefenseDivisor));
+        defence = Math.Max(defence, skill + ((first + second) / rolled.Divisor));
     }
 
     /// <summary>ACE's PropertyFloat of the resistance to an element of <see cref="RatingElements"/>: ResistSlash 64, ResistPierce 65, ResistBludgeon 66, ResistFire 67, ResistCold 68, ResistAcid 69, ResistElectric 70.</summary>

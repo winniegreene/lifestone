@@ -36,7 +36,8 @@ public readonly record struct GroupMember(CreatureCapabilities Kind, int Count, 
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(times);
-        var magic = TargetMagic.Of(kind, times);
+        ArgumentNullException.ThrowIfNull(her);
+        var magic = TargetMagic.Of(kind, times, strike: her.Swing is not null);
         return new GroupMember(kind, count, KindRating.With(her, kind, in magic), Incoming.Of(her, kind, times, paces)) { Magic = magic };
     }
 }

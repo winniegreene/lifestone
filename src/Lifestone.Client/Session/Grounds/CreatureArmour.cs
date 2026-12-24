@@ -85,6 +85,13 @@ public sealed class CreatureArmourRow
 
     /// <summary>What its base armour is multiplied by against <paramref name="element"/>, one of the seven its resistances are kept by (<c>Creature.GetArmorVsType</c>, Creature_Properties.cs).</summary>
     public double Versus(string element) => _versus[element];
+
+    /// <summary>
+    /// The same creature with <paramref name="added"/> more armour on every part, as a strike of <paramref name="element"/> meets it, to a whole point: an enchantment adds after the body's own multiplier
+    /// (<c>Creature_BodyPart.GetEffectiveArmorVsType</c>, Creature_BodyPart.cs:41-48 @95ef426d).
+    /// </summary>
+    internal CreatureArmourRow Raised(string element, double added) =>
+        new(Wcid, [.. _struck.Select(parts => parts.Select(p => p with { BaseArmour = (int)Math.Round((p.BaseArmour * Versus(element)) + added) }).ToArray())], _versus.ToFrozenDictionary(v => v.Key, _ => 1.0), MeleeDefence, DamageResist, CritResist, CritDamageResist, Gear);
 }
 
 /// <summary>

@@ -1461,6 +1461,8 @@ most he can hold at once at a chance of 1 % is the simulator's for 188 of the 22
   ACE takes the part of the attack's animation, or a random one (`GetAttackPart`, Monster_Melee.cs:590-631).
 - **Other spells:** 48, median 8.4 %, 22 of them over 10 %. A caster's mana does not run out in the rating
   (`TODO(m6-creature-mana)`), and its heals and protections lengthen the kill, which the simulator's swings do not meet.
+  The table's seconds are the kill without them. With them, 376 of the kinds that fall to his Academy Dirk at 40 last
+  longer in a fight: 1.07 times in the median, 1.85 at the ninetieth hundredth.
 - **None of these:** 12, median 7.2 %, 5 of them over 10 %. They hit him for 1 to 4, and 20 spawns are a small sample of
   the weapons they roll.
 - **Read too low by more than 10 %:** kinds he kills within one or two of their casts. The rating counts attacks as the
@@ -2305,7 +2307,16 @@ a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` hol
 - **The seconds** run to the end of the last swing and its power bar. `AfterSeconds` is the part after the strike that
   kills: the creature hits him no more in it. The simulator's seconds end at that strike.
 - **They spread** as a bolt's do, with the strikes that miss and the sizes of those that land.
-- **What a creature casts on itself** counts as it does for a bolt. The swing is chosen without it, as his fight does.
+- **What a creature casts on itself** (section 3, "Its own magic") counts by what a strike meets of it: its armour, its
+  Melee Defense with the Quickness and the Coordination behind it, its protection against his element, its Regeneration
+  and its heals (`TargetMagic.Of`). A strike meets no Magic Defense, Focus or Self. The swing is chosen without them, as
+  his fight does.
+- **The share they stand for** is read over the kill as it is without them (`TargetMagic.StandingInKill`), because a kill
+  by a sword is long and they make it longer. For one creature that is the mean over the moment of its first cast. In a
+  pack a creature casts on itself while the others fall, so its kill is read at every place among theirs. The Bound
+  Crystal Golem (19426) falls to his Academy Dirk at 40 in 60.9 s, in 432.9 s with its Armor Self VI and Blade Protection
+  on it from the first second, and in 176.2 s with them cast at its own rate. The simulator plays none of these spells on
+  a creature, so its figure is the first (section 8).
 - **With no stamina** he swings without power, as his fight does. The fight counts it ("His fight"), not the kind's rating.
 
 **A kind that may hold armour, a shield or an item for its Melee Defense is not rated** (`TODO(rating-swing-gear)`). The

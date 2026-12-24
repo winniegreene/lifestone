@@ -231,6 +231,7 @@ public readonly record struct KindRating(uint Wcid, int Health, BoltRating Best,
             SecondsThird = Mix(plain.SecondsThird, warded.SecondsThird, s),
             StaminaPerKill = Mix(plain.StaminaPerKill, warded.StaminaPerKill, s),
             AfterSeconds = Mix(plain.AfterSeconds, warded.AfterSeconds, s),
+            SpentPerSecond = plain.SpentPerSecond > 0 ? 1 / Mix(1 / plain.SpentPerSecond, 1 / warded.SpentPerSecond, s) : 0,
         };
     }
 
