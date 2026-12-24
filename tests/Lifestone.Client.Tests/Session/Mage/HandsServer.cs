@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -43,6 +44,12 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
 
     /// <summary>What it covers when worn (ClothingPriority), 0 for no piece of clothing.</summary>
     public uint Coverage { get; init; }
+
+    /// <summary>Its protections against slash, pierce, bludgeon, cold, fire, acid, nether and lightning (PropertyFloat 13 to 18, 165 and 19), or null for no armour profile.</summary>
+    public float[]? Protections { get; init; }
+
+    /// <summary>The item's own spells (weenie_properties_spell_book).</summary>
+    public IReadOnlyList<uint> Spells { get; init; } = [];
 }
 
 /// <summary>
@@ -237,11 +244,20 @@ internal sealed class HandsServer
             ints[28] = level;
         }
 
+        // a worn piece holds its own armour spells: the server lists them as enchantments too, and names the armour level with them (AppraiseInfo.cs AddEnchantments, 408 @95ef426d)
+        uint[] on = location == 0 ? [] : [.. item.Spells.Where(ArmourSpellRows.ById.ContainsKey)];
+        foreach (var row in on.Select(id => ArmourSpellRows.ById[id]).Where(r => r.Key == ArmourSpellRows.ArmorLevelKey))
+        {
+            ints[28] += (int)row.Value;
+        }
+
         var (damage, time) = location == 0 ? (0, 0) : Auras;
         return new AceAppraisal
         {
             Success = true,
             Ints = ints,
+            Armor = item.Protections,
+            SpellBook = [.. item.Spells, .. on.Select(id => id | 0x80000000)],
             Weapon = item.Damage is { } d ? new AceWeaponProfile(3, (uint)Math.Max(0, (int)item.Time + time), item.Skill, (uint)Math.Max(0, (int)d + damage), 0.5, 1, 1, 0, 1, 0) : null,
         };
     }

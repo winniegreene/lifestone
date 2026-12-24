@@ -281,7 +281,9 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.Empty(t.Pass().RebuffDue(t.Now, 300));
     }
 
-    /// <summary>He dies with the wand in his hand and half his lines cast: at the lifestone the weapon and the shield come back first, then the rebuff casts what the death took and not the armour lines, which stand on the items.</summary>
+    /// <summary>
+    /// He dies with the wand in his hand and part of his lines cast: at the lifestone the weapon and the shield come back first, then the rebuff casts what the death took and the rest, and no armour line twice, for those stand on the items.
+    /// </summary>
     [Fact]
     public void A_death_in_the_middle_of_the_pass_is_followed_by_a_pass_for_what_the_death_took()
     {
@@ -307,62 +309,10 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
 
         output.WriteLine($"{before} casts before, after: {string.Join(", ", t.CastLines.Skip(before))}");
         Assert.True(leg.BuffsAllUp, leg.Failure);
-        Assert.Equal(CharacterRole.Fighter.Buffs.Lines.Where(l => l.IsBuff).Select(l => l.Name).Order(), t.CastLines.Skip(before).Order()); // his own lines once, and each armour line at the shield alone
+        Assert.Equal(CharacterRole.Fighter.Buffs.Lines.Where(l => l.IsBuff).Select(l => l.Name).Except(ArmourLines).Order(), t.CastLines.Skip(before).Except(ArmourLines).Order());
+        Assert.Equal(ArmourLines.Concat(ArmourLines).Order(), t.CastLines.Where(ArmourLines.Contains).Order()); // over the two passes, once on what he wears and once at the shield
         Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
         Assert.Equal(Armed, t.Hands.Hands);
-    }
-
-    /// <summary>
-    /// His whole pass at three levels, with the sheet he has bought and the spells he has learned by then (<see cref="SpendClimb"/>), the bot's round on him and his mana full. Each cast takes the server's own seconds for its spell
-    /// (<see cref="HerTables.CastSeconds"/>). A heartbeat of 5 s gives him 1 mana times the Mana Renewal that stands, and 3 stamina times the round's Rejuvenation VII, half of that in a combat mode (Creature_Vitals.cs
-    /// <c>VitalHeartBeat</c>, <c>GetStanceMod</c> @95ef426d). At 32 the pass ends at its limit (<c>buff_pass_wait_seconds</c>) with the shield's banes still to cast.
-    /// </summary>
-    [RequiresDatsTheory]
-    [InlineData(5, null, "buffs=4/4", 2)]
-    [InlineData(18, null, "buffs=5/5", 2)]
-    [InlineData(32, null, "buffs=13/20", 1)]
-    [InlineData(32, 0x4u, "buffs=8/8", 2)] // in a ground whose creatures bludgeon (DamageType), where the other banes are not kept up
-    public void A_whole_pass_at_his_levels(int level, uint? field, string lines, int atTheShield)
-    {
-        const double ManaASecond = 1 / 5.0; // SELECT weenie_properties_float, weenie 1: type 5 over type 1
-        const double StaminaASecond = 3 * 2.15 / 5.0; // type 4 over type 1, by stat_Mod_Val of spell 2186 (SELECT ace_world.spell)
-        Dictionary<uint, double> renewal = new() { [212] = 1.1, [213] = 1.25, [214] = 1.4, [215] = 1.55 }; // SELECT ace_world.spell, Mana Renewal Self I to IV, stat_Mod_Val
-        var sword = BuffBotWire.Sword;
-        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
-        climb.To(level);
-        uint[] known = [.. CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
-        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, armour: SpendClimb.Pieces(level) - 1, others: 3) { Options = new BuffOptions { WaitsForMana = true } };
-        BuffBotCover.For(t.State).Set(true, "the test's", sword);
-        t.LandRound(sword);
-        var castSeconds = HerTables.FromDats(fixture.Dats, "hazzard").CastSeconds!;
-        t.Caster.SecondsOf = castSeconds;
-        t.Caster.CeilingCost = true; // the ceiling is ACE's price while Mana Conversion is untrained
-        Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));
-        Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina));
-        t.Caster.SetVitals(mana, stamina);
-        var pass = t.Pass();
-        pass.FieldDamageTypes = field;
-        var began = t.Now;
-
-        var status = t.Run(pass, each: () =>
-        {
-            t.Caster.ManaRegenPerSecond = ManaASecond * t.Caster.Landed.Select(id => renewal.GetValueOrDefault(id, 1.0)).DefaultIfEmpty(1.0).Max();
-            t.Caster.StaminaRegenPerSecond = StaminaASecond * (t.State.Self.Qualities.CombatMode == CombatModes.NonCombat ? 1.0 : 0.5);
-        });
-
-        var seconds = t.Now - began;
-        var casting = t.Caster.Answered.Sum(a => castSeconds(a.Spell)!.Value);
-        var swap = double.Parse(pass.Result!.SwapFields!.Split("swap_s=")[1], CultureInfo.InvariantCulture);
-        var modes = t.Moves.Count(m => m.StartsWith("mode:", StringComparison.Ordinal));
-        output.WriteLine($"level {level}{(field is null ? string.Empty : " in the ground")}: maximum mana {mana}; {t.Caster.Answered.Count} casts, {t.Moves.Count - modes} moves of the hands, {modes} mode changes; {seconds:0} s: {casting:0} casting, {swap:0.0} swapping, {seconds - casting - swap:0} waiting for mana");
-        output.WriteLine($"the lines last {t.Caster.Answered.Select(a => t.Caster.Table[a.Spell].Duration).Where(d => d > 0).Min():0} s; {pass.Result.Fields}");
-        output.WriteLine($"it burns {string.Join(", ", MeanBurn(t).Select(b => $"{b.Value:0.0} {b.Key}"))} on average");
-        Assert.Equal(BuffStatus.Done, status);
-        Assert.StartsWith(lines + " ", pass.Result.Fields, StringComparison.Ordinal);
-        Assert.Equal((atTheShield, 6), (t.ShieldLines.Count, t.Moves.Count - modes));
-        Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
-        Assert.InRange(swap, 0, 1);
-        Assert.InRange(seconds, 0, LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds + 5);
     }
 
     [Fact]
@@ -426,12 +376,11 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
     [InlineData(32, false, 0x4u)]
     public void He_never_stands_with_the_wand_in_his_hand_and_no_line_he_cannot_cast_is_due(int level, bool round, uint? field)
     {
-        const double ManaASecond = 1 / 5.0; // SELECT weenie_properties_float, weenie 1: type 5 over type 1
         var sword = BuffBotWire.Sword;
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
         climb.To(level);
         uint[] known = [.. CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
-        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, armour: SpendClimb.Pieces(level) - 1, others: 3);
+        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, others: 3);
         BuffBotCover.For(t.State).Set(round, "the test's", sword);
         if (round)
         {
@@ -443,7 +392,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));
         Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina));
         t.Caster.SetVitals(mana, stamina);
-        (t.Caster.ManaRegenPerSecond, t.Caster.StaminaRegenPerSecond) = (ManaASecond, 0);
+        (t.Caster.ManaRegenPerSecond, t.Caster.StaminaRegenPerSecond) = (SwordsmanPassRig.ManaBack, 0);
         var (began, away, longest, passes, empty) = (t.Now, 0.0, 0.0, 0, 0);
         var stands = new List<string>();
         while (t.Now - began < 3600)
@@ -528,6 +477,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         if (lack == "mana")
         {
             t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina);
+            t.Caster.ManaRegenPerSecond = SwordsmanPassRig.ManaBack;
             t.Caster.SetVitals(1, stamina);
         }
 
@@ -545,7 +495,9 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         }
         else if (lack == "mana")
         {
-            Assert.True(t.While(now => t.Pass().RebuffDue(now, 300).Count == 0, 1200));
+            t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max);
+            Assert.True(t.While(now => t.Pass().RebuffDue(now, 300).Count == 0, max / SwordsmanPassRig.ManaBack));
+            Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && mana == max, "his lines are due with " + mana + " of " + max + " mana");
         }
         else if (lack == "off")
         {

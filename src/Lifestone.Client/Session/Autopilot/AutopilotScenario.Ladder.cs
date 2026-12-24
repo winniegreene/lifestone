@@ -2000,7 +2000,8 @@ public sealed partial class AutopilotScenario
     {
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         _buffCycle ??= BuffPasses.Reading(session, _context.Spells, _buffOptions, _log);
-        _buffCycle.FieldDamageTypes = inFight || JourneyGrounds.At(StationWhere.Den, session.State.Self.Position, _ground) ? _fieldMask ??= ArmourBanes.FieldMask(_ground) : null;
+        _buffCycle.GroundDamageTypes = _fieldMask ??= ArmourBanes.FieldMask(_ground);
+        _buffCycle.FieldDamageTypes = inFight || JourneyGrounds.At(StationWhere.Den, session.State.Self.Position, _ground) ? _fieldMask : null;
         return _buffCycle;
     }
 
@@ -2045,20 +2046,28 @@ public sealed partial class AutopilotScenario
         }
 
         var lines = PassLinesDown(session);
-        var overLines = (_ladder ??= _options.RoleLadder).Vitals.PassHomeOverLines;
+        var overLines = session.State.Policy.Role.CastsInTheField ? (_ladder ??= _options.RoleLadder).Vitals.PassHomeOverLines : 0; // in the ground his weapon would be put away for a line, so none is left for it
         var why = string.Create(CultureInfo.InvariantCulture, $"{lines} line(s) to cast, the line for a walk is over {overLines}");
         _log.Info(LogCategory, "ladder: pass: at the trip's end at home: " + why + (lines > overLines ? ": the pass runs here" : ": the way back goes on"));
         _passAtHomeOwed = lines > overLines; // the trip's end makes no way back, so the pass is owed here before any errand (PassBeforeErrand)
         return lines > overLines ? why : null;
     }
 
-    /// <summary>The lines her pass wants with no buff of the line standing, less those its last pass left at its mana limit (the count <see cref="PassHomeFirst"/> and <see cref="PassAtHomeDue"/> read), at the session clock or at <paramref name="at"/>.</summary>
+    /// <summary>
+    /// The lines her pass wants with no buff of the line standing, less those its last pass left at its mana limit (the count <see cref="PassHomeFirst"/> and <see cref="PassAtHomeDue"/> read), at the session clock or at <paramref name="at"/>.
+    /// For a role that casts nothing in the field: the lines a pass begun now would cast.
+    /// </summary>
     private int PassLinesDown(IGameSessionView session, double? at = null)
     {
         _buffOptions ??= _options.Buff ?? new BuffOptions();
         BuffReads(session);
         var now = at ?? session.Clock.Now;
-        _buffCycle!.ReadLines(now, _passLines);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return _buffCycle.PassCastsNow(now, _homePassCasts);
+        }
+
+        _buffCycle.ReadLines(now, _passLines);
         var ledger = ArmourBuffLedger.For(session.State);
         return _passLines.Count(l => !l.Active && !ledger.LeftAtLimit(l.Line.Name, now));
     }

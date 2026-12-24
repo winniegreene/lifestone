@@ -14,8 +14,8 @@ using Xunit.Abstractions;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// The buff cycle's own pass over the swordsman's sheet (docs/hazzard.md, "How he spends experience"): what he has bought by each level and learned on his trips (<see cref="SpendClimb"/>), under the buff bot's sword round. The prices are
-/// the retail spell table's and the mana comes back as ACE gives it to a player on his feet. His maximum mana is his Self and little more, so here a level he can land and not pay for shows.
+/// The buff cycle's own passes over the swordsman's sheet (docs/hazzard.md, "How he spends experience"): what he has bought by each level and learned on his trips (<see cref="SpendClimb"/>), under the buff bot's sword round. The prices are
+/// the retail spell table's and the mana comes back as ACE gives it to a player on his feet. His maximum mana is his Self and little more, so here a level he can land and not pay for shows, and one pass never pays for all of his lines.
 /// </summary>
 public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
@@ -23,7 +23,7 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
 
     private static BuffBotProfile Sword => BuffBotWire.Profiles.Single(p => p.Key == "sword");
 
-    /// <summary>One pass of the buff cycle on the scripted ACE, over the sheet and the book <paramref name="climb"/> has.</summary>
+    /// <summary>The buff cycle on the scripted ACE, over the sheet and the book <paramref name="climb"/> has.</summary>
     private sealed class Pass
     {
         /// <param name="dats">The dats.</param>
@@ -31,10 +31,11 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
         /// <param name="armour">The worn pieces ACE charges an armour line for (five or more).</param>
         /// <param name="others">What else is worn: the wand in his hand and the jewelry.</param>
         /// <param name="percent">The share of the maximum mana he starts with.</param>
-        public Pass(DatSet dats, SpendClimb climb, int armour, int others, uint percent)
+        /// <param name="waits">True: the war mage's role plays the sheet, whose pass waits for its mana.</param>
+        public Pass(DatSet dats, SpendClimb climb, int armour, int others, uint percent, bool waits)
         {
             var spells = SpellTableData.Load(dats).Spells;
-            var policy = climb.H.State.Policy;
+            var policy = waits ? Policies.Climber() : climb.H.State.Policy;
             var book = climb.H.State.Self.Spellbook;
             uint[] known = [.. policy.Role.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(book.Knows)];
             Rig = new WorldActionRig();
@@ -107,6 +108,33 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
 
         public double Seconds { get; private set; }
 
+        /// <summary>His passes one after another, each begun when it has something to do now, until every line stands or <paramref name="seconds"/> are over.</summary>
+        public BuffStatus RunAll(double seconds)
+        {
+            var clock = Rig.H.R.Clock;
+            var began = clock.Now;
+            var status = BuffStatus.Failed;
+            while (clock.Now < began + seconds)
+            {
+                if (Cycle.PassCastsNow(clock.Now, []) > 0)
+                {
+                    status = Run();
+                    Assert.InRange(Seconds, 0, 10); // no pass stands for its mana
+                }
+                else if (!Cycle.LinesDue)
+                {
+                    break;
+                }
+
+                Rig.Tick(5);
+                Caster.Pump();
+                Rig.Tick();
+            }
+
+            Seconds = clock.Now - began;
+            return status;
+        }
+
         public BuffStatus Run(Action<Pass>? each = null)
         {
             var clock = Rig.H.R.Clock;
@@ -127,11 +155,11 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
         }
     }
 
-    private Pass Begin(int level, int armour, int others, uint percent)
+    private Pass Begin(int level, int armour, int others, uint percent, bool waits = false)
     {
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), Sword, trips: true);
         climb.To(level);
-        return new Pass(fixture.Dats, climb, armour, others, percent);
+        return new Pass(fixture.Dats, climb, armour, others, percent, waits);
     }
 
     private void Print(Pass pass, BuffStatus status)
@@ -144,37 +172,36 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
     }
 
     /// <summary>
-    /// The home pass at his levels from six tenths of his mana. Impenetrability at ACE's price is its base mana and the spell's surcharge for each piece (Creature_Magic.cs, CalculateManaUsage @95ef426d): by five pieces 40 at II and 60 at III,
-    /// by eight 78 at III and 104 at IV. So IV waits from a maximum of 103 at 30 to one of 106 at 31, whatever his skill lands. At 40 the eight armour lines do not fit the pass's own limit of 900 s.
+    /// His passes at his levels from six tenths of his mana. Impenetrability at ACE's price is its base mana and the spell's surcharge for each piece (Creature_Magic.cs, CalculateManaUsage @95ef426d): by five pieces 40 at II and 60 at III,
+    /// by eight 78 at III and 104 at IV. So IV waits from a maximum of 103 at 30 to one of 106 at 31, whatever his skill lands. At 40 the mana of 1,800 s, how long the shortest line lasts, does not pay for the armour lines after the first.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(5, 5, 1, "Impen:II,BludB:II")] // Life Magic is untrained: no Stamina to Mana, the mana comes back by itself
+    [InlineData(5, 5, 1, "Impen:II,BludB:II")]
     [InlineData(8, 5, 1, "Impen:II,BludB:II")]
     [InlineData(10, 5, 3, "ManaR:II,Impen:II,BludB:II")]
     [InlineData(18, 5, 7, "ManaR:II,Impen:III,BludB:III")] // priced by everything worn III would be 102 of 72
     [InlineData(26, 5, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:III,BludB:III")]
     [InlineData(30, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:III,BludB:III")]
     [InlineData(31, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:IV,Impen:IV,BludB:IV")]
-    [InlineData(40, 8, 7, "CreM:IV,LifeM:IV,ItemM:IV,ManaR:IV,Impen:IV,BludB:IV,PierceB:IV,BladeB:IV,LightB:IV,FlameB:-,FrostB:-,AcidB:-")]
+    [InlineData(40, 8, 7, "CreM:IV,LifeM:IV,ItemM:IV,ManaR:IV,Impen:IV,BludB:-,PierceB:-,BladeB:-,LightB:-,FlameB:-,FrostB:-,AcidB:-")]
     public void His_pass_ends_done_with_the_levels_his_mana_pays_for(int level, int armour, int others, string expected)
     {
         var pass = Begin(level, armour, others, percent: 60);
-        var status = pass.Run();
+        var status = pass.RunAll(1800);
         Print(pass, status);
         Assert.Equal((BuffStatus.Done, expected), (status, pass.Cycle.Result!.Levels));
-        Assert.InRange(pass.Seconds, 0, 905); // buff_pass_wait_seconds, and the cast it ends on
         Assert.All(pass.Caster.Charged, c => Assert.True(c.Cost <= pass.MaxMana));
     }
 
     /// <summary>
-    /// The bot's Willpower ends while he waits for the mana of III: the maximum is then his bare Self, under what the line costs, and no wait brings it. The line is passed over by name and the pass goes on with the next, at a level that
-    /// maximum holds.
+    /// The bot's Willpower ends while a pass that waits stands for the mana of III: the maximum is then the bare Self, under what the line costs, and no wait brings it. The line is passed over by name and the pass goes on with the next, at a
+    /// level that maximum holds.
     /// </summary>
     [RequiresDatsFact]
     public void A_line_the_falling_maximum_no_longer_pays_for_is_passed_over_and_the_pass_goes_on()
     {
         const uint ManaRenewal = 214; // Mana Renewal Self III, the last line before Impenetrability
-        var pass = Begin(level: 26, armour: 5, others: 7, percent: 40);
+        var pass = Begin(level: 26, armour: 5, others: 7, percent: 40, waits: true);
         var ended = false;
         var status = pass.Run(p =>
         {

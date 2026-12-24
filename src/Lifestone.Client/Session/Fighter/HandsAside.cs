@@ -77,6 +77,9 @@ internal sealed class HandsAside
     /// <summary>True after a way back that failed: its pass is over and will not try again. A new swap, or whatever fills the hands (<see cref="HandsRun"/>), clears it.</summary>
     public bool Left { get; set; }
 
+    /// <summary>True when the last pass ended with lines due that its mana did not pay for; the next pass clears it.</summary>
+    public bool ManaSpent { get; set; }
+
     /// <summary>The noted weapon and shield in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when there is neither.</summary>
     public string? InWords(GameState state)
     {

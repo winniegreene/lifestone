@@ -67,12 +67,7 @@ public sealed partial class AutopilotSwordsmanTests
     {
         var (w, hands) = Swordsman(Den, atHome: false);
         DirkAndShieldInHand(hands);
-        foreach (var spell in CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells))
-        {
-            w.Trip.Vendor.State.Self.Spellbook.Learn(spell.Id);
-        }
-
-        ArmourBuffLedger.For(w.Trip.View.State).MarkSeeded();
+        HasLinesToCast(w, hands);
         var fights = new List<AutopilotF23Tests.RefreshingFight>();
         w.Factory.WrapFight = f =>
         {
@@ -107,12 +102,28 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal("Seeing to his buffs.", autopilot.Plain.Doing);
     }
 
+    /// <summary>His book and the spell table hold his lines, his pack what a cast burns, his mana is full, and what stands on his gear is known: a pass has something to cast.</summary>
+    private static void HasLinesToCast(ApWorld w, HandsServer hands)
+    {
+        var state = w.Trip.Vendor.State;
+        hands.Give(SwordsmanSheet.PrismaticTapers);
+        hands.Give(SwordsmanSheet.LeadScarabs);
+        w.Spells = ScriptedCaster.BuildTable([.. CharacterRole.Fighter.Buffs.Lines]);
+        foreach (var spell in CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells))
+        {
+            state.Self.Spellbook.Learn(spell.Id);
+        }
+
+        ArmourBuffLedger.For(state).MarkSeeded();
+    }
+
     /// <summary>The panel follows the hands through a pass, whichever station moves them.</summary>
     [Fact]
     public void The_panel_says_what_his_hands_do_for_his_buffs()
     {
         var (w, hands) = Swordsman(Den, atHome: false);
         DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
         CasterSwap? swap = null;
         var aside = 0;
         w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : new ScriptedRun(
@@ -136,11 +147,7 @@ public sealed partial class AutopilotSwordsmanTests
                     return ScenarioStatus.Succeeded;
                 }
 
-                if (++aside == 5)
-                {
-                    w.Trip.Vendor.R.CombatModeIs(CombatModes.NonCombat); // the pass's wait for mana
-                }
-                else if (aside == 10)
+                if (++aside == 10)
                 {
                     swap.Begin(SwapDirection.Out, w.Now);
                 }
@@ -165,7 +172,7 @@ public sealed partial class AutopilotSwordsmanTests
         output.WriteLine(string.Join(" | ", doing));
         var first = Array.IndexOf(doing, "Putting away " + Both + ".");
         Assert.True(first > 0);
-        Assert.Equal(["Seeing to his buffs.", "Putting away " + Both + ".", "Casting his buffs.", "Waiting for mana.", "Taking back " + Both + "."], doing[(first - 1)..(first + 4)]);
+        Assert.Equal(["Seeing to his buffs.", "Putting away " + Both + ".", "Casting his buffs.", "Taking back " + Both + "."], doing[(first - 1)..(first + 3)]);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
     }
 }

@@ -25,6 +25,25 @@ internal static class SwordsmanSheet
         new("Pathwarden Sollerets", 33605, 0x2, (EquipMask)0x100, 540, ArmorLevel: 120) { Coverage = 0x10000 },
     ];
 
+    /// <summary>
+    /// What he wears from the chest on: the plate over the shirt and the breeches he is created with (<c>HeadlessCharacter.Intent</c>'s first styles, by the dats' CharGen), each with its protections, its own spells and its mana. SELECT
+    /// object_Id, type, value FROM ace_world.weenie_properties_float (types 13 to 19) and weenie_properties_int (types 1, 4, 5, 9, 19, 28, 107, 108); SELECT object_Id, spell FROM ace_world.weenie_properties_spell_book.
+    /// </summary>
+    public static readonly IReadOnlyList<HandItem> Worn =
+    [
+        .. Plate.Zip<HandItem, uint[], HandItem>([[1328, 1482], [1350, 1482], [1422, 1446, 1482], [1374, 1482], [1398, 1482]], (piece, own) => piece with
+        {
+            Protections = [1.3f, 1f, 1f, 0.4f, 0.4f, 0.6f, 1f, 0.4f],
+            Spells = own,
+            Ints = new Dictionary<uint, int> { [107] = 1000, [108] = 1000 },
+        }),
+        new("Shirt", 130, 0x4, (EquipMask)0x1E, 75, ArmorLevel: 0) { Coverage = 0x68, Value = 15, Protections = [0.8f, 0.8f, 1f, 0.2f, 0.2f, 0.1f, 1f, 0.2f] },
+        new("Wide Breeches", 2604, 0x4, (EquipMask)0x44, 90, ArmorLevel: 0) { Coverage = 0x13, Value = 20, Protections = [0.8f, 0.8f, 1f, 0.2f, 0.2f, 0.1f, 1f, 0.2f] },
+    ];
+
+    /// <summary>The shield of his starter pack with its protections (weenie 93; the same tables).</summary>
+    public static readonly HandItem Shield = HandItem.RoundShield with { Protections = [1f, 0.8f, 1.2f, 0.6f, 0.6f, 1f, 1f, 0.6f] };
+
     /// <summary>His description at <paramref name="level"/>, with nothing raised, nothing held and <paramref name="coins"/> pyreals.</summary>
     public static PlayerDescriptionMsg Description(int level = 1, long experience = 0, int coins = 0)
     {

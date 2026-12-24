@@ -1,0 +1,261 @@
+using System.Globalization;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Data.Magic;
+
+namespace Lifestone.Client.Session.Mage;
+
+/// <summary>
+/// The pass of a character that casts nothing in the field (docs/hazzard.md, "His own buffs"). His weapon is put away for it, so it begins only when it has something to do, casts what the mana at hand pays for, the most useful line
+/// first, and ends. It turns no stamina into mana, drinks nothing and waits for nothing.
+/// </summary>
+public sealed partial class BuffCycle
+{
+    /// <summary>A line that is due: the level a pass casts now, its price, and what it takes off a blow (<see cref="BlowFactor"/>).</summary>
+    private readonly record struct DueLine(WantedLine Line, int Index, uint Price, double Worth);
+
+    /// <summary>The seconds an answer of <see cref="NextPoolPassIn"/> stands: it weighs every line, and the panel asks each frame. Lifestone's own.</summary>
+    private const double NextReadSeconds = 1;
+
+    private readonly List<DueLine> _dueLines = [];
+    private readonly HashSet<int> _passTried = [];
+    private readonly HashSet<string> _unreadNoted = [];
+    private bool _passAsked;
+    private (double At, double? In) _nextRead = (double.NegativeInfinity, null);
+
+    /// <summary>The DamageType bits the creatures of his ground deal, wherever he stands (<see cref="ArmourBanes.FieldMask"/>); null or 0: not known, and every type counts alike.</summary>
+    public uint? GroundDamageTypes { get; set; }
+
+    /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>). With none to cast and no <see cref="HandsLack"/>, the mana does not pay for them.</summary>
+    public bool LinesDue => _dueLines.Count > 0;
+
+    private bool FromThePool => !_state.Policy.Role.CastsInTheField;
+
+    /// <summary>
+    /// The one question before such a pass, whoever would begin it: his hands can hold a caster, a line is due, and the mana pays for every due line or is full. So the lines a pass could not pay for wait until the mana is back, and the
+    /// weapon is not put away again while it fills. <see cref="_dueLines"/> holds the due lines after it.
+    /// </summary>
+    private bool PassPays(double now, double margin, out uint mana)
+    {
+        ReadDueLines(now, margin);
+        return _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out mana, out var max) && HandsLack() is null && _dueLines.Count > 0 && mana >= Math.Min(max, _dueLines.Sum(d => (long)d.Price));
+    }
+
+    /// <summary>
+    /// The lines a pass has to cast now, the most useful first: wanted, not held back by a failed pass, a level of it can be cast, a piece it lands on carries less than that level or loses it within the margin, and it takes something off a
+    /// blow of his ground's creatures. The lines that change no blow (an attribute, a mastery), and those on a piece not examined, come last in the profile's order.
+    /// </summary>
+    private void ReadDueLines(double now, double margin)
+    {
+        _dueLines.Clear();
+        CollectExpected();
+        if (!_state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max))
+        {
+            return;
+        }
+
+        BlowFactor? blow = null;
+        foreach (var w in _order)
+        {
+            if (!HasPieces(w) || !Wants(w) || _ledger.LeftAtLimit(w.Name, now) || Choose(w, out _) is not (>= 0 and var index) || w.Infos[index] is not { } info
+                || (ActiveState(w, now, out var level, out var left) && level >= index && left > margin))
+            {
+                continue;
+            }
+
+            var worth = Worth(blow ??= Blow(now, margin), w, index, info) ?? double.Epsilon;
+            if (worth > 0)
+            {
+                _dueLines.Add(new DueLine(w, index, PriceOf(w, info, max, out _), worth));
+            }
+        }
+
+        _dueLines.Sort(static (a, b) => b.Worth.CompareTo(a.Worth) is not 0 and var by ? by : a.Line.Index.CompareTo(b.Line.Index));
+    }
+
+    private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info) =>
+        w.Armour ? blow.OnPieces(info.Id, w.OnShield) : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is { } row ? blow.OnHim(row) : null;
+
+    /// <summary>A blow as it meets what stands on him, his pieces and his shield past the margin.</summary>
+    private BlowFactor Blow(double now, double margin)
+    {
+        var blow = new BlowFactor(_state, _shield, GroundDamageTypes ?? 0, GearBuffs.Active(_state.Self.Qualities, now + margin), (piece, key) => OnPiece(piece, key, now + margin));
+        foreach (var name in blow.Unread)
+        {
+            if (_unreadNoted.Add(name))
+            {
+                _log.Warn(LogCategory, $"buff: pass: {name} is not examined: a blow is weighed without it");
+            }
+        }
+
+        return blow;
+    }
+
+    /// <summary>What stands on a piece, past <paramref name="until"/>, of the lines that change <paramref name="key"/>: its own spell's, or the strongest cast on it.</summary>
+    private double OnPiece(uint piece, uint key, double until)
+    {
+        var most = 0.0;
+        foreach (var w in _order)
+        {
+            if (w.OnShield || !ArmourSpellRows.ById.TryGetValue(w.Ids[0], out var row) || row.Key != key)
+            {
+                continue;
+            }
+
+            most = Math.Max(most, OwnValue(piece, row.Category));
+            if (_ledger.TryGet(piece, w.Line.Name, out var entry) && entry.ExpiresAt > until && ArmourSpellRows.ById.TryGetValue(entry.SpellId, out var cast))
+            {
+                most = Math.Max(most, cast.Value);
+            }
+        }
+
+        return most;
+    }
+
+    /// <summary>
+    /// What the piece's own spells add in the family <paramref name="category"/>, 0 for none. The server casts them on the piece when it is put on, without an end, while it has mana and the wearer meets what they ask
+    /// (<c>TryActivateSpells</c>, Player_Inventory.cs 324-370 @95ef426d). Of one family only the strongest counts (<c>GetEnchantmentsTopLayer</c>, PropertiesEnchantmentRegistryExtensions.cs 141-163), so a cast of that level or a lower one
+    /// adds nothing.
+    /// </summary>
+    private double OwnValue(uint piece, uint category)
+    {
+        if (!_state.Appraisals.TryGet(piece, out var a) || a.IsNotFound || GearScore.OutOfMana(a) || SelfEquipJudge.ActivationUnmet(a, new QualitiesSkills(_state.Self.Qualities)) is not null)
+        {
+            return 0;
+        }
+
+        var most = 0.0;
+        foreach (var id in a.Spells)
+        {
+            most = ArmourSpellRows.ById.TryGetValue(id, out var row) && row.Category == category ? Math.Max(most, row.Value) : most;
+        }
+
+        return most;
+    }
+
+    /// <summary>The highest level of an armour line that adds no more than the piece's own spell of the family, or -1.</summary>
+    private int OwnLevel(WantedLine w, uint piece)
+    {
+        if (!FromThePool || !ArmourSpellRows.ById.TryGetValue(w.Ids[0], out var family) || OwnValue(piece, family.Category) is not (> 0 and var own))
+        {
+            return -1;
+        }
+
+        return Array.FindLastIndex(w.Ids, id => ArmourSpellRows.ById.TryGetValue(id, out var row) && row.Value <= own);
+    }
+
+    /// <summary>The lines a pass begun now would cast, for <see cref="PassCastsNow(double, List{string}, double)"/>.</summary>
+    private int PoolCasts(double now, List<string> into)
+    {
+        if (PassPays(now, _options.RebuffMarginSeconds, out var mana))
+        {
+            foreach (var due in _dueLines)
+            {
+                if (due.Price <= mana)
+                {
+                    mana -= due.Price;
+                    into.Add(due.Line.Name);
+                }
+            }
+        }
+
+        return into.Count;
+    }
+
+    /// <summary>The due lines when a pass would begin now, for <see cref="RebuffDue"/>.</summary>
+    private List<string> PoolDue(double now, double margin) => PassPays(now, margin, out _) ? [.. _dueLines.Where(d => KeptUp(d.Line)).Select(d => d.Line.Name)] : [];
+
+    /// <summary>A line his settings keep for a pass that something else began never stops his fight.</summary>
+    private bool KeptUp(WantedLine w) => !_state.OwnerFigures.StartOnly(w.Line.Name);
+
+    /// <summary>For <see cref="NextRebuffIn"/>: 0 when a pass would begin now, else the seconds until a line comes under the margin; null when none is kept up, or while the lines that are due wait for the mana.</summary>
+    private double? NextPoolPassIn(double now, double margin)
+    {
+        if (now >= _nextRead.At && now < _nextRead.At + NextReadSeconds)
+        {
+            return _nextRead.In;
+        }
+
+        double? next = null;
+        if (PoolDue(now, margin).Count > 0)
+        {
+            next = 0;
+        }
+        else if (HandsLack() is null && !_dueLines.Exists(d => KeptUp(d.Line)))
+        {
+            foreach (var w in _order)
+            {
+                if (HasPieces(w) && Wants(w) && KeptUp(w) && ActiveState(w, now, out _, out var left) && !double.IsPositiveInfinity(left))
+                {
+                    next = Math.Min(next ?? double.PositiveInfinity, Math.Max(0, left - margin));
+                }
+            }
+        }
+
+        _nextRead = (now, next);
+        return next;
+    }
+
+    /// <summary>Begins the most useful due line the mana pays for and this pass has not tried; the pass ends when there is none.</summary>
+    private bool BeginPoolLine(double now)
+    {
+        var begins = PassPays(now, _margin, out var mana);
+        if (!_passAsked)
+        {
+            _passAsked = true;
+            HandsAside.Of(_state).ManaSpent = false;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {(begins ? "begins" : "nothing to cast now")}: mana {mana}, {_dueLines.Count} lines due: {string.Join(", ", _dueLines.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Line.Infos[d.Index]!.Name}{(d.Line.OnShield ? " on the shield" : string.Empty)} for {d.Price} takes {d.Worth:0.0000} of a blow")))}"));
+            if (!begins)
+            {
+                return HandsLack() is null || !LinesDue ? Finish(now) : CasterInHand(now, _dueLines[0].Line); // the swap ends the pass by the name of what is missing
+            }
+        }
+
+        var left = 0;
+        foreach (var due in _dueLines)
+        {
+            if (_passTried.Contains(due.Line.Index))
+            {
+                continue;
+            }
+
+            if (due.Price > mana)
+            {
+                left++;
+                continue;
+            }
+
+            if (!_handsReady && !CasterInHand(now, due.Line))
+            {
+                return Status == BuffStatus.Running;
+            }
+
+            _passTried.Add(due.Line.Index);
+            _line = due.Line.Index;
+            return ToMana(due.Line, due.Index, ActiveState(due.Line, now, out _, out _));
+        }
+
+        if (left > 0)
+        {
+            HandsAside.Of(_state).ManaSpent = true;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: mana {mana} pays for none of the {left} lines left: he goes on with what stands, and the next pass begins once the mana pays for all of them or is full"));
+        }
+
+        return Finish(now);
+    }
+
+    /// <summary>The mana step of such a pass: the cast when the mana still pays for it, else the next line (the second try after a fizzle, or a maximum that fell).</summary>
+    private bool PoolManaStep(double now, WantedLine w, uint mana, uint max)
+    {
+        var info = w.Infos[_castIndex]!;
+        var price = PriceOf(w, info, max, out _pricedPieces);
+        if (mana < price)
+        {
+            return NextLine();
+        }
+
+        SendBuff(w, info, price, now, price);
+        return false;
+    }
+}
