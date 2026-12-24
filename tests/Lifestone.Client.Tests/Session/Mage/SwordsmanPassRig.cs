@@ -35,9 +35,10 @@ internal sealed class SwordsmanPassRig
     /// <param name="spells">The spell table's rows of his lines; null: the scripted caster's.</param>
     /// <param name="known">The spells his book holds; null: every level of his lines.</param>
     /// <param name="worn">What he wears; null: his plate over his clothes (<see cref="SwordsmanSheet.Worn"/>).</param>
+    /// <param name="shield">The shield on his arm; null: his starter pack's (<see cref="SwordsmanSheet.Shield"/>).</param>
     /// <param name="others">The jewelry worn beside it.</param>
     /// <param name="held">False: the hands and the packs are empty, for a test that fills them.</param>
-    public SwordsmanPassRig(PlayerQualities? qualities = null, IReadOnlyDictionary<uint, SpellInfo>? spells = null, IReadOnlyList<uint>? known = null, IReadOnlyList<HandItem>? worn = null, int others = 0, bool held = true)
+    public SwordsmanPassRig(PlayerQualities? qualities = null, IReadOnlyDictionary<uint, SpellInfo>? spells = null, IReadOnlyList<uint>? known = null, IReadOnlyList<HandItem>? worn = null, HandItem? shield = null, int others = 0, bool held = true)
     {
         var lines = CharacterRole.Fighter.Buffs.Lines;
         known ??= [.. lines.SelectMany(l => l.Spells).Select(s => s.Id)];
@@ -84,9 +85,9 @@ internal sealed class SwordsmanPassRig
         if (held)
         {
             Dirk = Hands.Wear(HandItem.AcademyDirk);
-            Shield = Hands.Wear(SwordsmanSheet.Shield);
+            Shield = Hands.Wear(shield ?? SwordsmanSheet.Shield);
             Wand = Hands.Give(HandItem.TrainingWand);
-            Caster.ItemTargets[Shield] = HandItem.RoundShield.Name;
+            Caster.ItemTargets[Shield] = (shield ?? SwordsmanSheet.Shield).Name;
         }
 
         Hands.Ops.Clear();

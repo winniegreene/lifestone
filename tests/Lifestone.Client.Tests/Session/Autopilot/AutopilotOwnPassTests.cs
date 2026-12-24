@@ -99,10 +99,30 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => a.State == AutopilotState.Buff && a.Stage is not null, 6000, _ => hands.Pump());
         w.Run(autopilot, null, 20, _ => hands.Pump());
-        w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Drudge", 4, 5, 0.1, false, 4, false, 0, "Drudge grazes your lower arm for 5 points of bludgeoning damage!"));
+        Hit(w);
         w.Run(autopilot, null, 8, _ => hands.Pump());
 
         Assert.Equal(state, autopilot.State);
+    }
+
+    /// <summary>The pass that stopped his fight stands still with a creature in reach. The watchdog ends one that casts nothing, but not one that looks for the attacker itself and has a weapon to take back first.</summary>
+    [Theory]
+    [InlineData(false, AutopilotState.Fight)]
+    [InlineData(true, AutopilotState.Upkeep)]
+    public void The_watchdog_on_casts_leaves_a_pass_that_gives_the_hands_back_itself(bool itself, AutopilotState state)
+    {
+        var (w, hands, _, _) = World();
+        var passes = 0;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Buff && ++passes == 2 ? new WaitingRun(spec.Name, itself) : null;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => a.State == AutopilotState.Upkeep && a.CurrentRun is WaitingRun, 6000, _ => hands.Pump());
+        Assert.Equal((AutopilotState.Upkeep, 2), (autopilot.State, passes));
+        AutopilotF23Tests.Hostile(w, 0x80000F23, 5);
+        var until = w.Now + AutopilotScenario.UpkeepNoCastSeconds + 2;
+        w.Run(autopilot, _ => w.Now >= until, 6000, _ => hands.Pump());
+
+        Assert.Equal(state, autopilot.State);
+        Assert.Equal(!itself, w.Lines.Any(l => l.StartsWith("autopilot upkeep: watchdog: ", StringComparison.Ordinal)));
     }
 
     /// <summary>The journey's buff station in the autopilot, for five minutes in a ground: with what a pass needs missing, or his own buffs off, his fight is never stopped for one.</summary>
@@ -169,6 +189,81 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Equal(answered, caster.Charged.Count > 0);
     }
 
+    /// <summary>
+    /// Something hits him while his first cast is under way. The cast lands and the pass ends there: his weapon and shield are back before the fight begins, and the panel says why the rest waits. A later pass casts what was left, and no line
+    /// twice.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Hit_during_a_cast_he_fights_with_his_weapon_in_hand_and_casts_the_rest_later()
+    {
+        var (w, hands, context, caster) = World();
+        RealSpells(w, caster);
+        caster.CastSeconds = 2;
+        var state = w.Trip.Vendor.State;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var hitAt = double.NaN;
+        (double At, string Hands, int Casts)? fight = null;
+        var said = new List<PlainNow>();
+
+        w.Run(autopilot, _ => w.Now > 300, 40000, a =>
+        {
+            hands.Pump();
+            caster.Pump();
+            if (double.IsNaN(hitAt) && w.Trip.Vendor.H.Net.Of(FakeSendKind.CastTargetedSpell).Any())
+            {
+                Assert.Empty(caster.Charged);
+                hitAt = w.Now;
+                Hit(w);
+            }
+
+            fight ??= a.State == AutopilotState.Fight ? (w.Now, hands.Hands, caster.Charged.Count) : null;
+            if (said.Count == 0 || said[^1] != a.Plain)
+            {
+                said.Add(a.Plain);
+            }
+        });
+
+        output.WriteLine($"hit at {hitAt:0.0}; the fight begins at {fight?.At:0.0}, {fight?.Casts} cast(s), hands {fight?.Hands}; at the end {string.Join(", ", caster.Charged.Select(c => SwordsmanPassRig.LineOf(c.Spell)?.Name))}, hands {hands.Hands}");
+        output.WriteLine(string.Join(" | ", said.Select(p => p.Doing + " " + p.Why)));
+        Assert.Null(autopilot.StopName);
+        Assert.Equal((Armed, 1), (fight!.Value.Hands, fight.Value.Casts));
+        Assert.InRange(fight.Value.At - hitAt, 0, 10);
+        Assert.Contains(said, p => p.Why == "Something can attack him here, so the rest of his buffs wait.");
+        Assert.Equal((AutopilotState.Fight, Armed), (autopilot.State, hands.Hands));
+        Assert.True(caster.Charged.Count > 1);
+        Assert.Equal(caster.OnItems.Count, caster.OnItems.Distinct().Count());
+    }
+
+    /// <summary>The lines due cost 60 mana and his full pool is 40. The story says once that he goes on with what his mana paid for, and no word on the panel speaks of a wait for mana while the pool fills again.</summary>
+    [RequiresDatsFact]
+    public void The_story_tells_once_that_he_goes_on_with_what_his_mana_paid_for()
+    {
+        var (w, hands, context, caster) = World(mana: 40);
+        RealSpells(w, caster);
+        var state = w.Trip.Vendor.State;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var said = new HashSet<PlainNow>();
+
+        w.Run(autopilot, _ => w.Now > 100, 40000, a =>
+        {
+            hands.Pump();
+            caster.Pump();
+            said.Add(a.Plain);
+        });
+
+        string[] story = [.. Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text)];
+        output.WriteLine($"mana {caster.Mana}, charged {caster.Charged.Sum(c => c.Cost)}: {string.Join(" | ", story)}");
+        Assert.Equal((AutopilotState.Fight, Armed, 40L), (autopilot.State, hands.Hands, caster.Charged.Sum(c => c.Cost)));
+        Assert.Single(story, "Took back the Training Dirk and the Round Shield: his mana paid for some of his buffs, and he goes on with those.");
+        Assert.Contains(said, p => p.Why == "His mana is spent, so he goes on with the buffs it paid for.");
+        Assert.DoesNotContain(said, p => $"{p.Doing} {p.Why} {p.Story}" is var words && words.Contains("mana", StringComparison.Ordinal) && (words.Contains("wait", StringComparison.OrdinalIgnoreCase) || words.Contains("rest", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static void Hit(ApWorld w) =>
+        w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Drudge", 4, 5, 0.1, false, 4, false, 0, "Drudge grazes your lower arm for 5 points of bludgeoning damage!"));
+
     /// <summary>The spell table's own rows for the client and for the server: what a line costs on five pieces is the spell's.</summary>
     private void RealSpells(ApWorld w, ScriptedCaster caster)
     {
@@ -182,7 +277,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         w.Spells = spells;
     }
 
-    private (ApWorld World, HandsServer Hands, Func<JourneyContext> Context, ScriptedCaster Caster) World(string lack = "nothing")
+    private (ApWorld World, HandsServer Hands, Func<JourneyContext> Context, ScriptedCaster Caster) World(string lack = "nothing", uint mana = 60)
     {
         JourneyContext? context = null;
         var w = new ApWorld(Ground, output, atHome: false)
@@ -197,7 +292,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman(lack != "off");
         var sheet = SwordsmanSheet.Description(level: 5);
-        var self = lack == "mana" ? 9u : 60u; // under the price of the cheapest line, level I at the shield
+        var self = lack == "mana" ? 9u : mana; // under the price of the cheapest line, level I at the shield
         var lines = CharacterRole.Fighter.Buffs.Lines;
         var caster = new ScriptedCaster(w.Trip.Vendor.R, self, 1, lines: [.. lines], known: [.. lines.Select(l => l.Spells[0].Id)])
         {
@@ -208,11 +303,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         caster.TakenOff.AddRange(ScriptedCaster.PieceNames);
         caster.MorePieces.AddRange(SwordsmanSheet.Plate.Select(p => p.Name));
         w.Spells = caster.Table;
-        w.Trip.Vendor.H.Describe(sheet with
-        {
-            Attributes = [.. sheet.Attributes.Select(a => a.Id == 6 ? a with { Start = self } : a)],
-            Vitals = [.. sheet.Vitals.Select(v => v.Id == 5 ? v with { Current = self } : v)],
-        });
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(sheet, self));
         var hands = new HandsServer(w.Trip.Vendor.R);
         hands.Wear(HandItem.TrainingDirk);
         caster.ItemTargets[hands.Wear(HandItem.RoundShield)] = HandItem.RoundShield.Name;

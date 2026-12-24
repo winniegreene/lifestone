@@ -154,6 +154,16 @@ public static partial class AutopilotPlain
         ? $"One buff had less than {PlainNumbers.Span(marginSeconds)} left."
         : string.Create(CultureInfo.InvariantCulture, $"{due} buffs had less than {PlainNumbers.Span(marginSeconds)} left.");
 
+    /// <summary>Why a role that casts nothing in the field stops for its own buffs: <c>3 of his buffs are off or have less than 5m left, and he has the mana to cast.</c></summary>
+    /// <param name="due">The lines a pass has to cast, or null when they were not counted.</param>
+    /// <param name="marginSeconds">The time left a line is cast again at.</param>
+    internal static string OwnRebuffWhy(int? due, double marginSeconds) => due switch
+    {
+        1 => $"One of his buffs is off or has less than {PlainNumbers.Span(marginSeconds)} left, and he has the mana to cast it.",
+        > 1 => string.Create(CultureInfo.InvariantCulture, $"{due} of his buffs are off or have less than {PlainNumbers.Span(marginSeconds)} left, and he has the mana to cast."),
+        _ => "Some of his buffs are off or about to wear off, and he has the mana to cast.",
+    };
+
     /// <summary>Why she heals in place: <c>Her health fell to 38%.</c></summary>
     /// <param name="percent">Her health in percent when the fight stopped for it.</param>
     /// <param name="role">Whose words they are; null for the war mage's.</param>

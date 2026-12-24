@@ -19,6 +19,7 @@ internal sealed class SpendClimb
     private const uint FirstPiece = 0x80000900;
     private readonly XpSpendRuleTests.Server _server;
     private readonly bool _trips;
+    private readonly int _more;
     private int _worn;
 
     /// <param name="dats">The dats.</param>
@@ -26,9 +27,10 @@ internal sealed class SpendClimb
     /// <param name="bot">The buff bot's profile that covers its lines, or null for none.</param>
     /// <param name="book">True: its spellbook holds every scroll of the scrivener catalog, its role's own lines among them, from the start. False (the default): an empty one.</param>
     /// <param name="trips">True: at each level it learns the scrolls the spell plan calls a trip for, as its trips do.</param>
-    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false, bool trips = false)
+    /// <param name="more">The pieces it wears beside its <see cref="Pieces"/>.</param>
+    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false, bool trips = false, int more = 0)
     {
-        _trips = trips;
+        (_trips, _more) = (trips, more);
         Table = XpTableData.Load(dats);
         Creation = ClimberCreateScenario.PlanOf(policy.Role, dats, bot is not null);
         var intent = MageTemplate.ClimberCreationIntent("Climber", HeadlessCharacter.RetailSkillClasses(dats), Creation, policy);
@@ -58,10 +60,11 @@ internal sealed class SpendClimb
     }
 
     /// <summary>
-    /// The worn pieces an armour line is charged for at a level: what a climber's own Impenetrability named in cache/m6/sprint/run-fresh-m6r19/one-window.log (4 at levels 10 to 25, 7 at 27 to 50, 9 at 52 to 86, 10 at 89), and a shield.
+    /// The worn pieces an armour line is charged for at a level: what a climber's own Impenetrability named in cache/m6/sprint/run-fresh-m6r19/one-window.log (4 at levels 10 to 25, 7 at 27 to 50, 9 at 52 to 86, 10 at 89). A shield is
+    /// none of them: it lies in the pack while the wand is in the hand (<see cref="ArmourBuffLedger.PiecesCharged"/>).
     /// </summary>
     /// <param name="level">The level.</param>
-    public static int Pieces(int level) => 1 + (level < 27 ? 4 : level < 52 ? 7 : level < 89 ? 9 : 10);
+    public static int Pieces(int level) => level < 27 ? 4 : level < 52 ? 7 : level < 89 ? 9 : 10;
 
     public ActionHarness H { get; }
 
@@ -85,7 +88,7 @@ internal sealed class SpendClimb
         for (var next = Qualities.Level + 1; next <= level; next++)
         {
             _server.LevelUp(next, (long)(Table.XpForLevel(next) - Table.XpForLevel(next - 1)), SkillCreditPlan.GrantedAt(Table, next));
-            for (; _worn < Pieces(next); _worn++)
+            for (; _worn < Pieces(next) + _more; _worn++)
             {
                 Wear(FirstPiece + (uint)_worn);
             }

@@ -45,6 +45,69 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.DoesNotContain(w.Lines, l => l.StartsWith(AutopilotScenario.OwnPassPrefix, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Home after the bot's round with lines of his own due. An empty pool pays for none of them: he goes out at once with what he has, his weapon and shield stay in his hands, and the panel says why. The other row is the same evening
+    /// with his mana full.
+    /// </summary>
+    [Theory]
+    [InlineData(0u, false)]
+    [InlineData(60u, true)]
+    public void At_home_after_the_bots_round_an_empty_pool_begins_no_pass(uint mana, bool pass)
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: true);
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 60, mana));
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        w.Factory.Script = spec => spec.Kind != StationKinds.BuffBot ? null : new ScriptedRun(
+            spec.Name,
+            _ =>
+            {
+                LandHisRound(w);
+                return ScenarioStatus.Succeeded;
+            },
+            () => "word=sword");
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        var said = new List<PlainNow>();
+
+        w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
+        {
+            hands.Pump();
+            said.Add(autopilot.Plain);
+        });
+
+        Assert.Null(autopilot.StopName);
+        var kinds = w.Factory.Made.Select(m => m.Kind).ToList();
+        Assert.True(kinds.IndexOf(StationKinds.BuffBot) >= 0 && kinds.IndexOf(StationKinds.BuffBot) < kinds.IndexOf(StationKinds.DenFight), string.Join(",", kinds));
+        Assert.Equal(pass, kinds.Contains(StationKinds.Buff));
+        Assert.Equal(!pass, said.Any(p => p.Why == AutopilotPlain.BuffsUnpaidWhy));
+        Assert.Equal(!pass, w.Lines.Any(l => l.StartsWith(AutopilotScenario.OwnPassPrefix + "passed over: the mana does not pay for the lines that are due: ", StringComparison.Ordinal)));
+        Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+    }
+
+    /// <summary>
+    /// He stands in the ground with more lines due than <c>pass_home_over_lines</c> and a creature inside the quiet distance. A mage walks home for such a pass (<see cref="PassAtRestTests"/>). He never does: his lines wait until nothing
+    /// can attack him.
+    /// </summary>
+    [Fact]
+    public void A_creature_near_him_never_sends_him_home_for_his_lines()
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: false);
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 400));
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        var reads = BuffPasses.Reading(w.Trip.View, w.Spells!, new BuffOptions(), w.Trip.Vendor.H.Log);
+        Assert.True(reads.PassCastsNow(w.Now, []) > LadderLoader.For(CharacterRole.Fighter).Vitals.PassHomeOverLines);
+        PassAtRestTests.Creature(w, 22);
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+
+        w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => hands.Pump());
+
+        Assert.Null(autopilot.StopName);
+        Assert.Contains(w.Factory.Made, m => m.Kind == StationKinds.Buff);
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.RungChange);
+        Assert.DoesNotContain(w.Lines, l => l.Contains("ladder: pass: place: ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void In_the_ground_with_no_buff_up_his_own_pass_runs_before_the_first_fight()
     {

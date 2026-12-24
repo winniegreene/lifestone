@@ -84,11 +84,18 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
 
     /// <summary>A character that puts its weapon away to cast is told of as he is, and the story waits for what his hands do.</summary>
     [Theory]
-    [InlineData(AutopilotState.Buff, true, "Getting ready to resume the hunt.")]
-    [InlineData(AutopilotState.Buff, false, "Getting ready to leave for the hunt.")]
-    [InlineData(AutopilotState.Upkeep, true, "Some were about to wear off.")]
-    public void His_own_buffs_say_why_he_casts_them_now(AutopilotState state, bool inGround, string why) =>
-        Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { Role = CharacterRole.Fighter }));
+    [InlineData(AutopilotState.Buff, true, null, "Getting ready to resume the hunt.")]
+    [InlineData(AutopilotState.Buff, false, null, "Getting ready to leave for the hunt.")]
+    [InlineData(AutopilotState.Upkeep, true, null, "Some of his buffs are off or about to wear off, and he has the mana to cast.")]
+    [InlineData(AutopilotState.Upkeep, true, 1, "One of his buffs is off or has less than 5m left, and he has the mana to cast it.")]
+    [InlineData(AutopilotState.Upkeep, true, 3, "3 of his buffs are off or have less than 5m left, and he has the mana to cast.")]
+    public void His_own_buffs_say_why_he_casts_them_now(AutopilotState state, bool inGround, int? due, string why)
+    {
+        var plain = AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { RebuffDue = due, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter });
+
+        Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), plain);
+        Assert.Null(AutopilotPlain.Jargon(plain.Why));
+    }
 
     /// <summary>A pass of his that would cast nothing now is passed over, and the panel says why.</summary>
     [Theory]

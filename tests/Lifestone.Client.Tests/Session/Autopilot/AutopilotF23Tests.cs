@@ -22,7 +22,7 @@ public sealed class AutopilotF23Tests(ITestOutputHelper output)
     private const uint Guard = 0x80000F23;
 
     /// <summary>A living target creature of the ground <paramref name="metres"/> from the mage.</summary>
-    private static void Hostile(ApWorld w, uint guid, float metres)
+    internal static void Hostile(ApWorld w, uint guid, float metres)
     {
         var at = w.Trip.View.State.Self.Position!.Value;
         var r = w.Trip.Vendor.H.R;

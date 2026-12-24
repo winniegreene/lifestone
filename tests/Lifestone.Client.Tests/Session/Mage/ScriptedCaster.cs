@@ -665,8 +665,7 @@ internal sealed class ScriptedCaster
 
         Answered.Add((spellId, now, false));
         var aimed = ItemTargets.GetValueOrDefault(target);
-        var worn = aimed is null ? Worn.Count() : 0;
-        var ceiling = GearCasts.ManaCeiling(info, worn); // ACE: the base mana plus the ManaMod of each worn clothing piece for the armour lines (Creature_Magic.cs 14-60)
+        var ceiling = aimed is null ? GearCasts.ManaCeiling(info, Worn.Count()) : info.BaseMana; // ACE: the base mana, and for a player target the ManaMod of each worn clothing piece for the armour lines (Creature_Magic.cs 14-60)
         var cost = CeilingCost ? ceiling : CalculateManaUsage(info, ceiling);
         if (Mana < cost)
         {

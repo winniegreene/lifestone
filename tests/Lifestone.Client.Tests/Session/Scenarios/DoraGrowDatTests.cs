@@ -94,15 +94,15 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     }
 
     /// <summary>
-    /// The sheet of a grown file beside the character that spent at every level under the same round in the same eight pieces (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>, whose own pieces are five under
-    /// level 27). The level, the experience, the trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what waits and gives what the
-    /// caps leave to Heavy Weapons and Melee Defense; and it gives the every-skill floor to no skill that has spent over it, where the growth adds the floor to each share.
+    /// The sheet of a grown file beside the character that spent at every level under the same round in the same eight pieces (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>, whose own pieces are four under
+    /// level 27 and seven from there on). The level, the experience, the trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what
+    /// waits and gives what the caps leave to Heavy Weapons and Melee Defense; and it gives the every-skill floor to no skill that has spent over it, where the growth adds the floor to each share.
     /// </summary>
     [RequiresDatsFact]
     public void A_file_grown_to_a_level_has_the_sheet_he_climbs_to()
     {
         const uint FirstMore = 0x80000A00;
-        const int Eight = 27; // the level the harness wears eight pieces from
+        const int Seven = 27; // the level the harness wears seven pieces from
         var skills = SkillTableData.Load(fixture.Dats);
         string Row(string what, PlayerQualities q, int level, long earned, long unspent) => string.Create(CultureInfo.InvariantCulture,
             $"{what} | {level,2} | {earned,10:N0} | {string.Join(' ', AttributeOrder.Select(id => $"{q.Attributes[id].Start + q.Attributes[id].Ranks,3}"))} | {q.Vitals[MageTemplate.MaxHealth].Ranks,3} | {string.Join(' ', Columns.Select(id => q.Skills[id].AdvancementClass < HeadlessCharacter.TrainedSkill ? "  -" : skills.TryGetSkill(id, out var s) && SkillRules.TryBase(q, id, s.Formula, s.MinLevel, out var v) ? $"{v,3}" : "  ?"))} | {unspent:N0}");
@@ -119,11 +119,12 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         output.WriteLine("sheet | level | earned | Str End Coo Qui Foc Self | Max Health | " + string.Join(", ", Columns.Select(MageTemplate.SkillName)) + " | unspent");
         foreach (var level in new[] { 6, 12, 20, 30, 40 })
         {
-            if (level >= Eight && more.Count > 0)
+            if (level >= Seven && more.Count > PiecesWorn - SpendClimb.Pieces(Seven))
             {
-                climb.To(Eight - 1);
-                more.ForEach(guid => climb.H.R.Reducer.OnInventoryRemoveObject(climb.H.R.Context, new InventoryRemoveObjectMsg(guid)));
-                more.Clear();
+                climb.To(Seven - 1);
+                var off = more.Skip(PiecesWorn - SpendClimb.Pieces(Seven)).ToList();
+                off.ForEach(guid => climb.H.R.Reducer.OnInventoryRemoveObject(climb.H.R.Context, new InventoryRemoveObjectMsg(guid)));
+                more.RemoveAll(off.Contains);
             }
 
             climb.To(level);
