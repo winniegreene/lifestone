@@ -188,7 +188,8 @@ state's and nothing else's (`SwingSheetLive`): his skill, his attributes, what i
 shows a weapon in his hand with the auras he had at that moment folded in, so those are taken out and the ones he has
 now put in. What is not known is a named `TODO` in the log and in the answer, never a figure:
 
-- a weapon that has not been appraised, in his pack or in his hand, gives no swing;
+- a weapon he has never appraised gives no swing; one appraised in his pack is known, for ACE shows it there without his
+  auras;
 - a weapon's time that his speed aura hid at the only appraisal is taken at the most it may be, and one shown as 0 with no
   aura on him as the 40 of a weapon that states none. `SwingAnswer.Reading` says whether another appraisal would tell;
 - a creature the bestiary does not hold is swung at as bare skin;

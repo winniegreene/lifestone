@@ -156,11 +156,13 @@ public sealed class SwingChoiceTests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Null(AutopilotPlain.Jargon(slow.Why));
     }
 
-    [RequiresDatsFact]
-    public void A_creature_that_regains_nearly_what_he_does_to_it_has_a_kill_that_ends()
+    [RequiresDatsTheory] // at level 6 with the round he takes little more from a Tusker Slave, a Silver Tusker and a Swarm Worker than the 0.6 or 0.8 they regain every 5 s
+    [InlineData(1628)]
+    [InlineData(7184)]
+    [InlineData(SwarmWorker)]
+    public void A_creature_that_regains_nearly_what_he_does_to_it_has_a_kill_that_ends(uint wcid)
     {
-        // the Tusker Slave (1628) at level 6 with the round: his full bar takes little more than its 0.8 every 5 s
-        var (him, it) = (SwingSimulatorTests.Him(6, "bot"), SwingTarget.Of(1628, Skills, new List<string>()));
+        var (him, it) = (SwingSimulatorTests.Him(6, "bot"), SwingTarget.Of(wcid, Skills, new List<string>()));
         var spent = SwingChoice.Options(him, it, Motions, spent: true);
         var kills = SwingChoice.Options(him, it, Motions).Select(o => SwingMath.Kill(him, it, o, spent.Single(s => s.Height == o.Height), new SwingStamina(56, 56, 3.23))).ToList();
         Assert.All(kills, k => Assert.True(k is null || k.Swings is >= 1 and < 1e6, $"{k}"));
