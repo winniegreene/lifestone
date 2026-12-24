@@ -220,10 +220,11 @@ public static partial class AutopilotPlain
     /// <param name="health">The health it took.</param>
     /// <param name="stamina">The stamina it gave.</param>
     /// <param name="healed">True when that health is healed again.</param>
-    public static PlainNow TurnedHealth(long health, long stamina, bool healed)
+    /// <param name="inFight">True when it was done with creatures on her.</param>
+    public static PlainNow TurnedHealth(long health, long stamina, bool healed, bool inFight = false)
     {
         var did = string.Create(CultureInfo.InvariantCulture, $"Turned {health} health into {stamina} stamina{(healed ? ", then healed" : string.Empty)}.");
-        return new PlainNow(did, "Her stamina was low, and this was quicker than a rest.", did);
+        return new PlainNow(did, inFight ? "Her stamina was gone, and with more of it she can win this fight." : "Her stamina was low, and this was quicker than a rest.", did);
     }
 
     /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>

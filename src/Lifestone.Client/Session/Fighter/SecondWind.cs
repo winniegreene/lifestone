@@ -67,6 +67,9 @@ public sealed class SecondWind
     /// <summary>The seconds his hands take there and back until he measured them: the longest <c>swap_s=</c> of his own buff passes.</summary>
     private const double SeedHandSeconds = 1.9;
 
+    /// <summary>The seconds that a call of the race stands: while he loses health it is read again every quarter of a second.</summary>
+    private const double CallSeconds = 2;
+
     /// <summary>What a kit takes of his stamina for each point it heals (<c>Healer.GetHealAmount</c>).</summary>
     private const double KitStamina = 1 / 5.0;
 
@@ -92,6 +95,9 @@ public sealed class SecondWind
     private string _said = string.Empty;
     private double _asideUntil = double.NegativeInfinity;
     private string _asideWhy = string.Empty;
+    private double _foughtAt = double.NegativeInfinity;
+    private double _calledAt = double.NegativeInfinity;
+    private StaminaSpell _inFight;
     private double _handSeconds = SeedHandSeconds;
 
     private Stage _stage;
@@ -129,11 +135,14 @@ public sealed class SecondWind
     /// <summary>True while a caller steps the move: his hands are its own until it ends.</summary>
     public bool Holds(double now) => _stage != Stage.None && now - _steppedAt < LeftSeconds;
 
+    /// <summary>True when a move is open and nobody steps it: <see cref="Stop"/> ends it.</summary>
+    public bool Dropped(double now) => _stage != Stage.None && !Holds(now);
+
     /// <summary>What it did so far this session.</summary>
     public WindTotals Totals { get; private set; }
 
     /// <summary>What the last move did, for the panel; its casts are 0 when none succeeded.</summary>
-    public (WindTotals Did, bool Healed) Last { get; private set; }
+    public (WindTotals Did, bool Healed, bool InFight) Last { get; private set; }
 
     /// <summary>How many moves are over.</summary>
     public int Moves { get; private set; }
@@ -204,6 +213,53 @@ public sealed class SecondWind
         }
 
         return _read;
+    }
+
+    /// <summary>The casts the race may count for a fight (<see cref="RaceStamina.Spell"/>); none where he has not all that one needs. Nothing is sent. While one is on its way only the seconds left of it count.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="spells">The SpellTable.</param>
+    /// <param name="log">The asker's log.</param>
+    /// <param name="now">The session clock's seconds.</param>
+    public StaminaSpell InFight(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, double now)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.State.Policy.StaminaFromHealth)
+        {
+            return default;
+        }
+
+        if (_stage != Stage.None)
+        {
+            var landed = Totals.Casts - _at.Casts;
+            return landed > 0 ? _inFight with { Count = _inFight.Count - landed } : _inFight with { Seconds = Math.Max(0, _inFight.Seconds - (now - _began)) };
+        }
+
+        if (now < _foughtAt || now >= _foughtAt + LookSeconds)
+        {
+            (_spells, _log, _foughtAt) = (spells, log, now);
+            _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _)
+                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(session.State).ManaOwed(now)) / pick.Mana)), pick.Seconds) : default;
+        }
+
+        return _inFight;
+    }
+
+    /// <summary>The race says that he falls without the spell and lives with it (<see cref="LosingRaceAnswer.StaminaCasts"/>): it goes once his stamina is spent.</summary>
+    public void Call(double now) => _calledAt = now;
+
+    /// <summary>True while the race's call stands.</summary>
+    public bool Called(double now) => now - _calledAt < CallSeconds;
+
+    /// <summary>Begins the cast the race called for. False with no call, or where he cannot cast it now.</summary>
+    public bool BeginInFight(IGameSessionView session, double now)
+    {
+        if (_stage != Stage.None || !Called(now) || Choose(session, now, inHand: false, out _, inFight: true) is not { } pick)
+        {
+            return false;
+        }
+
+        Begin(session, now, in pick, new WindGoal(uint.MaxValue, 0, "fight", InFight: true));
+        return true;
     }
 
     /// <summary>Begins the move with <paramref name="pick"/>. The caller steps it each frame until it is over and does nothing else meanwhile.</summary>
@@ -450,7 +506,7 @@ public sealed class SecondWind
 
         var q = session.State.Self.Qualities;
         _ = q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
-        if (stamina < _goal.Stamina && Choose(session, now, inHand: true, out _) is { } again)
+        if (stamina < _goal.Stamina && Choose(session, now, inHand: true, out _, _goal.InFight) is { } again)
         {
             (_pick, _spell[0], _healing) = (again, again.Level.Info.Id, false);
             Press(session, now);
@@ -470,30 +526,21 @@ public sealed class SecondWind
     private bool Heals(IGameSessionView session, double now)
     {
         _kits ??= new FieldHeal(_log, LogCategory);
-        if (_kits.Pending)
+        if (!_kits.Pending)
         {
-            return _kits.Step(session, now, default, _goal.Place) || true;
+            if (_goal.InFight || _cut is not null || _end.Length > 0 || _tries++ >= MostTries)
+            {
+                return false;
+            }
+
+            if (ThreatBoard.For(session).LastAttackAt > _began)
+            {
+                _end = "an attack came";
+                return false;
+            }
         }
 
-        if (_goal.InFight || _cut is not null || _end.Length > 0 || _tries >= MostTries || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || health >= Math.Min(_goal.Health, max))
-        {
-            return false;
-        }
-
-        if (ThreatBoard.For(session).LastAttackAt > _began)
-        {
-            _end = "an attack came";
-            return false;
-        }
-
-        if (_kits.Aside(now) || _kits.Look(session, health, max, default).Use is not { IsKit: true })
-        {
-            return false;
-        }
-
-        _tries++;
-        _ = _kits.Step(session, now, default, _goal.Place);
-        return true;
+        return _kits.KitsUpTo(session, now, _goal.Health, _goal.Place);
     }
 
     private void Fail(double now, string why)
@@ -512,12 +559,12 @@ public sealed class SecondWind
         _ = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
         _ = q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
         _ = q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-        Last = (did, health >= Math.Min(_healthFrom, _goal.Health));
+        Last = (did, health >= Math.Min(_healthFrom, _goal.Health), _goal.InFight);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: turned {did.Took} health into {did.Gave} stamina in {did.Casts} cast(s), {did.Fizzles} fizzled; stamina {_staminaFrom} -> {stamina}, health {_healthFrom} -> {health} ({(_kits?.Restored ?? 0) - _healed} by kits), mana {_manaFrom} -> {mana}, {did.Seconds:0.0} s, hands {_handSeconds:0.0} s{(_end.Length > 0 ? "; ended: " + _end : string.Empty)}"));
     }
 
     // The level he would cast now
-    private WindPick? Choose(IGameSessionView session, double now, bool inHand, out string why)
+    private WindPick? Choose(IGameSessionView session, double now, bool inHand, out string why, bool inFight = false)
     {
         var state = session.State;
         var q = state.Self.Qualities;
@@ -552,7 +599,7 @@ public sealed class SecondWind
         var multipliers = VitalsPolicy.RegenMultipliers(q);
         var lying = PullRestRule.HealthStance(RestPosture.Lie);
         var (healSeconds, healStamina) = HealCost(state, health, healthMax, staminaMax, mana - owed, VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health));
-        var input = new WindInput(health, stamina, staminaMax, mana - owed, LargestBlow(session, now), VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : _handSeconds);
+        var input = new WindInput(health, stamina, staminaMax, mana - owed, LargestBlow(session, now), VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : _handSeconds) { InFight = inFight };
         var pick = StaminaWays.Pick(_levels, in input, out why);
         if (pick is null && owed > 0 && StaminaWays.Pick(_levels, input with { Mana = mana }, out _) is not null)
         {

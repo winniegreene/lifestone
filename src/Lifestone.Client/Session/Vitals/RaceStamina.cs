@@ -1,3 +1,5 @@
+using Lifestone.Client.Session.Mage;
+
 namespace Lifestone.Client.Session.Vitals;
 
 /// <summary>What creatures cost the stamina of one who swings, and what they are to him once it is gone.</summary>
@@ -20,6 +22,12 @@ public readonly record struct StaminaCost(double Kills, double PerSecond, double
 /// <param name="Seconds">The seconds of one, in which he neither swings nor heals.</param>
 public readonly record struct StaminaDrinks(int Count, double Gift, double Seconds);
 
+/// <summary>Casts of Health to Stamina Self in the fight.</summary>
+/// <param name="Row">What one takes and gives.</param>
+/// <param name="Count">How many his mana pays for.</param>
+/// <param name="Seconds">The seconds of one until it succeeded, his hands before and after it counted: his shield and his weapon are away so long.</param>
+public readonly record struct StaminaSpell(TransferRow Row, int Count, double Seconds);
+
 /// <summary>A fight as his stamina lets it go (<see cref="RaceStamina.Walk"/>).</summary>
 /// <param name="GoneAt">The seconds until his stamina and his drinks are gone; infinity when they last to the last kill.</param>
 /// <param name="KillSeconds">The seconds until the last of them falls; infinity when he can count on no kill.</param>
@@ -28,6 +36,9 @@ public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, dou
 {
     /// <summary>The seconds until his health is down to a largest hit when each of them hits him only while it stands, with no margin for bad luck and no thought of a way out; infinity when he lives to the last kill.</summary>
     public double FallsAt { get; init; } = double.PositiveInfinity;
+
+    /// <summary>The casts of the spell in it; 0 where he lives without one, or falls with it too.</summary>
+    public int Casts { get; init; }
 }
 
 /// <summary>
@@ -46,9 +57,13 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     /// <summary>What he can drink of it in the fight: one as the last of his stamina goes (<see cref="StaminaNeed"/>).</summary>
     public StaminaDrinks Drinks { get; init; }
 
+    /// <summary>The spell he can cast once those are gone.</summary>
+    public StaminaSpell Spell { get; init; }
+
     /// <summary>
     /// The fight walked kill by kill: they fall one after another, each after its share of the kills' seconds. His health lasts while it holds two things. All of them hitting him to the end leave him a largest hit: that is the
-    /// margin for bad luck. And as they fall he keeps, at every moment, the health the way out needs from those that still stand.
+    /// margin for bad luck. And as they fall he keeps, at every moment, the health the way out needs from those that still stand. The spell counts only where he falls without it and lives to the last kill with it: with his bar
+    /// empty he often kills sooner than a cast takes, and a cast costs him his shield and half his health.
     /// </summary>
     /// <param name="health">His health.</param>
     /// <param name="incoming">The damage a second of all of them, with stamina.</param>
@@ -59,9 +74,21 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     /// <param name="killSeconds">The seconds he needs for them with stamina to spare; infinity when he can count on no kill.</param>
     public StaminaWalk Walk(double health, double incoming, double largest, double wayOut, double heal, int attackers, double killSeconds)
     {
+        var without = WalkWith(health, incoming, largest, wayOut, heal, attackers, killSeconds, 0);
+        if (Spell.Count <= 0 || !double.IsFinite(killSeconds) || double.IsPositiveInfinity(without.FallsAt))
+        {
+            return without;
+        }
+
+        var with = WalkWith(health, incoming, largest, wayOut, heal, attackers, killSeconds, Spell.Count);
+        return double.IsPositiveInfinity(with.FallsAt) ? with : without;
+    }
+
+    private StaminaWalk WalkWith(double health, double incoming, double largest, double wayOut, double heal, int attackers, double killSeconds, int spells)
+    {
         var (count, kills, drinks) = (Math.Max(1, attackers), double.IsFinite(killSeconds), Drinks is { Gift: > 0 } held ? held.Count : 0);
         var (left, at, gone, live, falls) = (Now, 0.0, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
-        var (margin, course) = (health - largest, health);
+        var (margin, course, casts) = (health - largest, health, 0);
         for (var standing = count; standing > 0; standing--)
         {
             var share = (double)standing / count;
@@ -75,6 +102,15 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
                     drinks--;
                     Pass(Drinks.Seconds, incoming, share, 0);
                     left = Math.Min(Most, Drinks.Gift - (struck * Drinks.Seconds));
+                    continue;
+                }
+
+                if (left <= 0 && spells > 0 && Taken(course - (OnHim.InPeace.AtNone * share * Spell.Seconds), largest, out var gives) is > 0 and var takes)
+                {
+                    spells--;
+                    casts++;
+                    Pass(Spell.Seconds, Math.Max(incoming, OnHim.InPeace.AtNone), share, 0); // with the caster in his hand he has as little to stop a blow with as in peace mode
+                    (margin, course, left) = (margin - takes, course - takes, gives);
                     continue;
                 }
 
@@ -104,7 +140,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
             }
         }
 
-        return new StaminaWalk(gone, kills ? at : double.PositiveInfinity, live) { FallsAt = falls };
+        return new StaminaWalk(gone, kills ? at : double.PositiveInfinity, live) { FallsAt = falls, Casts = casts };
 
         // so many seconds with this share of them standing: when his health stops holding the margin, and when the line of the way out
         void Pass(double seconds, double all, double share, double healed)
@@ -120,6 +156,13 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
 
             double Until(double above, double loss) => above < 0 ? at : loss > 0 && above / loss < seconds ? at + (above / loss) : double.PositiveInfinity;
         }
+    }
+
+    // What a cast takes of so much health; 0 when it would leave him no more than a largest hit
+    private uint Taken(double health, double largest, out uint gives)
+    {
+        BuffStatMods.Transfer(Spell.Row, (uint)Math.Max(0, health), (uint)Most, out var takes, out gives);
+        return health - takes > largest ? takes : 0;
     }
 
     /// <summary>The damage of <paramref name="seconds"/> of his way out, which has no swing in it, at <paramref name="incoming"/> a second while his stamina lasts.</summary>

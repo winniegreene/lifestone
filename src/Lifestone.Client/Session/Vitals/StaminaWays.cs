@@ -38,15 +38,19 @@ public readonly record struct WindLevel(SpellInfo Info, TransferRow Row, double 
 /// <param name="HealSeconds">The seconds a point of health costs him to heal.</param>
 /// <param name="HealStamina">The stamina that point costs him.</param>
 /// <param name="HandSeconds">The seconds his hands take before the cast and after it; 0 with the caster in the hand.</param>
-public readonly record struct WindInput(uint Health, uint Stamina, uint StaminaMax, double Mana, double Blow, double RestPerSecond, double HealSeconds, double HealStamina, double HandSeconds);
+public readonly record struct WindInput(uint Health, uint Stamina, uint StaminaMax, double Mana, double Blow, double RestPerSecond, double HealSeconds, double HealStamina, double HandSeconds)
+{
+    /// <summary>True with creatures on him: there is no rest to spare then, and the fight heals him.</summary>
+    public bool InFight { get; init; }
+}
 
 /// <summary>A level chosen, with what the next cast of it does when it succeeds.</summary>
 /// <param name="Level">The level.</param>
 /// <param name="Takes">The health it takes.</param>
 /// <param name="Gives">The stamina it gives.</param>
 /// <param name="Mana">The mana until one succeeds, on average.</param>
-/// <param name="Seconds">The seconds until one succeeded and its health is healed, on average.</param>
-/// <param name="Saves">The seconds of rest it spares, less its own.</param>
+/// <param name="Seconds">The seconds until one succeeded and its health is healed, on average; in a fight without the heal.</param>
+/// <param name="Saves">The seconds of rest it spares, less its own; in a fight the stamina it gives for each of its seconds.</param>
 public readonly record struct WindPick(WindLevel Level, uint Takes, uint Gives, double Mana, double Seconds, double Saves);
 
 /// <summary>
@@ -66,7 +70,8 @@ public static class StaminaWays
         : spell ? StaminaWay.Spell : rest ? StaminaWay.Rest : drink ? StaminaWay.Drink : StaminaWay.None;
 
     /// <summary>
-    /// The level that spares the most seconds of rest for each point of mana, its chance counted: mana is what runs out over an hour of hunting, and seconds are what it buys. Null when none pays, with the reason.
+    /// The level that spares the most seconds of rest for each point of mana, its chance counted: mana is what runs out over an hour of hunting, and seconds are what it buys. In a fight it is the one that gives the most stamina
+    /// for each second without his shield. Null when none pays, with the reason.
     /// </summary>
     /// <param name="levels">The levels he can cast.</param>
     /// <param name="i">What is read of him.</param>
@@ -98,14 +103,14 @@ public static class StaminaWays
             }
 
             var mana = level.Info.BaseMana + (((1 / level.Chance) - 1) * ManaConversionModel.FizzleMana);
-            var seconds = i.HandSeconds + (level.Seconds / level.Chance) + (takes * i.HealSeconds);
+            var seconds = i.HandSeconds + (level.Seconds / level.Chance) + (i.InFight ? 0 : takes * i.HealSeconds);
             var rested = i.RestPerSecond > 0 ? (gives - (takes * i.HealStamina)) / i.RestPerSecond : double.PositiveInfinity;
-            var pick = new WindPick(level, takes, gives, mana, seconds, rested - seconds);
+            var pick = new WindPick(level, takes, gives, mana, seconds, i.InFight ? gives / seconds : rested - seconds);
             if (pick.Saves <= 0)
             {
                 why = best is null ? string.Create(CultureInfo.InvariantCulture, $"{level.Info.Name} with its heal takes {seconds:0.0} s, and a rest gives as much stamina in {rested:0.0} s") : why;
             }
-            else if (best is not { } other || pick.Saves * other.Mana > other.Saves * pick.Mana)
+            else if (best is not { } other || (i.InFight ? pick.Saves > other.Saves : pick.Saves * other.Mana > other.Saves * pick.Mana))
             {
                 (best, why) = (pick, string.Empty);
             }

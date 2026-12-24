@@ -230,6 +230,23 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         return Look(session, now, max, default).Use is { } use ? use.IsKit ? RemedyTimes.Kit(mode) : RemedyTimes.Drink(mode).Effect : 0;
     }
 
+    /// <summary>One kit after another until his health is at <paramref name="upTo"/>, with nothing on him; no drink goes for that. True while it goes on.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="clock">The session clock.</param>
+    /// <param name="upTo">The health to reach.</param>
+    /// <param name="place">Who asks, for the log.</param>
+    public bool KitsUpTo(IGameSessionView session, double clock, uint upTo, string place)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!Pending && (Aside(clock) || !session.State.Self.Qualities.TryGetVitalLevels(_max, out var health, out var most) || health >= Math.Min(upTo, most) || Look(session, health, most, default).Use is not { IsKit: true }))
+        {
+            return false;
+        }
+
+        _ = Step(session, clock, default, place);
+        return true;
+    }
+
     /// <summary>Uses the kit or the drink <see cref="Choose"/> names, and reads what it did. True while it is in his hands.</summary>
     /// <param name="session">The session.</param>
     /// <param name="clock">The session clock.</param>

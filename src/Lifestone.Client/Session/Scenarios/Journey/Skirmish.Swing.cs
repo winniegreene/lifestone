@@ -253,7 +253,7 @@ internal sealed partial class Skirmish
                 }
             }
 
-            _ = _stamina.Step(S, now, request.Target, answer); // its motion makes him busy, which ends the run (Player_Use.cs 268-311, Player_Melee.cs 262-264 @95ef426d)
+            _ = _stamina.Step(S, now, request.Target, answer, run); // its motion makes him busy, which ends the run (Player_Use.cs 268-311, Player_Melee.cs 262-264 @95ef426d)
         }
     }
 

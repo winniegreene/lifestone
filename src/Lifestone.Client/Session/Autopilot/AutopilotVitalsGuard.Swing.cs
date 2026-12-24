@@ -65,7 +65,26 @@ internal sealed partial class AutopilotVitalsGuard
     // The race's stamina side; null for a role that casts its attack, and while his is not read
     private RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
         Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back)
-            ? new RaceStamina(now, most, back, onHim) { Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld) } : null;
+            ? new RaceStamina(now, most, back, onHim)
+            {
+                Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld),
+                Spell = (_wind = Fighter.SecondWind.Of(session.State)).InFight(session, _spells, _log, session.Clock.Now),
+            }
+            : null;
+
+    private Fighter.SecondWind? _wind;
+
+    // The one answer of the race, for a hunt and for a walk; where only the spell lets him live, it is called for
+    private LosingRaceAnswer Decide(in LosingRaceInput input, double clock)
+    {
+        var answer = LosingRace.Decide(in input);
+        if (answer.StaminaCasts > 0)
+        {
+            _wind?.Call(clock);
+        }
+
+        return answer;
+    }
 
     private readonly List<uint> _packScratch = [];
     private readonly List<Remedy> _drinksHeld = [];

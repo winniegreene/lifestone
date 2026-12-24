@@ -37,7 +37,7 @@ public sealed partial class AutopilotScenario
             _windsSaid = wind.Moves;
             if (wind.Last is { Did.Casts: > 0 } last)
             {
-                Plain = AutopilotPlain.TurnedHealth(last.Did.Took, last.Did.Gave, last.Healed);
+                Plain = AutopilotPlain.TurnedHealth(last.Did.Took, last.Did.Gave, last.Healed, last.InFight);
                 _story.Add(_clock, Plain.Story!);
             }
         }
@@ -87,9 +87,15 @@ public sealed partial class AutopilotScenario
         var aside = HandsAside.Of(state);
         if (_handsBack is null)
         {
-            if (SecondWind.Of(state).Holds(_clock))
+            var wind = SecondWind.Of(state);
+            if (wind.Holds(_clock))
             {
                 return false; // its caller gives them back
+            }
+
+            if (wind.Dropped(_clock))
+            {
+                wind.Stop(session, _clock, "its caller is gone");
             }
 
             if (!HandsAside.Open(state))

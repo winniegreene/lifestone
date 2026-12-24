@@ -78,6 +78,26 @@ public sealed class SecondWindTests
         }
     }
 
+    /// <summary>The mana that a due line of his own needs is not free for the spell. The line cast, or paid for beside it, the spell goes.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void His_own_lines_have_the_mana_first(bool hunt)
+    {
+        const uint ArmorSelf = 24;
+        var rig = new WindRig(hunt, [WindRig.First, ArmorSelf]);
+        _ = BuffPasses.Reading(rig.P.View, rig.P.Caster.Table, new BuffOptions(), rig.P.R.H.Log).RebuffDue(rig.P.Now, 60);
+        var owed = (uint)BuffPasses.For(rig.P.State).ManaOwed(rig.P.Now);
+        Assert.True(owed > 0);
+        rig.P.Caster.SetVitals(owed + 9, 0);
+        _ = rig.Run(() => false, 20);
+        Assert.True(rig.Rests && rig.Casts.Count == 0);
+        Assert.Equal(1, rig.Lines($"the spell waits: the lines of his own that are due need {owed} of his {owed + 9} mana"));
+
+        rig.P.Caster.SetVitals(owed + 10, 0);
+        Assert.True(rig.Run(() => rig.Casts.Count > 0, 20));
+    }
+
     /// <summary>A fizzle takes no health and is cast again; the health the spell takes and what a fizzle takes of the mana are the server's own.</summary>
     [Theory]
     [InlineData(true)]

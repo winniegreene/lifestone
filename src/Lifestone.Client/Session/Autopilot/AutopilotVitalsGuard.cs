@@ -321,7 +321,7 @@ internal sealed partial class AutopilotVitalsGuard
                 input = PullOnPurpose.NobodyOnHer(in input) with { IncomingAllPerSecond = input.IncomingPerSecond };
             }
 
-            answer = LosingRace.Decide(in input);
+            answer = Decide(in input, clock);
             return true;
         }
 
@@ -1185,7 +1185,7 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     private bool RaceHandedOver(double clock, uint health, uint max, LosingRaceInput input)
     {
-        var answer = LosingRace.Decide(in input);
+        var answer = Decide(in input, clock);
         if (!(input.IncomingAllPerSecond > 0))
         {
             _raceLogged = string.Empty;
