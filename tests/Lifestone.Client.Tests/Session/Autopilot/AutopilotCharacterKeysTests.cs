@@ -166,6 +166,27 @@ public sealed class AutopilotCharacterKeysTests
         Assert.Null(AutopilotHostLogic.PolicyRefusal(new AutopilotOptions()));
     }
 
+    /// <summary>One line makes a war mage's file a climber's. It does not make one a swordsman's: every line the file leaves out reads as hers, so his refusal names his first file.</summary>
+    [Fact]
+    public void A_file_with_no_role_is_mended_by_one_line_for_a_war_mage_and_by_his_first_file_for_the_swordsman()
+    {
+        static string Refused(string climber) => AutopilotHostLogic.PolicyRefusal(
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = climber }.WithSettings(AutopilotLive(new AutopilotSettings(), AutopilotSettingsFile.FileName(climber))))!;
+
+        Assert.EndsWith("; add plays_as = climber to it (a first file from tools/templates has it)", Refused("Qwinnie"), StringComparison.Ordinal);
+        foreach (var typed in new[] { "Hazzard", "hazzard" })
+        {
+            Assert.EndsWith("; set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it: every line a file leaves out reads as the war mage's", Refused(typed), StringComparison.Ordinal);
+            Assert.DoesNotContain("add plays_as", Refused(typed), StringComparison.Ordinal);
+        }
+
+        Assert.True(File.Exists(Path.Combine(RepositoryFiles.Root, "tools", "templates", "Autopilot-Hazzard.ini")));
+        var oneLine = AutopilotSettingsFile.Parse("[Settings]\nplays_as = fighter\n").Settings;
+        var his = AutopilotSettingsFile.FirstSwordsman();
+        Assert.Equal((true, true, true), (oneLine.BanksWithBuffBot, oneLine.EverySpell, oneLine.Villa));
+        Assert.Equal((false, false, false), (his.BanksWithBuffBot, his.EverySpell, his.Villa));
+    }
+
     /// <summary>
     /// A climber of the game's table plays its row's role and no other, whichever file its run was given and in whatever case its name was typed. The refusal says the word the file has and the word it must have. A character outside the table plays what
     /// its file says.
