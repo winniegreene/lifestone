@@ -63,15 +63,14 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         }
     }
 
-    /// <summary>A passed-over buff pass is told with what the hands hold, and with nothing about them when they hold neither a weapon nor a shield.</summary>
     [Theory]
-    [InlineData("the Academy Dirk", "No spell can be cast with the Academy Dirk in hand.", "Cast no buffs with the Academy Dirk in hand.")]
-    [InlineData(null, "This character does not cast its own buffs yet.", "Cast no buffs: this character does not cast its own yet.")]
-    public void A_buff_pass_passed_over_says_why_with_what_the_hands_hold(string? hands, string why, string story)
+    [InlineData("the Academy Dirk")]
+    [InlineData(null)]
+    public void A_buff_pass_passed_over_says_that_it_is_turned_off_whatever_the_hands_hold(string? hands)
     {
         var plain = AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff) with { OwnPassSkipped = true, InHand = hands });
 
-        Assert.Equal(new PlainNow("Going on without casting buffs.", why, story), plain);
+        Assert.Equal(new PlainNow("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character."), plain);
         Assert.All(new[] { plain.Doing, plain.Why, plain.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
     }
 

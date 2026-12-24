@@ -819,7 +819,9 @@ public sealed partial class DeathHandler : IDisposable
                 return relines ? BeginFight(session, now) : Enter("heal", now);
             }
 
-            _inner = _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
+            _inner = session.State.Policy.Role.Attack == RoleAttack.Swing
+                ? new OwnPassLeg(_spells, _buff, _log)
+                : _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
         }
 
         var inner = _inner;

@@ -295,7 +295,7 @@ public sealed class BurnPlan
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(spells);
         var ownBuffsOnly = !state.Policy.Role.CastsInTheField;
-        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (ownBuffsOnly ? !state.Policy.NoOwnBuffs is null : state.Policy.StarterFoci))
+        if (spells.Count == 0 || !state.Self.Spellbook.IsKnown || !state.Self.Qualities.IsKnown || (ownBuffsOnly ? state.Policy.NoOwnBuffs is not null : state.Policy.StarterFoci))
         {
             return Empty; // the climber buys no full-formula component (the owner, 2026-12-10): a school without its focus waits, so no keep is sized for it
         }
