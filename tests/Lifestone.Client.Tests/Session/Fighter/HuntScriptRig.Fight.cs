@@ -5,7 +5,9 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Contracts;
+using Lifestone.Client.Tests.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
@@ -173,6 +175,17 @@ internal sealed partial class HuntScriptRig
     }
 
     public void HasStamina(uint stamina) => Vital(Stamina, stamina);
+
+    /// <summary>He rested lying down and stands again: the stance, the posture and the stop key, pressed as a rest presses them (<see cref="RestPose"/>).</summary>
+    public void HasRestedLyingDown()
+    {
+        var move = Session.Actions.Move;
+        move.Bind(new C2VitalsRig.PostureSpy(), false);
+        _ = move.Command(CombatStances.NonCombat, true, ActionSource.Automation);
+        _ = move.Command(VitalsKeeper.LieCommand, true, ActionSource.Automation);
+        _ = move.Command(VitalsKeeper.LieCommand, false, ActionSource.Automation);
+        _ = move.Command(MotionCommands.Ready, true, ActionSource.Automation);
+    }
 
     public void HeDies(string by)
     {

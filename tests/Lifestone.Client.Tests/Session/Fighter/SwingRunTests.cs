@@ -3,6 +3,8 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Animation;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
@@ -557,6 +559,7 @@ public sealed class SwingRunTests
             ("melee stance", () => _rig.A.Mode(1), () => _rig.A.Mode(2)),
             ("in the air", () => _rig.Me.Airborne = true, () => _rig.Me.Airborne = false),
             ("a walk is under way", () => _rig.Me.Moving = true, () => _rig.Me.Moving = false),
+            ("a walk is under way", () => Press(MotionCommands.WalkForward, true), () => Press(MotionCommands.WalkForward, false)),
             ("not this run's", () => _rig.A.OwnMotion(AttackRig.SlashMed), () => _rig.A.Done(AttackRig.Over)),
             ("the server swings from 4.0 m", () => _rig.Step(SwingScriptRig.Target, 4.1f), () => _rig.Step(SwingScriptRig.Target, 3f)),
             ("something stands between", () => _rig.LineClear = false, () => _rig.LineClear = true),
@@ -582,6 +585,24 @@ public sealed class SwingRunTests
         }
 
         Assert.Equal((0, 0), (_rig.Asks, _rig.Cancels));
+    }
+
+    private void Press(uint key, bool down)
+    {
+        var press = _rig.A.Api.Move.Command(key, down, ActionSource.Automation);
+        _rig.Run(_run, 1, () => press.IsCompleted);
+    }
+
+    [Fact]
+    public void A_posture_and_the_stop_key_are_no_walk()
+    {
+        foreach (var key in new[] { CombatStances.NonCombat, VitalsKeeper.LieCommand, MotionCommands.Ready })
+        {
+            Press(key, true);
+        }
+
+        Assert.Equal(0, _rig.A.Api.Move.AutomationHeld);
+        Assert.True(Start());
     }
 
     [Fact]

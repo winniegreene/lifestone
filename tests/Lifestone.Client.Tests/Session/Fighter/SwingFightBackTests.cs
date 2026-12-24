@@ -118,6 +118,22 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
 
     [Theory]
     [MemberData(nameof(Hosts))]
+    public void After_a_rest_lying_down_he_swings_at_an_attacker_at_once(Host host)
+    {
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 3);
+            r.AttacksPlayer(First);
+            r.HasRestedLyingDown();
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Swings > 0, 30), rig.Tail(60));
+        Assert.False(rig.Logged("a walk is under way"), rig.Tail(60));
+        Plays(rig, host);
+    }
+
+    [Theory]
+    [MemberData(nameof(Hosts))]
     public void He_swings_at_an_attacker_until_it_falls_and_goes_on(Host host)
     {
         using var rig = On(host, r =>

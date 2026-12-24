@@ -560,6 +560,23 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
     }
 
     [Fact]
+    public void After_a_rest_lying_down_he_swings_at_once()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 1.5);
+            r.AttacksPlayer(First);
+            r.HasRestedLyingDown();
+        });
+
+        var status = rig.Run(30);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.False(rig.Logged("a walk is under way"), rig.Tail(60));
+    }
+
+    [Fact]
     public void Without_stamina_he_swings_on_with_an_empty_bar()
     {
         using var rig = HuntScriptRig.InAFight(Hunt(kills: 2), ready: r =>
