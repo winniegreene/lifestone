@@ -219,11 +219,6 @@ internal static class AutopilotRig
         /// <summary>The ends the scripted stations were given to the fight's kills, per fight made (the fights of the run, in order).</summary>
         public List<ScriptedFight> Fights { get; } = [];
 
-        /// <summary>What the factory answers when the job asks whether a station can do its work for a role (the real catalog's answer, for a test of it); null: every scripted station can.</summary>
-        public Func<StationSpec, CharacterRole, string?>? Refusal { get; set; }
-
-        public string? Refuses(StationSpec spec, CharacterRole role) => Refusal?.Invoke(spec, role);
-
         public IStation Create(StationSpec spec)
         {
             Made.Add(spec);

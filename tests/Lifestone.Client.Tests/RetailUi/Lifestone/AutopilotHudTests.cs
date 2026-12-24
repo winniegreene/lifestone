@@ -339,7 +339,6 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Equal("She could not reconnect to the game.", AutopilotPlain.StopReason(AutopilotScenario.ReconnectFailedStop));
         Assert.Equal("Autopilot could not recover from an error.", AutopilotPlain.StopReason("failed:fight:factory"));
         Assert.Equal(AutopilotPlain.SwingsUnanswered, AutopilotPlain.StopReason("failed:fight:" + FightScenario.SwingStalled + ":_the_server_did_not_answer"));
-        Assert.Equal("Hunting with a weapon in hand is not built yet.", AutopilotPlain.StopReason(AutopilotScenario.NoSwingStop));
         Assert.Equal("The run ended.", AutopilotPlain.StopReason(null));
 
         Assert.Equal("Black Spawn Den", AutopilotPlain.Place("Black Spawn Den (Sho, the entrance at 60.0S 57.6W)"));
