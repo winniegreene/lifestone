@@ -63,6 +63,13 @@ internal static class SwordsmanSheet
         };
     }
 
+    /// <summary><paramref name="sheet"/> with <paramref name="max"/> Self, and so with as much mana at most, of which <paramref name="now"/> are left (null: all).</summary>
+    public static PlayerDescriptionMsg WithMana(PlayerDescriptionMsg sheet, uint max, uint? now = null) => sheet with
+    {
+        Attributes = [.. sheet.Attributes.Select(a => a.Id == MageTemplate.Self ? a with { Start = max } : a)],
+        Vitals = [.. sheet.Vitals.Select(v => v.Id == MageTemplate.MaxMana ? v with { Current = now ?? max } : v)],
+    };
+
     /// <summary>His starter pack, as <c>PlayerFactory</c> leaves it: everything in the pack, nothing wielded.</summary>
     public static void StarterPack(HandsServer hands)
     {

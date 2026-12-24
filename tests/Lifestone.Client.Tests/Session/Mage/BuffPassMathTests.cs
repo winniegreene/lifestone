@@ -105,6 +105,20 @@ public sealed class BuffPassMathTests
         Assert.Contains(BuffLegVerdict.Compose(other, default).Problems, p => p.StartsWith("buffs=", StringComparison.Ordinal));
     }
 
+    /// <summary>With no line to want, a climber's pass at the autopilot's own station is done. Anywhere else a pass that wants nothing has read nothing, and is a problem.</summary>
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void A_pass_that_wants_no_line_is_done_only_at_the_autopilots_own_station(bool climber, bool unattended, bool done)
+    {
+        var pass = new BuffResult { EndsWithWhatStands = climber };
+        var outcome = BuffLegVerdict.Compose(new BuffLegScenarioResult(true, null, "gear=bare worn=0", pass, null, UnattendedEnd: unattended), default);
+
+        Assert.Equal(0, pass.Wanted);
+        Assert.Equal(done, !outcome.Problems.Any(p => p.StartsWith("buffs=0/0", StringComparison.Ordinal)));
+    }
+
     /// <summary>The ways a climber's pass waits, each to its end; a row is (mana, stamina, regeneration a second, the fight's reach, a creature this far east or none, the cell).</summary>
     public static TheoryData<string, uint, uint, double, double, float, uint> PassWaits => new()
     {

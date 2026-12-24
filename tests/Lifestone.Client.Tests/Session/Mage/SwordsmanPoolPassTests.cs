@@ -235,6 +235,42 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         Assert.Equal(Armed, t.Hands.Hands);
     }
 
+    /// <summary>
+    /// His pass fails: the server refuses the wand, or carries out no cast. The autopilot's own station ends well all the same, with his weapon and shield in his hands, and the lines are due again only after the wait of a pass at its limit.
+    /// </summary>
+    [Theory]
+    [InlineData("wand refused")]
+    [InlineData("no cast answered")]
+    public void A_station_whose_pass_fails_ends_well_and_its_lines_wait(string trouble)
+    {
+        var t = Rig(mana: 60, max: 60, [(Impenetrability, 2), (BludgeonBane, 2)]);
+        if (trouble == "wand refused")
+        {
+            t.Hands.Refuses.Add(HandItem.TrainingWand.Name);
+        }
+        else
+        {
+            t.Caster.TargetedCastHook = (_, _) => true;
+        }
+
+        Assert.True(Due(t));
+        var station = new BuffScenario(GearKit.Bare, t.Caster.Table, t.Options, t.R.H.Log, endSession: false, noGrant: true) { EndPass = BuffEndPass.Driver };
+        Assert.True(t.While(now => station.Step(t.View, now) == ScenarioStatus.Running, 120));
+
+        output.WriteLine($"{trouble}: {station.Stage}, {station.CycleResult?.Failure}");
+        Assert.Equal(("done", null), (station.Stage, station.Failure));
+        Assert.NotNull(station.CycleResult?.Failure);
+        Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
+        Assert.Empty(t.Caster.Charged);
+
+        var wait = Lifestone.Client.Session.Grounds.LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds;
+        Assert.False(Due(t));
+        t.Tick(wait - 60);
+        Assert.False(Due(t));
+        t.Tick(60);
+        Assert.True(Due(t));
+    }
+
     private void Dump(SwordsmanPassRig t)
     {
         foreach (var line in t.R.H.Log.Lines.Where(l => l.Contains("buff: pass:", StringComparison.Ordinal)))
