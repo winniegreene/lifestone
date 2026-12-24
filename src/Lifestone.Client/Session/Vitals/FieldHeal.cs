@@ -183,6 +183,14 @@ public sealed class FieldHeal(ILogSink log, string category)
         }
     }
 
+    /// <summary>What he would use now. Nothing is sent.</summary>
+    public FieldHealPick Look(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
+    {
+        Remedies.Held(session.State, _scratch, Remedies.Health, _held, out _);
+        var input = Read(session, health, healthMax, in read);
+        return Choose(_held, in input);
+    }
+
     /// <summary>Uses the kit or the drink <see cref="Choose"/> names, and reads what it did. True while it is in his hands.</summary>
     /// <param name="session">The session.</param>
     /// <param name="clock">The session clock.</param>
@@ -208,9 +216,7 @@ public sealed class FieldHeal(ILogSink log, string category)
             return false;
         }
 
-        Remedies.Held(session.State, _scratch, Remedies.Health, _held, out _);
-        var input = Read(session, health, healthMax, in read);
-        var pick = Choose(_held, in input);
+        var pick = Look(session, health, healthMax, in read);
         if (pick.Use is not { } use)
         {
             if (!_nothingSaid)
@@ -223,13 +229,13 @@ public sealed class FieldHeal(ILogSink log, string category)
         }
 
         _nothingSaid = false;
-        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at health {health} of {healthMax}, stamina {input.Stamina}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {pick.Words}"));
+        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at health {health} of {healthMax}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {pick.Words}"));
         Send(session, use, clock, health);
         return Pending;
     }
 
     /// <summary>What <see cref="Choose"/> reads, from the live state.</summary>
-    public static FieldHealInput Read(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
+    private static FieldHealInput Read(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
     {
         var self = session.State.Self;
         var stamina = self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var now, out _) ? now : 0;

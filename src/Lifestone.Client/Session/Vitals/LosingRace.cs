@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Vitals;
 
@@ -23,6 +24,9 @@ public static class RecallWayOut
 
     /// <summary>The seconds from the recall's send to the teleport: <see cref="CastSeconds"/> plus <see cref="AceDelaySeconds"/>.</summary>
     public const double Seconds = CastSeconds + AceDelaySeconds;
+
+    /// <summary>The seconds the way home of <paramref name="role"/> takes from the order to the teleport: her cast and the server's delay, or the whole motion of /lifestone.</summary>
+    public static double SecondsOf(CharacterRole role) => role.CastsInTheField ? Seconds : RemedyTimes.Lifestone;
 
     /// <summary>
     /// The health the way out needs: the incoming over its seconds and one largest hit, the way out's margin. The one home of the sum that the race's line (<see cref="LosingRace"/>), the retreat lines and the approach check

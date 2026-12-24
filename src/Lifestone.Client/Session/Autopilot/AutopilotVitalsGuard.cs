@@ -313,8 +313,6 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     private LosingRaceInput RaceInput(IGameSessionView session, double clock, uint health, int choice)
     {
-        var read = _watch.Read(clock);
-        var biggest = Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock));
         var selfSeconds = _heals.Seconds(_aSelf.Name, _aSelf.CastSeconds); // Heal Self's measured seconds where it has landed, else ACE's for its level (MeasuredHeals.SelfSecondsSeed), as the pick reads them
         _aBestSustained = 0.0;
         if (_aCanSelf)
@@ -334,13 +332,21 @@ internal sealed partial class AutopilotVitalsGuard
         var heal = choice == HealPick.HealSelf ? HealPick.Sustained(_raceSelf with { Chance = _heals.LandShare(_raceSelf.Name, null, _raceSelf.Chance), CastSeconds = selfSeconds }, FightRates.SeedSecondsPerMana)
             : choice >= 0 ? HealPick.Sustained(_raceCandidates[choice] with { Chance = _heals.LandShare(_raceCandidates[choice].Name, _aName, _raceCandidates[choice].Chance) }, FightRates.SeedSecondsPerMana) : 0;
         var next = choice == HealPick.HealSelf ? selfSeconds : choice >= 0 ? _healing.Candidates[choice].CastSeconds : 0;
+        return RaceInput(session, clock, health, Math.Max(heal, _aBestSustained), next, HealPaidNow(choice));
+    }
+
+    /// <summary>The race's inputs with the heal already read: its health a second, its seconds, and whether it can be had now.</summary>
+    private LosingRaceInput RaceInput(IGameSessionView session, double clock, uint health, double healPerSecond, double healSeconds, bool healPaid)
+    {
+        var read = _watch.Read(clock);
+        var biggest = Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock));
         var incoming = IncomingNow(session, clock, out var why);
         var attackers = AttackersOnHer(session, clock, out var remaining, out var killSeconds, out var unknown, out var detail);
         ShadowAttackers(session, clock, attackers); // M6 16 E2b: the threat board is asked the same beside it (report-only)
         double? trend = _trend.TryRead(clock, out var slope, out _) ? slope : null;
         var killUnknown = attackers == 0 ? "no attacker read on her" : unknown;
         var busy = HandsBusy(session, clock, out var busyWhy);
-        return new LosingRaceInput(health, incoming, biggest, Math.Max(heal, _aBestSustained), next, RecallWayOut.Seconds + busy)
+        return new LosingRaceInput(health, incoming, biggest, healPerSecond, healSeconds, RecallWayOut.SecondsOf(session.State.Policy.Role) + busy)
         {
             BusySeconds = busy,
             BusyWhy = busyWhy,
@@ -354,7 +360,7 @@ internal sealed partial class AutopilotVitalsGuard
             KillPerSecond = killUnknown is null && killSeconds > 0 && !double.IsPositiveInfinity(killSeconds) ? remaining / killSeconds : null,
             KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? "her bolts land on none of them" : null),
             KillDetail = detail,
-            HealPaid = HealPaidNow(choice), // a heal her mana cannot pay sustains nothing
+            HealPaid = healPaid, // a heal her mana cannot pay sustains nothing
             BoltSeconds = BoltSecondsNow(session, out _),
             Each = _eachCount > 0 ? _each.AsSpan(0, _eachCount).ToArray() : default, // the kills about to land (the owner's ruling of 2026-11-24)
         };
@@ -970,6 +976,11 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         var read = _watch.Read(clock);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return FieldHealStep(session, clock, health, max, in read);
+        }
+
         if (_drinks.Pending && _drinks.Step(session, clock, health, max, in read))
         {
             return true;
@@ -978,32 +989,14 @@ internal sealed partial class AutopilotVitalsGuard
         var wanted = _emergency.Wanted(health, max, read.PerSecond, clock);
         if (!wanted && !_emergency.AsideNow(clock))
         {
-            _noCasterLogged &= session.State.Policy.Role.CastsInTheField; // the next emergency names it again
             return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
         }
 
-        if (!session.State.Policy.Role.CastsInTheField)
+        if (WaitsForAction(session, health, max))
         {
-            HealthDrinks.Find(session.State, _potionScratch, max - Math.Min(health, max), out _, out _, out _, out var drinks);
-            if (drinks == 0)
-            {
-                return CastsNothing(session.State.Policy.Role, health, max);
-            }
-        }
-
-        if (session.Actions is ActionApi api && (api.QueuedCount > 0 || api.InFlightCount > 0))
-        {
-            if (!_waitLogged)
-            {
-                _waitLogged = true;
-                _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {state}: health {health}/{max} under the line {_emergency.LineHealth:0}: the state's action in flight ends first (the busy rules), then the heal pick"));
-            }
-
-            Holding = true;
             return true;
         }
 
-        _waitLogged = false;
         Holding = true;
         FillSpells(session);
         if (_drinks.Step(session, clock, health, max, in read))
@@ -1027,26 +1020,27 @@ internal sealed partial class AutopilotVitalsGuard
         return Pick(session, clock, health, max);
     }
 
-    /// <summary>The guard's answer for a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>) and takes no drink now: no heal, no magic mode and no hold, said once an emergency.</summary>
-    private bool CastsNothing(CharacterRole role, uint health, uint max)
+    /// <summary>True while an action of the state is still in flight: it ends first, and the heal waits for it (the busy rules).</summary>
+    private bool WaitsForAction(IGameSessionView session, uint health, uint max)
     {
-        if (!_noCasterLogged)
+        if (session.Actions is ActionApi api && (api.QueuedCount > 0 || api.InFlightCount > 0))
         {
-            _noCasterLogged = true;
-            _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, and no health drink to take: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: the state goes on");
+            if (!_waitLogged)
+            {
+                _waitLogged = true;
+                _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}: the state's action in flight ends first (the busy rules), then the heal pick"));
+            }
+
+            Holding = true;
+            return true;
         }
 
-        Holding = false;
+        _waitLogged = false;
         return false;
     }
 
     private bool Pick(IGameSessionView session, double clock, uint health, uint max)
     {
-        if (!session.State.Policy.Role.CastsInTheField)
-        {
-            return CastsNothing(session.State.Policy.Role, health, max);
-        }
-
         // M6 0 F8 (the first climb probe: Winnie's Training Wand sat in the pack, the hands held nothing, and the guard asked for the magic mode every second for 90 s until the known-state watchdog fired; the audit's wield-caster step never ran
         // because the guard held the state): check, no caster in the hands (and no unreadable weapon). Act, none: a cast cannot start, and the mode change is refused by name (NoCasterHeld). The state goes on, and its caster step
         // (the audit's wield-caster fix, the recovery table's) wields one; the next frame checks again. With no caster in the packs either there is nothing to wield: the guard asks as before and the refusal (NoCasterHeld) goes to the recovery table.
@@ -1094,7 +1088,7 @@ internal sealed partial class AutopilotVitalsGuard
 
         _nothingLogged = false;
         NothingPaid = false;
-        if (RaceHandedOver(session, clock, health, max, choice))
+        if (RaceHandedOver(clock, health, max, RaceInput(session, clock, health, choice)))
         {
             return false; // M6 14 the losing race: the leave is asked, or she kills first and the fight goes on: the hold is released
         }
@@ -1139,9 +1133,8 @@ internal sealed partial class AutopilotVitalsGuard
     /// leave; the bolts go on as above while the next bolt fits (<see cref="LosingRaceAnswer.BoltFits"/>), else the heal goes first. Lost, with a leave open (<see cref="LeaveRoad"/>): the hold is released,
     /// <see cref="RaceLost"/> is up for the autopilot, no heal starts for <see cref="HoldOffSeconds"/>, and true. Lost with no leave open: said once for each reason, and the heal goes (it slows the loss).
     /// </summary>
-    private bool RaceHandedOver(IGameSessionView session, double clock, uint health, uint max, int choice)
+    private bool RaceHandedOver(double clock, uint health, uint max, LosingRaceInput input)
     {
-        var input = RaceInput(session, clock, health, choice);
         var answer = LosingRace.Decide(in input);
         if (!(input.IncomingAllPerSecond > 0))
         {
@@ -1263,7 +1256,7 @@ internal sealed partial class AutopilotVitalsGuard
 
         _raceReadInWait = _retryAt;
         var choice = Assess(session, clock, health, max);
-        return choice != NotRead && choice != HealPick.Nothing && RaceHandedOver(session, clock, health, max, choice);
+        return choice != NotRead && choice != HealPick.Nothing && RaceHandedOver(clock, health, max, RaceInput(session, clock, health, choice));
     }
 
     private double _raceReadInWait = double.NaN;
