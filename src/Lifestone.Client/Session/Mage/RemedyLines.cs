@@ -130,11 +130,12 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
         }
 
         ReadUse(PackRoomMemory.For(state).UseRecord);
+        var caller = state.Policy.Remedies.Kits == 0 ? RemedyKind.Health : RemedyKind.Kit; // with no kits to carry the drinks are what heals him
         var changed = false;
         for (var k = 0; k < Kinds.Count; k++)
         {
             var kind = Kinds[k];
-            var choice = RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget));
+            var choice = RemedyPick.Choose(kind, ground, in _him, role, state.Policy.Remedies.For(kind), _amount[(int)kind], Measured, Math.Max(0, budget), kind == caller);
             _choices[(int)kind] = choice;
             var (wcid, name, keep, trip) = choice is { } c ? (c.Ware.Wcid, c.Ware.Name, c.Keep, c.TripUnder) : (0u, string.Empty, 0, 0);
             if (cut is not null && cut[at + k] > 0)
@@ -142,7 +143,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
                 keep = Math.Min(keep, lines[at + k].Keep);
             }
 
-            var stop = kind == RemedyKind.Kit && NoneLeft ? trip : 0;
+            var stop = kind == caller && NoneLeft ? trip : 0;
             held[at + k] = choice?.Held ?? 0;
             budget -= choice is { } bought ? (long)bought.Price * Math.Max(0, bought.Keep - bought.Held) : 0;
             var line = lines[at + k];
@@ -165,7 +166,7 @@ public sealed class RemedyLines(HuntingGround ground, RoleRemedies role)
     }
 
     /// <summary>
-    /// True when nothing is left that heals him in a fight and his fights ask for it: he used some since a visit measured, or none has measured yet and what he began with is gone. The kit line then stands under its stop line,
+    /// True when nothing is left that heals him in a fight and his fights ask for it: he used some since a visit measured, or none has measured yet and what he began with is gone. The line that calls his trips then stands under its stop line,
     /// and the trip is urgent.
     /// </summary>
     private bool NoneLeft => _amount[(int)RemedyKind.Kit] == 0 && _amount[(int)RemedyKind.Health] == 0 && (!IsMeasured || Measured.KitUses > 0 || Measured.HealthPoints > 0);

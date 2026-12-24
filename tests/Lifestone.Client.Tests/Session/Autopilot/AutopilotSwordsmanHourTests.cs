@@ -1,6 +1,8 @@
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
@@ -82,9 +84,33 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         Assert.Empty(hour.Wrong);
     }
 
+    /// <summary>
+    /// He comes with coin and nothing to heal with. What his first visit buys heals him in the hunt, and the next visit counts what the hunt used of it and fills him up again. With no kits to carry by his file it is the drinks.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(null, 629u)]
+    [InlineData(0, 377u)]
+    public void What_he_buys_in_town_heals_him_in_the_hunt_and_the_next_visit_counts_it(int? kits, uint ware)
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output, 5_000, [], Policies.Swordsman(healingKits: kits)) { HealerWares = true };
+        var memory = PackRoomMemory.For(hour.State);
+        hour.Run(() => memory.UseRecord is not null, 2 * Hour);
+        output.WriteLine(hour.Table());
+        var used = Assert.Single(hour.Used);
+        Assert.True(used.Key == ware && used.Value > 1 && memory.UseRecord is not null, $"he used {used}");
+        Assert.Equal(used.Value, memory.UseRecord.Use[ware]);
+
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight, 900);
+        var line = TripDesk.For(hour.State).Standing(hour.Ground)!.RemedyLines!.Choice(HealerCatalog.Default.Ware(ware)!.Kind)!.Value;
+        Assert.True(line.Ware.Wcid == ware && line.Held >= (kits is null ? line.Keep : 1), $"he hunts on with {line.Held} of {line.Keep} {line.Ware.Name}"); // his purse does not pay all he drinks
+        Assert.Empty(hour.Wrong);
+        Assert.Equal((0, 0), (hour.Swallowed, hour.TooBusy));
+    }
+
     [RequiresDatsTheory]
     [InlineData(new[] { 20, 20, 2 }, 1)]
-    [InlineData(new[] { 2 }, 0)] // he buys none, so an empty pack is his usual state
+    [InlineData(new[] { 2 }, 0)] // what this server's shops sell him heals nothing, so his pack is empty for most of it
     public void An_hour_of_his_hunt_at_level_twelve(int[] kits, int left)
     {
         using var dats = DatSet.Open();

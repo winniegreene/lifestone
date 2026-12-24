@@ -35,8 +35,8 @@ public readonly record struct RemedyChoice(RemedyWare Ware, int Price, int Held,
 /// </summary>
 public static class RemedyPick
 {
-    /// <summary>The kits' trip line: under half a kit's uses left.</summary>
-    public const int KitTripUnder = 1;
+    /// <summary>The trip line of what heals him: under half a kit's uses left, or no drink.</summary>
+    public const int HealTripUnder = 1;
 
     private static readonly FightEmergency Emergency = new(FightOptions.DefaultEmergencyFloorPercent, FightOptions.DefaultEmergencySafePercent, FightOptions.DefaultEmergencyMarginPercent);
 
@@ -88,7 +88,7 @@ public static class RemedyPick
             RemedyKind.Stamina => (Hours * role.StaminaFills * at.Stamina, ware.Boost),
             _ => ((double)role.DrinkHeals * (at.HealthMax - at.Health), ware.Boost),
         };
-        return (ware.Kind == RemedyKind.Kit ? KitTripUnder : 0) + (int)Math.Ceiling(Math.Max(floor, Hours * measured.Of(ware.Kind)) / unit);
+        return (ware.Kind == RemedyKind.Kit ? HealTripUnder : 0) + (int)Math.Ceiling(Math.Max(floor, Hours * measured.Of(ware.Kind)) / unit);
     }
 
     /// <summary>The ware <paramref name="kind"/> is bought in at the home town of <paramref name="ground"/>, or null when no healer there sells any.</summary>
@@ -100,7 +100,8 @@ public static class RemedyPick
     /// <param name="amount">What the pack holds of the kind: uses of kits, points of drinks.</param>
     /// <param name="measured">His own use.</param>
     /// <param name="budget">What the trip may spend on it.</param>
-    public static RemedyChoice? Choose(RemedyKind kind, HuntingGround ground, in RemedyBuyer him, RoleRemedies role, int? count, long amount, in RemedyUseAnHour measured, long budget)
+    /// <param name="callsTrips">True for the kind that calls the trips.</param>
+    public static RemedyChoice? Choose(RemedyKind kind, HuntingGround ground, in RemedyBuyer him, RoleRemedies role, int? count, long amount, in RemedyUseAnHour measured, long budget, bool callsTrips)
     {
         ArgumentNullException.ThrowIfNull(ground);
         RemedyChoice? best = null;
@@ -116,7 +117,7 @@ public static class RemedyPick
 
                 var use = UseOf(ware, in him);
                 var keep = count ?? KeepOf(ware, in him, in use, role, in measured);
-                var trip = kind == RemedyKind.Kit ? Math.Min(keep, KitTripUnder) : 0;
+                var trip = callsTrips ? Math.Min(keep, HealTripUnder) : 0;
                 var held = HeldIn(ware, amount);
                 var paid = (long)sells[s].Price * (LogisticsCounters.ClearCount(keep, trip) - held) <= budget;
                 var next = new RemedyChoice(ware, sells[s].Price, held, keep, trip, paid, use);

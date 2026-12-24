@@ -28,12 +28,12 @@ public sealed record RoleRest(int StaminaPercent, int HealthPercent, int UntilPe
 /// The kits and the drinks a role carries beside what its ground's casts burn (<see cref="RemedyLines"/>). The two rates size a stock before its own use is measured, and are only the simulator's: <c>TODO(fighter-supply-floor)</c>.
 /// </summary>
 /// <param name="HealthFills">How many times its full health an hour of fighting takes from it, less what comes back meanwhile.</param>
-/// <param name="StaminaFills">The same of its stamina.</param>
+/// <param name="StaminaFills">The same of its stamina, by its own swings alone: what the attacks on it take besides, a rest gives back.</param>
 /// <param name="DrinkHeals">The health drinks fill it from its heal line to the top this many times: they stand behind the kits.</param>
 public sealed record RoleRemedies(double HealthFills, double StaminaFills, int DrinkHeals)
 {
     /// <summary>The open figures in words, for the log.</summary>
-    public string FloorTodo => string.Create(CultureInfo.InvariantCulture, $"TODO(fighter-supply-floor): however little a visit measured, the kits and the drinks are never fewer than a model's hour takes (tools/fight-sim.ps1, three Tusker Crimsonbacks at a time at level 12): the full health {HealthFills} times and the full stamina {StaminaFills} times");
+    public string FloorTodo => string.Create(CultureInfo.InvariantCulture, $"TODO(fighter-supply-floor): however little a visit measured, the kits and the drinks are never fewer than a model's hour takes (tools/fight-sim.ps1 matchup 1627 at level 12): the full health {HealthFills} times with three on him at a time, and the full stamina {StaminaFills} times by his swings");
 }
 
 /// <summary>
@@ -110,7 +110,8 @@ public sealed record CharacterRole
         CastsInTheField = false,
         HomeByCommand = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
-        Remedies = new RoleRemedies(HealthFills: 22, StaminaFills: 2.2, DrinkHeals: 2), // docs/hazzard.md, "What he carries": fight-sim at level 12 beside Tusker Crimsonbacks
+        // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 20.1 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina and 6.67 s and 3.23 come back every 5 s, 157 an hour
+        Remedies = new RoleRemedies(HealthFills: 23, StaminaFills: 2, DrinkHeals: 2),
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,

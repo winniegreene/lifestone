@@ -77,12 +77,17 @@ internal sealed partial class SwordsmanHour : IDisposable
     /// <param name="output">Where the test writes.</param>
     /// <param name="kits">The uses left in each healing kit he starts with; the last lies on top.</param>
     public SwordsmanHour(DatSet dats, ITestOutputHelper output, params int[] kits)
+        : this(dats, output, 10_000, kits)
+    {
+    }
+
+    public SwordsmanHour(DatSet dats, ITestOutputHelper output, int coins, int[] kits, CharacterPolicy? policy = null)
     {
         (_dats, _output) = (dats, output);
         _w = new ApWorld(Key, output, held: _ => 0);
         _r = _w.Trip.Vendor.R;
         _spells = SpellTableData.Load(dats).Spells;
-        var policy = State.Policy = Policies.Swordsman();
+        State.Policy = policy ??= Policies.Swordsman();
         var grown = new SpendClimb(dats, policy, policy.BuffBotRound, trips: true);
         grown.To(12);
         var q = grown.Qualities;
@@ -98,7 +103,7 @@ internal sealed partial class SwordsmanHour : IDisposable
         _caster.MorePieces.AddRange(SwordsmanSheet.Plate.Select(p => p.Name));
         _r.H.Describe(new PlayerDescriptionMsg
         {
-            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 12).Add(SkillRules.JackOfAllTradesProperty, 1).Add(PlayerQualities.CoinValueProperty, 10_000),
+            IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, 12).Add(SkillRules.JackOfAllTradesProperty, 1).Add(PlayerQualities.CoinValueProperty, coins),
             Int64Properties = ImmutableDictionary<uint, long>.Empty.Add(PlayerQualities.TotalExperienceProperty, q.TotalExperience).Add(PlayerQualities.AvailableExperienceProperty, q.AvailableExperience),
             Attributes = [.. q.Attributes.Values],
             Vitals = [.. q.Vitals.Values],

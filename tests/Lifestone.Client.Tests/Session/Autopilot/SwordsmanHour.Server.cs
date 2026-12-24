@@ -2,9 +2,12 @@ using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.World;
@@ -44,6 +47,8 @@ internal sealed partial class SwordsmanHour
     private readonly Dictionary<uint, Corpse> _corpses = [];
     private readonly Dictionary<(PrivateUpdateKind Kind, uint Key), byte> _private = [];
     private readonly Dictionary<uint, int> _kits = [];
+    private readonly HashSet<uint> _bought = [];
+    private readonly Dictionary<uint, (RemedyWare Ware, int Left)> _drinks = [];
     private readonly double[] _partial = new double[3];
     private double _beatAt = HeartbeatSeconds;
     private double _busyUntil;
@@ -84,8 +89,14 @@ internal sealed partial class SwordsmanHour
     /// <summary>What he sent while the server held his attack.</summary>
     public SortedDictionary<FakeSendKind, int> SentWhileHeld { get; } = [];
 
-    /// <summary>The kits he still holds.</summary>
-    public int Kits => _kits.Count;
+    /// <summary>The kits he began with and still holds.</summary>
+    public int Kits => _kits.Keys.Count(k => !_bought.Contains(k));
+
+    /// <summary>The uses left in the kits of the healer.</summary>
+    public int BoughtUses => _kits.Where(k => _bought.Contains(k.Key)).Sum(k => k.Value);
+
+    /// <summary>What he used of the healer's wares, by weenie class id: uses of kits, and drinks.</summary>
+    public SortedDictionary<uint, int> Used { get; } = [];
 
     /// <summary>What was wrong: his hands or a lapsed line of his own at a swing, a rest beside a creature, or his health at 0.</summary>
     public List<string> Wrong { get; } = [];
@@ -142,6 +153,9 @@ internal sealed partial class SwordsmanHour
                 break;
             case FakeSendKind.UseWithTarget when _kits.ContainsKey(guid):
                 UseKit(guid);
+                break;
+            case FakeSendKind.Use when _drinks.ContainsKey(guid):
+                Drink(guid);
                 break;
             case FakeSendKind.CastTargetedSpell:
                 _castsSent++;
@@ -515,6 +529,11 @@ internal sealed partial class SwordsmanHour
         {
             KitsUsed++;
             var uses = --_kits[kit];
+            if (_bought.Contains(kit) && State.Objects.TryGet(kit, out var from))
+            {
+                Used[from.Weenie.WeenieClassId] = Used.GetValueOrDefault(from.Weenie.WeenieClassId) + 1;
+            }
+
             _ = RecoveryRules.ReadHealingSkill(State.Self.Qualities, out var healing, out _);
             var heal = (uint)Math.Min(Math.Min(Most(MageTemplate.MaxHealth) - _caster.Health, _caster.Stamina * 5), Math.Round(healing * (KitsUsed % 2 == 0 ? 0.25 : 0.4))); // the roll is 0.2 to 0.5
             Stamina(-(int)Math.Round(heal / 5.0));
@@ -529,6 +548,84 @@ internal sealed partial class SwordsmanHour
 
             _r.UseDone();
         });
+    }
+
+    /// <summary>What he buys of the healer heals him. Off, it lies in his pack as the rig's shops hand a ware over, and the server says nothing of it.</summary>
+    public bool HealerWares
+    {
+        set => _w.Trip.Shops.AfterBuy = value ? Unpack : null;
+    }
+
+    /// <summary>What a buy of the healer left in the pack, as the server describes it: kits do not stack, and both say what they give (HealerCatalog's wares, whose SELECT healers.json cites).</summary>
+    private void Unpack(uint wcid)
+    {
+        if (HealerCatalog.Default.Ware(wcid) is not { } ware)
+        {
+            return;
+        }
+
+        foreach (var (guid, item, _) in SaleVerdict.Read(State).Where(i => i.Item.Weenie.WeenieClassId == wcid && !_hands.Owns(i.Guid)).ToList())
+        {
+            var count = State.Self.Inventory.TryGetStack(guid, out var size, out _) ? (int)size : item.Weenie.StackSize ?? 1;
+            _w.Trip.Vendor.Remove(guid);
+            var kit = ware.Kind == RemedyKind.Kit;
+            var ints = new Dictionary<uint, int> { [89] = ware.Kind == RemedyKind.Stamina ? Remedies.Stamina : Remedies.Health, [90] = ware.Boost };
+            for (var n = 0; n < (kit ? count : 1); n++)
+            {
+                var stack = kit ? 1 : count;
+                var one = new HandItem(ware.Name, wcid, kit ? 0x80u : 0x20u, 0, (uint)(ware.Burden * stack)) { Stack = (ushort)stack, Value = (uint)(ware.Value * stack), Flags = kit ? Remedies.HealerFlag : Remedies.FoodFlag, Ints = ints };
+                if (kit)
+                {
+                    (ints[91], ints[92]) = (ware.Uses, ware.Uses);
+                    var bought = _hands.Give(one);
+                    _bought.Add(bought);
+                    _kits[bought] = ware.Uses;
+                }
+                else
+                {
+                    _drinks[_hands.Give(one)] = (ware, count);
+                }
+            }
+        }
+    }
+
+    // ---- a drink (Food.cs 60-120)
+    private void Drink(uint drink)
+    {
+        if (Busy)
+        {
+            TooBusy++;
+            _r.UseDone(YoureTooBusy);
+            return;
+        }
+
+        var (effect, whole) = RemedyTimes.Drink(Mode);
+        _busyUntil = Now + whole;
+        At(effect, () =>
+        {
+            var (ware, left) = _drinks[drink];
+            Used[ware.Wcid] = Used.GetValueOrDefault(ware.Wcid) + 1;
+            if (ware.Kind == RemedyKind.Stamina)
+            {
+                Stamina(ware.Boost);
+            }
+            else
+            {
+                Health((int)Math.Min(ware.Boost, Most(MageTemplate.MaxHealth) - _caster.Health));
+            }
+
+            if (--left == 0)
+            {
+                _drinks.Remove(drink);
+                _hands.Lose(drink);
+            }
+            else
+            {
+                _drinks[drink] = (ware, left);
+                _r.Raw(AceM3Writers.SetStackSize((byte)left, drink, (uint)left, (uint)(ware.Value * left)));
+            }
+        });
+        At(whole, () => _r.UseDone());
     }
 
     private void GoHome()

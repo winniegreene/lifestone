@@ -35,7 +35,7 @@ public sealed class RemedyLinesTests
     public void The_kit_he_buys_follows_his_skill_and_what_the_trip_may_spend(int healing, int health, long budget, string kit, bool paid)
     {
         var him = new RemedyBuyer(healing, false, (uint)health, 100);
-        var choice = RemedyPick.Choose(RemedyKind.Kit, GroundCatalog.Get(Temple), in him, CharacterRole.Fighter.Remedies!, null, 0, default, budget)!.Value;
+        var choice = RemedyPick.Choose(RemedyKind.Kit, GroundCatalog.Get(Temple), in him, CharacterRole.Fighter.Remedies!, null, 0, default, budget, callsTrips: true)!.Value;
 
         Assert.Equal((kit, paid), (choice.Ware.Name, choice.Paid));
     }
@@ -55,7 +55,7 @@ public sealed class RemedyLinesTests
         Assert.Equal(healedASecond, HealPick.Sustained(use), 1);
     }
 
-    /// <summary>An hour and a quarter of the model's hour (22 times his 61 health) is 68 uses that heal 25, so 3 kits of 25 and the one the trip line keeps.</summary>
+    /// <summary>An hour and a quarter of the model's hour (23 times his 61 health) is 71 uses that heal 25, so 3 kits of 25 and the one the trip line keeps.</summary>
     [Fact]
     public void What_he_used_an_hour_sizes_the_stock_and_never_under_the_models_hour()
     {
@@ -85,7 +85,12 @@ public sealed class RemedyLinesTests
 
         var kits = him.Counters.RemedyLines!.Choice(RemedyKind.Kit)!.Value;
         Assert.Equal((keep, tripUnder), (kits.Keep, kits.TripUnder));
-        Assert.Equal(keep == 0 ? LogisticsKind.None : LogisticsKind.Trip, him.Check().Kind);
+
+        // with no kits to carry the drinks are what heals him, and they call the trip
+        var verdict = him.Check();
+        Assert.Equal((LogisticsKind.Trip, true, keep == 0 ? PotionOfHealing : Adept), (verdict.Kind, verdict.IsUnderStop, verdict.Line?.Wcid ?? 0));
+        him.Drinks(PotionOfHealing, 1);
+        Assert.Equal((keep > 0, false), (him.Check().IsTrip, him.Check().IsUnderStop));
     }
 
     // the kits' trip line is half of one kit's 25 uses; the drinks call no trip of their own, and what is left to heal with decides how fast he leaves

@@ -88,14 +88,7 @@ public sealed partial class ResupplyRun
         }
 
         var counters = TripDesk.For(S.State).On(ground);
-        var read = counters.Check(S.State).Kind != LogisticsKind.Unread;
-        if (read && Enumerable.Range(0, counters.LineCount).Any(i => counters.IsRemedy(i) && counters.LineAt(i).Wcid == buy.Line.Wcid))
-        {
-            tripPart = buy.Count; // what heals him comes before a focus and a scroll
-            return AllotTier.Keep;
-        }
-
-        var stock = read
+        var stock = counters.Check(S.State).Kind != LogisticsKind.Unread
             ? Enumerable.Range(0, counters.LineCount).Any(i => counters.LineAt(i).Wcid == buy.Line.Wcid)
             : buy.Line.TripUnder > 1;
         if (!stock)
@@ -103,9 +96,13 @@ public sealed partial class ResupplyRun
             return AllotTier.Scroll;
         }
 
-        tripPart = Math.Clamp(buy.Line.TripUnder - buy.Held, 0, buy.Count);
+        tripPart = TripPart(counters, buy.Line, buy.Held, buy.Count);
         return AllotTier.Keep;
     }
+
+    /// <summary>The part of a line's buy that comes before a focus and a scroll: up to its trip line, and all of what heals him.</summary>
+    private static int TripPart(LogisticsCounters counters, StockLine line, int held, int count) =>
+        Enumerable.Range(0, counters.LineCount).Any(i => counters.IsRemedy(i) && counters.LineAt(i).Wcid == line.Wcid) ? count : Math.Clamp(line.TripUnder - held, 0, count);
 
     private List<AllotPart> AllotParts(HuntingGround ground, IEnumerable<ResupplyBuy> buys)
     {

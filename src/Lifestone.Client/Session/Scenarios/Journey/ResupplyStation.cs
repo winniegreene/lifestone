@@ -1302,7 +1302,7 @@ public sealed partial class ResupplyRun : ShopLeg
             }
 
             // the sale's coin pays every line to its trip line first (the casts and the recall need them), and only then the keeps and the scrolls
-            var toTrip = Math.Clamp(full.Line.TripUnder - full.Held - planned, 0, missing);
+            var toTrip = TripPart(counters, full.Line, full.Held + planned, missing);
             if (toTrip > 0)
             {
                 var trip = full with { Count = toTrip, Rest = true };
