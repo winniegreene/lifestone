@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -33,7 +34,8 @@ public static class SupplyLines
     /// <summary>True when a line of either list buys <paramref name="wcid"/>, so that a sale of it would loop with the buy.</summary>
     public static bool Buys(GameState state, HuntingGround ground, uint wcid) => Home(state, ground).Any(l => l.Wcid == wcid) || Town(state, ground).Any(l => l.Wcid == wcid);
 
-    /// <summary>The keep of a ground's line for a role that casts its own buffs alone: 0 for what they do not burn.</summary>
+    /// <summary>The keep of a ground's line for a role that casts its own buffs alone: 0 for what they do not burn, and for the mana potion he has no use for.</summary>
     private static int KeepOf(GameState state, HuntingGround ground, uint wcid, int keep) =>
-        LogisticsCounters.IsNotCast(wcid, state.Policy.Role, state.Self.Qualities.Level) ? (TripDesk.For(state).Standing(ground)?.Needs ?? ComponentNeeds.Shared).KeepOf(wcid) : keep;
+        LogisticsCounters.IsNotCast(wcid, state.Policy.Role, state.Self.Qualities.Level) ? (TripDesk.For(state).Standing(ground)?.Needs ?? ComponentNeeds.Shared).KeepOf(wcid)
+            : wcid == ManaPotionRule.Wcid && !ManaPotionRule.Carries(state) ? 0 : keep;
 }
