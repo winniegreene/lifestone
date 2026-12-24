@@ -744,6 +744,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             {
                 Stage = "done-check";
                 foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
+                if (QuestDone && Failure is null && _quest.Key == Menhir && !Ranged)
+                {
+                    Stage = "golden-chest";
+                    foreach (var h in Guarded(CollectMenhirReward())) { yield return h; }
+                }
             }
             else if (Failure is not null && RangeIsWhole)
             {
@@ -879,6 +884,8 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
     {
+        _ when _quest.Key == "golden-chest" => GoldenChestStep(step),
+        _ when _quest.Key == Menhir => ResearchStep(step, index, mark),
         QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
         QuestStepKind.Go => GoOrRecall(step, index),
         QuestStepKind.Talk when _quest.Downgrades?.Way.Guardian.Wcid == step.Target?.Wcid => GuardianTalk(step, mark),

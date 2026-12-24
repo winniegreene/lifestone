@@ -471,22 +471,23 @@ public sealed class GeneratedGroundsTests
         var travel = TravelRoutes.Parse(TravelRoutes.FileName, TravelRoutes.ResourceText()!);
         var first = travel.Edge("holtburg-to-network");
         MapPortal Hop(uint guid, string name, uint cell, uint dest) => new(guid, guid, name, cell, new Vector3(1, 2, 3), dest, new Vector3(4, 5, 6), null, null, null) { Facing = Quaternion.Identity };
+        // BA16 must stay outside the known travel places so the overlay creates a new destination.
         var route = new AutoRoute(
         [
             new AutoHop(0xA9B40019, Hop(first.Guid, first.Name, first.Cell, first.DestCell), 80),
-            new AutoHop(first.DestCell, Hop(0x70070001, "Portal to Somewhere", 0x00070180, 0xBA170039), 70.3),
-            new AutoHop(0xBA170039, Hop(0x7BA17028, "A Dungeon", 0xBA170142, 0x545701C5), 131.8),
+            new AutoHop(first.DestCell, Hop(0x70070001, "Portal to Somewhere", 0x00070180, 0xBA160039), 70.3),
+            new AutoHop(0xBA160039, Hop(0x7BA16028, "A Dungeon", 0xBA160142, 0x545701C5), 131.8),
         ], null, []);
         var refusals = new List<string>();
         var overlay = AutoGround.TravelOverlay(Key, route, travel, exitDestination: 0x2681001D, level: 68, refusals); // Fort Tethana has a way home in the file
         Assert.Empty(refusals);
-        Assert.Equal("auto-ba17", Assert.Single(overlay["places"]!.AsArray())!["key"]!.GetValue<string>());
+        Assert.Equal("auto-ba16", Assert.Single(overlay["places"]!.AsArray())!["key"]!.GetValue<string>());
         var edge = Assert.Single(overlay["edges"]!.AsArray())!;
-        Assert.Equal(("town-network", "auto-ba17", 1), (edge["from"]!.GetValue<string>(), edge["to"]!.GetValue<string>(), edge["bitmask"]!.GetValue<int>()));
+        Assert.Equal(("town-network", "auto-ba16", 1), (edge["from"]!.GetValue<string>(), edge["to"]!.GetValue<string>(), edge["bitmask"]!.GetValue<int>()));
         Assert.Null(GeneratedGrounds.MergeTravel(TravelRoutes.ResourceText()!, Key, overlay.ToJsonString(), out var merged));
         var made = Assert.Single(TravelRoutes.Parse(TravelRoutes.FileName, merged!).RoutesFor(Key));
         Assert.Equal(["holtburg-to-network", edge["key"]!.GetValue<string>()], made.Steps.Select(s => s.Edge.Key));
-        Assert.Equal((0x7BA17028u, 131.8), (made.Run!.EntryGuid, made.Run.Metres));
+        Assert.Equal((0x7BA16028u, 131.8), (made.Run!.EntryGuid, made.Run.Metres));
 
         AutoGround.TravelOverlay(Key, route, travel, exitDestination: 0x0101001D, level: 68, refusals);
         Assert.StartsWith("TODO(auto-ground-way-home)", Assert.Single(refusals), StringComparison.Ordinal);
@@ -505,17 +506,17 @@ public sealed class GeneratedGroundsTests
         // named only between its own places. A first portal outside the start place is refused by name.
         var longWay = new AutoRoute(
         [
-            new AutoHop(0xA9B40019, Hop(0x70000002, "A Portal", 0xA9B40001, 0xBA170039), 60),
-            new AutoHop(0xBA170039, Hop(first.Guid, first.Name, 0xBC170001, 0xC0C00001), 500),
-            new AutoHop(0xC0C00001, Hop(0x7BA17028, "A Dungeon", 0xC0C00002, 0x545701C5), 20),
+            new AutoHop(0xA9B40019, Hop(0x70000002, "A Portal", 0xA9B40001, 0xBA160039), 60),
+            new AutoHop(0xBA160039, Hop(first.Guid, first.Name, 0xBC170001, 0xC0C00001), 500),
+            new AutoHop(0xC0C00001, Hop(0x7BA16028, "A Dungeon", 0xC0C00002, 0x545701C5), 20),
         ], null, []) { Long = true };
         var far = AutoGround.TravelOverlay(Key, longWay, travel, exitDestination: null, level: 68, none);
         Assert.Empty(none);
-        Assert.Equal([(travel.StartPlace, "auto-ba17-bc17"), ("auto-ba17-bc17", "auto-c0c0")], far["edges"]!.AsArray().Select(e => (e!["from"]!.GetValue<string>(), e["to"]!.GetValue<string>())));
+        Assert.Equal([(travel.StartPlace, "auto-ba16-bc17"), ("auto-ba16-bc17", "auto-c0c0")], far["edges"]!.AsArray().Select(e => (e!["from"]!.GetValue<string>(), e["to"]!.GetValue<string>())));
         var farWhy = GeneratedGrounds.MergeTravel(TravelRoutes.ResourceText()!, Key, far.ToJsonString(), out var farMerged);
         Assert.True(farWhy is null, farWhy);
         Assert.Contains("TODO(auto-ground-approach)", Assert.Single(TravelRoutes.Parse(TravelRoutes.FileName, farMerged!).RoutesFor(Key)).Note, StringComparison.Ordinal);
-        AutoGround.TravelOverlay(Key, longWay with { Hops = [longWay.Hops[0] with { Portal = Hop(0x70000002, "A Far Portal", 0x10100001, 0xBA170039) }, .. longWay.Hops.Skip(1)] }, travel, exitDestination: null, level: 68, none);
+        AutoGround.TravelOverlay(Key, longWay with { Hops = [longWay.Hops[0] with { Portal = Hop(0x70000002, "A Far Portal", 0x10100001, 0xBA160039) }, .. longWay.Hops.Skip(1)] }, travel, exitDestination: null, level: 68, none);
         Assert.StartsWith("TODO(auto-ground-way-in-start)", Assert.Single(none), StringComparison.Ordinal);
     }
 

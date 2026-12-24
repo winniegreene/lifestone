@@ -4291,6 +4291,10 @@ The `den-fight` station takes three spec arguments, which the quest station's su
 
 ## 82. The quest files (Session/Quests/quests/, QuestCatalogSqlTests)
 
+**Menhir Research and the Golden Chest.** Both orders default to command only. Qwinnie's `menhir-research = 50-150` window adds a repeatable errand to her level-up run. After recording a successful full run, whether automatic or ordered, she spends both charges of that new key and collects the loot, even with `golden-chest = command`. A missing or ambiguous new key stops the follow-up. Each opening checks the expected uses on that same key. The timer survives a failed chest trip and a later trip never guesses which key was hers. At level 50 or higher, `quest menhir-research` takes a Holtburg-bound character to Cara in Xarabydun and lights ten rings. Each field listens for the stone in its own landblock within three metres. The client reads the existing ring bits once before the first field. It accepts a duplicate reply when the registry was unread. A second order with the stone held resumes the quest. Only Cara's ten-field offer receives a yes. The quest requires both her reward line and a new Golden Key. Its 20-hour timer is independent of the chest.
+
+`quest golden-chest` uses one charge at Monty's Golden Chest in Holtburg. A fresh key from Cara has two. Each opening requires 20 free slots beyond the reserve. Start at or below normal capacity. The second opening allows 125% and the return load may reach 150%. A busy reply allows up to two retries on the unchanged key. It collects bonus items first, checks each transfer and closes the chest. It reports an incomplete haul if anything was missed. Closing resets the chest. The second use needs another order. `MenhirResearchTests` checks the route targets, ring bits, reward, lock and treasure profile against the pinned world.
+
 The kill-task and tusk quest files in `Session/Quests/quests/` are generated from the pinned world SQL v0.9.296 and checked row by row by `QuestCatalogSqlTests` (exhaustive):
 
 | key | giver | steps | ground | reward | XP | timer | level |

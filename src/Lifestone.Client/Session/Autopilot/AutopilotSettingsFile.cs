@@ -1190,11 +1190,12 @@ public static partial class AutopilotSettingsFile
     public const string SprintCashQuest = "worcer-heirlooms";
 
     /// <summary>
-    /// The levels Qwinnie's file runs each repeatable kill task at, first and last (docs/autopilot-rules.md, "Repeats by level window", holds the numbers and their sources):
+    /// The first and last levels for each repeatable quest in Qwinnie's file. See docs/autopilot-rules.md, "Repeats by level window".
     /// the Male, Female and Crimsonback tusks to the last level her measured experience an hour is under what their turn-in pays an hour (39, 41, 60);
     /// the Tusker Guard kill task from the Barracks' gate (40) to the last level her own ground pays under the round's rate (57), because her hunting rate climbs to the Armory's after it;
     /// Massein from 35 with an early readiness check and Zahir from 45 to <see cref="SprintTopLevel"/>. Both pay fixed experience.
     /// Rothe's daily from level 40, the floor that section rules, to <see cref="SprintTopLevel"/>.
+    /// Qwinnie repeats the ten-field Menhir route through level 150 even after the sprint's hunting ladder ends.
     /// </summary>
     public static readonly IReadOnlyList<(string Quest, int From, int To)> SprintWindows =
     [
@@ -1203,6 +1204,7 @@ public static partial class AutopilotSettingsFile
         ("tusk-crimsonback", 12, 60),
         ("tusker-guard-kill-task", 40, 57),
         ("massein-mosswart-kill-task", 35, SprintTopLevel),
+        ("menhir-research", 50, 150),
         ("zahir-elemental-kill-task", 45, SprintTopLevel),
         ("rothe-tumerok-kill-task", 40, SprintTopLevel),
     ];

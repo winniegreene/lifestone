@@ -27,9 +27,10 @@
         "0xA9B4",
         "0xABB1",
         "0xAAB1",
-        "0xA7B3"
+        "0xA7B3",
+        "0xA9B2"
       ],
-      "source": "0xA9B4: landblock_instance guid 0x7A9B4080 (weenie 43065, holtburg-to-network): cell; weenie_properties_position object_Id 42820 position_Type 2 (network-to-holtburg): destination (+1 more); 0xABB1: landblock_instance guid 0x7ABB1005 (weenie 12527, new-colier): cell; 0xA7B3: landblock_instance guid 0x7A7B3007 (weenie 4937, the Cave of Alabree's entry portal; its Surface exit 4938 drops at 0xA7B3001E): the entry run's cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
+      "source": "0xA9B2: landblock_instance 0x7A9B200A (Monty's Golden Chest); 0xA9B4: landblock_instance guid 0x7A9B4080 (weenie 43065, holtburg-to-network): cell; weenie_properties_position object_Id 42820 position_Type 2 (network-to-holtburg): destination (+1 more); 0xABB1: landblock_instance guid 0x7ABB1005 (weenie 12527, new-colier): cell; 0xA7B3: landblock_instance guid 0x7A7B3007 (weenie 4937, the Cave of Alabree's entry portal; its Surface exit 4938 drops at 0xA7B3001E): the entry run's cell; checked row by row by TravelRoutesSqlTests (Every_edge_start_and_run_is_what_the_pinned_world_SQL_holds), which fails a landblock no checked row holds (D28)"
     },
     {
       "key": "town-network",
@@ -438,6 +439,96 @@
         "0x7FEE"
       ],
       "source": "Midhill Cottages Portal (15175) drops in 0x81E9, then walk to Guardian 22754 at landblock_instance 0x77FEE000, checked by TravelRoutesSqlTests. The offline walk from Holtburg reached all four legs."
+    },
+    {
+      "key": "xarabydun",
+      "name": "Xarabydun",
+      "landblocks": [
+        "0x934B"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42832 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "kara",
+      "name": "Kara",
+      "landblocks": [
+        "0xBA17",
+        "0xBB17"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42848 destination. Housing portals 12569 and 14641 stand in 0xBB17. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "mountain-keep-cottages",
+      "name": "Mountain Keep Cottages",
+      "landblocks": [
+        "0xABBE"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 12523 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "rithwic",
+      "name": "Rithwic",
+      "landblocks": [
+        "0xC98C"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42817 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "yanshi",
+      "name": "Yanshi",
+      "landblocks": [
+        "0xB46F"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42847 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "al-jalima",
+      "name": "Al-Jalima",
+      "landblocks": [
+        "0x8588"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42830 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "zaikhal",
+      "name": "Zaikhal",
+      "landblocks": [
+        "0x8090"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42831 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "arwic",
+      "name": "Arwic",
+      "landblocks": [
+        "0xC6A9",
+        "0xC9A8"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 42819 destination. Housing portal 15149 stands in 0xC9A8. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "dagger-vale",
+      "name": "Dagger Vale",
+      "landblocks": [
+        "0xA3E7"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 15149 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "yukikaze",
+      "name": "Yukikaze",
+      "landblocks": [
+        "0xBA25"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 12569 destination. Verified by TravelRoutesSqlTests."
+    },
+    {
+      "key": "lake-thrasyl-cottages",
+      "name": "Lake Thrasyl Cottages",
+      "landblocks": [
+        "0xB425"
+      ],
+      "source": "ACE World v0.9.296, weenie_properties_position 14641 destination. Verified by TravelRoutesSqlTests."
     }
   ],
   "edges": [
@@ -2599,6 +2690,336 @@
       "bitmask": 1,
       "source": "landblock_instance guid 0x7CA5D008 (weenie_Class_Id 14273, Mire Hill Portal): cell and origin; weenie_properties_position object_Id 14273 position_Type 2: destination; weenie_properties_int object_Id 14273 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)",
       "note": "M6 villa: the third hop of the purchase trip to villa 1423 at Mire Hill"
+    },
+    {
+      "key": "network-to-xarabydun",
+      "name": "Portal to Xarabydun",
+      "from": "town-network",
+      "to": "xarabydun",
+      "wcid": 42832,
+      "guid": "0x7000700B",
+      "cell": "0x00070112",
+      "origin": {
+        "x": 20.071,
+        "y": -53.861,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 1,
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "dest_cell": "0x934B0021",
+      "dest_origin": {
+        "x": 108.3,
+        "y": 6.1,
+        "z": 18.1
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7000700B position and facing, weenie_properties_position 42832 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "network-to-kara",
+      "name": "Portal to Kara",
+      "from": "town-network",
+      "to": "kara",
+      "wcid": 42848,
+      "guid": "0x700070A5",
+      "cell": "0x00070180",
+      "origin": {
+        "x": 140.044,
+        "y": -53.796,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 1,
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "dest_cell": "0xBA170039",
+      "dest_origin": {
+        "x": 181.2,
+        "y": 3.2,
+        "z": 167.7
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x700070A5 position and facing, weenie_properties_position 42848 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "holtburg-to-mountain-keep-cottages",
+      "name": "Mountain Keep Cottages Portal",
+      "from": "holtburg",
+      "to": "mountain-keep-cottages",
+      "wcid": 12523,
+      "guid": "0x7ABB1003",
+      "cell": "0xABB10000",
+      "origin": {
+        "x": 52.6125,
+        "y": 139.54,
+        "z": 98.5127
+      },
+      "facing": {
+        "w": 0.406269,
+        "x": 0,
+        "y": 0,
+        "z": -0.913754
+      },
+      "dest_cell": "0xABBE0023",
+      "dest_origin": {
+        "x": 119.89,
+        "y": 58.596,
+        "z": 99.122
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7ABB1003 position and facing, weenie_properties_position 12523 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "network-to-rithwic",
+      "name": "Portal to Rithwic",
+      "from": "town-network",
+      "to": "rithwic",
+      "wcid": 42817,
+      "guid": "0x7000707C",
+      "cell": "0x00070162",
+      "origin": {
+        "x": 86.2406,
+        "y": -30,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0.707107,
+        "x": 0,
+        "y": 0,
+        "z": -0.707107
+      },
+      "dest_cell": "0xC98C0028",
+      "dest_origin": {
+        "x": 113.666,
+        "y": 190.259,
+        "z": 22.005
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7000707C position and facing, weenie_properties_position 42817 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "network-to-yanshi",
+      "name": "Portal to Yanshi",
+      "from": "town-network",
+      "to": "yanshi",
+      "wcid": 42847,
+      "guid": "0x700070A4",
+      "cell": "0x0007017F",
+      "origin": {
+        "x": 129.947,
+        "y": -86.357,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0,
+        "x": 0,
+        "y": 0,
+        "z": -1
+      },
+      "dest_cell": "0xB46F001E",
+      "dest_origin": {
+        "x": 75.2,
+        "y": 124.1,
+        "z": 34.69
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x700070A4 position and facing, weenie_properties_position 42847 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "network-to-al-jalima",
+      "name": "Al-Jalima Portal",
+      "from": "town-network",
+      "to": "al-jalima",
+      "wcid": 42830,
+      "guid": "0x70007000",
+      "cell": "0x0007010A",
+      "origin": {
+        "x": 3.99279,
+        "y": -60,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0.707107,
+        "x": 0,
+        "y": 0,
+        "z": 0.707107
+      },
+      "dest_cell": "0x8588002C",
+      "dest_origin": {
+        "x": 120.359,
+        "y": 95.47,
+        "z": 90.049
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x70007000 position and facing, weenie_properties_position 42830 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "network-to-zaikhal",
+      "name": "Portal to Zaikhal",
+      "from": "town-network",
+      "to": "zaikhal",
+      "wcid": 42831,
+      "guid": "0x70007002",
+      "cell": "0x0007010D",
+      "origin": {
+        "x": 9.939,
+        "y": -53.813,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 1,
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "dest_cell": "0x80900013",
+      "dest_origin": {
+        "x": 64.863,
+        "y": 55.687,
+        "z": 124.005
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x70007002 position and facing, weenie_properties_position 42831 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "network-to-arwic",
+      "name": "Portal to Arwic",
+      "from": "town-network",
+      "to": "arwic",
+      "wcid": 42819,
+      "guid": "0x7000707D",
+      "cell": "0x00070163",
+      "origin": {
+        "x": 86.8562,
+        "y": -39.9966,
+        "z": -0.063
+      },
+      "facing": {
+        "w": 0.707107,
+        "x": 0,
+        "y": 0,
+        "z": -0.707107
+      },
+      "dest_cell": "0xC6A90009",
+      "dest_origin": {
+        "x": 46.805,
+        "y": 4.219,
+        "z": 42.005
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7000707D position and facing, weenie_properties_position 42819 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "arwic-to-dagger-vale",
+      "name": "Dagger Vale Portal",
+      "from": "arwic",
+      "to": "dagger-vale",
+      "wcid": 15149,
+      "guid": "0x7C9A800C",
+      "cell": "0xC9A80000",
+      "origin": {
+        "x": 172.462,
+        "y": 101.187,
+        "z": 48.005
+      },
+      "facing": {
+        "w": 0.998546,
+        "x": 0,
+        "y": 0,
+        "z": 0.053899
+      },
+      "dest_cell": "0xA3E7001D",
+      "dest_origin": {
+        "x": 77.642,
+        "y": 107.465,
+        "z": 55.535
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7C9A800C position and facing, weenie_properties_position 15149 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "kara-to-yukikaze",
+      "name": "Yukikaze  Portal",
+      "from": "kara",
+      "to": "yukikaze",
+      "wcid": 12569,
+      "guid": "0x7BB17000",
+      "cell": "0xBB170000",
+      "origin": {
+        "x": 100.557,
+        "y": 172.413,
+        "z": 131.488
+      },
+      "facing": {
+        "w": 0.973211,
+        "x": 0,
+        "y": 0,
+        "z": 0.229912
+      },
+      "dest_cell": "0xBA250026",
+      "dest_origin": {
+        "x": 98.493,
+        "y": 138.007,
+        "z": 221.506
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7BB17000 position and facing, weenie_properties_position 12569 type 2, weenie_properties_int 86, 87 and 111."
+    },
+    {
+      "key": "kara-to-lake-thrasyl-cottages",
+      "name": "Lake Thrasyl Cottages Portal",
+      "from": "kara",
+      "to": "lake-thrasyl-cottages",
+      "wcid": 14641,
+      "guid": "0x7BB17008",
+      "cell": "0xBB170000",
+      "origin": {
+        "x": 92.1377,
+        "y": 154.328,
+        "z": 129.188
+      },
+      "facing": {
+        "w": -0.766527,
+        "x": 0,
+        "y": 0,
+        "z": -0.642213
+      },
+      "dest_cell": "0xB425001C",
+      "dest_origin": {
+        "x": 78.931,
+        "y": 82.555,
+        "z": 131.799
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 1,
+      "source": "ACE World v0.9.296, landblock_instance 0x7BB17008 position and facing, weenie_properties_position 14641 type 2, weenie_properties_int 86, 87 and 111."
     }
   ],
   "grounds": {

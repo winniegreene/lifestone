@@ -1196,6 +1196,11 @@ carries, and its quests' words decide which quests she runs by herself or by an 
 - **Qwinnie's ladder runs to 126** (M6 D149): her first file is the committed ladder's ground ranges to 126, with no
   level stop and looting on, written by her climb launcher when she has none.
 - **A ground new to the catalog is written as `command`** at the start's save; nothing is saved in a fight.
+- **Menhir Research** (the owner, 2026-12-24). At levels 50 through 150 inclusive, Qwinnie automatically visits ten
+  distinct mana fields and returns the stone to Cara. The 20-hour timer starts at turn-in. Qwinnie uses both charges of
+  the newly awarded key at Monty's chest, checking pack space before each opening and collecting the loot. She leaves
+  other keys alone. The standalone chest order remains on demand. See [the quest files](session.md#82-the-quest-files-sessionquestsquests-questcatalogsqltests).
+
 - **Quests by word or by level** (the owner, 2026-12-02). Each quest, kill task or trophy turn-in has one line in `[Quests]`, by its key:
   `off`: nothing runs it, not her own pick, not a menu row, not an order. `command`: only an order from the keyboard or the MCP. `auto`:
   she runs it by herself whenever its own rules (its level band, its gate, its timer) allow. A level (`atlan-wand = 65`): `auto` from that

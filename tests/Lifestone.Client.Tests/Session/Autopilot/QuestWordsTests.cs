@@ -115,10 +115,19 @@ public sealed class QuestWordsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Qwinnies_dailies_run_from_the_proved_floor_to_the_top_of_the_run_and_the_guard_task_to_57()
+    public void Qwinnies_repeat_windows_respect_the_quest_floors_and_include_Menhir_through_150()
     {
         Assert.Equal(
-            [("tusk-male", 5, 39), ("tusk-female", 1, 41), ("tusk-crimsonback", 12, 60), ("tusker-guard-kill-task", 40, 57), ("massein-mosswart-kill-task", 35, AutopilotSettingsFile.SprintTopLevel), ("zahir-elemental-kill-task", 45, AutopilotSettingsFile.SprintTopLevel), ("rothe-tumerok-kill-task", 40, AutopilotSettingsFile.SprintTopLevel)],
+            [
+                ("tusk-male", 5, 39),
+                ("tusk-female", 1, 41),
+                ("tusk-crimsonback", 12, 60),
+                ("tusker-guard-kill-task", 40, 57),
+                ("massein-mosswart-kill-task", 35, AutopilotSettingsFile.SprintTopLevel),
+                ("menhir-research", 50, 150),
+                ("zahir-elemental-kill-task", 45, AutopilotSettingsFile.SprintTopLevel),
+                ("rothe-tumerok-kill-task", 40, AutopilotSettingsFile.SprintTopLevel),
+            ],
             AutopilotSettingsFile.SprintWindows);
         foreach (var (quest, from, _) in AutopilotSettingsFile.SprintWindows)
         {
