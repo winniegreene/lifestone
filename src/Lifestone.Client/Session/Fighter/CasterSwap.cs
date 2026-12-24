@@ -326,7 +326,7 @@ public sealed class CasterSwap
                 return "caster-missing"; // the hands are not emptied for a caster that is not there
             }
 
-            var free = PackLayout.FreeSlots(_state);
+            var free = PackView.ReceiveRoom(_state);
             if (free < off.Count)
             {
                 _lack = string.Create(CultureInfo.InvariantCulture, $"{off.Count} free pack slots are needed for {string.Join(" and ", off.Select(p => Name(p.Guid)))}, and the packs have {free}: nothing is taken off");

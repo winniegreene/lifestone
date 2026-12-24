@@ -55,5 +55,5 @@ public sealed class BuffPasses
 
     /// <summary>The one construction of a cycle, with the swap of the character's hands around its casts.</summary>
     private static BuffCycle Make(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, IArmourLedgerStore? store, IBuffProfile? profile) =>
-        new(session, spells, options, log, ArmourBuffLedger.For(session.State), store, profile) { Swap = CasterSwap.For(session.Actions, session.State, (profile as FighterProfile)?.Template, log) };
+        new BuffCycle(session, spells, options, log, ArmourBuffLedger.For(session.State), store, profile) { Swap = CasterSwap.For(session.Actions, session.State, (profile as FighterProfile)?.Template, log) };
 }

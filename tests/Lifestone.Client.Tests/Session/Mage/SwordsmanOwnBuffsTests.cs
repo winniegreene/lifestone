@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Magic;
@@ -91,7 +92,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
     public void Without_two_free_slots_nothing_comes_off_and_the_reason_is_named()
     {
         var t = new SwordsmanPassRig();
-        while (PackLayout.FreeSlots(t.State) > 1)
+        while (PackView.ReceiveRoom(t.State) > 1)
         {
             t.Hands.Give(HandItem.TrainingDirk);
         }

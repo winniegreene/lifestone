@@ -328,7 +328,7 @@ and their order (`BuffCycle`). His own is the way to the wand and back, and the 
 4. Peace, the wand to the pack, the weapon in the hand, the shield on the arm. The fighting stance waits for a fight.
 
 The swap begins at the first line that is really cast, so a pass with nothing due moves nothing. It asks for two free slots
-in the main pack and names them when they are not there: the server takes a piece off before it looks for the room
+in his packs and says so by name when they are not there: the server takes a piece off before it looks for the room
 (`Player_Inventory.cs` `DoHandleActionPutItemInContainer`).
 
 **The shield in the pack.** An armour line cast at himself reaches what he wears and nothing else (`WorldObject_Magic.cs`
