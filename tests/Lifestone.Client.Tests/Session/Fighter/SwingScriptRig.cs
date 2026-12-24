@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.State;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Physics.World;
@@ -11,6 +12,7 @@ using Lifestone.Data.World;
 using Lifestone.Net.Diagnostics;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
@@ -90,6 +92,7 @@ internal sealed class SwingScriptRig : IGameSessionView
         A.W.Item(Kit, ReducerHarness.PlayerGuid);
         A.W.Item(Potion, ReducerHarness.PlayerGuid);
         A.Mode(2);
+        A.W.Raw(AceWireWriters.PrivateUpdateVital(1, MageTemplate.MaxHealth, 0, 50, 0, 50));
         Place(Target, TargetName, 3.0f);
     }
 
@@ -191,6 +194,13 @@ internal sealed class SwingScriptRig : IGameSessionView
         Put(guid, ReducerHarness.Position(Cell, 10 + way.X, _body.Y + way.Y));
     }
 
+    /// <summary>Something else at a place: a creature, unless its type, its flags or its state say otherwise.</summary>
+    public void Stands(uint guid, string name, AcPosition at, uint type = ItemTypeIds.Creature, uint flags = 0x10, PhysicsState state = PhysicsState.None)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), at, name: name, state: state);
+        A.W.H.R.Reducer.OnCreateObject(A.W.H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = type, ObjectDescriptionFlags = flags } }, isUpdate: false);
+    }
+
     /// <summary>Moves a creature to a place.</summary>
     public void Put(uint guid, AcPosition at) =>
         A.W.H.R.Reducer.OnUpdatePosition(A.W.H.R.Context, new UpdatePositionMsg(guid, PositionFlags.Grounded, at, null, null, 1, ++_stamp, 1, 1));
@@ -230,6 +240,37 @@ internal sealed class SwingScriptRig : IGameSessionView
         return handle;
     }
 
+    /// <summary>He dies, and is dead until the test is over: the motion or the health says it (<c>Player.Die</c>, Player_Death.cs:150-242). The server is busy with it.</summary>
+    public void HeDies(bool motion)
+    {
+        Busy(1000);
+        if (motion)
+        {
+            A.OwnMotion(WorldObjectTable.DeadMotionLowWord);
+        }
+        else
+        {
+            A.W.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(1, MageTemplate.MaxHealth + 1, 0));
+        }
+    }
+
+    /// <summary>He leaves the world. The server's player goes with him.</summary>
+    public void LeavesTheWorld()
+    {
+        Forgets();
+        _held = 0;
+        A.W.H.R.Reducer.OnCharacterLogOff(A.W.H.R.Context);
+        A.Api.Reset();
+    }
+
+    /// <summary>The server ends the attack at its next step, and what the client sent just now crosses that end on the wire.</summary>
+    public void EndsAsTheClientSends()
+    {
+        A.Tick();
+        Forgets();
+        AttackDone();
+    }
+
     /// <summary>The server never does what it was about to do: no end message comes by itself.</summary>
     public void Forgets() => _due.Clear();
 
@@ -265,7 +306,7 @@ internal sealed class SwingScriptRig : IGameSessionView
     /// <summary>Whether a creature is alive on the server.</summary>
     public bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && c.Alive;
 
-    private bool InReach(uint guid) => State.Objects.TryGet(guid, out var o) && o.Position is { } at && Vector2.Distance(new Vector2(at.Origin.X, at.Origin.Y), new Vector2(10, _body.Y)) - (2 * BodyRadius) <= SwingReach.StickyMetres;
+    private bool InReach(uint guid) => State.Objects.TryGet(guid, out var o) && o.Position is { } at && Vector2.Distance(new Vector2(at.Origin.X, at.Origin.Y), new Vector2(_body.Position.Origin.X, _body.Position.Origin.Y)) - (2 * BodyRadius) <= SwingReach.StickyMetres;
 
     private void After(double seconds, Action what) => _due.Add((Now + seconds, what));
 

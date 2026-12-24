@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
@@ -141,6 +142,15 @@ public sealed class CombatArchitectureTests
     {
         Owners(typeof(IActionApi), nameof(IActionApi.Attack), typeof(SwingRun), typeof(HuntScenario));
         Requires(typeof(SwingRun), typeof(SwingReach), nameof(SwingReach.Read));
+    }
+
+    /// <summary>A leg judged without the kills of his swings fails a fight he won by blows no message tells the damage of. One of the callers is in the game's own assembly, so this reads the sources.</summary>
+    [Fact]
+    public void Every_fight_leg_is_judged_with_the_kills_of_his_swings()
+    {
+        var made = CheckoutFiles.CSharpUnder("src").SelectMany(f => Regex.Matches(CheckoutFiles.ReadCSharpCode(f), @"new FightLegMeasures\([^;]*;").Select(m => (File: f, Text: m.Value))).ToList();
+        Assert.Equal(2, made.Count);
+        Assert.All(made, m => Assert.True(m.Text.Contains("SwingKills", StringComparison.Ordinal), $"{m.File} leaves out the kills of his swings"));
     }
 
     [Fact]

@@ -294,6 +294,47 @@ public sealed class SwingRunTests
         Assert.Equal(1, UntilEnded(SwingEnd.Killed, asks: 2, cancels: 1).Sends);
     }
 
+    [Fact]
+    public void An_end_taken_for_one_that_never_comes_holds_him_no_longer_than_a_refill()
+    {
+        // The server ends the first attack by itself as the cancel goes out, so it sends no second end. It refuses the next attack with a bare end message, which looks like that second one.
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.OtherName, 2f);
+        Assert.True(Start());
+        Until(() => _rig.Attack.State == AttackSequenceState.SwingOver);
+        _run.Stop("another one is nearer", _rig.Now);
+        _rig.EndsAsTheClientSends();
+        UntilEnded(SwingEnd.Stopped, asks: 1, cancels: 1, seconds: 0.3);
+
+        _rig.Refusals = 1;
+        _rig.Blows.Enqueue(Blow.Kill);
+        Assert.True(Start(SwingScriptRig.Other));
+        Until(() => _rig.Asks == 2, 1);
+        Until(() => _rig.Asks == 3, SwingHold.FullRefillSeconds + (2 * SwingHold.LateSlackSeconds) + 0.3);
+        var report = UntilEnded(SwingEnd.Killed, asks: 3, cancels: 2);
+        Assert.Equal((2, 1), (report.Sends, report.Swings));
+        Assert.Equal(0, _rig.SecondEnds);
+    }
+
+    [Fact]
+    public void A_server_that_took_the_attack_and_says_nothing_for_seconds_lets_go_before_the_next_ask()
+    {
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.OtherName, 2f);
+        Assert.True(Start());
+        Until(() => _rig.Attack.State == AttackSequenceState.SwingOver);
+        _run.Stop("another one is nearer", _rig.Now);
+        UntilEnded(SwingEnd.Stopped, asks: 1, cancels: 1, seconds: 0.3);
+
+        _rig.LateEndDelay = (Power * SwingHold.FullRefillSeconds) + SwingHold.LateSlackSeconds - 0.35;
+        _rig.Silent = true;
+        Assert.True(Start(SwingScriptRig.Other));
+        Until(() => _rig.LateEndsRead == 1);
+        Until(() => _rig.Asks == 3, 2);
+        Assert.Equal((2, 0), (_rig.Cancels, _rig.Swallowed));
+        _rig.Silent = false;
+        _rig.Blows.Enqueue(Blow.Kill);
+        UntilEnded(SwingEnd.Killed, asks: 3, cancels: 2);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -319,6 +360,27 @@ public sealed class SwingRunTests
         _rig.Ways.Enqueue(Way.ChargeBlocked);
         Assert.True(Start());
         Assert.Contains("blocked", UntilEnded(SwingEnd.OutOfReach, asks: 1, cancels: 1).Why, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void After_a_charge_that_got_stuck_he_swings_from_another_place_and_never_asks_from_the_same_one()
+    {
+        _rig.Ways.Enqueue(Way.ChargeBlocked);
+        Assert.True(Start());
+        UntilEnded(SwingEnd.OutOfReach, asks: 1, cancels: 1);
+        for (var i = 0; i < 20; i++)
+        {
+            _rig.Run(_run, 1);
+            Assert.False(Start());
+        }
+
+        Assert.Equal((SwingEnd.NotCarriedOut, 1), (_run.Report.End, _rig.Asks));
+        var stand = SwingReach.StandFor(_rig, SwingScriptRig.Target)!.Value;
+        Assert.NotEqual(_rig.Me.Position, stand);
+        _rig.Me.At = stand;
+        _rig.Blows.Enqueue(Blow.Kill);
+        Assert.True(Start());
+        UntilEnded(SwingEnd.Killed, asks: 2, cancels: 1);
     }
 
     [Fact]
@@ -362,6 +424,76 @@ public sealed class SwingRunTests
         Until(() => _rig.Attack.State == AttackSequenceState.SwingOver);
         _rig.Dies(SwingScriptRig.Target);
         UntilEnded(SwingEnd.TargetGone, asks: 1, cancels: 0);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void When_he_dies_the_run_ends_and_asks_no_more(bool motion, bool swinging)
+    {
+        Assert.True(Start());
+        Until(() => swinging ? _run.Report.Swings == 1 : _run.State == SwingState.Approaching);
+        _rig.HeDies(motion);
+        Assert.Equal((1, "he is dead"), (UntilEnded(SwingEnd.Interrupted, asks: 1, cancels: 1, seconds: 2).Sends, _run.Report.Why));
+
+        Assert.False(Start());
+        Assert.Equal((SwingEnd.NotCarriedOut, "he is dead"), (_run.Report.End, _run.Report.Why));
+        Assert.DoesNotContain(_rig.Log.Entries, e => e.Category == "swing" && e.Severity == LogSeverity.Warning);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void When_he_leaves_the_world_the_server_holds_nothing_for_him(bool stopping)
+    {
+        Assert.True(Start());
+        Until(() => _run.Report.Swings == 1);
+        if (stopping)
+        {
+            _run.Stop("he flees", _rig.Now);
+            _rig.A.Tick(); // the cancel is on its way
+        }
+
+        _rig.LeavesTheWorld();
+        Assert.False(_run.ServerHolds);
+        UntilEnded(stopping ? SwingEnd.Stopped : SwingEnd.Interrupted, asks: 1, cancels: stopping ? 1 : 0, seconds: 0.2);
+        Assert.False(Start());
+        Assert.Equal((SwingEnd.NotCarriedOut, "he is not in the world"), (_run.Report.End, _run.Report.Why));
+        Assert.DoesNotContain(_rig.Log.Entries, e => e.Category == "swing" && e.Severity == LogSeverity.Warning);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_run_nobody_stepped_to_its_end_leaves_the_next_runs_attack_alone(bool drops)
+    {
+        // Both creatures have one name, so only the attack tells whose blow it was.
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.TargetName, 2f);
+        _rig.Blows.Enqueue(Blow.Hit);
+        _rig.Blows.Enqueue(Blow.Kill);
+        Assert.True(Start());
+        _rig.Run(null, 30, () => !_rig.Lives(SwingScriptRig.Target) && _rig.Held == 0);
+
+        using var next = new SwingRun(_rig, _rig.Log);
+        _rig.Ways.Enqueue(Way.Charge);
+        _rig.Blows.Enqueue(Blow.Hit);
+        _rig.Blows.Enqueue(Blow.Kill);
+        Assert.True(next.Start(new SwingRequest(SwingScriptRig.Other, AttackHeight.Medium, Power), _rig.Now));
+        _rig.Run(next, 10, () => _rig.Me.Moving);
+        if (drops)
+        {
+            _run.Dispose();
+        }
+
+        _ = _run.Step(_rig.Now);
+        Assert.Equal(SwingState.Ended, _run.State);
+        Assert.Equal((0, true, true), (_rig.Me.Taps, _rig.Me.Moving, next.ServerHolds));
+        _rig.Run(next, 30, () => next.State == SwingState.Ended);
+        Assert.Equal((SwingEnd.Killed, 1, 2, 1), (next.Report.End, next.Report.Sends, next.Report.Swings, next.Report.Hits));
+        Assert.Equal((drops ? SwingEnd.Stopped : SwingEnd.Killed, 1, 2, 1), (_run.Report.End, _run.Report.Sends, _run.Report.Swings, _run.Report.Hits));
+        Assert.Equal((2, 0), (_rig.Asks, _rig.Cancels));
     }
 
     [Theory]
@@ -425,6 +557,7 @@ public sealed class SwingRunTests
             ("the server swings from 4.0 m", () => _rig.Step(SwingScriptRig.Target, 4.1f), () => _rig.Step(SwingScriptRig.Target, 3f)),
             ("something stands between", () => _rig.LineClear = false, () => _rig.LineClear = true),
             ("TODO(swing-reach-unknown)", () => _rig.BodiesKnown = false, () => _rig.BodiesKnown = true),
+            ($"'{SwingScriptRig.OtherName}' stands between", () => _rig.Stands(SwingScriptRig.Other, SwingScriptRig.OtherName, ReducerHarness.Position(0x860201AD, 10, 21.8f)), () => _rig.Vanishes(SwingScriptRig.Other)),
             ("dead or gone", () => _rig.Dies(SwingScriptRig.Target), () => { }),
         ];
         foreach (var (why, set, clear) in cases)

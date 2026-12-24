@@ -1,6 +1,8 @@
 using System.Numerics;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Data.World;
+using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
@@ -78,6 +80,75 @@ public sealed class SwingReachTests
         _rig.Me.At = null;
         _rig.LineClear = false;
         Assert.Null(SwingReach.StandFor(_rig, Target));
+    }
+
+    [Theory]
+    [InlineData(10f, 21.8f, 30f, "NoLine")] // half way
+    [InlineData(10.59f, 21.8f, 30f, "NoLine")]
+    [InlineData(10.61f, 21.8f, 30f, "InReach")] // the two bodies are 0.3 m wide each way
+    [InlineData(10f, 20.3f, 30f, "NoLine")] // pressed against him, on the target's side
+    [InlineData(10f, 19.3f, 30f, "InReach")] // behind him
+    [InlineData(10f, 24.3f, 30f, "InReach")] // behind the target
+    [InlineData(10.7f, 23.6f, 30f, "InReach")] // beside the target
+    [InlineData(10f, 21.8f, 31.7f, "NoLine")] // its feet lower than his head
+    [InlineData(10f, 21.8f, 31.9f, "InReach")] // on the floor above
+    [InlineData(10f, 21.8f, 28.1f, "InReach")] // on the floor below
+    public void Another_creature_blocks_the_line_where_his_body_would_touch_it(float x, float y, float z, string answer)
+    {
+        _rig.Stands(SwingScriptRig.Other, SwingScriptRig.OtherName, ReducerHarness.Position(0x860201AD, x, y, z));
+        var reading = SwingReach.Read(_rig, Target);
+        Assert.Equal(answer, reading.Gap.ToString());
+        Assert.Equal(!reading.InReach, reading.Why.Contains($"'{SwingScriptRig.OtherName}' stands between", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(ItemTypeIds.Creature, 0x10u, PhysicsState.None, "NoLine")]
+    [InlineData(ItemTypeIds.Creature, 0x10u, PhysicsState.Ethereal, "InReach")] // a pet
+    [InlineData(ItemTypeIds.Creature, 0x18u, PhysicsState.None, "InReach")] // a player
+    [InlineData(0x80u, 0x10u, PhysicsState.None, "InReach")] // a thing on the floor
+    public void Only_what_stops_a_players_body_on_the_server_blocks_the_line(uint type, uint flags, PhysicsState state, string answer)
+    {
+        _rig.Stands(SwingScriptRig.Other, SwingScriptRig.OtherName, ReducerHarness.Position(0x860201AD, 10, 21.8f), type, flags, state);
+        Assert.Equal(answer, SwingReach.Read(_rig, Target).Gap.ToString());
+    }
+
+    [Fact]
+    public void The_place_to_walk_to_has_no_creature_on_its_line()
+    {
+        _rig.Stands(SwingScriptRig.Other, SwingScriptRig.OtherName, ReducerHarness.Position(0x860201AD, 10, 21.8f));
+        var stand = SwingReach.StandFor(_rig, Target)!.Value;
+        Assert.Equal(3.6f, Vector3.Distance(new Vector3(10, 23.6f, 30), stand.Origin), 0.001f);
+        Assert.True(MathF.Abs(stand.Origin.X - 10) > 0.6f, $"{stand.Origin} has '{SwingScriptRig.OtherName}' on its line");
+        _rig.Me.At = stand;
+        Assert.True(SwingReach.Read(_rig, Target).InReach);
+        Assert.Equal(stand, SwingReach.StandFor(_rig, Target));
+    }
+
+    [Fact]
+    public void A_place_a_charge_got_stuck_at_is_not_named_again_until_the_target_moves()
+    {
+        var stuck = _rig.Me.Position;
+        SwingReach.NoteStuck(_rig, Target);
+        Assert.Contains("got stuck", SwingReach.Read(_rig, Target).Why, StringComparison.Ordinal);
+        var stand = SwingReach.StandFor(_rig, Target)!.Value;
+        Assert.NotEqual(stuck, stand);
+
+        // The next line is blocked too: both places are kept.
+        _rig.Me.At = stand;
+        SwingReach.NoteStuck(_rig, Target);
+        var next = SwingReach.StandFor(_rig, Target)!.Value;
+        _rig.Me.At = next;
+        Assert.True(SwingReach.Read(_rig, Target).InReach);
+        Assert.All(new[] { stuck, stand }, s => Assert.True(Vector3.Distance(s.Origin, next.Origin) >= 2 * SwingScriptRig.BodyRadius));
+
+        // Another target's line is free, and so is this one's when it stands elsewhere.
+        _rig.Me.At = null;
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.OtherName, 3f);
+        Assert.True(SwingReach.Read(_rig, SwingScriptRig.Other).InReach);
+        _rig.Step(Target, 2.1f);
+        Assert.False(SwingReach.Read(_rig, Target).InReach);
+        _rig.Step(Target, 1.9f);
+        Assert.True(SwingReach.Read(_rig, Target).InReach);
     }
 
     [Fact]
