@@ -239,6 +239,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void StateBurnPlan(GameState state)
     {
+        NoteUncountedRemedies(state);
         var q = state.Self.Qualities;
         var book = state.Self.Spellbook;
         var skills = 0;
@@ -266,6 +267,20 @@ public sealed partial class AutopilotScenario
         {
             _log.Warn(LogCategory, "autopilot supplies: burn plan: " + unknown);
         }
+    }
+
+    private bool _uncountedRemediesSaid;
+
+    /// <summary>Says once that the counters hold no line for what a role that casts nothing in the field heals and drinks with (<see cref="Vitals.Remedies"/>): it uses what it holds.</summary>
+    private void NoteUncountedRemedies(GameState state)
+    {
+        if (_uncountedRemediesSaid || state.Policy.Role is not { CastsInTheField: false } role)
+        {
+            return;
+        }
+
+        _uncountedRemediesSaid = true;
+        _log.Warn(LogCategory, $"autopilot supplies: TODO(fighter-supplies): {role.Title}'s healing kits, health drinks and stamina drinks have no line in the counters: none is bought and none low calls a trip; what to buy and how many is not built");
     }
 
     /// <summary>

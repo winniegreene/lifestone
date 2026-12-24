@@ -153,6 +153,17 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         PassedOver(w, hands);
     }
 
+    [Fact]
+    public void What_he_heals_and_drinks_with_is_named_once_as_not_counted()
+    {
+        var (w, hands) = Swordsman(Den, atHome: false);
+        DirkAndShieldInHand(hands);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, _ => w.Factory.Made.Count(m => m.Kind == StationKinds.DenFight) > 1, 6000, _ => hands.Pump()); // the counters are read as a fight ends
+
+        Assert.Single(w.Lines, l => l.Contains("TODO(fighter-supplies): the swordsman's healing kits, health drinks and stamina drinks", StringComparison.Ordinal));
+    }
+
     /// <summary>Under the emergency line with no drink to take, the vitals guard starts no cast, asks no magic mode and holds no state.</summary>
     [Fact]
     public void The_vitals_guard_never_holds_a_state_for_a_cast_he_does_not_make()
