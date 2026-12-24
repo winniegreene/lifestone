@@ -5340,6 +5340,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     {
         (_run as IDisposable)?.Dispose();
         _run = null;
+        Skirmish.Drop(_session);
     }
 
     /// <summary>The state's token (<c>known-state</c>, <c>buff</c>, ...).</summary>

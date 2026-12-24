@@ -38,15 +38,15 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
 
     public void Dispose() => output.WriteLine(_rig?.Tail(600) ?? "no rig");
 
-    private HuntScriptRig On(Host host, Action<HuntScriptRig> ready, bool outdoors = false) => _rig = HuntScriptRig.OnTheRoad(
-        (r, context) => host switch
-        {
-            Host.Trip => new Walk(context, r.Floors(30)),
-            Host.Quest => new QuestRun(context, WalkQuest(r.Floors(30)), JourneyPlans.FromHome, null),
-            _ => new HarmHealStation().Start(context),
-        },
-        ready,
-        outdoors: outdoors);
+    private HuntScriptRig On(Host host, Action<HuntScriptRig> ready, bool outdoors = false) =>
+        _rig = HuntScriptRig.OnTheRoad((r, context) => RunOf(host, r, context), ready, outdoors: outdoors);
+
+    private static IStationRun RunOf(Host host, HuntScriptRig r, JourneyContext context) => host switch
+    {
+        Host.Trip => new Walk(context, r.Floors(30)),
+        Host.Quest => new QuestRun(context, WalkQuest(r.Floors(30)), JourneyPlans.FromHome, null),
+        _ => new HarmHealStation().Start(context),
+    };
 
     private static Quest WalkQuest(CellFrame goal) => QuestRig.Quest(
         "test-go",

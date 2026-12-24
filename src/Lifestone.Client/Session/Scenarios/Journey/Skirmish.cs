@@ -226,7 +226,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             if (!retreating && host.EndsTheFight() is { } ends)
             {
-                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: it ends before its next cast: {ends} ({casts} cast(s), {kills} kill(s) so far)"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: it ends before its next {(Swings ? "swing" : "cast")}: {ends} ({casts} {Tries}, {kills} kill(s) so far)"));
                 break;
             }
 
@@ -264,7 +264,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                     yield break; // a safety line on the judgement set the retreat due: the walk's retreat follows
                 }
 
-                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: the attackers it was stopped for are spent, but the run past judges again and must fight on: {again}; the fight-back goes on, no peace and no new walk ({casts} cast(s), {kills} kill(s) so far; M6 14 caught on the run)"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: the attackers it was stopped for are spent, but the run past judges again and must fight on: {again}; the fight-back goes on, no peace and no new walk ({casts} {Tries}, {kills} kill(s) so far; M6 14 caught on the run)"));
                 continue;
             }
 

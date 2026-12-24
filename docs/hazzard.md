@@ -240,7 +240,8 @@ kills in which his stamina runs out.
 **The fight back** on a walk, a trip and a quest's steps (`Skirmish.Swing.cs`) swings by a hunt's own choice and run, and
 the corpse trip's fight is a hunt's. He takes first what he can swing at from where he stands and stays with it until it
 falls; one out of his reach he walks up to, and runs past when he is not there in 10 seconds
-(`Skirmish.FightBackDecisionSeconds`). The walk goes on when the run is over and the server holds no target.
+(`Skirmish.FightBackDecisionSeconds`). The walk goes on, or another station's begins when his was dropped in the middle,
+once the run is over and the server holds no target.
 
 ### A run of swings
 
