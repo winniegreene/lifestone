@@ -28,6 +28,9 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
 | Casts in the field | yes | not yet (`TODO(fighter-own-buffs)`, "What his hands hold") |
+| Heals in the field | Heal Self, drains and health drinks | healing kits and drinks ("How he stays alive") |
+| Way home | Lifestone Recall | the /lifestone command |
+| Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75% |
 | Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
 
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
@@ -267,6 +270,77 @@ that asked for it: a run left behind counts and stops nothing of the next one's.
   counts such kills apart (`FightTally.SwingKills`).
 - **The height and the power** stay for the whole run. A second request would change them, but one that crosses the end
   message on the wire begins a run nobody knows of.
+
+## How he stays alive
+
+The rules that keep a mage alive keep him alive too: the emergency in a fight, the guard on the road, the vitals keeper
+between two states, the rest before a pull and the way home. What differs is what they may use, and that is data on the
+role: he casts nothing in the field, so a healing kit or a drink stands where she casts.
+
+**What heals him** (`FieldHeal`). A kit and a drink are known by what the server says of them (`Remedies`): the Healer or
+the Food flag of the object, and the vital and the boost of its appraisal. There is no list of ids.
+
+| | Chance | Gives | Seconds in peace | Seconds in a combat stance |
+|---|---|---|---|---|
+| Healing kit | his Healing and the kit's boost, times 1.1 trained or 1.5 specialised, against twice what he is missing, 1.1 times that in a combat stance (`HealChance`) | 20 to 50% of his Healing times the kit's share, twice that one time in ten; a fifth of it goes off his stamina | 1.47 | 2.33, and the stance stays |
+| Drink | always | its boost | 0.73, then 0.73 back | 1.34, then 1.34 back: the server takes him to peace and back |
+
+The formulas are `Healer.cs` and `Food.cs`, a drink's order of motions `Player_Use.cs` `ApplyConsumable`, and the lengths
+the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no stamina a kit heals nothing.
+
+- **The pick** scores them by the rule a mage's heals have (`HealPick.Sustained`). The kit goes first and the drinks are
+  kept, as hers are beside a cast (`HealthDrinks.Reserve`): a drink goes when no kit can heal, when the next hit kills, or
+  when he would not live to the end of the kit's motion.
+- **The last use** of a kit and the last drink are named in the log.
+- **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
+  stands over the largest hit of the creatures near him and what lands while a heal is on its way, since one hit can be a
+  large share of a small health (`HitsInFront`).
+
+What the creatures of his first grounds do to him, by the simulator's `matchup` with his plate, the bot's round, the
+Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
+
+| Level, health | Creature | Its largest hit | Health a second | The same at no stamina | His line |
+|---|---|---|---|---|---|
+| 5, 33 | the Redoubt's drudges (7, 192, 940) | 1 | under 0.01 | 0.01 to 0.04 | 19.8 |
+| 10, 51 | Male Tusker (11) | 4 | 0.08 | 0.55 | 30.6 |
+| 12, 61 | Tusker Crimsonback (1627) | 8 | 0.22 | 1.03 | 36.6 |
+| 20, 104 | Tusker Redeemer (22520) | 4 | 0.10 | 0.67 | 62.4 |
+
+**On the road** the guard uses the same line and the same pick (`AutopilotVitalsGuard`). With nothing held it holds no
+state up. Between two states the vitals keeper uses a kit or a drink, and with neither it lies him down: ACE gives
+back three times as much lying as standing (`Creature_Vitals.cs`).
+
+**His stamina.** At none ACE reads his power bar and his defense as 0 (`Player_Melee.cs` `PowerLevel`,
+`Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and each attack on him 1, whether it hits or
+not (`Player.TakeDamage`, `Player.OnEvade`).
+
+- **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
+  `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file. A mage's rest
+  follows her ground and her mana, and he has no mana half.
+- **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, or when the swings his
+  stamina pays for do not finish the creature and the drink fits whole (`StaminaNeed`).
+
+**The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
+of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
+
+- it plays a motion of 15.06 seconds and he can do nothing else in it, no kit, no drink and no swing;
+- a hit does not end it. More than 8 m from where he began, the server answers that he moved too far, and he sends it once
+  more;
+- it takes half his mana, and nothing he does in the field needs that;
+- it is refused while he is busy, after a fight with a player, where recalls are off, and when he is tied to no lifestone.
+
+So with attackers on him he goes only while his health outlasts those seconds. Under that he fights on and heals, and the
+log and the panel say so (`LosingRace`, `RecallWayOut.SecondsOf`). A trip waits for its lull as a mage's does.
+
+**After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
+the bot he goes on as a mage does.
+
+**What his blows take** is read by one rule (`BlowLog`). The server names the creature he hit and not its id. It was the one
+the server holds for him, when the name fits. The fight, the guard and the kill rate all read it there. The killing
+blow sends no damage, so it measures nothing.
+
+**No count yet.** He buys no kit and no drink, and no trip is made for one (`TODO(fighter-supplies)`): the log says so once
+in a session.
 
 ## What his hands hold
 
