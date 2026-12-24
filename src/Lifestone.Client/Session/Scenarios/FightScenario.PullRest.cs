@@ -65,6 +65,7 @@ public sealed partial class FightScenario
     private double _stretchAt = double.NaN;
     private uint _stretchMana;
     private uint _stretchStamina;
+    private int _stretchLieDowns;
     private double _cycleAt = double.NaN;
     private uint _cycleMana;
     private double _cycleDownSeconds;
@@ -206,7 +207,7 @@ public sealed partial class FightScenario
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), {(!standing && RestPolicy.PostureOf(session.State) == RestPosture.Lie ? "lying down" : "standing")} in peace, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
+                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), {InPeace(PullRestLies(session)).Words}, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
         _phase = Phase.PullRest;
         if (PullRestPressDue(session, clock) is >= 0 and var first)
         {
@@ -726,19 +727,29 @@ public sealed partial class FightScenario
 
     private RestPose PullRestPose => _pullRestPoseMade ??= new RestPose(_log, LogCategory, "rest:");
 
+    // The rest policy's posture; on the feet beside a creature in sight
+    private bool PullRestLies(IGameSessionView session) => !_pullRestStanding && RestPolicy.PostureOf(session.State) == RestPosture.Lie;
+
+    // A posture's words, and ACE's factor on stamina and health in it
+    private static (string Words, double Factor) InPeace(bool lies) =>
+        lies ? ("lying down in peace", PullRestRule.HealthStance(RestPosture.Lie)) : ("standing in peace", PullRestRule.HealthStance(RestPosture.Stand));
+
     /// <summary>A stretch of the wait begins: one line, and its start is kept for the rates.</summary>
     private void PullRestStretchBegins(IGameSessionView session, double clock)
     {
         PullRestPose.Begin();
+        _stretchLieDowns = PullRestPose.LieDowns;
+        var lies = PullRestLies(session);
+        var (words, factor) = InPeace(lies);
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out _stretchMana, out var manaMax);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out _stretchStamina, out var staminaMax);
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
         _stretchAt = clock;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(RestPolicy.PostureOf(session.State) == RestPosture.Lie ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE standing in peace: {VitalsPolicy.StaminaAtOne:0.##} stamina and {VitalsPolicy.HealthAtOne:0.##} health a second before her enchantments"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(lies ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE {words}: {VitalsPolicy.StaminaAtOne * factor:0.##} stamina and {VitalsPolicy.HealthAtOne * factor:0.##} health a second before her enchantments"));
     }
 
-    /// <summary>A stretch of the wait ends: one line with the seconds and the rates reached, set against ACE's standing rate.</summary>
+    /// <summary>A stretch of the wait ends: one line with the posture it was spent in, the seconds and the rates reached, set against ACE's rate in that posture.</summary>
     private void PullRestStretchEnds(IGameSessionView session, double clock)
     {
         if (double.IsNaN(_stretchAt))
@@ -749,11 +760,12 @@ public sealed partial class FightScenario
         var seconds = clock - _stretchAt;
         _stretchAt = double.NaN;
         _cycleDownSeconds += seconds;
+        var (words, factor) = InPeace(PullRestPose.LieDowns > _stretchLieDowns);
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         NoteRestStaminaRate(seconds, _stretchStamina, stamina, staminaMax); // M6 rest dance: the measured standing rate, against which the rest point weighs Revitalize Self
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: standing in peace, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {VitalsPolicy.StaminaAtOne:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: {words}, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {VitalsPolicy.StaminaAtOne * factor:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
     }
 
     /// <summary>
