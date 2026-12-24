@@ -65,14 +65,7 @@ public sealed partial class AutopilotSwordsmanTests
     [Fact]
     public void A_due_line_waits_for_quiet_and_then_his_fight_stops_for_the_pass()
     {
-        var (w, hands) = Swordsman(Den, atHome: false);
-        DirkAndShieldInHand(hands);
-        foreach (var spell in CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells))
-        {
-            w.Trip.Vendor.State.Self.Spellbook.Learn(spell.Id);
-        }
-
-        ArmourBuffLedger.For(w.Trip.View.State).MarkSeeded();
+        var (w, hands) = LineDue();
         var fights = new List<AutopilotF23Tests.RefreshingFight>();
         w.Factory.WrapFight = f =>
         {
@@ -83,10 +76,7 @@ public sealed partial class AutopilotSwordsmanTests
         var arrows = new List<AutopilotTransition>();
         autopilot.StateChanged = arrows.Add;
         w.Run(autopilot, a => a.State == AutopilotState.Fight, perFrame: _ => hands.Pump());
-        var at = w.Trip.View.State.Self.Position!.Value;
-        var r = w.Trip.Vendor.H.R;
-        var basis = ReducerHarness.Create(StandingCreature, ReducerHarness.Stamps(), ReducerHarness.Position(at.CellId, at.Frame.Origin.X + 22, at.Frame.Origin.Y, at.Frame.Origin.Z), name: "Tusker Guard");
-        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag, WeenieClassId = w.Ground.TargetWcids()[0] } }, isUpdate: false);
+        HostileStands(w, 22);
         var said = new List<PlainNow>();
         var until = w.Now + 60;
         w.Run(autopilot, _ => w.Now >= until, perFrame: a =>
@@ -105,6 +95,29 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Contains(arrows, a => a.To == AutopilotState.Upkeep && a.Why.StartsWith("buff-margin: ", StringComparison.Ordinal));
         Assert.All(fights, f => Assert.Empty(f.Asked));
         Assert.Equal("Seeing to his buffs.", autopilot.Plain.Doing);
+    }
+
+    /// <summary>The fight is asked to stop for the pass, and a creature comes while he empties the last corpse. The stop is taken back and he fights it; the pass comes at the next quiet.</summary>
+    [Fact]
+    public void A_creature_that_comes_before_the_fight_ends_takes_the_stop_back()
+    {
+        var (w, hands) = LineDue();
+        LastCorpse? fight = null;
+        w.Factory.WrapFight = f => fight = new LastCorpse(f, () => w.Now);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, _ => fight?.StopReason is not null, perFrame: _ => hands.Pump());
+        Assert.Equal(AutopilotScenario.BuffMargin, fight!.StopReason);
+
+        HostileStands(w, 20);
+        var until = w.Now + 30;
+        w.Run(autopilot, _ => w.Now >= until, perFrame: _ => hands.Pump());
+        Assert.Equal(AutopilotState.Fight, autopilot.State);
+        Assert.Null(fight.StopReason);
+        Assert.Contains(w.Lines, l => l.Contains("the stop for the buff pass is taken back: Tusker Guard 0x80000BD1 can attack within 24 m", StringComparison.Ordinal));
+
+        CreatureGone(w);
+        w.Run(autopilot, a => a.State == AutopilotState.Upkeep, perFrame: _ => hands.Pump());
+        Assert.Single(w.Factory.Fights);
     }
 
     /// <summary>The panel follows the hands through a pass, whichever station moves them.</summary>
@@ -167,5 +180,77 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.True(first > 0);
         Assert.Equal(["Seeing to his buffs.", "Putting away " + Both + ".", "Casting his buffs.", "Waiting for mana.", "Taking back " + Both + "."], doing[(first - 1)..(first + 4)]);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+    }
+
+    /// <summary>He stands in the ground, knows every line of his own, and none is on him.</summary>
+    private (ApWorld World, HandsServer Hands) LineDue()
+    {
+        var (w, hands) = Swordsman(Den, atHome: false);
+        DirkAndShieldInHand(hands);
+        foreach (var spell in CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells))
+        {
+            w.Trip.Vendor.State.Self.Spellbook.Learn(spell.Id);
+        }
+
+        ArmourBuffLedger.For(w.Trip.View.State).MarkSeeded();
+        return (w, hands);
+    }
+
+    /// <summary>A creature that can attack him.</summary>
+    private static void HostileStands(ApWorld w, float metres)
+    {
+        var at = w.Trip.View.State.Self.Position!.Value;
+        var r = w.Trip.Vendor.H.R;
+        var basis = ReducerHarness.Create(StandingCreature, ReducerHarness.Stamps(), ReducerHarness.Position(at.CellId, at.Frame.Origin.X + metres, at.Frame.Origin.Y, at.Frame.Origin.Z), name: "Tusker Guard");
+        r.Reducer.OnCreateObject(r.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x10, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag, WeenieClassId = w.Ground.TargetWcids()[0] } }, isUpdate: false);
+    }
+
+    /// <summary>A scripted fight whose safe point comes four seconds after the stop is asked.</summary>
+    private sealed class LastCorpse(ScriptedFight inner, Func<double> now) : IStationRun, IStoppableFight
+    {
+        private double _askedAt;
+
+        public string Name => inner.Name;
+
+        public string Stage => inner.Stage;
+
+        public string? Failure => inner.Failure;
+
+        public double? WhereMaxMetres => null;
+
+        public long Unmatched => 0;
+
+        public bool Ok => inner.Ok;
+
+        public int Kills => inner.Kills;
+
+        public FightStopReason? StopReason { get; private set; }
+
+        public void RequestStop(FightStopReason reason)
+        {
+            if (StopReason is null)
+            {
+                (StopReason, _askedAt) = (reason, now());
+            }
+        }
+
+        public bool WithdrawStop(FightStopReason reason)
+        {
+            var asked = StopReason == reason;
+            StopReason = asked ? null : StopReason;
+            return asked;
+        }
+
+        public ScenarioStatus Step(IGameSessionView session, double at)
+        {
+            if (StopReason is { } reason && now() - _askedAt >= 4)
+            {
+                inner.RequestStop(reason);
+            }
+
+            return inner.Step(session, at);
+        }
+
+        public string VerdictFields() => inner.VerdictFields();
     }
 }

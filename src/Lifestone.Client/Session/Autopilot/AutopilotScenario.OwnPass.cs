@@ -158,6 +158,42 @@ public sealed partial class AutopilotScenario
         !session.State.Policy.Role.CastsInTheField ? SwapQuiet.Blocks(session, session.Clock.Now) : HostileInReach(out var what) ? what : null;
 
     /// <summary>
+    /// True when the upkeep's pass goes before the keeper's: a role that swings heals from its pack or by lying down for minutes, and the quiet the pass needs may not last them. The keeper's pass follows it, before the fight.
+    /// </summary>
+    private bool PassGoesFirst(AutopilotState state) => state == AutopilotState.Upkeep && _session is { } session && !session.State.Policy.Role.CastsInTheField;
+
+    /// <summary>
+    /// Takes back the stop asked for a pass when what the pass waits for is gone before the fight's safe point, so what came while the last corpse was emptied is fought. The lines are due again at the next quiet. A role that casts in the
+    /// field is never stopped for a pass that waits.
+    /// </summary>
+    private bool PassStopTakenBack(IGameSessionView session, IStoppableFight fight)
+    {
+        if (session.State.Policy.Role.CastsInTheField || fight.StopReason != BuffMargin || PassWaits(session) is not { } what || !fight.WithdrawStop(BuffMargin))
+        {
+            return false;
+        }
+
+        _fightStop = null;
+        _log.Info(LogCategory, $"autopilot fight: the stop for the buff pass is taken back: {what}: {session.State.Policy.Role.Title} fights on");
+        return true;
+    }
+
+    /// <summary>
+    /// True when a fight-back that stands in for the upkeep goes on as the hunt, for a role that swings: at its lull something can still reach him, so the pass could not run, and he would leave a creature half dead to rest beside it.
+    /// </summary>
+    private bool FightBackGoesOn(AutopilotState standsFor)
+    {
+        if (standsFor != AutopilotState.Upkeep || _session is not { } session || session.State.Policy.Role.CastsInTheField || PassWaits(session) is not { } what)
+        {
+            return false;
+        }
+
+        _keeperBack = null;
+        _log.Info(LogCategory, $"autopilot keeper: the lull came ({LastHitNow()}), but {what}: the upkeep waits, and the fight-back goes on as the hunt");
+        return true;
+    }
+
+    /// <summary>
     /// True while a role that swings rests before its next pull. A pass in the middle would end the rest, and the fight after it would not take it up again: it asks by the first line, not by the one a rest goes to. The rest is over
     /// long before the line lapses.
     /// </summary>

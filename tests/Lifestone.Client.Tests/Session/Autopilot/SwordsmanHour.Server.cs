@@ -82,7 +82,7 @@ internal sealed partial class SwordsmanHour
     /// <summary>The kits he still holds.</summary>
     public int Kits => _kits.Count;
 
-    /// <summary>What was wrong: his hands at a swing, or his health at 0.</summary>
+    /// <summary>What was wrong: his hands or a lapsed line of his own at a swing, a rest beside a creature, or his health at 0.</summary>
     public List<string> Wrong { get; } = [];
 
     private GameStateReducer Reducer => _r.H.R.Reducer;
@@ -241,6 +241,7 @@ internal sealed partial class SwordsmanHour
         }
 
         Swings++;
+        Wrong.AddRange(Casts.GroupBy(c => (c.Spell, c.On)).Where(l => Now - l.Last().At > _spells[l.Key.Spell].Duration).Select(l => string.Create(CultureInfo.InvariantCulture, $"{Now:0.0}: swings without {_spells[l.Key.Spell].Name}")));
         (_charging, _swinging) = (false, true);
         Stamina(-1);
         Motion(new ServerMotionState { MovementType = MovementType.Interpreted, Stance = Stance, Style = Stance, Forward = ThrustLow, MotionFlags = MotionFlags.StickToObject, StickyGuid = _held });

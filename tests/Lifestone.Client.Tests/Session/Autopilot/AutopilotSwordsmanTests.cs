@@ -227,6 +227,60 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : 
         Assert.Equal(40, hits); // the blows were over before he left
     }
 
+    /// <summary>His hunt stops at the ground's health line for a heal in place only when his own rest before a pull begins under that line: else the rest comes first, in the fight itself.</summary>
+    [Theory]
+    [InlineData(50, false)]
+    [InlineData(30, false)]
+    [InlineData(29, true)]
+    public void The_health_line_stops_his_hunt_only_when_his_rest_would_not_come_first(int restsUnder, bool stops)
+    {
+        var (w, hands) = Hurt(restsUnder);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, a => a.State == AutopilotState.Fight, perFrame: _ => hands.Pump());
+        var until = w.Now + (2 * AutopilotScenario.UpkeepCheckSeconds);
+        w.Run(autopilot, a => a.State != AutopilotState.Fight || w.Now >= until, perFrame: _ => hands.Pump());
+
+        Assert.Equal(stops ? AutopilotState.Upkeep : AutopilotState.Fight, autopilot.State);
+        Assert.Equal(stops, w.Lines.Any(l => l.Contains("health 1 of 5 is under the 30% floor", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// He is hit while he heals in place, and he fights back, under the retreat line of 50 % too: his way home takes too long to be the answer to a hit. Over that line the fight ends at the lull and he heals on only when nothing can
+    /// reach him: beside a creature that has missed him for ten seconds he goes on hunting.
+    /// </summary>
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(3, false)]
+    [InlineData(2, true)]
+    public void A_hit_in_a_heal_in_place_is_fought_back_and_the_fight_goes_on_while_something_can_reach_him(uint health, bool near)
+    {
+        var (w, hands) = Hurt(restsUnder: 29);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var arrows = new List<AutopilotState>();
+        w.Run(autopilot, a => a.State == AutopilotState.Upkeep, perFrame: _ => hands.Pump());
+        autopilot.StateChanged = a => arrows.Add(a.To);
+        w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(2, 2, health)); // the heal is under way
+        HostileStands(w, 2);
+        CreatureHits(w);
+        var until = w.Now + 2;
+        w.Run(autopilot, _ => w.Now >= until, perFrame: _ => hands.Pump());
+        Assert.Equal([AutopilotState.Fight], arrows);
+        if (health == 2)
+        {
+            return; // under the line the retreat rule decides how the fight ends
+        }
+
+        if (!near)
+        {
+            CreatureGone(w);
+        }
+
+        until = w.Now + HostileWatch.AttackQuietSeconds + 5;
+        w.Run(autopilot, _ => arrows.Count > 1 || w.Now >= until, perFrame: _ => hands.Pump());
+        Assert.Equal(near ? [AutopilotState.Fight] : [AutopilotState.Fight, AutopilotState.Upkeep], arrows);
+        Assert.Equal(near, w.Lines.Any(l => l.Contains("the upkeep waits, and the fight-back goes on as the hunt", StringComparison.Ordinal)));
+    }
+
     /// <summary>
     /// A walk asks what the hunt asks. Under blows his health does not last, the leave rule keeps him on the walk and the leg's own retreat is told why; the mage's way home is a spell, and a leg reads nothing of it here.
     /// </summary>
@@ -353,6 +407,16 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : 
         Assert.Single(w.Lines, l => l.StartsWith(AutopilotScenario.OwnPassPrefix, StringComparison.Ordinal));
         Assert.DoesNotContain(w.Trip.Vendor.R.H.Net.Sends, s => s.Kind == FakeSendKind.ChangeCombatMode && s.Amount == CombatModes.Magic);
         Assert.Equal("Training Dirk + Round Shield", hands.Hands);
+    }
+
+    /// <summary>He starts in the ground with 1 of 5 health and nothing near, and rests before a pull under <paramref name="restsUnder"/> % of it.</summary>
+    private (ApWorld World, HandsServer Hands) Hurt(int restsUnder)
+    {
+        var (w, hands) = Swordsman(Temple, atHome: false);
+        w.Trip.Vendor.State.Policy = Policies.Of("plays_as = fighter", "own_buffs = off", $"pull_rest_health_percent = {restsUnder}");
+        DirkAndShieldInHand(hands);
+        w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(1, 2, 1));
+        return (w, hands);
     }
 
     /// <summary>Every line of the round he asks of the bot is up on him.</summary>

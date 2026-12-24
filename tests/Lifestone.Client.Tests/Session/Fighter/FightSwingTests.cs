@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -447,6 +448,33 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.False(rig.ServerHolds);
         Assert.False(held, "the fight ended while the server held its target" + rig.Tail(60));
         Assert.True(rig.LineAt("over, Stopped") > 0, rig.Tail(60));
+    }
+
+    /// <summary>A stop waits until the last corpse is emptied. Taken back before that, the hunt goes on. A stop asked for something else stays, and one that has ended the fight can not be taken back.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void A_stop_taken_back_before_the_last_corpse_is_emptied_leaves_the_hunt_going(bool takenBack, int kills)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(kills: 2) with { Loot = true }, ready: r =>
+        {
+            r.CorpseLoot = [("Pyreal", 273, 0x40, 50)];
+            Slave(r, First, 3);
+            Slave(r, Second, 6);
+        });
+        Assert.True(rig.RunUntil(() => rig.Kills == 1, 60), rig.Tail(60));
+        rig.Fight.RequestStop(AutopilotScenario.BuffMargin);
+        rig.Run(0.2);
+        Assert.False(rig.Fight.WithdrawStop(FightStopReason.ForcedTrip));
+        Assert.Equal(AutopilotScenario.BuffMargin, rig.Fight.StopReason);
+        Assert.True(!takenBack || rig.Fight.WithdrawStop(AutopilotScenario.BuffMargin), rig.Tail(60));
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal(kills, rig.Kills);
+        Assert.False(rig.Fight.WithdrawStop(AutopilotScenario.BuffMargin));
     }
 
     [Fact]

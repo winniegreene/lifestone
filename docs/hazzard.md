@@ -395,7 +395,9 @@ them, it lies him down. ACE gives back three times as much lying as standing (`C
 
 **With an empty pack** he fights on. The guard reads the race with no heal, and only a race that is lost asks for the way
 home: he buys no kit yet, so having none is his usual state and no danger beside a creature that scratches him
-(`RetreatInput.PackHeals`). No line of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
+(`RetreatInput.PackHeals`). A mage's hunt stops at a health line for a heal in place. His does not when the rest before a
+pull begins at that line or over it: with nothing in sight he lies down where he is (`AutopilotScenario.UpkeepDue`). No line
+of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
 
 **His stamina.** At none ACE reads his power bar and his defense as 0 (`Player_Melee.cs` `PowerLevel`,
 `Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and each attack on him 1, whether it hits or
@@ -404,7 +406,7 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
   under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
-  her mana, and he has no mana half.
+  her mana, and he has no mana half. What ends it early, a hit or a creature in sight, holds until he is on his feet.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
   the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
 - **Whether he can win** counts it, for a group before he goes to it and for the creatures on him now ("How many at once",
@@ -421,7 +423,12 @@ of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
 
 So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard, the
 keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and the
-panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the
+panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`).
+
+He stays as well when the creatures on him fall before the command would be over and his health and his stamina outlast
+them, for they would have longer at him while he leaves (`LosingRaceAnswer.KillsBeforeWayOut`). With 28 health at level 14
+one Tusker Crimsonback takes 1.2 of it and two take 3.4, and he dies in none of 2,000 fights (`fight-sim packs`). What the
+dead took is no loss that goes on: with none left alive on him he rests (`LosingRaceInput.LossIsOver`). The guard reads the
 race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
 needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). Over the line it counts the kit or the drink he holds
 at what it gives him on the line, where he will use it: a kit gives a whole man nothing. A trip waits for its lull as a mage's
@@ -437,7 +444,8 @@ the bot he goes on as a mage does.
 
 **What his blows take** is read by one rule (`BlowLog`). The server names the creature he hit and not its id. It was the one
 the server holds for him, when the name fits. The fight, the guard and the kill rate all read it there. The killing
-blow sends no damage, so it measures nothing.
+blow sends no damage, so it measures nothing. The seconds between two blows are a swing's only on one creature: the way to
+the next is not counted (`KillRate`).
 
 **No count yet.** He buys no kit and no drink, and no trip is made for one (`TODO(fighter-supplies)`): the log says so once
 in a session.
@@ -518,9 +526,11 @@ lines left are due again when it is back.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
-it is quiet, and until then the panel says why the buffs wait. A rest before a pull goes to its end first, since the fight
-after the pass would not take it up again. What attacks in the middle ends the pass: he takes weapon and shield back and
-fights, and the rest is cast later.
+it is quiet, and until then the panel says why the buffs wait. A creature that comes before the fight is at its safe point
+takes the stop back, and he fights it (`IStoppableFight.WithdrawStop`). A rest before a pull goes to its end first, since the
+fight after the pass would not take it up again. The pass goes before the keeper's heal, which without a kit is minutes of
+rest, and that follows it. What attacks in the middle ends the pass: he takes weapon and shield back and fights, and the rest
+is cast later. That fight goes on as the hunt when at its lull something can still reach him.
 
 **A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
 an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
 using Lifestone.Tests.Shared.Net;
@@ -24,40 +25,49 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
 
     public void Dispose() => ComponentNeeds.Shared.StatePlan(_before);
 
-    [RequiresDatsFact]
-    public void An_hour_of_his_hunt_at_level_twelve()
+    [RequiresDatsTheory]
+    [InlineData(new[] { 20, 2 }, 1)]
+    [InlineData(new[] { 2 }, 0)] // he buys none, so an empty pack is his usual state
+    public void An_hour_of_his_hunt_at_level_twelve(int[] kits, int left)
     {
         using var dats = DatSet.Open();
-        using var hour = new SwordsmanHour(dats, output);
+        using var hour = new SwordsmanHour(dats, output, kits);
 
         hour.Run(() => hour.WayOut, 300);
         Assert.True(hour.WayOut, "he never came to the way out of town");
-        var left = hour.Now;
+        var began = hour.Now;
         hour.Run(() => false, Hour);
         output.WriteLine(hour.Table());
-        output.WriteLine("the hour's log: cache/swordsman-hour.log");
-        File.WriteAllLines(Path.Combine(Directory.CreateDirectory(Path.Combine(RepositoryFiles.Root, "cache")).FullName, "swordsman-hour.log"), hour.Log.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.At:0.0} [{l.Category}] {l.Text}")));
+        output.WriteLine($"the hour's log: cache/swordsman-hour-{left}.log");
+        File.WriteAllLines(Path.Combine(Directory.CreateDirectory(Path.Combine(RepositoryFiles.Root, "cache")).FullName, $"swordsman-hour-{left}.log"), hour.Log.Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.At:0.0} [{l.Category}] {l.Text}")));
 
-        Assert.True(hour.Now - left > Hour - (2 * SwordsmanHour.Frame) && hour.Autopilot.StopName is null, $"the job ended after {hour.Now - left:0} s: {hour.Autopilot.StopName}");
+        Assert.True(hour.Now - began > Hour - (2 * SwordsmanHour.Frame) && hour.Autopilot.StopName is null, $"the job ended after {hour.Now - began:0} s: {hour.Autopilot.StopName}");
         Assert.DoesNotContain(hour.Log, l => l.Text.StartsWith("watchdog:", StringComparison.Ordinal) || l.Text.Contains("Not explained yet", StringComparison.Ordinal));
         Assert.Empty(hour.Wrong);
         Assert.Equal((0, 0), (hour.Swallowed, hour.TooBusy)); // nothing the server swallows or refuses
         Assert.DoesNotContain(hour.SentWhileHeld.Keys, k => k is not (FakeSendKind.UseWithTarget or FakeSendKind.CancelAttack or FakeSendKind.RaiseAttribute or FakeSendKind.RaiseVital or FakeSendKind.RaiseSkill
             or FakeSendKind.QueryHealth or FakeSendKind.Identify)); // and nothing that costs him the swing under way
         Assert.True(hour.LongestIdle.Seconds <= NamedWait, $"he stood {hour.LongestIdle.Seconds:0.0} s until {hour.LongestIdle.At:0}");
-        Assert.Equal(1, hour.Kits); // the one that was nearly used up is gone
+        Assert.Equal(left, hour.Kits); // the one that was nearly used up is gone
 
-        var role = CharacterRole.Fighter;
-        Assert.NotEmpty(hour.Rests);
-        Assert.All(hour.Rests, r => Assert.True(r.From < role.PullRest!.StaminaPercent / 100.0 && r.To >= role.PullRest.UntilPercent / 100.0, $"the rest at {r.At:0} went from {r.From:P0} to {r.To:P0}"));
+        // a rest of the hunt begins under one of his two lines, one before a station under what the station asks; it goes on until both bars are over the line it ends at
+        var lines = CharacterRole.Fighter.PullRest!;
+        Assert.Contains(hour.Rests, r => !r.Cut);
+        Assert.All(hour.Rests, r =>
+        {
+            var state = hour.States.Last(s => s.At <= r.At);
+            var health = state.State == AutopilotState.Fight && r.At - state.At > 1 ? lines.HealthPercent : JourneyPlans.FightHealthPercent;
+            Assert.True(r.From.Stamina < lines.StaminaPercent / 100.0 || r.From.Health < health / 100, $"the rest at {r.At:0} began at {r.From}");
+            Assert.True(r.Cut || Math.Min(r.To.Stamina, r.To.Health) >= lines.UntilPercent / 100.0, $"the rest at {r.At:0} ended at {r.To}");
+        });
 
-        // each line on his armour and on his shield before it lapses; in the ground not before its margin, at home whenever his mana pays for it
-        var lines = hour.Casts.GroupBy(c => (c.Spell, c.On)).ToArray();
-        Assert.Equal(4, lines.Length);
-        Assert.All(lines, l =>
+        // each line on his armour and on his shield is cast again (he never swings without it, SwordsmanHour.Wrong), in the ground not before its margin, at home whenever his mana pays for it
+        var own = hour.Casts.GroupBy(c => (c.Spell, c.On)).ToArray();
+        Assert.Equal(4, own.Length);
+        Assert.All(own, l =>
         {
             Assert.True(l.Count() >= 2, "a line of his own was cast once");
-            Assert.All(l.Zip(l.Skip(1)), pair => Assert.InRange(pair.Second.At - pair.First.At, pair.Second.State == AutopilotState.Upkeep ? LineSeconds - Margin : 0, LineSeconds));
+            Assert.All(l.Zip(l.Skip(1)), pair => Assert.True(pair.Second.State != AutopilotState.Upkeep || pair.Second.At - pair.First.At >= LineSeconds - Margin, $"a line cast at {pair.First.At:0} was cast again at {pair.Second.At:0}"));
         });
 
         // the pack at its top line brings him home, and he hunts again after the sale

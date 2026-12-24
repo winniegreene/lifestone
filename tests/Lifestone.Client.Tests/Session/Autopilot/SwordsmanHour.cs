@@ -61,17 +61,22 @@ internal sealed partial class SwordsmanHour : IDisposable
     private int _wave;
     private double _quietSince = double.NaN;
 
-    /// <summary>What comes at him in the ground, round and round: after so many quiet seconds, so many at once.</summary>
+    /// <summary>
+    /// What comes at him in the ground, round and round: after so many quiet seconds, so many at once. Creatures stand in their place while he lies down, but for the one that comes upon him.
+    /// </summary>
     private static readonly Wave[] Timetable =
     [
         new(15, 1), new(20, 1), new(10, 2), new(25, 1, Leaves: true), new(15, 2), new(30, 1), new(10, 1), new(20, 2),
         .. Enumerable.Repeat(new Wave(0, 2), 8), // no pause between them: his stamina runs down
-        new(40, 1), new(15, 2), new(20, 1), new(10, 1, Leaves: true),
+        new(40, 1, Wakes: true), new(15, 2), new(20, 1), new(10, 1, Leaves: true),
     ];
 
-    private readonly record struct Wave(double After, int Count, bool Leaves = false);
+    private readonly record struct Wave(double After, int Count, bool Leaves = false, bool Wakes = false);
 
-    public SwordsmanHour(DatSet dats, ITestOutputHelper output)
+    /// <param name="dats">The dats.</param>
+    /// <param name="output">Where the test writes.</param>
+    /// <param name="kits">The uses left in each healing kit he starts with; the last lies on top.</param>
+    public SwordsmanHour(DatSet dats, ITestOutputHelper output, params int[] kits)
     {
         (_dats, _output) = (dats, output);
         _w = new ApWorld(Key, output, held: _ => 0);
@@ -118,9 +123,9 @@ internal sealed partial class SwordsmanHour : IDisposable
             _hands.Give(item);
         }
 
-        foreach (var uses in new[] { 20, 2 })
+        foreach (var uses in kits)
         {
-            // SELECT type, value FROM weenie_properties_int WHERE object_Id = 628 AND type IN (89, 90, 91): it boosts health by 50 and has 20 uses; the one on top is nearly used up
+            // SELECT type, value FROM weenie_properties_int WHERE object_Id = 628 AND type IN (89, 90, 91): it boosts health by 50 and has 20 uses
             _kits[_hands.Give(SwordsmanSheet.HealingKit with { Flags = Remedies.HealerFlag, Ints = new Dictionary<uint, int> { [89] = 2, [90] = 50, [91] = 20, [92] = uses } })] = uses;
         }
 
@@ -269,6 +274,7 @@ internal sealed partial class SwordsmanHour : IDisposable
 
         _quietSince = double.IsNaN(_quietSince) ? Now : _quietSince;
         var wave = Timetable[_wave % Timetable.Length];
+        _quietSince += _posture.Lies && !wave.Wakes ? Frame : 0;
         if (Now - _quietSince < wave.After)
         {
             return;
