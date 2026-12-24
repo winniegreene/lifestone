@@ -52,18 +52,20 @@ public static class BuffProfiles
         ArenaProfile.FightExtras);
 
     /// <summary>
-    /// The swordsman's buff profile (<see cref="CharacterRole.Fighter"/>): the climbers' lines in the climbers' order, each learned by play, with Heavy Weapon Mastery where theirs has War Magic Mastery. The war spells, the lines cast on a
-    /// caster in hand and Mana Conversion's mastery are left out: he trains neither skill. It teaches nothing.
+    /// The swordsman's buff profile (<see cref="CharacterRole.Fighter"/>): the climbers' lines in the climbers' order, each learned by play, with Heavy Weapon Mastery where theirs has War Magic Mastery. The war spells and the lines cast on a
+    /// caster in hand are left out, and so are the lines that serve only his casts: the masteries of magic and Mana Renewal. Each would put his weapon away and change no blow. Beside the buffs are the two lines that turn his health into
+    /// stamina and give the health back (docs/hazzard.md, "His stamina"). It teaches nothing.
     /// </summary>
-    public static IBuffProfile Swordsman { get; } = SwordsmanOf(Climber, Fighter.FighterProfile.Brawler.WeaponMastery with { ByPlay = true });
+    public static IBuffProfile Swordsman { get; } = SwordsmanOf(Climber, Fighter.FighterProfile.Brawler.WeaponMastery with { ByPlay = true }, [Fighter.FighterProfile.HealthToStamina, Fighter.FighterProfile.Brawler.HealSelf]);
 
-    private static BuffProfile SwordsmanOf(IBuffProfile climber, ProfileLine weaponMastery)
+    private static BuffProfile SwordsmanOf(IBuffProfile climber, ProfileLine weaponMastery, IReadOnlyList<ProfileLine> life)
     {
-        const string War = "War Magic Mastery Self", Conversion = "Mana Mastery Self";
+        const string War = "War Magic Mastery Self";
+        string[] forCasts = ["Creature Enchantment Mastery Self", "Life Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self"];
         IEnumerable<ProfileLine> His(IEnumerable<ProfileLine> lines) => lines
-            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && l.Name != Conversion)
+            .Where(l => l.Role is not (ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand) && !forCasts.Contains(l.Name))
             .Select(l => l.Name == War ? weaponMastery : l);
-        return new BuffProfile("swordsman", [.. His(climber.Lines)], [.. His(climber.BuffOrder).Select(l => l.Name)], []);
+        return new BuffProfile("swordsman", [.. His(climber.Lines), .. life.Select(l => l with { ByPlay = true })], [.. His(climber.BuffOrder).Select(l => l.Name)], []);
     }
 }
 

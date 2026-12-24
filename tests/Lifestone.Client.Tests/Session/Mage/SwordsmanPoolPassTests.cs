@@ -235,12 +235,12 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
     [Fact]
     public void His_body_armour_and_his_protections_are_weighed_with_the_armour_lines()
     {
-        var t = Rig(mana: 400, max: 400, [("Mana Renewal Self", 3), ("Armor Self", 3), (Impenetrability, 3), ("Bludgeon Protection Self", 3), ("Acid Protection Self", 3)], ground: Bludgeon);
+        var t = Rig(mana: 400, max: 400, [("Regeneration Self", 3), ("Armor Self", 3), (Impenetrability, 3), ("Bludgeon Protection Self", 3), ("Acid Protection Self", 3)], ground: Bludgeon);
 
         t.Run(t.Pass());
 
         Dump(t);
-        Assert.Equal([Impenetrability, "Bludgeon Protection Self", "Armor Self", Impenetrability, "Mana Renewal Self"], Casts(t).Select(c => c.Line));
+        Assert.Equal([Impenetrability, "Bludgeon Protection Self", "Armor Self", Impenetrability, "Regeneration Self"], Casts(t).Select(c => c.Line));
     }
 
     /// <summary>Lines are left over, and he has stamina, the spells that turn it into mana, and potions: the pass ends with all of his stamina, and nothing is drunk.</summary>

@@ -92,9 +92,9 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
     [InlineData("pack", "Academy Dirk", "swap:unwield-weapon", Armed, 0)]
     [InlineData("wield", "Training Wand", "swap:wield-caster", Armed, 0)]
     [InlineData("mode", "8", "swap:magic-mode", Armed, 0)]
-    [InlineData("pack", "Training Wand", "swap:unwield-caster", "Training Wand", 44)]
-    [InlineData("wield", "Academy Dirk", "swap:wield-weapon", "", 44)]
-    [InlineData("wield", "Round Shield", "swap:wield-shield", "Academy Dirk", 44)]
+    [InlineData("pack", "Training Wand", "swap:unwield-caster", "Training Wand", 40)]
+    [InlineData("wield", "Academy Dirk", "swap:wield-weapon", "", 40)]
+    [InlineData("wield", "Round Shield", "swap:wield-shield", "Academy Dirk", 40)]
     public void A_step_the_server_refuses_ends_the_pass_by_name_and_a_start_puts_the_hands_right(string kind, string what, string failure, string hands, int casts)
     {
         var t = new SwordsmanPassRig();

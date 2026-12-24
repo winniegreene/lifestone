@@ -117,8 +117,9 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
   Enchantment always asks. The `sword` round casts the other two lines; `all` and `tusker` cast Armor Self only. One
   failed stop at the bot does not change that: a rank is never taken back, so the round counts until a whole buff cycle
   (45 minutes) has passed without it (`BuffBotCover.CountedOn`).
-- **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own where it
-  does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs` 543-548).
+- **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own Focus and
+  Willpower where it does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs`
+  543-548).
 - **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
   the dear one: the server charges it by the clothing and armour he wears (`Creature.CalculateManaUsage`,
   `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With seven pieces on,
@@ -132,19 +133,28 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 
 | The bot's round | II | III | IV |
 |---|---|---|---|
-| `sword` | Item at 5 | Item at 18 | Item at 30, or at 26 with his own Item Enchantment Mastery up |
+| `sword` | Item at 5 | Item at 18 | Item at 30 |
 | `all`, `tusker` | from creation | Item at 10 | Item at 20, Creature at 26 |
-| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
+| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 33 and 34 with his own Focus and Willpower up, and Item at 35 |
 
 With no round of the bot the rule reads his whole mana as his bare Self, 14 at level 9 and 27 at 17. That holds neither
 Impenetrability II (36 on four pieces) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log
 names each level that waits for mana (`xp: push: ... waits`). The helm of his first armour adds 15 (Willpower Self II), and
 the rule does not count what a worn piece casts on him (`BuffReach.TryStandingMaximum`).
 
-**The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile,
-each level when he lands it three times in four on the skill the round leaves him. Under the `sword` round that is
-Impenetrability II at 5, III at 18 and IV at 28, and his own school masteries from 26. Heavy Weapon Mastery Self stands
-in the scrivener catalog as a line only his role learns (`role_lines`).
+**The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile
+and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a
+recall or a mana line is never planned, whichever rule files the shop's scrolls (`CharacterRole.Casts`,
+`EverySpellVerdict.NotCast`). Each level is due when he lands it three times in four on the skill the round leaves him.
+Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the two life lines I at 9, II at 10,
+III at 24 and IV at 38 (`SwordsmanLearnPlanTests`). Heavy Weapon Mastery Self and Health to Stamina Self stand in the
+scrivener catalog as lines only his role learns (`role_lines`).
+
+**The lines that serve only his casts are not his:** the three magic masteries, Mana Mastery and Mana Renewal
+(`BuffProfiles.Swordsman`). Each asks for the wand in his hand and changes no blow. Without them an hour at level 32 under
+the `sword` round has 8 passes for 11 and 34 s for 50 ("His own buffs"). Item Enchantment Mastery would bring Impenetrability
+IV two levels sooner: at 28 its chance is 0.83 with the mastery and 0.26 without, where III has 0.92. No armour line falls
+under 0.75 as a whole, and a blow over the hour is the same within 0.1 of a point.
 
 **What waits for a figure.**
 
@@ -154,10 +164,6 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
-- **His own lines that change no blow.** Mana Renewal and his three magic masteries are cast last, and at level 32 under the
-  `sword` round they still take 8 of 17 casts: the pool waits for them too, so Bludgeon Bane at the shield stands for half of
-  the hour. Without them the hour has 6 passes for 11 and 40 s for 50, and a blow keeps 1.3% of its damage for 1.2% ("His
-  own buffs"). Whether his profile keeps them is open.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -559,10 +565,11 @@ and he goes on with the dirk he has. A mage's oil is used on her first town trip
 The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
 Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
 
-**One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs"). Nothing else of his is
-a cast (`CharacterRole.CastsInTheField`), so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for
-another reason buys the scrolls, and the tapers and scarabs his own buffs burn until the next planned one (`BurnPlan`). The
-Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
+**One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs") and for the spell that
+turns his health into stamina ("His stamina"). He casts nothing as he stands in the field (`CharacterRole.CastsInTheField`),
+so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason buys the scrolls, and the
+tapers and scarabs his own casts burn until the next planned one (`BurnPlan`). The Platinum Scarab the bot asks for from
+level 60 is stocked as a mage's is.
 
 One more thing asks for a caster in the hand and fails by name for him: lighting a piece of gear (`GearActivation`). He
 learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home. So a quest with a recall
@@ -613,8 +620,8 @@ spell counts while the server has it on the piece: it goes with the last of the 
 the mean over the damage types they deal. The blow meets the armour of the pieces, the shield, and his resistance. Of the
 shield the server counts no more than his Shield skill, and half of it while the skill is only trained
 (`Creature_Combat.cs` `GetShieldMod`). A line that takes nothing off a blow is not due: a bane against damage nothing on his
-ground deals, or more armour on a shield that is over that cap. The lines that change no blow at all come last: his magic
-masteries and Mana Renewal. The log names the due lines as a pass begins, each with its price and its worth.
+ground deals, or more armour on a shield that is over that cap. The lines that change no blow at all come last: with no
+round, his attributes and his regenerations. The log names the due lines as a pass begins, each with its price and its worth.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
@@ -640,7 +647,7 @@ back as long. A fizzle holds nothing back, nor do a wand or room he lacks: his l
 Round Shield, in the ground of his level, whose creatures bludgeon (`SwordsmanOwnBuffsTests` prints it). The armour casts
 its own spells on him, 15 points on each of his six attributes ("His first armour"); under the round its stronger ones
 count instead. Each cast takes the server's own seconds and none fizzles. Mana comes back at its base rate of 1 in 5 s,
-whatever his stance (`Creature_Vitals.cs` `GetStanceMod`), times his own Mana Renewal. A blow is the share of its damage
+whatever his stance (`Creature_Vitals.cs` `GetStanceMod`). A blow is the share of its damage
 that armour, shield and resistance let through (`BlowFactor`), as he stands before the first pass and as the mean over the
 hour.
 
@@ -648,10 +655,10 @@ hour.
 |---|---|---|---|---|---|---|---|
 | 5 | 9 | 9 | 30 | 5 | 3.7%, 2.1% | Impenetrability II 91%, Bludgeon Bane II 97% | Impenetrability II 100% |
 | 5, with no round | 0 | 0 | 0 | | 20.7% | none | none |
-| 18 | 9 | 12 | 39 | 7 | 3.7%, 1.5% | Impenetrability III 85%, Bludgeon Bane III 93%, Mana Renewal II 100% | Impenetrability III 100% |
-| 18, with no round | 6 | 9 | 25 | 7 | 20.7%, 12.1% | Mana Renewal II 97% | Impenetrability II 100%, Bludgeon Bane II 100% |
-| 32 | 11 | 17 | 50 | 8 | 3.7%, 1.2% | Impenetrability III, later IV, 86%, Bludgeon Bane III, later IV, 99%, Mana Renewal IV 63%, the three masteries III 63 to 71% | Impenetrability III, later IV, 100%, Bludgeon Bane III 50% |
-| 32, with no round | 12 | 19 | 54 | 8 | 18.4%, 5.6% | Impenetrability III 81%, Bludgeon Bane III 91%, Mana Renewal III 60%, the three masteries III 60 to 71% | Impenetrability III 100%, Bludgeon Bane III 100% |
+| 18 | 9 | 9 | 34 | 6 | 3.7%, 1.5% | Impenetrability III 86%, Bludgeon Bane III 96% | Impenetrability III 100% |
+| 18, with no round | 3 | 6 | 18 | 7 | 20.7%, 12.1% | none | Impenetrability II 100%, Bludgeon Bane II 100% |
+| 32 | 8 | 8 | 34 | 6 | 3.7%, 1.1% | Impenetrability IV 83%, Bludgeon Bane IV 94% | Impenetrability IV 100% |
+| 32, with no round | 8 | 11 | 39 | 8 | 18.4%, 5.6% | Impenetrability III 83%, Bludgeon Bane III 91% | Impenetrability III 100%, Bludgeon Bane III 100% |
 
 - **He keeps all of his stamina:** 55, 112 and 189 at the three levels under the round, at the end of the hour as at its
   beginning, with none coming back.

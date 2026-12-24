@@ -206,7 +206,7 @@ public static class ScrivenerLearnPlan
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="ground">The rung's ground, or null to read it from the catalog of grounds (<see cref="PlayedGround"/>).</param>
     /// <param name="orderLines">M6 item 14: the travel lines an order adds (<see cref="DenRunLines"/>), first in the list, or null: none. M6 14 the element line: also the bolt lines a job needs (<see cref="JobBolt.Needs"/>), learned by the same rule as the rung's.</param>
-    /// <param name="role">The role that learns them: a buff line it does not cast on itself (<see cref="CharacterRole.Casts"/>) is left out, and the travel lines of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>). Null (the default): the war mage's, whose profile casts every one the catalog lists.</param>
+    /// <param name="role">The role that learns them: a buff line it does not cast on itself (<see cref="CharacterRole.Casts"/>) is left out. A role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>) learns what it casts on itself and nothing else: a recall in its book would be tried on every way home. Null (the default): the war mage's, whose profile casts every one the catalog lists.</param>
     public static IReadOnlyList<ScrivenerLine> LinesFor(LadderRung rung, ScrivenerCatalog catalog, HuntingGround? ground = null, IReadOnlyList<string>? orderLines = null, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(rung);
@@ -234,7 +234,7 @@ public static class ScrivenerLearnPlan
         }
 
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Travel && TravelLines.Contains(l.Name, StringComparer.Ordinal))); // Lifestone Recall and Tie, then the primary portal tie and recall: right after the protections the first scrolls name, before the drains
-        lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Sustain)); // M6 7 AN: the brief's coin order: Drain Health I and II, Drain Stamina I, Heal Self II
+        lines.AddRange(catalog.RoleLines.Concat(catalog.Lines).Where(l => l.Kind == ScrivenerLineKind.Sustain)); // M6 7 AN: the brief's coin order: Drain Health I and II, Drain Stamina I, Heal Self II
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Attack)); // M6 14 (m6-life-through): Harm Other, with the drains she fights with
         lines.AddRange(catalog.Lines.Where(l => l.Kind == ScrivenerLineKind.Recovery)); // M6 7 AN (the owner): right after the two Life IVs and the bootstrap, before more Item scrolls
         lines.AddRange(catalog.RoleLines.Concat(catalog.Lines).Where(l => l.Kind == ScrivenerLineKind.SelfBuff && !BuffReach.Bootstrap.Contains(l.Name, StringComparer.Ordinal))); // the mastery a role attacks with, then the file's order: the masteries, the attributes, Invulnerability
@@ -255,10 +255,9 @@ public static class ScrivenerLearnPlan
         }
 
         role ??= CharacterRole.WarMage;
-        bool OfItsOwn(ScrivenerLine line) => line.Kind == ScrivenerLineKind.Travel
-            ? role.CastsInTheField // a recall is cast in the field: one in the book would be tried on every way home
-            : !IsBuffLine(line.Kind) || role.Casts(catalog.LineSpells(line.Name).Select(s => s.SpellId));
-        return [.. lines.Distinct().Where(OfItsOwn)]; // a job's bolt line that is also the rung's is one line
+        var roleLines = catalog.RoleLines;
+        bool ForTheField(ScrivenerLine line) => line.Kind == ScrivenerLineKind.Travel || (!IsBuffLine(line.Kind) && !roleLines.Contains(line));
+        return [.. lines.Distinct().Where(l => (role.CastsInTheField && ForTheField(l)) || role.Casts(catalog.LineSpells(l.Name).Select(s => s.SpellId)))]; // a job's bolt line that is also the rung's is one line
     }
 
     /// <summary>The elements of <see cref="IncomingElements"/> the catalog holds no protection line for, which the plan cannot learn (logged by the trip). The catalog sells all seven elements' lines, so this is empty unless the catalog loses one.</summary>
@@ -294,9 +293,9 @@ public static class ScrivenerLearnPlan
         ArgumentNullException.ThrowIfNull(book);
         role ??= CharacterRole.WarMage;
         var needs = new List<LearnNeed>();
-        var reach = ladder is null ? null : BuffReach.WalkUnder(q, ladder.PlanBuffChance, (line, level) => catalog.LineSpells(line).Any(s => s.Level == level), botCovers, role.PlansCountInnate);
+        var reach = ladder is null ? null : BuffReach.WalkUnder(q, ladder.PlanBuffChance, (line, level) => role.Buffs.LineNamed(line) is not null && catalog.LineSpells(line).Any(s => s.Level == level), botCovers, role.PlansCountInnate);
         var standing = ladder is null ? null : Standing(q, book, catalog, ladder, botCovers, role); // the stable inputs, one read for every line
-        var stable = standing is null || ladder is null ? null : new StableRead(standing, BuffReach.StandingBoost(standing, ladder.PlanBuffChance, EnduranceLine, (l, level) => BookHolds(book, catalog, l, level), botCovers), role.Buffs);
+        var stable = standing is null || ladder is null ? null : new StableRead(standing, BuffReach.StandingBoost(standing, ladder.PlanBuffChance, EnduranceLine, (l, level) => BookHolds(book, catalog, l, level), botCovers), role);
         foreach (var line in LinesFor(rung, catalog, ground, orderLines, role))
         {
             if (botCovers is not null && BuffBotCover.Covers(botCovers, line.Name))
@@ -368,7 +367,7 @@ public static class ScrivenerLearnPlan
                     continue;
                 }
 
-                var (planSkill, planChance) = CastPlan(line, standing?.SkillOf(line.School) ?? skill, chance, ladder, reach);
+                var (planSkill, planChance) = CastPlan(line, standing?.SkillOf(line.School) ?? skill, chance, ladder, reach, role);
                 if (SpellPlan.Chance(planSkill, spell.Power) < planChance ||
                     (line.Kind == ScrivenerLineKind.ItemArmor && ArmorLevelInReach(ground, daily.Level, out _) is var cap and > 0 && cap < daily.Level))
                 {
@@ -513,8 +512,8 @@ public static class ScrivenerLearnPlan
         return best;
     }
 
-    /// <summary>The stable inputs of one plan read: the standing skills, the standing Endurance line's points and the role's own buff lines.</summary>
-    private sealed record StableRead(BuffReachResult Skills, int EnduranceBoost, IBuffProfile Buffs);
+    /// <summary>The stable inputs of one plan read: the standing skills, the standing Endurance line's points and the role.</summary>
+    private sealed record StableRead(BuffReachResult Skills, int EnduranceBoost, CharacterRole Role);
 
     /// <summary>
     /// M6 14 T (live, 2026-11-12 05:23 UTC: the visit's plan read Stamina to Mana Self II as the target, at Life Magic 206 and a stamina of 89; the visit then spent 69,280 experience, and 80 s later the counters read level III, at 210 and 92, and
@@ -789,8 +788,9 @@ public static class ScrivenerLearnPlan
         return stand with { Why = string.Create(CultureInfo.InvariantCulture, $"{stand.Why}; the plan's level {Numeral(far.Level)} is sold only at {string.Join(", ", own.Towns)}: the highest level {ground.Home.Town} sells is bought first") };
     }
 
-    private static (uint Skill, double Chance) CastPlan(ScrivenerLine line, uint skill, double chance, Ladder? ladder, BuffReachResult? reach) =>
-        ladder is not null && reach is not null && IsBuffLine(line.Kind)
+    /// <summary>The skill and the chance a line is read at: the buff bar for a line cast out of a fight, which every line is of a role that casts nothing in the field.</summary>
+    private static (uint Skill, double Chance) CastPlan(ScrivenerLine line, uint skill, double chance, Ladder? ladder, BuffReachResult? reach, CharacterRole? role) =>
+        ladder is not null && reach is not null && (IsBuffLine(line.Kind) || role is { CastsInTheField: false })
             ? (Math.Max(skill, reach.SkillOf(line.School)), ladder.PlanBuffChance)
             : (skill, chance);
 
@@ -818,7 +818,7 @@ public static class ScrivenerLearnPlan
             read = "standing";
         }
 
-        (skill, chance) = CastPlan(line, skill, chance, ladder, reach);
+        (skill, chance) = CastPlan(line, skill, chance, ladder, reach, stable?.Role);
 
         var spells = catalog.LineSpells(line.Name);
         var level = SpellPlan.LevelAt(skill, chance, [.. spells.Select(s => s.Power)]);
@@ -883,7 +883,7 @@ public static class ScrivenerLearnPlan
         // Use the live skill only to rule out a downgrade. A projected future skill cannot do that.
         if (!alone && IsBuffLine(line.Kind))
         {
-            var family = (stable?.Buffs ?? BuffProfiles.Climber).BuffOrder.FirstOrDefault(l => l.Spells.Count >= target && l.Spells[target - 1].Id == spell.SpellId);
+            var family = (stable?.Role.Buffs ?? BuffProfiles.Climber).BuffOrder.FirstOrDefault(l => l.Spells.Count >= target && l.Spells[target - 1].Id == spell.SpellId);
             if (family is not null)
             {
                 foreach (var higher in family.Spells.Skip(target))
