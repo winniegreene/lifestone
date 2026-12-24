@@ -633,6 +633,13 @@ internal sealed class ScriptedAceSession : IAcSession
     }
 
     /// <inheritdoc/>
+    public OutboundTicket SendTeleToLifestone()
+    {
+        WorldActionSends.Add((GameActionTypes.TeleToLifestone, 0, 0, 0));
+        return Action(GameActionTypes.TeleToLifestone, _ => { });
+    }
+
+    /// <inheritdoc/>
     public OutboundTicket SendRemoveSpellFavorite(uint spellId, uint bar) => WorldAction(GameActionTypes.RemoveSpellFavorite, spellId, bar, 0, 2);
 
     /// <inheritdoc/>

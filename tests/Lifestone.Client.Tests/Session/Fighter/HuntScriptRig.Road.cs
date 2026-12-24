@@ -160,6 +160,9 @@ internal sealed partial class HuntScriptRig
         }
     }
 
+    /// <summary>Where /lifestone takes him when its motion is over; null: the server does not answer it.</summary>
+    public AcePosition? Sanctuary { get; set; }
+
     /// <summary>While it answers true the run is not stepped, as the survival layer holds a station for a heal.</summary>
     public Func<bool>? RunIsHeld { get; set; }
 

@@ -660,6 +660,9 @@ internal sealed partial class HuntScriptRig : IDisposable
             case GameActionTypes.CancelAttack:
                 At(0.05, CancelAttack);
                 break;
+            case GameActionTypes.TeleToLifestone when Sanctuary is { } sanctuary:
+                At(RemedyTimes.Lifestone, () => (_where, _teleportDue) = (sanctuary, true));
+                break;
             case GameActionTypes.UseWithTarget:
                 UseKit(first, second);
                 break;
