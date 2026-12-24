@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Rating;
 public static class HealedFight
 {
     /// <summary>The steps her health is counted in, from none to her maximum. Not a game number: the grid of the sum.</summary>
-    public const int Cells = 64;
+    internal const int Cells = 64;
 
     /// <summary>The heals in a row the chain plays before it reads what is still under the safe line as not won, and the mass under which a state is left out. Bounds of the sum, not game numbers.</summary>
     private const int MostHeals = 12;
@@ -114,6 +114,8 @@ public static class HealedFight
         casts.Seconds[Casts.Heal] = healSeconds;
         casts.Lands[Casts.Heal] = Math.Clamp(heal.CastChance, 0, 1);
         casts.Gain[Casts.Heal] = Math.Max(0, heal.Heal) / cell;
+        var his = her.Swing;
+        (casts.HealLands, casts.HealGain) = (his?.Heals?.Lands, his?.Heals?.Gain);
         for (var l = 0; l < levels; l++)
         {
             casts.Seconds[Casts.FirstDrain + l] = drains[l].Seconds + her.LoopSeconds;
@@ -165,10 +167,18 @@ public static class HealedFight
             casts.Seconds[Casts.Bolt] = bolt;
             for (var k = 0; k < Math.Max(0, m.Count); k++)
             {
+                if (his is not null)
+                {
+                    // his fight reads his health at each frame, also in the middle of a swing, and a kit goes beside it: the steps are as short as the hits come
+                    casts.Seconds[Casts.Bolt] = bolt = Math.Min(best.Bolt.CastSeconds, Math.Max(ShortestStep, attacks > 0 ? 0.5 / attacks : best.Bolt.CastSeconds));
+                    bolts = best.SecondsPerKill / bolt;
+                }
+
+                var largest = his is null ? 0 : Largest(members, waiting); // the line he heals at stands over the largest hit
                 waiting[at]--;
                 var pace = rate > 0 ? Math.Max(0, rate + (spreads * Math.Sqrt(Math.Max(0, spawnNow)))) / rate : 0;
                 var (perSecond, spread, cube) = (Math.Max(0, rate) * pace, Math.Max(0, variance) * pace, third * pace);
-                var line = Line(perSecond, clock, healSeconds, healthMax) / cell;
+                var line = Line(perSecond, clock, healSeconds, healthMax, largest) / cell;
                 if (!started)
                 {
                     // her health as the fight starts, shared between the two steps it lies between
@@ -267,7 +277,7 @@ public static class HealedFight
 
                     // ---- her bolt, or the last part of one (the kill takes its mean casts), and before it the casts her fight's rules send: the policy's health drains over the line, the emergency's heals under it
                     var part = Math.Min(1.0, left);
-                    var lineAfter = Line(perSecond, clock + (part * bolt), healSeconds, healthMax) / cell;
+                    var lineAfter = Line(perSecond, clock + (part * bolt), healSeconds, healthMax, largest) / cell;
                     Array.Clear(activeHealing);
                     Array.Clear(afterBolt);
                     for (var i = 0; i <= Cells; i++)
@@ -482,6 +492,11 @@ public static class HealedFight
         }
 
         /// <summary>The hits of every cast are read again when next asked.</summary>
+        /// <summary>The heal's chance and its cells at each cell of health, for one who heals with a kit; null for a spell, which gives the same at any health.</summary>
+        public double[]? HealLands { get; set; }
+
+        public double[]? HealGain { get; set; }
+
         public void Forget() => Array.Fill(_most, -1);
 
         /// <summary>
@@ -500,8 +515,8 @@ public static class HealedFight
             // the chain's innermost loop, Put, Math.Min and Math.Floor written out (no call in a Debug build): every sum is the same, in the same order, as Put's (after and low lie in 1 to Cells, as d < i <= Cells and
             // gain >= 0, so the cast to int is the floor)
             var hits = _hits;
-            var landed = which == Bolt ? 0 : Lands[which];
-            var gain = Gain[which];
+            var landed = which == Bolt ? 0 : which == Heal && HealLands is { } chances ? chances[i] : Lands[which];
+            var gain = which == Heal && HealGain is { } gains ? gains[i] : Gain[which];
             var rest = 1.0;
             var missed = 1 - landed;
             var last = _most[which] < i - 1 ? _most[which] : i - 1;
@@ -572,8 +587,23 @@ public static class HealedFight
     /// Its own cast seconds are read as her Heal Self's; the fight's are its seed until an emergency cast lands and then the mean of those that landed (<see cref="FightEmergency.CastSeconds"/>):
     /// <c>TODO(rating-emergency-cast-seconds)</c>, named in docs/rating.md section 8.
     /// </summary>
-    private static double Line(double perSecond, double clock, double castSeconds, uint healthMax) =>
-        FightEmergency.Line(perSecond * Math.Min(1.0, clock / RecentHits.AverageSeconds), castSeconds, healthMax, FightOptions.DefaultEmergencyFloorPercent, FightOptions.DefaultEmergencyMarginPercent, FightOptions.DefaultEmergencySafePercent);
+    private static double Line(double perSecond, double clock, double castSeconds, uint healthMax, double largest) =>
+        FightEmergency.Line(perSecond * Math.Min(1.0, clock / RecentHits.AverageSeconds), castSeconds, healthMax, FightOptions.DefaultEmergencyFloorPercent, FightOptions.DefaultEmergencyMarginPercent, FightOptions.DefaultEmergencySafePercent, largest);
+
+    /// <summary>The shortest step of a fight with a sword. A bound of the sum, not a game number.</summary>
+    private const double ShortestStep = 0.5;
+
+    /// <summary>The largest hit of those that still stand.</summary>
+    private static double Largest(ReadOnlySpan<GroupMember> members, ReadOnlySpan<int> waiting)
+    {
+        var largest = 0.0;
+        for (var j = 0; j < members.Length; j++)
+        {
+            largest = waiting[j] > 0 ? Math.Max(largest, members[j].Incoming.LargestHit) : largest;
+        }
+
+        return largest;
+    }
 
     /// <summary>False for a kind ACE lets nobody attack: the caller's group holds only such ones as never fight.</summary>
     private static bool Fights(in GroupMember m) => m.Kind?.Defence.Attackable != false;

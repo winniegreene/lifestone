@@ -49,11 +49,81 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     /// <summary>His swing at each kind on the dats the sheet was built with (<see cref="Over"/>); null without them, and then no kind is rated.</summary>
     internal SwingBook? Book { get; private init; }
 
-    /// <summary>This on the dats of <paramref name="tables"/>.</summary>
-    internal SheetSwing Over(HerTables tables) => this with { Book = Sheet is { } him && tables.Motions is { } motions ? SwingBook.For(him, Margin, motions, tables.Skills) : null };
+    /// <summary>What he heals with at each health (<see cref="Over"/>); null when he carries nothing that heals.</summary>
+    internal SwingHeals? Heals { get; private init; }
+
+    /// <summary>His heal in a fight that takes so much a second in hits of at most <paramref name="largest"/>: at the line he heals at there (<see cref="FightEmergency.LineFor"/>), where a kit's chance and what it gives are read.</summary>
+    internal HealLine HealAgainst(double perSecond, double largest, uint healthMax) => Heals is { } heals
+        ? heals.At(GroupRating.LineOf(perSecond, heals.At(healthMax * Scenarios.FightOptions.DefaultEmergencyFloorPercent / 100.0).CastSeconds, healthMax, largest))
+        : default;
+
+    /// <summary>
+    /// What he holds as a fight of a session on a ground starts. He rests under his rest's lines and up to its end, and heals under the line his fight heals at and up to its safe line, so a pull finds him anywhere between: the
+    /// middle is read.
+    /// </summary>
+    internal FightStart AtPull(HerSheet him, double retreatShare)
+    {
+        var (low, high) = (Rest?.HealthPercent ?? 0, Rest?.UntilPercent ?? 100);
+        (low, high) = Heals is null ? (low, high) : (Math.Max(low, Scenarios.FightOptions.DefaultEmergencyFloorPercent), Math.Max(high, Scenarios.FightOptions.DefaultEmergencySafePercent));
+        return new FightStart(him.HealthMax * (low + high) / 200.0, him.ManaMax, retreatShare) { StaminaShare = ((Rest?.StaminaPercent ?? 0) + (Rest?.UntilPercent ?? 100)) / 200.0 };
+    }
+
+    /// <summary>This on the dats of <paramref name="tables"/>, for one of <paramref name="healthMax"/> and <paramref name="staminaMax"/>.</summary>
+    internal SheetSwing Over(HerTables tables, uint healthMax, uint staminaMax) => this with { Heals = SwingHeals.Of(this, healthMax, staminaMax), Book = Sheet is { } him && tables.Motions is { } motions ? SwingBook.For(him, Margin, motions, tables.Skills) : null };
 
     /// <summary>His shield's level against a blow of one damage type from in front of him, <paramref name="bare"/> for one that passes the magic on it.</summary>
     public double ShieldLevel(int element, bool bare) => (bare ? RatingElements.Count : 0) + element is var at && at < Shield.Length ? Shield[at] : 0;
+}
+
+/// <summary>What he heals with at each health he may have: the kit or the drink his fight would use there (<see cref="FieldHeal.Choose"/>), its chance and what it gives. A kit's chance falls with the health missing.</summary>
+internal sealed class SwingHeals
+{
+    /// <summary>The healths it is worked out at, as shares of the whole: the cells a fight is played on.</summary>
+    public const int Cells = HealedFight.Cells;
+
+    private readonly HealLine[] _at = new HealLine[Cells + 1];
+
+    private SwingHeals(uint healthMax) => HealthMax = healthMax;
+
+    public uint HealthMax { get; }
+
+    /// <summary>The chance that the heal at each cell works, and the cells it gives.</summary>
+    public double[] Lands { get; } = new double[Cells + 1];
+
+    public double[] Gain { get; } = new double[Cells + 1];
+
+    /// <summary>How many he carries.</summary>
+    public int Uses { get; private init; }
+
+    /// <summary>The heal at <paramref name="health"/>.</summary>
+    public ref readonly HealLine At(double health) => ref _at[(int)Math.Clamp(Math.Ceiling(health * Cells / HealthMax), 1, Cells - 1)]; // at full health there is nothing to heal
+
+    public static SwingHeals? Of(SheetSwing his, uint healthMax, uint staminaMax)
+    {
+        if (his.Remedies.IsDefaultOrEmpty || healthMax == 0)
+        {
+            return null;
+        }
+
+        IReadOnlyList<Remedy> held = his.Remedies;
+        var heals = new SwingHeals(healthMax) { Uses = held.Sum(r => r.Left) };
+        var any = false;
+        for (var i = 1; i < Cells; i++)
+        {
+            var input = new FieldHealInput((uint)Math.Round(healthMax * (double)i / Cells), healthMax, staminaMax, his.Healing, his.HealingSpecialised, CombatModes.Melee, default, RecoveryOptions.DefaultChance, RecoveryOptions.DefaultFloorChance);
+            var pick = FieldHeal.Choose(held, in input);
+            if (pick.Use is not { } use)
+            {
+                continue;
+            }
+
+            var candidate = use.IsKit ? pick.Kit : pick.Drink;
+            heals._at[i] = new HealLine(candidate.Name, 0, candidate.Heal, candidate.Chance, 0, candidate.CastSeconds);
+            (heals.Lands[i], heals.Gain[i], any) = (Math.Clamp(candidate.Chance, 0, 1), candidate.Heal * Cells / healthMax, true);
+        }
+
+        return any ? heals : null;
+    }
 }
 
 /// <summary>What a role that swings holds and carries, read on the game thread (<see cref="HerFrame"/>). Null for a role that casts its attack.</summary>

@@ -28,7 +28,7 @@ public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, dou
 public readonly record struct RaceStamina(double Now, double Most, double BackPerSecond, StaminaCost OnHim)
 {
     /// <summary>The share of what a healing kit gives that it takes of his stamina (<c>Healer.GetHealAmount</c>).</summary>
-    private const double KitShare = 1 / 5.0;
+    internal const double KitShare = 1 / 5.0;
 
     /// <summary>
     /// The fight walked kill by kill: they fall one after another, each after its share of the kills' seconds. His health lasts while it holds two things. All of them hitting him to the end leave him a largest hit: that is the

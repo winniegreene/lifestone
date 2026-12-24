@@ -121,6 +121,9 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     /// <summary>The third central moment of <see cref="PerSecond"/> over the spawns.</summary>
     public double SpawnThird { get; init; }
 
+    /// <summary><see cref="PerSecond"/> on one who swings once his stamina is gone, when his Melee and his Missile Defense are 0; 0 for one who casts.</summary>
+    public double SpentPerSecond { get; init; }
+
     /// <summary>The stamina a second its attacks take of one who swings (<see cref="SwingDefence.StaminaTaken"/>); 0 for one who casts, whose fights stamina does not limit.</summary>
     public double StaminaPerSecond { get; init; }
 
@@ -171,6 +174,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         }
 
         var rated = tally.Incoming(kind, pieces.AsSpan(0, count), type, paces, derived, todo);
+        rated = her.Swing is null || spent ? rated : rated with { SpentPerSecond = Of(her, kind, times, paces, fight, spent: true).PerSecond };
         if (weights <= 0)
         {
             return rated;
@@ -190,7 +194,8 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
         Span<Piece> pieces = stackalloc Piece[PiecesOf(timing)];
         var (count, tally) = (0, default(Tally));
         var type = Add(her, kind, kind.Offence.Hitter, kind.Offence.DamageTypes, timing, 1.0, ref tally, pieces, ref count, null, fight, spent, out var todo);
-        return tally.Incoming(kind, pieces[..count], type, paces, timing.Derived, Todos(timing.Todo, todo));
+        var rated = tally.Incoming(kind, pieces[..count], type, paces, timing.Derived, Todos(timing.Todo, todo));
+        return her.Swing is null || spent ? rated : rated with { SpentPerSecond = Of(her, kind, timing, paces, fight, spent: true).PerSecond };
     }
 
     private static int PiecesOf(AttackTiming timing) => (2 * ArmorReport.HitShares.Count) + (2 * Math.Min(timing.Spells.IsDefault ? 0 : timing.Spells.Length, MostSpells));
