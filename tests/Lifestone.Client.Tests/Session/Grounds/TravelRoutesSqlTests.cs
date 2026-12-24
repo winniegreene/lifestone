@@ -26,6 +26,7 @@ public sealed class TravelRoutesSqlTests
     private static readonly uint[] FortTethanaGuids = [0x72780000, 0x72481001];
 
     /// <summary>M6 4 F2: the Refuge's Healer (weenie 22725, guid 0x7F681000, cell 0xF6810000) stands in the island place's landblock 0xF681.</summary>
+    private const uint GoldenChestGuid = 0x7A9B200A;
     private const uint RefugeHealerGuid = 0x7F681000;
 
     /// <summary>
@@ -157,6 +158,7 @@ public sealed class TravelRoutesSqlTests
         }
 
         guids.UnionWith(FortTethanaGuids);
+        guids.Add(GoldenChestGuid);
         guids.Add(RefugeHealerGuid);
         guids.UnionWith(StoneGuids);
         guids.UnionWith(QuestGiverGuids);
@@ -324,6 +326,7 @@ public sealed class TravelRoutesSqlTests
         }
 
         rowLandblocks.Add((ushort)(routes.StartLifestone.Cell >> 16));
+        rowLandblocks.Add((ushort)(Row(GoldenChestGuid).Cell >> 16));
         rowLandblocks.Add((ushort)(Row(RefugeHealerGuid).Cell >> 16));
         foreach (var guid in StoneGuids)
         {

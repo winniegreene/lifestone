@@ -2616,6 +2616,7 @@ public sealed partial class AutopilotScenario
     public static double QuestSeconds(string key)
     {
         var quest = QuestCatalog.All.FirstOrDefault(q => q.Key == key);
+        if (key == QuestRun.Menhir) return 5400; // ten field trips, return and both openings, with fights
         var timed = quest?.TimedPart?.Seconds ?? 0;
         return quest is { Ladder: not null }
             ? QuestTripSeconds + timed + ((quest.Steps.Count(s => s.Kind == QuestStepKind.HuntUntil) + (quest.Hunt?.HoldBeforeStep is null ? 0 : 1)) * QuestStation.FightExpectedSeconds)
@@ -2965,6 +2966,7 @@ public sealed partial class AutopilotScenario
         if (_options.QuestsByFile && _session is { } climber)
         {
             input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities);
+            input = ScheduleMenhir(input, _options.GroundRules!.Settings);
         }
 
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);
