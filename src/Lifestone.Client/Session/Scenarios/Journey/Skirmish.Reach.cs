@@ -96,6 +96,7 @@ internal sealed partial class Skirmish
     private void RunPastOutOfReach(uint guid, string name, double reach, string why)
     {
         host.Leave(guid, name, forRange: true, why, reach);
-        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{name}' 0x{guid:X8}: {why}: she runs past it and the walk goes on; it is fought again only if it attacks her from within {reach:0.#} m (M6 14 run past, D137; {host.LastAttackWord()})"));
+        var again = Swings ? "from where he can swing at it" : string.Create(CultureInfo.InvariantCulture, $"from within {reach:0.#} m");
+        Log($"fight-back: '{name}' 0x{guid:X8}: {why}: she runs past it and the walk goes on; it is fought again only if it attacks her {again} (M6 14 run past, D137; {host.LastAttackWord()})");
     }
 }

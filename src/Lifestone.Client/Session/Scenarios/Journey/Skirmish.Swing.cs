@@ -33,6 +33,7 @@ internal sealed partial class Skirmish
     private SwingSide? _swingSide;
     private (uint Guid, string Name)? _fell;
     private (uint Guid, double At) _swungAt;
+    private bool _askedAfresh; // the server did not answer a run, and peace ended it: the next one is a new try
 
     private bool Swings => S.State.Policy.Role.Attack == RoleAttack.Swing;
 
@@ -46,7 +47,7 @@ internal sealed partial class Skirmish
 
         _swingSide ??= new SwingSide(S.Dats, Context.Log);
         _stamina.BeginFight();
-        (_fell, _swungAt) = (null, default);
+        (_fell, _swungAt, _askedAfresh) = (null, default, false);
         return new SwingRun(S, Context.Log);
     }
 
@@ -63,6 +64,12 @@ internal sealed partial class Skirmish
 
     /// <summary>Whether the server would swing at <paramref name="guid"/> from where he stands, and the swing would not carry him where the walk may not go.</summary>
     private SwingReading SwingReachOf(uint guid) => SwingHand.Reach(S, guid, MayNotEnter);
+
+    /// <summary>
+    /// How near a creature left for its distance stands, for the rule that takes it up again (<see cref="LeftRelease"/>). A role that swings takes up only what it can swing at from where he stands: one that keeps at his heels behind a
+    /// wall, or where the walk may not go, would stop every walk and never be hit.
+    /// </summary>
+    internal double MetresToLeft(uint guid) => !Swings ? PlanarMetres(guid, double.NaN) : SwingReachOf(guid).InReach ? 0 : double.PositiveInfinity;
 
     /// <summary>An attack that is still the server's from before this fight-back, waited out: it would swallow a new one (<c>Player_Melee.cs</c> 99 @95ef426d) and pull him along on any walk. <see cref="SwingHold"/> bounds it.</summary>
     private IEnumerable<ActionHandle?> EndEarlierSwings(SwingRun run)
@@ -178,6 +185,7 @@ internal sealed partial class Skirmish
                     yield return h;
                 }
 
+                _askedAfresh = true;
                 break;
 
             case SwingNext.Fail:

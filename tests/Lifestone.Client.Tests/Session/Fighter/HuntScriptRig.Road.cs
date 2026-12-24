@@ -1,13 +1,16 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
+using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared;
 using Lifestone.Tests.Shared.Net;
 
@@ -122,6 +125,95 @@ internal sealed partial class HuntScriptRig
     /// <summary>While it answers true the run is not stepped, as the survival layer holds a station for a heal.</summary>
     public Func<bool>? RunIsHeld { get; set; }
 
+    private readonly Dictionary<uint, string?> _followers = [];
+    private readonly Dictionary<uint, uint> _staminaDrinks = [];
+
+    /// <summary>The creature keeps its place beside him on his walks: on every one, or on those to <paramref name="to"/>.</summary>
+    public void Follows(uint guid, string? to = null) => _followers[guid] = to;
+
+    public int StaminaDrinks { get; private set; }
+
+    /// <summary>
+    /// The server shows the kits and the drinks of his pack for what they are, and a stamina drink works. What each gives back is its weenie's <c>PropertyInt</c> 90, to the vital of 89: 25 health for the Potion of Healing (377), 25
+    /// stamina for the Stamina Potion (378), 50 to the skill for the kit (628).
+    /// </summary>
+    public void ShowsRemedies()
+    {
+        Show(FighterKit.PotionWcid, Remedies.FoodFlag, Remedies.Health, 25);
+        Show(FighterKit.StaminaPotionWcid, Remedies.FoodFlag, Remedies.Stamina, 25);
+        Show(FighterKit.HealingKitWcid, Remedies.HealerFlag, Remedies.Health, 50);
+        foreach (var stack in Fighter.Items.Where(i => i.Kind.Wcid == FighterKit.StaminaPotionWcid))
+        {
+            _staminaDrinks[stack.Guid] = (uint)stack.Stack;
+        }
+
+        var others = Server.UseHook;
+        Server.UseHook = guid => DrinksStamina(guid) || others?.Invoke(guid) == true;
+
+        void Show(uint wcid, uint flag, int vital, int boost)
+        {
+            foreach (var item in Fighter.Items.Where(i => i.Kind.Wcid == wcid))
+            {
+                if (!Session.State.Objects.TryGet(item.Guid, out var o))
+                {
+                    continue;
+                }
+
+                Sink.OnCreateObject(Ctx, o.Created with { Weenie = o.Weenie with { ObjectDescriptionFlags = flag } }, isUpdate: true);
+                Sink.OnIdentifyResponse(Ctx, Header(0x00C9), new IdentifyResponseMsg(
+                    item.Guid,
+                    IdentifyResponseFlags.IntStatsTable,
+                    true,
+                    ImmutableDictionary<uint, int>.Empty.Add(89, vital).Add(90, boost),
+                    ImmutableDictionary<uint, long>.Empty,
+                    ImmutableDictionary<uint, bool>.Empty,
+                    ImmutableDictionary<uint, double>.Empty,
+                    ImmutableDictionary<uint, string>.Empty,
+                    ImmutableDictionary<uint, uint>.Empty,
+                    [],
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null));
+            }
+        }
+    }
+
+    /// <summary>A stamina drink, as the rig's own of health (<c>Player_Use.cs</c> 268-311 @95ef426d).</summary>
+    private bool DrinksStamina(uint guid)
+    {
+        if (_staminaDrinks.GetValueOrDefault(guid) == 0)
+        {
+            return false;
+        }
+
+        At(0.05, () =>
+        {
+            if (Busy)
+            {
+                WeenieError(YoureTooBusy);
+                UseDone();
+                return;
+            }
+
+            _busyUntil = Now + DrinkDoneSeconds;
+            StaminaDrinks++;
+            StanceMotion(StanceNow(), DrinkMotion);
+            At(DrinkEffectSeconds, () =>
+            {
+                VitalDelta(Stamina, 25);
+                Sink.OnSetStackSize(Ctx, new SetStackSizeMsg(Next(0x40000 + guid, 0), guid, --_staminaDrinks[guid], 0));
+                At(0.02, () => StanceMotion(StanceNow(), MotionCommands.Ready));
+            });
+            At(DrinkDoneSeconds, () => UseDone());
+        });
+        return true;
+    }
+
     /// <summary>A walk that goes straight at the speed of a run, over the floor there is.</summary>
     internal sealed class ScriptRoad(HuntScriptRig rig) : IJourneyTravel
     {
@@ -177,6 +269,10 @@ internal sealed partial class HuntScriptRig
                     _gone += step;
                     var to = here.Frame.Origin + (Vector3.Normalize(way) * step);
                     rig.Moved(session.State.Self.Guid, session.State.Self.Stamps, here with { CellId = rig.CellAt(to), Frame = here.Frame with { Origin = to } });
+                    foreach (var (follower, _) in rig._followers.Where(f => f.Value is null || f.Value == request.Destination.Location.Name))
+                    {
+                        rig.MoveCreature(follower, to - here.Frame.Origin);
+                    }
                 }
 
                 return left - step > 1e-3 ? TravelStatus.Running : TravelStatus.Arrived;

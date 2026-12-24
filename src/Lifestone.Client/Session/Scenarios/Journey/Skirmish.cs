@@ -314,7 +314,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             {
                 // M6 14 the hovering Zefir (rule 3): no cast at it in one decision window: never a fight-back that waits on an attacker it does not hit; the next attacker, or the walk goes on. It is fought again when it catches her
                 // (attacks from melee reach), not for attacking from where it stood
-                RunPastOutOfReach(guid, name, Vitals.RunPast.MeleeReachMetres, string.Create(CultureInfo.InvariantCulture, $"no cast at it in {FightBackDecisionSeconds:0} s of this fight-back ({planar:0.0} m off)"));
+                RunPastOutOfReach(guid, name, Vitals.RunPast.MeleeReachMetres, string.Create(CultureInfo.InvariantCulture, $"no {(Swings ? "swing" : "cast")} at it in {FightBackDecisionSeconds:0} s of this fight-back ({planar:0.0} m off)"));
                 continue;
             }
 
@@ -328,6 +328,11 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 if (leaving is not null)
                 {
                     yield break;
+                }
+
+                if (_askedAfresh)
+                {
+                    (_askedAfresh, tallies[guid]) = (false, (S.Clock.Now, ExcusedSeconds, 0)); // the wait for a server that did not answer is not the window of the next try
                 }
 
                 yield return null; // every turn gives the frame back

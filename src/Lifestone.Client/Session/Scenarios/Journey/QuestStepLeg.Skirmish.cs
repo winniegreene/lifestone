@@ -218,7 +218,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         LeftRelease.Release(_left, _released,
             left => (left.ForRange, _attackers.TryGetValue(left.Name, out var heard)
                 && LeftRelease.AttackedAgain(left.At, left.Attacks, heard.When, Threat.ThreatBoard.For(S).Find(left.Name)?.Attacks ?? 0), left.Reach),
-            guid => Skirmish.PlanarMetres(guid, double.NaN),
+            Skirmish.MetresToLeft,
             (guid, left) => Log(string.Create(CultureInfo.InvariantCulture, $"kill: '{left.Name}' 0x{guid:X8} was left {S.Clock.Now - left.At:0.0} s ago ({left.Why}) but attacked her again from within {left.Reach:0.#} m: it is no longer left (M6 14 caught on the run)")),
             new SharedRelease<LeftByFight>(left => left.Name, guid => S.State.Objects.TryGet(guid, out var o) && HostileReach.Names(o.Motion, S.State.Self.Guid)));
 

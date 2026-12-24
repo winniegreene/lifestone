@@ -1058,7 +1058,7 @@ internal abstract partial class TravelLeg
         LeftRelease.Release(_left, _releasedLeft,
             left => (left.ForRange, watch.LastHeard(left.Name, out var heard)
                 && LeftRelease.AttackedAgain(left.At, left.Attacks, heard, watch.AttacksOf(left.Name).Attacks), left.Reach),
-            guid => Skirmish.PlanarMetres(guid, double.NaN),
+            Skirmish.MetresToLeft,
             (guid, left) =>
             {
                 var ago = watch.LastHeard(left.Name, out var at) ? string.Create(CultureInfo.InvariantCulture, $"{S.Clock.Now - at:0.0} s ago") : "at an unknown time";
