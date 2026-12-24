@@ -69,7 +69,7 @@ internal static class CharVerb
     /// <summary>Starts the purge of the character named by <paramref name="request"/>; answers once, later.</summary>
     public static void Purge(ToolCall call, Player player, CharPurgeRequest request)
     {
-        var caller = new Caller(player.Name, player.Guid.Full, player.Character.AccountId, player.Session);
+        var caller = new Caller(player.Name, player.Guid.Full, player.Character.AccountId, player.Account.AccountName, player.Session);
         if (CharPurgeRules.EarlyRefusal(request, caller.Name) is { } early)
         {
             call.Fail(early);
@@ -103,6 +103,25 @@ internal static class CharVerb
 
     /// <summary>Runs on the world's action queue: ACE's own deletion bookkeeping, then asks the database worker to purge.</summary>
     private static void OnWorldThread(ToolCall call, CharPurgeRequest request, Caller caller, AccountCharacter target, AccountCharacter[] live)
+    {
+        try
+        {
+            if (FormerVilla.Applies(caller.Name, caller.Account, target))
+            {
+                FreshVilla.BeforePurge(target.Guid, caller.Guid, () => Remove(call, request, caller, target, live),
+                    message => call.Fail(new ToolError(ToolErrors.Failed, "fresh villa: " + message)));
+                return;
+            }
+
+            Remove(call, request, caller, target, live);
+        }
+        catch (Exception e)
+        {
+            call.Crashed(e);
+        }
+    }
+
+    private static void Remove(ToolCall call, CharPurgeRequest request, Caller caller, AccountCharacter target, AccountCharacter[] live)
     {
         try
         {
@@ -171,5 +190,5 @@ internal static class CharVerb
     private static AccountCharacter Describe(ShardCharacter row) =>
         new(row.Id, row.Name, row.IsDeleted, row.DeleteTime, PlayerManager.GetOnlinePlayer(row.Id) is not null);
 
-    private sealed record Caller(string Name, uint Guid, uint AccountId, Session Session);
+    private sealed record Caller(string Name, uint Guid, uint AccountId, string Account, Session Session);
 }

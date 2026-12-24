@@ -903,7 +903,9 @@ with that option on until Dora's proof flips the default. Each option needs the 
   below them, and the lowest pack holds her pieces with major cantrips. She puts the column back in this order
   whenever it has drifted: after a purchase, a death or a reconnect.
 - **Packs, then a villa** (2026-11-15; session.md sections 117 and 118). The finds she keeps go into a villa's storage
-  chests once her packs are full. She buys the villa with her own money.
+  chests once her packs are full. She buys the villa with her own money. A general keep-aside mark alone
+  never sends an item there. A fresh Qwinnie’s purge clears the previous owner’s verified villa chests
+  (see `server/mod/README.md`). Resuming a climb preserves storage.
 - **No villa trip for a trade note** (2026-12-14; `VillaSchedule.NeverStored`). Trade notes are her purse and ride with
   her: the chests never take one, whatever keeps it aside, so no storage trip is made for it.
 - **The chests never fill** (the gear store's ceiling, 2026-12-14; `VillaSchedule.Fits`, `VillaSchedule.ComesBack`).
@@ -913,7 +915,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
     goes in while a slot is free. Full chests take nothing, so no trip is made to them.
   - A trade note or a caster seen in a chest comes back out at a town trip, as many as her main pack takes while it
     keeps 5 slots free: the notes to her purse, the casters to her gear rules, which keep them at hand or sell them.
-    Chests last seen over the ceiling and unread this session are read by a trip of their own.
+    The last complete inventory can rule out a full trip or schedule retrieval. She checks both chests
+    this session before depositing and reserves the last slots for held gear other than spares.
 - **The villa waits for level 50** (2026-11-24; `VillaSchedule.FromLevel`). Under level 50, with no house owned, no villa
   step runs: no Crude Lockpick, no writ stones, no purchase. A house she already owns keeps its rent and storage at
   any level.

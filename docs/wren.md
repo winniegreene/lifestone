@@ -40,7 +40,7 @@ Only a spare selected by GearKeep may receive ordinary peridot. A worn piece nee
 
 ## Tinkering armor
 
-On a paired climb Qwinnie saves useful armor and clothing with armor coverage from her first qualifying drop. The level 20 cutoff applies only to casters. Her own gear review has first choice. An equipped piece, a pin, a planned outfit or an unreviewed upgrade stays with Qwinnie. The ordinary restrictions on bound, retained, rare and defense-gated gear still apply. Jewelry is outside this reserve.
+On a paired climb Qwinnie saves useful armor and clothing from her first qualifying drop. The level 20 cutoff applies only to casters. Her own gear review has first choice. An equipped piece, a pin, a planned outfit or an unreviewed upgrade stays with Qwinnie. The ordinary restrictions on bound, retained, rare and defense-gated gear still apply. With `travel_light` on, jewelry with a useful tinkering or attribute bonus also qualifies. A delivery can trigger the pre-sale bank stop even after Qwinnie starts self-buffing. She gives the heaviest qualifying pieces first. Wren can use either free ring or wrist slot.
 
 All tiers from Minor through Legendary count. The client reads the spell's stat and magnitude from the pinned ACE cantrip table. It uses the same attribute formulas checked against the SkillTable in StandInSalvageTests.
 

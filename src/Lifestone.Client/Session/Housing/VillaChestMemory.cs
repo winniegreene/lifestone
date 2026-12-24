@@ -8,7 +8,7 @@ namespace Lifestone.Client.Session.Housing;
 /// <param name="Wcid">Its weenie class.</param>
 /// <param name="Name">Its name.</param>
 /// <param name="Stack">Its stack size (1 for a single item).</param>
-/// <param name="ItemType">Its ItemType bits as the chest's view gave them; 0 for a view kept from an earlier session, which carries none.</param>
+/// <param name="ItemType">Its ItemType bits as the chest's view gave them; 0 when unknown.</param>
 public readonly record struct ChestThing(uint Guid, uint Wcid, string Name, int Stack, uint ItemType = 0);
 
 /// <summary>A chest's contents as last seen, with the time.</summary>
@@ -19,7 +19,7 @@ public sealed record ChestView(DateTimeOffset? SeenUtc, IReadOnlyList<ChestThing
 /// <summary>
 /// What the villa's chests held: a chest's contents are read only with it open (GameEvent 0x0196), so the storage trip writes each chest it opens, each move into it and each take-back here. This session's views answer
 /// <see cref="Read"/> and <see cref="Holding"/>, which the storage rules decide by; an unseen chest is <see cref="Read"/> false, and the fetch rule looks in it (<see cref="StorageRule.FetchDue"/>). The views an earlier session
-/// left in the checkpoint come back as <see cref="Earlier"/>, for the reader only: no rule reads them, and an open this session replaces them. The live picture's <c>house</c> sheet reads both (docs/session.md section 117).
+/// left in the checkpoint come back as <see cref="Earlier"/>, for planning only. An open this session replaces them. The live picture's <c>house</c> sheet reads both (docs/session.md section 117).
 /// </summary>
 public sealed class VillaChestMemory
 {
@@ -48,6 +48,21 @@ public sealed class VillaChestMemory
     /// <summary>What an earlier session last saw in <paramref name="chest"/>, or null: none carried, or this session has seen it.</summary>
     /// <param name="chest">The chest's guid.</param>
     public ChestView? Earlier(uint chest) => _earlier.GetValueOrDefault(chest);
+
+    /// <summary>Use a complete checkpoint to avoid a fruitless trip. Only a live view authorizes a move.</summary>
+    internal IReadOnlyList<ChestThing>? Last(uint chest) => Read(chest) ? Holding(chest) : Earlier(chest)?.Things;
+
+    internal int? Used(VillaHouse? house, bool liveOnly = false)
+    {
+        if (house is null || house.Chests.Count == 0) return null;
+        var used = 0;
+        foreach (var chest in house.Chests)
+        {
+            if (liveOnly && !Read(chest.Guid) || Last(chest.Guid) is not { } things) return null;
+            used += things.Count;
+        }
+        return used;
+    }
 
     /// <summary>Every thing the chests were last seen to hold: this session's view of a chest, else an earlier session's.</summary>
     public IEnumerable<ChestThing> Everything() => _chests.Values.SelectMany(t => t).Concat(_earlier.Values.SelectMany(v => v.Things));

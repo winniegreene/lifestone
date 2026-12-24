@@ -32,7 +32,7 @@ public sealed class VillaChestCarryTests
     public void The_chests_views_round_trip_through_the_checkpoint_for_the_same_character_and_come_back_as_an_earlier_sessions()
     {
         var memory = new VillaChestMemory();
-        ChestThing mote = new(0x80002000, Mote, "Pyreal Mote", 2), find = new(0x80002001, 3_000_000, "An Ordinary Find", 1), robe = new(0x80002002, 3_000_001, "A Spare Robe", 1);
+        ChestThing mote = new(0x80002000, Mote, "Pyreal Mote", 2), find = new(0x80002001, 3_000_000, "An Ordinary Find", 1), robe = new(0x80002002, 3_000_001, "A Spare Robe", 1, 0x4);
         memory.Saw(ChestA, [mote, find], at: 100);
         memory.Stored(ChestA, robe, at: 160);
         memory.Took(ChestA, mote.Guid, at: 170);
@@ -51,6 +51,8 @@ public sealed class VillaChestCarryTests
         Assert.Equal(Flat(views), Flat(restart.Views(_ => throw new InvalidOperationException("an earlier view keeps its own time")))); // written again as they came: the next restart has them too
         Assert.Equal((false, 0), (restart.Read(ChestA), restart.Holding(ChestA).Count)); // this session has not seen it
 
+        Assert.Equal(2, restart.Used(House));
+        Assert.Null(restart.Used(House, liveOnly: true));
         Assert.Null(AutopilotCheckpoint.ReadChests(store, Her, HerGuid + 1, out note)); // re-created under the same name
         Assert.Contains("not this character's", note, StringComparison.Ordinal);
         Assert.Null(AutopilotCheckpoint.ReadChests(store, "BSD Mage", HerGuid, out _));

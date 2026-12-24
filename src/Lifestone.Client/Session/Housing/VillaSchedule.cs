@@ -457,7 +457,7 @@ public static class VillaSchedule
 
                 if (input.StoreItems == 0 && input.ChestFetch is null && (input.TakeBack.Count > 0 || input.ChestLook is not null))
                 {
-                    var back = input.ChestLook ?? string.Create(c, $"{input.TakeBack.Count} thing(s) in its chests are never kept there (trade notes and casters): they come back to her packs");
+                    var back = input.ChestLook ?? string.Create(c, $"{input.TakeBack.Count} item(s) in its chests are due back in her packs");
                     return input.StorageWalkReady
                         ? (true, "take-back", back + " at the town trip", null)
                         : (false, "walk-missing", back + ", but TODO(villa-house-portal-walk): no plan reaches the owned house's portal room, so the trip would stop at storage:house-portal-walk", null);
@@ -465,7 +465,7 @@ public static class VillaSchedule
 
                 if (input.StoreItems == 0 && input.ChestFetch is null)
                 {
-                    return (false, "nothing-to-store", "no great-cantrip piece or kept-aside find is held off the body, and no quest material is seen in a chest", null);
+                    return (false, "nothing-to-store", "no items are due for storage or retrieval", null);
                 }
 
                 var full = input.ReviewFree == 0 ? "the review pack is full" : input.ReviewFree < 0 ? "the review pack's room is unread" : string.Create(c, $"the review pack has {input.ReviewFree} free");

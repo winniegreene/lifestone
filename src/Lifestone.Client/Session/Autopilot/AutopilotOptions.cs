@@ -176,6 +176,12 @@ public sealed record AutopilotOptions
     /// </summary>
     public bool LightTownStock { get; init; } = true;
 
+    /// <summary>Store unworn reserve armour even without a useful Major and share released jewellery with Wren.</summary>
+    public bool TravelLight { get; init; } = true;
+
+    /// <summary>Switch for the reserve equipment rule.</summary>
+    public const string TravelLightOption = "--autopilot-travel-light";
+
     /// <summary>
     /// M6 14 hour load (the owner, 2026-11-16): the hour's rising load line and the hour's trip on a comfortable ground (<c>--autopilot-hour-load</c>, <c>--autopilot-hour-load-minutes</c>, <c>--autopilot-hour-load-top</c>; default on, 60 minutes,
     /// 150%; <see cref="Mage.CycleLoad"/>).
@@ -674,6 +680,9 @@ public sealed record AutopilotOptions
                     break;
                 case EverySpellOption:
                     o = o with { EverySpell = OptionValues.Switch(argument, errors, o.EverySpell) };
+                    break;
+                case TravelLightOption:
+                    o = o with { TravelLight = OptionValues.Switch(argument, errors, o.TravelLight) };
                     break;
                 case LightTownStockOption:
                     o = o with { LightTownStock = OptionValues.Switch(argument, errors, o.LightTownStock) };
