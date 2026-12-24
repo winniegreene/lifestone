@@ -520,10 +520,15 @@ public sealed class HostileWatch : IDisposable
     /// </summary>
     /// <param name="now">The session clock.</param>
     /// <param name="seconds">How recent.</param>
-    public IReadOnlySet<string> HeardWithin(double now, double seconds)
+    public IReadOnlySet<string> HeardWithin(double now, double seconds) => Within(_heardAt, now, seconds);
+
+    /// <summary><see cref="HeardWithin"/> with those whose attacks took nothing too (<see cref="AttacksOf"/>).</summary>
+    public IReadOnlySet<string> AttackingWithin(double now, double seconds) => Within(_attackLast, now, seconds);
+
+    private HashSet<string> Within(Dictionary<string, double> last, double now, double seconds)
     {
         _heard.Clear();
-        foreach (var (name, at) in _heardAt)
+        foreach (var (name, at) in last)
         {
             if (now - at <= seconds)
             {

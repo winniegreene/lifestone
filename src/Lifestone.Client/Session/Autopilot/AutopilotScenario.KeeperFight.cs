@@ -506,18 +506,18 @@ public sealed partial class AutopilotScenario
         return ManaWayOut.RecallPayable(self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.RecallUnavailable(session.State), _context.Facts.LifestoneTied, shortOf, manaRead || manaAside, manaAside ? cost : mana, cost);
     }
 
-    // /lifestone binds the hands for its whole motion and leaves his shield down in it, so with attackers on him his health pays for it
+    // /lifestone binds the hands for its whole motion and leaves his shield down in it, so his health pays for it with creatures on him, or running at him
     private (bool Payable, string Why) LifestoneCovered(IGameSessionView session)
     {
         var c = CultureInfo.InvariantCulture;
-        if (_guard is { } guard && guard.Race(session, _clock, out var input, out var race) && input.IncomingPerSecond > 0)
+        if (_guard is { } guard && guard.RaceWithRunners(session, _clock, out var input, out var race) && input.Engaged)
         {
             return input.Health > race.WayOutTakes
                 ? (true, string.Create(c, $"/lifestone: health {input.Health} covers the {race.WayOutTakes:0} its {input.WayOutSeconds:0.#} s in peace mode cost"))
                 : (false, string.Create(c, $"/lifestone binds the hands for {input.WayOutSeconds:0.#} s in peace mode, which cost {race.WayOutTakes:0} health, and {input.Health} is left"));
         }
 
-        return (true, "/lifestone asks for no mana and no component, and no attacker is on him");
+        return (true, "/lifestone asks for no mana and no component, and nothing is on him or runs at him");
     }
 
     /// <summary>What Lifestone Recall needs now, from the spell table and the live numbers: <paramref name="cost"/>, the cast's ceiling or the station's share of the mana, whichever is more; <paramref name="shortOf"/>, the component the pack lacks. False: the table does not hold it.</summary>

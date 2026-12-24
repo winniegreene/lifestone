@@ -261,16 +261,21 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
 
     private bool _homeAnyway;
 
-    /// <summary>Why /lifestone cannot be sent now (<see cref="JourneyFacts.WayHomeShort"/>), or null when it can or nothing better is left (<see cref="RunHome"/>).</summary>
-    protected string? HomeNotNow() => _homeAnyway ? null : Context.Facts.WayHomeShort?.Invoke(S);
+    /// <summary>Why /lifestone is not sent now (<see cref="JourneyFacts.WayHomeShort"/>, <see cref="JourneyFacts.FightsFirst"/>), or null when it is or nothing better is left (<see cref="RunHome"/>).</summary>
+    protected string? HomeNotNow() => _homeAnyway ? null : Context.Facts.WayHomeShort?.Invoke(S) ?? Context.Facts.FightsFirst?.Invoke(S);
+
+    // Nothing keeps him from the way home any more: none is left on him, or he would not live through the rest of the fight and his health lasts the command
+    private string? BreaksOff() => HomeNotNow() is null ? "/lifestone can be sent now" : null;
 
     /// <summary>
-    /// A recall to its arrival, its refusal or its failure. While his health does not last /lifestone's motion he fights back where he stands, and the recall is begun again. With no attacker in reach the vitals guard heals him
-    /// meanwhile, for as long as the motion takes at most: by then the wait has cost what the motion costs. After that, and where he cannot fight back, the command is sent whatever his health is.
+    /// A recall to its arrival, its refusal or its failure. While his health does not last /lifestone's motion, or he lives through the fight with what is on him or runs at him, he fights back where he stands, until the command
+    /// can be sent; the recall is then begun again. With no attacker in reach yet the vitals guard heals him meanwhile, for as long as the motion takes at most: by then the wait has cost what the motion costs. After that, and
+    /// where fighting back does not help, the command is sent whatever his health is.
     /// </summary>
     protected IEnumerable<ActionHandle?> RunHome(RecallHome recall)
     {
         _homeAnyway = false;
+        var brokenOff = false;
         if (ByCommand(recall.SpellId))
         {
             HearAttackers();
@@ -303,21 +308,26 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
                 Log(string.Create(CultureInfo.InvariantCulture, $"{Name}: {name} stands {metres:0.#} m off: he fights back first, then goes home ({recall.Detail})"));
                 HomeWaits(Autopilot.AutopilotPlain.FightsBeforeHome(name, Vitals.RemedyTimes.Lifestone, S.State.Policy.Role));
                 var kills = FightBackKills;
-                foreach (var h in Catching(FightBackStanding(Name, "the way home", start: null, leaving: true), f => cannot = f))
+                foreach (var h in Catching(FightBackStanding(Name, "the way home", start: null, leaving: true, BreaksOff), f => cannot = f))
                 {
                     HomeWaits(null); // the fight-back has bounds of its own
                     yield return h;
                 }
 
                 Require(cannot is null || !TeleportSince(mark), cannot ?? string.Empty); // a death in the fight-back is the leg's own end
-                cannot ??= FightBackKills == kills ? "the fight-back killed nothing" : null;
+                if (cannot is null && FightBackKills == kills)
+                {
+                    cannot = brokenOff || BreaksOff() is null ? "the fight-back killed nothing" : null;
+                    brokenOff = true;
+                }
             }
 
             if (cannot is not null)
             {
                 _homeAnyway = true;
-                Log($"{Name}: /lifestone is sent whatever his health is: {cannot}");
-                HomeWaits(Autopilot.AutopilotPlain.GoesHomeAnyway(fought, S.State.Policy.Role));
+                var lasts = Context.Facts.WayHomeShort?.Invoke(S) is null;
+                Log($"{Name}: /lifestone is sent {(lasts ? "now, and his health lasts it" : "whatever his health is")}: {cannot}");
+                HomeWaits(lasts ? null : Autopilot.AutopilotPlain.GoesHomeAnyway(fought, S.State.Policy.Role));
             }
         }
     }

@@ -100,6 +100,16 @@ public sealed partial class AutopilotScenario
     private string? WayHomeShort(IGameSessionView session) =>
         session.State.Policy.Role.HomeByCommand && !_context.Facts.NoLifestoneBind && LifestoneCovered(session) is { Payable: false, Why: var why } ? why : null;
 
+    /// <summary>
+    /// Why he fights first what is on him or runs at him, for a way home that binds his hands (<see cref="Scenarios.Journey.JourneyFacts.FightsFirst"/>): he lives through that fight, and the motion would cost him more than the fight does.
+    /// Null when nothing is there, for a way home that is a spell, and on a retreat: that one leaves a fight he was not winning.
+    /// </summary>
+    private string? FightsFirst(IGameSessionView session) =>
+        session.State.Policy.Role.HomeByCommand && !_retreating && !_context.Facts.NoLifestoneBind && _guard is { } guard && guard.RaceWithRunners(session, _clock, out var input, out var race)
+            && input.Engaged && race.LivesThrough
+            ? string.Create(CultureInfo.InvariantCulture, $"he lives through the fight with the {input.Attackers} on him or running at him ({input.IncomingWhy}), and /lifestone would hold him still under them for {input.WayOutSeconds:0.#} s in peace mode, which cost {race.WayOutTakes:0} of his {input.Health} health")
+            : null;
+
     // /lifestone binds the hands for its whole motion: with a creature on him he leaves only when his health lasts it, and fights on until it does. With no lifestone to go to the command itself names its refusal.
     private bool CommandLeavesNow(IGameSessionView session)
     {

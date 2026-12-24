@@ -16,6 +16,10 @@ internal sealed partial class AutopilotVitalsGuard
 
     private static bool Swings(IGameSessionView session) => session.State.Policy.Role.Attack == RoleAttack.Swing;
 
+    // The kinds that attack. He evades most of what strikes at him, so for him one that has only missed counts: in peace mode, which /lifestone puts him in, he evades far less of it
+    private IReadOnlySet<string> AttackingNow(IGameSessionView session, double clock) =>
+        Swings(session) ? _watch.AttackingWithin(clock, HostileWatch.AttackQuietSeconds) : _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds);
+
     private static string SideWords(IGameSessionView session) => Swings(session) ? "his swings" : "her bolts";
 
     private static string RollWords(IGameSessionView session, double chance, uint war, uint defence) => Swings(session)

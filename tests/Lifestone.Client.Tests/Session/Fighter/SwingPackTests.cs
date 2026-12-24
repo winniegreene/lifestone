@@ -155,6 +155,41 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal((6, false, 0), (Read().OnHim, Read().Over, Read().Added));
     }
 
+    /// <summary>
+    /// A way home that binds his hands is weighed on those that run at him too, each as if it were on him already. One that runs at another and one that stands are not counted, and one that struck him is not counted twice.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Those_that_run_at_him_count_before_they_strike()
+    {
+        const uint crimsonback = 1627;
+        var (rig, view, guard) = Him(12, staminaRanks: true);
+        var name = Bestiary.Find(crimsonback)!.Identity.Name;
+        (int OnHim, int Coming, bool LivesThrough, double Takes) Read()
+        {
+            Assert.True(guard.Race(view, view.Clock.Now, out var race, out _));
+            Assert.True(guard.RaceWithRunners(view, view.Clock.Now, out var all, out var answer));
+            output.WriteLine($"{race.Attackers} on him, {all.Attackers} with the runners ({all.IncomingWhy}): the motion takes {answer.WayOutTakes:0.0} of {all.Health}");
+            return (race.Attackers, all.Attackers, answer.LivesThrough, Math.Round(answer.WayOutTakes));
+        }
+
+        for (var i = 0u; i < 4; i++)
+        {
+            rig.Meets(First + i, crimsonback, name, 12 + i);
+        }
+
+        rig.RunsAt(First + 3, who: 0x50000999);
+        Assert.Equal(0, Read().Coming);
+        rig.RunsAt(First);
+        var one = Read();
+        rig.RunsAt(First + 1);
+        var two = Read();
+        Assert.Equal((0, 1, true, 0, 2, true), (one.OnHim, one.Coming, one.LivesThrough, two.OnHim, two.Coming, two.LivesThrough));
+
+        rig.Struck(name, 4); // the server names the kind alone: the race takes the nearest for the one that struck, and only the other runner is added to it
+        var struck = Read();
+        Assert.Equal((1, 2), (struck.OnHim, struck.Coming));
+    }
+
     /// <summary>In his own pass of buffs he holds a wand on purpose: the guard's question for his swing is answered in plain words, once, and no figure of it is missing.</summary>
     [RequiresDatsFact]
     public void A_wand_in_his_hands_is_no_unknown()

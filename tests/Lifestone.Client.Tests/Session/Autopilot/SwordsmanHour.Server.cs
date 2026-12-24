@@ -31,7 +31,7 @@ internal sealed partial class SwordsmanHour
     private const double HeartbeatSeconds = 5, HealthRate = 0.3, StaminaRate = 3, ManaRate = 1;
 
     private const uint YoureTooBusy = 0x1D, ActionCancelled = 0x36, YouChargedTooFar = 0x3D;
-    private const ushort ThrustLow = 0x59;
+    private const ushort ThrustLow = 0x59, AttackHigh1 = 0x62;
     private const double StickyMetres = 0.6, BodyMetres = 0.8, ReachMetres = 2, RunMetresASecond = 4.5, ChargeMetres = 15;
 
     /// <summary>What his swings do to a creature, one after another: 16 to 32, one in ten critical for 64.</summary>
@@ -63,6 +63,12 @@ internal sealed partial class SwordsmanHour
     private Vector3 _chargeFrom;
 
     public int Kills { get; private set; }
+
+    /// <summary>When the last of them died.</summary>
+    public double LastKill { get; private set; }
+
+    /// <summary>When one of them last struck at him.</summary>
+    public double LastAttack { get; private set; }
 
     public int Swings { get; private set; }
 
@@ -96,11 +102,29 @@ internal sealed partial class SwordsmanHour
 
     private bool Busy => Now < _busyUntil - 1e-9;
 
+    /// <summary>The creatures' attacks go on, and he evades each one.</summary>
+    public bool EvadesAll { get; set; }
+
+    /// <summary>The motion of their attacks names nobody, as an archer's does (<c>Monster_Missile.RangeAttack</c>).</summary>
+    public bool AttacksNameNobody { get; set; }
+
+    /// <summary>His health as the server states it, with no blow told.</summary>
+    public void HealthIs(uint health) => _caster.SetHealth(health);
+
     /// <summary>One blow more of the creature that is on him.</summary>
     public void Smite(int blow) => Lands(_creatures.Values.First(c => !c.Dead && !c.Asleep), blow);
 
     /// <summary>Another of the kind that stands so far off and does nothing until he strikes it.</summary>
-    public void Sleeper(double metres) => Comes(metres, 0, leaves: false).Asleep = true;
+    public void Sleeper(double metres) => Stands(metres, 0, leaves: false).Asleep = true;
+
+    /// <summary>So many more that come at him from so far off.</summary>
+    public void Runners(double metres, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            Comes(metres, i * 1.5, leaves: false);
+        }
+    }
 
     private bool Lives(uint guid) => _creatures.TryGetValue(guid, out var c) && !c.Dead;
 
@@ -313,6 +337,7 @@ internal sealed partial class SwordsmanHour
     private void Kill(Creature creature)
     {
         Kills++;
+        LastKill = Now;
         creature.Dead = true;
         _r.Server((p, s) => AceM3Writers.KillerNotification(p, s, $"You have killed {creature.Name}!"));
         Earn(KillExperience);
@@ -333,8 +358,27 @@ internal sealed partial class SwordsmanHour
 
     // ---- creatures
 
-    /// <summary>A creature that stands <paramref name="metres"/> from him and comes at him.</summary>
-    private Creature Comes(double metres, double side, bool leaves)
+    /// <summary>A creature that comes at him from <paramref name="metres"/> away, by the server's order to move to him (<c>Monster_Navigation.StartTurn</c>).</summary>
+    private void Comes(double metres, double side, bool leaves)
+    {
+        Chases(Stands(metres, side, leaves));
+    }
+
+    private void Chases(Creature c)
+    {
+        c.Chasing = true;
+        Moves(c, new ServerMotionState { MovementType = MovementType.MoveToObject, MoveTo = new MoveToData(WorldActionRig.Player, Here.CellId, Here.Origin, default, 1f) });
+    }
+
+    private void Moves(Creature c, ServerMotionState motion)
+    {
+        if (State.Objects.TryGet(c.Guid, out var body))
+        {
+            Reducer.OnUpdateMotion(_r.H.R.Context, new UpdateMotionMsg(c.Guid, body.Stamps.Instance, unchecked((ushort)(body.Stamps.Movement + 1)), body.Stamps.ServerControl, false, motion));
+        }
+    }
+
+    private Creature Stands(double metres, double side, bool leaves)
     {
         var at = Here.Origin + new Vector3((float)(metres * Math.Cos(side)), (float)(metres * Math.Sin(side)), 0);
         var creature = new Creature(++_guid, Ground.Targets[0].Name, at) { Leaves = leaves };
@@ -360,6 +404,11 @@ internal sealed partial class SwordsmanHour
             var left = way.Length() - (away ? 0 : (float)BodyMetres);
             if (left > (away ? 0.1 : StickyMetres))
             {
+                if (!away && !c.Chasing)
+                {
+                    Chases(c);
+                }
+
                 c.At += way * (float)(Math.Min(RunMetresASecond * Frame, left) / way.Length());
                 Tell(c);
             }
@@ -395,7 +444,10 @@ internal sealed partial class SwordsmanHour
     /// <summary>Its attack takes 1 stamina whether it lands or not (<c>Player.TakeDamage</c>, <c>Player.OnEvade</c>). At none his defence is 0 and each one lands (<c>GetEffectiveDefenseSkill</c>).</summary>
     private void Attack(Creature c)
     {
-        var blow = Blows[c.Attacks++ % Blows.Length];
+        (LastAttack, c.Chasing) = (Now, false);
+        var strike = new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x3C, Style = 0x3C, Forward = AttackHigh1 };
+        Moves(c, AttacksNameNobody ? strike : strike with { MotionFlags = MotionFlags.StickToObject, StickyGuid = WorldActionRig.Player }); // Monster_Melee.DoSwingMotion
+        var blow = EvadesAll ? 0 : Blows[c.Attacks++ % Blows.Length];
         blow = _caster.Stamina == 0 ? Math.Max(blow, MeanHit) : blow;
         Stamina(-1);
         if (blow == 0)
@@ -666,6 +718,9 @@ internal sealed partial class SwordsmanHour
         public bool Leaves { get; init; }
 
         public bool Asleep { get; set; }
+
+        /// <summary>The server's last word on it is that it moves to him.</summary>
+        public bool Chasing { get; set; }
 
         public bool Dead { get; set; }
     }

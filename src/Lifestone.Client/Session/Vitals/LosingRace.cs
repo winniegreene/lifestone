@@ -187,7 +187,10 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// What his health lost in the last seconds was the work of attackers that are dead, with none left alive on him: it goes on no longer, and a way out that binds the hands takes him from the rest that heals him. A loss with no
     /// attacker's hit in it (a floor that burns) is still a loss.
     /// </summary>
-    public bool LossIsOver => WayOutBinds && Attackers == 0 && !(IncomingPerSecond > 0) && IncomingAllPerSecond > 0;
+    public bool LossIsOver => WayOutBinds && !Engaged && IncomingAllPerSecond > 0;
+
+    /// <summary>Something is on him or strikes him. One that has missed him for a whole window measures no loss, and still costs him in peace mode.</summary>
+    public bool Engaged => Attackers > 0 || IncomingPerSecond > 0;
 
     /// <summary>
     /// The seconds her hands stay on a cast in flight before the recall can be cast (<see cref="Actions.ActionApi.CastHandsNow"/>), already in <see cref="WayOutSeconds"/>; 0 with none. ACE gives a non-PK player no way to cancel a cast
@@ -286,6 +289,9 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// <summary>With the heals he has he lives to the last kill as the fight goes on average (<see cref="StaminaWalk.FallsAt"/>), whatever a way out would need. Read only for one that binds the hands.</summary>
     public bool LivesToTheEnd { get; init; }
 
+    /// <summary>He stays, for he lives through it: his heals hold, or he lives to the last kill, or the kills about to land save him. Read only for a way out that binds the hands.</summary>
+    public bool LivesThrough { get; init; }
+
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
 
@@ -340,7 +346,7 @@ public static class LosingRace
     {
         if (a.HealHolds || a.LivesToTheEnd || a is { NearKills: > 0, Lost: false }) // with the next to fall the answer is the survivors' already
         {
-            return a with { Lost = false, OutOfTime = false, Held = a.Losing && !a.KillsFirst };
+            return a with { Lost = false, OutOfTime = false, Held = a.Losing && !a.KillsFirst, LivesThrough = true };
         }
 
         var health = double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth;

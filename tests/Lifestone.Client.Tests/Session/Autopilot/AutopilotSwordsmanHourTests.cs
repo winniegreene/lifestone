@@ -82,6 +82,83 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         Assert.Empty(hour.Wrong);
     }
 
+    /// <summary>
+    /// He turns for home with nobody on him, and two run at him that have not struck yet. The fight costs him less than /lifestone would with those two on him: he kills them where he stands, and the command goes out after that. A
+    /// third of their kind sleeps near by, and he does not wait for it.
+    /// </summary>
+    [RequiresDatsFact]
+    public void He_fights_what_runs_at_him_before_he_goes_home()
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output);
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight && hour.Kills >= 1 && hour.Living == 0, 900);
+        hour.Autopilot.RequestStop("host");
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Travel, 60);
+        var (at, kills) = (hour.Now, hour.Kills);
+        Assert.Equal((AutopilotState.Travel, 0), (hour.Autopilot.State, hour.Living));
+        hour.Sleeper(20);
+        hour.Runners(16, 2);
+        hour.Run(() => hour.Autopilot.StopName is not null, 300);
+
+        output.WriteLine(string.Join("\n", hour.Log.Where(l => l.At >= at).Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.At:0.0} {l.Category}: {l.Text}"))));
+        var sent = Assert.Single(hour.Log, l => l.Text.StartsWith("recall: sending /lifestone", StringComparison.Ordinal));
+        Assert.Equal(kills + 2, hour.Kills);
+        Assert.InRange(sent.At - hour.LastKill, 0, 3);
+        Assert.Empty(hour.Wrong);
+    }
+
+    /// <summary>
+    /// No loss shows that one of them does to him: it runs at him and has not struck yet, or he has evaded it for longer than his loss is measured over. In the motion of /lifestone it reaches him, his shield is down and he evades
+    /// less. With enough health for that he is told that he lives through the fight, and with too little that his health does not last.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void One_that_has_done_nothing_to_him_yet_counts_on_the_way_home(bool misses, bool fromAfar)
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output);
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight && hour.Kills >= 1 && hour.Living == 0, 900);
+        (hour.EvadesAll, hour.AttacksNameNobody) = (misses, fromAfar);
+        void Comes()
+        {
+            hour.Run(() => hour.Living == 0, 60);
+            hour.Run(() => false, 11); // what the dead did is out of the measure
+            Assert.Equal((0, null, null), (hour.Living, hour.Facts.WayHomeShort!(hour.View), hour.Facts.FightsFirst!(hour.View)));
+            hour.Runners(16, misses ? 3 : 1);
+            hour.Run(() => !misses || (hour.Living == 1 && hour.LastAttack > hour.LastKill), 60);
+            hour.Run(() => false, misses ? 1 : 0);
+        }
+
+        Comes();
+        Assert.Equal((1, null), (hour.Living, hour.Facts.WayHomeShort!(hour.View)));
+        Assert.StartsWith("he lives through the fight with the 1 on him or running at him", hour.Facts.FightsFirst!(hour.View), StringComparison.Ordinal);
+
+        hour.HealthIs(10);
+        Comes();
+        Assert.StartsWith("/lifestone binds the hands for 15.1 s in peace mode, which cost ", hour.Facts.WayHomeShort(hour.View), StringComparison.Ordinal);
+    }
+
+    /// <summary>One of two falls, and the other has struck at him but not since: it counts, though neither its next blow nor its run tells of it.</summary>
+    [RequiresDatsFact]
+    public void The_one_left_counts_before_it_strikes_again()
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output);
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight && hour.Kills >= 1 && hour.Living == 0, 900);
+        hour.Run(() => false, 11);
+        hour.Autopilot.RequestStop("host");
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Travel, 60);
+        var kills = hour.Kills;
+        hour.Runners(16, 2);
+        hour.Run(() => hour.Kills > kills, 60);
+        hour.Run(() => false, 0.2);
+
+        Assert.True(hour.Living == 1 && hour.LastAttack < hour.LastKill && hour.Autopilot.State == AutopilotState.Travel, $"{hour.Living} on him, {hour.LastAttack:0.0} against {hour.LastKill:0.0}, {hour.Autopilot.State}");
+        Assert.StartsWith("he lives through the fight with the 1 on him or running at him", hour.Facts.FightsFirst!(hour.View), StringComparison.Ordinal);
+    }
+
     [RequiresDatsTheory]
     [InlineData(new[] { 20, 20, 2 }, 1)]
     [InlineData(new[] { 2 }, 0)] // he buys none, so an empty pack is his usual state

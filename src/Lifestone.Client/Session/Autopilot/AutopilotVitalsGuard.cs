@@ -165,8 +165,8 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     public Func<KnownTargetHealth?>? WalkTarget { get; set; }
 
-    /// <summary>True while a fight runs that holds each attack to the creature that made it, and none of those is alive; null or false: the attackers are known by their names alone (<see cref="Race"/>).</summary>
-    public Func<IGameSessionView, double, bool>? NobodyOnHim { get; set; }
+    /// <summary>True when none of the creatures that struck at him in the fight under way is alive; null with no such fight, and then the server's motions tell whether one is after him (<see cref="Race"/>).</summary>
+    public Func<IGameSessionView, double, bool?>? NobodyOnHim { get; set; }
 
     internal Func<IncomingRead, double, double, bool>? FinishAvailable { get; init; }
 
@@ -315,10 +315,11 @@ internal sealed partial class AutopilotVitalsGuard
         {
             var (healPerSecond, healSeconds, held) = FieldHealNow(session, clock, health, max);
             input = RaceInput(session, clock, health, healPerSecond, healSeconds, held);
-            if (input.Attackers > 0 && NobodyOnHim?.Invoke(session, clock) == true && !_watch.AttackedSinceKill(clock))
+            if (input.Attackers > 0 && !_watch.AttackedSinceKill(clock) && (NobodyOnHim?.Invoke(session, clock) ?? !AnyAfterHim(session.State)))
             {
                 // For some seconds after a win every creature of the dead one's name in reach is read as an attacker, one that sleeps too, and what the dead one took as its work
                 input = PullOnPurpose.NobodyOnHer(in input) with { IncomingAllPerSecond = input.IncomingPerSecond };
+                _counted.Clear();
             }
 
             answer = LosingRace.Decide(in input);
@@ -475,6 +476,7 @@ internal sealed partial class AutopilotVitalsGuard
     private readonly Dictionary<string, int> _kindCaps = new(StringComparer.Ordinal);
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;
+    private readonly List<uint> _counted = []; // all that the race counts as on her, those of unknown health too
     private StaminaCost _onHim; // what the attackers of the last AttackersOnHer cost his stamina
     private readonly LiveFightLine _line = new();
     private readonly System.Text.StringBuilder _detail = new();
@@ -517,7 +519,7 @@ internal sealed partial class AutopilotVitalsGuard
         _detail.Clear();
         _kindRates.Clear();
         _kindCaps.Clear();
-        foreach (var name in _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds))
+        foreach (var name in AttackingNow(session, clock))
         {
             if (!_watch.KindRead(name, clock, out var damage, out var hits, out var since, out var living, out var everHeld))
             {
@@ -833,6 +835,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         (remaining, killSeconds, unknown, detail) = (0, 0, null, string.Empty);
         (_eachCount, _onHim) = (0, default);
+        _counted.Clear();
         var state = session.State;
         if (state.Self.Position is not { } at)
         {
@@ -842,7 +845,7 @@ internal sealed partial class AutopilotVitalsGuard
         var war = GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var current, out _) ? current : 0u;
         var self = at.ToGlobal();
         var live = session.Live;
-        var heard = _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds);
+        var heard = AttackingNow(session, clock);
         var walk = WalkTarget?.Invoke();
         var count = 0;
         _detail.Clear();
@@ -860,6 +863,7 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             count++;
+            _counted.Add(o.Guid);
             if (Swings(session) && CreatureFacts.All.Find(o.Weenie.WeenieClassId) is { } fact)
             {
                 _onHim = _onHim.Plus(CostOf(_line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? "creature", fact, clock)));

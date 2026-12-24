@@ -182,6 +182,9 @@ internal interface ISkirmishHost
 
     /// <summary>Asked before each cast: the words that end the fight-back under way now (the travel leg's portal run, docs/session.md section 196.6), or null: it goes on. None by default.</summary>
     string? EndsTheFight() => null;
+
+    /// <summary>Asked of a fight-back on a way out instead of <see cref="EndsTheFight"/>: why he breaks it off for the way home it stands in (<c>TravelLeg.RunHome</c>), or null: it goes on. None by default.</summary>
+    string? GoesHomeNow() => null;
 }
 
 /// <summary>How a step for a line ended (<see cref="ISkirmishHost.StepForLine"/>).</summary>

@@ -141,7 +141,7 @@ internal sealed partial class SwordsmanHour : IDisposable
         var plan = AutopilotHostLogic.PlanFor(options, Ground);
         string[] arguments = ["--fight-loot"]; // as tools/climb.ps1 starts him
         var catalog = JourneyStations.Create(plan, arguments, dats, null, Ground, policy);
-        var facts = new JourneyFacts { TeleportBudget = plan.TeleportBudget };
+        var facts = Facts = new JourneyFacts { TeleportBudget = plan.TeleportBudget };
         JourneyContext? context = null;
         context = new JourneyContext
         {
@@ -175,6 +175,10 @@ internal sealed partial class SwordsmanHour : IDisposable
     public double Now => _r.H.R.Clock.Now;
 
     public AutopilotScenario Autopilot => _autopilot;
+
+    public JourneyFacts Facts { get; }
+
+    public IGameSessionView View => _view;
 
     /// <summary>The log's lines, each with the second it was written in.</summary>
     public List<(double At, string Category, string Text)> Log { get; } = [];
