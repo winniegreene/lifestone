@@ -3,7 +3,6 @@ using System.Globalization;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;

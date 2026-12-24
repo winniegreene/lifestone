@@ -5,7 +5,6 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
@@ -123,13 +122,12 @@ internal sealed partial class Skirmish
             yield break;
         }
 
-        var move = S.Actions.Move;
         if (S.Actions.BusyReason is not null || _stamina.Step(S, S.Clock.Now, guid, null))
         {
             yield break; // bounded by the Action API's own waits
         }
 
-        foreach (var h in host.Until(() => move is not { AutomationHeld: > 0 } and not { ServerMoving: true }, SwingHand.StandSeconds))
+        foreach (var h in host.Until(() => SwingHand.StandsFree(S.Actions.Move), SwingHand.StandSeconds))
         {
             yield return h;
         }

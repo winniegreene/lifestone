@@ -4,7 +4,6 @@ using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;

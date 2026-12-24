@@ -276,6 +276,27 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Single(said, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
     }
 
+    /// <summary>A hunt ordered while her first departure waits for the start pick needs no pick: she sets off for its ground at once.</summary>
+    [Fact]
+    public void A_hunt_ordered_while_her_first_departure_waits_goes_at_once()
+    {
+        var w = AtHome(output);
+        _ = new Home(w);
+        var (asked, gate) = (0, new FirstPickGate());
+        gate.Arm(new Said([]), () => asked++);
+        var options = LevelUp with { FirstPick = gate };
+        var run = w.Autopilot(options);
+        w.Run(run, _ => asked > 0, 6000, _ => AnswerWieldsAndModes(w));
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+
+        options.Leases.Arm(new HuntLease("h1", w.Ground.Key, new HuntUntil(HuntUntilKind.Kills, 10), DateTimeOffset.UnixEpoch));
+        var since = w.Now;
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => run.State != AutopilotState.KnownState, 6000, _ => AnswerWieldsAndModes(w)));
+
+        Assert.InRange(w.Now - since, 0, 1);
+        Assert.True(gate.Holding);
+    }
+
     /// <summary>The home stop's tries are her settings file's <c>tries_before_moving_on</c>, read from the state at each failed stop: 2 asks twice and 5 five times before her own pass runs.</summary>
     [Theory]
     [InlineData(2)]

@@ -1,7 +1,6 @@
 using Lifestone.Client.Play;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Play;
 

@@ -1,8 +1,6 @@
-using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
-using Lifestone.Client.World;
 using Lifestone.Tests.Shared.Net;
 using Lifestone.Net.Messages;
 

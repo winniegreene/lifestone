@@ -79,6 +79,50 @@ internal sealed partial class AutopilotVitalsGuard
         return new ComingCreature(guid, name, metres, heard, incoming, largest, health, kill, $"{chase}; {incomingWords}; {killWords}") { Stamina = stamina };
     }
 
+    // The server's last word on it is that it moves to him, turns to him or strikes at him
+    private bool AfterHim(GameState state, WorldObject o) => HostileReach.Names(o.Motion, state.Self.Guid) && HostileReach.LivingCreature(state, o) && !_watch.IsKilled(o.Guid);
+
+    private bool AnyAfterHim(GameState state)
+    {
+        foreach (var o in state.Objects.All)
+        {
+            if (AfterHim(state, o))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <see cref="Race"/> with each creature that is after him and not counted in it, as one that runs at him and has not struck yet: what a way home that binds his hands is weighed on, as they reach him long before it is over. One
+    /// whose kill he cannot count on is one he does not outlast. False when he is not read.
+    /// </summary>
+    public bool RaceWithRunners(IGameSessionView session, double clock, out LosingRaceInput input, out LosingRaceAnswer answer)
+    {
+        if (!Race(session, clock, out input, out answer))
+        {
+            return false;
+        }
+
+        var (state, alone) = (session.State, true);
+        foreach (var o in state.Objects.All)
+        {
+            if (!AfterHim(state, o) || _counted.Contains(o.Guid) || Coming(session, clock, o.Guid, double.NaN, heard: false, "is after him") is not { IncomingPerSecond: { } incoming } one)
+            {
+                continue;
+            }
+
+            alone = false;
+            var who = string.Create(CultureInfo.InvariantCulture, $"'{one.Name}' 0x{one.Guid:X8} {incoming:0.#}/s derived, it is after him");
+            input = AsTheyCome.With(in input, who, incoming, one.LargestHit, one.Health ?? 0, one.KillSeconds ?? double.PositiveInfinity, one.Stamina);
+        }
+
+        answer = alone ? answer : LosingRace.Decide(in input);
+        return true;
+    }
+
     /// <summary>
     /// The group rule for the creatures one pull brings; null when he is not read. With nobody on him the pull is all that is weighed, and what a dead creature did to him is not. With somebody on him, one that the race counts already is
     /// not added a second time.
@@ -100,7 +144,7 @@ internal sealed partial class AutopilotVitalsGuard
             reads.Add(Coming(session, clock, c.Guid, metres, heard: false, "not awake yet") ?? new ComingCreature(c.Guid, c.Name, metres, false, null, 0, null, null, "the client no longer holds it"));
         }
 
-        if (race.Attackers == 0 && !(race.IncomingPerSecond > 0))
+        if (!race.Engaged)
         {
             race = PullOnPurpose.NobodyOnHer(in race);
         }

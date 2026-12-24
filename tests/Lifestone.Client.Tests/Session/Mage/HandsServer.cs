@@ -2,7 +2,6 @@ using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
-using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 

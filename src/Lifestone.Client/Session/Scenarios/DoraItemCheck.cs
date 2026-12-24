@@ -3,7 +3,6 @@ using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.State;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Net.Messages;
 using Lifestone.ServerTools;

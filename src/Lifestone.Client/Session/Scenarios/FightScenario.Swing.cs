@@ -1,11 +1,9 @@
 using System.Globalization;
-using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
-using Lifestone.Data.Motion;
 using Lifestone.Data.Physics;
 using Lifestone.Data.World;
 
@@ -229,7 +227,7 @@ public sealed partial class FightScenario
             return ScenarioStatus.Running;
         }
 
-        if (session.Actions.Move is { } body && (body.InTheAir || body.AutomationHeld > 0 || body.ServerMoving == true) && clock - _swingReadyAt < SwingHand.StandSeconds)
+        if (!SwingHand.StandsFree(session.Actions.Move) && clock - _swingReadyAt < SwingHand.StandSeconds)
         {
             return ScenarioStatus.Running;
         }

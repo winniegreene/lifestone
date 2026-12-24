@@ -1307,8 +1307,8 @@ public sealed partial class FightScenario
         return live;
     }
 
-    /// <summary>True when the fight is on and none of the creatures that attacked her in it is alive and heard lately.</summary>
-    public bool NobodyOnHim(IGameSessionView session, double clock) => Stage == "fight" && AttackersLive(session, clock) == 0;
+    /// <summary>True when none of the creatures that attacked her in the fight is alive and heard lately; null while no fight is on.</summary>
+    public bool? NobodyOnHim(IGameSessionView session, double clock) => Stage == "fight" ? AttackersLive(session, clock) == 0 : null;
 
     /// <summary>The kill notice named the target: when the target was an attacker, the kill is a defended one (<c>defended=</c>).</summary>
     private void NoteDefenceKill(uint target)

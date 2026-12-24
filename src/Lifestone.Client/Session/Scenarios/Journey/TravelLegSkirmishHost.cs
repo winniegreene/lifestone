@@ -94,4 +94,6 @@ internal abstract partial class TravelLeg : ISkirmishHost
     string? ISkirmishHost.GivesUp() => CrossingGivenUp();
 
     string? ISkirmishHost.EndsTheFight() => ArrivedInside() ?? PortalEndsFight();
+
+    string? ISkirmishHost.GoesHomeNow() => _brokenOff ??= _breaksOff?.Invoke();
 }

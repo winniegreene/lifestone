@@ -36,7 +36,7 @@ public sealed class AutopilotPlainStayingAliveTests
             (HisWords.Of(AutopilotPlain.RestsFor("health", lying: true)), "Low on health with nothing to restore it: lying down to rest, only until he has enough to go on."),
             (AutopilotPlain.RestsFor("mana", lying: false), "Low on mana with nothing to restore it: resting on her feet, only until she has enough to go on."),
             (HisWords.Of(AutopilotPlain.FightsOnForNow(RemedyTimes.Lifestone)), "Too dangerous to stay, but the lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting on."),
-            (HisWords.Of(AutopilotPlain.FightsBeforeHome("Armored Tusker", RemedyTimes.Lifestone)), "Attacked by an Armored Tusker on the way home. The lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting back first."),
+            (HisWords.Of(AutopilotPlain.FightsBeforeHome("Armored Tusker", RemedyTimes.Lifestone)), "Attacked by an Armored Tusker on the way home. The lifestone command would hold him still for 15 seconds with his shield down: fighting back first."),
             (HisWords.Of(AutopilotPlain.GoesHomeAnyway(fought: false)), "Nothing in reach to fight: taking the lifestone command, though his health may not last it."),
             (HisWords.Of(AutopilotPlain.GoesHomeAnyway(fought: true)), "Fighting back did not help: taking the lifestone command, though his health may not last it."),
             (HisWords.Of(AutopilotPlain.WalksOutUnderAttack("the Redoubt")), "Under attack, and his health would not last the lifestone command: walking out of the Redoubt instead."),

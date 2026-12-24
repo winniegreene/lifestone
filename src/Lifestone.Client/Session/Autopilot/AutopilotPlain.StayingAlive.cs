@@ -49,12 +49,12 @@ public static partial class AutopilotPlain
         CultureInfo.InvariantCulture,
         $"Too dangerous to stay, but the lifestone command would hold her still for {seconds:0} seconds, longer than her health lasts: fighting on.");
 
-    /// <summary>A way home that waits: with the creature on her, her health does not last the lifestone command.</summary>
+    /// <summary>A way home that waits for a fight: the lifestone command is no time to have the creature on her.</summary>
     /// <param name="creature">The creature's name.</param>
     /// <param name="seconds">The seconds the command takes.</param>
     public static string FightsBeforeHome(string creature, double seconds) => string.Create(
         CultureInfo.InvariantCulture,
-        $"Attacked by {Article(creature)} on the way home. The lifestone command would hold her still for {seconds:0} seconds, longer than her health lasts: fighting back first.");
+        $"Attacked by {Article(creature)} on the way home. The lifestone command would hold her still for {seconds:0} seconds with her shield down: fighting back first.");
 
     /// <summary>The command is taken although her health may not last it.</summary>
     /// <param name="fought">True after a fight that did not help, false with nothing in reach to fight.</param>

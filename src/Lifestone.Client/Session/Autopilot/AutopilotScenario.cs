@@ -580,6 +580,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
         _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
         _context.Facts.WayHomeShort = WayHomeShort;
+        _context.Facts.FightsFirst = FightsFirst;
         _context.Facts.ComingRead = GuardComing; // M6 fight as they come (docs/session.md section 196): a travel leg's walk prices a creature that will catch her with the guard's own numbers
         _context.Facts.WakeRace = GuardWakeRace; // the wake rule judges a group by the guard's own race, on the quest steps' walks too
         _context.Facts.WakeRead = GuardWakeComing;
@@ -869,7 +870,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             SwingSide = new Fighter.SwingSide(_context.Dats, _log),
             FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
-            NobodyOnHim = (view, clock) => ((_run as IStationSubFight)?.SubFight as FightScenario ?? LootFight())?.NobodyOnHim(view, clock) == true,
+            NobodyOnHim = (view, clock) => ((_run as IStationSubFight)?.SubFight as FightScenario ?? LootFight())?.NobodyOnHim(view, clock),
             LeaveRoad = RaceRoad,
         }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
         _guard.Sample(session, _clock); // M6 14 the losing race: her health's trend and her damage a second are read every frame, whatever the state
@@ -1168,7 +1169,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_waitingForHunt is { } pendingHunt)
         {
-            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null && !HostileInReach(out _))
+            if (WaitsForAPick() && !HostileInReach(out _))
             {
                 _watchdogs.Hold(_state);
                 return ScenarioStatus.Running;
@@ -1180,7 +1181,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_firstPickLeaving is { } leaving)
         {
-            if (_options.FirstPick.Hold(_clock, _ground.Key) is not null)
+            if (WaitsForAPick())
             {
                 _watchdogs.Hold(_state); // the wait has its own bound (FirstPickGate.BoundSeconds); an order her pick asks is taken above
                 return ScenarioStatus.Running;
@@ -2599,6 +2600,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         && _options.Trial is not { Steers: true } && SteeringKillTask() is null
         && _options.Leases.Current is not { Steers: true, Until.Kind: not HuntUntilKind.Rating }
         && RungReason?.StartsWith(RungOwner.JobPrefix, StringComparison.Ordinal) != true;
+
+    /// <summary>The rating's pick is still to come, and it still decides: a hunt ordered while she waits names its own ground.</summary>
+    private bool WaitsForAPick() => AutomaticHunt() && _options.FirstPick.Hold(_clock, _ground.Key) is not null;
 
     /// <summary>The Travel state out of town: <c>den-travel</c>, the rung change, or the named gap (<see cref="AutopilotTravelRule.Out"/>).</summary>
     private ScenarioStatus BeginTravelOut(string why)

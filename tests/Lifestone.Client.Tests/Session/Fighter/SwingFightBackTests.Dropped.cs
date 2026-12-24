@@ -3,7 +3,6 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.World;
-using Lifestone.Data.World;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Tests.Session.Fighter;

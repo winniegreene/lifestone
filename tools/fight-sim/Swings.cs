@@ -766,6 +766,11 @@ internal static class SwingReport
         }
 
         text.Append(Commands.BlowTable(blows.Plain));
+        if (options.Explain)
+        {
+            text.Append(Commands.BlowWorkings(blows.Plain));
+        }
+
         if (blows.Race != blows.Plain)
         {
             text.AppendLine(Line($"  with its debuffs staying on him for the rest of the fight as they land: {blows.Race.DamagePerSecond:0.00} health a second, biggest single loss {blows.Race.Blows.Select(x => x.Damage).DefaultIfEmpty(0).Max()}"));

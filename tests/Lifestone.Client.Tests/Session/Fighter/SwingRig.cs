@@ -171,6 +171,14 @@ internal sealed class SwingRig
         _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = wcid, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
     }
 
+    /// <summary>The creature runs at him, or at another (ACE's <c>Monster_Navigation.StartTurn</c>).</summary>
+    public void RunsAt(uint guid, uint who = ReducerHarness.PlayerGuid)
+    {
+        var at = State.Self.Position!.Value;
+        var motion = new ServerMotionState { MovementType = MovementType.MoveToObject, MoveTo = new MoveToData(who, at.CellId, at.Frame.Origin, default, 1f) };
+        _h.Reducer.OnUpdateMotion(_h.Context, new UpdateMotionMsg(guid, 1, 2, 1, false, motion));
+    }
+
     /// <summary>One of the name lands a blow on him; the server names no more of it than that.</summary>
     public void Struck(string name, uint damage) =>
         _h.Reducer.OnDefenderNotification(_h.Context, Header(GameEventTypes.DefenderNotification), new DefenderNotificationEvent(name, 0x4, 0.1, damage, 1, false, 0));

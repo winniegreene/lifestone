@@ -498,19 +498,31 @@ is the walk (`QuestRun`).
 
 What the dead took is no loss that goes on: with none left alive on him he rests where he won
 (`LosingRaceInput.LossIsOver`), whatever his health is. Who is on him the fight knows: it holds each blow to the creature that
-struck it, where the server names the kind alone. So another of the kind that stands near and has done nothing to him is not
-counted, until an attack comes again (`AutopilotVitalsGuard.NobodyOnHim`).
+struck it, where the server names the kind alone. Where no fight of the hunt runs, as on a way home, the server's motions
+tell it: a creature is after him when its last motion moves to him, turns to him or strikes at him. So another of the kind
+that stands near and has done nothing to him is not counted, until an attack comes again
+(`AutopilotVitalsGuard.NobodyOnHim`). An attack that misses him counts as one (`HostileWatch.AttackingWithin`): he evades most
+of what strikes at him as he fights, and far less of it in peace mode.
 
 The guard reads the race over his heal line too, because the price can lie above it: five Crimsonbacks take 58 of his 61
 health at level 12, and he heals at 37. Over the line it counts the kit or the drink he holds at what it gives him on the
 line, where he will use it: a kit gives a whole man nothing. A trip waits for its lull as a mage's does.
 
-The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
-one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes
-(`TravelLeg.RunHome`). He sends it whatever his health is when no attacker was in reach for the command's own 15.06 seconds,
-and after a fight-back that killed nothing. The log and the panel say which. The last resort (`LastResortRule`) sends the
-command without a question of its own: his one way home is the command, so it begins only after a way home that asked and
-failed, or from the guard, which asks first.
+**Before a way home he counts all that are after him** (`AutopilotVitalsGuard.RaceWithRunners`). One that runs at him and has
+not struck yet counts as if it were on him, because it reaches him long before the 15.06 seconds are over. He is asked where
+the command is sent (`RecallHome`), so the way home after a failed station and the one at the end of a run have it too:
+
+- **Does his health last the motion** (`JourneyFacts.WayHomeShort`)? If not, nothing is sent.
+- **Does he live through the fight** (`JourneyFacts.FightsFirst`)? Then he fights first and goes with nobody left on him. A
+  retreat does not ask this: the leave was decided a moment before.
+
+Held back, he fights where he stands, then goes (`TravelLeg.RunHome`). He breaks that fight off when it turns: he would not
+live through the rest of it, and his health still lasts the command. He sends it whatever his health is when no attacker was
+in reach for the command's own 15.06 seconds, and after a fight-back that killed nothing. The log and the panel say which. A
+way home with no fight-back of its own asks the first question alone: a trip's recall, a leg's retreat and a quest's way out.
+
+The last resort (`LastResortRule`) sends the command without a question of its own: his one way home is the command, so it
+begins only after a way home that asked and failed, or from the guard, which asks first.
 
 **After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
 the bot he goes on as a mage does.

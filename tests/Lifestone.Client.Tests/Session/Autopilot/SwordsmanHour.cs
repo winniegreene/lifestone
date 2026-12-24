@@ -1,24 +1,19 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
-using Lifestone.Client.Navigation;
 using Lifestone.Client.Movement;
-using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Client.Tests.Session.Mage;
-using Lifestone.Client.Tests.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.CharacterCreation;
@@ -141,7 +136,7 @@ internal sealed partial class SwordsmanHour : IDisposable
         var plan = AutopilotHostLogic.PlanFor(options, Ground);
         string[] arguments = ["--fight-loot"]; // as tools/climb.ps1 starts him
         var catalog = JourneyStations.Create(plan, arguments, dats, null, Ground, policy);
-        var facts = new JourneyFacts { TeleportBudget = plan.TeleportBudget };
+        var facts = Facts = new JourneyFacts { TeleportBudget = plan.TeleportBudget };
         JourneyContext? context = null;
         context = new JourneyContext
         {
@@ -175,6 +170,10 @@ internal sealed partial class SwordsmanHour : IDisposable
     public double Now => _r.H.R.Clock.Now;
 
     public AutopilotScenario Autopilot => _autopilot;
+
+    public JourneyFacts Facts { get; }
+
+    public IGameSessionView View => _view;
 
     /// <summary>The log's lines, each with the second it was written in.</summary>
     public List<(double At, string Category, string Text)> Log { get; } = [];

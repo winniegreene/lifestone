@@ -4,18 +4,14 @@ using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
-using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
-using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Journey;
-using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 using Lifestone.Net.Messages;
-using Lifestone.Tests.Shared;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
@@ -130,6 +126,28 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         Assert.True(rig.RunUntil(() => rig.Swings > 0, 30), rig.Tail(60));
         Assert.False(rig.Logged("a walk is under way"), rig.Tail(60));
         Plays(rig, host);
+    }
+
+    /// <summary>His feet are off the ground for a moment as he stops for an attacker: the swing waits for them, and the attacker is not left for it.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public void Off_the_ground_he_waits_for_his_feet(Host host)
+    {
+        var up = true;
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 3);
+            r.AttacksPlayer(First);
+            r.HasABody(() => !up);
+        });
+        Assert.True(rig.RunUntil(() => rig.Logged("fight-back: target"), 5), rig.Tail(60));
+        rig.Run(1);
+        Assert.Empty(rig.Attacks);
+
+        up = false;
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 1), rig.Tail(60));
+        Plays(rig, host);
+        Assert.DoesNotContain(Runs(rig), run => run.Swings == 0);
     }
 
     [Theory]

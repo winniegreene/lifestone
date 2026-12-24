@@ -1,4 +1,3 @@
-using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -8,7 +7,6 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
-using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -349,8 +347,8 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         output.WriteLine(string.Join(" | ", said));
         output.WriteLine(string.Join("\n", w.Lines.Where(l => l.StartsWith("autopilot fight: a buff line is due", StringComparison.Ordinal))));
         Assert.Equal((1, casts), (stops, caster.Charged.Count));
-        Assert.Contains(said, p => p.Doing == "Seeing to his buffs." && p.Why == "He can cast 4 of his buffs at a higher level now, and he has the mana to cast.");
-        Assert.Contains(said, p => p.Why == "No buff could be cast, so he goes on with the ones he has.");
+        Assert.Contains(said, p => HisWords.Of(p).Doing == "Seeing to his buffs." && HisWords.Of(p).Why == "He can cast 4 of his buffs at a higher level now, and he has the mana to cast.");
+        Assert.Contains(said, p => HisWords.Of(p).Why == "No buff could be cast, so he goes on with the ones he has.");
         Assert.DoesNotContain(said, p => p.Why == "The casting is over.");
         Assert.All(w.Lines.Where(l => l.StartsWith("autopilot fight: a buff line is due: ", StringComparison.Ordinal)), l => Assert.True(l.Contains(" at a higher level than the one that stands", StringComparison.Ordinal) && !l.Contains("margin", StringComparison.Ordinal), l));
         Assert.Equal((AutopilotState.Fight, Armed), (autopilot.State, hands.Hands));

@@ -179,7 +179,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 return "the fight-back's bound";
             }
 
-            return retreating ? null : host.EndsTheFight() ?? (leaving = host.LeaveDue(name, guid));
+            return retreating ? host.GoesHomeNow() : host.EndsTheFight() ?? (leaving = host.LeaveDue(name, guid));
         }
 
         while (true)
@@ -223,7 +223,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 }
             }
 
-            if (!retreating && host.EndsTheFight() is { } ends)
+            if ((retreating ? host.GoesHomeNow() : host.EndsTheFight()) is { } ends)
             {
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack} on the {leg} leg: it ends before its next {(Swings ? "swing" : "cast")}: {ends} ({casts} {Tries}, {kills} kill(s) so far)"));
                 break;

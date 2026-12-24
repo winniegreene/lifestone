@@ -326,21 +326,7 @@ internal static class Commands
 
         if (options.Explain)
         {
-            text.AppendLine("  ACE's working for its first physical attacks (DamageEvent's own fields):");
-            foreach (var blow in blows.Blows.Where(b => b.Working.Length > 0).Take(Blows.ExplainedBlows))
-            {
-                text.AppendLine("    " + blow.Working);
-            }
-
-            var physical = blows.Blows.Where(b => b.Kind is BlowKind.Melee or BlowKind.Missile).ToList();
-            var struck = physical.Where(b => b.Landed).ToList();
-            text.AppendLine(Line($"  of {physical.Count} physical attacks: {physical.Count - struck.Count} evaded or void ({1 - (struck.Count / (double)Math.Max(1, physical.Count)):P1}), {struck.Count(b => b.Critical)} critical ({struck.Count(b => b.Critical) / (double)Math.Max(1, struck.Count):P1} of those that struck)"));
-            foreach (var part in struck.Where(b => !b.Critical).GroupBy(b => b.Part).OrderBy(g => g.Key, StringComparer.Ordinal))
-            {
-                text.AppendLine(Line($"    {part.Key,-12} {part.Count(),6} hits, mean {part.Average(b => b.Damage):0.00}: {string.Join(" ", part.GroupBy(b => b.Damage).OrderBy(g => g.Key).Select(g => Line($"{g.Key}x{g.Count()}")))}"));
-            }
-
-            text.AppendLine("    critical: " + string.Join(" ", struck.Where(b => b.Critical).GroupBy(b => b.Damage).OrderBy(g => g.Key).Select(g => Line($"{g.Key}x{g.Count()}"))));
+            text.Append(BlowWorkings(blows));
         }
 
         foreach (var note in blows.Notes)
@@ -617,6 +603,28 @@ internal static class Commands
 
     /// <summary>A figure to one decimal, or "-" where no fight gave one (none won).</summary>
     private static string Num(double value) => double.IsNaN(value) || double.IsInfinity(value) ? "-" : value.ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>ACE's own working for the first of a creature's physical attacks, and what landed by body part and size (<c>--explain</c>).</summary>
+    internal static string BlowWorkings(BlowReport blows)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("  ACE's working for its first physical attacks (DamageEvent's own fields):");
+        foreach (var blow in blows.Blows.Where(b => b.Working.Length > 0).Take(Blows.ExplainedBlows))
+        {
+            text.AppendLine("    " + blow.Working);
+        }
+
+        var physical = blows.Blows.Where(b => b.Kind is BlowKind.Melee or BlowKind.Missile).ToList();
+        var struck = physical.Where(b => b.Landed).ToList();
+        text.AppendLine(Line($"  of {physical.Count} physical attacks: {physical.Count - struck.Count} evaded or void ({1 - (struck.Count / (double)Math.Max(1, physical.Count)):P1}), {struck.Count(b => b.Critical)} critical ({struck.Count(b => b.Critical) / (double)Math.Max(1, struck.Count):P1} of those that struck)"));
+        foreach (var part in struck.Where(b => !b.Critical).GroupBy(b => b.Part).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            text.AppendLine(Line($"    {part.Key,-12} {part.Count(),6} hits, mean {part.Average(b => b.Damage):0.00}: {string.Join(" ", part.GroupBy(b => b.Damage).OrderBy(g => g.Key).Select(g => Line($"{g.Key}x{g.Count()}")))}"));
+        }
+
+        text.AppendLine("    critical: " + string.Join(" ", struck.Where(b => b.Critical).GroupBy(b => b.Damage).OrderBy(g => g.Key).Select(g => Line($"{g.Key}x{g.Count()}"))));
+        return text.ToString();
+    }
 
     internal static string BlowTable(BlowReport report)
     {

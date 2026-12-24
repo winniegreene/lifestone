@@ -2,7 +2,6 @@ using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.World;
-using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Vitals;
 

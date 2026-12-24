@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Lifestone.Client.Session;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;

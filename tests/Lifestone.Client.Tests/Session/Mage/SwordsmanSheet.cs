@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Net.Messages;
-using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
