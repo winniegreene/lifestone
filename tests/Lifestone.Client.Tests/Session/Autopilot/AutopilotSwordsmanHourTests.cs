@@ -100,6 +100,9 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
 
         Assert.True(hour.Now - began > Hour - (2 * SwordsmanHour.Frame) && hour.Autopilot.StopName is null, $"the job ended after {hour.Now - began:0} s: {hour.Autopilot.StopName}");
         Assert.DoesNotContain(hour.Log, l => l.Text.StartsWith("watchdog:", StringComparison.Ordinal) || l.Text.Contains("Not explained yet", StringComparison.Ordinal));
+
+        // while a kit is in his pack his health stays over the line at which he would leave the ground; with none, how low it goes is the timetable's doing, and he lives (SwordsmanHour.Wrong)
+        Assert.True(left == 0 || hour.LeastHealthShare * 100 > hour.Ground.FightRetreatHealthPercent, $"his least health was {hour.LeastHealthShare:P0}");
         Assert.Empty(hour.Wrong);
         Assert.Equal((0, 0), (hour.Swallowed, hour.TooBusy)); // nothing the server swallows or refuses
         Assert.DoesNotContain(hour.SentWhileHeld.Keys, k => k is not (FakeSendKind.UseWithTarget or FakeSendKind.CancelAttack or FakeSendKind.RaiseAttribute or FakeSendKind.RaiseVital or FakeSendKind.RaiseSkill
