@@ -276,25 +276,29 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
     }
 
     [RequiresDatsTheory]
-    [InlineData(null)]
-    [InlineData(0)] // no margin: the swing of the most damage, whatever it costs
-    public void The_weapon_is_appraised_before_the_first_swing_and_the_swing_is_the_choice_s_with_his_settings_margin(int? cheaper)
+    [InlineData(null, 0.32f)] // a light thrust: a full slash takes 3% more a second for five times the stamina
+    [InlineData(0, 1f)] // his settings spare no stamina
+    public void The_weapon_is_appraised_before_the_first_swing_and_the_swing_is_the_choice_s_with_the_margin_of_his_settings(int? cheaper, float power)
     {
+        const uint SwarmWorker = 24306;
         var policy = cheaper is { } percent ? Policies.Of("plays_as = fighter", FormattableString.Invariant($"cheaper_swing_percent = {percent}")) : Policies.Swordsman();
         using var rig = HuntScriptRig.InAFight(Hunt(), policy, r =>
         {
             r.Session.UseSpellsFrom(dats.Dats);
             r.Session.UseStatTables(null, SkillTableData.Load(dats.Dats));
             r.WeaponShows = SwingRig.Profile(22, 30, 1.05); // the Sword of Lost Light's (weenie_properties_int 44 and 49, _float 62)
-            Slave(r, First, 3);
+            r.WeaponWeighs(1600); // past every row of ACE's StaminaTable: a full bar costs more than a part of one
+            r.PlaceCreature(First, "Olthoi Swarm Worker", 3, 100, SwarmWorker);
+            r.AttacksPlayer(First);
         });
         Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 30), rig.Tail(60));
-        var choice = new SwingChoice(dats.Dats, new RecordingLogSink(), policy.Swings.Margin).At(rig.Session.State, rig.Session.SkillTable, HuntScriptRig.TuskerSlave).Choice!;
+        var choice = new SwingChoice(dats.Dats, new RecordingLogSink(), policy.Swings.Margin).At(rig.Session.State, rig.Session.SkillTable, SwarmWorker).Choice!;
 
         var status = rig.Run(60);
 
         Clean(rig);
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal(power, (float)choice.Power, 2);
         Assert.All(rig.Attacks, a => Assert.Equal((First, (uint)choice.Height, (float)choice.Power), a));
         Assert.Single(rig.Identified);
     }

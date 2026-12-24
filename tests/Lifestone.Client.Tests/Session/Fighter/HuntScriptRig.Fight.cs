@@ -102,6 +102,13 @@ internal sealed partial class HuntScriptRig
         }
     }
 
+    /// <summary>The server states the burden of the weapon in his hand (PropertyInt 5), which a swing's stamina goes by.</summary>
+    public void WeaponWeighs(int burden)
+    {
+        var weapon = Fighter.At(EquipMask.MeleeWeapon).Single().Guid;
+        Sink.OnPublicUpdatePropertyInt(Ctx, new PublicUpdatePropertyIntMsg(Next(0x30000 + weapon, 5), weapon, 5, burden));
+    }
+
     /// <summary>A blow of <paramref name="name"/> on him: the server's notice and his health after it.</summary>
     public void HitsHim(string name, uint damage)
     {
