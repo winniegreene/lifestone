@@ -365,6 +365,9 @@ public sealed partial class BuffCycle
 
         public SpellInfo?[] Infos { get; } = infos;
 
+        /// <summary>The most mana each level costs at the shield, or null for a line on himself, whose price counts his pieces (<see cref="PriceOf"/>).</summary>
+        public uint[]? ShieldPrices { get; } = shieldOf is null ? null : Array.ConvertAll(infos, i => i is null ? 0 : Math.Max(i.BaseMana, 1));
+
         public bool Armour { get; } = armour;
 
         /// <summary>M6 14 (<c>m6-banes</c>): the DamageType bit the line cuts when it is one of the six banes of <see cref="ArmourBanes"/> (wanted in the field only where the creatures deal it), else 0 (looked up once: the per-frame reads allocate nothing).</summary>
@@ -1707,7 +1710,7 @@ public sealed partial class BuffCycle
                 continue; // M5 7 P7j: of a line learned by play only the levels the spellbook holds are cast
             }
 
-            if (manaRead && w.Infos[i] is { } priced && PriceOf(w, priced, max, out _) is var price && price > max)
+            if (manaRead && w.Infos[i] is { } priced && PriceOf(w, i, max, out _) is var price && price > max)
             {
                 // no wait and no press brings the mana to a price over its maximum: the level below is the next candidate, and no component is asked for this one
                 var text = string.Create(CultureInfo.InvariantCulture, $"{priced.Name} costs up to {price} mana and the maximum is {max}");
@@ -1775,21 +1778,22 @@ public sealed partial class BuffCycle
     // ------------------------------------------------------------------------------------------------ the mana loop
 
     /// <summary>
-    /// The most a cast of <paramref name="info"/> is priced at: on everything worn, which is never under what ACE charges for, or, where <paramref name="max"/> does not hold that price, on the pieces ACE does charge an armour line for
+    /// The most a cast of the line is priced at: on everything worn, which is never under what ACE charges for, or, where <paramref name="max"/> does not hold that price, on the pieces ACE does charge an armour line for
     /// (<see cref="ArmourBuffLedger.PiecesCharged"/>). So a line that can be paid for is not given up for a weapon, a ring or a necklace.
     /// </summary>
     /// <param name="w">The line. ACE charges for the worn pieces only where the target is a player (<c>CalculateManaUsage</c>, Creature_Magic.cs 14-55 @95ef426d), so a cast at the shield costs the bare spell.</param>
-    /// <param name="info">The spell.</param>
+    /// <param name="index">The level.</param>
     /// <param name="max">The maximum mana.</param>
     /// <param name="pieces">The pieces the price counts.</param>
-    private uint PriceOf(WantedLine w, SpellInfo info, uint max, out int pieces)
+    private uint PriceOf(WantedLine w, int index, uint max, out int pieces)
     {
-        if (w.OnShield)
+        if (w.ShieldPrices is { } atShield)
         {
             pieces = 0;
-            return Math.Max(info.BaseMana, 1);
+            return atShield[index];
         }
 
+        var info = w.Infos[index]!;
         if (!Swings) // its hands change in the pass itself, so the price before the swap has to be the price after it
         {
             pieces = _state.Self.Inventory.Equipped.Count;
@@ -1840,7 +1844,7 @@ public sealed partial class BuffCycle
             }
         }
 
-        var need = PriceOf(w, info, max, out _pricedPieces);
+        var need = PriceOf(w, _castIndex, max, out _pricedPieces);
         if (_options.Mana.On)
         {
             return ManaOrderStep(now, w, info, mana, max, need); // M5 1 K5: the mana order (D15, D27); --cast-mana-tries 0 keeps the loop below, exactly as before
@@ -2900,6 +2904,7 @@ public sealed partial class BuffCycle
                 Rules = _upgrading ? _upgradeTriesRules : _lineTriesRules, // M5 1 K5: with the tries (D15) unless --cast-mana-tries 0, where these are Once and BuffLineD14 exactly
                 Purpose = w.Purpose,
                 WornItems = _pricedPieces,
+                ManaCeilings = w.ShieldPrices,
                 FizzlesSpent = _spentFizzles,
                 LevelsDownSpent = _spentDown,
                 ManaTryFloor = tryFloor,

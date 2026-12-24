@@ -3,7 +3,6 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
-using Lifestone.Data.CharacterCreation;
 using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Mage;
@@ -20,12 +19,6 @@ internal sealed class BlowFactor
 {
     /// <summary>What stands on <paramref name="piece"/> of the lines that change <paramref name="key"/> (<see cref="ArmourSpellRow.Key"/>): what they add, 0 for none.</summary>
     public delegate double OnPiece(uint piece, uint key);
-
-    /// <summary>The Shield skill, (Strength + Coordination) / 2 (the SkillTable's entry 48).</summary>
-    internal static readonly SkillTableFormula ShieldFormula = new(0, 1, 1, 2, MageTemplate.Strength, MageTemplate.Coordination);
-
-    /// <summary>The class from which the formula counts, as the SkillTable's.</summary>
-    internal const uint ShieldMinLevel = SkillRules.TrainedClass;
 
     private const uint ShieldPart = 1; // the shield is no part of the body: its one piece covers a part of its own
 
@@ -45,13 +38,15 @@ internal sealed class BlowFactor
 
     /// <param name="state">The read model.</param>
     /// <param name="shield">The shield, on the arm or in the pack, or 0.</param>
-    /// <param name="damageTypes">The DamageType bits the creatures deal; 0: not known, and every type counts alike.</param>
+    /// <param name="damageTypes">The DamageType bits the creatures deal; with none a piece protects against, every type counts alike.</param>
     /// <param name="registry">The enchantments that stand on him.</param>
     /// <param name="now">What stands on the pieces.</param>
     public BlowFactor(GameState state, uint shield, uint damageTypes, ImmutableArray<EnchantmentDesc> registry, OnPiece now)
     {
         (_now, _registry) = (now, registry);
-        _types = [.. ArmourSheet.DamageTypes.Select(t => t.Bit).Where(bit => damageTypes == 0 || (damageTypes & bit) != 0)];
+        uint[] every = [.. ArmourSheet.DamageTypes.Select(t => t.Bit)];
+        uint[] dealt = [.. every.Where(bit => (damageTypes & bit) != 0)];
+        _types = dealt.Length == 0 ? every : dealt;
         var skills = new QualitiesSkills(state.Self.Qualities);
         _natural = HerSheet.NaturalResistance((uint)(skills.Attribute(MageTemplate.Strength) ?? 0), (uint)(skills.Attribute(MageTemplate.Endurance) ?? 0));
         _cap = CapOf(state.Self.Qualities);
@@ -118,12 +113,12 @@ internal sealed class BlowFactor
         return source != GearScore.Unread;
     }
 
-    private double Taken(Func<int, double> with) => _types.Length == 0 ? 0 : Enumerable.Range(0, _types.Length).Average(type => _factor[type] - with(type));
+    private double Taken(Func<int, double> with) => Enumerable.Range(0, _types.Length).Average(type => _factor[type] - with(type));
 
     /// <summary>The most the server counts of a shield (Creature_Combat.cs 703-708): the Shield skill, or half of it while it is not specialized.</summary>
     private static double CapOf(PlayerQualities q)
     {
-        if (!q.TryGetSkill(FighterTemplate.Shield, out var skill) || !SkillRules.TryCurrentOver(q, FighterTemplate.Shield, in ShieldFormula, ShieldMinLevel, q.Enchantments, out var current))
+        if (RoleHands.FormulaOf(FighterTemplate.Shield) is not { } f || !q.TryGetSkill(FighterTemplate.Shield, out var skill) || !SkillRules.TryCurrent(q, FighterTemplate.Shield, in f.Formula, f.MinLevel, out var current))
         {
             return 0;
         }

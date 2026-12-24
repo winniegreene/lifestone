@@ -67,7 +67,7 @@ public sealed partial class BuffCycle
             var worth = Worth(blow ??= Blow(now, margin), w, index, info) ?? double.Epsilon;
             if (worth > 0)
             {
-                _dueLines.Add(new DueLine(w, index, PriceOf(w, info, max, out _), worth));
+                _dueLines.Add(new DueLine(w, index, PriceOf(w, index, max, out _), worth));
             }
         }
 
@@ -142,7 +142,13 @@ public sealed partial class BuffCycle
             return -1;
         }
 
-        return Array.FindLastIndex(w.Ids, id => ArmourSpellRows.ById.TryGetValue(id, out var row) && row.Value <= own);
+        var level = w.Ids.Length - 1; // no lambda: every caller's reads of a frame come through here, and a closure would be made for each
+        while (level >= 0 && !(ArmourSpellRows.ById.TryGetValue(w.Ids[level], out var row) && row.Value <= own))
+        {
+            level--;
+        }
+
+        return level;
     }
 
     /// <summary>The lines a pass begun now would cast, for <see cref="PassCastsNow(double, List{string}, double)"/>.</summary>
@@ -249,7 +255,7 @@ public sealed partial class BuffCycle
     private bool PoolManaStep(double now, WantedLine w, uint mana, uint max)
     {
         var info = w.Infos[_castIndex]!;
-        var price = PriceOf(w, info, max, out _pricedPieces);
+        var price = PriceOf(w, _castIndex, max, out _pricedPieces);
         if (mana < price)
         {
             return NextLine();
