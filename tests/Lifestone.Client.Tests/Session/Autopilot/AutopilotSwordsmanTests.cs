@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
@@ -157,6 +158,8 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Null(autopilot.StopName);
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         Assert.Equal(stops, rounds);
+        Assert.DoesNotContain(w.Lines, l => Regex.IsMatch(l, "her own (whole )?(pass|spells)")); // no line promises a pass he has not
+        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: ", StringComparison.Ordinal) && l.Contains(CharacterRole.Fighter.NoOwnPass!, StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {CharacterRole.Fighter.BuffBotRound.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot chat: ", StringComparison.Ordinal) && l.EndsWith("; the buff bot first, then the way to Holtburg's outskirts.", StringComparison.Ordinal));
         Assert.DoesNotContain(said, p => p.Doing == "Casting her buffs.");
