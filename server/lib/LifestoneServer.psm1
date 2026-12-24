@@ -67,6 +67,11 @@ $script:AccountNamePattern = '^[a-z0-9][a-z0-9-]{2,49}$'
 function Get-LsConfig {
     $versions = Get-Content -LiteralPath (Join-Path $script:ServerRoot 'versions.json') -Raw | ConvertFrom-Json
     $runtime = Join-Path $script:ServerRoot 'runtime'
+    # The launcher passes the same absolute game folder to ACE setup and the client.
+    $datDir = Join-LsRel $script:RepoRoot $versions.server.datFilesDirectory
+    if ($env:LIFESTONE_DAT_DIR) {
+        $datDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:LIFESTONE_DAT_DIR)
+    }
     # MariaDB binaries: the pinned ZIP extract on Windows; a system install (Homebrew) elsewhere.
     $mdbDir = Join-Path $runtime 'mariadb'
     $native = Get-LsNativeMariaDbPrefix
@@ -111,7 +116,7 @@ function Get-LsConfig {
         AceCnf          = Join-Path $runtime 'mariadb-ace.cnf'
         PidsFile        = Join-Path $runtime 'pids.json'
         StateFile       = Join-Path $runtime 'setup-state.json'
-        DatDir          = Join-LsRel $script:RepoRoot $versions.server.datFilesDirectory
+        DatDir          = $datDir
         Host            = [string]$versions.network.host
         AcePort         = [int]$versions.network.acePort
         DbPort          = [int]$versions.network.mariadbPort

@@ -12,6 +12,23 @@ public sealed class SprintScriptTests
     private static readonly string Module = RepositoryFiles.PathOf("tools", "lib", "Sprint.psm1");
 
     [Fact]
+    public void First_run_checks_downloads_and_routes_only_to_the_chosen_local_scripts()
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return;
+        var fixture = Directory.CreateTempSubdirectory("lifestone-start-");
+        try
+        {
+            var check = Pwsh("-File", RepositoryFiles.PathOf("tests", "Lifestone.Client.Tests", "Repository", "FirstRun.Tests.ps1"), "-Fixture", fixture.FullName);
+            Assert.True(check.ExitCode == 0, check.Output);
+            Assert.Contains("Offline launcher checks passed", check.Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            fixture.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void The_plan_for_a_mac_lists_the_eight_steps_in_order_with_the_climb_under_caffeinate_and_starts_nothing()
     {
         var folder = Path.Combine(Path.GetTempPath(), "lifestone-sprint-plan-" + Guid.NewGuid().ToString("N"));
