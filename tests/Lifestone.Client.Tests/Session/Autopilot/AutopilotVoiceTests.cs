@@ -214,7 +214,7 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
     {
         string[] folders =
         [
-            "src/Lifestone.Client/Session/Autopilot", "src/Lifestone.Client/RetailUi", "src/Lifestone.Client/Session/Scenarios/Journey", "src/Lifestone.Client/Session/Housing", "src/Lifestone.Client/Session/Quests",
+            "src/Lifestone.Client/Session/Autopilot", "src/Lifestone.Client/Session/Actions", "src/Lifestone.Client/RetailUi", "src/Lifestone.Client/Session/Scenarios/Journey", "src/Lifestone.Client/Session/Housing", "src/Lifestone.Client/Session/Quests",
             "src/Lifestone.Client/Session/Quartermaster",
         ];
         var (read, wrong) = (0, new List<string>());

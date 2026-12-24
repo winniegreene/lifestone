@@ -453,10 +453,10 @@ public static partial class SteerPicture
             w.WriteNumber("id", entry.Id);
             w.WriteString("kind", Word(entry.Kind));
             w.WriteString("source", Word(entry.Source));
-            w.WriteString("summary", entry.Summary);
+            WriteSentence(w, session.State, "summary", entry.Summary);
             w.WriteString("outcome", Word(entry.Outcome.Kind));
             w.WriteNumber("code", entry.Outcome.Code);
-            w.WriteString("detail", entry.Outcome.Detail);
+            WriteSentence(w, session.State, "detail", entry.Outcome.Detail);
             w.WriteNumber("ms", Math.Round(entry.Milliseconds, 1));
             w.WriteString("utc", SteerJson.Utc(utc.AddSeconds(-(now - entry.CompletedAt))));
             w.WriteBoolean("rate_limited", entry.RateLimited);

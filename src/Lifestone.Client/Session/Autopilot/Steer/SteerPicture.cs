@@ -172,7 +172,7 @@ public static partial class SteerPicture
                 w.WriteStartObject("rung");
                 w.WriteString("key", rung.Key);
                 w.WriteString("ground", rung.GroundKey);
-                w.WriteString("reason", scenario.RungReason);
+                WriteSentence(w, state, "reason", scenario.RungReason);
                 w.WriteBoolean("held", false);
                 w.WriteString("displaced", scenario.RungDisplaced); // the reason a steer replaced: a due trophy job's job:<quest> under an ordered hunt
                 w.WriteEndObject();
