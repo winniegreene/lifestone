@@ -521,16 +521,11 @@ public sealed partial class AutopilotScenario
             _log.Info(LogCategory, $"buff bot: absent after the station search. {(noPass is null ? "Using her own spells and checking" : "Checking")} reachable grounds now.");
         }
         _log.Warn(LogCategory, $"buff bot: the stop failed ({JourneyVerdict.Token(why ?? "failed")}; {fields}){(BuffBotRule.NoScarab(why) ? " with no scarab after the stop for them: no try again now, it cannot change the pack;" : ":")} the run goes on, {noPass ?? "her own whole pass runs now and its end reads the bot's lines she knows"}, and the stop is tried again at her next time home (m6-buffbot-fallback, m6-bot-fail-own-pass)");
-        if (noPass is not null)
-        {
-            return BeginRun(AutopilotState.Buff, BuffSpec, "home: the buff bot's stop failed");
-        }
-
-        if (_session is { } session)
+        if (noPass is null && _session is { } session)
         {
             _log.Info(LogCategory, "buff bot: her own pass after the failed stop: check before: " + ReadBotLines(session, BotProfile).Words() + " (m6-bot-fail-own-pass)");
         }
 
-        return BotFallbackPass(1, "home: the buff bot's stop failed: her own pass");
+        return BotFallbackPass(noPass is null ? 1 : 0, "home: the buff bot's stop failed" + WithOwnPass(": her own pass"));
     }
 }

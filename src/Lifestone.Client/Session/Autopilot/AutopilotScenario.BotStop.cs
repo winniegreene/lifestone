@@ -21,7 +21,7 @@ public sealed partial class AutopilotScenario
 
     private readonly List<BuffCycle.LineState> _botLineStates = [];
     private readonly List<string> _botLineCasts = [];
-    private int _botFallbackPass; // the home arrow's passes after a failed stop: 0 none, 1 the pass, 2 its recovery
+    private int _botFallbackPass; // the home arrow's passes after a failed stop: 0 none (or a role with none), 1 the pass, 2 its recovery
 
     /// <summary>The owner as the bot's stop asks it (a private seam: the autopilot's own members stay private).</summary>
     private sealed class BotStop(AutopilotScenario autopilot) : IBotStopOwner
