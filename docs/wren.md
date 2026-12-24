@@ -87,6 +87,23 @@ Wren needs a full Red Garnet bag, a verified spare and all three buffs. Qwinnie 
 
 Fire Rending applies to fire spells even on a plain caster. The resistance multiplier is base War Magic divided by 144, bounded between 1 and 2.5. The highest of rending, fixed cleaving and target vulnerability wins. The target-independent gear score assumes no existing vulnerability. At 288 base War Magic a +3% Fire Sceptre with Fire Rending therefore gives 2.06 times a plain caster's fire damage against an otherwise identical unvulned target.
 
+## Green Garnet follow-ups
+
+A paired climb can request two ordinary improvements to a fire caster that Wren successfully imbued. Place a JSON record named `green-<Qwinnie GUID in decimal>` in the pairing directory before a paired resume. Both clients need the follow-up build. The fields are case sensitive.
+
+| Fields | Meaning |
+| --- | --- |
+| `Owner`, `Wren`, `Target`, `Wcid` | Qwinnie, her sworn patron, the caster and its weenie class, all in decimal |
+| `Work`, `FireBonus` | Item workmanship and initial intrinsic fire bonus in percentage points |
+| `FirstBag`, `SecondBag` | Two distinct full Green Garnet bag IDs in order, both at least workmanship 8 |
+| `FirstFloor`, `SecondFloor` | Minimum unrounded success probabilities, each from 0.99 to 1 |
+
+At Koji's post Qwinnie checks the caster, history and remaining bags before other new tinkering jobs. She leaves pinned items alone. If the caster is wielded she needs a usable fire backup and puts the returned caster back on. The caster stays outside the spare roster. Wren requests the usual weapon profile for Focus, dresses for Magic Item Tinkering and checks that skill against each bag. If preparation or the odds check fails she returns the caster without starting that roll.
+
+The first imbue uses slot one. Wren records each later slot before using its bag. A fresh appraisal must show Fire Rending, the new tinker count and one additional point of fire bonus per successful bag. An unresolved attempt cannot be repeated, even after a reconnect. The history closes the order at slot three or on destruction. The gear page lists each attempt separately.
+
+ACE `RecipeManager_New.GetNewRecipe` selects world recipe 5202 for a caster (SELECT skill from recipe where id = 5202 gives Magic Item Tinkering, 30). `RecipeManager.GetTinkerChance`, `GetMaterialMod` and `TinkeringDifficulty` give Green Garnet modifier 12 and multipliers 1.1 and 1.3 for slots two and three. The 0x3800004B mutation adds 0.01 to ElementalDamageMod. The minimum odds and two-bag limit are workshop policy.
+
 ## Salvage reserve
 
 Qwinnie's [sprint profile](../tools/templates/Autopilot-Qwinnie.ini) sets a replenishment target across her and Wren's full bags. Workmanship is the minimum on **new salvage inputs**. Existing bags still count. Part bags stay with Qwinnie. The workshop uses ordinary peridot on spare armor and red garnet on eligible spare casters.

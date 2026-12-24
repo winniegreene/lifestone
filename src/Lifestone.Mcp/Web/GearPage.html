@@ -1607,16 +1607,17 @@ function tinkerHistory(attempts) {
     fact("Success rate", known ? percent(wins / known) : "—", small("Confirmed results only"))));
   const rows = [...attempts].reverse().map(r => {
     const fire = r.material === "Red Garnet";
+    const green = r.material === "Green Garnet";
     const result = r.outcome === "success" ? el("strong", { class: "good" }, "Success")
       : r.outcome === "destroyed" ? el("strong", { class: "bad" }, "Destroyed") : el("span", { class: "muted" }, "Unconfirmed");
     const id = Number.isInteger(r.target) ? "0x" + r.target.toString(16).toUpperCase().padStart(8, "0") : "";
     return [el("div", {}, r.item, small(when(r.at_utc) + (id ? " · " + id : ""))),
-      el("div", {}, fire ? "Fire Rending" : "Melee Defense", small(r.material)),
+      el("div", {}, green ? "+1% fire damage · #" + r.slot : fire ? "Fire Rending" : "Melee Defense", small(r.material)),
       num(r.item_work), decimal(r.bag_work),
-      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(fire ? "Weapon" : "Armor")),
+      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(green ? "Magic Item" : fire ? "Weapon" : "Armor")),
       percent(r.chance), result];
   });
-  const heads = ["Item", "Imbue", "Item work", "Bag work", "Skill", "Odds", "Result"];
+  const heads = ["Item", "Tinker", "Item work", "Bag work", "Skill", "Odds", "Result"];
   section.append(table(heads.map((t, i) => ({ t, n: i >= 2 && i <= 5 })), rows));
   section.append(el("p", { class: "muted" }, "Work is workmanship. Odds use skill at the attempt and exclude augmentation bonuses." +
     (attempts.some(r => r.reconstructed) ? " * Earlier skills were reconstructed from the server’s recorded odds." : "")));
@@ -1673,6 +1674,7 @@ function renderWorkshop() {
       (w.paired ? "" : " Storage includes Koji and known villa chests.") + " A dash means unavailable."));
     if (person) {
       const job = person.job === "fire" ? "Tinkering a fire caster" : person.job === "spare" ? "Tinkering spare armor"
+        : person.job === "green" || person.job === "green-worn" ? "Applying Green Garnet"
         : person.job === "return" ? "Returning a caster" : person.job === "armor-return" ? "Returning armor"
         : person.job ? "Tinkering worn armor" : person.stage === "workshop" ? "At the workshop" : person.stage || "Standing by";
       body.push(el("p", {}, el("strong", {}, who), " · ", job, " · ", when(person.at_utc)),
