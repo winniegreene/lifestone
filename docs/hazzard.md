@@ -288,9 +288,10 @@ the Food flag of the object, and the vital and the boost of its appraisal. There
 The formulas are `Healer.cs` and `Food.cs`, a drink's order of motions `Player_Use.cs` `ApplyConsumable`, and the lengths
 the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no stamina a kit heals nothing.
 
-- **The pick** scores them by the rule a mage's heals have (`HealPick.Sustained`). The kit goes first and the drinks are
-  kept, as hers are beside a cast (`HealthDrinks.Reserve`): a drink goes when no kit can heal, when the next hit kills, or
-  when he would not live to the end of the kit's motion.
+- **The pick** takes the kit that heals the most a second, by the rule a mage's heals have (`HealPick.Sustained`). The kit
+  goes first and the drinks are kept, as hers are beside a cast (`HealthDrinks.Reserve`): a drink goes when no kit can heal,
+  when the next hit kills, or when he would not live to the end of the kit's motion. In the last two the kit still goes
+  when it is likelier to save him (`FightHealPick.SaveChance`).
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the creatures near him and what lands while a heal is on its way, since one hit can be a
