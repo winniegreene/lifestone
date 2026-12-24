@@ -215,7 +215,7 @@ public enum StockRule
     /// <summary>A component only buffs she may skip burn (<see cref="LogisticsCounters.IsSkipOnly"/>): short, it calls no trip of its own.</summary>
     SkipOnly,
 
-    /// <summary>A component of a role that casts nothing in the field (<see cref="LogisticsCounters.IsNotCast"/>): no stop, no trip, no buy, and those held are kept.</summary>
+    /// <summary>A component nothing the role casts burns (<see cref="LogisticsCounters.IsNotCast"/>, and none of its own buffs by the stated plan): no stop, no trip, no buy, and those held are kept.</summary>
     NotCast,
 }
 
@@ -400,7 +400,7 @@ public sealed class LogisticsCounters
     private readonly int _saleTripValue;
     private bool _learnCoinShort;
 
-    /// <summary>True when the coin of a sale may be raised for a scroll. No trip is made for one a role cannot cast in the field (<see cref="CharacterRole.CastsInTheField"/>): a visit made for another reason buys it.</summary>
+    /// <summary>True when the coin of a sale may be raised for a scroll. No trip is made for a role that casts only its own buffs (<see cref="CharacterRole.CastsInTheField"/>): a visit made for another reason buys the scroll.</summary>
     private bool LearnShort => _learnCoinShort && _role.CastsInTheField;
 
     private const uint FocusContainerType = 2;
@@ -1043,7 +1043,10 @@ public sealed class LogisticsCounters
     /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
     /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
     /// </remarks>
-    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut, _role, _level);
+    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut, _role, _level) && !IsForOwnBuffs(index);
+
+    /// <summary>True for a component the role burns for its own buffs alone, by the stated plan (<see cref="BurnPlan"/>): bought at a visit made for another reason, to the plan's count.</summary>
+    private bool IsForOwnBuffs(int index) => IsNotCast(_lines[index].Wcid, _role, _level) && _needs.KeepOf(_lines[index].Wcid) > 0;
 
     /// <summary>True for the Mana Potion's line over the rule's level (<c>potions_max_level</c>), as read at the last counted <see cref="Check"/>: the rule carries none.</summary>
     /// <param name="index">The line's index.</param>
@@ -1718,6 +1721,7 @@ public sealed class LogisticsCounters
             : _carried[i] ? StockRule.Carried
             : _accountOnly[i] ? StockRule.AccountOnly
             : IsPotionOut(i) ? StockRule.PotionsOut
+            : IsForOwnBuffs(i) ? StockRule.SkipOnly
             : IsNotCast(_lines[i].Wcid, _role, _level) ? StockRule.NotCast
             : IsSuspended(i) ? StockRule.DrinksCovered
             : _skipOnly[i] ? StockRule.SkipOnly
@@ -1901,9 +1905,15 @@ public sealed class LogisticsCounters
             // The buff plan (docs/session.md section 194.1): a component the full formula burns is kept for every planned cast before the next planned trip, over its own trip line unless only skippable buffs burn it.
             _skipOnly[i] = _needs.SkipOnly(line.Wcid);
             var planned = _needs.KeepOf(line.Wcid);
+            if (planned > 0 && IsNotCast(line.Wcid, _role, _level))
+            {
+                line = line with { TripUnder = Math.Min(line.TripUnder, planned), StopUnder = Math.Min(line.StopUnder, planned) }; // the ground's counts are for a mage's bolts
+                baseKeep = 0;
+            }
+
             var keep = planned > 0 ? Math.Max(baseKeep, (_skipOnly[i] ? 0 : Math.Max(line.TripUnder, line.StopUnder)) + planned) : baseKeep;
             _keepBeforePlan[i] = planned > 0 ? baseKeep : 0;
-            if (keep != line.Keep || line.TripUnder != _lines[i].TripUnder)
+            if (keep != line.Keep || line.TripUnder != _lines[i].TripUnder || line.StopUnder != _lines[i].StopUnder)
             {
                 _lines[i] = line with { Keep = keep };
             }

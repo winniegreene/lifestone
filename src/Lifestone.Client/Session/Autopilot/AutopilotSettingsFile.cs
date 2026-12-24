@@ -197,6 +197,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
     public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
 
+    /// <summary>The <c>own_buffs</c> setting: whether the character casts buffs of its own.</summary>
+    public bool OwnBuffs { get; set; } = true;
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 

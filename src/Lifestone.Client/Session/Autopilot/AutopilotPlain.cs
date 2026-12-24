@@ -47,7 +47,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="ErrandAfterHome">For the way home an errand called on the ground waits for: the quest in a player's words, or null.</param>
 /// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
-/// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its role casts nothing in the field.</param>
+/// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
 /// <param name="InHand">With <paramref name="OwnPassSkipped"/>, the weapon and the shield in the hands (<see cref="RoleHands.InWords"/>), or null when they hold neither.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
@@ -316,9 +316,7 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Buff when f.OwnPassSkipped:
-                return f.InHand is { } hands
-                    ? new("Going on without casting buffs.", $"No spell can be cast with {hands} in hand.", $"Cast no buffs with {hands} in hand.")
-                    : new("Going on without casting buffs.", "This character does not cast its own buffs yet.", "Cast no buffs: this character does not cast its own yet.");
+                return new("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character.");
 
             case StationKinds.Buff:
                 return f.State == AutopilotState.Upkeep

@@ -1032,7 +1032,7 @@ internal sealed partial class AutopilotVitalsGuard
         if (!_noCasterLogged)
         {
             _noCasterLogged = true;
-            _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, and no health drink to take: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: the state goes on");
+            _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, and no health drink to take: {role.Title} casts no heal in the field: the state goes on");
         }
 
         Holding = false;
