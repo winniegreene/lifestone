@@ -189,6 +189,15 @@ public sealed class SwingReachTests
         Assert.True(SwingReach.Read(_rig, Target).InReach);
     }
 
+    /// <summary>A creature that ran round a corner drew the charge into a wall and then came back to him: this near the server swings and charges no more.</summary>
+    [Fact]
+    public void A_place_a_charge_got_stuck_at_is_no_bar_to_a_target_within_melee_distance()
+    {
+        _rig.Step(Target, 0.3f);
+        SwingReach.NoteStuck(_rig, Target);
+        Assert.True(SwingReach.Read(_rig, Target).InReach, SwingReach.Read(_rig, Target).Why);
+    }
+
     [Fact]
     public void Out_of_doors_the_place_carries_the_cell_it_is_in()
     {

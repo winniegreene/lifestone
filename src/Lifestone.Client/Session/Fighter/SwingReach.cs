@@ -140,17 +140,17 @@ internal static class SwingReach
             return new SwingReading(SwingGap.TooFar, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away, and the server swings from {StickyMetres:0.0} m"));
         }
 
+        if (metres <= MeleeMetres)
+        {
+            return new SwingReading(SwingGap.InReach, metres, string.Create(CultureInfo.InvariantCulture, $"{metres:0.0} m away"));
+        }
+
         foreach (var spot in SwingHold.Of(session).StuckAt(pair.Target, pair.There))
         {
             if (Meets(in pair, in from, in spot, pair.Me))
             {
                 return new SwingReading(SwingGap.NoLine, metres, string.Create(CultureInfo.InvariantCulture, $"it is {metres:0.0} m away, and a charge on this line got stuck"));
             }
-        }
-
-        if (metres <= MeleeMetres)
-        {
-            return new SwingReading(SwingGap.InReach, metres, string.Create(CultureInfo.InvariantCulture, $"{metres:0.0} m away"));
         }
 
         if (Between(session, in pair, in from) is { } other)
