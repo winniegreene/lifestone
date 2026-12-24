@@ -1794,11 +1794,14 @@ public sealed class BuffCycle
             return GearCasts.ManaCeiling(info, pieces);
         }
 
-        pieces = _state.Self.Inventory.Equipped.Count;
-        var price = GearCasts.ManaCeiling(info, pieces);
-        if (price <= max)
+        if (!Swings) // its hands change in the pass itself, so the price before the swap has to be the price after it
         {
-            return price;
+            pieces = _state.Self.Inventory.Equipped.Count;
+            var price = GearCasts.ManaCeiling(info, pieces);
+            if (price <= max)
+            {
+                return price;
+            }
         }
 
         pieces = _ledger.PiecesCharged(_state);

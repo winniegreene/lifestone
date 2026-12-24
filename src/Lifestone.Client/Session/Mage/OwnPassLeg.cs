@@ -33,6 +33,7 @@ internal sealed class OwnPassLeg(IReadOnlyDictionary<uint, SpellInfo> spells, Bu
 
     public IReadOnlyList<string> BuffMisses => _pass?.Result?.Misses ?? _down;
 
+    private readonly List<string> _casts = [];
     private readonly List<BuffCycle.LineState> _lines = [];
     private IReadOnlyList<string> _down = [];
 
@@ -43,10 +44,10 @@ internal sealed class OwnPassLeg(IReadOnlyDictionary<uint, SpellInfo> spells, Bu
         if (_pass is null)
         {
             _pass = BuffPasses.Pass(session, spells, options, log);
-            if (_pass.RebuffDue(now, FightScenario.TopUpSeconds).Count == 0)
+            if (_pass.PassCastsNow(now, _casts, FightScenario.TopUpSeconds) == 0)
             {
                 _pass.ReadLines(now, _lines);
-                _down = [.. _lines.Where(l => !l.Active).Select(l => l.Line.Name + ":not-now")]; // down, and not to be cast now: no wand, or less mana than they cost
+                _down = [.. _lines.Where(l => !l.Active).Select(l => l.Line.Name + ":not-now")]; // down, and not to be cast now: no wand, or a maximum mana under what they cost
                 (BuffsNote, Stage) = (_down.Count == 0 ? "skipped" : "not-now", "place");
                 return ScenarioStatus.Running;
             }

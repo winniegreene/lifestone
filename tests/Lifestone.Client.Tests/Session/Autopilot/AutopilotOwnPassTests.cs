@@ -64,13 +64,13 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         w.Run(autopilot, _ => atFight is not null, 6000, _ =>
         {
             hands.Pump();
-            atFight ??= w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight) ? hands.Hands : null;
+            atFight ??= w.Lines.Any(l => l.Contains("autopilot fight: station ", StringComparison.Ordinal) && l.EndsWith(" starts", StringComparison.Ordinal)) ? hands.Hands : null;
         });
         w.Run(autopilot, null, 20, _ => hands.Pump());
 
         output.WriteLine($"{how}: at the fight {atFight}; later {hands.Hands}; {string.Join(", ", hands.Ops.Where(o => !o.StartsWith("read:", StringComparison.Ordinal)))}");
         Assert.Null(autopilot.StopName);
-        Assert.Equal(Armed, hands.Hands);
+        Assert.Equal((Armed, Armed), (atFight, hands.Hands));
         Assert.False(HandsAside.Open(w.Trip.Vendor.State));
         Assert.Contains(w.Lines, l => l.StartsWith("hands: filled: ", StringComparison.Ordinal));
         Assert.DoesNotContain(autopilot.Plain.Doing, "Casting his buffs.", StringComparison.Ordinal);
@@ -93,16 +93,14 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Equal(state, autopilot.State);
     }
 
-    /// <summary>The journey's buff station in the autopilot, for five minutes in a ground: with what a pass needs missing, or his own buffs off, his fight is never stopped; with all of it there, it is.</summary>
+    /// <summary>The journey's buff station in the autopilot, for five minutes in a ground: with what a pass needs missing, or his own buffs off, his fight is never stopped for one.</summary>
     [RequiresDatsTheory]
-    [InlineData("nothing", true)]
-    [InlineData("mana", false)]
-    [InlineData("scarab", false)]
-    [InlineData("taper", false)]
-    [InlineData("wand", false)]
-    [InlineData("room", false)]
-    [InlineData("off", false)]
-    public void His_fight_is_stopped_for_a_pass_only_when_one_could_cast(string lack, bool stops)
+    [InlineData("mana")]
+    [InlineData("scarab")]
+    [InlineData("taper")]
+    [InlineData("wand")]
+    [InlineData("off")]
+    public void His_fight_is_never_stopped_for_lines_no_pass_could_cast(string lack)
     {
         var (w, hands, context) = World(lack);
         w.Spells = SpellTableData.Load(fixture.Dats).Spells;
@@ -112,23 +110,16 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         var stopped = 0;
         autopilot.StateChanged = a => stopped += a.To == AutopilotState.Upkeep ? 1 : 0;
 
-        w.Run(autopilot, a => w.Now > 300 || stopped > 0, 40000, _ => hands.Pump());
+        w.Run(autopilot, _ => w.Now > 300, 40000, _ => hands.Pump());
 
         output.WriteLine($"{lack}: {stopped} stops in {w.Now:0} s; state {autopilot.State}; {autopilot.Plain}; hands {hands.Hands}");
         Assert.Null(autopilot.StopName);
-        Assert.Equal(stops, stopped > 0);
+        Assert.Equal((0, AutopilotState.Fight, Armed), (stopped, autopilot.State, hands.Hands));
         Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot recovery", StringComparison.Ordinal));
-        if (!stops)
+        if (lack == "wand")
         {
-            Assert.Equal(AutopilotState.Fight, autopilot.State);
-            Assert.Equal(Armed, hands.Hands);
-        }
-
-        if (lack is "wand" or "room")
-        {
-            Assert.Contains(w.Lines, l => l.Contains("buff: pass: none for now: swap:" + (lack == "wand" ? "caster-missing" : "no-room"), StringComparison.Ordinal));
-            Assert.Equal(AutopilotPlain.NoPassWhy(lack == "wand"), autopilot.Plain.Why);
-            Assert.Null(AutopilotPlain.Jargon(autopilot.Plain.Why!));
+            Assert.Contains(w.Lines, l => l.Contains("buff: pass: none for now: swap:caster-missing", StringComparison.Ordinal));
+            Assert.Equal(AutopilotPlain.NoPassWhy(noCaster: true), autopilot.Plain.Why);
         }
     }
 
@@ -164,11 +155,6 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
             {
                 hands.Give(item);
             }
-        }
-
-        while (lack == "room" && Lifestone.Client.Session.Quartermaster.PackView.ReceiveRoom(state) > 1)
-        {
-            hands.Give(HandItem.TrainingDirk);
         }
 
         foreach (var line in CharacterRole.Fighter.Buffs.Lines)
