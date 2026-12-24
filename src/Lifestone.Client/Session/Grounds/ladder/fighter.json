@@ -5,7 +5,7 @@
     "ladder": "docs/hazzard.md, \"Where he climbs\": the tusker dungeons in the order their portals open to him, each until the next one pays more experience an hour for a sword and shield.",
     "top_level": "126, the war mage's ladder's.",
     "bands": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
-    "move_on_rule": "war-mage.json's rule on the simulator's figures for his swing: kills_an_hour_floor is half the kills an hour its ranking gives the ground at the band's first level, rounded down; casts_a_kill_ceiling is twice his swings a kill there. The figures are in docs/hazzard.md, \"Where he climbs\".",
+    "move_on_rule": "war-mage.json's rule on the simulator's figures for his swing: kills_an_hour_floor is half the kills an hour its ranking gives the ground, rounded down; casts_a_kill_ceiling is twice his swings a kill there. Each rung's own source (sources.move_on) names both figures and the level each was taken at. That is the band's first level, but for the kills an hour of the Redoubt and the Lodge: both are the ranking's at level 6.",
     "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
     "vitals": "war-mage.json's value and its source: the rule reads the same facts for either role.",
     "plan_buff_chance": "war-mage.json's value and its source: the rule reads the same facts for either role.",

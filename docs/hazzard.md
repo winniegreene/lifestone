@@ -308,7 +308,8 @@ ground's usual pack kills him with no heal counted.
 - **Matron Hive North** (landblock 0x6347, from 60) ranks above the Barracks: 22.59 M an hour and 0%. It has no ground
   profile yet: `TODO(fighter-matron-hive)`.
 
-Each rung's `move_on` figures come from the same rankings (`sources.move_on` in the file).
+Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
+file).
 
 ## Starting him
 
