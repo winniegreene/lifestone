@@ -153,10 +153,11 @@ switch ($Action) {
             $put = @()
             foreach ($a in $asked) {
                 if (-not $world.ContainsKey($a.Wcid)) { Stop-CharacterFile "-Item: the world has no weenie $($a.Wcid)" }
-                try { $put += @(Add-CharacterFileItem -File $grown -Item $world[$a.Wcid] -Slot $a.Slot -Level $Level) } catch { Stop-CharacterFile "-Item: $($_.Exception.Message)" }
+                try { $put += @(Add-CharacterFileItem -File $grown -Item $world[$a.Wcid] -Slot $a.Slot) } catch { Stop-CharacterFile "-Item: $($_.Exception.Message)" }
             }
             foreach ($line in $put) { Write-Host "[character-file] grow: $line" }
-            $grown['grown'] = [ordered]@{ items = @(@($grown['grown'] | Where-Object { $_ } | ForEach-Object { $_['items'] }) + $put | Where-Object { $_ }) }
+            if (-not $grown['grown']) { $grown['grown'] = [ordered]@{ items = @() } } # a file grown before keeps what it says of its save
+            $grown['grown']['items'] = @(@($grown['grown']['items']) + $put | Where-Object { $_ })
         }
         $mainRoot = Get-LifestoneMainCheckout -RepoRoot $repoRoot
         try { $settings = New-DoraCopySettings -File $grown -Folder (Get-ClimbUserDataFolder -RepoRoot $(if ($mainRoot) { $mainRoot } else { $repoRoot })) -Template (Join-Path $PSScriptRoot 'templates/Autopilot-Dora.ini') } catch { Stop-CharacterFile $_.Exception.Message }

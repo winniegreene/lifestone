@@ -128,6 +128,12 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
     /// <summary>When the file was saved (UTC, as the file writes it); empty for a sheet read from the read model.</summary>
     public string Saved { get; init; } = string.Empty;
 
+    /// <summary>The level the character was saved at (<c>source.level</c>): the sheet of a grown file is of another. 0 for a sheet read from the read model.</summary>
+    public int SavedLevel { get; init; }
+
+    /// <summary>For a grown file, the name of the file its character was saved in; empty for a file as saved.</summary>
+    public string SavedFile { get; init; } = string.Empty;
+
     /// <summary>The repository commit that wrote the file; empty for a sheet read from the read model.</summary>
     public string Commit { get; init; } = string.Empty;
 
@@ -141,6 +147,18 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
     /// </summary>
     /// <param name="json">The file's text.</param>
     public static DoraCopySheet Parse(string json)
+    {
+        try
+        {
+            return Read(json);
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new FormatException("the character file has a value of another kind than its format has there: " + e.Message, e);
+        }
+    }
+
+    private static DoraCopySheet Read(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -175,6 +193,8 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
             Augmentations = Need(sheet, "augmentations").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt64()),
             Saved = Need(root, "saved").GetString() ?? string.Empty,
             Commit = source.TryGetProperty("commit", out var commit) ? commit.GetString() ?? string.Empty : string.Empty,
+            SavedLevel = Need(source, "level").GetInt32(),
+            SavedFile = root.TryGetProperty(DoraGrow.Block, out var grown) && grown.TryGetProperty(DoraGrow.SavedFile, out var first) ? first.GetString() ?? string.Empty : string.Empty,
             CreatedWithBuffBot = root.TryGetProperty("load", out var load) && load.TryGetProperty("createdWithBuffBot", out var bot) && bot.GetBoolean(),
         };
 
@@ -337,13 +357,15 @@ public static class DoraCopy
         return BuildGrowth.Known(q);
     }
 
+    private static readonly uint[] Maximums = [MageTemplate.MaxHealth, MageTemplate.MaxStamina, MageTemplate.MaxMana];
+
     /// <summary>The build file a copy is created with: the source's six innate attributes.</summary>
     /// <param name="sheet">The source's sheet.</param>
     /// <param name="role">The source's role, or null for a war mage.</param>
     public static CharacterBuild BuildOf(DoraCopySheet sheet, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        var missing = CharacterBuild.AttributeNames.Where(a => sheet.Attributes.All(s => s.Id != a.Id)).Select(a => a.Name).ToArray();
+        string[] missing = [.. CharacterBuild.AttributeNames.Where(a => sheet.Attributes.All(s => s.Id != a.Id)).Select(a => a.Name), .. Maximums.Where(v => sheet.Vitals.All(s => s.Id != v)).Select(VitalName)];
         if (missing.Length > 0)
         {
             throw new ArgumentException("the copy sheet of " + sheet.Name + " lacks " + string.Join(", ", missing));
@@ -376,6 +398,11 @@ public static class DoraCopy
         if (augs.Length > 0)
         {
             throw new ArgumentException($"TODO(dora-copy-augmentations): {sheet.Name} holds {string.Join(", ", augs.Select(a => string.Create(c, $"{a.Key} = {a.Value}")))}, and no verb grants an augmentation or luminance");
+        }
+
+        if (creation.Paid.Where(p => sheet.Skills.All(s => s.Id != p.Skill)).Select(p => SkillName(p.Skill)).ToArray() is { Length: > 0 } lacks)
+        {
+            throw new ArgumentException($"the copy sheet of {sheet.Name} lacks {string.Join(", ", lacks)}, which her creation buys (a saved sheet holds every skill, the untrained ones too)");
         }
 
         foreach (var skill in sheet.Skills)

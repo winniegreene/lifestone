@@ -27,8 +27,14 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <param name="Dropped">The source's spells the plan does not give by the level.</param>
 public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBuild Growth, CharacterPolicy Policy, BuffBotProfile? Bot, IReadOnlyList<(uint Spell, int Level)> Learned, IReadOnlyList<uint> Dropped)
 {
+    /// <summary>What the grown sheet does not answer of its worn pieces, a named TODO each (<see cref="DoraItemCheck.Check"/>).</summary>
+    public IReadOnlyList<string> Open { get; init; } = [];
+
     /// <summary>The file's block that says it was grown, and what a file of a character says of its kind (<c>source.playsAs</c>).</summary>
     public const string Block = "grown", PlaysAs = "playsAs";
+
+    /// <summary>The field of <see cref="Block"/> that names the file the character was saved in, which a growth of a grown file keeps.</summary>
+    public const string SavedFile = "savedFile";
 
     // The rows of an item the growth reads: PropertyInt 5 EncumbranceVal (a stack's whole burden), 36 ResistMagic (9999 and over: not enchantable, WorldObject_Weapon.cs:532) and 51 CombatUse (4 is a shield), and the weenie type 2, Clothing
     // (PropertyInt.cs, CombatUse.cs and WeenieType.cs @95ef426d). ACE charges an armour line for each enchantable Clothing piece and shield worn (Creature_Magic.cs CalculateManaUsage).
@@ -48,7 +54,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
 
     /// <summary>
     /// Grows <paramref name="source"/> to <paramref name="level"/> by its role's plan (<see cref="BuildGrowth"/>) with the buffs its settings file asks for. Throws an <see cref="ArgumentException"/> by name for a source no load can build
-    /// (<see cref="DoraCopy.Plan"/>), a level off its role's ladder, and a level whose credits do not train a skill the source has trained.
+    /// (<see cref="DoraCopy.Plan"/>), a level off its role's ladder or under the Academy's award, a level whose credits do not train a skill the source has trained, and an item the grown sheet cannot hold.
     /// </summary>
     /// <param name="dats">The opened dats.</param>
     /// <param name="settings">The source's settings: its kind, its buff bot and its plan cast chance.</param>
@@ -120,7 +126,13 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
                 : string.Create(CultureInfo.InvariantCulture, $"level {level} is under {source.Name}'s trained skills: {role.Title}'s credits train {DoraCopy.SkillName(id)} from level {from} on"));
         }
 
-        return new DoraGrow(source, SheetOf(table, source, build, grown, creation, [.. book.Spells.Keys.Order()]), grown, policy, bot, learned, [.. source.Spells.Where(s => !book.Knows(s)).Distinct()]);
+        if (DoraBuild.AcademyFault(table, level, (long)grown.TotalXp) is { } early)
+        {
+            throw new ArgumentException(early);
+        }
+
+        var sheet = SheetOf(table, source, build, grown, creation, [.. book.Spells.Keys.Order()]);
+        return new DoraGrow(source, sheet, grown, policy, bot, learned, [.. source.Spells.Where(s => !book.Knows(s)).Distinct()]) { Open = DoraItemCheck.Check(sheet, SkillTableData.Load(dats)) };
     }
 
     /// <summary>The scrolls the learn plan calls a trip for at the grown level (<see cref="LearnNeedKind.Due"/>), in the ground its rung plays.</summary>
@@ -209,6 +221,8 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
         root[Block] = new JsonObject
         {
             ["text"] = Text(file),
+            [SavedFile] = SavedIn(file),
+            ["savedLevel"] = Source.SavedLevel,
             ["file"] = file,
             ["fromLevel"] = Source.Level,
             ["level"] = Sheet.Level,
@@ -225,7 +239,9 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
     /// <param name="file">The source's file name.</param>
     public string Text(string file) => string.Create(
         CultureInfo.InvariantCulture,
-        $"grown offline, not saved from a live character: {Source.Name} of level {Source.Level} (saved {Source.Saved}, {file}) as {Policy.Role.Title}'s plan has it at level {Sheet.Level} {(Bot is null ? "with no buff bot" : $"under the buff bot's {Bot.Key} round")}");
+        $"grown offline, not saved from a live character: {Source.Name} of level {Source.SavedLevel} (saved {Source.Saved}, {SavedIn(file)}){(Source.SavedFile.Length == 0 ? string.Empty : $", grown before to level {Source.Level} ({file}),")} as {Policy.Role.Title}'s plan has it at level {Sheet.Level} {(Bot is null ? "with no buff bot" : $"under the buff bot's {Bot.Key} round")}");
+
+    private string SavedIn(string file) => Source.SavedFile.Length == 0 ? file : Source.SavedFile;
 
     private static JsonArray Stats(IReadOnlyList<DoraCopyStat> stats, bool skill = false) => new([.. stats.Select(s =>
     {

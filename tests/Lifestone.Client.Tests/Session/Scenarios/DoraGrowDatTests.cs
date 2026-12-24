@@ -77,6 +77,19 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     }
 
     /// <summary>
+    /// The scripts run the headless host in place and refuse one that is not this tree's (tools/lib/BuildStamp.psm1). What is left of the test is then skipped with the refusal, which names the command that builds the host. xunit reports a
+    /// throw with this first word as a skip.
+    /// </summary>
+    private static void SkipOnAStaleHost(string output, string before, string? notWritten = null)
+    {
+        if (output.IndexOf(before + "stale-build", StringComparison.Ordinal) is var at and >= 0)
+        {
+            Assert.False(File.Exists(notWritten));
+            throw new InvalidOperationException("$XunitDynamicSkip$" + output[(at + before.Length)..].Split('\n')[0].Trim());
+        }
+    }
+
+    /// <summary>
     /// The sheet of a grown file beside the character that spent at every level under the same round (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>), charged for as many pieces. The level, the experience, the
     /// trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what waits and gives what the caps leave to Heavy Weapons and Melee
     /// Defense; and it gives the every-skill floor to no skill that has spent over it, where the growth adds the floor to each share.
@@ -147,6 +160,39 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Contains("ground: 'tusker-abode'; bound at the lifestone of " + order.Ground.Home.Town, lines);
     }
 
+    /// <summary>A file grown again still says the level, the time and the file its character was saved at, and names the growth it was read from.</summary>
+    [RequiresDatsFact]
+    public void A_grown_file_grown_again_keeps_the_save_it_comes_from()
+    {
+        const string Save = "grown offline, not saved from a live character: Source of level 6 (saved 2026-01-01T00:00:00Z, Source.json)";
+        DoraGrow Again(string file, int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(file), level);
+        var json = SourceFile(Policies.Swordsman(), CreationSpells);
+        var twelve = Again(json, 12);
+        Assert.StartsWith(Save + " as the swordsman's plan has it at level 12 ", twelve.Text("Source.json"), StringComparison.Ordinal);
+        var first = twelve.Json(json, "Source.json");
+        var twenty = Again(first, 20);
+        Assert.StartsWith(Save + ", grown before to level 12 (Source-12.json), as the swordsman's plan has it at level 20 ", twenty.Text("Source-12.json"), StringComparison.Ordinal);
+        Assert.StartsWith(Save + ", grown before to level 20 (Source-20.json), as the swordsman's plan has it at level 30 ", Again(twenty.Json(first, "Source-12.json"), 30).Text("Source-20.json"), StringComparison.Ordinal);
+    }
+
+    /// <summary>An item the character cannot hold is refused by name with what it asks and what the sheet has, in the growth, whose sheet is the new level's, and in the order the plan and the build make of a file.</summary>
+    [RequiresDatsFact]
+    public void A_piece_the_grown_sheet_cannot_wield_is_refused_in_the_growth_and_in_the_build()
+    {
+        var json = SourceFile(Policies.Swordsman(), CreationSpells).Replace("\"int 51\":\"4\"", "\"int 51\":\"4\",\"int 158\":\"2\",\"int 159\":\"44\",\"int 160\":\"250\"", StringComparison.Ordinal);
+        DoraGrow To(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(json), level);
+        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 237 < 250 (";
+        Assert.StartsWith(Thirty, Assert.Throws<ArgumentException>(() => To(30)).Message, StringComparison.Ordinal);
+        var forty = To(40);
+        Assert.Empty(forty.Open);
+        var policy = Policies.Swordsman();
+        Assert.Equal(40, DoraOrder.Of(fixture.Dats, policy, 40, copy: forty.Sheet with { CreatedWithBuffBot = true }).Plan.Level);
+
+        var plain = Grown(30).Sheet with { CreatedWithBuffBot = true };
+        var asks = plain with { Items = forty.Sheet.Items };
+        Assert.StartsWith(Thirty, Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, policy, 30, copy: asks)).Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The spells are the creation's and the learn plan's, each from the level the plan calls a trip for it, and no more: what the source learned past the level is left out by name.</summary>
     [RequiresDatsFact]
     public void The_spells_are_the_learn_plans_by_the_level_and_no_more()
@@ -211,11 +257,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             var hers = Plan(SourceFile(Policies.Climber(), [27, 86, 28, 64], buffBot: false));
             Assert.Equal(0, hers.ExitCode);
             Assert.Contains("[Settings] plays_as = climber (her template's: Source names none)", hers.Output, StringComparison.Ordinal);
-            if (his.Output.Contains("host: its plan of the file is not printed: stale-build", StringComparison.Ordinal))
-            {
-                return;
-            }
-
+            SkipOnAStaleHost(his.Output, "host: its plan of the file is not printed: ");
             Assert.Contains("host: plan: kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", his.Output, StringComparison.Ordinal);
             Assert.Contains("host: plan: ground: 'tusker-abode'", his.Output, StringComparison.Ordinal);
             Assert.Contains("host: plan: kind: the war mage (plays_as = climber)", hers.Output, StringComparison.Ordinal);
@@ -244,12 +286,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             Assert.Contains("REFUSED: grow needs -File <file> and -Level <level>", Grow("-File", source).Output, StringComparison.Ordinal);
             var ran = Grow("-File", source, "-Level", "12", "-Out", grown);
             output.WriteLine(ran.Output);
-            if (ran.Output.Contains("REFUSED: stale-build", StringComparison.Ordinal))
-            {
-                Assert.False(File.Exists(grown));
-                return;
-            }
-
+            SkipOnAStaleHost(ran.Output, "REFUSED: ", grown);
             Assert.Equal(0, ran.ExitCode);
             Assert.Equal(json, File.ReadAllText(source));
             var read = DoraCopySheet.Parse(File.ReadAllText(grown));
@@ -274,7 +311,22 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal("level 127 is outside the swordsman's ladder, which covers 1 to 126", Refusal(127, plain));
         Assert.Equal("level 8 is under Source's trained skills: the swordsman's credits train Life Magic from level 9 on", Refusal(8, SourceFile(Policies.Swordsman(), CreationSpells, trainedLater: [FighterTemplate.LifeMagic])));
         Assert.Equal("TODO(dora-grow-skill): Source has War Magic trained, and the swordsman's plan never trains it", Refusal(40, SourceFile(Policies.Swordsman(), CreationSpells, trainedLater: [MageTemplate.WarMagic])));
+        Assert.Equal("level 5 with 10,248 experience cannot be built: every character leaves the Training Academy by its exit, which gives 11,000 experience; the first level above that is 6", Refusal(5, plain));
         Assert.StartsWith("TODO(dora-copy-specialise): Source has Healing specialised", Refusal(40, plain.Replace("\"id\":21,\"class\":2", "\"id\":21,\"class\":3", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Contains("her creation specialises Melee Defense", Assert.Throws<ArgumentException>(() => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(SourceFile(Policies.Climber(), [])), 20)).Message, StringComparison.Ordinal);
+        Assert.StartsWith("the character file has a value of another kind than its format has there: ", Assert.Throws<FormatException>(() => DoraCopySheet.Parse(plain.Replace("\"level\":6", "\"level\":\"6\"", StringComparison.Ordinal))).Message, StringComparison.Ordinal);
+        Assert.Contains("lacks Max Stamina", Assert.Throws<ArgumentException>(() => DoraGrow.Of(fixture.Dats, Swordsman, Without(s => s with { Vitals = [.. s.Vitals.Where(v => v.Id != MageTemplate.MaxStamina)] }), 20)).Message, StringComparison.Ordinal);
+        Assert.Contains("lacks Melee Defense, Heavy Weapons", Assert.Throws<ArgumentException>(() => DoraGrow.Of(fixture.Dats, Swordsman, Without(s => s with { Skills = [] }), 20)).Message, StringComparison.Ordinal);
+        DoraCopySheet Without(Func<DoraCopySheet, DoraCopySheet> cut) => cut(DoraCopySheet.Parse(plain));
+    }
+
+    /// <summary>The Academy's award is a floor of the experience, not of the level: a character saved at level 5 with more than it is built as saved, and one with less is refused.</summary>
+    [RequiresDatsFact]
+    public void A_saved_character_is_built_from_the_academys_award_on()
+    {
+        var saved = DoraCopySheet.Parse(SourceFile(Policies.Swordsman(), CreationSpells)) with { CreatedWithBuffBot = true, Level = 5 };
+        DoraOrder At(long xp) => DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 5, copy: saved with { TotalXp = xp, AvailableXp = xp });
+        Assert.Equal(DoraBuild.AcademyExitAward, At(DoraBuild.AcademyExitAward).Plan.TotalXp);
+        Assert.StartsWith("level 5 with 10,999 experience cannot be built", Assert.Throws<ArgumentException>(() => At(DoraBuild.AcademyExitAward - 1)).Message, StringComparison.Ordinal);
     }
 }

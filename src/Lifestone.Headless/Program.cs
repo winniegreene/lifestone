@@ -874,6 +874,11 @@ internal static class Program
         }
 
         var order = DoraOrderOf(options, root, dats, log, policy, out var hop);
+        foreach (var open in order.Open)
+        {
+            log.Warn(DoraBuild.LogCategory, "file: " + open);
+        }
+
         Directory.CreateDirectory(sheets);
         return new DoraBuildScenario(
             order.Plan, XpTableData.Load(dats), order.Intent, SpellTableData.Load(dats).Spells, options.Buff with { AccountName = LoginName(runtime, options.Session.Account) }, order.Ground, log, options.FreshCharacter, hop,
@@ -901,6 +906,11 @@ internal static class Program
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 File.WriteAllText(to, grown.Json(json, Path.GetFileName(from)));
                 output.WriteLine($"grown: {grown.Text(Path.GetFileName(from))}: {to}");
+                foreach (var open in grown.Open)
+                {
+                    console.Warn(DoraBuild.LogCategory, "grown: " + open);
+                }
+
                 options = options with { DoraFile = to };
             }
 

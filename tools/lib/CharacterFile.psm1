@@ -406,19 +406,14 @@ $script:ShieldSlot = 0x200000
 function Add-CharacterFileItem {
     <#
       Puts an item of the world into a character file, worn at -Slot: -Item is a weenie as ConvertFrom-CharacterFileRows read it from Get-CharacterFileWorldSql. It is marked world = true, for the compare after a load
-      (Compare-CharacterFileItems). What the character wears there, or holds in the same hand, goes to the end of its main pack. Throws by name for an item that is worn elsewhere or needs a higher level.
-      Returns one line for each item put on or moved.
+      (Compare-CharacterFileItems). What the character wears there, or holds in the same hand, goes to the end of its main pack. Throws by name for an item that is worn elsewhere. Whether the character may wield it is the host's
+      question (DoraItemCheck), which knows its skills. Returns one line for each item put on or moved.
     #>
-    param([Parameter(Mandatory)] $File, [Parameter(Mandatory)] $Item, [Parameter(Mandatory)] [uint32] $Slot, [int] $Level = 0)
+    param([Parameter(Mandatory)] $File, [Parameter(Mandatory)] $Item, [Parameter(Mandatory)] [uint32] $Slot)
     $label = "$($Item['name']) ($($Item['wcid']))"
     $valid = [uint32]$(if ($Item['rows'].Contains('int 9')) { $Item['rows']['int 9'] } else { 0 })
     if ($Slot -eq 0 -or ($valid -band $Slot) -ne $Slot) { throw "$label is not worn at 0x$('{0:X}' -f $Slot): the world has it worn at 0x$('{0:X}' -f $valid)" }
     $lines = [System.Collections.Generic.List[string]]::new()
-    $need = if ($Item['rows'].Contains('int 158')) { [int]$Item['rows']['int 158'] } else { 0 }
-    if ($need -eq 7) { # WieldRequirement.Level (ACE.Entity/Enum/WieldRequirement.cs), its level in WieldDifficulty
-        if ($Level -gt 0 -and [int]$Item['rows']['int 160'] -gt $Level) { throw "$label needs level $($Item['rows']['int 160']), and the file is of level $Level" }
-    }
-    elseif ($need -ne 0) { $lines.Add("TODO(dora-grow-wield): $label has a wield requirement of kind $need that is not checked here; the load's own wear step refuses it by name when it is not met") }
     $source = [uint32]$File['source']['guid']
     $items = @($File['items'])
     $hand = [uint32]$(if ($Slot -band $script:MainHand) { $script:MainHand } else { 0 }) -bor $(if ($Slot -eq $script:TwoHanded) { $script:ShieldSlot } else { 0 })

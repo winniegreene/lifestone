@@ -278,13 +278,13 @@ public sealed class CharacterFileScriptTests : IDisposable
 
             function New-File { $f = New-CharacterFile -Sheet (ConvertFrom-CharacterFileRows -Rows (Rows 100 7 8 9 10)) -Commit 'abc123'; Set-Content -LiteralPath '{{path}}' -Value (ConvertTo-CharacterFileJson -File $f) -Encoding utf8NoBOM; Read-CharacterFile -Path '{{path}}' }
             $file = New-File
-            Add-CharacterFileItem -File $file -Item $world[501] -Slot 0x100000 -Level 86 | ForEach-Object { "put: $_" }
-            Add-CharacterFileItem -File $file -Item $world[502] -Slot 0x200000 -Level 86 | ForEach-Object { "put: $_" }
-            Add-CharacterFileItem -File $file -Item $world[505] -Slot 0x1 -Level 86 | ForEach-Object { "put: $_" }
+            Add-CharacterFileItem -File $file -Item $world[501] -Slot 0x100000 | ForEach-Object { "put: $_" }
+            Add-CharacterFileItem -File $file -Item $world[502] -Slot 0x200000 | ForEach-Object { "put: $_" }
+            Add-CharacterFileItem -File $file -Item $world[505] -Slot 0x1 | ForEach-Object { "put: $_" }
             foreach ($i in $file['items']) { "item: $($i['name']) guid=$($i['guid']) $($i['where']) container=$($i['container']) slot=$($i['slot']) order=$($i['order']) world=$([bool]$i['world']) rows=$((@($i['rows'].Keys) | Where-Object { $_ -in 'int 10', 'int 53', 'iid 2', 'iid 3' } | Sort-Object | ForEach-Object { "$_=$($i['rows'][$_])" }) -join ',')" }
             Add-CharacterFileItem -File $file -Item $world[503] -Slot 0x2000000 | ForEach-Object { "both: $_" }
             Add-CharacterFileItem -File $file -Item $world[502] -Slot 0x200000 | ForEach-Object { "back: $_" }
-            foreach ($bad in @(@(502, 0x100000), @(502, 0), @(504, 0x1E00))) { try { Add-CharacterFileItem -File $file -Item $world[$bad[0]] -Slot $bad[1] -Level 86 } catch { "refused: $($_.Exception.Message)" } }
+            foreach ($bad in @(@(502, 0x100000), @(502, 0))) { try { Add-CharacterFileItem -File $file -Item $world[$bad[0]] -Slot $bad[1] } catch { "refused: $($_.Exception.Message)" } }
 
             # The compare after a load: ACE's own rows on the world's sword and its icon are no difference; a row of the world's that changed is.
             $file = New-File; [void](Add-CharacterFileItem -File $file -Item $world[501] -Slot 0x100000)
@@ -306,7 +306,6 @@ public sealed class CharacterFileScriptTests : IDisposable
                 "put: Wand (46128) at 0x1000000 goes to the main pack",
                 "put: Sword (501) at 0x100000, as the world has it",
                 "put: Shield (502) at 0x200000, as the world has it",
-                "put: TODO(dora-grow-wield): Helm (505) has a wield requirement of kind 2 that is not checked here; the load's own wear step refuses it by name when it is not met",
                 "put: Helm (505) at 0x1, as the world has it",
                 // The load's order: the main pack's items, its side pack, what that holds, then what is worn by slot. The new guids are the file's own next numbers.
                 "item: Prismatic Taper guid=8 main container=100 slot=0 order=0 world=False rows=iid 2=100",
@@ -324,7 +323,6 @@ public sealed class CharacterFileScriptTests : IDisposable
                 "back: Shield (502) at 0x200000, as the world has it",
                 "refused: Shield (502) is not worn at 0x100000: the world has it worn at 0x200000",
                 "refused: Shield (502) is not worn at 0x0: the world has it worn at 0x200000",
-                "refused: Coat (504) needs level 90, and the file is of level 86",
                 "same=[]",
                 "off=[worn Sword (501) at 0x100000: int 19 source 500, hers 1]",
                 "  grown offline, not saved from a live character: X; 1 spell(s) learned by its plan; Sword (501) at 0x100000, as the world has it"),

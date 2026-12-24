@@ -21,6 +21,9 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <param name="Ground">The ground whose lines are her supplies and whose home town is her bind.</param>
 public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreationPlan Creation, CharacterCreateIntent Intent, DoraBuildPlan Plan, HuntingGround Ground)
 {
+    /// <summary>What the file does not answer of its worn pieces, a named TODO each (<see cref="DoraItemCheck.Check"/>).</summary>
+    public IReadOnlyList<string> Open { get; init; } = [];
+
     /// <summary>The build of <paramref name="policy"/>'s role at <paramref name="level"/>. Throws an <see cref="ArgumentException"/> by name for one that cannot be made, before anything is sent.</summary>
     /// <param name="dats">The opened dats.</param>
     /// <param name="policy">How she plays, from her settings file.</param>
@@ -46,6 +49,11 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         }
 
         var ladder = LadderFor(role, level);
+        if (hop is not null && DoraBuild.HopFault(hop, role, level, copy is not null) is { } stranded)
+        {
+            throw new ArgumentException(stranded);
+        }
+
         // The source's creation order: a climber is created in the buff bot's order unless its settings file has the bot off (Get-ClimbCommands, tools/lib/Climb.psm1). A build of her own has no bot.
         var creation = CreationOf(dats, role, buffBot: copy?.CreatedWithBuffBot ?? false);
         build = copy is not null ? DoraCopy.BuildOf(copy, role) : build ?? DoraBuild.DefaultFor(policy);
@@ -55,7 +63,15 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         var plan = copy is not null
             ? DoraCopy.Plan(copy, creation, AttributeCredits(dats), ground.Key, role)
             : DoraBuild.Plan(xp, ladder, build, level, creation, AttributeCredits(dats), ground, ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
-        return new DoraOrder(policy, creation, DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, character, policy), plan, ground);
+        if (DoraBuild.AcademyFault(xp, level, plan.TotalXp) is { } early)
+        {
+            throw new ArgumentException(early);
+        }
+
+        return new DoraOrder(policy, creation, DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, character, policy), plan, ground)
+        {
+            Open = copy is null ? [] : DoraItemCheck.Check(copy, SkillTableData.Load(dats)),
+        };
     }
 
     /// <summary>
@@ -91,6 +107,7 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         lines.Add("skills (ranks): " + string.Join(", ", copy.Skills.Where(s => s.Class >= HeadlessCharacter.TrainedSkill).Select(Skill)));
         lines.Add(string.Create(c, $"spells: {copy.Spells.Count}: {string.Join(", ", copy.Spells.Select(s => spells.TryGetValue(s, out var spell) ? spell.Name : s.ToString(c)))}"));
         lines.Add("worn: " + Items(CharacterItemPlace.Worn));
+        lines.AddRange(Open);
         lines.Add("main pack: " + Items(CharacterItemPlace.Main));
         if (copy.Items.Any(i => i.Place == CharacterItemPlace.Pack))
         {

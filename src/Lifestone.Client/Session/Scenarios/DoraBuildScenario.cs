@@ -184,13 +184,13 @@ public sealed partial class DoraBuildScenario : IScenario
     /// <summary>The steps sent, in order.</summary>
     public IReadOnlyList<string> Sent => _sent;
 
-    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie, her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
+    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie (<see cref="DoraBuild.TiedOnFoot"/> for a role that casts none), her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
     public string VerdictFields(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
+            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={(state.Policy.Role.CastsInTheField ? _tied : DoraBuild.TiedOnFoot)} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
     }
 
     /// <inheritdoc/>
@@ -521,6 +521,11 @@ public sealed partial class DoraBuildScenario : IScenario
                 _log.Info(DoraBuild.LogCategory, "buffs: " + (_plan.Copy is null
                     ? session.State.Policy.Role.NoOwnPass
                     : "no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play"));
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    _log.Info(DoraBuild.LogCategory, "tie: none is cast: the way home is on foot");
+                }
+
                 _afterBuffs = true;
                 return Go(session, "kit");
             case DoraStepKind.Done:

@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Travel;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
 
@@ -1117,6 +1118,32 @@ public static class DoraBuild
             ? $"tie: {tie.Why}; the hop to '{hop}' is refused: she would stand there with no Lifestone Recall home"
             : null;
 
+    /// <summary>The verdict's word for the Lifestone Tie of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>): none is cast, and its way home is on foot. The launcher's check of her bind reads it.</summary>
+    public const string TiedOnFoot = "on-foot";
+
+    /// <summary>
+    /// Why a hop cannot be made, before anything is sent, or null. A hop leaves the character inside a ground, so a way home must stand there. Lifestone Recall needs the tie the build casts at the end of its buff pass, and a
+    /// character from a file gets no pass. A role that casts nothing in the field takes the way its play takes with no recall in the book (<see cref="RungRoute"/>).
+    /// </summary>
+    /// <param name="hop">The hop's ground.</param>
+    /// <param name="role">The character's role.</param>
+    /// <param name="level">The character's level, which the portals of the way home admit or refuse.</param>
+    /// <param name="fromFile">The character is a file's (<see cref="DoraBuildPlan.Copy"/>).</param>
+    public static string? HopFault(HuntingGround hop, CharacterRole role, int level, bool fromFile)
+    {
+        ArgumentNullException.ThrowIfNull(hop);
+        ArgumentNullException.ThrowIfNull(role);
+        if (role.CastsInTheField)
+        {
+            return fromFile
+                ? $"TODO(dora-copy-tie): the hop to '{hop.Key}' is refused: a character from a file gets no buff pass, and the build casts Lifestone Tie at its end, so she would stand there with no Lifestone Recall home"
+                : null;
+        }
+
+        var home = RungRoute.Decide(new RungRouteInput(hop, RungDirection.Home, RungWhere.AtGround, hop.Key, level, false, false, false, PortalTie.Unknown, false), TravelRoutes.Default);
+        return home.Stop is { } stop ? $"the hop to '{hop.Key}' is refused: {role.Title} casts no recall, and no way home on foot is known: {stop}" : null;
+    }
+
     /// <summary>How long the portal object is looked for after the place beside it, in seconds (the build's first tie's own wait, <see cref="PortalTieLeg.FindSeconds"/>).</summary>
     public const double PortalFindSeconds = PortalTieLeg.FindSeconds;
 
@@ -1245,6 +1272,24 @@ public static class DoraBuild
     /// <param name="RoomCell">His room's cell; the Academy is instanced, so only its low word names the room.</param>
     /// <param name="RoomPoint">Where the climber stands to talk to him.</param>
     public sealed record AcademyExit(uint NpcWcid, uint TokenWcid, uint RoomCell, System.Numerics.Vector3 RoomPoint);
+
+    /// <summary>
+    /// The experience Jonathan gives with the way out, whole at any level: emote type 62, AwardNoShareXP, of his answer to the Exit Token (SELECT <c>weenie_properties_emote_action</c> over the emotes of weenie 29324; EmoteManager.cs:142-147
+    /// @95ef426d). <c>QuestCatalogSqlTests</c> reads it from the pinned world.
+    /// </summary>
+    public const long AcademyExitAward = 11_000;
+
+    /// <summary>Why no build of <paramref name="totalXp"/> experience can be made, or null: every build leaves the Academy by its exit, and experience is never taken back.</summary>
+    /// <param name="xp">The XpTable, for the first level that can be built.</param>
+    /// <param name="level">The build's level.</param>
+    /// <param name="totalXp">The build's experience.</param>
+    public static string? AcademyFault(XpTableData xp, int level, long totalXp)
+    {
+        ArgumentNullException.ThrowIfNull(xp);
+        return totalXp >= AcademyExitAward
+            ? null
+            : string.Create(CultureInfo.InvariantCulture, $"level {level} with {totalXp:N0} experience cannot be built: every character leaves the Training Academy by its exit, which gives {AcademyExitAward:N0} experience; the first level above that is {xp.CharacterLevelXpList.Index().First(l => (long)l.Item >= AcademyExitAward).Index}");
+    }
 
     /// <summary>The exit's facts read from the quest file; throws by name when the file no longer has the three steps.</summary>
     public static AcademyExit AcademyExitFacts()

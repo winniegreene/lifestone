@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
@@ -81,6 +83,24 @@ public sealed class DoraRoleDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.DoesNotContain(order.Plan.Spells, ScrivenerLearnPlan.TravelLines.SelectMany(ScrivenerCatalog.Default.LineSpells).Select(s => s.SpellId).Contains);
     }
 
+    /// <summary>A hop is judged with the order, before login, for a build of her own and for a file's character; the verdict of a role that ties nothing says so in the word the launcher takes (<c>Get-DoraBindVerdict</c>).</summary>
+    [RequiresDatsFact]
+    public void A_swordsmans_hop_needs_no_tie_and_a_mages_file_is_refused_one()
+    {
+        var barracks = GroundCatalog.Get("tusker-barracks");
+        var order = DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 40, hop: barracks);
+        Assert.Same(barracks, order.Ground);
+        var state = new GameState { Policy = Policies.Swordsman() };
+        var scenario = new DoraBuildScenario(order.Plan, Xp, order.Intent, SpellTableData.Load(fixture.Dats).Spells, new BuffOptions(), order.Ground, NullLogSink.Instance, hop: barracks);
+        Assert.Contains($" tied={DoraBuild.TiedOnFoot} ptied=no hop=tusker-barracks ", scenario.VerdictFields(state), StringComparison.Ordinal);
+        state.Policy = Policies.TestClimber();
+        Assert.Contains(" tied=no ptied=no hop=tusker-barracks ", scenario.VerdictFields(state), StringComparison.Ordinal);
+
+        var mage = new DoraCopySheet("A mage", 0x50000001, 40, 0, 0, 0);
+        Assert.StartsWith("TODO(dora-copy-tie)", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.TestClimber(), 40, copy: mage, hop: barracks)).Message, StringComparison.Ordinal);
+        Assert.Contains("is left by recall", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 40, hop: GroundCatalog.Get("tusker-temple-fort-tethana"))).Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The play keys her launcher puts in a swordsman's settings file (<c>Set-DoraPlayKeys</c>, tools/lib/Dora.psm1) leave him his own creation; a mage's file gets her template's.</summary>
     [RequiresDatsTheory]
     [InlineData("Autopilot-Hazzard.ini", "Strength 100, Endurance 10, Coordination 100, Quickness 10, Focus 100, Self 10")]
@@ -114,5 +134,6 @@ public sealed class DoraRoleDatTests(DatSetFixture fixture, ITestOutputHelper ou
         var top = LadderLoader.For(CharacterRole.Fighter).TopLevel;
         Assert.Contains($"which covers 1 to {top}", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.Swordsman(), top + 1)).Message, StringComparison.Ordinal);
         Assert.Contains("which covers 1 to", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 0)).Message, StringComparison.Ordinal);
+        Assert.All([Policies.Swordsman(), Policies.TestClimber()], p => Assert.StartsWith("level 5 with 10,248 experience cannot be built: every character leaves the Training Academy", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, p, 5)).Message, StringComparison.Ordinal));
     }
 }
