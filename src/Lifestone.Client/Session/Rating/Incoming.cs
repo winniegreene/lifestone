@@ -77,7 +77,7 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
     /// <summary>
     /// The health its swing at the fight's first second takes beyond <see cref="PerSecond"/> times the fight's seconds. A creature in reach attacks at once (its NextAttackTime has passed: <c>Creature.MeleeReady</c>,
     /// Monster_Melee.cs:36-39 @95ef426d), so over T seconds it makes T / m + (1 + c) / 2 tries, m the mean seconds between two and c their spread (the renewal count of a stream begun with an arrival): this is
-    /// (1 + c) / 2 tries at a try's mean.
+    /// (1 + c) / 2 tries at a try's mean. Of one who swings it is less by the seconds its hit comes after the attack's start (<see cref="AttackTiming.HitDelaySeconds"/>).
     /// </summary>
     public double OpeningLoss { get; init; }
 
@@ -554,10 +554,17 @@ public readonly record struct Incoming(uint Wcid, HitSide Melee, HitSide Spells,
             var (m, e2, e3) = ((tally.PerSecond - meanBefore) / weight / tries, (tally.Squares - squaresBefore) / weight / tries, (tally.Cubes - cubesBefore) / weight / tries);
             var (spread, skew) = (Math.Max(0, timing.PeriodSpread), timing.PeriodSkew);
             var (v, k3) = (Math.Max(0, e2 - (m * m)), e3 - (3 * e2 * m) + (2 * m * m * m));
+
+            // his fights are short, so it counts when the first hit lands: its animation's strike frame after the attack's start, and an attack of several strikes has them all.
+            // TODO(rating-first-hit): hers still reads one strike, landing as the attack starts
+            var opening = her.Swing is null
+                ? weight * (1 + spread) / 2 * m
+                : weight * Math.Max(0, ((1 + spread) / 2) - (timing.HitDelaySeconds / timing.Seconds)) * tries * timing.Seconds * m;
+
             tally.Cadence(
                 weight * tries * (v + (spread * m * m)),
                 weight * tries * (k3 + (3 * spread * m * v) + (((3 * spread * spread) - skew) * m * m * m)),
-                weight * (1 + spread) / 2 * m);
+                opening);
         }
 
         todo = foreign ? UntypedTodo : (passResist || passArmour) && her.ArmourLevels.IsDefaultOrEmpty ? PassTodo : null;
