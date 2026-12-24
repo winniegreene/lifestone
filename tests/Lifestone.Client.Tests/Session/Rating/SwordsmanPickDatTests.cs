@@ -1,4 +1,5 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
@@ -28,10 +29,11 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
 
     private (GroundPick Pick, IReadOnlyDictionary<string, RatedGround> Rated) Pick(int level) => Pick(SwordsmanSheet.At(level, fixture.Dats), SwordsmanSheet.Body(level));
 
-    private (GroundPick Pick, IReadOnlyDictionary<string, RatedGround> Rated) Pick(HerSheet him, RatedBody body)
+    private (GroundPick Pick, IReadOnlyDictionary<string, RatedGround> Rated) Pick(HerSheet him, RatedBody body, Func<string, bool>? may = null)
     {
         var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
-        var (pick, rated, _) = RatingPlay.Compute(RatingPlayMode.On, him, body, Rung(him.Level), settingOff: true, toldToSwitch: false, Maps, tables, GroundCatalog.EmbeddedKeys());
+        var maps = may is null ? Maps : [.. Maps.Where(m => may(m.Ground.Key))];
+        var (pick, rated, _) = RatingPlay.Compute(RatingPlayMode.On, him, body, Rung(him.Level), settingOff: true, toldToSwitch: false, maps, tables, GroundCatalog.EmbeddedKeys());
         return (pick, rated.ToDictionary(r => r.Key));
     }
 
@@ -64,6 +66,27 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         var him = SwordsmanSheet.At(level, fixture.Dats);
         var bare = (him with { Swing = him.Swing! with { Shield = [] } }).Over(HerTables.FromDats(fixture.Dats, string.Empty));
         Assert.Equal(ground, Pick(bare, SwordsmanSheet.Body(level)).Pick.Best?.Key);
+    }
+
+    /// <summary>His first settings file lets the rating send him to some of the grounds only (<c>[Grounds]</c>). It leaves him one he survives at every level, so he does not stand at home for want of a hunt.</summary>
+    [RequiresDatsTheory]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(20)]
+    [InlineData(30)]
+    [InlineData(40)]
+    [InlineData(60)]
+    public void His_first_settings_file_leaves_him_a_ground_at_every_level(int level)
+    {
+        var file = AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman());
+
+        var (pick, _) = Pick(SwordsmanSheet.At(level, fixture.Dats), SwordsmanSheet.Body(level), ground => file.Refusal(ground, GroundTaker.Rating, level) is null);
+
+        Assert.NotNull(pick.Best);
+        Assert.Null(file.Refusal(pick.Best.Key, GroundTaker.Rating, level));
+        Assert.InRange(pick.Best.KillsPerHour, 90, 260);
     }
 
     /// <summary>The Lodge pays him three times the Redoubt at 5, and no portal to it admits him before 10.</summary>
