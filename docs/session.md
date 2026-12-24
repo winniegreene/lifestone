@@ -8696,6 +8696,12 @@ branch tag or internal word reaches it: rung, station, keeper, cycle, verdict, c
 is the check. The tests run it over every move, trip reason, stop, place name, supply sentence and a scripted run's
 story.
 
+**She or he.** Every sentence is written with "she", and `AutopilotVoice` turns she, her, hers and herself into a man's
+words where a finished sentence leaves for the panel, the chat, a desk reply or the status file, by the gender the server
+sent (PropertyInt 113; until it has, "she"). A "he" in a sentence is therefore always someone else and stays, as do names
+and what stands in quotes. "Her" becomes "his" or "him" by the word that follows: `AutopilotVoiceTests` fails on a sentence
+the rule cannot decide, and the cure is a plainer word after "her", or the word in the rule's lists.
+
 **Where the words come from.**
 
 - **The move.** `AutopilotScenario.SetState` calls `NotePlain`. That reads the move's facts into `PlainFacts`:
