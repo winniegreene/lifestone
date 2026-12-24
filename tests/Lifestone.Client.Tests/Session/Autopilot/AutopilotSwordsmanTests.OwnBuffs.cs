@@ -124,6 +124,24 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal([StationKinds.Buff, StationKinds.DenFight], w.Factory.Made.Select(m => m.Kind).Where(k => k is StationKinds.Buff or StationKinds.DenFight).Distinct());
     }
 
+    /// <summary>The reads that begin his passes know what the creatures of his ground deal: a bane against anything else is not due, and the log says so.</summary>
+    [Fact]
+    public void A_bane_against_what_his_grounds_creatures_do_not_deal_is_not_due()
+    {
+        var (w, hands) = Swordsman("tusker-cave", atHome: true);
+        hands.Wear(HandItem.TrainingDirk);
+        hands.Wear(SwordsmanSheet.Shield);
+        hands.Give(HandItem.TrainingWand);
+        hands.Give(SwordsmanSheet.FociOfArtifice);
+        HasLinesToCast(w, hands);
+        var autopilot = w.Autopilot(new AutopilotOptions());
+
+        w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.Buff), 6000, _ => hands.Pump());
+
+        Assert.Contains(w.Lines, l => l == "buff: pass: Blade Bane on the shield: Blade Bane I takes nothing off a blow of the ground's damage types 0x4: not due");
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("buff: pass: Bludgeon Bane on the shield: ", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// A line is due in the field. His fight is never asked to cast it between kills, as a mage's is (<c>AutopilotF23Tests</c>): it goes on while something can attack him, the panel says why the buffs wait, and it stops for the pass
     /// once nothing can.

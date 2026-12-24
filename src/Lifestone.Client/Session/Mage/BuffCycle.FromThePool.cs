@@ -32,6 +32,9 @@ public sealed partial class BuffCycle
     /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>). With none to cast and no <see cref="HandsLack"/>, the mana does not pay for them.</summary>
     public bool LinesDue => _dueLines.Count > 0;
 
+    /// <summary>The names of the lines <see cref="LinesDue"/> tells of, the most useful first.</summary>
+    public IEnumerable<string> DueNames => _dueLines.Select(d => d.Line.Name);
+
     private bool FromThePool => !_state.Policy.Role.CastsInTheField;
 
     /// <summary>

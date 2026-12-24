@@ -20,9 +20,9 @@ public sealed class BlowFactorTests
     private const uint FrostBaneII = 1524; // +0.25
 
     /// <summary>One piece over the whole body, so a blow meets the same armour wherever it lands: level 120, protections as his plate's.</summary>
-    private static readonly HandItem Suit = new("Suit", 1, 0x2, (EquipMask)0x7F21, 1, ArmorLevel: 120) { Coverage = 0x1FF00, Protections = [1.3f, 1f, 1f, 0.4f, 0.4f, 0.6f, 1f, 0.4f] };
+    internal static readonly HandItem Suit = new("Suit", 1, 0x2, (EquipMask)0x7F21, 1, ArmorLevel: 120) { Coverage = 0x1FF00, Protections = [1.3f, 1f, 1f, 0.4f, 0.4f, 0.6f, 1f, 0.4f] };
 
-    private static double Mod(double armour) => 200.0 / 3 / ((200.0 / 3) + armour);
+    internal static double Mod(double armour) => 200.0 / 3 / ((200.0 / 3) + armour);
 
     /// <summary>A blow on him, with what <paramref name="stands"/> says on his pieces.</summary>
     private static BlowFactor Blow(SwordsmanPassRig t, uint types, BlowFactor.OnPiece? stands = null, ImmutableArray<EnchantmentDesc>? registry = null)
