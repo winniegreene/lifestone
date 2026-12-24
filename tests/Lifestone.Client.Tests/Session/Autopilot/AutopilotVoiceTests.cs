@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
@@ -18,6 +19,7 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
 {
     private const int NotSent = 0;
     private const int Woman = 2;
+    private const string PlayHost = "src/Lifestone.Game/scripts";
 
     [Theory]
     // the four words, and where a sentence begins
@@ -45,6 +47,20 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
     [InlineData("It hit her 3 times and broke her 2 wands.", "It hit him 3 times and broke his 2 wands.")]
     [InlineData("Too many follow her closely, so she sold her supply.", "Too many follow him closely, so he sold his supply.")]
     [InlineData("That left her stuck beside her free slots.", "That left him stuck beside his free slots.")]
+    [InlineData("It leaves her unbuffed for her next step.", "It leaves him unbuffed for his next step.")]
+    [InlineData("It brings her back with her pack on her back.", "It brings him back with his pack on his back.")]
+    [InlineData("It takes her past Holtburg, with the shield in her off hand.", "It takes him past Holtburg, with the shield in his off hand.")]
+    [InlineData("Attack her later, on her way back.", "Attack him later, on his way back.")]
+    [InlineData("A Drudge that attacks her stays near her camp, and attacks her camp now and then.", "A Drudge that attacks him stays near his camp, and attacks his camp now and then.")]
+    [InlineData("The last arrow hit her 3 s ago: her last 3 s were quiet.", "The last arrow hit him 3 s ago: his last 3 s were quiet.")]
+    [InlineData("It is worth her while, for it costs her less.", "It is worth his while, for it costs him less.")]
+    [InlineData("She makes her offering while a wolf attacks her and her camp.", "He makes his offering while a wolf attacks him and his camp.")]
+    [InlineData("It lets her sell and helps her recover.", "It lets him sell and helps him recover.")]
+    [InlineData("Puts it on her back.", "Puts it on his back.")]
+    [InlineData("Sells from her back pack.", "Sells from his back pack.")]
+    [InlineData("Leaves her clothing in the chest.", "Leaves his clothing in the chest.")]
+    [InlineData("Her health is low: her will is not.", "His health is low: his will is not.")]
+    [InlineData("Wearing her (worn) helmet, with a Drudge near her (asleep).", "Wearing his (worn) helmet, with a Drudge near him (asleep).")]
     // names and someone's own words
     [InlineData("On a quest: Her Lost Locket.", "On a quest: Her Lost Locket.")]
     [InlineData("Hunting She Who Lost Her Name with her sword.", "Hunting She Who Lost Her Name with his sword.")]
@@ -71,6 +87,18 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
     [InlineData("It pushes her home.", "her home.")]
     [InlineData("Watching her casting.", "her casting.")]
     [InlineData("Her Majesty waits.", "Her Majesty waits.")]
+    [InlineData("Turns in her daily at home.", "her daily at home.")]
+    [InlineData("Makes her offering to the Guardian.", "her offering to the Guardian.")]
+    [InlineData("Takes her training at the Academy.", "her training at the Academy.")]
+    [InlineData("Makes her home in Holtburg.", "her home in Holtburg.")]
+    [InlineData("Watches her step.", "her step.")]
+    [InlineData("What is near her will attack.", "her will attack.")]
+    [InlineData("The door behind her closed.", "her closed.")]
+    [InlineData("It hits her last.", "her last.")]
+    [InlineData("A Drudge attacks her allies.", "her allies.")]
+    [InlineData("Sells her now empty bottle.", "her now empty bottle.")]
+    [InlineData("Gives her Pyreals to the vendor.", "her Pyreals to the vendor.")] // a name follows, and she may be who gets them
+    [InlineData("Takes her \"Fire Arrow\".", "her \"Fire Arrow\".")]
     public void What_the_rule_only_guesses_is_named(string sentence, string where)
     {
         AutopilotVoice.ForAMan(sentence, out var unsure);
@@ -89,8 +117,8 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
             (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:refused:low-mana"), "No portal from Koji (he is low on mana): walking to Drudge Hideout instead."),
             (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:absent"), "No portal from Koji (he is not at his post): walking to Drudge Hideout instead."),
             (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:no-answer"), "No portal from Koji (he did not answer): walking to Drudge Hideout instead."),
-            (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:tell-refused"), "No portal from Koji (his tell did not reach him): walking to Drudge Hideout instead."),
-            (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:walk"), "No portal from Koji (he could not reach him): walking to Drudge Hideout instead."),
+            (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:tell-refused"), "No portal from Koji (his tell could not reach Koji): walking to Drudge Hideout instead."),
+            (AutopilotPlain.KojiPortalWalks("Drudge Hideout", "koji-portal:walk"), "No portal from Koji (he could not reach Koji): walking to Drudge Hideout instead."),
             (AutopilotPlain.CutOverOff("Koji", 20, 24, 22), "Back to Koji for buffs: casts only 20 of his 24 buffs at level VII, and needs 22."),
             (AutopilotPlain.GuardianAsks("Guardian", "Amaranth"), "The Guardian asks for Amaranth: giving it to him."),
             (AutopilotPlain.GuardianRefuses("Guardian", "Tell her to come back with her offering."), "The Guardian turned him away: \"Tell her to come back with her offering.\""),
@@ -126,6 +154,24 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
 
         output.WriteLine($"{members.Count} members, {sentences.Count} sentences, {turned} turned");
         Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong.Take(40)));
+    }
+
+    /// <summary>The panel's story puts a line's age before it. The line then reads as it does alone, for a man and for a woman.</summary>
+    [Fact]
+    public void Every_plain_sentence_reads_the_same_in_the_story()
+    {
+        StoryEntry[] story = [.. new PlainSentences("Zorn Locket").All().Select(s => s.Text).Distinct().Select(text => new StoryEntry(20, text))];
+        IReadOnlyList<string> Shown(int gender) =>
+            AutopilotHudModel.Format(new AutopilotHudInput(AutopilotMode.Running, new PlainNow("Hunting.", "It is near.", null), null, null, [], 0, 1, null, story, 200, Gender: gender)).Story;
+
+        var age = PlainNumbers.Ago(180) + "  ";
+        Assert.Contains(story, e => e.Text.StartsWith("She ", StringComparison.Ordinal));
+        Assert.Contains(story, e => e.Text.StartsWith("Her ", StringComparison.Ordinal));
+        Assert.Empty(story.Zip(Shown(AutopilotVoice.Man)).Where(l => l.Second != age + HisWords.Of(l.First.Text)).Select(l => l.Second).Take(20));
+        foreach (var gender in new[] { Woman, NotSent })
+        {
+            Assert.Empty(story.Zip(Shown(gender)).Where(l => l.Second != age + l.First.Text).Select(l => l.Second).Take(20));
+        }
     }
 
     /// <summary>Where a man with a sword has another reason than a mage, the fact at hand gives him his own sentence, with none of a mage's words in it. Hers is as it was.</summary>
@@ -206,8 +252,8 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Every string of the sources a player's words come from (the autopilot, the panels, the stations, the villa, the quests and the gear), its holes filled with a thing: the rule decides each "her", and none stands at a
-    /// string's end, where the next string would decide it.
+    /// Every string of the sources a player's words come from (the autopilot, the panels, the stations, the villa, the quests, the gear and the play host), its holes filled (<see cref="Filled"/>): the rule decides each
+    /// "her", and none stands at a string's end, where the next string would decide it. The play host speaks of no one but the character, so a "his" there was written past the rule.
     /// </summary>
     [Fact]
     public void Every_string_a_player_can_read_is_decided()
@@ -215,18 +261,19 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
         string[] folders =
         [
             "src/Lifestone.Client/Session/Autopilot", "src/Lifestone.Client/Session/Actions", "src/Lifestone.Client/RetailUi", "src/Lifestone.Client/Session/Scenarios/Journey", "src/Lifestone.Client/Session/Housing", "src/Lifestone.Client/Session/Quests",
-            "src/Lifestone.Client/Session/Quartermaster",
+            "src/Lifestone.Client/Session/Quartermaster", PlayHost,
         ];
         var (read, wrong) = (0, new List<string>());
         foreach (var path in folders.SelectMany(CheckoutFiles.CSharpUnder))
         {
-            foreach (var text in CSharpText.Literals(CheckoutFiles.TryReadText(path)!, "thing"))
+            var hosts = path.StartsWith(PlayHost, StringComparison.Ordinal) && !Path.GetFileName(path).StartsWith("PlayChecks", StringComparison.Ordinal); // the checks' own lines go to the log
+            foreach (var text in CSharpText.Literals(CheckoutFiles.TryReadText(path)!, Filled))
             {
                 read += HerWords().IsMatch(text) ? 1 : 0;
                 AutopilotVoice.ForAMan(text, out var unsure);
-                if (unsure is not null || EndsInHer().IsMatch(text))
+                if (unsure is not null || EndsInHer().IsMatch(text) || (hosts && HisOwnWords().IsMatch(text)))
                 {
-                    wrong.Add($"{path}: {unsure ?? "at its end"}: {text}");
+                    wrong.Add($"{path}: {unsure ?? (EndsInHer().IsMatch(text) ? "at its end" : "written with his words")}: {text}");
                 }
             }
         }
@@ -235,6 +282,9 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
         Assert.InRange(read, 500, int.MaxValue); // the scan reads the sources
         Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
     }
+
+    /// <summary>What a string's hole is read as: a number by its format, "3 s ago" and "again" by its name, a thing otherwise.</summary>
+    private static string Filled(string hole) => NumberFormat().IsMatch(hole) ? "3" : hole.Contains("Ago(", StringComparison.Ordinal) ? "3 s ago" : hole == "{again}" ? "again" : "thing";
 
     /// <summary>Her sentences cost nothing on the way out, and his only where a word is turned.</summary>
     [Fact]
@@ -257,6 +307,12 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
 
     [GeneratedRegex(@"\b(she|her|hers|herself)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HerWords();
+
+    [GeneratedRegex(@":(?:[0#][0#.,%]*|[NFP]\d?)\}+$", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberFormat();
+
+    [GeneratedRegex(@"\b(he|him|his|himself)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HisOwnWords();
 
     [GeneratedRegex(@"\b(spells?|mana|robe|wands?|scrolls?|bolts?|Lifestone Recall)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MagesWords();

@@ -86,7 +86,7 @@ public static class AutopilotHudModel
         for (var i = 0; i < story.Length; i++)
         {
             var entry = input.Story[i];
-            story[i] = PlainNumbers.Ago(input.Now - entry.At) + "  " + entry.Text;
+            story[i] = PlainNumbers.Ago(input.Now - entry.At) + "  " + AutopilotVoice.Of(entry.Text, input.Gender); // turned before the age is joined: a "She" after it is no longer a sentence's first word
         }
 
         var view = new AutopilotHudView(
@@ -114,7 +114,6 @@ public static class AutopilotHudModel
             NextLines = Voiced(view.NextLines, input.Gender),
             ProgressLines = Voiced(view.ProgressLines, input.Gender),
             SuppliesLines = Voiced(view.SuppliesLines, input.Gender),
-            Story = Voiced(view.Story, input.Gender),
         };
     }
 

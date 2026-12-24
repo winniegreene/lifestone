@@ -20,10 +20,13 @@ internal static class CSharpText
     /// <summary>The source with every comment, string literal and character literal blanked: code tokens only.</summary>
     public static string CodeOnly(string source) => Blank(source, blankStrings: true);
 
-    /// <summary>The text of every string literal outside the comments, each interpolation hole replaced by <paramref name="hole"/>; a literal inside a hole comes before the one around it.</summary>
-    public static IReadOnlyList<string> Literals(string source, string hole)
+    /// <summary>
+    /// The text of every string literal outside the comments, each interpolation hole replaced by what <paramref name="fill"/> gives for its source (<c>{x:0.0}</c>, braces and all). A literal inside a hole comes before the
+    /// one around it.
+    /// </summary>
+    public static IReadOnlyList<string> Literals(string source, Func<string, string> fill)
     {
-        var scanner = new Scanner(source, blankStrings: true) { HoleText = hole };
+        var scanner = new Scanner(source, blankStrings: true) { Fill = fill };
         scanner.Code(stopAtUnmatchedBrace: false);
         return scanner.Literals;
     }
@@ -43,7 +46,7 @@ internal static class CSharpText
 
         public List<string> Literals { get; } = [];
 
-        public string HoleText { get; init; } = string.Empty;
+        public Func<string, string> Fill { get; init; } = static _ => string.Empty;
 
         /// <summary>Scans code up to the end, or up to the unmatched <c>}</c> that closes an interpolation hole.</summary>
         public void Code(bool stopAtUnmatchedBrace)
@@ -207,8 +210,10 @@ internal static class CSharpText
                 }
                 else if (interpolated && c == '{')
                 {
-                    text.Append(s, from, j - from).Append(HoleText);
-                    from = j = Hole(j + 1, 1);
+                    text.Append(s, from, j - from);
+                    from = Hole(j + 1, 1);
+                    text.Append(Fill(s[j..from]));
+                    j = from;
                 }
                 else
                 {
@@ -256,8 +261,10 @@ internal static class CSharpText
                         continue;
                     }
 
-                    text.Append(s, from, j + run - dollars - from).Append(HoleText);
-                    from = j = Hole(j + run, dollars);
+                    text.Append(s, from, j + run - dollars - from);
+                    from = Hole(j + run, dollars);
+                    text.Append(Fill(s[j..from]));
+                    j = from;
                 }
                 else
                 {

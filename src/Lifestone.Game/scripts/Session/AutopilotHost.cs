@@ -597,8 +597,8 @@ public sealed partial class AutopilotHost : Node
         if (_logic.Mode == AutopilotMode.Running)
         {
             return mode is AutopilotMode.Off or AutopilotMode.Done
-                ? "Lifestone: the autopilot starts: it checks his state first, then fights. Type /stop to take the controls."
-                : "Lifestone: the autopilot has the controls again: it checks his state first, then resumes. Type /stop to take them.";
+                ? "Lifestone: the autopilot starts: it checks her state first, then fights. Type /stop to take the controls."
+                : "Lifestone: the autopilot has the controls again: it checks her state first, then resumes. Type /stop to take them.";
         }
 
         if (_pressPending)
