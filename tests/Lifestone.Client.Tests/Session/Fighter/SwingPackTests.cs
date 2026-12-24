@@ -80,6 +80,24 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal(count, rule.Fits);
     }
 
+    /// <summary>
+    /// What one of a kind does to him: the damage a second as he fights, the same in peace mode, there with no stamina left, and its largest hit there. Beside each row what ACE's own code gives for the same sheet
+    /// (tools/fight-sim.ps1 matchup, as it is and with --peace).
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(12, 11, 0.05, 0.19, 0.73, 6)] // 0.06, 0.19, 0.74, 6
+    [InlineData(12, 1627, 0.22, 0.64, 1.37, 10)] // 0.22, 0.64, 1.38, 10
+    [InlineData(35, 22520, 0.01, 0.24, 1.96, 13)] // 0.01, 0.25, 1.94, 13
+    [InlineData(35, 24306, 0.58, 3.21, 3.67, 15)] // 0.46, 2.74, 3.12, 15: a hit is priced at his least covered part
+    public void Peace_mode_costs_him_what_the_simulator_has_it_cost(int level, uint wcid, double fights, double stands, double atNone, double largest)
+    {
+        var (rig, view, guard) = Him(level, staminaRanks: true);
+        rig.Meets(First, wcid, Bestiary.Find(wcid)!.Identity.Name, 5);
+        var one = guard.Coming(view, 0, First, 5, heard: false, "it stands there")!.Value;
+        var peace = one.Stamina.InPeace;
+        Assert.Equal((fights, stands, atNone, largest), (Math.Round(one.IncomingPerSecond!.Value, 2), Math.Round(peace.PerSecond, 2), Math.Round(peace.AtNone, 2), Math.Round(peace.LargestHit)));
+    }
+
     /// <summary>The race of a hunt, of a walk's guard and of the group before a pull is one read, and the stamina drinks of his pack are in it.</summary>
     [RequiresDatsFact]
     public void The_stamina_drinks_of_his_pack_are_in_the_race()

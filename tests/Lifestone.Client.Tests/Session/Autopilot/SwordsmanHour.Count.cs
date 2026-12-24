@@ -10,6 +10,7 @@ internal sealed partial class SwordsmanHour
     private readonly SortedDictionary<(AutopilotState State, string Doing), double> _seconds = [];
     private double _idle;
     private bool _acted;
+    private bool _rests; // on his feet with a creature near, else lying down
     private AutopilotState _stateBefore;
     private bool _layBefore;
 
@@ -54,7 +55,7 @@ internal sealed partial class SwordsmanHour
         _charging ? "walks to it"
         : _held != 0 ? "swings"
         : Busy ? "uses"
-        : _posture.Lies ? "rests"
+        : _posture.Lies || _rests ? "rests"
         : _moved ? "walks"
         : _open != 0 || _reaching ? "loots"
         : _castsSent > _caster.Answered.Count ? "casts"

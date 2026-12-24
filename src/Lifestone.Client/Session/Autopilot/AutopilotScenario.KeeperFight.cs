@@ -506,15 +506,15 @@ public sealed partial class AutopilotScenario
         return ManaWayOut.RecallPayable(self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.RecallUnavailable(session.State), _context.Facts.LifestoneTied, shortOf, manaRead || manaAside, manaAside ? cost : mana, cost);
     }
 
-    // /lifestone binds the hands for its whole motion, so with attackers on him his health pays for it
+    // /lifestone binds the hands for its whole motion and leaves his shield down in it, so with attackers on him his health pays for it
     private (bool Payable, string Why) LifestoneCovered(IGameSessionView session)
     {
         var c = CultureInfo.InvariantCulture;
         if (_guard is { } guard && guard.Race(session, _clock, out var input, out var race) && input.IncomingPerSecond > 0)
         {
-            return input.Health > race.Need
-                ? (true, string.Create(c, $"/lifestone: health {input.Health} covers the {race.Need:0} its {input.WayOutSeconds:0.#} s cost under {input.IncomingPerSecond:0.##}/s"))
-                : (false, string.Create(c, $"/lifestone binds the hands for {input.WayOutSeconds:0.#} s, which cost {race.Need:0} health under {input.IncomingPerSecond:0.##}/s, and {input.Health} is left"));
+            return input.Health > race.WayOutTakes
+                ? (true, string.Create(c, $"/lifestone: health {input.Health} covers the {race.WayOutTakes:0} its {input.WayOutSeconds:0.#} s in peace mode cost"))
+                : (false, string.Create(c, $"/lifestone binds the hands for {input.WayOutSeconds:0.#} s in peace mode, which cost {race.WayOutTakes:0} health, and {input.Health} is left"));
         }
 
         return (true, "/lifestone asks for no mana and no component, and no attacker is on him");

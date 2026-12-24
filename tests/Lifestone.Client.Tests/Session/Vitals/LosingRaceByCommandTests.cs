@@ -1,9 +1,10 @@
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Tests.Session.Vitals;
 
-/// <summary>A losing race whose way out is /lifestone: he leaves while his health covers the whole motion, and fights on under that.</summary>
+/// <summary>A race whose way out is /lifestone: he stays in every fight he lives through, leaves one he does not while his health still pays for the motion, and fights on under that.</summary>
 public sealed class LosingRaceByCommandTests
 {
     private static LosingRaceInput At(double health, CharacterRole role) => new((uint)health, 3, 8, 1, RemedyTimes.KitInCombat, RecallWayOut.SecondsOf(role))
@@ -14,19 +15,88 @@ public sealed class LosingRaceByCommandTests
         KillPerSecond = 10,
     };
 
-    [Fact]
-    public void He_leaves_while_the_motion_is_covered_and_fights_on_under_it()
+    /// <summary>
+    /// 50 s of kills at a net loss of 2 a second leave him the largest hit from 108 health up. The motion takes 3 a second for 15.06 s and a hit of 8, together 53; he goes at the 71 that a kit's seconds before it and a second hit make.
+    /// </summary>
+    [Theory]
+    [InlineData(108, "outlasts")]
+    [InlineData(107, "stays")]
+    [InlineData(72, "stays")]
+    [InlineData(71, "lost")]
+    [InlineData(54, "lost")]
+    [InlineData(53, "no-way-out")]
+    [InlineData(5, "no-way-out")]
+    public void He_leaves_a_fight_he_will_not_live_through_while_his_health_pays_for_the_motion(int health, string verdict)
     {
-        var need = (3 * RemedyTimes.Lifestone) + 8;
-        var leaves = LosingRace.Decide(At(Math.Ceiling(need + 1), CharacterRole.Fighter));
-        Assert.Equal((true, false, "lost"), (leaves.Lost, leaves.NoWayOut, LosingRace.Verdict(in leaves)));
+        var input = At(health, CharacterRole.Fighter);
+        var answer = LosingRace.Decide(in input);
+        Assert.Equal(verdict, LosingRace.Verdict(in answer));
+        Assert.Equal(verdict is "lost", answer.Lost);
+        Assert.Equal(verdict is "no-way-out", answer.NoWayOut);
+        Assert.Equal(health <= 71, LosingRace.Words(in input, in answer).Contains("the motion of /lifestone takes 53 of his health", StringComparison.Ordinal));
+    }
 
-        var stays = LosingRace.Decide(At(Math.Floor(need), CharacterRole.Fighter));
-        Assert.Equal((false, true, "no-way-out"), (stays.Lost, stays.NoWayOut, LosingRace.Verdict(in stays)));
+    /// <summary>In peace mode more gets through. With no stamina it is most, and his may be gone by then: the line he goes at reads that, the price he pays now does not.</summary>
+    [Fact]
+    public void The_motion_is_priced_by_what_gets_through_in_peace_mode()
+    {
+        static LosingRaceInput Struck(double health, double stamina) => At(health, CharacterRole.Fighter) with
+        {
+            HealPerSecond = 0,
+            HealPaid = false,
+            AttackersHealth = null,
+            KillPerSecond = null,
+            Stamina = new RaceStamina(stamina, 90, 0, new StaminaCost(Kills: 0, PerSecond: 0.3, Incoming: 9, KillSeconds: 0) { InPeace = new(stamina > 0 ? 5 : 12, 12, 20) }),
+        };
+
+        var takes = (5 * RemedyTimes.Lifestone) + 20;
+        var goes = (3 * (RemedyTimes.KitInCombat + RecallWayOut.SpreadSeconds)) + (12 * RemedyTimes.Lifestone) + 40;
+        foreach (var (health, verdict) in new[] { (goes + 1, "stays"), (goes, "lost"), (takes + 1, "lost"), (takes, "no-way-out") })
+        {
+            var input = Struck(health, 90);
+            var answer = LosingRace.Decide(in input);
+            Assert.Equal(verdict, LosingRace.Verdict(in answer));
+            Assert.Equal((takes, goes), (answer.WayOutTakes, answer.GoesHomeAt));
+        }
+
+        var spent = Struck(150, 0);
+        var none = LosingRace.Decide(in spent);
+        Assert.Equal(((12 * RemedyTimes.Lifestone) + 20, true), (none.WayOutTakes, none.NoWayOut));
     }
 
     /// <summary>
-    /// Nothing heals him in the motion of /lifestone, so while a heal keeps up he stays at every health, and the words say why. Her recall is a cast of a few seconds: out of time she leaves, whatever heal keeps up.
+    /// The way home that killed a level 30 copy of him with six Tusker Redeemers on it (dora/t30-c, 2026-12-24 17:46:57 UTC). The race read 64 health as the price of the motion and sent it at 112. It took 113. The figures are that log's, but for
+    /// the kills at no stamina, twice as long as with it, and what one of them does in peace mode (tools/fight-sim.ps1 matchup 22520 --peace: 3.69 a second, 9.68 with no stamina, 64 at most). With his kits he fights on, as he lives
+    /// through the kills, and with an empty pack because no health of his pays for the motion.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "outlasts")]
+    [InlineData(false, "no-way-out")]
+    public void The_way_home_that_killed_him_is_not_begun(bool kits, string verdict)
+    {
+        const double killPerSecond = 10.1;
+        const int theirHealth = 1431;
+        var input = new LosingRaceInput(112, 3.45, 12, kits ? 21.4 : 0, RemedyTimes.KitInCombat, RemedyTimes.Lifestone)
+        {
+            WayOutBinds = true,
+            HealPaid = kits,
+            TrendPerSecond = -0.4,
+            Attackers = 6,
+            AttackersHealth = theirHealth,
+            KillPerSecond = killPerSecond,
+            Stamina = new RaceStamina(122, 155, 0.3, new StaminaCost(113.5, 2.19, 17.11, 2 * theirHealth / killPerSecond) { InPeace = new BlowsInPeace(3.69, 9.68, 64).Of(6) })
+            {
+                Drinks = new StaminaDrinks(8, 25, RemedyTimes.Drink(CombatModes.Melee).Whole),
+            },
+        };
+        var answer = LosingRace.Decide(in input);
+
+        Assert.Equal((verdict, false), (LosingRace.Verdict(in answer), answer.Lost));
+        Assert.Equal((6 * 3.69 * RemedyTimes.Lifestone) + 64, answer.WayOutTakes, 6);
+    }
+
+    /// <summary>
+    /// While a heal keeps up he stays at every health, and the words say why. Her recall is a cast of a few seconds: out of time she leaves, whatever heal keeps up.
     /// </summary>
     [Fact]
     public void With_a_heal_that_keeps_up_he_stays_where_a_mage_leaves()
@@ -37,7 +107,7 @@ public sealed class LosingRaceByCommandTests
             var race = Healed(health, CharacterRole.Fighter);
             var his = LosingRace.Decide(in race);
             Assert.Equal((false, false, false, "holding"), (his.Lost, his.OutOfTime, his.NoWayOut, LosingRace.Verdict(in his)));
-            Assert.Equal(health <= his.LeaveLine, LosingRace.Words(in race, in his).Contains("he stays: the heal keeps up", StringComparison.Ordinal));
+            Assert.Equal(health <= his.GoesHomeAt, LosingRace.Words(in race, in his).Contains("he stays: the heal keeps up", StringComparison.Ordinal));
         }
 
         Assert.True(LosingRace.Decide(Healed(20, CharacterRole.WarMage)).Lost);
@@ -54,12 +124,12 @@ public sealed class LosingRaceByCommandTests
         Assert.Equal((true, false), (late.Lost, late.NoWayOut));
     }
 
-    /// <summary>One creature that falls before the motion would be over is fought to its end, since it would have longer at him while he leaves; not when it falls later, and not when his stamina ends first and leaves him undefended.</summary>
+    /// <summary>With 23 health and a largest hit of 3, 1.2 a second leaves him alive for 16.7 s: a creature that falls sooner is fought to its end. Not when his stamina ends first and leaves him undefended.</summary>
     [Theory]
-    [InlineData(RemedyTimes.Lifestone - 0.1, 50, false)]
-    [InlineData(RemedyTimes.Lifestone + 0.1, 50, true)]
-    [InlineData(RemedyTimes.Lifestone - 0.1, 5, true)]
-    public void He_does_not_leave_a_fight_that_is_over_sooner(double killSeconds, double stamina, bool leaves)
+    [InlineData(16.6, 50, false)]
+    [InlineData(16.8, 50, true)]
+    [InlineData(16.6, 5, true)]
+    public void He_does_not_leave_a_fight_he_lives_through(double killSeconds, double stamina, bool leaves)
     {
         var input = At(23, CharacterRole.Fighter) with
         {
@@ -71,7 +141,7 @@ public sealed class LosingRaceByCommandTests
             Stamina = new RaceStamina(stamina, 90, 0, new StaminaCost(Kills: 10, PerSecond: 0.3, Incoming: 5, KillSeconds: 2 * killSeconds)),
         };
         var answer = LosingRace.Decide(in input);
-        Assert.Equal((leaves, !leaves), (answer.Lost, answer.NoWayOut));
+        Assert.Equal((leaves, !leaves), (answer.Lost, answer.LivesToTheEnd));
         Assert.True(LosingRace.Forecast(in input).Lost); // before a fight it still counts as one too many
     }
 

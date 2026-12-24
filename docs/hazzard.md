@@ -331,7 +331,8 @@ kills take longer. The race is walked creature by creature as they fall (`RaceSt
 to the last one:
 
 - the largest hit, with all of them on him to the end. That is the margin for bad luck;
-- as they fall, what the way home needs from those that still stand.
+- as they fall, what those that still stand deal him over the seconds of the way home. That is a reserve he fights on, and
+  not what the way home costs ("The way home is the /lifestone command", below).
 
 `SwingPackTests` holds it with every figure read from the live state. The deaths are the simulator's (`fight-sim packs`), with
 the bot's round and no heal:
@@ -447,26 +448,41 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
 
 - it plays a motion of 15.06 seconds and he can do nothing else in it, no kit, no drink and no swing;
+- it puts him in peace mode first. There his shield stops nothing and his weapon's share of his Melee Defense is gone
+  (`Creature_Combat.cs` `GetShieldMod`, `WorldObject_Weapon.cs` `GetWeaponMeleeDefenseModifier`);
 - a hit does not end it. More than 8 m from where he began, the server answers that he moved too far, and he sends it once
   more;
 - it takes half his mana, and nothing he does in the field needs that;
 - it is refused while he is busy, after a fight with a player, where recalls are off, and when he is tied to no lifestone.
 
-So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard,
-the keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and
-the panel say so. And while his kits or drinks keep up with what hits him he does not leave at all
-(`LosingRace.Decide`): nothing heals him in those seconds, and they put the line to leave at over the one he heals at. A
-group is still judged by the harder question before he goes to it (`LosingRace.Forecast`). A travel leg that must turn
-back then walks back to where it began (`TravelLeg.Retreat`).
+So with creatures on him nothing costs him more than leaving. What one of them takes a second, by the simulator
+(`fight-sim matchup`, the third column with `--peace`):
 
-He stays as well when the creatures on him fall before the command would be over and his health and his stamina outlast
-them, for they would have longer at him while he leaves (`LosingRaceAnswer.KillsBeforeWayOut`). With 28 health at level 14
-one Tusker Crimsonback takes 1.2 of it and two take 3.4, and he dies in none of 2,000 fights (`fight-sim packs`). What the
-dead took is no loss that goes on: with none left alive on him he rests (`LosingRaceInput.LossIsOver`). The guard reads the
-race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
-needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). Over the line it counts the kit or the drink he
-holds at what it gives him on the line, where he will use it: a kit gives a whole man nothing. A trip waits for its lull as
-a mage's does.
+| Level, buffs | Creature | As he fights | In peace mode | Largest hit there |
+|---|---|---|---|---|
+| 12, the bot's | Tusker Crimsonback (1627) | 0.22 | 0.64 | 10 |
+| 30, his own | Tusker Redeemer (22520) | 0.59 | 3.69 | 64 |
+| 35, the bot's | Tusker Redeemer (22520) | 0.01 | 0.25 | 13 |
+| 35, the bot's | Olthoi Swarm Worker (24306) | 0.46 | 2.74 | 15 |
+
+**When he leaves a fight** is one answer for all who may send him home: a hunt, a walk, the guard, the keeper and the
+survival layer (`LosingRace.Decide`).
+
+- **He stays in every fight he lives through** on average, with a largest hit to spare. His kits, his drinks and his
+  stamina are counted, and the creatures as they fall. With 28 health at level 14 one Tusker Crimsonback takes 1.2 of it
+  and two take 3.4, and he dies in none of 2,000 fights (`fight-sim packs`).
+- **From one he does not live through he goes while his health still pays for the motion.** Its price is what the
+  creatures on him take in peace mode over its seconds, and a largest hit (`RecallWayOut.Takes`). He goes a little above
+  that: at what the motion takes with no stamina left, with the seconds of one more heal before it and a second largest hit
+  (`RecallWayOut.GoesHomeAt`). At a lower line one hit, or the last of his stamina, puts him under the price.
+- **Under the price he fights on** and heals, and the log and the panel say so.
+
+A group is judged by a harder question before he goes to it ("How many at once", above; `LosingRace.Forecast`). A travel leg
+that must turn back under the price walks back to where it began (`TravelLeg.Retreat`). What the dead took is no loss that
+goes on: with none left alive on him he rests (`LosingRaceInput.LossIsOver`). The guard reads the race over his heal line
+too, because the price can lie above it: five Crimsonbacks take 58 of his 61 health at level 12, and he heals at 37. Over
+the line it counts the kit or the drink he holds at what it gives him on the line, where he will use it: a kit gives a
+whole man nothing. A trip waits for its lull as a mage's does.
 
 The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
 one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes

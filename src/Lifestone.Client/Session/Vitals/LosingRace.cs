@@ -30,7 +30,7 @@ public static class RecallWayOut
 
     /// <summary>
     /// The health the way out needs: the incoming over its seconds and one largest hit, the way out's margin. The one home of the sum that the race's line (<see cref="LosingRace"/>), the retreat lines and the approach check
-    /// (<see cref="FightLines"/>, <see cref="ApproachCheck"/>) read against her health.
+    /// (<see cref="FightLines"/>, <see cref="ApproachCheck"/>) read against her health. For a way out by /lifestone it is the reserve a fight is chosen and fought on; what the motion itself takes is <see cref="Takes"/>.
     /// </summary>
     /// <param name="perSecond">The damage a second on her.</param>
     /// <param name="largestHit">The largest single hit that can land.</param>
@@ -38,6 +38,33 @@ public static class RecallWayOut
     /// <param name="his">His stamina, for a role that swings: at none they hit him harder.</param>
     public static double Need(double perSecond, double largestHit, double seconds = Seconds, RaceStamina? his = null) =>
         (his?.WayOutLoss(Math.Max(0, perSecond), Math.Max(0, seconds)) ?? (Math.Max(0, perSecond) * Math.Max(0, seconds))) + Math.Max(0, largestHit);
+
+    /// <summary>
+    /// The health /lifestone takes of him with creatures on him. The command puts him in peace mode and then binds his hands for its whole motion (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:132-195 @95ef426d),
+    /// so its seconds are at <see cref="BlowsInPeace"/>, and the margin is a largest hit of those.
+    /// </summary>
+    /// <param name="lossPerSecond">The loss a second as he stands now.</param>
+    /// <param name="largestHit">The largest hit as he stands now.</param>
+    /// <param name="busySeconds">The seconds before the command can go.</param>
+    /// <param name="inPeace">What the creatures on him do to him in peace mode.</param>
+    public static double Takes(double lossPerSecond, double largestHit, double busySeconds, in BlowsInPeace inPeace) =>
+        MotionLoss(lossPerSecond, busySeconds, inPeace.PerSecond) + LargestOf(largestHit, in inPeace);
+
+    /// <summary>
+    /// The health at or under which he goes home by /lifestone from a fight he will not live through: what it takes with no stamina left, as his is often gone by then, one more heal's seconds with their spread before it, and a
+    /// second largest hit. A lower line is jumped over: one hit, or the last of his stamina, and his health no longer pays for the motion.
+    /// </summary>
+    /// <param name="lossPerSecond">The loss a second as he stands now.</param>
+    /// <param name="largestHit">The largest hit as he stands now.</param>
+    /// <param name="busySeconds">The seconds before the command can go.</param>
+    /// <param name="nextCastSeconds">The seconds of the heal he would take next.</param>
+    /// <param name="inPeace">What the creatures on him do to him in peace mode.</param>
+    public static double GoesHomeAt(double lossPerSecond, double largestHit, double busySeconds, double nextCastSeconds, in BlowsInPeace inPeace) =>
+        MotionLoss(lossPerSecond, Math.Max(0, busySeconds) + Math.Max(0, nextCastSeconds) + SpreadSeconds, inPeace.AtNone) + (2 * LargestOf(largestHit, in inPeace));
+
+    private static double MotionLoss(double lossPerSecond, double before, double inPeace) => (Math.Max(0, lossPerSecond) * Math.Max(0, before)) + (Math.Max(Math.Max(0, lossPerSecond), inPeace) * RemedyTimes.Lifestone);
+
+    private static double LargestOf(double largestHit, in BlowsInPeace inPeace) => Math.Max(Math.Max(0, largestHit), inPeace.LargestHit);
 
     /// <summary>The way out in words, for the lines that use it.</summary>
     public static string Words => string.Create(CultureInfo.InvariantCulture, $"{Seconds:0.##} s (Lifestone Recall's cast {CastSeconds:0.##} s, the live median, and ACE's recall delay {AceDelaySeconds:0.#} s)");
@@ -150,6 +177,9 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// <summary>The way out is the /lifestone command (<see cref="CharacterRole.HomeByCommand"/>): nothing can be done in its motion, and no hit ends it (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d).</summary>
     public bool WayOutBinds { get; init; }
 
+    /// <summary>What the attackers do to him in the motion of /lifestone; nothing for a role that casts its attack.</summary>
+    public BlowsInPeace InPeace => Attackers > 0 && Stamina is { } his ? his.OnHim.InPeace : default;
+
     /// <summary>The way out's own seconds, with nothing in flight before it.</summary>
     public double WayOutAlone => WayOutBinds ? RemedyTimes.Lifestone : RecallWayOut.Seconds;
 
@@ -244,14 +274,17 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// </summary>
     public bool NotYet { get; init; }
 
-    /// <summary>
-    /// The race is lost and the way out is no answer: /lifestone binds the hands for the whole of its motion (<see cref="LosingRaceInput.WayOutBinds"/>), and the loss over it takes more than the health left, or the kills are made
-    /// sooner (<see cref="KillsBeforeWayOut"/>). Fighting on is the better chance.
-    /// </summary>
+    /// <summary>The race is lost and the way out is no answer: the motion of /lifestone (<see cref="LosingRaceInput.WayOutBinds"/>) takes more than the health left (<see cref="WayOutTakes"/>). Fighting on is the better chance.</summary>
     public bool NoWayOut { get; init; }
 
-    /// <summary>The kills are made before a way out that binds the hands would be over, and the health outlasts them by a largest hit: to leave would only give the same attackers more time.</summary>
-    public bool KillsBeforeWayOut { get; init; }
+    /// <summary>The health the motion of /lifestone takes (<see cref="RecallWayOut.Takes"/>); NaN for a way out that does not bind the hands.</summary>
+    public double WayOutTakes { get; init; } = double.NaN;
+
+    /// <summary>The health at or under which he goes home by /lifestone from a fight he will not live through (<see cref="RecallWayOut.GoesHomeAt"/>); NaN for a way out that does not bind the hands.</summary>
+    public double GoesHomeAt { get; init; } = double.NaN;
+
+    /// <summary>With the heals he has he lives to the last kill as the fight goes on average (<see cref="StaminaWalk.FallsAt"/>), whatever a way out would need. Read only for one that binds the hands.</summary>
+    public bool LivesToTheEnd { get; init; }
 
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
@@ -292,20 +325,28 @@ public static class LosingRace
     public static LosingRaceAnswer Decide(in LosingRaceInput i)
     {
         var a = Forecast(in i);
-        var hits = double.IsNaN(i.HitsPerSecond) ? i.IncomingPerSecond : i.HitsPerSecond;
-        if (a.Lost && !RecallWayOut.MayMatter(i.Health, Loss(hits, i.TrendPerSecond), i.BiggestHit, i.BusySeconds, i.WayOutAlone))
+        var loss = Loss(double.IsNaN(i.HitsPerSecond) ? i.IncomingPerSecond : i.HitsPerSecond, i.TrendPerSecond);
+        return i.WayOutBinds ? ByCommand(in i, in a, loss)
+            : !a.Lost || RecallWayOut.MayMatter(i.Health, loss, i.BiggestHit, i.BusySeconds, i.WayOutAlone) ? a : NotYet(in a);
+    }
+
+    private static LosingRaceAnswer NotYet(in LosingRaceAnswer a) => a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
+
+    /// <summary>
+    /// The leave of one whose way out is /lifestone. Nothing heals him in its motion and his shield is down in it, so he stays in every fight he lives through, and in one he does not once his health no longer pays for the motion
+    /// (<see cref="RecallWayOut.Takes"/>). Between the two he goes, at <see cref="RecallWayOut.GoesHomeAt"/>. docs/hazzard.md, "The way home is the /lifestone command".
+    /// </summary>
+    private static LosingRaceAnswer ByCommand(in LosingRaceInput i, in LosingRaceAnswer a, double loss)
+    {
+        if (a.HealHolds || a.LivesToTheEnd || a is { NearKills: > 0, Lost: false }) // with the next to fall the answer is the survivors' already
         {
-            return a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
+            return a with { Lost = false, OutOfTime = false, Held = a.Losing && !a.KillsFirst };
         }
 
-        if (!a.Lost || !i.WayOutBinds)
-        {
-            return a;
-        }
-
-        // Nothing heals him in /lifestone's 15 s, and they put the leave line over the line he heals at: while a heal keeps up, leaving costs more than staying at any health (docs/hazzard.md, "How he stays alive")
-        return a.HealHolds ? a with { Lost = false, OutOfTime = false }
-            : a.KillsBeforeWayOut || (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need ? a with { Lost = false, NoWayOut = true } : a;
+        var health = double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth;
+        return health <= a.WayOutTakes ? a with { Lost = false, NoWayOut = true, Held = false }
+            : loss > 0 && health <= a.GoesHomeAt ? a with { Lost = true, Held = false }
+            : NotYet(in a);
     }
 
     /// <summary>
@@ -457,11 +498,13 @@ public static class LosingRace
         var next = Math.Max(0, i.NextCastSeconds);
         var needed = next + wayOut;
         var need = RecallWayOut.Need(incoming, biggest, wayOut, his);
+        var struck = double.IsNaN(i.HitsPerSecond) ? incoming : Math.Max(incoming, i.HitsPerSecond); // the incoming of a kind no table knows climbs for its first seconds
+        var (takes, goes) = i.WayOutBinds ? (RecallWayOut.Takes(struck, biggest, i.BusySeconds, i.InPeace), RecallWayOut.GoesHomeAt(struck, biggest, i.BusySeconds, next, i.InPeace)) : (double.NaN, double.NaN);
         var kill = i.Attackers > 0 && i.AttackersHealth is { } remaining && i.KillPerSecond is { } rate and > 0 ? remaining / rate : double.PositiveInfinity; // no attacker read is no kill to count on
         var bare = his?.Walk(i.Health, incoming, biggest, wayOut, 0, i.Attackers, kill);
         if (incoming <= 0 && bare?.LiveSeconds is null or double.PositiveInfinity)
         {
-            return new LosingRaceAnswer(false, false, double.PositiveInfinity, needed, need) { HealHolds = true, LiveSeconds = double.PositiveInfinity, KillsFirst = true, OutlastsKills = true };
+            return new LosingRaceAnswer(false, false, double.PositiveInfinity, needed, need) { HealHolds = true, LiveSeconds = double.PositiveInfinity, KillsFirst = true, OutlastsKills = true, WayOutTakes = takes, GoesHomeAt = goes };
         }
 
         var heal = i.HealPaid ? Math.Max(0, i.HealPerSecond) : 0; // M6 the race against the kills: a heal her mana cannot pay sustains nothing
@@ -487,16 +530,17 @@ public static class LosingRace
         var outOfTime = i.Health <= line && (!holds || i.Health >= incoming * wayOut);
         var held = losing && !killsFirst && outlasts && !outOfTime;
         var boltFits = !double.IsNaN(i.BoltSeconds) && live >= Math.Max(0, i.BoltSeconds) + next;
-        var killed = bare?.KillSeconds ?? kill;
-        var sooner = i.WayOutBinds && killed <= wayOut && (his?.Walk(i.Health, incoming, biggest, 0, 0, i.Attackers, kill).LiveSeconds ?? left) >= killed;
+        var lives = i.WayOutBinds && (healed?.FallsAt ?? (net > 0 ? Math.Max(0, i.Health - biggest) / net : double.PositiveInfinity)) >= (healed?.KillSeconds ?? kill);
         return new LosingRaceAnswer(losing, (losing || (falling && outOfTime)) && !killsFirst && !held, left, needed, need)
         {
             OutOfTime = outOfTime,
             LeaveLine = line,
             Falling = falling,
             HealHolds = holds,
-            KillSeconds = killed,
-            KillsBeforeWayOut = sooner,
+            KillSeconds = bare?.KillSeconds ?? kill,
+            LivesToTheEnd = lives,
+            WayOutTakes = takes,
+            GoesHomeAt = goes,
             LiveSeconds = live,
             StaminaSeconds = healed?.GoneAt ?? double.PositiveInfinity,
             KillsFirst = killsFirst,
@@ -555,7 +599,7 @@ public static class LosingRace
             : string.Create(c, $"{i.Attackers} attacker(s) with {i.AttackersHealth:0} health left at her {i.KillPerSecond:0.#} damage a second: killed in {killed}{(string.IsNullOrEmpty(i.KillDetail) ? string.Empty : " (" + i.KillDetail + ")")}{StaminaWords(in i, in a)}");
         var live = double.IsPositiveInfinity(a.LiveSeconds) ? i.Stamina is null || i.IncomingPerSecond <= 0 ? "no incoming" : "time to the last kill" : string.Create(c, $"{a.LiveSeconds:0.0} s");
         var left = double.IsPositiveInfinity(a.SecondsLeft) ? "no incoming" : string.Create(c, $"{a.SecondsLeft:0.0} s");
-        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.WordsOf(i.WayOutBinds)}{BusyWords(in i)}) need{OutOfTimeWords(in i, in a)}{StaysWords(in i, in a)}{HeldWords(in i, in a)}{NotYetWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
+        return string.Create(c, $"{trend}; {heal}; {kill}, against the {live} her health gives at the full incoming before the way out's need of {a.Need:0} (the incoming over the way out's {i.WayOutSeconds:0.##} s and a largest hit of {i.BiggestHit:0}){NetWords(in i, in a, killed)}; after a largest hit she lasts {left}, against the {a.SecondsNeeded:0.0} s the next heal ({i.NextCastSeconds:0.0} s) and the way out ({RecallWayOut.WordsOf(i.WayOutBinds)}{BusyWords(in i)}) need{(i.WayOutBinds ? ByCommandWords(in i, in a) : OutOfTimeWords(in i, in a))}{HeldWords(in i, in a)}{NotYetWords(in i, in a)}{(a.NearWords is { } near ? "; " + near : string.Empty)}");
     }
 
     /// <summary>His stamina's clause (empty when it is not counted).</summary>
@@ -585,14 +629,20 @@ public static class LosingRace
         return string.Create(c, $"; at the net loss of {a.NetLossPerSecond:0.0#}/s ({less}) she lasts {lasts} above the line, and kills in {killed}: {verdict}");
     }
 
+    /// <summary>What the motion of /lifestone takes of him, the health he goes at, and why he stays under it.</summary>
+    private static string ByCommandWords(in LosingRaceInput i, in LosingRaceAnswer a)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var health = double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth;
+        var why = a.HealHolds ? "the heal keeps up" : a.LivesToTheEnd ? "on average he lives to the last kill" : a.NoWayOut ? "it takes more than he has" : null;
+        var peace = i.InPeace is { PerSecond: > 0 } blows ? string.Create(c, $" ({blows.PerSecond:0.##}/s in peace mode, {blows.AtNone:0.##}/s with no stamina, a largest hit of {blows.LargestHit:0})") : string.Empty;
+        return health > a.GoesHomeAt ? string.Empty
+            : string.Create(c, $"; the motion of /lifestone takes {a.WayOutTakes:0} of his health{peace}, so from a fight he will not live through he goes at {a.GoesHomeAt:0} or under{(why is null ? string.Empty : ": he stays: " + why)}");
+    }
+
     /// <summary>The leave line in words (empty while her health is over it or is not falling).</summary>
     private static string OutOfTimeWords(in LosingRaceInput i, in LosingRaceAnswer a) => a.OutOfTime && a.Falling
         ? string.Create(CultureInfo.InvariantCulture, $"; out of time: her health {i.Health} is at or under {a.LeaveLine:0}, the loss of {Loss(i.IncomingPerSecond, i.TrendPerSecond):0.#}/s over the next cast ({i.NextCastSeconds:0.0} s) and the way out ({i.WayOutSeconds:0.0#} s) with a margin of {(a.HealHolds ? string.Empty : "the largest hit or ")}{RecallWayOut.SpreadSeconds:0.0} s of it: she leaves unless she kills first, whatever heal she could sustain")
-        : string.Empty;
-
-    /// <summary>Why he stays under the leave line (empty otherwise).</summary>
-    private static string StaysWords(in LosingRaceInput i, in LosingRaceAnswer a) => i.WayOutBinds && a is { Falling: true, HealHolds: true, OutOfTime: false } && i.Health <= a.LeaveLine
-        ? string.Create(CultureInfo.InvariantCulture, $"; under the leave line of {a.LeaveLine:0} he stays: the heal keeps up, and nothing heals him in the {i.WayOutAlone:0.##} s of the way out")
         : string.Empty;
 
     /// <summary>Why a race that reads lost ahead is fought on (empty otherwise).</summary>

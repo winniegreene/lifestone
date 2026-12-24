@@ -7,8 +7,11 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="KillSeconds">The seconds he needs for them at none: ACE then reads his power as 0 (<c>Player_Melee.PowerLevel</c>).</param>
 public readonly record struct StaminaCost(double Kills, double PerSecond, double Incoming, double KillSeconds)
 {
+    /// <summary>What they do to him while he stands in peace mode.</summary>
+    public BlowsInPeace InPeace { get; init; }
+
     /// <summary>These and <paramref name="more"/> on him together.</summary>
-    public StaminaCost Plus(in StaminaCost more) => new(Kills + more.Kills, PerSecond + more.PerSecond, Incoming + more.Incoming, KillSeconds + more.KillSeconds);
+    public StaminaCost Plus(in StaminaCost more) => new(Kills + more.Kills, PerSecond + more.PerSecond, Incoming + more.Incoming, KillSeconds + more.KillSeconds) { InPeace = InPeace.Plus(more.InPeace) };
 }
 
 /// <summary>The stamina drinks he holds.</summary>
@@ -21,7 +24,11 @@ public readonly record struct StaminaDrinks(int Count, double Gift, double Secon
 /// <param name="GoneAt">The seconds until his stamina and his drinks are gone; infinity when they last to the last kill.</param>
 /// <param name="KillSeconds">The seconds until the last of them falls; infinity when he can count on no kill.</param>
 /// <param name="LiveSeconds">The seconds his health lasts; infinity when it lasts to the last kill.</param>
-public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, double LiveSeconds);
+public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, double LiveSeconds)
+{
+    /// <summary>The seconds until his health is down to a largest hit when each of them hits him only while it stands, with no margin for bad luck and no thought of a way out; infinity when he lives to the last kill.</summary>
+    public double FallsAt { get; init; } = double.PositiveInfinity;
+}
 
 /// <summary>
 /// The stamina side of the losing race, for a role that swings: his swings and the attacks on him take it, and his heartbeat gives some back. At none the creatures still standing hit him undefended, his swings have no power
@@ -53,7 +60,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     public StaminaWalk Walk(double health, double incoming, double largest, double wayOut, double heal, int attackers, double killSeconds)
     {
         var (count, kills, drinks) = (Math.Max(1, attackers), double.IsFinite(killSeconds), Drinks is { Gift: > 0 } held ? held.Count : 0);
-        var (left, at, gone, live) = (Now, 0.0, double.PositiveInfinity, double.PositiveInfinity);
+        var (left, at, gone, live, falls) = (Now, 0.0, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
         var (margin, course) = (health - largest, health);
         for (var standing = count; standing > 0; standing--)
         {
@@ -97,12 +104,13 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
             }
         }
 
-        return new StaminaWalk(gone, kills ? at : double.PositiveInfinity, live);
+        return new StaminaWalk(gone, kills ? at : double.PositiveInfinity, live) { FallsAt = falls };
 
         // so many seconds with this share of them standing: when his health stops holding the margin, and when the line of the way out
         void Pass(double seconds, double all, double share, double healed)
         {
             live = Math.Min(live, Math.Min(Until(margin, all - healed), Until(course - (all * share * wayOut) - largest, (all * share) - healed)));
+            falls = Math.Min(falls, Until(course - largest, (all * share) - healed));
             if (double.IsFinite(seconds))
             {
                 (margin, course) = (Math.Min(health - largest, margin - ((all - healed) * seconds)), Math.Min(health, course - (((all * share) - healed) * seconds)));
@@ -126,6 +134,6 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     public RaceStamina After(double seconds, double health, double count) => this with
     {
         Now = Math.Clamp(Now - (OnHim.Kills * (1 - health)) - ((OnHim.PerSecond - BackPerSecond) * seconds), 0, Most),
-        OnHim = new(OnHim.Kills * health, OnHim.PerSecond * count, OnHim.Incoming * count, OnHim.KillSeconds * health),
+        OnHim = new(OnHim.Kills * health, OnHim.PerSecond * count, OnHim.Incoming * count, OnHim.KillSeconds * health) { InPeace = OnHim.InPeace.Of(count) },
     };
 }

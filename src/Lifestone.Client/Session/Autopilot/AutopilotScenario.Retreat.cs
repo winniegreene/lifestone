@@ -341,11 +341,9 @@ public sealed partial class AutopilotScenario
             return false; // the ladder's job only, as the survival layer: the den's fights keep their order
         }
 
-        // LosingRace.Decide holds to this same bound on the same figures; asked here first so that no heal is picked on a frame where the race cannot be lost
         var read = watch.Read(_clock);
-        var biggest = Math.Max(read.BiggestHit, watch.LargestOfAttack(_clock));
         var busy = guard.HandsBusy(session, _clock, out _); // a cast in flight comes before the recall: ACE gives a non-PK player no way to cancel it (Player_Magic.cs DoCastSpell_Inner)
-        if (!RecallWayOut.MayMatter(health, Math.Max(read.PerSecond, guard.MeasuredLoss(_clock)), biggest, busy, RecallWayOut.SecondsOf(session.State.Policy.Role)))
+        if (!guard.RaceMayMatter(session, _clock, health, busy, in read))
         {
             held = true;
             return false; // the incoming cannot make the race lost before the next cast: no pick is read

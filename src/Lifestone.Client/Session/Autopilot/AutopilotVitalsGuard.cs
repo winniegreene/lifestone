@@ -1192,7 +1192,7 @@ internal sealed partial class AutopilotVitalsGuard
                 ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : answer.NotYet ? $"not judged yet at this health and the next bolt fits: she stays and fights, the hold released for {FightOnSeconds:0.#} s" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
                 : answer.NotYet && answer.Held ? "not judged yet at this health: she stays and fights, the heal first"
                 : answer.Held ? "the race is held, she outlasts the kills: the heal goes first, and the bolts after it (M5 D88); no leave"
-                : answer.NoWayOut ? $"the way out takes longer than {(answer.KillsBeforeWayOut ? "the kills" : "the health lasts")}: no leave, the fight goes on"
+                : answer.NoWayOut ? "the way out takes more health than is left: no leave, the fight goes on"
                 : !input.HealPaid ? "the state goes on"
                 : answer.Losing ? "one more heal still leaves the way out paid, so it goes" : "the heal goes";
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: race at health {health}/{max}: {words}: {then} (M6 14 the losing race)"));

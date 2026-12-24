@@ -28,7 +28,7 @@ internal sealed partial class AutopilotVitalsGuard
         if (!wanted)
         {
             _noCasterLogged = false;
-            if (!RaceMayMatter(clock, health, in read))
+            if (!RaceMayMatter(session, clock, health, 0, in read))
             {
                 return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
             }
@@ -86,9 +86,36 @@ internal sealed partial class AutopilotVitalsGuard
         return Holding = _fieldHeal.Step(session, clock, in read, place);
     }
 
-    // The hunt's own bound for reading the race
-    private bool RaceMayMatter(double clock, uint health, in IncomingRead read) => RecallWayOut.MayMatter(
-        health, Math.Max(read.PerSecond, MeasuredLoss(clock)), Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock)), 0, _wayOutSeconds);
+    private const double RaceReadSeconds = 0.25;
+
+    private (double At, uint Health) _raceRead = (double.NegativeInfinity, 0);
+
+    /// <summary>
+    /// False while the race cannot be lost now, by the bound <see cref="LosingRace.Decide"/> itself holds to: asked first, so that no heal is picked on such a frame. What the motion of /lifestone takes has no bound short of
+    /// reading every creature on him: while he loses health that race is read when his health has changed, and else every <see cref="RaceReadSeconds"/>, for all who ask in that frame.
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="clock">The session clock.</param>
+    /// <param name="health">The health now.</param>
+    /// <param name="busySeconds">The seconds of a cast in flight.</param>
+    /// <param name="read">The recent hits.</param>
+    public bool RaceMayMatter(IGameSessionView session, double clock, uint health, double busySeconds, in IncomingRead read)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var (role, loss) = (session.State.Policy.Role, Math.Max(read.PerSecond, MeasuredLoss(clock)));
+        if (!role.HomeByCommand)
+        {
+            return RecallWayOut.MayMatter(health, loss, Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock)), busySeconds, RecallWayOut.SecondsOf(role));
+        }
+
+        if (!(loss > 0) || (health == _raceRead.Health && clock > _raceRead.At && clock - _raceRead.At < RaceReadSeconds))
+        {
+            return false;
+        }
+
+        _raceRead = (clock, health);
+        return true;
+    }
 
     /// <summary>What the kit or the drink of the pack heals a second and takes, for the race and the retreat; not payable with nothing held.</summary>
     private (double PerSecond, double Seconds, bool Payable) FieldHealNow(IGameSessionView session, double clock, uint health, uint max)

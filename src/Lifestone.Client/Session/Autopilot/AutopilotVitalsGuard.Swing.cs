@@ -55,7 +55,7 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     // What the attacks of a creature take of his stamina and do to him once it is gone; nothing for a role that casts its attack
-    private static StaminaCost CostOf(in KindOnHer onHim) => new(0, onHim.StaminaPerSecond, onHim.AtNone, 0);
+    private static StaminaCost CostOf(in KindOnHer onHim) => new(0, onHim.StaminaPerSecond, onHim.AtNone, 0) { InPeace = onHim.InPeace };
 
     // What the swings of a kill of so many seconds take of his stamina, and the seconds it takes without any; nothing for a role that casts its attack
     private StaminaCost KillCost(IGameSessionView session, uint wcid, double seconds) => Pace(session, wcid) is not { } pace ? new StaminaCost(0, 0, 0, Swings(session) ? seconds : 0)

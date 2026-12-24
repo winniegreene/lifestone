@@ -68,26 +68,32 @@ public sealed class RaceStaminaTests
         Assert.Equal((Lasts, 23), (walk.GoneAt, walk.KillSeconds));
     }
 
-    [Theory] // the stamina potions in his pack, and whether he goes home: a copy of him that did at the Tusker Abode at full health, by the figures of its log
-    [InlineData(0, true)]
-    [InlineData(1, false)]
-    [InlineData(8, false)]
-    public void With_a_stamina_drink_in_his_pack_he_stays_in_a_fight_his_kits_hold(int drinks, bool leaves)
+    /// <summary>
+    /// A copy of him went home from the Tusker Abode at full health, as its race did not count the stamina potions of its pack. The figures are its log's (dora/t30-a), but for the 86 s of the kills at no stamina: twice the 43 s with it.
+    /// With three times the health on him he does not outlast them without a drink.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 804, "outlasts", false)]
+    [InlineData(1, 804, "holding", true)]
+    [InlineData(8, 804, "holding", true)]
+    [InlineData(0, 2412, "lost", false)]
+    [InlineData(8, 2412, "outlasts", false)]
+    public void With_a_stamina_drink_in_his_pack_he_stays_in_a_fight_his_kits_hold(int drinks, int health, string verdict, bool holds)
     {
         var input = new LosingRaceInput(129, 5.2, 31, 21, 2.3, RemedyTimes.Lifestone)
         {
             WayOutBinds = true,
             Attackers = 4,
-            AttackersHealth = 804,
+            AttackersHealth = health,
             KillPerSecond = 18.7,
             TrendPerSecond = -6.1,
             HealPaid = true,
-            Stamina = new RaceStamina(85, 155, 0.3, new StaminaCost(34.3, 1.47, 15.76, 86)) { Drinks = new StaminaDrinks(drinks, 25, RemedyTimes.Drink(CombatModes.Melee).Whole) },
+            Stamina = new RaceStamina(85, 155, 0.3, new StaminaCost(34.3 * health / 804, 1.47, 15.76, 86.0 * health / 804)) { Drinks = new StaminaDrinks(drinks, 25, RemedyTimes.Drink(CombatModes.Melee).Whole) },
         };
         var answer = LosingRace.Decide(in input);
 
-        Assert.Equal((leaves, !leaves), (answer.Lost, answer.HealHolds));
-        Assert.Contains(leaves ? "21/s, holds, while his stamina lasts, the incoming" : "21/s, holds the incoming", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
+        Assert.Equal((verdict, holds), (LosingRace.Verdict(in answer), answer.HealHolds));
+        Assert.Contains(holds ? "21/s, holds the incoming" : "21/s, holds, while his stamina lasts, the incoming", LosingRace.Words(in input, in answer), StringComparison.Ordinal);
     }
 
     [Fact]

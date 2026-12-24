@@ -206,6 +206,7 @@ internal sealed partial class SwordsmanHour : IDisposable
             {
                 var entry = entries[Log.Count];
                 Log.Add((Now, entry.Category, entry.Message));
+                _rests = entry.Message.StartsWith("vitals: rest for", StringComparison.Ordinal) || (_rests && !entry.Message.StartsWith("vitals: rest ended", StringComparison.Ordinal));
             }
 
             Count();

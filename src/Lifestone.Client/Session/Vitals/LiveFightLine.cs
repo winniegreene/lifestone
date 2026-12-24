@@ -34,6 +34,9 @@ public sealed record ArmedOnHer(double PerSecond, double LargestHit, IReadOnlyLi
     /// <summary>See <see cref="KindOnHer.StaminaPerSecond"/>.</summary>
     public double StaminaPerSecond { get; init; }
 
+    /// <summary>See <see cref="KindOnHer.InPeace"/>.</summary>
+    public BlowsInPeace InPeace { get; init; }
+
     /// <summary>The read in words: each outcome's chance, what it holds, its hit, factor and timing.</summary>
     public string Words()
     {
@@ -58,6 +61,9 @@ public readonly record struct KindOnHer(double PerSecond, double LargestHit, Att
 
     /// <summary>What its attacks take of the stamina of one who swings a second (<c>Player.TakeDamage</c>, <c>OnEvade</c>); 0 for a role that casts its attack.</summary>
     public double StaminaPerSecond { get; init; }
+
+    /// <summary>What it does to one who swings while he stands in peace mode; nothing for a role that casts its attack.</summary>
+    public BlowsInPeace InPeace { get; init; }
 
     /// <summary>How it was read, in words.</summary>
     public string Words() => Armed is { } armed
@@ -341,17 +347,19 @@ public sealed class LiveFightLine
         var outcomes = new ArmedOutcome[armed.Length];
         var (perSecond, largest) = (0.0, 0.0);
         var (swings, atNone, stamina) = (state.Policy.Role.Attack == RoleAttack.Swing, 0.0, 0.0);
+        var (inPeace, peace) = (swings ? DefenceRead.InPeace(state) : default, default(BlowsInPeace));
         var passes = PassesOf(wcid);
         for (var i = 0; i < armed.Length; i++)
         {
             var (attack, timing) = armed[i];
-            var (factor, hit, critical) = (0.0, 0.0, 0.0);
+            var (factor, hit, critical, open) = (0.0, 0.0, 0.0, 0.0);
             if (attack.Attack is { } a)
             {
                 var passLife = passes.Life || attack.Weapon?.IgnoresMagicResist == true;
                 var passArmour = passes.Armour || attack.Weapon?.IgnoresMagicArmour == true;
                 Worst(state, now, a.DamageType, out var armour, out var resistance, passArmour, passLife, ShieldAgainst(state, wcid, attack.Weapon));
                 (factor, hit, critical) = ((double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance, FightLines.MeanHit(a.Hitter), FightLines.CriticalHit(a.Hitter));
+                open = swings ? Unshielded(state, now, a.DamageType, passArmour, passLife) : 0;
             }
 
             var rate = timing.PerSecondOn(hit, factor, _spellResistance, her, _standing);
@@ -360,9 +368,13 @@ public sealed class LiveFightLine
             atNone += swings ? attack.Chance * timing.PerSecondOn(hit, factor, _spellResistance, her.Spent, _standing) : 0;
             stamina += swings ? attack.Chance * StaminaTaken(timing, in her, state.Self.Qualities) : 0;
             largest = attack.Chance > 0 ? Math.Max(largest, Math.Max(critical * factor, timing.LargestSpellHit(_spellResistance, _standing))) : largest;
+            if (swings && attack.Chance > 0)
+            {
+                peace = peace.Plus(InPeace(timing, hit, critical, open, in inPeace).Of(attack.Chance));
+            }
         }
 
-        return new ArmedOnHer(perSecond, largest, outcomes) { AtNone = atNone, StaminaPerSecond = stamina };
+        return new ArmedOnHer(perSecond, largest, outcomes) { AtNone = atNone, StaminaPerSecond = stamina, InPeace = peace };
     }
 
     /// <summary>The stamina a creature's attacks take of him a second: each strike that hits, and each he evades that his Endurance does not spare. A spell takes none (<c>SpellProjectile.DamageTarget</c>).</summary>
@@ -387,7 +399,7 @@ public sealed class LiveFightLine
         ArgumentNullException.ThrowIfNull(fact);
         if (ArmedOn(state, wcid, now) is { } armed)
         {
-            return new KindOnHer(armed.PerSecond, armed.LargestHit, null, double.NaN, armed) { AtNone = armed.AtNone, StaminaPerSecond = armed.StaminaPerSecond };
+            return new KindOnHer(armed.PerSecond, armed.LargestHit, null, double.NaN, armed) { AtNone = armed.AtNone, StaminaPerSecond = armed.StaminaPerSecond, InPeace = armed.InPeace };
         }
 
         var timing = Times.Of(wcid, name);
@@ -396,11 +408,23 @@ public sealed class LiveFightLine
         var mean = FightLines.MeanHit(fact.Hitter);
         var swings = state.Policy.Role.Attack == RoleAttack.Swing;
         var perSecond = timing.PerSecondOn(mean, factor, _spellResistance, her, _standing); // ACE's evade and resist rolls on her defences
+        var (passes, inPeace) = (PassesOf(wcid), swings ? DefenceRead.InPeace(state) : default);
         return new KindOnHer(perSecond, Math.Max(FightLines.CriticalHit(fact.Hitter) * factor, timing.LargestSpellHit(_spellResistance, _standing)), timing, factor, null)
         {
             AtNone = swings ? timing.PerSecondOn(mean, factor, _spellResistance, her.Spent, _standing) : 0,
             StaminaPerSecond = swings ? StaminaTaken(timing, in her, state.Self.Qualities) : 0,
+            InPeace = swings ? InPeace(timing, mean, FightLines.CriticalHit(fact.Hitter), Unshielded(state, now, fact.DamageTypes, passes.Armour, passes.Life), in inPeace) : default,
         };
+    }
+
+    private BlowsInPeace InPeace(AttackTiming timing, double hit, double critical, double reaches, in DefenceRead his) =>
+        new(timing.PerSecondOn(hit, reaches, _spellResistance, his, _standing), timing.PerSecondOn(hit, reaches, _spellResistance, his.Spent, _standing), Math.Max(critical * reaches, timing.LargestSpellHit(_spellResistance, _standing)));
+
+    /// <summary>What reaches him of a hit with no shield before him.</summary>
+    private double Unshielded(GameState state, double now, uint types, bool passArmour, bool passLife)
+    {
+        Worst(state, now, types, out var armour, out var resistance, passArmour, passLife);
+        return (double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance;
     }
 
     /// <summary>

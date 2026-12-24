@@ -103,7 +103,7 @@ public sealed class AutopilotGuardFieldHealTests
     }
 
     /// <summary>
-    /// Hurt by 10 a second he is under the line to leave at from 184 of 200 down, and /lifestone would take 151 of them. While his kits keep up neither the guard of a walk nor a hunt, which asks the same race, sends him home, and he
+    /// Hurt by 10 a second he may go home from 181 of 200 down, and /lifestone would take 151 of them. While his kits keep up neither the guard of a walk nor a hunt, which asks the same race, sends him home, and he
     /// heals before he is low. With an empty pack both do, while his health still lasts the way.
     /// </summary>
     [Theory]
@@ -134,7 +134,7 @@ public sealed class AutopilotGuardFieldHealTests
 
             if (guard.Race(rig.Session, rig.Now, out var race, out var answer))
             {
-                under |= answer.Falling && race.Health <= answer.LeaveLine;
+                under |= answer.Falling && race.Health <= answer.GoesHomeAt;
                 huntLeaves ??= answer.Lost ? rig.Health : null;
             }
 

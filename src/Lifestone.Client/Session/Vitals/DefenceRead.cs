@@ -37,14 +37,21 @@ public readonly record struct DefenceRead(double? Melee, double? Missile, double
     public static DefenceRead Of(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var q = state.Self.Qualities;
-        var read = Of(q);
         if (state.Policy.Role.Attack != RoleAttack.Swing)
         {
-            return read;
+            return Of(state.Self.Qualities);
         }
 
-        return q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) && stamina == 0 ? read.Spent : read with { Melee = read.Melee is { } melee ? Math.Round(melee * SwingDefence.WeaponFactor(state)) : null };
+        var read = InPeace(state);
+        return read with { Melee = read.Melee is { } melee ? Math.Round(melee * SwingDefence.WeaponFactor(state)) : null };
+    }
+
+    /// <summary>The three of one who stands in peace mode (<see cref="BlowsInPeace"/>): with no stamina neither Melee nor Missile Defense is left there either.</summary>
+    public static DefenceRead InPeace(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var q = state.Self.Qualities;
+        return q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) && stamina == 0 ? Of(q).Spent : Of(q);
     }
 
     /// <summary>These with no stamina: only Magic Defense is left.</summary>
