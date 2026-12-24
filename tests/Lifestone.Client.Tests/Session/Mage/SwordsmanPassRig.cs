@@ -45,6 +45,7 @@ internal sealed class SwordsmanPassRig
         }
 
         R.Spells([.. Caster.Table.Values]);
+        Caster.TakenOff.AddRange(ScriptedCaster.PieceNames.Skip(armour));
         var worn = Caster.PieceGuids.Take(armour).Select(g => new EquippedDesc(g, 0x200, 0)).ToList();
         for (var i = Caster.PieceGuids.Count; i < armour + others; i++)
         {

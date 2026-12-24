@@ -1,15 +1,20 @@
+using System.Globalization;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.Magic;
+using Lifestone.Data.Tests;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>The swordsman's own buff pass (docs/hazzard.md, "His own buffs"): his hands empty themselves for it and are filled again, and each armour line lands on what he wears and on the shield in his pack.</summary>
-public sealed class SwordsmanOwnBuffsTests(ITestOutputHelper output)
+public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     private static readonly string[] In = ["pack:Round Shield", "pack:Academy Dirk", "wield:Training Wand", "mode:8"];
     private static readonly string[] Out = ["mode:1", "pack:Training Wand", "wield:Academy Dirk", "wield:Round Shield"];
@@ -273,6 +278,51 @@ public sealed class SwordsmanOwnBuffsTests(ITestOutputHelper output)
         Assert.Equal(CharacterRole.Fighter.Buffs.Lines.Where(l => l.IsBuff).Select(l => l.Name).Order(), t.CastLines.Skip(before).Order()); // his own lines once, and each armour line at the shield alone
         Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
         Assert.Equal(Armed, t.Hands.Hands);
+    }
+
+    /// <summary>
+    /// His whole pass at three levels, with the sheet he has bought and the spells he has learned by then (<see cref="SpendClimb"/>), the bot's round on him and his mana full. Each cast takes the server's own seconds for its spell
+    /// (<see cref="HerTables.CastSeconds"/>), and the mana comes back at 1 a heartbeat of 5 s, times the Mana Renewal that stands (Creature_Vitals.cs <c>VitalHeartBeat</c> @95ef426d). At 32 the pass ends at its limit
+    /// (<c>buff_pass_wait_seconds</c>) before it reaches the shield.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(5, "buffs=4/4", 2)]
+    [InlineData(18, "buffs=5/5", 2)]
+    [InlineData(32, "buffs=11/20", 0)]
+    public void A_whole_pass_at_his_levels(int level, string lines, int atTheShield)
+    {
+        const double ManaASecond = 0.2; // SELECT weenie_properties_float, weenie 1, types 4 and 5
+        Dictionary<uint, double> renewal = new() { [212] = 1.1, [213] = 1.25, [214] = 1.4, [215] = 1.55 }; // SELECT ace_world.spell, Mana Renewal Self I to IV, stat_Mod_Val
+        var sword = BuffBotWire.Sword;
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
+        climb.To(level);
+        uint[] known = [.. CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
+        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, armour: SpendClimb.Pieces(level) - 1, others: 3);
+        BuffBotCover.For(t.State).Set(true, "the test's", sword);
+        t.LandRound(sword);
+        var castSeconds = HerTables.FromDats(fixture.Dats, "hazzard").CastSeconds!;
+        t.Caster.SecondsOf = castSeconds;
+        t.Caster.CeilingCost = true; // the ceiling is ACE's price while Mana Conversion is untrained
+        Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));
+        Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina));
+        t.Caster.SetVitals(mana, stamina);
+        var pass = t.Pass();
+        var began = t.Now;
+
+        var status = t.Run(pass, each: () => t.Caster.ManaRegenPerSecond = ManaASecond * t.Caster.Landed.Select(id => renewal.GetValueOrDefault(id, 1.0)).DefaultIfEmpty(1.0).Max());
+
+        var seconds = t.Now - began;
+        var casting = t.Caster.Answered.Sum(a => castSeconds(a.Spell)!.Value);
+        var swap = double.Parse(pass.Result!.SwapFields!.Split("swap_s=")[1], CultureInfo.InvariantCulture);
+        var modes = t.Moves.Count(m => m.StartsWith("mode:", StringComparison.Ordinal));
+        output.WriteLine($"level {level}: maximum mana {mana}; {t.Caster.Answered.Count} casts, {t.Moves.Count - modes} moves of the hands, {modes} mode changes; {seconds:0} s: {casting:0} casting, {swap:0.0} swapping, {seconds - casting - swap:0} waiting for mana");
+        output.WriteLine($"the lines last {t.Caster.Answered.Select(a => t.Caster.Table[a.Spell].Duration).Where(d => d > 0).Min():0} s; {pass.Result.Fields}");
+        Assert.Equal(BuffStatus.Done, status);
+        Assert.StartsWith(lines + " ", pass.Result.Fields, StringComparison.Ordinal);
+        Assert.Equal((atTheShield, 6), (t.ShieldLines.Count, t.Moves.Count - modes));
+        Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
+        Assert.InRange(swap, 0, 1);
+        Assert.InRange(seconds, 0, LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds + 5);
     }
 
     private const string Armed = "Academy Dirk + Round Shield";
