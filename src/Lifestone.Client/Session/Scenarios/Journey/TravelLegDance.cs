@@ -115,10 +115,12 @@ internal abstract partial class TravelLeg
     }
 
     /// <summary>
-    /// The dance due now on the walk (the crossing's own decision, <see cref="CrossingDanceDue"/>, while her mana is under its line; else M6 14 top-off, <see cref="TopOffDue"/>): its line and why, or null.
+    /// The dance due now on the walk (the crossing's own decision, <see cref="CrossingDanceDue"/>, while her mana is under its line; else M6 14 top-off, <see cref="TopOffDue"/>): its line and why, or null. A role that casts nothing in
+    /// the field owes none.
     /// </summary>
     private (uint Line, string Why)? DanceDueNow() =>
-        CrossingDanceDue() is { } due && ManaNow() is { } held && held < due.Line ? (due.Line, due.Why) : TopOffDue();
+        !S.State.Policy.Role.CastsInTheField ? null
+        : CrossingDanceDue() is { } due && ManaNow() is { } held && held < due.Line ? (due.Line, due.Why) : TopOffDue();
 
     /// <summary>
     /// The leg's dance in a lull (the class's summary), cast toward the crossing's line (<see cref="CrossingDanceDue"/>). Every cast through the cast policy as automation; peace again at its end. This base has no dance machinery: the

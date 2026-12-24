@@ -83,7 +83,7 @@ internal abstract partial class TravelLeg
     {
         ArgumentNullException.ThrowIfNull(ground);
         _crossing = null;
-        if (ground.Approach is null)
+        if (ground.Approach is null || !S.State.Policy.Role.CastsInTheField) // the measure is of the mana a kill takes: a role that swings pays none
         {
             return;
         }

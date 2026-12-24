@@ -136,6 +136,9 @@ internal interface ISkirmishHost
     /// <summary>Why a way home begun now would not be over before the character's health is (<see cref="JourneyFacts.WayHomeShort"/>), or null. Then the fight-back's bound begins no retreat: the fight goes on.</summary>
     string? WayHomeShort() => Context.Facts.WayHomeShort?.Invoke(Session);
 
+    /// <summary>A cell the walk may not enter: one of the dungeon ground it lies in.</summary>
+    bool MayNotEnter(uint cell) => JourneyGrounds.DungeonOf(cell, Context.Dungeon)?.IsNoGo(cell) == true;
+
     /// <summary>
     /// Asked when the fight-back is short of the mana for its cast at <paramref name="guid"/> and neither the dance under fire nor a spare drink makes it. No fight path leaves on a mana line (docs/autopilot-rules.md, "Staying
     /// alive"), so no host's retreat is set due for it. True: the host takes the creature back for its own wait for the mana (the quest steps' one rest where nothing attacks her, and the step's own kill), and the fight-back ends.

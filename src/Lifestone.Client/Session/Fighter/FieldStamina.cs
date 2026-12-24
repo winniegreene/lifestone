@@ -1,9 +1,9 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Vitals;
 
-namespace Lifestone.Client.Session.Vitals;
+namespace Lifestone.Client.Session.Fighter;
 
 /// <summary>
 /// The stamina of a role that casts nothing in the field, in a fight: a stamina kit or a stamina drink of the pack (<see cref="FieldHeal"/>) before it is gone, and where it does not last until the creature falls
@@ -40,7 +40,7 @@ internal sealed class FieldStamina(ILogSink log, string category)
         }
 
         _pack.Learn(session, clock);
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
+        if ((swing is null && attacks <= 0) || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
         {
             return false;
         }

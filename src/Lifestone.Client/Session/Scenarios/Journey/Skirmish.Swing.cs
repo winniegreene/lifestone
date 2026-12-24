@@ -4,7 +4,6 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Threat;
-using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 
@@ -59,11 +58,8 @@ internal sealed partial class Skirmish
         return fell;
     }
 
-    /// <summary>A cell the walk may not enter: one of the dungeon ground it lies in.</summary>
-    private bool MayNotEnter(uint cell) => JourneyGrounds.DungeonOf(cell, Context.Dungeon)?.IsNoGo(cell) == true;
-
     /// <summary>Whether the server would swing at <paramref name="guid"/> from where he stands, and the swing would not carry him where the walk may not go.</summary>
-    private SwingReading SwingReachOf(uint guid) => SwingHand.Reach(S, guid, MayNotEnter);
+    private SwingReading SwingReachOf(uint guid) => SwingHand.Reach(S, guid, host.MayNotEnter);
 
     /// <summary>
     /// How near a creature left for its distance stands, for the rule that takes it up again (<see cref="LeftRelease"/>). A role that swings takes up only what it can swing at from where he stands: one that keeps at his heels behind a
@@ -210,7 +206,7 @@ internal sealed partial class Skirmish
                 accepted(request.Target);
             }
 
-            if (SwingHand.CarriedInto(S, request.Target, MayNotEnter) is not 0 and var cell)
+            if (SwingHand.CarriedInto(S, request.Target, host.MayNotEnter) is not 0 and var cell)
             {
                 run.Stop($"the next swing would carry him into the cell 0x{cell:X8}, where the walk may not go", now);
             }
@@ -238,7 +234,7 @@ internal sealed partial class Skirmish
         var none = retreating ? $"he walks to no attacker on the way back ({reach.Why})"
             : S.Clock.Now - from > FightBackDecisionSeconds ? string.Create(CultureInfo.InvariantCulture, $"he did not get to it in {FightBackDecisionSeconds:0} s ({reach.Why})")
             : spot is not { } place ? $"no floor beside it has a clear line to it ({reach.Why})"
-            : MayNotEnter(place.CellId) ? $"the floor beside it is in the cell 0x{place.CellId:X8}, where the walk may not go"
+            : host.MayNotEnter(place.CellId) ? $"the floor beside it is in the cell 0x{place.CellId:X8}, where the walk may not go"
             : null;
         if (none is null && S.State.Objects.TryGet(guid, out var it) && PlaceOf(it) is { } planned)
         {
