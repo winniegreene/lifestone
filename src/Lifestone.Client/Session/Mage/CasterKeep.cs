@@ -237,17 +237,18 @@ public static class CasterKeep
         }
 
         // the floor counts as GearFloor.CountsAsCaster does: the wielded, a usable one, and one not read yet
+        var floor = wanted == 1 ? "the gear floor's one caster (" : "the gear floor's spare (two casters always; ";
         while (casters.Count(x => kept.ContainsKey(x.Guid) && (x.Wielded || x.Usable || !x.Read)) < wanted)
         {
             if (Best(floorElement, g => kept.ContainsKey(g) || !Free(g), out var spareScore) is { } spare)
             {
-                Keep(spare, string.Create(c, $"the gear floor's spare (two casters always; score {spareScore:0.##} on the element 0x{floorElement:X})"));
+                Keep(spare, string.Create(c, $"{floor}score {spareScore:0.##} on the element 0x{floorElement:X})"));
             }
             else if (Best(floorElement, kept.ContainsKey, out var sameScore) is { } same)
             {
                 // M6 safe load: the floor's spare is the one exception to one caster an element. Else a mage whose casters share one element (the shops' plain wands) would sell her spare at each visit and the floor would buy
                 // it back (GearFloor.Plan buys under the number wanted)
-                Keep(same, string.Create(c, $"the gear floor's spare (two casters always; score {sameScore:0.##} on the element 0x{floorElement:X}; no caster of another element, so the floor's spare shares one)"));
+                Keep(same, string.Create(c, $"{floor}score {sameScore:0.##} on the element 0x{floorElement:X}; no caster of another element, so the floor's spare shares one)"));
             }
             else
             {

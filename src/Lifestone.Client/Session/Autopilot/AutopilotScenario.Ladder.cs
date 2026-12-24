@@ -762,7 +762,7 @@ public sealed partial class AutopilotScenario
     private string? _ladderReason;
 
     /// <summary>Whether the character has done the quest of <paramref name="key"/>: a station saw it done this journey (<see cref="JourneyFacts.QuestDone"/>) or the server's <c>quest has</c> said its done stamp is held (M6 0 F4).</summary>
-    private bool LadderQuestDone(string key) => _context.Facts.QuestDone(key) || _ladderQuestSeen.Contains(key) || EarlierQuestDoneByLater(key, LadderQuestDone);
+    private bool LadderQuestDone(string key) => _context.Facts.QuestDone(key) || _ladderQuestSeen.Contains(key) || EarlierQuestDoneByLater(key, LadderQuestDone, _options.RoleLadder);
 
     /// <summary>
     /// M6 0 lead (live round 4's sequel): a quest of a quest rung that keeps no done stamp (the Academy's exit erases its stamps, so a fresh process cannot read it) counts as done when a LATER quest of
@@ -771,7 +771,8 @@ public sealed partial class AutopilotScenario
     /// </summary>
     /// <param name="key">The quest's key.</param>
     /// <param name="done">Whether a quest is done (the caller's rule, applied to the later quests only).</param>
-    public static bool EarlierQuestDoneByLater(string key, Func<string, bool> done)
+    /// <param name="ladder">The character's ladder, whose rung holds the quests; null: the war mage's.</param>
+    public static bool EarlierQuestDoneByLater(string key, Func<string, bool> done, Ladder? ladder = null)
     {
         ArgumentNullException.ThrowIfNull(done);
         if (QuestCatalog.All.FirstOrDefault(q => q.Key == key) is not { } quest || quest.Done.Stamp is not null)
@@ -779,7 +780,7 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        var rung = LadderLoader.WarMage.Rungs.FirstOrDefault(r => r.Kind == LadderRungKind.Quest && r.QuestKeys.Contains(key));
+        var rung = (ladder ?? LadderLoader.WarMage).Rungs.FirstOrDefault(r => r.Kind == LadderRungKind.Quest && r.QuestKeys.Contains(key));
         if (rung is null)
         {
             return false;
