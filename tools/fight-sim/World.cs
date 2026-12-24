@@ -136,6 +136,12 @@ internal static class World
             Saves.CheckFigures(her, sheet);
         }
 
+        Blows.FromBehind = options.Behind;
+        if (options.Behind)
+        {
+            Console.WriteLine($"--behind: AS IF every attacker stood behind {her.Name}, where no shield counts (Creature_Combat.cs GetShieldMod)");
+        }
+
         if (options.Peace)
         {
             AceOffline.StandInPeace(her);

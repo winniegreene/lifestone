@@ -328,10 +328,10 @@ internal static class Swings
     /// <param name="him">The player.</param>
     /// <param name="monster">The creature.</param>
     /// <param name="aside">How far he stands off the line of its heading, metres.</param>
-    public static void Face(Player him, Creature monster, float aside)
+    public static void Face(Player him, Creature monster, float aside, bool behind = false)
     {
         const uint OutdoorCell = 0x7F7F0001;
-        him.Location = new ACE.Entity.Position(OutdoorCell, 50f + aside, 50f, 0f, 0f, 0f, 0f, 1f);
+        him.Location = new ACE.Entity.Position(OutdoorCell, 50f + aside, 50f, 0f, 0f, 0f, behind ? 1f : 0f, behind ? 0f : 1f);
         monster.Location = new ACE.Entity.Position(OutdoorCell, 50f, 51f, 0f, 0f, 0f, 1f, 0f);
     }
 
