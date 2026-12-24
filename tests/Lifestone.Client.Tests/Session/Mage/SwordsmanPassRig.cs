@@ -20,6 +20,9 @@ internal sealed class SwordsmanPassRig
 {
     public const string Impen = "Impenetrability";
 
+    /// <summary>The mana a second a player gets back. SELECT type, value FROM weenie_properties_float WHERE object_Id = 1: a heartbeat of 5 s (type 1) and a mana rate of 1 (type 5).</summary>
+    public const double ManaBack = 1.0 / 5;
+
     /// <summary>The seconds between two of the server's answers and the client's frames.</summary>
     private const double Frame = 0.1;
 

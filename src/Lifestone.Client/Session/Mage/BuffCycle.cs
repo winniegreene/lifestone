@@ -3658,28 +3658,28 @@ public sealed class BuffCycle
         return _endFailure is { } why ? EndFailed(now, why) : End(now);
     }
 
-    /// <summary>The swap failed: the pass fails by its name, and for a climber the lines it leaves are not due for as long as after a pass at its limit, so the next fight is not stopped for the same refusal.</summary>
     private bool HandsEnd(double now, string failure)
     {
         _handsFailed = true;
-        if (_climbing)
-        {
-            CollectExpected();
-            var hold = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
-            _ledger.PassLeft.Clear();
-            foreach (var w in _order)
-            {
-                if (Wants(w) && !(ActiveState(w, now, out _, out var left) && left >= _margin))
-                {
-                    _ledger.PassLeft.Add(w.Name);
-                }
-            }
+        return EndFailed(now, failure);
+    }
 
-            _ledger.PassLeftUntil = now + hold;
-            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {failure}: not due again for {hold:0} s: {string.Join(", ", _ledger.PassLeft)}"));
+    /// <summary>The lines a failed pass leaves are not due for as long as after a pass at its limit, so the next fight is not stopped for the same refusal.</summary>
+    private void HoldBack(double now, string failure)
+    {
+        CollectExpected();
+        var hold = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
+        _ledger.PassLeft.Clear();
+        foreach (var w in _order)
+        {
+            if (Wants(w) && !(ActiveState(w, now, out _, out var left) && left >= _margin))
+            {
+                _ledger.PassLeft.Add(w.Name);
+            }
         }
 
-        return EndFailed(now, failure);
+        _ledger.PassLeftUntil = now + hold;
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {failure}: not due again for {hold:0} s: {string.Join(", ", _ledger.PassLeft)}"));
     }
 
     /// <summary>The caster out of the hand and the hands filled again before the pass ends, whatever ended it; false when they hold what they are to hold.</summary>
@@ -3740,6 +3740,11 @@ public sealed class BuffCycle
 
     private bool EndFailed(double now, string why)
     {
+        if (_climbing && Swings)
+        {
+            HoldBack(now, why);
+        }
+
         Stage = StageFailed;
         _phase = Phase.Idle;
         Status = BuffStatus.Failed;
@@ -3782,7 +3787,7 @@ public sealed class BuffCycle
         {
             Wanted = wanted,
             Active = active,
-            EndsWithWhatStands = _climbing && (failure is null || (_handsFailed && Swings)), // he fights on without the lines, and the swap's failure is named
+            EndsWithWhatStands = _climbing && (failure is null || Swings), // a role that swings fights on without the lines: no failure of its pass, which is named, ends its run
             Levels = levels.ToString(),
             RecastWhileActive = _passRecast,
             MinRemainingSeconds = double.IsPositiveInfinity(min) ? double.NaN : min,

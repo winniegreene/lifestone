@@ -42,7 +42,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
     [InlineData("shield refused")]
     public void However_a_pass_ends_the_fight_begins_with_his_weapon_and_shield_in_his_hands(string how)
     {
-        var (w, hands, _) = World();
+        var (w, hands, _, _) = World();
         CasterSwap? swap = null;
         w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : new ScriptedRun(
             spec.Name,
@@ -94,7 +94,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
     [InlineData(true, AutopilotState.Buff)]
     public void A_pass_that_looks_for_attackers_itself_is_left_to_give_the_hands_back(bool itself, AutopilotState state)
     {
-        var (w, hands, _) = World();
+        var (w, hands, _, _) = World();
         w.Factory.Script = spec => spec.Kind == StationKinds.Buff ? new WaitingRun(spec.Name, itself) : null;
         var autopilot = w.Autopilot(new AutopilotOptions());
         w.Run(autopilot, a => a.State == AutopilotState.Buff && a.Stage is not null, 6000, _ => hands.Pump());
@@ -114,8 +114,8 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
     [InlineData("off")]
     public void His_fight_is_never_stopped_for_lines_no_pass_could_cast(string lack)
     {
-        var (w, hands, context) = World(lack);
-        w.Spells = SpellTableData.Load(fixture.Dats).Spells;
+        var (w, hands, context, caster) = World(lack);
+        RealSpells(w, caster);
         var state = w.Trip.Vendor.State;
         w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
         var autopilot = w.Autopilot(new AutopilotOptions());
@@ -135,7 +135,54 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         }
     }
 
-    private (ApWorld World, HandsServer Hands, Func<JourneyContext> Context) World(string lack = "nothing")
+    /// <summary>
+    /// The journey's buff station in the autopilot with nothing missing. His pass ends, whether the server carries his casts out or answers none of them: the fight goes on with his weapon and shield in his hands, and no pass sends him
+    /// home.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void His_pass_ends_and_his_fight_goes_on(bool answered)
+    {
+        var (w, hands, context, caster) = World();
+        RealSpells(w, caster);
+        var state = w.Trip.Vendor.State;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var states = new List<(double At, AutopilotState State)>();
+        autopilot.StateChanged = a => states.Add((w.Now, a.To));
+
+        w.Run(autopilot, _ => w.Now > 300, 40000, _ =>
+        {
+            hands.Pump();
+            if (answered)
+            {
+                caster.Pump();
+            }
+        });
+
+        output.WriteLine($"answered {answered}: {string.Join(", ", states.Select(s => $"{s.At:0}:{s.State}"))}; {autopilot.Plain}; hands {hands.Hands}; mana {caster.Mana}; cast {string.Join(", ", caster.Charged.Select(c => SwordsmanPassRig.LineOf(c.Spell)?.Name))}; sent {w.Trip.Vendor.H.Net.Of(FakeSendKind.CastTargetedSpell).Count}");
+        Assert.Null(autopilot.StopName);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("autopilot recovery", StringComparison.Ordinal));
+        Assert.Equal((AutopilotState.Fight, Armed), (autopilot.State, hands.Hands));
+        Assert.Equal(1, states.Count(s => s.State == AutopilotState.Buff));
+        Assert.Equal(answered, caster.Charged.Count > 0);
+    }
+
+    /// <summary>The spell table's own rows for the client and for the server: what a line costs on five pieces is the spell's.</summary>
+    private void RealSpells(ApWorld w, ScriptedCaster caster)
+    {
+        var spells = SpellTableData.Load(fixture.Dats).Spells;
+        foreach (var id in caster.Table.Keys.ToArray())
+        {
+            caster.Table[id] = spells[id];
+        }
+
+        w.Trip.Vendor.R.Spells([.. caster.Table.Values]);
+        w.Spells = spells;
+    }
+
+    private (ApWorld World, HandsServer Hands, Func<JourneyContext> Context, ScriptedCaster Caster) World(string lack = "nothing")
     {
         JourneyContext? context = null;
         var w = new ApWorld(Ground, output, atHome: false)
@@ -147,11 +194,20 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
                 c.Facts.SetPortalTie(Ground, PortalTie.Tied);
             },
         };
-        w.Spells = new SwordsmanPassRig().Caster.Table;
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman(lack != "off");
         var sheet = SwordsmanSheet.Description(level: 5);
         var self = lack == "mana" ? 10u : 60u;
+        var lines = CharacterRole.Fighter.Buffs.Lines;
+        var caster = new ScriptedCaster(w.Trip.Vendor.R, self, 1, lines: [.. lines], known: [.. lines.Select(l => l.Spells[0].Id)])
+        {
+            AnswerModes = false,
+            ManaRegenPerSecond = SwordsmanPassRig.ManaBack,
+            StaminaRegenPerSecond = 0,
+        };
+        caster.TakenOff.AddRange(ScriptedCaster.PieceNames);
+        caster.MorePieces.AddRange(SwordsmanSheet.Plate.Select(p => p.Name));
+        w.Spells = caster.Table;
         w.Trip.Vendor.H.Describe(sheet with
         {
             Attributes = [.. sheet.Attributes.Select(a => a.Id == 6 ? a with { Start = self } : a)],
@@ -159,7 +215,12 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         });
         var hands = new HandsServer(w.Trip.Vendor.R);
         hands.Wear(HandItem.TrainingDirk);
-        hands.Wear(HandItem.RoundShield);
+        caster.ItemTargets[hands.Wear(HandItem.RoundShield)] = HandItem.RoundShield.Name;
+        foreach (var piece in SwordsmanSheet.Plate)
+        {
+            hands.Wear(piece);
+        }
+
         hands.Give(SwordsmanSheet.FociOfArtifice);
         foreach (var (what, item) in new[] { ("wand", HandItem.TrainingWand), ("taper", SwordsmanSheet.PrismaticTapers), ("scarab", SwordsmanSheet.LeadScarabs) })
         {
@@ -169,13 +230,13 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
             }
         }
 
-        foreach (var line in CharacterRole.Fighter.Buffs.Lines)
+        foreach (var line in lines)
         {
             state.Self.Spellbook.Learn(line.Spells[0].Id);
         }
 
         ArmourBuffLedger.For(state).MarkSeeded();
-        return (w, hands, () => context!);
+        return (w, hands, () => context!, caster);
     }
 
     /// <summary>A buff station that waits until its test ends.</summary>

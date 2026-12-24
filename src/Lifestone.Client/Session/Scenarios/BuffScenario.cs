@@ -453,10 +453,10 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
             case "cycle":
                 switch (_cycle!.Step(clock))
                 {
-                    case BuffStatus.Failed when _cycle.Result is { EndsWithWhatStands: true, SwapFailure: { } swap } && EndPass == BuffEndPass.Driver && _options.DriverUnattended:
-                        _final = _first = _cycle.Result;
+                    case BuffStatus.Failed when _cycle.Result is { EndsWithWhatStands: true } cut && EndPass == BuffEndPass.Driver && _options.DriverUnattended:
+                        _final = _first = cut;
                         _unattendedEnd = true;
-                        _log.Warn(LogCategory, $"the pass ended at its swap ({swap}): the station ends with what stands, and the hands are filled before the next one");
+                        _log.Warn(LogCategory, $"the pass ended early ({cut.Failure}): the station ends with what stands, and the hands are filled before the next one");
                         return Judge() is { } wrong ? Fail(session, wrong) : ToPeace(session, clock);
                     case BuffStatus.Failed:
                         _first = _cycle.Result;
