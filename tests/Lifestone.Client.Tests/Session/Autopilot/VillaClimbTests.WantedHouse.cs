@@ -34,11 +34,11 @@ public sealed partial class VillaClimbTests
         return options;
     }
 
-    /// <summary>The swordsman's first file with his villa switched on: <c>villa = on</c> and the four stone fetches his own to start.</summary>
-    private static string SwordsmanWithVilla()
+    /// <summary>The swordsman's first file with the four stone fetches his own to start and <c>villa</c> switched <paramref name="on"/> or off, whatever his first file says of them.</summary>
+    private static string SwordsmanWithVilla(bool on = true)
     {
         var settings = AutopilotSettingsFile.FirstSwordsman();
-        settings.Villa = true;
+        settings.Villa = on;
         foreach (var cave in WritFacts.Caves)
         {
             settings.SetQuestWord(cave.QuestKey, AutopilotQuestUse.Auto);
@@ -178,8 +178,8 @@ public sealed partial class VillaClimbTests
     }
 
     /// <summary>
-    /// The swordsman's file at the level before the villa's and at it. Switched on, the first step runs at that level and none before it. As his first file is written, with <c>villa = off</c>, none runs, and none with the launcher's
-    /// <c>-NoVilla</c>, which gives the option over the file.
+    /// The swordsman's file at the level before the villa's and at it. Switched on, the first step runs at that level and none before it. With <c>villa = off</c> none runs, though the stone fetches are his to start, and none with the
+    /// launcher's <c>-NoVilla</c>, which gives the option over the file.
     /// </summary>
     [Theory]
     [InlineData(true, VillaSchedule.FromLevel, null, null)]
@@ -188,7 +188,7 @@ public sealed partial class VillaClimbTests
     [InlineData(true, VillaSchedule.FromLevel, "--autopilot-villa=off", VillaOrderRule.Off)]
     public void The_swordsmans_villa_starts_at_its_level_with_its_switch_on_and_never_with_it_off(bool on, int level, string? given, string? held)
     {
-        var (w, autopilot, steps) = ClimbingBy(on ? SwordsmanWithVilla() : AutopilotSettingsFile.FirstSwordsmanText(), level, given is null ? [] : [given]);
+        var (w, autopilot, steps) = ClimbingBy(SwordsmanWithVilla(on), level, given is null ? [] : [given]);
         w.Run(autopilot, a => (w.Factory.Made.Count(s => s.Kind == StationKinds.Logistics) >= 2 && a.State == AutopilotState.Fight) || steps.Count > 0 || a.StopName is not null, 20000);
 
         Assert.Null(autopilot.StopName);
