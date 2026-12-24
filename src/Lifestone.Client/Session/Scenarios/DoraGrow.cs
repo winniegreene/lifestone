@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
@@ -41,7 +42,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
     {
         [MageTemplate.CreatureEnchantment] = ([1421, 17, 18], [653, 1445]),
         [MageTemplate.ItemEnchantment] = ([35, 1511, 49, 51], [1599, 37]),
-        [MageTemplate.LifeMagic] = ([23, 24, 5, 6, 25], [1237, 7]),
+        [MageTemplate.LifeMagic] = ([23, 24, 5, 6, 25], [DrainPicker.LevelI, 7]),
         [MageTemplate.WarMagic] = ([27, 86, 28, 64], [58, 75, 92]),
     };
 
