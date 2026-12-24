@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Tests.Repository;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
@@ -34,9 +35,9 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     private const int PiecesWorn = 6;
 
     /// <summary>A character of level 6 as its creation left it: the ranks ACE gives free and nothing spent.</summary>
-    private string SourceFile(CharacterPolicy policy, IReadOnlyList<uint> spells, IReadOnlyList<uint>? trainedLater = null, int morePieces = 0)
+    private string SourceFile(CharacterPolicy policy, IReadOnlyList<uint> spells, IReadOnlyList<uint>? trainedLater = null, int morePieces = 0, bool buffBot = true, string? playsAs = null)
     {
-        var creation = ClimberCreateScenario.PlanOf(policy.Role, fixture.Dats, buffBot: true);
+        var creation = ClimberCreateScenario.PlanOf(policy.Role, fixture.Dats, buffBot);
         var intent = MageTemplate.ClimberCreationIntent("Source", HeadlessCharacter.RetailSkillClasses(fixture.Dats), creation, policy);
         var free = XpTableData.Load(fixture.Dats).TrainedSkillXpList[SpendSplit.CreationRanks];
         object Attribute(uint id, uint init) => new { id, init, ranks = 0, spent = 0 };
@@ -56,7 +57,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             format = DoraCopySheet.FileFormat,
             version = DoraCopySheet.FileVersion,
             saved = "2026-01-01T00:00:00Z",
-            source = new { name = "Source", guid = 0x50000123, level = 6, commit = "abc" },
+            source = new { name = "Source", guid = 0x50000123, level = 6, commit = "abc", playsAs },
             notCarried = Array.Empty<string>(),
             sheet = new
             {
@@ -177,6 +178,90 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         var free = XpTableData.Load(fixture.Dats).TrainedSkillXpList[SpendSplit.CreationRanks] * (long)MageTemplate.CreationTrained.Count; // what her creation pays for is specialised, with no free rank
         Assert.Equal(grown.Sheet.TotalXp + free, grown.Sheet.AvailableXp + grown.Sheet.Attributes.Concat(grown.Sheet.Vitals).Concat(grown.Sheet.Skills).Sum(s => (long)s.Spent));
         Assert.Contains("the war mage's plan", grown.Text("x.json"), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The launcher's plan of a file (<c>tools/dora.ps1 -FromFile -Plan</c>) starts nothing and says the file's kind in the settings it would write: a swordsman's file names his, a file that names none is a war mage's. The sources have no
+    /// settings file, so neither asks the buff bot. The built host prints the whole plan, or refuses by name; a host that is not this tree's is not asked, and the launcher says so.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_launchers_plan_of_a_file_is_its_kinds_and_starts_nothing()
+    {
+        var folder = Directory.CreateTempSubdirectory("lifestone-dora-file-").FullName;
+        try
+        {
+            (int ExitCode, string Output) Plan(string json, params string[] more)
+            {
+                var path = Path.Combine(folder, "file.json");
+                File.WriteAllText(path, json);
+                return DoraScriptTests.Pwsh(["-File", RepositoryFiles.PathOf("tools", "dora.ps1"), "-FromFile", path, "-Tag", "plan-of-a-file", "-Plan", .. more]);
+            }
+
+            var json = SourceFile(Policies.Swordsman(), CreationSpells);
+            var his = Plan(DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(json), 30).Json(json, "Source.json"), "-Hunt", "tusker-abode");
+            output.WriteLine(his.Output);
+            Assert.Equal(0, his.ExitCode);
+            Assert.Contains("[Settings] plays_as = fighter (as Source's character file has it)", his.Output, StringComparison.Ordinal);
+            Assert.Contains("grown offline, not saved from a live character: Source of level 6", his.Output, StringComparison.Ordinal);
+            Assert.Contains("--scenario=dora-build --account=dora --dora-level=30 --record-session=cache/dora/plan-of-a-file/sessions --dora-file=cache/dora/plan-of-a-file/character.json --fresh-character --settings-file=", his.Output, StringComparison.Ordinal);
+            Assert.Contains("--autopilot-buff-bot=off", his.Output, StringComparison.Ordinal);
+            Assert.Contains("-Plan: nothing was started", his.Output, StringComparison.Ordinal);
+            Assert.False(Directory.Exists(RepositoryFiles.PathOf("cache", "dora", "plan-of-a-file")));
+
+            var hers = Plan(SourceFile(Policies.Climber(), [27, 86, 28, 64], buffBot: false));
+            Assert.Equal(0, hers.ExitCode);
+            Assert.Contains("[Settings] plays_as = climber (her template's: Source names none)", hers.Output, StringComparison.Ordinal);
+            if (his.Output.Contains("host: its plan of the file is not printed: stale-build", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Assert.Contains("host: plan: kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", his.Output, StringComparison.Ordinal);
+            Assert.Contains("host: plan: ground: 'tusker-abode'", his.Output, StringComparison.Ordinal);
+            Assert.Contains("host: plan: kind: the war mage (plays_as = climber)", hers.Output, StringComparison.Ordinal);
+            var unnamed = Plan(json); // a swordsman's file that names no kind, with no settings file of his: a war mage cannot be created as he was
+            Assert.Equal(1, unnamed.ExitCode);
+            Assert.Contains("TODO(dora-copy-specialise): Source has Melee Defense specialised, and her creation does not specialise it", unnamed.Output, StringComparison.Ordinal);
+            Assert.Contains("REFUSED: the host refuses the file (exit code 2)", unnamed.Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary><c>tools/character-file.ps1 grow</c> end to end: the new file is the host's, of the kind the source names, and the source is not changed. A host that is not this tree's is refused by name before anything is written.</summary>
+    [RequiresDatsFact]
+    public void The_script_grows_a_file_by_its_sources_kind()
+    {
+        var folder = Directory.CreateTempSubdirectory("lifestone-grow-").FullName;
+        try
+        {
+            var (source, grown) = (Path.Combine(folder, "Source.json"), Path.Combine(folder, "Source-12.json"));
+            var json = SourceFile(Policies.Swordsman(), CreationSpells, playsAs: "fighter");
+            File.WriteAllText(source, json);
+            (int ExitCode, string Output) Grow(params string[] more) => DoraScriptTests.Pwsh(["-File", RepositoryFiles.PathOf("tools", "character-file.ps1"), "grow", .. more]);
+            Assert.Contains("REFUSED: grow needs -File <file> and -Level <level>", Grow("-File", source).Output, StringComparison.Ordinal);
+            var ran = Grow("-File", source, "-Level", "12", "-Out", grown);
+            output.WriteLine(ran.Output);
+            if (ran.Output.Contains("REFUSED: stale-build", StringComparison.Ordinal))
+            {
+                Assert.False(File.Exists(grown));
+                return;
+            }
+
+            Assert.Equal(0, ran.ExitCode);
+            Assert.Equal(json, File.ReadAllText(source));
+            var read = DoraCopySheet.Parse(File.ReadAllText(grown));
+            Assert.Equal((12, 7), (read.Level, read.Items.Count));
+            using var after = JsonDocument.Parse(File.ReadAllText(grown));
+            Assert.Equal("grown offline, not saved from a live character: Source of level 6 (saved 2026-01-01T00:00:00Z, Source.json) as the swordsman's plan has it at level 12 with no buff bot", after.RootElement.GetProperty(DoraGrow.Block).GetProperty("text").GetString());
+            Assert.Contains("exists; a grow never overwrites a file", Grow("-File", source, "-Level", "12", "-Out", grown).Output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     /// <summary>What a growth is refused for, by name.</summary>
