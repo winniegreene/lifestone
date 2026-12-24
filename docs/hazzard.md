@@ -191,6 +191,9 @@ wield, and the best shield. The start audit, a recovery, a death, the worn resto
 - **The shield** is the one with the highest armour level, then the lighter one.
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
+  weapon and the best shield he may wield, and any piece not judged yet. A refused wield, an unanswered appraisal, a pinned
+  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
 - **After a death** the same two go back. Under level 35 a death takes nothing from the hands, and a bonded weapon stays at
   any level (`Player.CalculateDeathItems`). When no weapon is left he fetches the corpse with bare hands, and they are
   filled from what it gives back.

@@ -61,6 +61,34 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Contains(" hands=gap stance=left ", autopilot.LastAudit, StringComparison.Ordinal);
     }
 
+    /// <summary>The start audit's reads of the sale (its stop in town and its gear floor's gate) offer neither the weapon nor the shield his hands could not take.</summary>
+    [Theory]
+    [InlineData(EmptyHands.Refused)]
+    [InlineData(EmptyHands.Unread)]
+    [InlineData(EmptyHands.PinnedWand)]
+    public void The_start_audit_sells_neither_the_weapon_nor_the_shield_his_hands_could_not_take(EmptyHands why)
+    {
+        var (w, hands) = Swordsman("holtburg-outskirts", atHome: true);
+        hands.Give(HandItem.AcademyDirk);
+        hands.Give(HandItem.RoundShield);
+        var options = new AutopilotOptions();
+        if (hands.StayEmpty(why, w.Trip.Vendor.State) is not 0 and var wand)
+        {
+            options.Policy.Bind(w.Trip.Vendor.State.Self.Guid);
+            options.Policy.Pin(wand, "o1", DateTimeOffset.UnixEpoch); // the run states the pins of its own policy
+        }
+
+        hands.Give(SwordsmanSheet.FociOfArtifice);
+        var autopilot = w.Autopilot(options);
+
+        w.Run(autopilot, a => a.Audits >= 1 || a.StopName is not null || w.Lines.Any(l => l.StartsWith("town sale: ", StringComparison.Ordinal)), perFrame: _ => hands.Pump());
+
+        Assert.DoesNotContain("Dirk", hands.Hands, StringComparison.Ordinal);
+        Assert.Empty(StartupAudit.SaleOffers(w.Trip.Vendor.State, w.Ground));
+        Assert.Contains("the verdict sells nothing", TownSale.Read(w.Trip.Vendor.State, w.Ground, "test").NoSale, StringComparison.Ordinal);
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("town sale: ", StringComparison.Ordinal) && l.Contains(": sells ", StringComparison.Ordinal));
+    }
+
     /// <summary>He wants one caster (<see cref="CharacterRole.CastersWanted"/>), kept in the pack: a mage at this level and purse is sent to buy a second (<c>AutopilotDressLineTests</c>).</summary>
     [Theory]
     [InlineData(1, 10_000, "right", null)]

@@ -223,6 +223,26 @@ public sealed class RoleHandsTests
         Assert.Contains("'Training Dirk'", run.Why, StringComparison.Ordinal);
     }
 
+    /// <summary>The sale's keep: the best weapon and shield whatever his hands hold, and no spare; nothing of a war mage's.</summary>
+    [Fact]
+    public void The_best_weapon_and_shield_are_kept_in_his_hands_or_not_and_a_spare_is_not()
+    {
+        var w = new World();
+        var spare = w.Hands.Wear(HandItem.TrainingDirk);
+        var best = w.Hands.Give(HandItem.AcademyDirk);
+        var shield = w.Hands.Give(HandItem.RoundShield);
+        w.Hands.Give(HandItem.TrainingWand);
+        Assert.Equal(new[] { spare, best, shield }.Order(), RoleHands.Keeps(w.State).Keys.Order()); // none is read yet
+
+        Wardrobe.For(w.State).StatePins(new HashSet<uint> { spare }, 1); // the best stays in the pack
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal("Training Dirk + Round Shield", w.Hands.Hands);
+        Assert.Equal(new[] { best, shield }.Order(), RoleHands.Keeps(w.State).Keys.Order());
+
+        w.State.Policy = Policies.Climber();
+        Assert.Empty(RoleHands.Keeps(w.State));
+    }
+
     [Fact]
     public void A_war_mages_hands_hold_the_caster_her_own_rearm_names()
     {

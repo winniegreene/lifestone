@@ -1,10 +1,24 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
+
+/// <summary>What keeps a weapon and a shield out of the hands (<see cref="HandsServer.StayEmpty"/>).</summary>
+public enum EmptyHands
+{
+    /// <summary>The server refuses each wield.</summary>
+    Refused,
+
+    /// <summary>The server answers each appraisal with "no such object".</summary>
+    Unread,
+
+    /// <summary>A pinned wand is in the hand.</summary>
+    PinnedWand,
+}
 
 /// <summary>An item of the hands as the world database has it.</summary>
 /// <param name="Damage">PropertyInt 44, or null for no weapon profile.</param>
@@ -70,6 +84,20 @@ internal sealed class HandsServer
 
     /// <summary>Everything it holds, worn or carried, by name.</summary>
     public string Held => string.Join(", ", _items.Values.Select(i => i.Item.Name).Order(StringComparer.Ordinal));
+
+    /// <summary>Nothing it holds now goes into the hands. The pinned wand's guid, or 0.</summary>
+    public uint StayEmpty(EmptyHands why, GameState state)
+    {
+        if (why == EmptyHands.PinnedWand)
+        {
+            var wand = Wear(HandItem.TrainingWand);
+            Wardrobe.For(state).StatePins(new HashSet<uint> { wand }, 1);
+            return wand;
+        }
+
+        (why == EmptyHands.Refused ? Refuses : Unknown).UnionWith(_items.Values.Select(i => i.Item.Name));
+        return 0;
+    }
 
     /// <summary>An item in the pack.</summary>
     public uint Give(HandItem item, uint? container = null)

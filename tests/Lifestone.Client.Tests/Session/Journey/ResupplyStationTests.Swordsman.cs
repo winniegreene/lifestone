@@ -44,4 +44,34 @@ public sealed partial class ResupplyStationTests
         Assert.All(SwordsmanSheet.Plate, p => Assert.Contains(home.Vendor.State.Self.Inventory.Equipped, e => home.Vendor.State.Objects.TryGet(e.Guid, out var o) && o.Weenie.WeenieClassId == p.Wcid));
         Assert.All(new[] { SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers }, s => Assert.False(home.Logged($"buy {s.Name}") || home.Logged($"bought {s.Name}")));
     }
+
+    /// <summary>What keeps his weapon and shield out of his hands costs him neither: only the spare he would not wield is sold.</summary>
+    [Theory]
+    [InlineData(EmptyHands.Refused)]
+    [InlineData(EmptyHands.Unread)]
+    [InlineData(EmptyHands.PinnedWand)]
+    public void A_town_trip_never_sells_the_weapon_and_the_shield_his_hands_could_not_take(EmptyHands why)
+    {
+        var home = new Home("holtburg-outskirts", 1000, held: _ => 0);
+        home.Vendor.State.Policy = Policies.Swordsman();
+        home.Vendor.H.Describe(SwordsmanSheet.Description(level: 5, coins: 1000));
+        var hands = new HandsServer(home.Vendor.R);
+        hands.Give(HandItem.AcademyDirk);
+        hands.Give(HandItem.RoundShield);
+        var spare = hands.Give(HandItem.TrainingDirk);
+        hands.StayEmpty(why, home.Vendor.State);
+
+        var status = home.Stations.Run(home.Start(new ResupplyOptions(true, () => [], Gear: true)), 900, pump: () =>
+        {
+            home.Shops.Pump();
+            hands.Pump();
+        });
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join("\n", home.Lines));
+        Assert.DoesNotContain("Dirk", hands.Hands, StringComparison.Ordinal);
+        uint[] sold = why == EmptyHands.Unread ? [] : [spare]; // unread, it may be the better one
+        Assert.Equal(sold, home.Vendor.H.Net.Of(FakeSendKind.Sell).SelectMany(s => s.Items ?? []).Select(i => i.item));
+        Assert.Single(home.Lines, l => l.Contains("sale: 'Academy Dirk' 0x", StringComparison.Ordinal) && l.Contains(" is kept for the hands (", StringComparison.Ordinal));
+        Assert.Single(home.Lines, l => l.Contains("sale: 'Round Shield' 0x", StringComparison.Ordinal) && l.Contains(" is kept for the hands (", StringComparison.Ordinal));
+    }
 }
