@@ -2,7 +2,9 @@
 
 Wren is Qwinnie's monarch and tinkerer. Koji remains the caster. The paired run uses three separate Player accounts.
 
-Koji ends Qwinnie's hunting rounds with Arcanum Enlightenment VII and Odif's Boon (Fealty Other VII). They add 40 Salvaging and 40 Loyalty for an hour at the usual round price. Her `all` round checks 30 spells. Other hunters keep the ordinary 28. Wren asks separately for Leadership. The switch to self-buffing still counts the ordinary hunting spells. The bonuses come from ACE world spells 3512 and 2232, skills 40 and 36. The client spell table gives their duration.
+Koji ends Qwinnie's hunting rounds with Oswald's Boon, Arcanum Enlightenment VII and Odif's Boon (Fealty Other VII). Her `all` round checks 31 spells. Other hunters keep the ordinary 28. Wren asks separately for Leadership. The switch to self-buffing still counts the ordinary hunting spells.
+
+When Qwinnie buffs herself she uses the highest reliable Fealty Self in her book. Odif's Blessing and Koji's Odif's Boon each give +40 Loyalty for an hour. They cover the same line. A pass beside Koji leaves his round to him. See `BuffBotWire.ForRecipient`, the retail spell table for durations and ACE world `SELECT id, name, stat_Mod_Key, stat_Mod_Val FROM spell WHERE id IN (2270, 3512, 2232, 2233, 951)` for the bonuses.
 
 ## Startup
 
@@ -25,6 +27,26 @@ Wren puts 25% of incoming XP into Leadership until she has spent 100,000,000 XP 
 The remaining XP goes to her usual skills and attributes, with Armor Tinkering and Focus first. At 100M the special allocation ends and Leadership returns to its ordinary weight alongside those two. It can still rise through normal spending.
 
 Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach her spot beside Koji. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
+
+## Preparing for the villa stones and temple
+
+On a paired start or resume, Wren checks her skills at her post after the oath. She trains Heavy Weapons (6), Healing (6), Melee Defense (10) and Shield (2). Magic Defense and Run start trained. These costs come from the retail skill table. She skips skills already trained or specialized and checks the skill and credit debit after each purchase. An uncertain result stops training until the next login. No specialization is requested.
+
+From the villa schedule's starting level, the XP plan targets 120 purchased ranks each in Heavy Weapons and Melee Defense and 100 each in Healing, Shield, Magic Defense, Run, Quickness and Health. These are preparation targets chosen for Wren. Leadership keeps its share. Workshop spending continues alongside the new skills. Set `LIFESTONE_WREN_MELEE=0` before starting the headless host to disable this training, spending and shopping. Existing ranks and items stay with her.
+
+Once trained and carrying her workshop packs, she shops in Holtburg between jobs. She buys missing items with coins, keeps room for returns and leaves her workshop gear in use. The healer supplies two Handy Healing Kits and five Potions of Healing (the quantities in `FighterKit`). The smith supplies a mace, kite shield, metal cap and studded leather pieces. The complete order costs 5,672 pyreals at the catalog prices. The order prepares her inventory. It does not send her on either trip.
+
+Check the catalog against ACE world and the pricing in `Vendor.GetSellCost` with the following queries.
+
+```sql
+SELECT * FROM landblock_instance WHERE guid = 0x7A9B4026;
+SELECT object_Id, weenie_Class_Id FROM weenie_properties_create_list
+WHERE object_Id IN (712,715) AND destination_Type = 4
+AND weenie_Class_Id IN (628,377,331,91,46,42,63,84,89,38,59);
+SELECT object_Id, value FROM weenie_properties_int WHERE type = 19
+AND object_Id IN (628,377,331,91,46,42,63,84,89,38,59);
+SELECT object_Id, value FROM weenie_properties_float WHERE type = 38 AND object_Id IN (712,715);
+```
 
 ## Gear page
 

@@ -72,6 +72,7 @@ internal sealed class ScriptedMage
     {
         [6] = 10, [15] = 12, [16] = 6, [21] = 6, [22] = 4, [24] = 4, [31] = 8, [32] = 8, [33] = 12, [34] = 16,
         [38] = 6, // M6 14: Alchemy, the climber's last credit line (the dats' 6: SkillCreditTests)
+        [44] = 6, [48] = 2, // Heavy Weapons and Shield (retail SkillTable, WrenSpendingTests)
     };
 
     public string Name { get; }

@@ -1521,6 +1521,9 @@ public sealed class BuffCycle
     /// </summary>
     private bool Wants(WantedLine w)
     {
+        if (w.Line.Name == "Fealty Self" && !string.Equals(_state.Self.Name, "Qwinnie", StringComparison.OrdinalIgnoreCase))
+            return false;
+
         if (LeftToBot is { } left && left.Contains(w.Line.Name))
         {
             if (!_leftNoted[w.Index])

@@ -51,9 +51,11 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
     }
 
     [RequiresDatsTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void The_planner_finds_the_walk_to_the_shop_and_back(bool wren)
+    [InlineData(false, 0)]
+    [InlineData(true, 718)]
+    [InlineData(true, 715)]
+    [InlineData(true, 712)]
+    public void The_planner_finds_the_walk_to_the_shop_and_back(bool wren, int vendorId)
     {
         var planner = new JourneyLegPlanner(fixture.Dats);
         var builder = new LandblockCollisionBuilder(fixture.Dats);
@@ -67,12 +69,12 @@ public sealed class BuffBotRouteDatTests(DatSetFixture fixture, ITestOutputHelpe
         }
 
         var post = wren ? WrenScenario.Post : BotBrainScenario.Post;
-        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(fixture.Dats, post, wren ? WrenStorage.Shop : null));
-        if (wren)
+        var seller = vendorId switch { 718 => WrenStorage.Shop, 715 => WrenSupplies.Healer, 712 => WrenSupplies.Smith, _ => null };
+        var shop = Assert.IsType<CellFrame>(BotShopTrip.ShopStand(fixture.Dats, post, seller));
+        if (seller is not null)
         {
-            var seller = WrenStorage.Shop;
             var at = new CellFrame(seller.Cell, new AcFrame(seller.Point, Quaternion.Identity));
-            Assert.True(shop.IsOutdoor);
+            if (vendorId == 718) Assert.True(shop.IsOutdoor);
             Assert.True(ShopWindow.For(fixture.Dats)!.Visible(shop, at));
         }
         else Assert.NotEqual(BuffBotWire.ShopCell, shop.CellId);

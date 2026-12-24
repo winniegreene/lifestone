@@ -82,6 +82,9 @@ public sealed class FighterTemplate
     /// <summary>The Run skill's id (the run rate reads it; <c>MovementSystem.GetRunRate</c>).</summary>
     public const uint Run = 24;
 
+    /// <summary>ACE.Entity.Enum.Skill.Shield, checked against the retail SkillTable in WrenSpendingTests.</summary>
+    public const uint Shield = 48;
+
     /// <summary>The divisor of the Creature Enchantment and Life Magic formulas, (Focus + Self) / 4 (the SkillTable's, pinned by <c>FighterMagicDatTests</c>).</summary>
     public const int MagicSkillDivisor = 4;
 

@@ -18,12 +18,17 @@ public sealed class SelfBuffRuleTests
 
     private sealed class Rig
     {
-        public Rig(Func<ProfileLine, IEnumerable<ProfileSpell>>? known = null, uint mana = 400, bool salvaging = false)
+        public Rig(Func<ProfileLine, IEnumerable<ProfileSpell>>? known = null, uint mana = 400, bool salvaging = false, bool fealtyVII = true)
         {
             R = new WorldActionRig();
             var lines = Hers.Concat(ArenaProfile.Lines.Where(l => l.IsManaLine)).DistinctBy(l => l.Name).ToList();
-            if (salvaging) lines.Add(BuffProfiles.Climber.LineNamed("Arcanum Salvaging Self")!);
-            Known = [.. Hers.SelectMany(l => known?.Invoke(l) ?? [l.Spells[6]]).Select(s => s.Id), .. salvaging ? new uint[] { 3503 } : []];
+            if (salvaging)
+            {
+                lines.Add(BuffProfiles.Climber.LineNamed("Arcanum Salvaging Self")!);
+                lines.Add(BuffProfiles.Climber.LineNamed("Fealty Self")!);
+            }
+            Known = [.. Hers.SelectMany(l => known?.Invoke(l) ?? [l.Spells[6]]).Select(s => s.Id),
+                .. salvaging ? new uint[] { 3503, 951 } : [], .. salvaging && fealtyVII ? new uint[] { 2233 } : []];
             Caster = new ScriptedCaster(R, mana, 200, lines: lines, known: Known) { ManaRegenPerSecond = 40 };
             Table = new Dictionary<uint, SpellInfo>(Caster.Table);
             foreach (var bot in BuffBotWire.All.Lines)
@@ -157,10 +162,14 @@ public sealed class SelfBuffRuleTests
         Assert.True(withHers > bare, $"{withHers} over {bare}");
     }
 
-    [Fact]
-    public void When_the_rule_holds_her_own_pass_casts_every_line_of_the_set_where_she_stands()
+    [Theory]
+    [InlineData("Qwinnie", true, 7)]
+    [InlineData("Qwinnie", false, 6)]
+    [InlineData("Another climber", true, 0)]
+    public void When_the_rule_holds_her_own_pass_casts_every_line_of_the_set_where_she_stands(string character, bool fealtyVII, int loyaltyLevel)
     {
-        var t = new Rig(salvaging: true);
+        var t = new Rig(salvaging: true, fealtyVII: fealtyVII);
+        t.State.Self.Name = character;
         Assert.True(t.Read().Holds);
 
         var ledger = new ArmourBuffLedger();
@@ -181,6 +190,9 @@ public sealed class SelfBuffRuleTests
         Assert.Equal(BuffStatus.Done, status);
         var landed = t.Caster.Landed.ToHashSet();
         Assert.Contains(3503u, landed); // The climber has learned Arcanum Salvaging Self V.
+        Assert.Equal(loyaltyLevel == 7 ? 1 : 0, t.Caster.Landed.Count(id => id == 2233u));
+        Assert.Equal(loyaltyLevel == 6 ? 1 : 0, t.Caster.Landed.Count(id => id == 951u));
+        Assert.Equal(loyaltyLevel, cycle.ActiveLevel("Fealty Self", t.R.H.R.Clock.Now));
         Assert.All(Hers, l => Assert.Contains(l.Spells[6].Id, landed));
         var now = t.R.H.R.Clock.Now;
         Assert.All(Hers, l => Assert.Equal(7, cycle.ActiveLevel(l.Name, now)));

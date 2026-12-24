@@ -235,6 +235,9 @@ public static class MageTemplate
     public static string SkillName(uint id) => id switch
     {
         MeleeDefense => "Melee Defense",
+        Fighter.FighterTemplate.HeavyWeapons => "Heavy Weapons",
+        Fighter.FighterTemplate.Healing => "Healing",
+        Fighter.FighterTemplate.Shield => "Shield",
         ArcaneLore => "Arcane Lore",
         MagicDefense => "Magic Defense",
         ManaConversion => "Mana Conversion",

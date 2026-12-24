@@ -543,7 +543,8 @@ internal static class Program
                     scenario = new LoginScenario(character: TestAccounts.WrenCharacter,
                         createCharacter: options.FreshCharacter ? TestAccounts.WrenCharacter : null,
                         skillClasses: intent.SkillAdvancementClasses,
-                        play: new WrenScenario(log, XpTableData.Load(dats), new HeadlessJourneyRunnerHost(dats, log), options.FreshCharacter, options.QuitAfter))
+                        play: new WrenScenario(log, XpTableData.Load(dats), new HeadlessJourneyRunnerHost(dats, log), options.FreshCharacter, options.QuitAfter,
+                            trainMelee: Environment.GetEnvironmentVariable("LIFESTONE_WREN_MELEE") != "0"))
                     {
                         CreateIntent = intent,
                         RecreateWren = options.FreshCharacter,

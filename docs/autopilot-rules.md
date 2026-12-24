@@ -371,8 +371,8 @@ section of [session.md](session.md).
 - **Koji adds Lockpick, Salvaging and Loyalty for Qwinnie.** His hunting rounds for her end with
   Oswald's Boon (+40 Lockpick), Arcanum Enlightenment VII (+40 Salvaging) and Odif's Boon (+40 Loyalty)
   for the usual fee. These spells leave the threshold for switching to self-buffs unchanged.
-  When she buffs herself she uses the highest
-  reliable Arcanum Salvaging Self she knows. An active stronger spell still counts.
+  When she buffs herself she uses the highest reliable Arcanum Salvaging Self and Fealty Self she knows.
+  An active stronger spell still counts. When they cast together, she leaves Koji's lines to him.
 - **Sword fighters** can tell Koji `sword` or `melee`. For an automated visit use
   `--autopilot-buff-bot-word=sword` and read `BuffBotWire.Sword` for the expected spells.
   This round uses Heavy Weapons, the existing melee fighter's skill. It adds Healing, Shield,

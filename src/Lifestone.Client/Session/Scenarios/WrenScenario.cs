@@ -4,20 +4,30 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
+using Stat = Lifestone.Client.Session.Mage.MageStatKind;
 
 namespace Lifestone.Client.Session.Scenarios;
 
-/// <summary>Wren has no kit. Her only spending budget is the server's available experience.</summary>
-public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRunnerHost runner, bool fresh, double? quitAfter) : IScenario
+/// <summary>Wren spends her own XP, skill credits and coins. She receives no grants.</summary>
+public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRunnerHost runner, bool fresh, double? quitAfter, bool trainMelee = true) : IScenario
 {
     // ACE.Entity.Enum.Skill and PropertyAttribute. Lower weights buy fewer ranks per XP.
     public const uint Leadership = 35, Armor = 29, Weapon = 28, MagicItem = 30, Item = 18;
-    private static readonly (uint Id, bool Attribute, int Weight)[] Priorities =
+    private static readonly (uint Id, MageStatKind Kind, int Weight, int Cap)[] Priorities =
     [
-        (Leadership, false, 4), (Armor, false, 4), (5, true, 4),
-        (2, true, 2), (1, true, 2), (MagicItem, false, 2), (Weapon, false, 2),
-        (Item, false, 1), (4, true, 1),
+        (Leadership, Stat.Skill, 4, 0), (Armor, Stat.Skill, 4, 0), (FighterTemplate.Focus, Stat.Attribute, 4, 0),
+        (FighterTemplate.Endurance, Stat.Attribute, 2, 0), (FighterTemplate.Strength, Stat.Attribute, 2, 0),
+        (MagicItem, Stat.Skill, 2, 0), (Weapon, Stat.Skill, 2, 0), (Item, Stat.Skill, 1, 0),
+        (FighterTemplate.Coordination, Stat.Attribute, 1, 0),
+        // Finite preparation for the stone and temple walks. These are spending targets, not entry requirements.
+        (FighterTemplate.MaxHealth, Stat.Vital, 1, 100), (FighterTemplate.Quickness, Stat.Attribute, 1, 100),
+        (FighterTemplate.HeavyWeapons, Stat.Skill, 1, 120), (FighterTemplate.MeleeDefense, Stat.Skill, 1, 120),
+        (FighterTemplate.Healing, Stat.Skill, 1, 100), (FighterTemplate.Shield, Stat.Skill, 1, 100),
+        (FighterTemplate.MagicDefense, Stat.Skill, 1, 100), (FighterTemplate.Run, Stat.Skill, 1, 100),
     ];
 
     // PlayerOptionTable, options word one.
@@ -36,9 +46,11 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
     private double _next;
     private readonly HashSet<uint> _answered = [];
     private readonly WrenWorkshop _workshop = new(log);
+    private readonly WrenTraining _training = new(log);
 
     public string Name => "wren-run";
-    public string Stage => _shopping is not null ? "buying packs" : _ready ? "workshop" : "initialize";
+    public string Stage => _shopping is not null ? (_shopping.Order?.Vendor == WrenStorage.Shop ? "buying packs" : "buying melee supplies")
+        : _training.Pending ? "training" : _ready ? "workshop" : "initialize";
     public string? Failure { get; private set; }
     public double? WhereMaxMetres => null;
     public long Unmatched => 0;
@@ -109,13 +121,14 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
         }
 
         runner.Tick(session, now);
+        if (_training.Pending && _training.Advance(session, session.SkillTable)) return ScenarioStatus.Running;
         if (_shopping is { } trip)
         {
             if (trip.Step(session, now) == ScenarioStatus.Running) return ScenarioStatus.Running;
             trip.Cancel();
             _shopping = null;
-            _shopAfter = now + BuffBotRule.HourSeconds;
-            log.Info("wren", $"pack trip: {trip.Summary}, {Mage.PackLayout.SidePacks(state).Count} side packs held");
+            _shopAfter = now + (trip.Failure is null && trip.Bought > 0 ? 30 : BuffBotRule.HourSeconds);
+            log.Info("wren", $"trip to {trip.Order?.Vendor.Name}: {trip.Summary}, {PackLayout.SidePacks(state).Count} side packs held");
             return ScenarioStatus.Running;
         }
 
@@ -167,14 +180,20 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
             {
                 // Let the initial Leadership round finish. Never leave while a transfer is outstanding.
                 if (double.IsNaN(_shopAfter)) _shopAfter = now + BuffBotRule.AnswerSeconds(BuffBotWire.Leadership);
-                if (now >= _shopAfter && WrenStorage.Order(state) is not null && string.IsNullOrEmpty(WrenOffice.Read("job")))
+                var idle = string.IsNullOrEmpty(WrenOffice.Read("job"));
+                if (idle && trainMelee && _training.Advance(session, session.SkillTable)) return ScenarioStatus.Running;
+                if (idle && now >= _shopAfter)
                 {
-                    _shopping = new BotShopTrip(runner.Run, BotPost.Wren.Destination,
-                        BotPost.WalkRange, line => log.Info("wren", line), runner.Dats)
+                    _shopAfter = now + 30;
+                    BotShopOrder? order = WrenStorage.Order(state) is not null ? new(WrenStorage.Shop, WrenStorage.Order)
+                        : _training.Confirmed && q.Level >= VillaSchedule.FromLevel &&
+                          PackLayout.SidePacks(state).Count >= WrenStorage.PackCount ? WrenSupplies.Next(state) : null;
+                    if (order is not null)
                     {
-                        Order = new(WrenStorage.Shop, WrenStorage.Order),
-                    };
-                    return ScenarioStatus.Running;
+                        _shopping = new BotShopTrip(runner.Run, BotPost.Wren.Destination,
+                            BotPost.WalkRange, line => log.Info("wren", line), runner.Dats) { Order = order };
+                        return ScenarioStatus.Running;
+                    }
                 }
 
                 BotPost.Wren.FaceWhenIdle(walker.Controller);
@@ -186,14 +205,18 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
 
     private ActionHandle? Spend(PlayerQualities q, IActionApi actions)
     {
-        if (NextSpend(q, xp) is not { } pick) return null;
-        return pick.Attribute ? actions.RaiseAttribute(pick.Id, pick.Cost, ActionSource.Host)
-            : actions.RaiseSkill(pick.Id, pick.Cost, ActionSource.Host);
+        if (NextSpend(q, xp, trainMelee) is not { } pick) return null;
+        return pick.Kind switch
+        {
+            Stat.Attribute => actions.RaiseAttribute(pick.Id, pick.Cost, ActionSource.Host),
+            Stat.Vital => actions.RaiseVital(pick.Id, pick.Cost, ActionSource.Host),
+            _ => actions.RaiseSkill(pick.Id, pick.Cost, ActionSource.Host),
+        };
     }
 
     internal const uint LeadershipLimit = 100_000_000;
 
-    internal static (uint Id, bool Attribute, uint Cost)? NextSpend(PlayerQualities q, XpTableData xp)
+    internal static (uint Id, MageStatKind Kind, uint Cost)? NextSpend(PlayerQualities q, XpTableData xp, bool trainMelee = true)
     {
         if (q.AvailableExperience <= 0) return null;
         // Wren starts at zero XP. Count each incoming point once across small awards and reconnects.
@@ -205,36 +228,44 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
             var budget = Math.Min(q.TotalExperience / 4, LeadershipLimit);
             var target = Math.Min(budget, xp.SpecializedSkillXpList[leadership.Ranks + 1]);
             if (target > leadership.Experience)
-                return (Leadership, false, (uint)Math.Min(q.AvailableExperience, target - leadership.Experience));
+                return (Leadership, Stat.Skill, (uint)Math.Min(q.AvailableExperience, target - leadership.Experience));
         }
 
-        (uint Id, bool Attribute, uint Cost, double Score)? best = null;
-        foreach (var (id, attribute, weight) in Priorities)
+        (uint Id, MageStatKind Kind, uint Cost, double Score)? best = null;
+        foreach (var (id, kind, weight, cap) in Priorities)
         {
             if (id == Leadership && buildingLeadership) continue;
+            if (cap > 0 && (!trainMelee || q.Level < VillaSchedule.FromLevel)) continue;
             uint spent;
             IReadOnlyList<uint> costs;
             int rank;
-            if (attribute && q.TryGetAttribute(id, out var a))
+            if (kind == Stat.Attribute && q.TryGetAttribute(id, out var a))
             {
                 spent = a.Experience;
                 costs = xp.AttributeXpList;
                 rank = (int)a.Ranks;
             }
-            else if (!attribute && q.TryGetSkill(id, out var s))
+            else if (kind == Stat.Vital && q.TryGetVital(id, out var v))
+            {
+                spent = v.Experience;
+                costs = xp.VitalXpList;
+                rank = (int)v.Ranks;
+            }
+            else if (kind == Stat.Skill && q.TryGetSkill(id, out var s) && s.AdvancementClass >= HeadlessCharacter.TrainedSkill)
             {
                 spent = s.Experience;
                 costs = s.AdvancementClass == HeadlessCharacter.SpecializedSkill ? xp.SpecializedSkillXpList : xp.TrainedSkillXpList;
                 rank = s.Ranks;
             }
             else continue;
+            if (cap > 0 && rank >= cap) continue;
             if (rank + 1 >= costs.Count || costs[rank + 1] <= spent) continue;
             var cost = costs[rank + 1] - spent;
             var score = (double)costs[rank + 1] / weight;
             if (cost <= q.AvailableExperience && (best is null || score < best.Value.Score))
-                best = (id, attribute, cost, score);
+                best = (id, kind, cost, score);
         }
 
-        return best is { } pick ? (pick.Id, pick.Attribute, pick.Cost) : null;
+        return best is { } pick ? (pick.Id, pick.Kind, pick.Cost) : null;
     }
 }

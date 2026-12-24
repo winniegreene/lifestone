@@ -13,6 +13,36 @@ namespace Lifestone.Client.Tests.Session;
 public sealed class WrenStorageTests
 {
     [Fact]
+    public void Field_shopping_uses_her_cash_and_rechecks_the_kit_after_each_purchase()
+    {
+        var rig = new VendorRig(9560);
+        rig.Tick();
+        var purchases = new List<uint>();
+        var coins = 9560;
+        for (var i = 0; i < 12 && WrenSupplies.Next(rig.State) is { } visit; i++)
+        {
+            var request = WrenSupplies.Order(rig.State, visit.Vendor)!;
+            Assert.False(request.ChangeNotes);
+            coins -= request.CataloguePrice!.Value * request.Count;
+            Assert.True(coins >= 0);
+            purchases.Add(request.Wcid);
+            for (var j = 0; j < request.Count; j++)
+            {
+                var id = rig.NextGuid();
+                rig.Arrive(id, request.WareName!, request.Wcid, 0x80, 10);
+                rig.Put(id);
+            }
+            rig.Coins(coins);
+            rig.Tick();
+        }
+        Assert.Equal([628u, 377u, 331u, 91u, 46u, 42u, 63u, 84u, 89u, 38u, 59u], purchases);
+        Assert.Null(WrenSupplies.Next(rig.State));
+        var broke = new VendorRig(0);
+        broke.Tick();
+        Assert.Null(WrenSupplies.Next(broke.State));
+    }
+
+    [Fact]
     public void Caster_reserve_opens_at_twenty_only_on_paired_climbs()
     {
         Assert.False(WrenCasters.Active(true, 19));

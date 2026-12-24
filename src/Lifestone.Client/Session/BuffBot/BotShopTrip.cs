@@ -15,10 +15,10 @@ using Lifestone.ServerTools;
 namespace Lifestone.Client.Session.BuffBot;
 
 /// <summary>A single vendor stop. Recompute the order from the live inventory after walking there.</summary>
-internal sealed record BotShopOrder(GroundVendor Vendor, Func<GameState, VendorBuyRequest?> Request);
+internal sealed record BotShopOrder(GroundVendor Vendor, Func<GameState, VendorBuyRequest?> Request, int MaxLines = 1);
 
 /// <summary>
-/// Walk from the post to a vendor, buy once and return even after a refusal. Koji buys tapers from Cindrue
+/// Walk from the post to a vendor, buy the requested wares and return even after a refusal. Koji buys tapers from Cindrue
 /// (docs/session.md section 176). Wren supplies a pack order for Renald.
 /// </summary>
 /// <param name="walk">The journey's walker.</param>
@@ -45,7 +45,7 @@ internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, 
     private string _ware = BuffBotWire.TaperName;
 
     /// <summary>The trip in one line, for the log and the desk.</summary>
-    public string Summary => Failure ?? string.Create(CultureInfo.InvariantCulture, $"bought {Bought} {_ware}");
+    public string Summary => Failure ?? string.Create(CultureInfo.InvariantCulture, $"bought {Bought} {(Order?.MaxLines > 1 ? "items" : _ware)}");
 
     /// <summary>Drops the walk in hand (the run ends with the trip unfinished).</summary>
     public void Cancel()
@@ -133,33 +133,34 @@ internal sealed class BotShopTrip(Func<IGameSessionView, TravelRequest, double, 
             yield break;
         }
 
-        var request = Order is null
-            ? new VendorBuyRequest(vendor, BuffBotWire.TaperWcid, Math.Max(1, BuffBotWire.RestockTo - GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid)))
+        // A field kit can need several distinct wares. Re-read stock after each confirmed purchase.
+        var ordered = new HashSet<uint>();
+        for (var i = 0; i < (Order?.MaxLines ?? 1); i++)
+        {
+            var request = Order is null
+                ? new VendorBuyRequest(vendor, BuffBotWire.TaperWcid, Math.Max(1, BuffBotWire.RestockTo - GearInventory.CountOf(S.State, [], BuffBotWire.TaperWcid)))
+                {
+                    VendorName = name,
+                    WareName = BuffBotWire.TaperName,
+                    PartialAllowed = true,
+                    MergeAfter = true,
+                }
+                : Order.Request(S.State);
+            if (request is null || !ordered.Add(request.Wcid)) yield break;
+
+            _ware = request.WareName ?? "items";
+            var result = new VendorBuyResult();
+            foreach (var h in VendorCounter.Buy(S, request, result, new VendorCounterHost("restock", Log, Until, () => PackView.MainPackFree(S.State)))) { yield return h; }
+
+            Bought += result.Bought;
+            if (!result.Ok)
             {
-                VendorName = name,
-                WareName = BuffBotWire.TaperName,
-                PartialAllowed = true,
-                MergeAfter = true,
+                Fail($"the buy: {result.Refusal}: {result.Why}");
+                yield break;
             }
-            : Order.Request(S.State);
-        if (request is null)
-        {
-            Log("no purchase needed after the walk");
-            yield break;
+
+            Log(result.Why);
         }
-
-        _ware = request.WareName ?? "items";
-        var result = new VendorBuyResult();
-        foreach (var h in VendorCounter.Buy(S, request, result, new VendorCounterHost("restock", Log, Until, () => PackView.MainPackFree(S.State)))) { yield return h; }
-
-        Bought = result.Bought;
-        if (!result.Ok)
-        {
-            Fail($"the buy: {result.Refusal}: {result.Why}");
-            yield break;
-        }
-
-        Log(result.Why);
     }
 
     // The first thing that went wrong is the trip's failure.

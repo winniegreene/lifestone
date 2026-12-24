@@ -201,7 +201,8 @@ public static class JourneyStations
     /// <summary><paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="StationSpec.BesideBot"/>, the lines of the bot's profile of that word are left to the round; a word the bot does not know fails at once by name.</summary>
     /// <param name="spec">The buff station's spec.</param>
     /// <param name="options">The station's buff options so far.</param>
-    internal static Mage.BuffOptions BesideBotOptions(StationSpec spec, Mage.BuffOptions options)
+    /// <param name="character">The recipient whose round Koji will cast.</param>
+    internal static Mage.BuffOptions BesideBotOptions(StationSpec spec, Mage.BuffOptions options, string? character = null)
     {
         if (spec.BesideBot is not { } word)
         {
@@ -209,7 +210,8 @@ public static class JourneyStations
         }
 
         var profile = BuffBotWire.ProfileOf(word) ?? throw new ArgumentException($"the buff spec's BesideBot '{word}' names no profile of the buff bot", nameof(spec));
-        return options with { LeftToBot = profile.Lines.Select(l => l.Line).ToHashSet(StringComparer.Ordinal) };
+        var round = BuffBotWire.ForRecipient(profile, character);
+        return options with { LeftToBot = round.Lines.Select(l => l.Line).ToHashSet(StringComparer.Ordinal) };
     }
 
     /// <summary>
@@ -844,7 +846,6 @@ public static class JourneyStations
             }
 
             options = FieldOptions(spec, options, _fight.GroundProfile); // M6 14 (m6-banes): a pass in the ground leaves the banes of damage its creatures do not deal to the pass at home
-            options = BesideBotOptions(spec, options); // the owner, 2026-11-22: a pass beside the bot's round leaves the round's lines to it
 
             // The fighters' buff has no gear step (gear=n/a, P5a C4): the mage's gear token is not judged for them.
             IReadOnlyList<string> unjudged = fighter is null ? HostOnlyProblems : [.. HostOnlyProblems, "gear=n/a"];
@@ -861,9 +862,10 @@ public static class JourneyStations
                     log = c.Log;
                     sounds = c.Runners as IJourneyServerSounds; // D27's judge: the Godot host counts the F750 sounds as the retired login-buff leg did (P5b-R4)
                     soundsBefore = sounds?.ServerSounds ?? 0;
+                    var pass = BesideBotOptions(spec, options, c.Character);
                     return fighter is not null
-                        ? new BuffScenario(fighter, c.Spells, options, c.Log, endSession: false) { EndPass = endPass }
-                        : new BuffScenario(c.Spells, KitAccount(c.Log), options, c.Log, endSession: false, bars: new MageSpellBars(c.Log), noGrant: true, ground: _fight.GroundProfile, profile: _plan.BuffProfile) { EndPass = endPass }; // M5 3 F2 (closes 3-R3, DoD 6): the buff's gear stage verifies the journey ground's kit and sends no grant
+                        ? new BuffScenario(fighter, c.Spells, pass, c.Log, endSession: false) { EndPass = endPass }
+                        : new BuffScenario(c.Spells, KitAccount(c.Log), pass, c.Log, endSession: false, bars: new MageSpellBars(c.Log), noGrant: true, ground: _fight.GroundProfile, profile: _plan.BuffProfile) { EndPass = endPass }; // M5 3 F2 (closes 3-R3, DoD 6): the buff's gear stage verifies the journey ground's kit and sends no grant
                 },
                 s => ((BuffScenario)s).VerdictFields() + judgesReported,
                 (s, status) =>
