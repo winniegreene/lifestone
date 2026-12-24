@@ -3,7 +3,9 @@ using Lifestone.Client.Session;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Recording;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
@@ -30,8 +32,9 @@ internal sealed class WindRig
     /// <param name="hunt">True: the rest before a pull asks; false: the vitals keeper.</param>
     /// <param name="known">The spells his book holds.</param>
     /// <param name="kits">The uses of his kit; 0: he holds none.</param>
+    /// <param name="met">True: he has fought a creature here before.</param>
     /// <param name="file">More lines of his settings file.</param>
-    public WindRig(bool hunt, uint[] known, int kits = 20, params string[] file)
+    public WindRig(bool hunt, uint[] known, int kits = 20, bool met = true, params string[] file)
     {
         (_hunt, _uses) = (hunt, kits);
         P = new SwordsmanPassRig(Sheet(), known: known, worn: []);
@@ -42,6 +45,9 @@ internal sealed class WindRig
         var h = P.R.H.R;
         h.Reducer.OnPlayerTeleport(h.Context, new PlayerTeleportMsg(2));
         h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(ActionHarness.Amy, 1, 2, 2, 1, cell: 0x7F7F0101, x: 60));
+        h.Reducer.ApplyLocal(new RecordingNotice(SessionNotices.LoginCompleteSent, 0, null));
+        P.R.H.Unhide(5000);
+        P.R.Tick();
         if (kits > 0)
         {
             Kit = P.Hands.Give(SwordsmanSheet.HealingKit with { Flags = Remedies.HealerFlag, Ints = new Dictionary<uint, int> { [89] = 2, [90] = 50, [91] = 20, [92] = kits } });
@@ -58,6 +64,15 @@ internal sealed class WindRig
         }
 
         _ = ThreatBoard.For(P.View); // it hears an attack from its first use on
+        if (met)
+        {
+            // it is dead, and he knows what the blows of its kind take
+            var skulker = ReducerHarness.Create(0x80007001, ReducerHarness.Stamps(), ReducerHarness.Position(0x7F7F0101, 70), name: "Drudge Skulker", itemType: 0x10);
+            h.Reducer.OnCreateObject(h.Context, skulker with { Weenie = skulker.Weenie with { WeenieClassId = 7, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
+            Assert.InRange(Wind.LargestBlow(P.View, P.Now), 1, 30);
+            h.Reducer.OnDeleteObject(h.Context, new DeleteObjectMsg(0x80007001, 1));
+        }
+
         P.Hands.Ops.Clear();
     }
 

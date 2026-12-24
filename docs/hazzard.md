@@ -27,10 +27,10 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
-| Casts in the field | yes | no: his own buffs alone, with sword and shield put away ("His own buffs") |
+| Casts in the field | yes | no: his own buffs and the spell for his stamina alone, with sword and shield put away ("His own buffs", "His stamina") |
 | Heals in the field | Heal Self, drains and health drinks | healing kits and drinks ("How he stays alive") |
 | Way home | Lifestone Recall | the /lifestone command |
-| Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75% |
+| Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75%; the spell shortens it ("His stamina") |
 | Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
 
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
@@ -455,15 +455,79 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
-  under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
-  her mana, and he has no mana half. What ends it early, a hit or a creature in sight, holds until he is on his feet. A
-  creature that he leaves alone ("How many at once", above) ends none: he rests beside it on his feet. For one that is only
-  too much for now he rests from anywhere under the third line, until he would outlast it or both are back there.
+  under the other two. A mage's rest follows her ground and her mana, and he has no mana half. What ends it early, a hit or a
+  creature in sight, holds until he is on his feet. A creature that he leaves alone ("How many at once", above) ends none: he
+  rests beside it on his feet. For one that is only too much for now he rests from anywhere under the third line, until he
+  would outlast it or both are back there.
+- **With nothing on him the spell goes first,** then the rest, and a drink only where he may not lie down
+  (`StaminaWays.Choose`). The rest before a pull and the vitals keeper of every walk, trip and quest ask the same rule. Below.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
-  the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
+  the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none. With nothing left to drink the
+  spell goes where the race calls for it. Below.
 - **Whether he can win** counts it, for a group before he goes to it and for the creatures on him now ("How many at once",
   above). The stamina drinks in his pack count too, each with its seconds, in which he neither swings nor heals
-  (`RaceStamina.Drinks`). The way home is priced with the stamina that is left for it.
+  (`RaceStamina.Drinks`), and the spell where it decides (`RaceStamina.Spell`). The way home is priced with the stamina that
+  is left for it.
+
+**He turns health into stamina, heals himself and fights on** (`SecondWind`; `stamina_from_health` in the settings file, on
+unless it says off). Health to Stamina Self takes half his health, up to the level's cap, and gives it back as stamina
+(`WorldObject_Magic.cs` `HandleCastSpell_Transfer`; the rows of `ace_world.spell` are in `BuffStatMods.HealthToStamina`).
+
+- **The move between fights:** the wand in his hand, the spell, again while it still pays, sword and shield back, then healing
+  kits until his health is at 85%, or at the vitals keeper's own line on a walk. With the wand still in his hand Heal Self
+  goes in place of a kit where it heals more a second, the stamina a kit costs counted, and the mana pays the next cast too.
+- **When.** Where his own buffs may be cast: nothing that can attack him within 24 m and no attack heard for 10 s
+  (`SwapQuiet`). A rest that begins sooner waits for that on his feet. An attack in the middle ends the move: the cast in
+  flight finishes, and sword and shield come back.
+- **Which level.** The one that spares the most seconds of rest for each point of mana, its chance and what a fizzle costs
+  counted (`StaminaWays.Pick`). Mana is what runs out over an hour, so the first level, with 4.5 stamina for a point of
+  mana, goes until half his health is well over its cap of 50. None is cast that would leave him no more health than the
+  largest blow of the creatures he saw here, or saw last, as he fights with his shield (`SecondWind.LargestBlow`). Before he
+  has seen any he casts none.
+- **Mana.** The lines of his own that are due have it first (`BuffPasses.ManaOwed`), and the log says when they stop the
+  spell.
+- **Before a kit** on a walk, where his stamina is under a fifth of the health he misses: a kit takes that much of it, and at
+  none it heals nothing.
+- **What it takes is no hit.** `OwnHealthSpent` keeps the count. The health trend adds it back. The emergency line, the guard,
+  the retreat, the survival layer and the race read the health he had before, until it is healed or something attacks him:
+  from then on they read his health as it is.
+- **Without** the spell, the wand, the components, the mana or the room in the pack he rests as described above. After a swap
+  or a cast that failed the next try waits 60 s.
+
+With his own buffs, a full bar of health and mana, none of stamina and a Handy Healing Kit (the simulator's `her` and
+`matchup`; the largest blow is Tusker Crimsonback's at 12, Tusker Redeemer's at 20 and 30, Tusker Guard's at 40 and 60):
+
+| Level | Health | Largest blow | Cast | Takes, gives | Seconds with hands and heal | A rest for the same |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12 | 48 | 43 | none: it would leave him 24 | | | |
+| 20 | 92 | 29 | I | 46, 41 | 5.0 | 17.7 s |
+| 30 | 132 | 23 | I | 50, 45 | 4.6 | 19.4 s |
+| 40 | 158 | 24 | I | 50, 45 | 4.4 | 19.4 s |
+| 60 | 194 | 19 | II | 97, 97 | 5.6 | 43.1 s |
+
+A model of the hour at level 30, with the 0.97 stamina a second that a live hunt there took, has him fight for 72% of it with
+the spell and for 63% with the rest alone, in 36 casts.
+
+**In a fight the race decides.** With his bar empty his defense counts as 0 and no kit heals him. The cast costs him the
+seconds without his shield, half his health, and leaves him the kits again. `RaceStamina.Walk` walks the fight without the
+spell; only where he falls that way and lives to the last kill with it does the guard call for it (`SecondWind.Call`), in a
+hunt and on a walk alike, and it counts as few casts as do that. `FieldStamina` then begins it as his stamina is spent: one
+cast, of the level that gives the most stamina for each second of open hands, no kit in the move. Where he lives through the
+last kills on an empty bar he swings on, which is quicker and safer.
+
+A model of 3,000 fights a cell, stamina at 1 and nothing to drink, against the creatures of the table above with the
+simulator's rates; the percentage he dies in when he swings on, casts, or goes home by /lifestone:
+
+| His own buffs, full health | One on him | Two | Three |
+| --- | --- | --- | --- |
+| 12 | 97, never castable, 83 | 99 and more in every way | 99 and more |
+| 20 | 97, **45**, 58 | lost in every way | lost |
+| 30 | **0.8**, 2.4, 5.1 | 73, **24**, 33 | 100, 76, **67** |
+| 40 | **1.9**, 4.0, 32.6 | 97, **47**, 84 | 100, 99, 98.5 |
+| 60 | **0**, 0.2, 1.3 | **0**, 3.5, 13.7 | **1.9**, 19, 37 |
+
+Under the buff bot's round, from full health, he dies in at most 1.6% of them by swinging on, at every level and count of
+the table. A cast wins there only at level 12 against three, from 85% of his health or less: 2.3% against 5.3%.
 
 **The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:

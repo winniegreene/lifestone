@@ -70,6 +70,16 @@ public sealed class RaceStaminaTests
         }
     }
 
+    /// <summary>One cast and 20 s of swings leave him 5.5 s with an empty bar, which he lives through at 10 a second from 80 health. A second cast in their place would leave him 25, and a largest hit takes 20.</summary>
+    [Fact]
+    public void It_counts_no_more_casts_than_he_needs()
+    {
+        var cost = new StaminaCost(127.5, 0, 10, 25.5) { InPeace = new BlowsInPeace(4, 10, 30), WithStamina = 1 };
+        var walk = (new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, 7, 3, 0) }).Walk(230, 10, 20, 0, 0, 1, 25.5);
+
+        Assert.Equal((1, 28.5, Lasts), (walk.Casts, Math.Round(walk.KillSeconds, 9), walk.FallsAt));
+    }
+
     [Theory] // one of 20 s, with stamina for the half: his drinks, what one gives, what the attacks take a second; when he has none left, when it falls, how long he lives
     [InlineData(1, 10, 0, Lasts, 23, Lasts)] // he drinks for 3 s and has what the other half takes
     [InlineData(1, 4, 0, 17, 29, 22.75)] // 4 s more of it, and the last 6 take 12

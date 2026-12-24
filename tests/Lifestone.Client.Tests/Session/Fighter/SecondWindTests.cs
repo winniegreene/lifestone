@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Autopilot;
@@ -47,12 +48,13 @@ public sealed class SecondWindTests
     [InlineData("no mana", "takes 10 mana, and 9 is free")]
     [InlineData("no wand", "no caster")]
     [InlineData("no room", "free pack slots are needed")]
+    [InlineData("no creature met", "he has seen no creature yet whose blows are known")]
     [InlineData("off", null)]
     public void Without_what_it_needs_he_rests_as_ever(string lacks, string? said)
     {
         foreach (var hunt in new[] { true, false })
         {
-            var rig = new WindRig(hunt, lacks == "no spell" ? [WindRig.HealSelf] : [WindRig.First], file: lacks == "off" ? ["stamina_from_health = off"] : []);
+            var rig = new WindRig(hunt, lacks == "no spell" ? [WindRig.HealSelf] : [WindRig.First], met: lacks != "no creature met", file: lacks == "off" ? ["stamina_from_health = off"] : []);
             if (lacks == "no mana")
             {
                 rig.P.Caster.SetVitals(9, 0);
@@ -170,6 +172,35 @@ public sealed class SecondWindTests
         }));
         Assert.True(lowest < before);
         Assert.Equal(0.0, fell, 6);
+    }
+
+    /// <summary>
+    /// The same beside the vitals guard, from a health at which a cast leaves him under every line: the guard holds him for no heal, sends him nowhere and reads no fall in its race, and no emergency and no cut of a rest is in the
+    /// log. The same health after a hit is the guard's at once. On a walk his health was due too, and with no stamina a kit heals nothing: the spell goes first there as well.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_he_gives_wakes_no_guard(bool hunt)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        rig.P.Caster.SetHealth(WindRig.Health * 6 / 10);
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        var guard = new AutopilotVitalsGuard(rig.P.Caster.Table, ground, new AutopilotOptions(), 0.9, new HostileWatch(rig.P.View, ground, 20), rig.P.R.H.Log);
+        var (woken, lowest) = (0, WindRig.Health);
+        bool Wakes() => guard.Step(rig.P.View, rig.P.Now, "travel") || guard.Holding || guard.RaceLost || guard.NothingPaid;
+        Assert.True(rig.Run(() => rig.Wind.Moves > 0, each: () =>
+        {
+            woken += Wakes() || (guard.Race(rig.P.View, rig.P.Now, out _, out var race) && (race.Falling || race.Losing || race.Lost)) ? 1 : 0;
+            lowest = Math.Min(lowest, rig.Vital(MageTemplate.MaxHealth, out _));
+        }));
+        Assert.True(lowest * 100 < WindRig.Health * 40, $"never under {lowest}");
+        Assert.Equal((0, hunt ? 2 : 0, 0), (woken, rig.Lines("emergency: "), rig.Lines("health fell"))); // the hunt's two are of the health he began with: its line, and a kit that heals nothing at no stamina
+        Assert.Equal(0, rig.Fight?.PullRestsCut ?? 0);
+
+        rig.P.Caster.SetHealth(lowest);
+        rig.Hit();
+        Assert.True(rig.Run(Wakes, 5), "the guard does nothing for the same health after a hit");
     }
 
     /// <summary>

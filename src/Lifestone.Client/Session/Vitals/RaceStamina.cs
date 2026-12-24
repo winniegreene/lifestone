@@ -55,9 +55,6 @@ public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, dou
 /// <param name="OnHim">All that are on him, together.</param>
 public readonly record struct RaceStamina(double Now, double Most, double BackPerSecond, StaminaCost OnHim)
 {
-    /// <summary>The share of what a healing kit gives that it takes of his stamina (<c>Healer.GetHealAmount</c>).</summary>
-    private const double KitShare = 1 / 5.0;
-
     /// <summary>What he can drink of it in the fight: one as the last of his stamina goes (<see cref="StaminaNeed"/>).</summary>
     public StaminaDrinks Drinks { get; init; }
 
@@ -66,8 +63,8 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
 
     /// <summary>
     /// The fight walked kill by kill: they fall one after another, each after its share of the kills' seconds. His health lasts while it holds two things. All of them hitting him to the end leave him a largest hit: that is the
-    /// margin for bad luck. And as they fall he keeps, at every moment, the health the way out needs from those that still stand. The spell counts only where he falls without it and lives to the last kill with it: with his bar
-    /// empty he often kills sooner than a cast takes, and a cast costs him his shield and half his health.
+    /// margin for bad luck. And as they fall he keeps, at every moment, the health the way out needs from those that still stand. The spell counts only where he falls without it and lives to the last kill with it, with as few
+    /// casts as do that: with his bar empty he often kills sooner than a cast takes, and a cast costs him his shield and half his health.
     /// </summary>
     /// <param name="health">His health.</param>
     /// <param name="incoming">The damage a second of all of them, with stamina.</param>
@@ -79,13 +76,24 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     public StaminaWalk Walk(double health, double incoming, double largest, double wayOut, double heal, int attackers, double killSeconds)
     {
         var without = WalkWith(health, incoming, largest, wayOut, heal, attackers, killSeconds, 0);
-        if (Spell.Count <= 0 || !double.IsFinite(killSeconds) || double.IsPositiveInfinity(without.FallsAt))
+        if (double.IsFinite(killSeconds) && !double.IsPositiveInfinity(without.FallsAt))
         {
-            return without;
+            for (var casts = 1; casts <= Spell.Count; casts++)
+            {
+                var with = WalkWith(health, incoming, largest, wayOut, heal, attackers, killSeconds, casts);
+                if (double.IsPositiveInfinity(with.FallsAt))
+                {
+                    return with;
+                }
+
+                if (with.Casts < casts)
+                {
+                    break; // he finds no use for one more
+                }
+            }
         }
 
-        var with = WalkWith(health, incoming, largest, wayOut, heal, attackers, killSeconds, Spell.Count);
-        return double.IsPositiveInfinity(with.FallsAt) ? with : without;
+        return without;
     }
 
     private StaminaWalk WalkWith(double health, double incoming, double largest, double wayOut, double heal, int attackers, double killSeconds, int spells)
@@ -100,7 +108,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
             var rest = 1.0; // the part of this kill that is still to do
             while (rest > 0)
             {
-                var drain = struck + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heal, incoming * share) * KitShare);
+                var drain = struck + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heal, incoming * share) * FieldHeal.StaminaShare);
                 if (left <= 0 && drinks > 0)
                 {
                     drinks--;
@@ -115,7 +123,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
                     casts++;
                     Pass(Spell.Seconds, Math.Max(incoming, OnHim.InPeace.AtNone), share, 0); // with the caster in his hand he has as little to stop a blow with as in peace mode
                     heal = Math.Max(heal, Spell.HealPerSecond);
-                    (margin, course, left) = (margin - takes, course - takes, gives - (heal > 0 ? takes * KitShare : 0)); // the kits that repay it take their share of the gift
+                    (margin, course, left) = (margin - takes, course - takes, gives - (heal > 0 ? takes * FieldHeal.StaminaShare : 0)); // the kits that repay it take their share of the gift
                     incoming *= casts == 1 && Now <= 0 && OnHim is { Incoming: > 0, WithStamina: > 0 } ? Math.Min(1, OnHim.WithStamina / OnHim.Incoming) : 1; // read with his bar empty, it is what they deal at none
                     continue;
                 }

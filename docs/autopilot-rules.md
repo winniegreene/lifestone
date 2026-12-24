@@ -114,6 +114,9 @@ its figures are [hazzard.md](hazzard.md).
 - **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and
   shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs,
   mana potions or a scroll: a visit made for another reason buys them.
+- **He turns health into stamina, heals himself and fights on** (the owner), once he has Healing and Life Magic.
+  Between fights the spell goes before a rest, and a rest before a drink. In a fight it goes only where he would fall without
+  it and wins with it ("His stamina").
 - **A healing kit stays with him,** since his Healing is trained ([pack-rules.md](pack-rules.md)).
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 

@@ -70,9 +70,6 @@ public sealed class SecondWind
     /// <summary>The seconds that a call of the race stands: while he loses health it is read again every quarter of a second.</summary>
     private const double CallSeconds = 2;
 
-    /// <summary>What a kit takes of his stamina for each point it heals (<c>Healer.GetHealAmount</c>).</summary>
-    private const double KitStamina = 1 / 5.0;
-
     private static readonly ConditionalWeakTable<GameState, SecondWind> PerSession = [];
 
     private readonly List<WindLevel> _levels = [];
@@ -147,23 +144,29 @@ public sealed class SecondWind
     /// <summary>How many moves are over.</summary>
     public int Moves { get; private set; }
 
-    /// <summary>The largest blow he may take here as he fights: of the kinds seen in this landblock, since his shield is back before one that comes from outside <see cref="VitalsKeeper.QuietMetres"/> reaches him.</summary>
+    /// <summary>
+    /// The largest blow he may take here as he fights, since his shield is back before a creature from outside <see cref="VitalsKeeper.QuietMetres"/> reaches him: of the kinds seen in this landblock, and until it shows him one, of
+    /// those he saw last. 0 when he has seen none.
+    /// </summary>
     public double LargestBlow(IGameSessionView session, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state = session.State;
-        if (state.Self.Position is { } here && here.CellId >> 16 is var landblock && landblock != _landblock)
-        {
-            _landblock = landblock;
-            _kinds.Clear();
-        }
-
+        var landblock = (state.Self.Position?.CellId ?? 0) >> 16;
         foreach (var o in state.Objects.All)
         {
-            if (HostileCreatureFeed.IsHostile(o, state.Self.Guid))
+            if (!HostileCreatureFeed.IsHostile(o, state.Self.Guid))
             {
-                _ = _kinds.Add((o.Weenie.WeenieClassId, o.Name ?? "creature"));
+                continue;
             }
+
+            if (landblock != _landblock)
+            {
+                _landblock = landblock;
+                _kinds.Clear();
+            }
+
+            _ = _kinds.Add((o.Weenie.WeenieClassId, o.Name ?? "creature"));
         }
 
         _line ??= new LiveFightLine { Times = CreatureAttackTimes.For(session.Dats) };
@@ -596,11 +599,18 @@ public sealed class SecondWind
             return null;
         }
 
+        var blow = LargestBlow(session, now);
+        if (blow <= 0)
+        {
+            why = "he has seen no creature yet whose blows are known, so he cannot tell how much health to keep";
+            return null;
+        }
+
         var owed = passes.ManaOwed(now);
         var multipliers = VitalsPolicy.RegenMultipliers(q);
         var lying = PullRestRule.HealthStance(RestPosture.Lie);
         var (healSeconds, healStamina) = HealCost(state, health, healthMax, staminaMax, mana - owed, VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health));
-        var input = new WindInput(health, stamina, staminaMax, mana - owed, LargestBlow(session, now), VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : _handSeconds) { InFight = inFight };
+        var input = new WindInput(health, stamina, staminaMax, mana - owed, blow, VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : _handSeconds) { InFight = inFight };
         var pick = StaminaWays.Pick(_levels, in input, out why);
         if (pick is null && owed > 0 && StaminaWays.Pick(_levels, input with { Mana = mana }, out _) is not null)
         {
@@ -630,7 +640,7 @@ public sealed class SecondWind
     {
         if (KitPerSecond(state, health / 2, healthMax, staminaMax) is > 0 and var kit)
         {
-            return (1 / kit, KitStamina);
+            return (1 / kit, FieldHeal.StaminaShare);
         }
 
         return BestHealSelf(state, healthMax - (health / 2), mana - _levels[0].Info.BaseMana) is { PerSecond: > 0 } heal ? (1 / heal.PerSecond, 0) : (regen > 0 ? 1 / regen : double.PositiveInfinity, 0);
@@ -683,7 +693,7 @@ public sealed class SecondWind
 
         var rest = VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, PullRestRule.HealthStance(RestPosture.Lie), VitalsPolicy.RegenMultipliers(q).Stamina);
         var kit = KitPerSecond(state, health, max, stamina);
-        var withKit = kit > 0 ? (1 / kit) + (KitStamina / rest) : double.PositiveInfinity;
+        var withKit = kit > 0 ? (1 / kit) + (FieldHeal.StaminaShare / rest) : double.PositiveInfinity;
         return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now) - _pick.Level.Info.BaseMana) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
     }
 

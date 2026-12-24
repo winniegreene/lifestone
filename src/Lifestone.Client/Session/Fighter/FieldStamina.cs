@@ -84,9 +84,9 @@ internal sealed class FieldStamina(ILogSink log, string category)
             return _casts = wind.Step(session, clock);
         }
 
-        var settles = _pack.Pending;
-        if (_pack.Step(session, clock, default, "stamina") || settles || !wind.Called(clock))
+        if (StaminaWays.Choose(onHim: true, spell: wind.Called(clock), rest: false, drink: _pack.Pending || Choice(session, clock) is not null) != StaminaWay.Spell)
         {
+            _ = _pack.Step(session, clock, default, "stamina");
             return _pack.Pending;
         }
 

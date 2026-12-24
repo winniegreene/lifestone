@@ -1011,6 +1011,11 @@ public sealed partial class VitalsKeeper
         }
 
         _healActive = true;
+        if (_session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var s, out var sMax) && s < (hMax - h) * FieldHeal.StaminaShare && StaminaLine(sMax).Until is var until && s < until && SpellNow(now) is { } pick)
+        {
+            return TurnsHealth(now, in pick, until, hMax); // a kit would heal little for want of stamina, and the spell's own move heals him
+        }
+
         var at = string.Create(CultureInfo.InvariantCulture, $"health {pct:0}% ({hMax - h} missing; below {_recovery.BelowPercent}%, until {_recovery.UntilPercent}%)");
         if (_fieldHeal.Aside(now) || _fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
         {
@@ -1044,25 +1049,36 @@ public sealed partial class VitalsKeeper
             return FieldStaminaStep(now, s, sMax);
         }
 
-        var wind = SecondWind.Of(_session.State);
-        var read = wind.Look(_session, _spells, _log, now);
-        switch (StaminaWays.Choose(onHim: false, spell: read.Pick is not null, rest: mayRest && !CreatureAwakeNear(), drink: true))
+        var spell = SpellNow(now);
+        switch (StaminaWays.Choose(onHim: false, spell: spell is not null, rest: mayRest && !CreatureAwakeNear(), drink: true))
         {
-            case StaminaWay.Spell when read.Pick is { } pick:
-                if (!StandFirst())
-                {
-                    EndRest(now);
-                    _windRuns = true;
-                    wind.Begin(_session, now, in pick, new WindGoal(until, (uint)Math.Ceiling(hMax * _recovery.UntilPercent / 100.0), "vitals"));
-                }
-
-                return State = VitalsKeeperState.Working;
+            case StaminaWay.Spell when spell is { } pick:
+                return TurnsHealth(now, in pick, until, hMax);
             case StaminaWay.Rest:
-                _standUntil = read.Soon ? now + 1 : _standUntil; // on his feet: the spell goes as soon as the last attack is long enough ago
                 return RestFor(Rest.Stamina, now, at);
             default:
                 return FieldStaminaStep(now, s, sMax);
         }
+    }
+
+    // The level he would cast now, or null. While only the last attack on him is too fresh for it he stays on his feet
+    private WindPick? SpellNow(double now)
+    {
+        var read = SecondWind.Of(_session.State).Look(_session, _spells, _log, now);
+        _standUntil = read.Soon ? now + 1 : _standUntil;
+        return read.Pick;
+    }
+
+    private VitalsKeeperState TurnsHealth(double now, in WindPick pick, uint until, uint hMax)
+    {
+        if (!StandFirst())
+        {
+            EndRest(now);
+            _windRuns = true;
+            SecondWind.Of(_session.State).Begin(_session, now, in pick, new WindGoal(until, (uint)Math.Ceiling(hMax * _recovery.UntilPercent / 100.0), "vitals"));
+        }
+
+        return State = VitalsKeeperState.Working;
     }
 
     private bool _windRuns; // the move is this pass's own
