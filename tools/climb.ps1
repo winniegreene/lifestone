@@ -413,6 +413,9 @@ if ($GameOption.Count -gt 0) {
     }
     foreach ($m in [regex]::Matches($levelUp[$at], '(?<=^-GameArgs:|\s)--[a-z0-9-]+')) { if (-not $own.Contains($m.Value)) { $own[$m.Value] = '' } }
     $why = Get-GameOptionRefusal -GameOption $GameOption -Own $own -Catalog (Get-GameCatalogOptions -RepoRoot $repoRoot) -Rule 'the level up job''s rules'
+    if (-not $why -and -not $SkipCreate -and -not $OneWindow -and ($GameOption -like '--autopilot-buff-bot-turn-file=*')) {
+        $why = '-GameOption --autopilot-buff-bot-turn-file: the first journey of this start plays without a window, which waits for no turn and asks the buff bot at once: give -OneWindow, or -SkipCreate when it has been played'
+    }
     if ($why) { Write-Host "[climb] REFUSED: $why"; exit 1 }
     foreach ($option in $GameOption) { $levelUp[$at] += " $option" }
     $commands.LevelUp = $levelUp
