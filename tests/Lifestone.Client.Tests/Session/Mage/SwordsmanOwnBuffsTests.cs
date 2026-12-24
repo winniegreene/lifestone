@@ -387,6 +387,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
             t.LandRound(sword, 2 * Hour);
         }
 
+        t.LandWornSpells();
         t.Caster.SecondsOf = HerTables.FromDats(fixture.Dats, "hazzard").CastSeconds!;
         t.Caster.CeilingCost = true;
         Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));

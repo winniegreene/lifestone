@@ -29,6 +29,7 @@ internal sealed class SwordsmanPassRig
     /// <summary>A full pool at every frame: more than any maximum in one.</summary>
     private const double ManaForEverything = 1e5;
 
+    private readonly IReadOnlyList<HandItem> _worn;
     private int _seen;
 
     /// <param name="qualities">His sheet; null: the scripted caster's, whose skills land every line.</param>
@@ -76,7 +77,8 @@ internal sealed class SwordsmanPassRig
         Hands = new HandsServer(R);
         View = new RigView(R);
         _seen = R.H.Net.Sends.Count;
-        foreach (var piece in worn ?? SwordsmanSheet.Worn)
+        _worn = worn ?? SwordsmanSheet.Worn;
+        foreach (var piece in _worn)
         {
             Pieces.Add(Hands.Wear(piece));
             Caster.MorePieces.Add(piece.Name);
@@ -184,6 +186,24 @@ internal sealed class SwordsmanPassRig
                 var mod = BuffStatMods.BySpell.TryGetValue(own.Spells[6].Id, out var known) ? known : new BuffStatMod(own.Spells[6].Id, 0x9001, 1, 0.0);
                 var info = Caster.Table[own.Spells[6].Id];
                 R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)bot.SpellId, 1, (ushort)info.Category, 0, info.Power, 0.0, seconds, 0x50000777, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
+            }
+        }
+
+        R.Tick();
+    }
+
+    /// <summary>
+    /// What he wears casts its own spells on him, as the server does when a piece is put on (<c>TryActivateSpells</c>, Player_Inventory.cs 324-370 @95ef426d), without an end (<c>BuildEntry</c>, EnchantmentManager.cs 231-236). His plate's
+    /// are level II of his six attributes. Its Impenetrability is on the piece, where the appraisal shows it.
+    /// </summary>
+    public void LandWornSpells()
+    {
+        foreach (var (guid, piece) in Pieces.Zip(_worn))
+        {
+            foreach (var id in piece.Spells.Where(id => LineOf(id) is { Role: not ProfileRole.ItemBuffArmor }))
+            {
+                var (mod, info) = (BuffStatMods.BySpell[id], Caster.Table[id]);
+                R.Server((p, s) => AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)id, 1, (ushort)info.Category, 0, info.Power, 0.0, -1, guid, 0f, 0f, 0.0, mod.Type, mod.Key, (float)mod.Value, 0)));
             }
         }
 
