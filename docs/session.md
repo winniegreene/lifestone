@@ -10813,6 +10813,12 @@ without it has peridot (1, 5) and steel (8, 10), and the start writes the sectio
 the materials to `SalvageGoals.For(state)` every frame; the loot, the sale, the bank and the villa ask it. `salvage_from_level` (1 to 275) names the level from which the word applies: under it, or before her level is read, the
 word in force is `off` (`SalvageGoals.ModeAt`). The sprint's file has `salvage = on` and 40.
 
+Steel and Green Garnet accept an optional third number for the separate WM4–7 target when the first two specify WM8+.
+For instance, `steel = 8, 16, 6` requests 16 WM8+ bags and six lower bags. Each target closes independently and
+each press uses only matching partials. The [paired workshop](wren.md#salvage-reserve) counts Qwinnie's and
+Wren's full bags by ID and workmanship. Unpaired bank and villa records lack quality and only count toward
+the combined limit for split materials.
+
 **Open materials.** `SalvageGoals.FullBags` counts the bags of 100 units in her packs, in the bot's book
 (`BankBook.Shared`) and in the villa's chests as last seen. A bag's name gives its units (`Salvage (N)`). At the number
 the material is closed: nothing more is picked up or salvaged for it.

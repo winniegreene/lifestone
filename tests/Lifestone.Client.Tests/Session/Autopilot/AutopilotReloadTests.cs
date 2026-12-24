@@ -165,7 +165,7 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
     [Fact]
     public void A_climber_applies_the_saved_profile_on_the_first_decision_without_starting_a_new_job()
     {
-        var live = Open(Legacy, () => Legacy + Collection + "white sapphire = 6, 9\n");
+        var live = Open(Legacy, () => Legacy + Collection.Replace("8, 16", "8, 16, 6", StringComparison.Ordinal) + "white sapphire = 4, 9\ngreen garnet = 8, 6, 2\n");
         var world = new ApWorld(Den, output);
         world.Level(81);
         var scenario = world.Autopilot(new AutopilotOptions().WithSettings(live));
@@ -175,7 +175,9 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
         Assert.True(state.Policy.CheatFree);
         Assert.True(state.Policy.BanksWithBuffBot);
         Assert.True(SalvageGoals.For(state).Acting);
-        Assert.Equal(new SalvageWant(6, 9), SalvageGoals.For(state).Wants[SalvageMaterials.ByName("White Sapphire")!.Id]);
+        Assert.Equal(new SalvageWant(8, 16, 6), SalvageGoals.For(state).Wants[64]);
+        Assert.Equal(new SalvageWant(8, 6, 2), SalvageGoals.For(state).Wants[23]);
+        Assert.Equal(new SalvageWant(4, 9), SalvageGoals.For(state).Wants[SalvageMaterials.ByName("White Sapphire")!.Id]);
         Assert.Equal(80, state.OwnerFigures.MeleeDefenseFromLevel);
     }
 

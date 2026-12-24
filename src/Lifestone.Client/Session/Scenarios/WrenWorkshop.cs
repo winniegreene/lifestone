@@ -88,7 +88,7 @@ internal sealed class WrenWorkshop(ILogSink log)
     }
 
     internal static string Manifest(IEnumerable<WrenStorage.Bag> stock) => string.Join('\n',
-        stock.OrderBy(b => b.Guid).Select(b => FormattableString.Invariant($"{b.Material.Id} {b.Guid}")));
+        stock.OrderBy(b => b.Guid).Select(b => FormattableString.Invariant($"{b.Material.Id} {b.Guid} {b.Workmanship:R}")));
 
     internal ActionHandle? Step(IGameSessionView session, double now)
     {

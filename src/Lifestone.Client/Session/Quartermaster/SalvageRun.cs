@@ -174,11 +174,16 @@ public sealed class SalvageRun
         if (!goals.Acting)
         {
             // Nothing is salvaged, so the first material's items stay: each material is named by itself.
-            foreach (var ofOne in candidates.GroupBy(g => state.Objects.TryGet(g, out var o) ? SalvageRules.MaterialOf(o) : 0u))
+            foreach (var ofOne in candidates.GroupBy(g =>
+            {
+                if (!state.Objects.TryGet(g, out var o)) return (0u, false);
+                var material = SalvageRules.MaterialOf(o);
+                return (material, goals.Wants.GetValueOrDefault(material)?.LowerBags > 0 && o.Weenie.Workmanship < 8);
+            }))
             {
                 if (goals.NextPress(state, [.. ofOne]) is { } would && would.Items.Count(goals.Reported.Add) > 0)
                 {
-                    log(PressLine(state, goals, would) + " (salvage = report: nothing is salvaged)", false);
+                    log(PressLine(state, would) + " (salvage = report: nothing is salvaged)", false);
                 }
             }
 
@@ -190,7 +195,7 @@ public sealed class SalvageRun
             return null;
         }
 
-        var line = PressLine(state, goals, press);
+        var line = PressLine(state, press);
 
         var tool = SalvageGoals.HeldUst(state);
         if (tool == 0)
@@ -199,7 +204,7 @@ public sealed class SalvageRun
         }
 
         log(line, false);
-        return new SalvageRun(goals, press, tool, BagUnitsHeld(state, press.Material), log);
+        return new SalvageRun(goals, press, tool, BagUnitsHeld(state, press), log);
     }
 
     /// <summary>Leaves the run where it stands, the window closed (a hostile came): a press already sent still lands, and the next read sees what is left.</summary>
@@ -287,7 +292,7 @@ public sealed class SalvageRun
                 if (_listed.Count == 0)
                 {
                     // ACE tells of the items' removal before it sends the new bag (its UI queue goes before its Smartbox queue), so the bag is waited for.
-                    if (BagUnitsHeld(session.State, _press.Material) <= _unitsBefore)
+                    if (BagUnitsHeld(session.State, _press) <= _unitsBefore)
                     {
                         if (clock <= _until)
                         {
@@ -321,13 +326,13 @@ public sealed class SalvageRun
         }
     }
 
-    private static int BagUnitsHeld(GameState state, SalvageMaterial material) => SalvageGoals.HeldBags(state, material.Id).Sum(b => b.Units);
+    private static int BagUnitsHeld(GameState state, SalvagePress press) => SalvageGoals.HeldBags(state, press.Material.Id, press.Band).Sum(b => b.Units);
 
-    private static string PressLine(GameState state, SalvageGoals goals, SalvagePress press)
+    private static string PressLine(GameState state, SalvagePress press)
     {
         var what = string.Join(", ", press.Listed.Select(g => Describe(state, g)));
-        var full = SalvageGoals.FullBags(state, press.Material.Id);
-        return string.Create(CultureInfo.InvariantCulture, $"salvage: {press.Material.Name}: {full} of {goals.Wants[press.Material.Id].FullBags} full bags held, banked or stored; {press.Items.Count} item(s) and {press.PartBags.Count} part bag(s) give at least {press.Units} units at her Salvaging {SalvageMaterials.SkillOf(state.Self.Qualities)}: {what}");
+        var full = SalvageGoals.FullBags(state, press.Material.Id, press.Band);
+        return string.Create(CultureInfo.InvariantCulture, $"salvage: {press.Band.Label(press.Material.Name)}: {full} of {press.Band.Target} full bags held, banked or stored; {press.Items.Count} item(s) and {press.PartBags.Count} part bag(s) give at least {press.Units} units at her Salvaging {SalvageMaterials.SkillOf(state.Self.Qualities)}: {what}");
     }
 
     private static string Describe(GameState state, uint guid) =>
@@ -348,7 +353,7 @@ public sealed class SalvageRun
         _goals.Window?.Close();
         _goals.ReadAt = double.NegativeInfinity; // another material may be waiting
         var material = _press.Material;
-        var gained = BagUnitsHeld(state, material) > _unitsBefore;
+        var gained = BagUnitsHeld(state, _press) > _unitsBefore;
         var confirmed = 0;
         foreach (var guid in _press.Items)
         {
@@ -365,12 +370,13 @@ public sealed class SalvageRun
             return State = SalvageRunState.Done;
         }
 
-        var bags = SalvageGoals.HeldBags(state, material.Id);
-        var full = SalvageGoals.FullBags(state, material.Id);
+        var bags = SalvageGoals.HeldBags(state, material.Id, _press.Band);
+        var full = SalvageGoals.FullBags(state, material.Id, _press.Band);
         var part = bags.Where(b => b.Units < SalvageMaterials.BagUnits).Sum(b => b.Units);
-        var want = _goals.Wants.TryGetValue(material.Id, out var w) ? w.FullBags : 0;
-        _log(string.Create(CultureInfo.InvariantCulture, $"salvage: check after: the {_press.Items.Count} item(s) are gone; {material.Name}: {full} of {want} full bags held, banked or stored, {part} units in part bags (bags in her packs: {string.Join(", ", bags.Select(b => b.Units))})"), false);
-        ArmourSetMemory.For(state).Say(AutopilotPlain.Salvaged(material.Name, confirmed, full, want, part));
+        var want = _press.Band.Target;
+        var label = _press.Band.Label(material.Name);
+        _log(string.Create(CultureInfo.InvariantCulture, $"salvage: check after: the {_press.Items.Count} item(s) are gone; {label}: {full} of {want} full bags held, banked or stored, {part} units in part bags (bags in her packs: {string.Join(", ", bags.Select(b => b.Units))})"), false);
+        ArmourSetMemory.For(state).Say(AutopilotPlain.Salvaged(label, confirmed, full, want, part));
         return State = SalvageRunState.Done;
     }
 }

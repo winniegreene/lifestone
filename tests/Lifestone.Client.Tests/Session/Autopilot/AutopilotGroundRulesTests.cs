@@ -417,14 +417,16 @@ public sealed class AutopilotGroundRulesTests
         Assert.Equal(9, s.SalvageWants.Count);
         foreach (var (id, work, bags) in new (uint, int, int)[]
         {
-            (34, 6, 25), (64, 8, 16), (23, 8, 6), (35, 6, 20),
-            (33, 8, 2), (50, 6, 9), (4, 8, 2), (49, 6, 9), (47, 6, 9),
+            (34, 4, 25), (64, 8, 16), (23, 8, 6), (35, 4, 20),
+            (33, 8, 2), (50, 4, 9), (4, 8, 2), (49, 4, 9), (47, 4, 9),
         })
         {
             Assert.Equal((work, bags), (s.SalvageWants[id]!.MinWorkmanship, s.SalvageWants[id]!.FullBags));
         }
 
-        Assert.Equal(4, GearKit.PackCapacity - s.SalvageWants.Values.Sum(want => want!.FullBags));
+        Assert.Equal(6, s.SalvageWants[64]!.LowerBags);
+        Assert.Equal(2, s.SalvageWants[23]!.LowerBags);
+        Assert.Equal(106, s.SalvageWants.Values.Sum(want => want!.FullBags + want.LowerBags));
 
         var first = AutopilotSettingsFile.First();
         Assert.Equal(AutopilotPick.Rating, s.Pick);
