@@ -1451,6 +1451,7 @@ deals the most a second: the rating is asked with `SwingFigures.Margin` at 1.
 
 The health a second misses as the health a kill does: the median is 18 to 28 %, and in points 0.04 to 0.28 a second. The
 most he can hold at once at a chance of 1 % is the simulator's for 188 of the 227 kinds, fewer for 37 and more for 2.
+
 **What the health's misses are** (the 172 kinds above, a level each):
 
 - **A health drain in its book:** 76, median 35.5 %, 72 of them over 10 %. The rating reads the most a drain takes, and in
@@ -2301,6 +2302,7 @@ a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` hol
   kills: the creature hits him no more in it. The simulator's seconds end at that strike.
 - **They spread** as a bolt's do, with the strikes that miss and the sizes of those that land.
 - **What a creature casts on itself** counts as it does for a bolt. The swing is chosen without it, as his fight does.
+- **With no stamina** he swings without power, as his fight does. The fight counts it ("His fight"), not the kind's rating.
 
 **A kind that may hold armour, a shield or an item for its Melee Defense is not rated** (`TODO(rating-swing-gear)`). The
 creature tables say only that a build of it may hold one, so a swing at it has a ceiling and no figure
@@ -2343,7 +2345,7 @@ His heartbeat gives some back, half as much in a combat stance (`GetStanceMod`, 
 `RatedSpotHer.Swung` fills the ranking's record (section 6):
 
 - **His reach** is how far off he looks for a target (`swing_search_metres`, 60 m). The way there is walked, and it is
-  part of the kill's price: 6.53 of 10.84 of his run speed after a pause of 2.22 s, as measured on a tour's walks
+  part of the kill's price: a pause of 2.22 s, then 6.53/10.84 of his run speed, as measured on a tour's walks
   (`SpotPace.MeasuredLive`). Those walks were Qwinnie's.
 - **Every figure of mana is his stamina.** It comes back twice as fast while he rests in peace as in a fight.
 - **His health** comes back by his kits, or by his own regeneration when he carries none.
