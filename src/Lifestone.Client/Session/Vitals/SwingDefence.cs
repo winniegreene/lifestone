@@ -1,15 +1,14 @@
+using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Net.Messages;
 
 namespace Lifestone.Client.Session.Vitals;
 
-/// <summary>What stands between a blow and one who swings: the weapon in his hand, his shield and his Endurance, read from the live state. docs/hazzard.md, "How a hunt goes".</summary>
+/// <summary>What stands between a blow and one who swings: the weapon in his hand, his shield and his Endurance. docs/hazzard.md, "How a hunt goes".</summary>
 internal static class SwingDefence
 {
-    /// <summary>A weapon of this ResistMagic takes no aura (<c>WorldObject.IsEnchantable</c>).</summary>
-    private const int TakesNoSpell = 9999;
-
     /// <summary>
     /// What the weapon in his hand multiplies his Melee Defense by in a fight (<c>WorldObject_Weapon.GetWeaponMeleeDefenseModifier</c>). Its appraisal shows it with the auras he had then (<c>AppraiseInfo</c>), which give way to
     /// the ones he has now. 1 with none in hand, and for one not appraised yet.
@@ -22,11 +21,16 @@ internal static class SwingDefence
             return 1;
         }
 
-        var shown = a.Float(GearScore.WeaponDefenseFloat) ?? 1;
-        return a.Int(AppraisalIds.ResistMagic) >= TakesNoSpell ? shown : shown - (a.WielderEnchantments is { } then ? Auras(then) : 0) + Auras(state.Self.Qualities.Enchantments);
+        var own = OwnFactor(a);
+        return a.Int(AppraisalIds.ResistMagic) >= HeldWeapon.TakesNoSpell ? own : own + SwingAuras.DefenceOf(state.Self.Qualities.Enchantments);
+    }
 
-        static double Auras(System.Collections.Immutable.ImmutableArray<Lifestone.Net.Messages.EnchantmentDesc> on) =>
-            EnchantmentRules.Adds(on, FightLines.FloatKind, GearScore.WeaponDefenseFloat) + EnchantmentRules.Adds(on, FightLines.FloatKind, CasterFold.DefenceKey);
+    /// <summary>What the weapon appraised as <paramref name="a"/> multiplies it by without his auras: what is shown, less the ones he had then.</summary>
+    public static double OwnFactor(Appraisal a)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        var shown = a.Float(GearScore.WeaponDefenseFloat) ?? 1;
+        return a.Int(AppraisalIds.ResistMagic) >= HeldWeapon.TakesNoSpell || a.WielderEnchantments is not { } then ? shown : shown - SwingAuras.DefenceOf(then);
     }
 
     /// <summary>
@@ -41,29 +45,39 @@ internal static class SwingDefence
             return 0;
         }
 
-        var (impenetrability, bane) = bare ? (0, 0) : LiveFightLine.PieceLines(ArmourBuffLedger.For(state), guid, type, now);
-        var piece = new ArmorPiece(string.Empty, 1, ArmourBase.Level(a), GearScore.ModVs(a, type, out _), bare ? 0 : ArmorReport.OwnImpenetrability(a));
-        var level = ArmorReport.PartArmourLevel([piece], piece.Coverage, 0, impenetrability, bane);
-        return Math.Min(level, Most(state.Self.Qualities));
+        return LevelOf(a, type, bare ? (0, 0) : LiveFightLine.PieceLines(ArmourBuffLedger.For(state), guid, type, now), bare, Most(state.Self.Qualities, state.Self.Qualities.Enchantments));
     }
 
-    /// <summary>The most of a shield's level that counts for him.</summary>
-    private static double Most(PlayerQualities q)
+    /// <summary>The same of the shield appraised as <paramref name="a"/>, with <paramref name="lines"/> cast on it, no more of it than <paramref name="most"/>.</summary>
+    public static double LevelOf(Appraisal a, uint type, (double Impenetrability, double Bane) lines, bool bare, double most) =>
+        LevelOf(new ArmorPiece(string.Empty, 1, ArmourBase.Level(a), GearScore.ModVs(a, type, out _), bare ? 0 : ArmorReport.OwnImpenetrability(a)), lines, most);
+
+    /// <summary>The same of a shield's own level and protection.</summary>
+    public static double LevelOf(ArmorPiece shield, (double Impenetrability, double Bane) lines, double most) =>
+        Math.Min(ArmorReport.PartArmourLevel([shield], shield.Coverage, 0, lines.Impenetrability, lines.Bane), most);
+
+    /// <summary>The most of a shield's level that counts for him with <paramref name="on"/> on him.</summary>
+    public static double Most(PlayerQualities q, ImmutableArray<EnchantmentDesc> on)
     {
+        ArgumentNullException.ThrowIfNull(q);
         var (formula, from) = RoleHands.FormulaOf(FighterTemplate.Shield)!.Value;
-        var skill = SkillRules.TryCurrent(q, FighterTemplate.Shield, in formula, from, out var current) ? current : 0;
-        return q.TryGetSkill(FighterTemplate.Shield, out var s) && s.AdvancementClass == SkillRules.SpecializedClass ? skill : Math.Round(skill / 2.0);
+        var skill = SkillRules.TryCurrentOver(q, FighterTemplate.Shield, in formula, from, on, out var current) ? current : 0;
+        return Most(skill, q.TryGetSkill(FighterTemplate.Shield, out var s) && s.AdvancementClass == SkillRules.SpecializedClass);
     }
+
+    /// <summary>The same by his Shield skill.</summary>
+    public static double Most(uint skill, bool specialised) => specialised ? skill : Math.Round(skill / 2.0);
 
     /// <summary>The chance that an attack he evades takes no stamina (<c>Player.OnEvade</c>): by his own Endurance, and only when the defence that evades it is trained.</summary>
     public static double Spared(PlayerQualities q, bool missile)
     {
         ArgumentNullException.ThrowIfNull(q);
         var me = new QualitiesSkills(q);
-        return me.AdvancementClass(missile ? Creatures.Bestiary.MissileDefenseSkill : FighterTemplate.MeleeDefense) >= SkillRules.TrainedClass && me.Attribute(FighterTemplate.Endurance) is { } e
-            ? Math.Clamp((e * e * 0.000005) + (e * 0.00124) - 0.07, 0, 0.75)
-            : 0;
+        return Spared(me.Attribute(FighterTemplate.Endurance) ?? 0, me.AdvancementClass(missile ? Creatures.Bestiary.MissileDefenseSkill : FighterTemplate.MeleeDefense) >= SkillRules.TrainedClass);
     }
+
+    /// <summary>The same by his Endurance without enchantments.</summary>
+    public static double Spared(int endurance, bool trained) => trained ? Math.Clamp((endurance * endurance * 0.000005) + (endurance * 0.00124) - 0.07, 0, 0.75) : 0;
 
     private static (uint Guid, Appraisal Of)? Held(GameState state, EquipMask place)
     {

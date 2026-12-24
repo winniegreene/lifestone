@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -15,6 +16,9 @@ namespace Lifestone.Client.Session.Rating;
 /// </summary>
 public static class HerSheetFile
 {
+    /// <summary>A stand-in of fight-sim (<c>--wield</c>) puts another weapon in his hand than his save's rows describe.</summary>
+    public const string StandInTodo = "TODO(rating-sheet-stand-in): the sheet was written with another weapon or shield in his hands than his save holds: the save's are read";
+
     public const string NoSaveTodo = "TODO(rating-sheet-no-save): the sheet records no save (written before fight-sim kept one): her armour, her caster and her untrained defences are not read";
 
     // ACE's property ids of the save's rows (ACE.Entity/Enum/Properties/PropertyInt.cs, PropertyFloat.cs and PropertyString.cs @95ef426d).
@@ -24,6 +28,15 @@ public static class HerSheetFile
 
     /// <summary>ACE's Skill.MissileDefense (ACE.Entity/Enum/Skill.cs).</summary>
     private const uint MissileDefenseSkill = 7;
+
+    // what a weapon, a shield, a kit and a drink state, by the same files; HeldWeapon names the rest
+    private const uint DamageInt = 44, WeaponTimeInt = 49, CombatUseInt = 51;
+    private const uint DamageVarianceFloat = 22, WeaponOffenseFloat = 62, DamageModFloat = 63, HealkitModFloat = 100;
+    private const int MeleeWeaponType = 0x1, ShieldUse = 4, TwoHandedUse = 5; // ItemType.MeleeWeapon; CombatUse.Shield and TwoHanded
+    private const uint FoodWeenie = 18, HealerWeenie = 28; // ACE.Entity/Enum/WeenieType.cs
+
+    /// <summary>The skills one who swings is read by, as the sheet names them (ACE.Entity/Enum/Skill.cs).</summary>
+    private static readonly Dictionary<uint, string> SwingSkills = new() { [41] = "TwoHandedCombat", [44] = "HeavyWeapons", [45] = "LightWeapons", [46] = "FinesseWeapons" };
 
     /// <summary>ACE's EnchantmentTypeFlags (ACE.Entity/Enum/EnchantmentTypeFlags.cs): the kinds of a stat mod's key.</summary>
     private const uint IntKind = 0x4, FloatKind = FightLines.FloatKind;
@@ -79,6 +92,8 @@ public static class HerSheetFile
             .Where(s => s.GetProperty("name").GetString() == "WarMagic")
             .Select(s => s.TryGetProperty("base", out var raw) && raw.TryGetInt32(out var value) ? value : 0).FirstOrDefault();
         var (caster, mastered, defenceMod, manaMod) = save?.Caster(registry, baseWar) ?? (default, false, 1.0, 1.0);
+        var weapon = save?.Weapon();
+        var swing = weapon is null ? null : Swing(root, save!, weapon, attributes, registry, todos);
         return HerSheet.Build(
             new HerRead(root.GetProperty("character").GetString() ?? string.Empty, root.GetProperty("level").GetInt32())
             {
@@ -91,7 +106,7 @@ public static class HerSheetFile
                     Defence("MeleeDefense", MageTemplate.MeleeDefense, QualitiesSkills.Formula(MageTemplate.MeleeDefense)?.Formula),
                     Defence("MissileDefense", MissileDefenseSkill, QualitiesSkills.Formula(MissileDefenseSkill)?.Formula),
                     Defence("MagicDefense", MageTemplate.MagicDefense, GroundDraft.MagicDefenseFormula)),
-                MeleeDefenceMod = defenceMod,
+                MeleeDefenceMod = weapon?.DefenceFactor(registry) ?? defenceMod,
                 HealthMax = vitals.GetValueOrDefault("health"),
                 StaminaMax = vitals.GetValueOrDefault("stamina"),
                 ManaMax = vitals.GetValueOrDefault("mana"),
@@ -101,7 +116,7 @@ public static class HerSheetFile
                 RegenStamina = regen.Stamina,
                 RegenMana = regen.Mana,
                 RunSkill = skills.TryGetValue("Run", out var run) ? run : null,
-                Knows = book.Contains,
+                Knows = swing is null ? book.Contains : static _ => false,
                 LifeComponents = save?.LifeComponents(tables.Account),
                 Caster = caster,
                 CasterMastered = mastered,
@@ -111,9 +126,58 @@ public static class HerSheetFile
                 RegistryResistance = resistance.MoveToImmutable(),
                 XpModifier = root.TryGetProperty("xp_modifier", out var xp) && xp.ValueKind == JsonValueKind.Number ? xp.GetDouble() : 1.0,
                 Upkept = save is null ? default : [.. save.Upkept],
+                Swing = swing,
                 Todos = todos.ToImmutable(),
             },
             tables);
+    }
+
+    /// <summary>One who swings, from the sheet's figures and his save's rows. A saved sheet holds no settings file: the figures of a swing and of his rest are the role's own.</summary>
+    private static SheetSwing Swing(JsonElement root, Save save, HeldWeapon weapon, Dictionary<string, (uint Base, uint Current)> attributes, ImmutableArray<EnchantmentDesc> registry, ImmutableArray<string>.Builder todos)
+    {
+        // the figures list the skills he has trained
+        var trained = root.GetProperty("skills").EnumerateArray().ToDictionary(
+            s => s.GetProperty("name").GetString()!,
+            s => (Current: s.GetProperty("current").GetUInt32(), Base: s.TryGetProperty("base", out var own) ? own.GetUInt32() : 0, Specialised: s.TryGetProperty("advancement", out var a) && a.GetString() == "Specialized"),
+            StringComparer.Ordinal);
+        (uint Base, uint Current) Attribute(uint id) => attributes.GetValueOrDefault(AttributeNames[id - 1]);
+        var attack = weapon.Skills.Where(id => SwingSkills.TryGetValue(id, out var name) && trained.ContainsKey(name)).Select(id => trained[SwingSkills[id]]).OrderByDescending(s => s.Current).FirstOrDefault();
+        todos.AddRange(weapon.NotCounted);
+        if (trained.ContainsKey("Recklessness") || trained.ContainsKey("SneakAttack"))
+        {
+            todos.Add(SwingSheetLive.RecklessTodo);
+        }
+
+        var hands = root.TryGetProperty("wielded", out var wielded) ? wielded.EnumerateArray().Select(w => w.GetProperty("wcid").GetUInt32()).ToHashSet() : null;
+        if (hands is not null && !save.HandClasses.All(hands.Contains))
+        {
+            todos.Add(StandInTodo);
+        }
+
+        SwingSheet? sheet = null;
+        if (attack.Current > 0)
+        {
+            var ratings = SwingRatings.Of(id => (int)save.HerInt(id), registry, save.WornSum);
+            sheet = weapon.Sheet((attack.Current, attack.Base), Attribute(weapon.Attribute).Current, Attribute(MageTemplate.Quickness).Current, Attribute(MageTemplate.Endurance).Base, registry, ratings);
+        }
+        else
+        {
+            todos.Add($"TODO(swing-skill-unread): the sheet lists none of the skills his {weapon.Name} is swung with");
+        }
+
+        var shield = trained.GetValueOrDefault("Shield");
+        var healing = trained.GetValueOrDefault("Healing");
+        var endurance = (int)Attribute(MageTemplate.Endurance).Base;
+        return new SheetSwing(sheet)
+        {
+            Shield = save.Shield(SwingDefence.Most(shield.Current, shield.Specialised)),
+            SparedMelee = SwingDefence.Spared(endurance, trained.ContainsKey("MeleeDefense")),
+            SparedMissile = SwingDefence.Spared(endurance, trained.ContainsKey("MissileDefense")),
+            Healing = (int)healing.Current,
+            HealingSpecialised = healing.Specialised,
+            Remedies = save.Remedies(),
+            Rest = CharacterRole.Fighter.PullRest,
+        };
     }
 
     /// <summary>ACE's attribute names in the order of their ids (PropertyAttribute 1 to 6), as the sheet writes them.</summary>
@@ -202,6 +266,7 @@ public static class HerSheetFile
     {
         private readonly Dictionary<uint, (int Init, int Ranks)> _skills = [];
         private readonly List<Item> _wielded = [];
+        private readonly Dictionary<uint, Item> _healing = [];
         private readonly Dictionary<uint, int> _herInts = [];
         private readonly Dictionary<uint, int> _held = [];
 
@@ -211,6 +276,8 @@ public static class HerSheetFile
 
         private sealed class Item
         {
+            public uint Wcid { get; set; }
+
             public Dictionary<uint, int> Ints { get; } = [];
 
             public Dictionary<uint, double> Floats { get; } = [];
@@ -218,6 +285,12 @@ public static class HerSheetFile
             public Dictionary<uint, string> Strings { get; } = [];
 
             public ImmutableArray<EnchantmentDesc> Enchantments { get; set; } = [];
+
+            public bool CastsOnStrike { get; set; }
+
+            public bool IsShield => Ints.GetValueOrDefault(CombatUseInt) == ShieldUse;
+
+            public bool IsMeleeWeapon => (Ints.GetValueOrDefault(ItemTypeInt) & MeleeWeaponType) != 0;
         }
 
         /// <summary>The enchantments she cast herself that still stand, on her and on what she wears.</summary>
@@ -246,6 +319,20 @@ public static class HerSheetFile
             }
 
             var items = save.GetProperty("wielded").EnumerateArray().Select(w => w.GetUInt32()).ToDictionary(id => id, _ => new Item());
+            foreach (var row in Rows(tables, "biota"))
+            {
+                var (id, wcid) = (row.GetProperty("id").GetUInt32(), row.TryGetProperty("weenie_Class_Id", out var kind) ? kind.GetUInt32() : 0);
+                if (items.TryGetValue(id, out var item))
+                {
+                    item.Wcid = wcid;
+                }
+                else if (id != her && row.TryGetProperty("weenie_Type", out var type) && type.GetUInt32() is FoodWeenie or HealerWeenie)
+                {
+                    read._healing[id] = new Item { Wcid = type.GetUInt32() };
+                }
+            }
+
+            Item? Kept(uint id) => items.TryGetValue(id, out var worn) || read._healing.TryGetValue(id, out worn) ? worn : null;
             foreach (var row in Rows(tables, "biota_properties_skill"))
             {
                 if (row.GetProperty("object_Id").GetUInt32() == her)
@@ -261,7 +348,7 @@ public static class HerSheetFile
                 {
                     read._herInts[row.GetProperty("type").GetUInt32()] = row.GetProperty("value").GetInt32();
                 }
-                else if (items.TryGetValue(owner, out var item))
+                else if (Kept(owner) is { } item)
                 {
                     item.Ints[row.GetProperty("type").GetUInt32()] = row.GetProperty("value").GetInt32();
                 }
@@ -269,7 +356,7 @@ public static class HerSheetFile
 
             foreach (var row in Rows(tables, "biota_properties_float"))
             {
-                if (items.TryGetValue(row.GetProperty("object_Id").GetUInt32(), out var item))
+                if (Kept(row.GetProperty("object_Id").GetUInt32()) is { } item)
                 {
                     item.Floats[row.GetProperty("type").GetUInt32()] = row.GetProperty("value").GetDouble();
                 }
@@ -277,9 +364,17 @@ public static class HerSheetFile
 
             foreach (var row in Rows(tables, "biota_properties_string"))
             {
-                if (items.TryGetValue(row.GetProperty("object_Id").GetUInt32(), out var item))
+                if (Kept(row.GetProperty("object_Id").GetUInt32()) is { } item)
                 {
                     item.Strings[row.GetProperty("type").GetUInt32()] = row.GetProperty("value").GetString() ?? string.Empty;
+                }
+            }
+
+            foreach (var row in Rows(tables, "biota_properties_d_i_d"))
+            {
+                if (row.GetProperty("type").GetUInt32() == HeldWeapon.ProcSpellDid && items.TryGetValue(row.GetProperty("object_Id").GetUInt32(), out var item))
+                {
+                    item.CastsOnStrike = true;
                 }
             }
 
@@ -311,6 +406,82 @@ public static class HerSheetFile
         public uint HerInt(uint property) => _herInts.TryGetValue(property, out var v) && v > 0 ? (uint)v : 0;
 
         public uint SkillInitPlusRanks(uint skill) => _skills.TryGetValue(skill, out var row) ? (uint)Math.Max(0, row.Init + row.Ranks) : 0;
+
+        /// <summary>The classes of what is in his two hands.</summary>
+        public IEnumerable<uint> HandClasses => _wielded.Where(i => i.IsShield || i.IsMeleeWeapon).Select(i => i.Wcid);
+
+        /// <summary>The sum of a PropertyInt over what he wears and wields.</summary>
+        public int WornSum(uint property) => _wielded.Sum(i => i.Ints.GetValueOrDefault(property));
+
+        /// <summary>The melee weapon he wields as a swing reads it, or null for one who holds a caster or none: the simulator gives such a one no swings either (<c>tools/fight-sim/Swings.cs</c>).</summary>
+        public HeldWeapon? Weapon()
+        {
+            if (_wielded.Any(i => ((uint)i.Ints.GetValueOrDefault(ItemTypeInt) & SelfEquipJudge.CasterType) != 0) || _wielded.Find(i => i.IsMeleeWeapon) is not { } held)
+            {
+                return null;
+            }
+
+            var (name, shield, on) = (held.Strings.GetValueOrDefault(NameString, string.Empty), _wielded.Find(i => i.IsShield), SwingAuras.Of(held.Enchantments));
+            int? Int(uint id) => held.Ints.TryGetValue(id, out var value) ? value : null;
+            double? Float(uint id) => held.Floats.TryGetValue(id, out var value) ? value : null;
+            var stance = Int(CombatUseInt) == TwoHandedUse ? CombatStances.TwoHandedSwordCombat : shield is null ? CombatStances.SwordCombat : CombatStances.SwordShieldCombat;
+            return new HeldWeapon(name, stance, (Int(AppraisalIds.Burden) ?? 0) + (shield?.Ints.GetValueOrDefault(AppraisalIds.Burden) ?? 0))
+            {
+                Skill = (uint)(Int(AppraisalIds.WeaponSkill) ?? 0),
+                DamageType = (uint)(Int(AppraisalIds.DamageType) ?? 0),
+                AttackType = (uint)(Int(HeldWeapon.AttackTypeInt) ?? 0),
+                Damage = (Int(DamageInt) ?? 0) + on.Damage,
+                DamageMod = Float(DamageModFloat) ?? 1,
+                Variance = Float(DamageVarianceFloat) ?? 0,
+                Offence = (Float(WeaponOffenseFloat) ?? 1) + on.Offence,
+                Defence = (Float(GearScore.WeaponDefenseFloat) ?? 1) + SwingAuras.DefenceOf(held.Enchantments),
+                Time = (Int(WeaponTimeInt) ?? HeldWeapon.DefaultTime) + on.Time,
+                Imbued = unchecked((uint)(Int(HeldWeapon.ImbuedEffectInt) ?? 0)),
+                CriticalFrequency = Float(HeldWeapon.CriticalFrequencyFloat),
+                CriticalMultiplier = Float(HeldWeapon.CriticalMultiplierFloat),
+                Cleaves = Int(AppraisalIds.ResistanceModifierType) is { } type ? ((uint)type, 1 + (Float(AppraisalIds.ResistanceModifier) ?? 1)) : (0, 1),
+                Tough = held.Strings.GetValueOrDefault(LongDescString, string.Empty).Contains(GearScore.ToughToMaster, StringComparison.OrdinalIgnoreCase),
+                Enchantable = Int(AppraisalIds.ResistMagic) is not >= HeldWeapon.TakesNoSpell,
+                NotCounted =
+                [
+                    .. held.CastsOnStrike ? [HeldWeapon.CastsOnStrike(name)] : (string[])[],
+                    .. Int(HeldWeapon.SlayerCreatureTypeInt) is { } slays ? [HeldWeapon.Slays(name, slays)] : (string[])[],
+                    .. Float(HeldWeapon.IgnoreArmorFloat) is not null ? [HeldWeapon.PassesSomeArmour(name)] : (string[])[],
+                ],
+            };
+        }
+
+        /// <summary>His shield's levels as <see cref="SheetSwing.Shield"/> holds them, no more of each than <paramref name="most"/>; empty with none.</summary>
+        public ImmutableArray<double> Shield(double most)
+        {
+            if (_wielded.Find(i => i.IsShield) is not { } shield)
+            {
+                return [];
+            }
+
+            double Level(int element, bool bare)
+            {
+                var modKey = ArmorModVsSlashFloat + (uint)element;
+                var piece = new ArmorPiece(string.Empty, 1, shield.Ints.GetValueOrDefault(ArmorLevelInt),
+                    shield.Floats.GetValueOrDefault(modKey, 1.0) + (bare ? 0 : TopSum(shield.Enchantments, FloatKind, modKey)), bare ? 0 : (int)TopSum(shield.Enchantments, IntKind, ArmorLevelInt));
+                return SwingDefence.LevelOf(piece, (0, 0), most);
+            }
+
+            var elements = Enumerable.Range(0, RatingElements.Count);
+            return [.. elements.Select(e => Level(e, bare: false)), .. elements.Select(e => Level(e, bare: true))];
+        }
+
+        /// <summary>The kits and the drinks for his health among what he carries, as <see cref="Vitals.Remedies.Held"/> finds them in the live pack.</summary>
+        public ImmutableArray<Remedy> Remedies() =>
+        [
+            .. from held in _healing
+               let item = held.Value
+               let kit = item.Wcid == HealerWeenie
+               let boost = item.Ints.GetValueOrDefault(AppraisalIds.HealingBoost)
+               let left = kit ? item.Ints.GetValueOrDefault(AppraisalIds.Structure, 1) : item.Ints.GetValueOrDefault(AppraisalIds.StackSize, 1)
+               where item.Ints.GetValueOrDefault(AppraisalIds.BoosterVital) == Vitals.Remedies.Health && left > 0 && (kit || boost > 0)
+               select new Remedy(held.Key, item.Strings.GetValueOrDefault(NameString, string.Empty), kit, Vitals.Remedies.Health, boost, kit ? item.Floats.GetValueOrDefault(HealkitModFloat, 1) : 1, left),
+        ];
 
         /// <summary>Her armour by damage type and body part: each worn piece's level and protection with the Impenetrability and the bane on it, under her body armour (<see cref="ArmorReport.PartArmour"/>).</summary>
         public ImmutableArray<double> Armour(double bodyArmour) => [.. Levels(bodyArmour, enchanted: true).Select(ArmorReport.FactorOf)];

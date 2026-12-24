@@ -67,6 +67,11 @@ public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>
     /// <summary>Level thresholds for estimating the frequency of ACE's vital refills.</summary>
     public Lifestone.Data.CharacterCreation.XpTableData? Experience { get; init; }
 
+    /// <summary>The swings of a player's body and the skill table, for one who swings (<see cref="SheetSwing"/>); null without the dats.</summary>
+    internal Fighter.SwingMotions? Motions { get; init; }
+
+    internal Lifestone.Data.CharacterCreation.SkillTableData? Skills { get; init; }
+
     /// <summary>
     /// A bolt's seconds where the server's are not read: the cast cycle meter's seed (<see cref="CastCycleMeter.BoltSeed"/>), the answer offline; <see cref="WithBoltCycle"/> gives a session's measured cycle.
     /// </summary>
@@ -110,6 +115,8 @@ public sealed record HerTables(Func<uint, SpellInfo?> Spell, Func<uint, double?>
             Debuffs = DebuffRows.FromSpellTable(spells, out _),
             Account = accountName,
             Experience = Lifestone.Data.CharacterCreation.XpTableData.Load(dats),
+            Motions = Fighter.SwingMotions.For(dats),
+            Skills = Lifestone.Data.CharacterCreation.SkillTableData.Load(dats),
         };
     }
 }
@@ -243,6 +250,13 @@ public sealed record HerSheet
     public ImmutableArray<double> Resistance { get; init; } = Ones;
 
     public HealLine Heal { get; init; }
+
+    /// <summary>What a role that swings has in place of her spells; null for one who casts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] // the file text and the memo key of a caster's sheet hold no word of it
+    public SheetSwing? Swing { get; init; }
+
+    /// <summary>This sheet with what <paramref name="tables"/> hold of the dats: a sheet read from its file has none of them (<see cref="HerSheetJson"/>).</summary>
+    internal HerSheet Over(HerTables tables) => Swing is { } swing ? this with { Swing = swing with { Motions = tables.Motions, Skills = tables.Skills } } : this;
 
     /// <summary>Her run speed in metres a second (<see cref="CreaturePace.Her"/>), or null when her Run is not read.</summary>
     public double? RunSpeed { get; init; }
@@ -459,7 +473,7 @@ public sealed record HerSheet
             }
         }
 
-        if (presses.Count == 0)
+        if (presses.Count == 0 && r.Swing is null)
         {
             todos.Add(ManaDrinksTodo);
         }
@@ -543,6 +557,7 @@ public sealed record HerSheet
             BodyArmour = r.BodyArmour,
             Resistance = resistance.MoveToImmutable(),
             Heal = heal,
+            Swing = r.Swing is { } swing ? swing with { Motions = tables.Motions, Skills = tables.Skills } : null,
             RunSpeed = r.RunSkill is { } run ? CreaturePace.RunRate((int)run) * Lifestone.Data.Motion.MotionInterpreter.RunAnimSpeed : null,
             XpModifier = r.XpModifier,
             UpkeepManaPerSecond = upkeep,
@@ -616,6 +631,9 @@ internal readonly record struct HerRead(string Name, int Level)
 
     /// <summary>The enchantments she cast herself that still stand, on her and on the pieces she wears, one a line and object (<see cref="HerSheet.UpkeepManaPerSecond"/>).</summary>
     public ImmutableArray<UpkeptSpell> Upkept { get; init; }
+
+    /// <summary>What one who swings has in place of spells, or null. He casts nothing in the field, so his reader says that he <see cref="Knows"/> none.</summary>
+    public SheetSwing? Swing { get; init; }
 
     public ImmutableArray<string> Todos { get; init; }
 }
