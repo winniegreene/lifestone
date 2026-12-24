@@ -8,7 +8,7 @@ using Lifestone.Client.Session.Scenarios;
 namespace Lifestone.Client.Session.Vitals;
 
 /// <summary>What <see cref="FieldHeal.Choose"/> reads of him.</summary>
-/// <param name="Health">His health now.</param>
+/// <param name="Health">His health now, or the other vital that is short.</param>
 /// <param name="HealthMax">His maximum health.</param>
 /// <param name="Stamina">His stamina now: a kit spends it.</param>
 /// <param name="Healing">His Healing skill now.</param>
@@ -33,7 +33,7 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
             string Of(in HealCandidate x) => x.Name.Length == 0 ? "none" : string.Create(c, $"{x.Name} ({x.Chance:P0} for {x.Heal:0.#} in {x.CastSeconds:0.0} s, {HealPick.Sustained(in x):0.0} a second)");
             var why = Call switch
             {
-                HealthDrinkCall.NoneHeld => Use is null ? "nothing to heal with" : "no health drink is held",
+                HealthDrinkCall.NoneHeld => Use is null ? "nothing to heal with" : "no drink is held",
                 HealthDrinkCall.NextHitKills => "the next hit kills, and a drink is quicker and never fails",
                 HealthDrinkCall.Desperate => "he would not live through the kit's motion",
                 HealthDrinkCall.NoHealPaid => "no kit heals him now",
@@ -48,7 +48,10 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
 /// The heal of a role that casts nothing in the field: a healing kit or a health drink of the pack. The fight's emergency and the guard both ask it. The kit stands where a mage's heal stands, and the drinks are kept back by the
 /// same rule (<see cref="HealthDrinks.Reserve"/>). See docs/hazzard.md, "How he stays alive".
 /// </summary>
-public sealed class FieldHeal(ILogSink log, string category)
+/// <param name="log">Where it says what it uses.</param>
+/// <param name="category">The log's category.</param>
+/// <param name="vital">What it restores, <see cref="Remedies.Health"/> or <see cref="Remedies.Stamina"/>.</param>
+public sealed class FieldHeal(ILogSink log, string category, int vital = Remedies.Health)
 {
     /// <summary>The uses in a row that the server refused, after which the pack is set aside for <see cref="AsideSeconds"/>. A kit's lost roll is no refusal.</summary>
     public const int MaxRefusals = 2;
@@ -59,6 +62,8 @@ public sealed class FieldHeal(ILogSink log, string category)
     /// <summary>The seconds between two looks for a kit or a drink that was never appraised.</summary>
     private const double LearnEverySeconds = 1;
 
+    private readonly uint _max = vital == Remedies.Stamina ? MageTemplate.MaxStamina : MageTemplate.MaxHealth;
+    private readonly string _word = vital == Remedies.Stamina ? "stamina" : "health";
     private readonly List<uint> _scratch = [];
     private readonly List<Remedy> _held = [];
     private readonly HashSet<uint> _unreadable = [];
@@ -176,7 +181,7 @@ public sealed class FieldHeal(ILogSink log, string category)
         }
 
         _learnAt = clock;
-        Remedies.Held(state, _scratch, Remedies.Health, _held, out var unread, _unreadable);
+        Remedies.Held(state, _scratch, vital, _held, out var unread, _unreadable);
         if (unread != 0)
         {
             (_asked, _ask) = (unread, session.Actions.Identify(unread, ActionSource.Automation));
@@ -186,9 +191,34 @@ public sealed class FieldHeal(ILogSink log, string category)
     /// <summary>What he would use now. Nothing is sent.</summary>
     public FieldHealPick Look(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
     {
-        Remedies.Held(session.State, _scratch, Remedies.Health, _held, out _);
+        Remedies.Held(session.State, _scratch, vital, _held, out _);
         var input = Read(session, health, healthMax, in read);
         return Choose(_held, in input);
+    }
+
+    /// <summary>What the kit or the drink he would use now gives back whole, whatever is missing, and the seconds until it does; 0 with nothing to use.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="now">The vital now.</param>
+    /// <param name="max">Its maximum.</param>
+    /// <param name="seconds">The seconds until it is given.</param>
+    public double Gift(IGameSessionView session, uint now, uint max, out double seconds)
+    {
+        seconds = 0;
+        Remedies.Held(session.State, _scratch, vital, _held, out _);
+        if (_held.Count == 0)
+        {
+            return 0;
+        }
+
+        var input = Read(session, now, max, default);
+        if (Choose(_held, in input).Use is not { } use)
+        {
+            return 0;
+        }
+
+        seconds = use.IsKit ? RemedyTimes.Kit(input.Mode) : RemedyTimes.Drink(input.Mode).Effect;
+        var empty = input with { Health = 0 };
+        return use.IsKit ? Kit(in use, in empty).Heal : use.Boost;
     }
 
     /// <summary>Uses the kit or the drink <see cref="Choose"/> names, and reads what it did. True while it is in his hands.</summary>
@@ -211,7 +241,7 @@ public sealed class FieldHeal(ILogSink log, string category)
 
         Learn(session, clock);
         var q = session.State.Self.Qualities;
-        if (clock < _asideUntil || !q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || health == 0)
+        if (clock < _asideUntil || !q.TryGetVitalLevels(_max, out var health, out var healthMax) || (health == 0 && vital == Remedies.Health))
         {
             return false;
         }
@@ -222,14 +252,14 @@ public sealed class FieldHeal(ILogSink log, string category)
             if (!_nothingSaid)
             {
                 _nothingSaid = true;
-                log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"{place}: health {health} of {healthMax}: {pick.Words}"));
+                log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {_word} {health} of {healthMax}: {pick.Words}"));
             }
 
             return false;
         }
 
         _nothingSaid = false;
-        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at health {health} of {healthMax}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {pick.Words}"));
+        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at {_word} {health} of {healthMax}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {pick.Words}"));
         Send(session, use, clock, health);
         return Pending;
     }
@@ -268,7 +298,7 @@ public sealed class FieldHeal(ILogSink log, string category)
         Ended?.Invoke(handle.Result is { Restored: true }, handle.Result is { Kind: HealResultKind.FailedRoll }, session.Clock.Now - _sentAt);
         var c = CultureInfo.InvariantCulture;
         var state = session.State;
-        var now = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) ? string.Create(c, $"{health} of {max}") : "unread";
+        var now = state.Self.Qualities.TryGetVitalLevels(_max, out var health, out var max) ? string.Create(c, $"{health} of {max}") : "unread";
         if (handle.Outcome is { Kind: ActionOutcomeKind.Confirmed })
         {
             _refusals = 0;
@@ -278,13 +308,13 @@ public sealed class FieldHeal(ILogSink log, string category)
                 Restored += result.Amount;
             }
 
-            log.Info(category, string.Create(c, $"{_used.Name}: {handle.Outcome?.Detail}; health {_healthThen} then {now}; heals={Heals} restored={Restored}"));
+            log.Info(category, string.Create(c, $"{_used.Name}: {handle.Outcome?.Detail}; {_word} {_healthThen} then {now}; heals={Heals} restored={Restored}"));
             SayLast(state, handle.Result);
             return;
         }
 
         var aside = ++_refusals >= MaxRefusals;
-        log.Warn(category, string.Create(c, $"{_used.Name}: not used: {handle.Outcome?.Detail ?? "no answer"}; health {_healthThen} then {now}; {_refusals} in a row{(aside ? string.Create(c, $": the kits and drinks are set aside {AsideSeconds:0} s") : string.Empty)}"));
+        log.Warn(category, string.Create(c, $"{_used.Name}: not used: {handle.Outcome?.Detail ?? "no answer"}; {_word} {_healthThen} then {now}; {_refusals} in a row{(aside ? string.Create(c, $": the kits and drinks are set aside {AsideSeconds:0} s") : string.Empty)}"));
         if (aside)
         {
             (_refusals, _asideUntil) = (0, session.Clock.Now + AsideSeconds);
@@ -299,7 +329,7 @@ public sealed class FieldHeal(ILogSink log, string category)
             return;
         }
 
-        Remedies.Held(state, _scratch, Remedies.Health, _held, out _);
+        Remedies.Held(state, _scratch, vital, _held, out _);
         int uses = 0, drinks = 0;
         foreach (var one in _held)
         {
@@ -309,7 +339,7 @@ public sealed class FieldHeal(ILogSink log, string category)
             }
         }
 
-        log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"the last {(_used.IsKit ? "use of the " : string.Empty)}{_used.Name} is gone: {uses} kit use(s) and {drinks} health drink(s) are left"));
+        log.Warn(category, string.Create(CultureInfo.InvariantCulture, $"the last {(_used.IsKit ? "use of the " : string.Empty)}{_used.Name} is gone: {uses} kit use(s) and {drinks} {_word} drink(s) are left"));
     }
 
     private static uint Missing(in FieldHealInput i) => i.HealthMax > i.Health ? i.HealthMax - i.Health : 0;

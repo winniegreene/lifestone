@@ -126,6 +126,12 @@ public sealed partial class FightScenario
             return false;
         }
 
+        var casts = session.State.Policy.Role.CastsInTheField;
+        if (!casts)
+        {
+            Remedies(session, clock);
+        }
+
         if (clock < _pullRestAsideUntil && (_pullRestCutKills < 0 || _pullRestCutKills == _tally.Kills))
         {
             return false;
@@ -140,7 +146,6 @@ public sealed partial class FightScenario
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         var input = new PullRestInput(mana, manaMax, health, healthMax, rule, _pullRestManaRate, stamina, staminaMax);
         var plan = PullRestRule.Decide(in input);
-        var casts = session.State.Policy.Role.CastsInTheField;
         if (casts && PullHealBegins(session, clock, rule, mana, manaMax, health, healthMax))
         {
             return true; // Recheck the pull floor against the actual mana left after the heal.
@@ -285,6 +290,11 @@ public sealed partial class FightScenario
                 }
 
                 PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding);
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    Remedies(session, clock);
+                }
+
                 return ScenarioStatus.Running;
 
             case PullRestStage.ToMagic:

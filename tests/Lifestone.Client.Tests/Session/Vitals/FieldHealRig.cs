@@ -73,8 +73,17 @@ internal sealed class FieldHealRig
         return this;
     }
 
-    /// <summary>The server describes him and his pack.</summary>
-    public FieldHealRig Enter()
+    /// <summary>Puts his things in the pack of a character that another rig has described.</summary>
+    public void Pack()
+    {
+        Describe();
+        foreach (var guid in _items.Keys)
+        {
+            R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, guid, p, 0, 0));
+        }
+    }
+
+    private void Describe()
     {
         foreach (var item in _items.Values)
         {
@@ -90,7 +99,12 @@ internal sealed class FieldHealRig
             };
             R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = weenie }, isUpdate: false);
         }
+    }
 
+    /// <summary>The server describes him and his pack.</summary>
+    public FieldHealRig Enter()
+    {
+        Describe();
         var attributes = ImmutableArray.CreateBuilder<AttributeDesc>();
         foreach (var id in new[] { MageTemplate.Strength, MageTemplate.Endurance, MageTemplate.Quickness, MageTemplate.Coordination, MageTemplate.Focus, MageTemplate.Self })
         {

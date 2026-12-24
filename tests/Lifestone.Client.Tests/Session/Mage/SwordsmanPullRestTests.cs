@@ -65,8 +65,7 @@ public sealed class SwordsmanPullRestTests
         Assert.True(scenario.PullRestWaiting);
         Assert.Equal((int)CombatMode.NonCombat, r.Caster.ModesSent[^1]);
 
-        var wand = r.R.H.State.Objects.All.Single(o => o.Name == "Test Wand").Guid;
-        r.R.Server((player, sequence) => AceM3Writers.PutObjInContainer(player, sequence, wand, player, 0, 0)); // the rig's kit is a mage's: no caster in his hands, or the melee mode is refused
+        EmptyHands(r);
         r.Caster.StaminaRegenPerSecond = 1000; // the stamina is full at once: the health still holds the rest
         r.Run(scenario, 5, 0.1);
         Assert.True(scenario.PullRestWaiting);
@@ -81,5 +80,28 @@ public sealed class SwordsmanPullRestTests
         Assert.Equal(1, Lines(r, "ended: the vitals are back"));
         Assert.Equal((1, 0, 0), (scenario.PullRests, scenario.PullRestsCut, scenario.PullRestsRefused));
         Assert.Empty(r.Caster.Answered); // no press and no heal of the mage's: he casts nothing
+    }
+
+    [Fact]
+    public void An_attack_ends_the_rest_and_he_stands_in_his_weapons_stance_at_once()
+    {
+        var r = Rig(Fighter, At(MageTemplate.MaxStamina, 30) - 1, At(MageTemplate.MaxHealth, 50));
+        r.AddTusker(y: 48); // 28 m off: past the reach within which a creature in sight begins no rest
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        Assert.True(scenario.PullRestWaiting);
+        EmptyHands(r);
+
+        r.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Tusker Slave"));
+        r.Run(scenario, 2, 0.1, () => Lines(r, "ended: an attack came") > 0);
+        Assert.Equal((1, 1), (Lines(r, "ended: an attack came"), scenario.PullRestsCut));
+        Assert.Equal((int)CombatMode.Melee, r.Caster.ModesSent[^1]);
+    }
+
+    /// <summary>The rig's kit is a mage's: with the wand in his hands ACE refuses the melee stance.</summary>
+    private static void EmptyHands(FightManaTests.Rig r)
+    {
+        var wand = r.R.H.State.Objects.All.Single(o => o.Name == "Test Wand").Guid;
+        r.R.Server((player, sequence) => AceM3Writers.PutObjInContainer(player, sequence, wand, player, 0, 0));
     }
 }
