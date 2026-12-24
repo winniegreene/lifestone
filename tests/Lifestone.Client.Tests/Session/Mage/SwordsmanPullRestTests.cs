@@ -112,16 +112,7 @@ public sealed class SwordsmanPullRestTests
         var r = Rig(Fighter, At(MageTemplate.MaxStamina, 30) - 1, At(MageTemplate.MaxHealth, 50));
         if (body)
         {
-            ushort movement = 100;
-            var h = r.R.H.R;
-            r.R.Api.Move.Bind(
-                new C2VitalsRig.PostureSpy
-                {
-                    Echo = command => h.Reducer.OnUpdateMotion(
-                        h.Context,
-                        new UpdateMotionMsg(WorldActionRig.Player, 1, ++movement, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003D, Forward = command == VitalsKeeper.LieCommand ? (ushort)(command & 0xFFFF) : null })),
-                },
-                false);
+            HasABody(r);
         }
 
         var scenario = r.Scenario();
@@ -136,6 +127,37 @@ public sealed class SwordsmanPullRestTests
         Assert.Contains("ACE lying down in peace: 1.8 stamina and 0.18 health a second", Line("rest: waiting lying down where nothing is in sight in peace: "), StringComparison.Ordinal);
         Assert.Contains(rate + "before Rejuvenation", Line("rest: stretch: " + was), StringComparison.Ordinal);
         Assert.Equal(0, r.R.Api.Move.AutomationHeld); // no key of the rest reads as a walk that keeps him from his next swing
+    }
+
+    /// <summary>The server answers the posture keys of a body of his.</summary>
+    private static void HasABody(FightManaTests.Rig r)
+    {
+        ushort movement = 100;
+        var h = r.R.H.R;
+        r.R.Api.Move.Bind(
+            new C2VitalsRig.PostureSpy
+            {
+                Echo = command => h.Reducer.OnUpdateMotion(
+                    h.Context,
+                    new UpdateMotionMsg(WorldActionRig.Player, 1, ++movement, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003D, Forward = command == VitalsKeeper.LieCommand ? (ushort)(command & 0xFFFF) : null })),
+            },
+            false);
+    }
+
+    /// <summary>What comes in sight while he lies ends the rest: he gets up once and goes to meet it, though it is looked for less often than he takes steps to get up.</summary>
+    [Fact]
+    public void A_creature_in_sight_gets_him_up_once()
+    {
+        var r = Rig(Fighter, At(MageTemplate.MaxStamina, 30) - 1, At(MageTemplate.MaxHealth, 50));
+        HasABody(r);
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        r.Run(scenario, 3, 0.1);
+        r.AddTusker(y: 40); // 20 m off
+        r.Run(scenario, 5, 0.1);
+
+        Assert.Equal((1, 1, 1), (scenario.PullRestsCut, Lines(r, "rest: lying down (0x"), Lines(r, "rest: standing up (")));
+        Assert.Equal((int)CombatMode.Melee, r.Caster.ModesSent[^1]);
     }
 
     [Fact]
