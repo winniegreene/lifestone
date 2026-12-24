@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Movement;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -7,7 +8,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Contracts;
-using Lifestone.Client.Tests.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
@@ -180,7 +180,7 @@ internal sealed partial class HuntScriptRig
     public void HasRestedLyingDown()
     {
         var move = Session.Actions.Move;
-        move.Bind(new C2VitalsRig.PostureSpy(), false);
+        move.Bind(new OnHisFeet(this), false);
         _ = move.Command(CombatStances.NonCombat, true, ActionSource.Automation);
         _ = move.Command(VitalsKeeper.LieCommand, true, ActionSource.Automation);
         _ = move.Command(VitalsKeeper.LieCommand, false, ActionSource.Automation);
@@ -351,6 +351,38 @@ internal sealed partial class HuntScriptRig
         public bool HasClearLine(in CellFrame from, in CellFrame to) => Rig.Passes(from.Frame.Origin, to.Frame.Origin);
 
         public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>A body for the keys, that stands where the server has him: the rig's own walk moves him.</summary>
+    private sealed class OnHisFeet(HuntScriptRig rig) : IPlayerMovementIntents
+    {
+        public CellFrame Position => rig.Here;
+
+        public bool OnGround => true;
+
+        public void HandleCommand(uint command, bool start, float speed = 1f)
+        {
+        }
+
+        public void SetHoldRun(bool on)
+        {
+        }
+
+        public void SetHoldSidestep(bool on)
+        {
+        }
+
+        public void ToggleAutoRun()
+        {
+        }
+
+        public void CommenceJump(double now)
+        {
+        }
+
+        public void DoJump(double now)
         {
         }
     }
