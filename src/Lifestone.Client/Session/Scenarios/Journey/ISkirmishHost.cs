@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
@@ -54,8 +55,17 @@ internal interface ISkirmishHost
     /// <summary>To the magic mode.</summary>
     IEnumerable<ActionHandle?> MagicNow();
 
+    /// <summary>To the stance the character's role fights in (<see cref="RoleHands.FightMode"/>). The default is the magic mode.</summary>
+    IEnumerable<ActionHandle?> FightStance() => MagicNow();
+
     /// <summary>To peace.</summary>
     IEnumerable<ActionHandle?> PeaceNow();
+
+    /// <summary>A move of the fight in a player's words (<c>AutopilotPlain</c>), for a host that tells its moves (<see cref="IStationSays"/>). The default tells none.</summary>
+    /// <param name="sentence">The sentence.</param>
+    void Say(string sentence)
+    {
+    }
 
     /// <summary>Fails the host by name (throws).</summary>
     /// <param name="name">The failure's name.</param>
@@ -128,6 +138,12 @@ internal interface ISkirmishHost
     /// <param name="why">Its reason's token.</param>
     /// <param name="detail">What was seen.</param>
     void RetreatDue(string why, string detail);
+
+    /// <summary>Why a way home begun now would not be over before the character's health is (<see cref="JourneyFacts.WayHomeShort"/>), or null. Then the fight-back's bound begins no retreat: the fight goes on.</summary>
+    string? WayHomeShort() => Context.Facts.WayHomeShort?.Invoke(Session);
+
+    /// <summary>A cell the walk may not enter: one of the dungeon ground it lies in.</summary>
+    bool MayNotEnter(uint cell) => JourneyGrounds.DungeonOf(cell, Context.Dungeon)?.IsNoGo(cell) == true;
 
     /// <summary>
     /// Asked when the fight-back is short of the mana for its cast at <paramref name="guid"/> and neither the dance under fire nor a spare drink makes it. No fight path leaves on a mana line (docs/autopilot-rules.md, "Staying

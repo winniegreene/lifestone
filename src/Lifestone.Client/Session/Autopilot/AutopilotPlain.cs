@@ -674,13 +674,13 @@ public static partial class AutopilotPlain
                 return "The game session ended.";
         }
 
-        if (stop.StartsWith("failed:fight:" + FightScenario.SwingStalled, StringComparison.Ordinal))
-        {
-            return SwingsUnanswered;
-        }
-
         if (stop.StartsWith("failed", StringComparison.Ordinal))
         {
+            if (stop.Contains(":" + FightScenario.SwingStalled, StringComparison.Ordinal))
+            {
+                return SwingsUnanswered; // the hunt's fight, or a fight-back on a walk (fight-back:<leg>:swing-stalled)
+            }
+
             return "Autopilot could not recover from an error.";
         }
 

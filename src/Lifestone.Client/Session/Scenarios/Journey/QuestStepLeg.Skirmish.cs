@@ -74,6 +74,10 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => ReadyMagic();
 
+    IEnumerable<ActionHandle?> ISkirmishHost.FightStance() => ReadyToFight();
+
+    void ISkirmishHost.Say(string sentence) => Say(sentence);
+
     IEnumerable<ActionHandle?> ISkirmishHost.PeaceNow() => []; // the kill goes to peace after its loot (KillAndLoot) and the defence after its fight (DefendIfAttacked), as before
 
     void ISkirmishHost.Fail(string name, string detail) => Require(Verify(false, name + ": " + detail), name);
@@ -216,7 +220,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         LeftRelease.Release(_left, _released,
             left => (left.ForRange, _attackers.TryGetValue(left.Name, out var heard)
                 && LeftRelease.AttackedAgain(left.At, left.Attacks, heard.When, Threat.ThreatBoard.For(S).Find(left.Name)?.Attacks ?? 0), left.Reach),
-            guid => Skirmish.PlanarMetres(guid, double.NaN),
+            Skirmish.MetresToLeft,
             (guid, left) => Log(string.Create(CultureInfo.InvariantCulture, $"kill: '{left.Name}' 0x{guid:X8} was left {S.Clock.Now - left.At:0.0} s ago ({left.Why}) but attacked her again from within {left.Reach:0.#} m: it is no longer left (M6 14 caught on the run)")),
             new SharedRelease<LeftByFight>(left => left.Name, guid => S.State.Objects.TryGet(guid, out var o) && HostileReach.Names(o.Motion, S.State.Self.Guid)));
 
@@ -234,12 +238,20 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     /// </summary>
     private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim)
     {
-        foreach (var h in ReadyMagic()) { yield return h; }
+        foreach (var h in ReadyToFight()) { yield return h; }
 
-        var spell = Skirmish.BoltFor(wcid, out var bolt, out var lack);
-        Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
-        Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
-        Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            Log($"kill: the hands hold {RoleHands.Names(S.State)}; the skirmish swings (the swing is chosen again for each target)");
+        }
+        else
+        {
+            var spell = Skirmish.BoltFor(wcid, out var bolt, out var lack);
+            Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
+            Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
+            Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
+        }
+
         var deadline = S.Clock.Now + KillSeconds;
         var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
         var restedForMana = new ManaRest(); // the one rest for mana this kill or defence may take

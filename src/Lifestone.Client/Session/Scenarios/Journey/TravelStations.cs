@@ -341,6 +341,13 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <summary>Goes to the magic mode (the mage wields its wand already).</summary>
     protected IEnumerable<ActionHandle?> MagicNow() => Mode(CombatMode.Magic, CombatModes.Magic);
 
+    /// <summary>Goes to the stance the character's role fights in (<see cref="RoleHands.FightMode"/>).</summary>
+    protected IEnumerable<ActionHandle?> FightStance()
+    {
+        var stance = RoleHands.FightMode(S.State.Policy.Role);
+        return Mode(stance, (int)stance);
+    }
+
     /// <summary>Goes to peace.</summary>
     protected IEnumerable<ActionHandle?> PeaceNow() => Mode(CombatMode.NonCombat, CombatModes.NonCombat);
 

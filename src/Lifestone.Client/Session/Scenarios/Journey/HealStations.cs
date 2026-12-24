@@ -330,7 +330,7 @@ public sealed partial class HarmHealRun : StationLeg
     }
 
     /// <summary>
-    /// M6 6 I (<c>m5-station-defend</c>, M5 D88): the station's fight-back, check, act, check. Before: a caster wielded (<see cref="CombatModeGuard"/>) and a War Magic bolt the pack pays for (the skirmish's pick, its components judged on the
+    /// M6 6 I (<c>m5-station-defend</c>, M5 D88): the station's fight-back, check, act, check. Before: hands the role can fight with (<see cref="CombatModeGuard"/>) and, for one that casts, a War Magic bolt the pack pays for (the skirmish's pick, its components judged on the
     /// station's account); either missing sets the refusal (named) and the caller steps away. M6 16 Q8 (the one fight-back, part 2): then the skirmish fights the attacker (<see cref="Skirmish"/>, the travel leg's fight-back: the bolt by the
     /// attacker's element, the spell's own reach, Life Magic for an attacker beyond it or one its bolts do not hurt, the component refusals, the magic mode before each cast, the wait after a bolt ended by its line, its bound
     /// <see cref="Skirmish.FightBackSeconds"/>) with this station as its host (<c>HealStations.Skirmish.cs</c>). A fight it cannot go on with (the bound, no components, no magic mode, an attacker it leaves, as one short of a bolt's mana) is the refusal, named, and the
@@ -338,27 +338,35 @@ public sealed partial class HarmHealRun : StationLeg
     /// </summary>
     private IEnumerable<ActionHandle?> FightBack(uint guid, string name, double metres)
     {
-        var modeProblem = CombatModeGuard.Check(CombatMode.Magic, S.State);
+        var role = S.State.Policy.Role;
+        var swings = role.Attack == RoleAttack.Swing;
+        var modeProblem = CombatModeGuard.Check(RoleHands.FightMode(role), S.State);
         if (modeProblem is not null)
         {
-            _fightBackRefusal = "no-caster: " + modeProblem;
+            _fightBackRefusal = (swings ? "no-weapon: " : "no-caster: ") + modeProblem;
             yield break;
         }
 
-        var spell = Skirmish.BoltFor(S.State.Objects.TryGet(guid, out var o) ? o.Weenie.WeenieClassId : 0, out var bolt, out var lack);
-        if (spell is null)
+        var with = "swings, in the hands " + RoleHands.Names(S.State);
+        if (!swings)
         {
-            var skillNote = GearCasts.TryCurrentSkill(S.State.Self.Qualities, MageTemplate.WarMagic, out _, out var skillWhy) ? string.Empty : " (" + skillWhy + ")";
-            _fightBackRefusal = lack == BoltLack.NoComponents
-                ? bolt // M6 6 R1F: "no-components: ..." (the pack's check before, or ACE's 0x0400 earlier in this station)
-                : "no-war-spell: the spellbook holds no War Magic projectile" + skillNote;
-            yield break;
+            var spell = Skirmish.BoltFor(S.State.Objects.TryGet(guid, out var o) ? o.Weenie.WeenieClassId : 0, out var bolt, out var lack);
+            if (spell is null)
+            {
+                var skillNote = GearCasts.TryCurrentSkill(S.State.Self.Qualities, MageTemplate.WarMagic, out _, out var skillWhy) ? string.Empty : " (" + skillWhy + ")";
+                _fightBackRefusal = lack == BoltLack.NoComponents
+                    ? bolt // "no-components: ..." (the pack's check before, or ACE's 0x0400 earlier in this station)
+                    : "no-war-spell: the spellbook holds no War Magic projectile" + skillNote;
+                yield break;
+            }
+
+            with = $"{spell.Name} ({bolt})";
         }
 
         FoughtBack++;
         var started = S.Clock.Now;
         var (castsBefore, killsBefore) = (_fightBackCasts, FightBackKills);
-        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack}: '{name}' 0x{guid:X8} at {metres:0.0} m attacks the player: {spell.Name} ({bolt}); health {HealthText()}, mana {ManaText()} (M5 D88: always fight back an attacker)"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back {FoughtBack}: '{name}' 0x{guid:X8} at {metres:0.0} m attacks the player: {with}; health {HealthText()}, mana {ManaText()} (M5 D88: always fight back an attacker)"));
         foreach (var h in SkirmishFightBack(guid, name)) { yield return h; }
 
         if (S.State.Self.Qualities.CombatMode != CombatModes.NonCombat)

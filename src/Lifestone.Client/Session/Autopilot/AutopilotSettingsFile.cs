@@ -1037,7 +1037,7 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(Mage.CharacterRole.Of(AutopilotPlaysAs.Other));
 
-    /// <summary><see cref="QuestDefaults()"/> for a role: less the quest rungs of its own ladder, and every quest <c>command</c> for one that swings, since a quest's fight does not swing yet (TODO(swing-quest-fights)).</summary>
+    /// <summary><see cref="QuestDefaults()"/> for a role: less the quest rungs of its own ladder, and every quest <c>command</c> for one that swings, until a rule says which of them are his (TODO(swing-quest-offers)).</summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(Mage.CharacterRole role)
     {
         ArgumentNullException.ThrowIfNull(role);
