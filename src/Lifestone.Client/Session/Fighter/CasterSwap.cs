@@ -529,6 +529,7 @@ public sealed class CasterSwap
             _seconds += Math.Max(0, now - _halfStart);
             (_firstFailure, _firstDetail) = (failure, detail);
             _restoring = true;
+            HandsAside.Of(_state).Uncast = true;
             Start(SwapDirection.Out, now);
             return Status;
         }

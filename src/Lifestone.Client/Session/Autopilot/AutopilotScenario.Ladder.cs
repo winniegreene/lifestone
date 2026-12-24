@@ -1290,7 +1290,8 @@ public sealed partial class AutopilotScenario
             return false;
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: pass: settled: {why}: no line a pass begun now would cast (every wanted line stands at the level the rule gives, over the pass's margin): the pass stands on the book of {book} spells, with no fight stop and no buff state; check after: the rule owes no pass on this book (m6-empty-pass)"));
+        var none = NoCastWhy(_buffCycle, _buffCycle.LinesDue, "every wanted line stands at the level the rule gives, over the pass's margin");
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: pass: settled: {why}: no line a pass begun now would cast ({none}): the pass stands on the book of {book} spells, with no fight stop and no buff state; check after: the rule owes no pass on this book (m6-empty-pass)"));
         return true;
     }
 

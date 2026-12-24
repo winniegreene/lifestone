@@ -119,6 +119,33 @@ public sealed partial class AutopilotSwordsmanTests
     }
 
     /// <summary>
+    /// No pass of his runs because his mana does not pay for the lines that are due. The log says so beside the bot's round and when a scroll he learned asks for a pass, and does not say that his lines stand.
+    /// </summary>
+    [Fact]
+    public void The_log_names_the_mana_when_it_does_not_pay_beside_the_bot_and_after_a_scroll()
+    {
+        var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (prime, context) = (w.Prime!, (JourneyContext?)null);
+        w.Prime = c => prime(context = c);
+        w.Trip.Vendor.H.Describe(SwordsmanSheet.WithMana(SwordsmanSheet.Description(level: 5), 60, 0));
+        DirkAndShieldInHand(hands);
+        HasLinesToCast(w, hands);
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => hands.Pump());
+
+        Assert.Null(context!.Facts.PassBesideBot!.Begin(w.Trip.View, BuffBotWire.Sword));
+        Assert.Equal("pass beside the bot: act: none: the mana does not pay for the lines that are due, so she waits for the round", w.Lines.Last(l => l.StartsWith("pass beside the bot: act: ", StringComparison.Ordinal)));
+
+        w.Trip.Vendor.State.Self.Spellbook.Learn(60001); // a spell of none of his lines
+        var until = w.Now + 60;
+        w.Run(autopilot, _ => w.Now >= until, 6000, _ => hands.Pump());
+
+        output.WriteLine(string.Join("\n", w.Lines.Where(l => l.StartsWith("ladder: pass: ", StringComparison.Ordinal))));
+        Assert.Contains(w.Lines, l => l.StartsWith("ladder: pass: settled: ", StringComparison.Ordinal) && l.Contains("would cast (the mana does not pay for the lines that are due): ", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.Contains("every wanted line stands", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// He stands in the ground with more lines due than <c>pass_home_over_lines</c> and a creature inside the quiet distance. A mage walks home for such a pass (<see cref="PassAtRestTests"/>). He never does: his lines wait until nothing
     /// can attack him.
     /// </summary>

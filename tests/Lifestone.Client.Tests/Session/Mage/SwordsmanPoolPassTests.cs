@@ -1,4 +1,5 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -7,6 +8,7 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -304,6 +306,315 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         t.Tick(60);
         Assert.True(Due(t));
     }
+
+    /// <summary>
+    /// His lines stand with time left and he learns their next level, so they are due for the level alone. The pass for them fails. They wait as lines that do not stand do: his weapon is put away once, and again only when the wait is over.
+    /// </summary>
+    [Theory]
+    [InlineData("the wand stays in the pack")]
+    [InlineData("the shield stays on his arm")]
+    [InlineData("no cast answered")]
+    public void After_a_failed_pass_lines_due_for_a_higher_level_wait_too(string trouble)
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 2), (BludgeonBane, 2)]);
+        t.Run(t.Pass());
+        t.Tick(600); // the pool is full again, and each line has 1,200 s left
+        Assert.False(Due(t));
+        Learn(t, Impenetrability, 3);
+        Learn(t, BludgeonBane, 3);
+        var read = t.Pass();
+        var due = read.RebuffDue(t.Now, 300);
+        Assert.Equal([Impenetrability + " on the shield", Impenetrability, BludgeonBane + " on the shield", BludgeonBane], due.OrderDescending(StringComparer.Ordinal)); // his plate carries level II of Impenetrability by itself, so level III is due there too
+        Assert.Equal(due, read.StrongerNames);
+        switch (trouble)
+        {
+            case "the wand stays in the pack":
+                t.Hands.Refuses.Add(HandItem.TrainingWand.Name);
+                break;
+            case "the shield stays on his arm":
+                t.Hands.RefusesPack.Add(SwordsmanSheet.Shield.Name);
+                break;
+            default:
+                (t.Caster.CastHook, t.Caster.TargetedCastHook) = (_ => true, (_, _) => true);
+                break;
+        }
+
+        var casts = Casts(t).Count;
+        Assert.Equal(1, Passes(t, Wait - 10)); // at the end of it the lines still stand past the margin
+        Assert.Equal((casts, Armed), (Casts(t).Count, t.Hands.Hands));
+
+        t.Tick(30);
+        Assert.True(Due(t));
+    }
+
+    /// <summary>
+    /// The server answers a cast and enchants nothing: an error code, or a bare end with no piece and no enchantment named. No mana goes, so the pool still pays for the line. It waits all the same, the lines beside it are cast, and once the
+    /// wait is over it is cast too.
+    /// </summary>
+    [Theory]
+    [InlineData("the shield", 0x0400u)] // a component is missing by the server's count
+    [InlineData("the shield", CastAttempt.BusyCode)]
+    [InlineData("the shield", CastAttempt.InTheAirCode)]
+    [InlineData("the shield", 0u)]
+    [InlineData("himself", 0x0400u)]
+    [InlineData("himself", 0u)]
+    public void A_line_the_server_answers_without_casting_waits(string at, uint code)
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 2), ("Armor Self", 2)]);
+        var (asked, refuses) = (0, true);
+        bool Answer(bool his)
+        {
+            if (!refuses || !his)
+            {
+                return false;
+            }
+
+            asked++;
+            t.R.UseDone(code);
+            return true;
+        }
+
+        t.Caster.TargetedCastHook = (_, guid) => Answer(at == "the shield" && guid == t.Shield);
+        t.Caster.CastHook = spell => Answer(at == "himself" && SwordsmanPassRig.LineOf(spell)!.Name == "Armor Self");
+
+        Assert.Equal(1, Passes(t, Wait - 10));
+
+        Dump(t);
+        var (missed, cast) = at == "himself" ? ("Armor Self", Impenetrability) : (Impenetrability, "Armor Self");
+        if (code != CastAttempt.InTheAirCode) // that one is asked again until CastAttempt.MaxAirSeconds are over
+        {
+            Assert.Equal(code == CastAttempt.BusyCode ? 1 + CastRules.DefaultBusyRetries : 1, asked); // a busy answer is asked again within the one cast
+        }
+
+        Assert.Equal([cast], Casts(t).Select(c => c.Line));
+        Assert.Contains(t.R.H.Log.Lines, l => l.Contains("buff: pass: the server answered and cast nothing: not due again for 900 s: " + missed, StringComparison.Ordinal));
+
+        refuses = false;
+        Assert.Equal(1, Passes(t, 60));
+        Assert.Equal([cast, missed], Casts(t).Select(c => c.Line));
+    }
+
+    /// <summary>A fizzle is luck and takes mana, so its line does not wait: it is due again as soon as the mana pays for it.</summary>
+    [Fact]
+    public void A_line_that_fizzled_is_due_again_while_the_mana_pays()
+    {
+        var t = Rig(mana: 60, max: 60, [(Impenetrability, 1)]);
+        t.Caster.FizzleNext(_ => true, 3); // the first cast and both of its tries again
+
+        t.Run(t.Pass());
+
+        Dump(t);
+        Assert.Empty(Casts(t));
+        Assert.InRange(Mana(t), 45u, 50u); // 5 mana a fizzle (Player_Magic.cs 566-572 @95ef426d), and what came back meanwhile
+        Assert.True(Due(t));
+    }
+
+    /// <summary>
+    /// The server names his pieces but one. The mana went, so the line does not wait: it is cast again once the mana pays for it, and that second cast tells that the piece cannot be enchanted (<see cref="BuffCycle.SilentCastsToLearn"/>).
+    /// </summary>
+    [Fact]
+    public void A_line_that_missed_one_of_his_pieces_does_not_wait()
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 3)]); // his plate has level II of its own
+        t.Examine();
+        t.Caster.SilencePiece(Plate[0].Name);
+
+        var passes = Passes(t, Wait - 10);
+
+        Dump(t);
+        Assert.Equal(BuffCycle.SilentCastsToLearn, passes);
+        Assert.Equal((1, 1 + BuffCycle.SilentCastsToLearn), (t.ShieldLines.Count, t.CastLines.Count));
+        Assert.False(Due(t));
+    }
+
+    /// <summary>
+    /// He has no wand, or no room in his packs for his weapon and shield, and a pass is begun all the same, as at a login whose worn pieces are not examined yet. It ends by the name of what is missing and holds no line back: they are due
+    /// as soon as he has it.
+    /// </summary>
+    [Theory]
+    [InlineData("wand", "swap:caster-missing", false)]
+    [InlineData("wand", "swap:caster-missing", true)]
+    [InlineData("room", "swap:no-room", false)]
+    [InlineData("room", "swap:no-room", true)]
+    public void What_his_hands_lack_holds_no_line_back(string lack, string failure, bool station)
+    {
+        var t = new SwordsmanPassRig(held: false) { Options = new BuffOptions { DriverUnattended = true } };
+        t.Hands.Wear(HandItem.AcademyDirk);
+        t.Hands.Wear(SwordsmanSheet.Shield);
+        var fill = new List<uint>();
+        if (lack == "room")
+        {
+            t.Hands.Give(HandItem.TrainingWand);
+            while (Lifestone.Client.Session.Quartermaster.PackView.ReceiveRoom(t.State) > 1)
+            {
+                fill.Add(t.Hands.Give(HandItem.TrainingDirk));
+            }
+        }
+
+        t.Hands.Ops.Clear();
+        BuffResult? ended;
+        if (station)
+        {
+            var run = new BuffScenario(GearKit.Bare, t.Caster.Table, t.Options, t.R.H.Log, endSession: false, noGrant: true) { EndPass = BuffEndPass.Driver };
+            Assert.True(t.While(now => run.Step(t.View, now) == ScenarioStatus.Running, 60));
+            ended = run.CycleResult;
+        }
+        else
+        {
+            var pass = t.Pass();
+            t.Run(pass);
+            ended = pass.Result;
+        }
+
+        Assert.StartsWith(failure, ended!.Failure, StringComparison.Ordinal);
+        Assert.Empty(t.Moves);
+        Assert.False(Due(t));
+
+        if (lack == "wand")
+        {
+            t.Hands.Give(HandItem.TrainingWand);
+        }
+        else
+        {
+            t.R.H.R.Reducer.OnInventoryRemoveObject(t.R.H.R.Context, new InventoryRemoveObjectMsg(fill[0])); // one more free slot, as a sale leaves it
+        }
+
+        t.Tick();
+        Assert.True(Due(t));
+    }
+
+    /// <summary>
+    /// The panel's words for hands that come back with nothing cast are for a pass that could cast nothing: the wand did not come, or the server answered every cast with nothing. They are not for one that cast one line of two, nor for one
+    /// an attacker ended, and the next pass that casts clears them.
+    /// </summary>
+    [Theory]
+    [InlineData("the wand stays in the pack", true)]
+    [InlineData("no cast lands", true)]
+    [InlineData("one of two casts lands", false)]
+    [InlineData("something attacks him", false)]
+    public void Only_a_pass_that_could_cast_nothing_tells_of_it(string trouble, bool uncast)
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 2), ("Armor Self", 2)]);
+        var (answerAt, casts) = (double.PositiveInfinity, 0);
+        bool Refused(uint target)
+        {
+            if (trouble == "one of two casts lands" && target != t.Shield)
+            {
+                return false;
+            }
+
+            casts++;
+            if (trouble == "something attacks him")
+            {
+                t.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Drudge Slinker"));
+            }
+
+            answerAt = t.Now + 1; // the attacker is seen while the cast is under way
+            return true;
+        }
+
+        if (trouble == "the wand stays in the pack")
+        {
+            t.Hands.Refuses.Add(HandItem.TrainingWand.Name);
+        }
+        else
+        {
+            t.Caster.TargetedCastHook = (_, target) => Refused(target);
+        }
+
+        t.Run(t.Pass(), each: () =>
+        {
+            if (t.Now >= answerAt)
+            {
+                answerAt = double.PositiveInfinity;
+                t.R.UseDone(0x0400);
+            }
+        });
+
+        Dump(t);
+        Assert.Equal((uncast, Armed), (HandsAside.Of(t.State).Uncast, t.Hands.Hands));
+        Assert.Equal(trouble switch { "the wand stays in the pack" => 0, "no cast lands" => 2, _ => 1 }, casts);
+
+        t.Hands.Refuses.Clear();
+        t.Caster.TargetedCastHook = null;
+        t.Tick(Wait);
+        t.Run(t.Pass());
+        Assert.Equal(["Armor Self", Impenetrability], Casts(t).Select(c => c.Line).Order(StringComparer.Ordinal));
+        Assert.False(HandsAside.Of(t.State).Uncast);
+    }
+
+    /// <summary>The words are the last pass's alone: one that is turned round while his hands still change is not told as the pass before it, which could cast nothing.</summary>
+    [Fact]
+    public void A_pass_turned_round_before_its_first_cast_is_not_told_as_the_failed_one_before_it()
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 2)]);
+        t.Hands.Refuses.Add(HandItem.TrainingWand.Name);
+        t.Run(t.Pass());
+        Assert.True(HandsAside.Of(t.State).Uncast);
+
+        t.Hands.Refuses.Clear();
+        t.Tick(Wait);
+        var (told, attacked) = (new List<bool>(), false);
+        t.Run(t.Pass(), each: () =>
+        {
+            var aside = HandsAside.Of(t.State);
+            if (aside.Move == HandsMove.PuttingAway && !attacked)
+            {
+                attacked = true;
+                t.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Drudge Slinker"));
+            }
+
+            if (aside.Move == HandsMove.TakingBack)
+            {
+                told.Add(aside.Uncast);
+            }
+        });
+
+        Dump(t);
+        Assert.Empty(Casts(t));
+        Assert.NotEmpty(told);
+        Assert.DoesNotContain(true, told);
+        Assert.Equal(Armed, t.Hands.Hands);
+    }
+
+    /// <summary>Why a line is not due is in the log once for as long as the reason stands, and again when it is another: the autopilot reads its lines through one cycle for the whole run.</summary>
+    [Fact]
+    public void Why_a_line_is_not_due_is_logged_again_when_the_reason_changes()
+    {
+        var t = Rig(mana: 60, max: 60, [(BludgeonBane, 2)]);
+        t.Examine();
+        var read = t.Pass();
+        var told = new List<string>();
+        foreach (var ground in new[] { Slash, Slash, 0x2u, Bludgeon, Slash })
+        {
+            var before = t.R.H.Log.Lines.Count;
+            read.GroundDamageTypes = ground;
+            Assert.Equal(ground == Bludgeon, read.RebuffDue(t.Now, 300).Count > 0);
+            told.Add(string.Join(", ", t.R.H.Log.Lines.Skip(before).Where(l => l.EndsWith(": not due", StringComparison.Ordinal) && l.Contains("pass: " + BludgeonBane + ":", StringComparison.Ordinal)).Select(l => l[(l.IndexOf("0x", StringComparison.Ordinal) + 2)..^9])));
+        }
+
+        Assert.Equal(["1", "", "2", "", "1"], told);
+    }
+
+    private static double Wait => LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds;
+
+    /// <summary>How often his fight would stop for a pass within <paramref name="seconds"/>, with a look every 5 s as the upkeep makes it.</summary>
+    private static int Passes(SwordsmanPassRig t, double seconds)
+    {
+        var passes = 0;
+        for (var end = t.Now + seconds; t.Now < end; t.Tick(5))
+        {
+            if (Due(t))
+            {
+                t.Run(t.Pass());
+                passes++;
+            }
+        }
+
+        return passes;
+    }
+
+    private static void Learn(SwordsmanPassRig t, string line, int level) => t.State.Self.Spellbook.Learn(CharacterRole.Fighter.Buffs.LineNamed(line)!.Spells[level - 1].Id);
 
     private void Dump(SwordsmanPassRig t)
     {

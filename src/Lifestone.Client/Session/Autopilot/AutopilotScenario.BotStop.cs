@@ -53,7 +53,7 @@ public sealed partial class AutopilotScenario
         var casts = cycle.PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
         if (casts == 0)
         {
-            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: {(cycle.LinesDue ? "the mana does not pay for the lines that are due" : "nothing of hers is due")} ({read}) (m6-bot-fail-own-pass)");
+            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: {NoCastWhy(cycle, cycle.LinesDue, "nothing of hers is due")} ({read})");
             return null;
         }
 
@@ -161,7 +161,7 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            var waits = ledger.LeftAtLimit(name, now); // as PassLinesDown counts them: a line the last pass left at its mana limit is never a stop (M6 7 AN)
+            var waits = ledger.LeftAtLimit(name, now); // as PassLinesDown counts them: a line that waits after a pass is never a stop
             (line.Active ? up : waits ? left : _botLineCasts.Contains(name) ? down : cycle.DueNames.Contains(name) ? left : none).Add(name);
         }
 

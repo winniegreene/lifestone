@@ -136,9 +136,10 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 | `all`, `tusker` | from creation | Item at 10 | Item at 20, Creature at 26 |
 | none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
 
-With no round of the bot his whole mana is his bare Self, 14 at level 9 and 27 at 17. That holds neither Impenetrability
-II (36 on four pieces) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log names each
-level that waits for mana (`xp: push: ... waits`).
+With no round of the bot the rule reads his whole mana as his bare Self, 14 at level 9 and 27 at 17. That holds neither
+Impenetrability II (36 on four pieces) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log
+names each level that waits for mana (`xp: push: ... waits`). The helm of his first armour adds 15 (Willpower Self II), and
+the rule does not count what a worn piece casts on him (`BuffReach.TryStandingMaximum`).
 
 **The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile,
 each level when he lands it three times in four on the skill the round leaves him. Under the `sword` round that is
@@ -574,35 +575,40 @@ shield back and fights, and the rest is cast later.
 an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
 (`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn
 restore and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands
-("What his hands hold"). A swap the server refuses, or a cast it does not answer, ends the pass and not the run, and its
-lines are not due again for 900 s (`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open,
-so the wand is never remembered as his gear.
+("What his hands hold"). The memory of the worn set takes nothing while a swap is open, so the wand is never remembered as
+his gear.
+
+**What the server refuses waits,** so his fight is not stopped for the same refusal again. A swap it refuses, or a cast it
+does not answer, ends the pass and not the run, and every line still due is held back for 900 s (`buff_pass_wait_seconds`).
+When it answers a cast and casts nothing (an error, or no enchantment named), the pass goes on and that line alone is held
+back as long. A fizzle holds nothing back, nor do a wand or room he lacks: his lines are due as soon as he has them.
 
 **The cost,** over an hour, two lives of a line (1,800 s), from full mana, with his first armour over his clothes and the
-Round Shield, in the ground of his level, whose creatures bludgeon (`SwordsmanOwnBuffsTests` prints it). Each cast takes the
-server's own seconds and none fizzles. Mana comes back at its base rate of 1 in 5 s, whatever his stance
-(`Creature_Vitals.cs` `GetStanceMod`), times his own Mana Renewal. A blow is the share of its damage that armour, shield and
-resistance let through (`BlowFactor`), as he stands before the first pass and as the mean over the hour.
+Round Shield, in the ground of his level, whose creatures bludgeon (`SwordsmanOwnBuffsTests` prints it). The armour casts
+its own spells on him, 15 points on each of his six attributes ("His first armour"); under the round its stronger ones
+count instead. Each cast takes the server's own seconds and none fizzles. Mana comes back at its base rate of 1 in 5 s,
+whatever his stance (`Creature_Vitals.cs` `GetStanceMod`), times his own Mana Renewal. A blow is the share of its damage
+that armour, shield and resistance let through (`BlowFactor`), as he stands before the first pass and as the mean over the
+hour.
 
 | Level | Passes | Casts | Seconds in all | The longest | A blow, before and over the hour | On himself, with its share of the hour | At the shield |
 |---|---|---|---|---|---|---|---|
 | 5 | 9 | 9 | 30 | 5 | 3.7%, 2.1% | Impenetrability II 91%, Bludgeon Bane II 97% | Impenetrability II 100% |
 | 5, with no round | 0 | 0 | 0 | | 20.7% | none | none |
 | 18 | 9 | 12 | 39 | 7 | 3.7%, 1.5% | Impenetrability III 85%, Bludgeon Bane III 93%, Mana Renewal II 100% | Impenetrability III 100% |
-| 18, with no round | 6 | 6 | 19 | 5 | 20.7%, 12.8% | Mana Renewal II 97% | Impenetrability II 100% |
+| 18, with no round | 6 | 9 | 25 | 7 | 20.7%, 12.1% | Mana Renewal II 97% | Impenetrability II 100%, Bludgeon Bane II 100% |
 | 32 | 11 | 17 | 50 | 8 | 3.7%, 1.2% | Impenetrability III, later IV, 86%, Bludgeon Bane III, later IV, 99%, Mana Renewal IV 63%, the three masteries III 63 to 71% | Impenetrability III, later IV, 100%, Bludgeon Bane III 50% |
-| 32, with no round | 17 | 20 | 59 | 9 | 18.4%, 7.3% | Impenetrability II 85%, Bludgeon Bane II 91%, Mana Renewal III 65%, the three masteries III 67 to 78% | Impenetrability III 100%, Bludgeon Bane III 100% |
+| 32, with no round | 12 | 19 | 54 | 8 | 18.4%, 5.6% | Impenetrability III 81%, Bludgeon Bane III 91%, Mana Renewal III 60%, the three masteries III 60 to 71% | Impenetrability III 100%, Bludgeon Bane III 100% |
 
 - **He keeps all of his stamina:** 55, 112 and 189 at the three levels under the round, at the end of the hour as at its
   beginning, with none coming back.
-- **What stands for nothing has its reason in the log.** At level 5 with no round his Item Enchantment is 46, and no level of
+- **What stands for nothing has its reason in the log.** At level 5 with no round his Item Enchantment is 54, and no level of
   a line reaches the chance of 0.75 a cast is held to. At 18 with no round an armour line on himself costs up to 48 mana at
-  level II and his maximum is 32. Bludgeon Bane at the shield takes nothing off a blow while Impenetrability has the shield
+  level II and his maximum is 47. Bludgeon Bane at the shield takes nothing off a blow while Impenetrability has the shield
   at the cap his skill sets.
 - **The shield's line is worth the most,** because the shield's share multiplies the armour's. The simulator says the same of
   a stronger shield: with 60 armour on it in place of 20, five Tusker Redeemers (22520) at level 20 take 46.3 health from him
-  in place of 69.9 (`fight-sim matchup 22520 --build-buffs bot`, the Tower Shield 95 for the Round Shield 93), and 50 more
-  armour on every part of him 64.9.
+  in place of 69.9 (`fight-sim matchup 22520 --build-buffs bot`, the Tower Shield 95 for the Round Shield 93).
 - **A swap both ways** is six moves of the hands. The seconds above hold 0.8 s for it, which is the scripted server's; the
   live server's is in the log line that ends a pass (`swap_s=`).
 

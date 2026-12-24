@@ -97,6 +97,33 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
         Assert.Null(AutopilotPlain.Jargon(plain.Why));
     }
 
+    /// <summary>A buff that stands with time left and that he casts at a higher level now is told of as that, and never as one that runs out.</summary>
+    [Theory]
+    [InlineData(1, 1, "He can cast one of his buffs at a higher level now, and he has the mana to cast it.")]
+    [InlineData(4, 4, "He can cast 4 of his buffs at a higher level now, and he has the mana to cast.")]
+    [InlineData(2, 1, "One of his buffs is off or has less than 5m left, he can cast another at a higher level now, and he has the mana to cast.")]
+    [InlineData(5, 3, "2 of his buffs are off or have less than 5m left, he can cast 3 others at a higher level now, and he has the mana to cast.")]
+    public void His_buffs_that_are_due_for_a_higher_level_are_told_as_that(int due, int stronger, string why)
+    {
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Upkeep, StationKinds.Buff, inGround: true) with { RebuffDue = due, RebuffStronger = stronger, RebuffMarginSeconds = 300, Role = CharacterRole.Fighter });
+
+        Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), plain);
+        Assert.All(new[] { plain.Why, AutopilotPlain.StrongerBuffsWaitWhy }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
+    /// <summary>His hands are filled again with nothing cast: the wand was refused, or the server cast nothing. The panel does not say that a casting is over, whatever else is so.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Hands_that_come_back_with_nothing_cast_are_told_as_that(bool spent, bool cut)
+    {
+        var plain = AutopilotPlain.Hands(HandsMove.TakingBack, "the Academy Dirk", spent, cut, uncast: true);
+
+        Assert.Equal(new PlainNow("Taking back the Academy Dirk.", "No buff could be cast, so he goes on with the ones he has.", "Took back the Academy Dirk: no buff could be cast."), plain);
+        Assert.All(new[] { plain!.Value.Doing, plain.Value.Why, plain.Value.Story! }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
     /// <summary>A pass of his that would cast nothing now is passed over, and the panel says why.</summary>
     [Theory]
     [InlineData(AutopilotPlain.BuffsUnpaidWhy)]

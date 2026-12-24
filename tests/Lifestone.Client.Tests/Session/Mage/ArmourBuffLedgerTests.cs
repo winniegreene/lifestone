@@ -134,6 +134,25 @@ public sealed class ArmourBuffLedgerTests
         Assert.False(ledger.LeftAtLimit(Impen, 499.9)); // the next pass names none
     }
 
+    /// <summary>Each line that is held back has its own wait: neither another line's hold nor a pass that ends at its mana limit changes it.</summary>
+    [Fact]
+    public void A_line_that_is_held_back_waits_its_own_time()
+    {
+        var ledger = new ArmourBuffLedger();
+        ledger.Hold(Impen, 500);
+        ledger.Hold(Bane, 900);
+        ledger.PassLeft.Clear();
+        ledger.PassLeftUntil = 1200;
+
+        foreach (var (now, impen, bane) in new[] { (0.0, true, true), (499.9, true, true), (500.0, false, true), (899.9, false, true), (900.0, false, false) })
+        {
+            Assert.Equal((impen, bane), (ledger.LeftAtLimit(Impen, now), ledger.LeftAtLimit(Bane, now)));
+        }
+
+        ledger.Hold(Impen, 1400);
+        Assert.True(ledger.LeftAtLimit(Impen, 1399.9)); // held again by a later pass
+    }
+
     [Fact]
     public void A_recorded_line_has_its_remaining_seconds_until_the_cast_duration_ends_and_nothing_before_or_after()
     {

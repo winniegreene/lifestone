@@ -51,6 +51,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
 /// <param name="OwnPassWhy">Why his own pass is passed over for now (<see cref="AutopilotPlain.BuffsUnpaidWhy"/>), or null.</param>
 /// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
+/// <param name="RebuffStronger">Of <paramref name="RebuffDue"/>, the lines that stand past the margin at a lower level than he casts now.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -91,7 +92,8 @@ public readonly record struct PlainFacts(
     int? KillTripGoal = null,
     bool OwnPassSkipped = false,
     string? OwnPassWhy = null,
-    CharacterRole? Role = null);
+    CharacterRole? Role = null,
+    int RebuffStronger = 0);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -200,10 +202,12 @@ public static partial class AutopilotPlain
     /// <param name="hands">The weapon and the shield it moves (<see cref="Fighter.HandsAside.InWords"/>).</param>
     /// <param name="spent">True when they come back with buffs still due that his mana did not pay for.</param>
     /// <param name="cut">True when they come back because something can attack him, with buffs still to cast.</param>
-    public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool spent, bool cut) => move switch
+    /// <param name="uncast">True when they come back and no buff could be cast.</param>
+    public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool spent, bool cut, bool uncast = false) => move switch
     {
         Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "His buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast his buffs."),
         Fighter.HandsMove.Aside => new("Casting his buffs.", $"He takes {hands} back once they are cast.", null),
+        Fighter.HandsMove.TakingBack when uncast => new($"Taking back {hands}.", "No buff could be cast, so he goes on with the ones he has.", $"Took back {hands}: no buff could be cast."),
         Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "His mana is spent, so he goes on with the buffs it paid for.", $"Took back {hands}: his mana paid for some of his buffs, and he goes on with those."),
         Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack him here, so the rest of his buffs wait.", $"Took back {hands} with buffs still to cast: something could attack him."),
         Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
@@ -224,6 +228,9 @@ public static partial class AutopilotPlain
 
     /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
     public const string BuffsWaitWhy = "Some of his buffs are off or running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
+
+    /// <summary>As <see cref="BuffsWaitWhy"/>, when each of them stands and he can cast it at a higher level.</summary>
+    public const string StrongerBuffsWaitWhy = "He can cast some of his buffs at a higher level now. He does once nothing can attack him: it takes his weapon and shield out of his hands.";
 
     /// <summary>A move in a player's words.</summary>
     /// <param name="f">The move's facts.</param>
@@ -355,7 +362,7 @@ public static partial class AutopilotPlain
                 return new("Going on without casting buffs.", goesOn, null);
 
             case StationKinds.Buff when f.Role is { CastsInTheField: false }:
-                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffMarginSeconds)
+                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffStronger, f.RebuffMarginSeconds)
                     : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 
             case StationKinds.Buff:

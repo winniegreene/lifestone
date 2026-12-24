@@ -156,13 +156,21 @@ public static partial class AutopilotPlain
 
     /// <summary>Why a role that casts nothing in the field stops for its own buffs: <c>3 of his buffs are off or have less than 5m left, and he has the mana to cast.</c></summary>
     /// <param name="due">The lines a pass has to cast, or null when they were not counted.</param>
+    /// <param name="stronger">Those of them that have more time left and that he can cast at a higher level.</param>
     /// <param name="marginSeconds">The time left a line is cast again at.</param>
-    internal static string OwnRebuffWhy(int? due, double marginSeconds) => due switch
+    internal static string OwnRebuffWhy(int? due, int stronger, double marginSeconds)
     {
-        1 => $"One of his buffs is off or has less than {PlainNumbers.Span(marginSeconds)} left, and he has the mana to cast it.",
-        > 1 => string.Create(CultureInfo.InvariantCulture, $"{due} of his buffs are off or have less than {PlainNumbers.Span(marginSeconds)} left, and he has the mana to cast."),
-        _ => "Some of his buffs are off or about to wear off, and he has the mana to cast.",
-    };
+        var running = PlainNumbers.Span(marginSeconds);
+        return (due - stronger, stronger) switch
+        {
+            (null, _) => "Some of his buffs are off or about to wear off, and he has the mana to cast.",
+            (1, 0) => $"One of his buffs is off or has less than {running} left, and he has the mana to cast it.",
+            (var off, 0) => string.Create(CultureInfo.InvariantCulture, $"{off} of his buffs are off or have less than {running} left, and he has the mana to cast."),
+            (0, 1) => "He can cast one of his buffs at a higher level now, and he has the mana to cast it.",
+            (0, _) => string.Create(CultureInfo.InvariantCulture, $"He can cast {stronger} of his buffs at a higher level now, and he has the mana to cast."),
+            var (off, more) => string.Create(CultureInfo.InvariantCulture, $"{(off == 1 ? "One of his buffs is off or has" : $"{off} of his buffs are off or have")} less than {running} left, he can cast {(more == 1 ? "another" : $"{more} others")} at a higher level now, and he has the mana to cast."),
+        };
+    }
 
     /// <summary>Why she heals in place: <c>Her health fell to 38%.</c></summary>
     /// <param name="percent">Her health in percent when the fight stopped for it.</param>

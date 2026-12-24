@@ -3338,7 +3338,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             }
 
             _floorHeldLogged = false;
-            _plainUpkeep = (null, (int)(health * 100L / max));
+            _plainUpkeep = (null, (int)(health * 100L / max), 0);
             _upkeepDetail = string.Create(CultureInfo.InvariantCulture, $"health {health} of {max} is under the {healthFloor:0}% floor");
             _log.Info(LogCategory, $"autopilot fight: {_upkeepDetail}");
             return HealthFloor;
@@ -3364,7 +3364,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return null;
         }
 
-        var detail = string.Create(CultureInfo.InvariantCulture, $"{string.Join(';', due)} under the {_buffOptions.RebuffMarginSeconds:0.#} s margin");
+        string[] stronger = [.. _buffCycle.StrongerNames];
+        var detail = DueInWords(due, stronger, _buffOptions.RebuffMarginSeconds);
         if (KeepsItsLines(session, StoppableFight()) is { } refresh)
         {
             // M5 7 F23: the fight refreshes the lines itself, between kills, when no hostile is in reach; it is never stopped for a buff margin (any ground: only when the buff is cast changes, never what)
@@ -3385,7 +3386,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 _upkeepDeferLogged = true;
                 if (!session.State.Policy.Role.CastsInTheField)
                 {
-                    Plain = new PlainNow(Plain.Doing, AutopilotPlain.BuffsWaitWhy, null);
+                    Plain = new PlainNow(Plain.Doing, stronger.Length == due.Count ? AutopilotPlain.StrongerBuffsWaitWhy : AutopilotPlain.BuffsWaitWhy, null);
                 }
 
                 _log.Info(LogCategory, $"autopilot fight: a buff line is due: {detail}; the upkeep is deferred while {what} (F23: the fight is never stopped with a hostile in reach)");
@@ -3395,7 +3396,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _upkeepDeferLogged = false;
-        _plainUpkeep = (due.Count, null);
+        _plainUpkeep = (due.Count, null, stronger.Length);
         _upkeepDetail = detail;
         _log.Info(LogCategory, $"autopilot fight: a buff line is due: {_upkeepDetail}");
         return BuffMargin;
