@@ -208,9 +208,10 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
   (`TownNetworkTrip.Judge`, `no-way-back`). With both built, `villa = on` and `auto` for `minor-shivering-stone`,
   `minor-stinging-stone`, `minor-smoldering-stone` and `minor-sparking-stone` switch it on.
 
-**All four caves are open to a sword at 50:** with every guard that can come at him together on him at once and no heal,
-his chance of dying stays under 1%. The table gives the health he loses of his 191, and that chance (`fight-sim matchup`
-on a build of his in the Pathwarden plate, under the `sword` round; the guards are `landblock_instance`'s).
+**All four caves are open to a sword at 50:** with all the guards of a kind that can come together on him at once and no
+heal, his chance of dying stays under 1%. The table gives the health he loses of his 191, and that chance (`fight-sim
+matchup` on a build of his in the Pathwarden plate, under the `sword` round; the guards are `landblock_instance`'s). The
+simulator takes one kind at a time, so the Stinging cave's three kinds are not mixed in it.
 
 | Cave | Guards | Sword of Lost Light, Superior Shield | Academy Dirk, Round Shield |
 |---|---|---|---|
