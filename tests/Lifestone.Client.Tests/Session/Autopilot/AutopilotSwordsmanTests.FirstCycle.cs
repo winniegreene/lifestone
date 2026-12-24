@@ -123,7 +123,7 @@ public sealed partial class AutopilotSwordsmanTests
         DirkAndShieldInHand(hands);
         ReadHisBook(w);
         w.Factory.Refusal = JourneyStations.Create(JourneyPlans.Mage, [], null).Refuses;
-        w.Factory.Script = spec => spec.Kind != StationKinds.RungChange ? null : new ScriptedRun(
+        w.Factory.Script = spec => spec.Kind != StationKinds.RecallHome ? null : new ScriptedRun(
             spec.Name,
             _ => { w.Trip.Vendor.StandAt(w.Ground.Home.LifestoneCell, w.Ground.Home.LifestonePoint); return ScenarioStatus.Succeeded; },
             () => $"ground={Redoubt} ok=yes fail=none direction=home");
@@ -137,7 +137,7 @@ public sealed partial class AutopilotSwordsmanTests
 
         Assert.Equal((AutopilotScenario.NoSwingStop, false), (autopilot.StopName, autopilot.Ok));
         Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
-        Assert.Equal(AutopilotScenario.RungHomeSpec.Name, w.Factory.Made[^1].Name);
+        Assert.Equal(StationKinds.RecallHome, w.Factory.Made[^1].Kind);
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot stop=failed:fight:no-swing: TODO(swing-fight): ", StringComparison.Ordinal));
         Assert.Equal(attacked, w.Lines.Any(l => l.StartsWith("autopilot audit hostiles: in-reach: ", StringComparison.Ordinal)));
     }

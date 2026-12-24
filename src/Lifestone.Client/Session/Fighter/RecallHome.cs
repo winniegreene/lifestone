@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Net.Session;
 
 namespace Lifestone.Client.Session.Fighter;
@@ -89,6 +90,9 @@ public sealed class RecallHome : IDisposable
     /// </summary>
     public const int BusyRetries = 1;
 
+    /// <summary>The times /lifestone is sent again after ACE answered 0x0498, that he moved more than 8 m during its motion (Player_Location.cs:183-189 @95ef426d); the next answer fails the recall by name.</summary>
+    public const int MovedRetries = 1;
+
     private readonly IGameSessionView _session;
     private readonly IActionApi _actions;
     private readonly CastAttempt _attempt;
@@ -122,6 +126,8 @@ public sealed class RecallHome : IDisposable
     private readonly OpenContainerPreempt _preempt;
     private int _busyRefusals;
     private double _busyRetryAt = double.NaN;
+    private readonly bool _byCommand;
+    private int _movedRefusals;
 
     private enum Phase
     {
@@ -129,6 +135,7 @@ public sealed class RecallHome : IDisposable
         SwapIn,
         Mode,
         Cast,
+        Command,
         Teleport,
         SwapOut,
     }
@@ -139,7 +146,8 @@ public sealed class RecallHome : IDisposable
     /// <param name="log">Where the recall logs.</param>
     /// <param name="homeLandblock">The landblock of the lifestone the character is bound to (the high 16 bits of a cell id), or the tied portal destination's for <see cref="PrimaryPortalRecallSpell"/>.</param>
     /// <param name="spellId">The recall spell: <see cref="LifestoneRecallSpell"/> (the default) or <see cref="PrimaryPortalRecallSpell"/>.</param>
-    public RecallHome(IGameSessionView session, CasterSwap? swap, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell)
+    /// <param name="byCommand">The /lifestone command instead of the spell (<see cref="CharacterRole.HomeByCommand"/>).</param>
+    public RecallHome(IGameSessionView session, CasterSwap? swap, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell, bool byCommand = false)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _actions = session.Actions;
@@ -150,7 +158,8 @@ public sealed class RecallHome : IDisposable
         _castIds = [spellId];
         _homeLandblock = homeLandblock & 0xFFFF;
         _spell = spellId;
-        _spellName = SpellName(spellId);
+        _byCommand = byCommand;
+        _spellName = byCommand ? "/lifestone" : SpellName(spellId);
         _travelSubscription = session.Events.Subscribe<SelfTravelChanged>(OnTravel);
         _chatSubscription = session.Events.Subscribe<ChatReceived>(OnChat);
         _preempt = new OpenContainerPreempt(session.Actions, session.State, log, LogCategory, "recall", BusyWaitSeconds); // M6 sprint (m6-loot-close-after-pickup): a pick-up of the open corpse's item is waited out within the way out's own busy bound
@@ -171,6 +180,11 @@ public sealed class RecallHome : IDisposable
     public static RecallHome? ForCharacter(IGameSessionView session, string? characterName, ILogSink log, uint homeLandblock = HoltburgLandblock, uint spellId = LifestoneRecallSpell)
     {
         ArgumentNullException.ThrowIfNull(session);
+        if (spellId == LifestoneRecallSpell && session.State.Policy.Role.HomeByCommand)
+        {
+            return new RecallHome(session, null, log, homeLandblock, spellId, byCommand: true);
+        }
+
         var template = FighterTemplate.ForName(characterName);
         if (template is { HasMagic: true })
         {
@@ -198,6 +212,9 @@ public sealed class RecallHome : IDisposable
 
     /// <summary>True when the last recall saw a teleport begin after its cast started (the answer <c>JourneyFacts.NoteRecallRefused</c> asks of a refusal).</summary>
     public bool TeleportSeen => _teleportSeen;
+
+    /// <summary>The last /lifestone sent, or null: none this recall, or the way home is a cast.</summary>
+    public ActionHandle? Sent { get; private set; }
 
     /// <summary>The name of a recall spell for the log: Lifestone Recall, Primary Portal Recall, or "spell N".</summary>
     /// <param name="spellId">The spell id.</param>
@@ -245,6 +262,8 @@ public sealed class RecallHome : IDisposable
         _fizzlesThisRecall = 0;
         _busySince = double.NaN;
         _busyRefusals = 0;
+        _movedRefusals = 0;
+        Sent = null;
         _busyRetryAt = double.NaN;
         _preempt.Reset();
         _swapIn = false;
@@ -268,7 +287,7 @@ public sealed class RecallHome : IDisposable
         }
         else
         {
-            _phase = Phase.Mode;
+            _phase = _byCommand ? Phase.Command : Phase.Mode;
         }
 
         return true;
@@ -288,7 +307,7 @@ public sealed class RecallHome : IDisposable
             return Fail("teleport", $"the whole recall took more than {MaxSeconds:0} s", now);
         }
 
-        if (_actions.KillSwitch && (_phase is Phase.SwapIn or Phase.Mode || (_phase == Phase.Cast && !_casting)))
+        if (_actions.KillSwitch && (_phase is Phase.SwapIn or Phase.Mode || (_phase == Phase.Cast && !_casting) || (_phase == Phase.Command && _pending is null)))
         {
             // M5 D13: the recall's mode change and cast are automation, so the kill switch stops the recall before it sends them. The caster swap is not restored (its halves are the swap's own, not the kill switch's to stop, and
             // restoring is a send); a cast already in flight finishes and is judged by the attempt (Cancelled once it does).
@@ -303,6 +322,8 @@ public sealed class RecallHome : IDisposable
                 return StepMode(now);
             case Phase.Cast:
                 return StepCast(now);
+            case Phase.Command:
+                return StepCommand(now);
             case Phase.Teleport:
                 return StepTeleport(now);
             case Phase.SwapOut:
@@ -400,42 +421,97 @@ public sealed class RecallHome : IDisposable
     private bool _rearmed;
     private CastRules _rules = CastRules.Once; // set when the cast begins (StepCast), before any read
 
-    private RecallStatus StepCast(double now)
+    private string Order => _byCommand ? "the command" : "the cast";
+
+    // True while the cast or the command waits for the player's hands
+    private bool WaitsForHands(double now)
     {
-        if (!_casting)
+        // An open ground container is closed first, and the server's answer checked: its open's held Use lane is then free, never waited out.
+        if (_preempt.Step(_spellName, now))
         {
-            // M6 14 recall unblock (m6-recall-preempt): an open ground container is closed first, and the server's answer checked: its open's held Use lane is then free, never waited out.
-            if (_preempt.Step(_spellName, now))
+            return true;
+        }
+
+        // ACE answers a cast sent into the player's busy chain (a corpse pickup's return stance, a heal's Ready) 0x001D; wait for the Action API's rule to clear, bounded. Past the bound the cast goes anyway, and
+        // ACE's own answer judges it (a busy refusal is retried once, after the busy clears).
+        var busy = _actions.BusyReason;
+        if (busy is not null || now < _busyRetryAt)
+        {
+            if (double.IsNaN(_busySince))
+            {
+                _busySince = Math.Min(now, double.IsNaN(_preempt.PickUpWaitBegan) ? now : _preempt.PickUpWaitBegan); // M6 sprint (m6-loot-close-after-pickup): the preempt's wait on a pick-up counts toward the same bound
+                _log.Info(LogCategory, busy is null
+                    ? string.Create(CultureInfo.InvariantCulture, $"recall:busy-wait: the retry after ACE's busy refusal waits {_busyRetryAt - now:0.0#} s more (at least {CastRules.DefaultBusyWaitSeconds:0} s after the refusal)")
+                    : $"recall:busy-wait: the player is busy ({busy}); {Order} waits up to {BusyWaitSeconds:0} s, then goes anyway");
+            }
+
+            if (now - _busySince <= BusyWaitSeconds)
+            {
+                return true;
+            }
+
+            _log.Warn(LogCategory, $"recall:busy-wait: the player is still busy after {BusyWaitSeconds:0} s ({busy ?? "the retry's wait"}): {Order} is sent anyway; the Action API sends it when its own lane rule frees, and ACE's answer judges it (m6-recall-preempt)");
+            _busySince = double.NaN;
+            _busyRetryAt = double.NaN;
+        }
+        else if (!double.IsNaN(_busySince))
+        {
+            _log.Info(LogCategory, $"recall:busy-wait: the player is free after {now - _busySince:0.00} s");
+            _busySince = double.NaN;
+        }
+
+        return false;
+    }
+
+    // ACE plays the motion to its end with the player busy, then teleports; it refuses the order only at its start (Player.HandleActionTeleToLifestone, Player_Location.cs:135-195 @95ef426d)
+    private RecallStatus StepCommand(double now)
+    {
+        if (_pending is null)
+        {
+            if (WaitsForHands(now))
             {
                 return Status;
             }
 
-            // FC-a1: ACE answers a cast sent into the player's busy chain (a corpse pickup's return stance, a heal's Ready) 0x001D; wait for the Action API's rule to clear, bounded. M6 14: past the bound the cast goes anyway, and
-            // ACE's own answer judges it (a busy refusal is retried once, after the busy clears).
-            var busy = _actions.BusyReason;
-            if (busy is not null || now < _busyRetryAt)
-            {
-                if (double.IsNaN(_busySince))
-                {
-                    _busySince = Math.Min(now, double.IsNaN(_preempt.PickUpWaitBegan) ? now : _preempt.PickUpWaitBegan); // M6 sprint (m6-loot-close-after-pickup): the preempt's wait on a pick-up counts toward the same bound
-                    _log.Info(LogCategory, busy is null
-                        ? string.Create(CultureInfo.InvariantCulture, $"recall:busy-wait: the retry after ACE's busy refusal waits {_busyRetryAt - now:0.0#} s more (at least {CastRules.DefaultBusyWaitSeconds:0} s after the refusal)")
-                        : $"recall:busy-wait: the player is busy ({busy}); the cast waits up to {BusyWaitSeconds:0} s, then goes anyway");
-                }
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"recall: sending {_spellName}: its motion takes {RemedyTimes.Lifestone:0.0} s, and nothing else can be done in it"));
+            _pending = Sent = _actions.RecallLifestone(ActionSource.Automation);
+            return Status;
+        }
 
-                if (now - _busySince <= BusyWaitSeconds)
-                {
-                    return Status;
-                }
+        if (_pending.Outcome is not { } outcome)
+        {
+            return Status;
+        }
 
-                _log.Warn(LogCategory, $"recall:busy-wait: the player is still busy after {BusyWaitSeconds:0} s ({busy ?? "the retry's wait"}): the cast is sent anyway; the Action API sends it when its own lane rule frees, and ACE's answer judges it (m6-recall-preempt)");
-                _busySince = double.NaN;
-                _busyRetryAt = double.NaN;
-            }
-            else if (!double.IsNaN(_busySince))
+        _pending = null;
+        if (outcome.Succeeded)
+        {
+            _castEnded = now;
+            NoteTeleport(now);
+            _phase = Phase.Teleport;
+            return Status;
+        }
+
+        var busy = outcome.Code == WeenieErrorText.YoureTooBusy;
+        if ((busy && ++_busyRefusals <= BusyRetries) || (outcome.Code == RecallRefusal.MovedTooFar && ++_movedRefusals <= MovedRetries))
+        {
+            _busyRetryAt = now + CastRules.DefaultBusyWaitSeconds;
+            _busySince = double.NaN;
+            _log.Warn(LogCategory, $"recall: {_spellName} is sent once more: {Describe(outcome)}");
+            return Status;
+        }
+
+        _refusal = RecallRefusal.OfCommand(outcome);
+        return Fail(busy || outcome.Kind == ActionOutcomeKind.ServerError ? "cast" : "teleport", Describe(outcome), now);
+    }
+
+    private RecallStatus StepCast(double now)
+    {
+        if (!_casting)
+        {
+            if (WaitsForHands(now))
             {
-                _log.Info(LogCategory, $"recall:busy-wait: the player is free after {now - _busySince:0.00} s");
-                _busySince = double.NaN;
+                return Status;
             }
 
             _casting = true;
@@ -444,7 +520,7 @@ public sealed class RecallHome : IDisposable
 
             // docs/autopilot-rules.md, "The way out has no mana reserve": with no Mana Potion to drink (none carried over potions_max_level, or none held) Lifestone Recall is recast on a fizzle or a refusal for mana, bounded by the
             // fizzles her mana pays. The pound is Lifestone Recall's; any other recall spell is cast under the potion rule's cap.
-            _rules = Vitals.ManaWayOut.RecallCastRules(_spell == LifestoneRecallSpell ? Vitals.ManaWayOut.RuleOf(_state) : Vitals.RecallRule.Potion, manaAt);
+            _rules = ManaWayOut.RecallCastRules(_spell == LifestoneRecallSpell ? ManaWayOut.RuleOf(_state) : RecallRule.Potion, manaAt);
 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"recall: casting {_spellName} ({_spell}) at mana {manaAt}; {_rules.Name}: {_rules.MaxFizzles} fizzle(s) and {_rules.MaxManaTries} refusal(s) for mana recast"));
             _attempt.Start(new CastRequest { Levels = _castIds, Rules = _rules, Purpose = "recall " + _spellName }, now);

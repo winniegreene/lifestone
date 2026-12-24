@@ -188,6 +188,16 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <param name="rules">The cast's retry rules.</param>
     protected IEnumerable<ActionHandle?> CastWith(uint spell, uint target, CastResult result, CastRules rules)
     {
+        if (ByCommand(spell))
+        {
+            foreach (var h in SendHome(result))
+            {
+                yield return h;
+            }
+
+            yield break;
+        }
+
         _attempt ??= new CastAttempt(S.Actions, S.State, context.Log, context.Spells);
         _castIds[0] = spell;
         var tries = 0;
@@ -231,6 +241,28 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         }
     }
 
+    // The way home of a role that takes /lifestone is no cast: it asks for no mode, no mana and no component
+    private bool ByCommand(uint spell) => spell == RecallHome.LifestoneRecallSpell && S.State.Policy.Role.HomeByCommand;
+
+    // /lifestone through its one owner, to its arrival or its refusal; the caller's own waits then find the teleport begun
+    private IEnumerable<ActionHandle?> SendHome(CastResult result)
+    {
+        result.Mark = ChatMark;
+        result.TravelMark = TravelMark;
+        using var recall = new RecallHome(S, null, context.Log, HomeLifestone.Cell >> 16, byCommand: true);
+        _ = recall.Begin(S.Clock.Now);
+        while (recall.Step(S.Clock.Now) == RecallStatus.Running)
+        {
+            yield return null;
+        }
+
+        result.Refused = recall.Refusal;
+        result.Handle = recall.Sent ?? throw new InvalidOperationException($"/lifestone was not sent: {recall.Failure} ({recall.Detail})");
+    }
+
+    /// <summary>The stance Lifestone Recall is cast in; none for a role that goes home by command.</summary>
+    protected IEnumerable<ActionHandle?> RecallStance() => ByCommand(RecallHome.LifestoneRecallSpell) ? [] : MagicNow();
+
     /// <summary>M6 7 BC: false when <see cref="RestForSpell"/> ended with the mana still under the spell's cost.</summary>
     protected bool SpellManaMet { get; private set; } = true;
 
@@ -247,7 +279,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     protected IEnumerable<ActionHandle?> RestForSpell(uint spell, double seconds = Vitals.ManaWayOut.SpellManaSeconds)
     {
         SpellManaMet = true;
-        if (!Context.Spells.TryGetValue(spell, out var info))
+        if (ByCommand(spell) || !Context.Spells.TryGetValue(spell, out var info))
         {
             yield break;
         }
@@ -624,6 +656,11 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <summary>The cast's refusal, if any: the chat's WeenieError since the cast, else the handle's server error code.</summary>
     protected static uint Refusal(TravelLeg leg, CastResult cast)
     {
+        if (cast.Refused != 0)
+        {
+            return cast.Refused;
+        }
+
         var chat = leg.RefusalSince(cast.Mark);
         return chat != 0 ? chat : cast.Handle?.Outcome is { Kind: ActionOutcomeKind.ServerError, Code: var code } ? code : 0;
     }
@@ -638,6 +675,9 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
 
         /// <summary>The travel mark before the last attempt.</summary>
         public int TravelMark { get; set; }
+
+        /// <summary>What refused the /lifestone command (<see cref="RecallHome.Refusal"/>), or 0: a cast's refusal is read from the chat and its handle.</summary>
+        public uint Refused { get; set; }
     }
 }
 
@@ -1141,7 +1181,7 @@ public sealed class RecallHomeStation : IStation
         protected override IEnumerable<ActionHandle?> Body()
         {
             // M6 item 0 a6: a character whose spellbook is read and lacks Lifestone Recall (Winnie early in the climb) walks home from an outdoor ground the profile says is reachable on foot; any other case without the recall is a loud stop by name.
-            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes);
+            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes, role: S.State.Policy.Role);
             if (way.Kind != WayHomeKind.Recall)
             {
                 Log($"way home: {way.Kind.ToString().ToLowerInvariant()}: {way.Why}");

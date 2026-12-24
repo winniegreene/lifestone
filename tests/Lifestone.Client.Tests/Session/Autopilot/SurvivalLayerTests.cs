@@ -36,6 +36,21 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Equal(SurvivalVerdict.Go, SurvivalRule.Decide(in input, Lines).Verdict);
     }
 
+    /// <summary>A role that spends no mana is held by none of its lines, and leaves with no heal when the guard says so, at any mana. Health alone does not send him: the guard has read the race.</summary>
+    [Theory]
+    [InlineData(100, 5, false, false, SurvivalVerdict.Go, SurvivalVerdict.Wait)]
+    [InlineData(10, 100, true, true, SurvivalVerdict.Leave, SurvivalVerdict.Go)]
+    [InlineData(10, 100, true, false, SurvivalVerdict.Go, SurvivalVerdict.Go)]
+    [InlineData(10, 5, true, false, SurvivalVerdict.Go, SurvivalVerdict.Leave)]
+    public void A_role_that_spends_no_mana_is_asked_no_line_of_it(double health, double mana, bool attacked, bool nothingPaid, SurvivalVerdict his, SurvivalVerdict hers)
+    {
+        var input = Fine() with { HealthPercent = health, ManaPercent = mana, Attacked = attacked, HostileNear = attacked, HealPayable = !attacked, GuardNothingPaid = nothingPaid };
+        var spendsNone = input with { SpendsNoMana = true };
+        var decided = SurvivalRule.Decide(in spendsNone, Lines);
+        Assert.Equal((his, hers), (decided.Verdict, SurvivalRule.Decide(in input, Lines).Verdict));
+        Assert.DoesNotContain("mana under", decided.Why, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_declined_transfer_rest_only_sets_aside_the_mana_wait()
     {

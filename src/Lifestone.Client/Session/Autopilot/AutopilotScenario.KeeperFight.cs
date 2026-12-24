@@ -489,6 +489,11 @@ public sealed partial class AutopilotScenario
     /// <param name="manaAside">The mana is taken as paid, so the answer names every lack but the mana.</param>
     private (bool Payable, string Why) UrgentRecallRead(IGameSessionView session, bool manaAside = false)
     {
+        if (session.State.Policy.Role.HomeByCommand)
+        {
+            return _context.Facts.NoLifestoneBind ? (false, RecallReadiness.NoBind) : LifestoneCovered(session);
+        }
+
         if (!RecallNeeds(session, out var cost, out var shortOf))
         {
             return (false, "the spell table does not hold it");
@@ -497,6 +502,20 @@ public sealed partial class AutopilotScenario
         var self = session.State.Self;
         var manaRead = self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         return ManaWayOut.RecallPayable(self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.RecallUnavailable(session.State), _context.Facts.LifestoneTied, shortOf, manaRead || manaAside, manaAside ? cost : mana, cost);
+    }
+
+    // /lifestone binds the hands for its whole motion, so with attackers on him his health pays for it
+    private (bool Payable, string Why) LifestoneCovered(IGameSessionView session)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (_guard is { } guard && guard.Race(session, _clock, out var input, out var race) && input.IncomingPerSecond > 0)
+        {
+            return input.Health > race.Need
+                ? (true, string.Create(c, $"/lifestone: health {input.Health} covers the {race.Need:0} its {input.WayOutSeconds:0.#} s cost under {input.IncomingPerSecond:0.##}/s"))
+                : (false, string.Create(c, $"/lifestone binds the hands for {input.WayOutSeconds:0.#} s, which cost {race.Need:0} health under {input.IncomingPerSecond:0.##}/s, and {input.Health} is left"));
+        }
+
+        return (true, "/lifestone asks for no mana and no component, and no attacker is on him");
     }
 
     /// <summary>What Lifestone Recall needs now, from the spell table and the live numbers: <paramref name="cost"/>, the cast's ceiling or the station's share of the mana, whichever is more; <paramref name="shortOf"/>, the component the pack lacks. False: the table does not hold it.</summary>

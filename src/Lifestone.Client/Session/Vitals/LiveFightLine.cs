@@ -187,6 +187,7 @@ public sealed class LiveFightLine
         var timing = Times.Of(_hitter.Wcid, _hitter.Name);
         var input = new FightLineInput(ground.Key, healthMax, _hitter, _pack, armour.Factor, resistance, incoming.PerSecond, incoming.BiggestHit, ground.FightRetreatHealthPercent)
         {
+            LeaveSeconds = RecallWayOut.SecondsOf(state.Policy.Role),
             Timing = timing,
             SpellPerSecond = timing.SpellPerSecond(_spellResistance, null, _standing),
             LargestSpellHit = timing.LargestSpellHit(_spellResistance, _standing),
@@ -250,7 +251,7 @@ public sealed class LiveFightLine
             }
         }
 
-        return FightLines.DeriveAttackers(healthMax, reads, measuredPerSecond, biggestHit);
+        return FightLines.DeriveAttackers(healthMax, reads, measuredPerSecond, biggestHit, RecallWayOut.SecondsOf(state.Policy.Role));
     }
 
     private static int KindCount(IReadOnlyList<PresentAttacker> present, string name)

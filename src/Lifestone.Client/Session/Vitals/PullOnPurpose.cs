@@ -126,7 +126,7 @@ public static class PullOnPurpose
             BusySeconds = 0,
             BusyWhy = null,
             HealInFlight = 0,
-            WayOutSeconds = RecallWayOut.Seconds,
+            WayOutSeconds = live.WayOutAlone,
         };
         foreach (var m in members)
         {

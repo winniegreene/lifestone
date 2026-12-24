@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Contracts;
+using Lifestone.Client.Tests.Session.Vitals;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
@@ -156,6 +157,75 @@ public sealed partial class DeathHandlerTests
         Assert.Equal(ScenarioStatus.Succeeded, status);
         Assert.Equal("Academy Dirk", hands.Hands);
         Assert.Contains(rig.Log.Entries, e => e.Severity == LogSeverity.Warning && e.Message.StartsWith("handler: rearm: a piece is missing from the hands: shield: ", StringComparison.Ordinal) && e.Message.Contains("'Round Shield'", StringComparison.Ordinal));
+    }
+
+    /// <summary>With the bot's stop on he is at the bot before the heal, the trip and any fight of the order; with it off the order goes on without.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void After_a_death_he_goes_to_the_buff_bot_before_anything_else_when_the_stop_is_on(bool bot)
+    {
+        uint kit = 0;
+        var (rig, _) = Swordsman(14, h =>
+        {
+            h.Wear(HandItem.AcademyDirk);
+            h.Wear(HandItem.RoundShield);
+            kit = h.Give(SwordsmanSheet.HealingKit);
+        });
+        rig.Drops.Add(kit);
+        rig.Die();
+        rig.Settle();
+        rig.Facts.ObservedDeath = rig.Tally;
+        rig.Facts.BuffBotOn = () => bot;
+        var journey = new JourneyContext { Character = "Hazzard", Account = "test", Log = rig.Log, Travel = rig.Travel, Spells = rig.Caster.Table, Facts = rig.Facts, Dungeon = rig.Ground };
+        var options = new DeathOptions { StartAt = DeathStages.Death, LeaveOnFailure = false, Fight = true, Travel = rig.Travel, Facts = rig.Facts, Journey = journey };
+        using var scenario = new DeathScenario(rig.Kit, rig.Caster.Table, options, rig.Walk, rig.Log, endSession: false, stages: DeathStages.Death | DeathStages.Rebuff | DeathStages.Corpse | DeathStages.Fight, fightFactory: rig.LegFactory, fight: new FightOptions { Kills = 4, Ground = rig.Ground.Key });
+
+        var status = ScenarioStatus.Running;
+        for (var i = 0; i < 8000 && status == ScenarioStatus.Running; i++)
+        {
+            rig.Frame(null, ref status);
+            status = scenario.Step(rig.View, rig.Now);
+        }
+
+        int At(string start) => rig.Log.Entries.ToList().FindIndex(e => e.Message.StartsWith(start, StringComparison.Ordinal));
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Equal(DeathCorpse.Yes, scenario.Handler!.Corpse);
+        var visit = At("death: the buff bot before the rebuff: ");
+        Assert.Equal(bot, visit >= 0);
+        Assert.Equal(bot, At("death: the buff bot's stop ") >= 0); // no bot stands in this world: the stop fails by name, and the order goes on
+        Assert.InRange(At("handler: top-up: done"), Math.Max(visit, At("death: the buff bot's stop ")) + 1, At("handler: opened the corpse ") - 1);
+        Assert.DoesNotContain(FightStages.Buffs, rig.InnerStages);
+    }
+
+    [Fact]
+    public void Before_the_trip_to_his_corpse_he_heals_himself_with_the_kit_he_kept()
+    {
+        var (rig, _) = Swordsman(14, h =>
+        {
+            h.Wear(HandItem.AcademyDirk);
+            h.Wear(HandItem.RoundShield);
+        });
+        rig.CoinDrop = 2_000; // enough for the trip
+        rig.Die();
+        rig.Settle();
+        Assert.True(rig.R.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max));
+        Assert.True(health < max);
+        var pack = new FieldHealRig(health, max, world: rig.R).Holds(FieldHealRig.Kit, "Plentiful Healing Kit", true, 100, 9, 1.6);
+        pack.Pack();
+        var handler = Begun(rig);
+        var status = ScenarioStatus.Running;
+        for (var i = 0; i < 4000 && status == ScenarioStatus.Running; i++)
+        {
+            rig.Frame(handler, ref status);
+            pack.Pump();
+        }
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.NotEmpty(pack.Used);
+        Assert.Equal(max, pack.Health);
+        Assert.Contains(rig.Log.Entries, e => e.Message.StartsWith("handler: top-up: done", StringComparison.Ordinal) && e.Message.Contains("health 100%", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.R.H.Net.Sends, x => x.Kind is FakeSendKind.CastTargetedSpell or FakeSendKind.CastUntargetedSpell);
     }
 
     /// <summary>

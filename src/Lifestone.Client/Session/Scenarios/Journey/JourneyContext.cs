@@ -415,6 +415,9 @@ public sealed class JourneyFacts
     /// <summary>True once Lifestone Tie on Holtburg's lifestone succeeded or a Lifestone Recall arrived; false after a 0x049E; null when unknown.</summary>
     public bool? LifestoneTied { get; set; }
 
+    /// <summary>True when /lifestone was refused because the spirit is attuned to no lifestone, and none was used since (ACE's Sanctuary, <c>Lifestone.cs</c>:66 @95ef426d).</summary>
+    public bool NoLifestoneBind => LifestoneTied == false && !Bound;
+
     /// <summary>
     /// A Lifestone Recall was refused with <paramref name="refusal"/>: 0x049E (<see cref="RecallRefusal.NoLifestoneTie"/>) sets <see cref="LifestoneTied"/> false. The one reading for every station that casts the recall. A refused cast starts no teleport
     /// (ACE's <c>WorldObject_Magic.cs</c>, the LifestoneRecall1 case, sets no position to go to when no lifestone is linked), so when a teleport began since the cast the cast used its tie: the refusal was not its answer and the tie stands.
@@ -720,6 +723,12 @@ public sealed class JourneyFacts
     /// walk on. Unset (a plain journey): nothing reads her heal or the race, so the walk leaves on the line alone.
     /// </summary>
     public Func<IGameSessionView, int, string, string?>? WalkLeave { get; set; }
+
+    /// <summary>
+    /// Why his health does not last the way home that binds his hands (/lifestone), or null when it does or the way home is a spell. A leg's retreat asks it whatever sent it, and walks back where it does not. Unset (a plain
+    /// journey): nothing reads the race, and the command is sent.
+    /// </summary>
+    public Func<IGameSessionView, string?>? WayHomeShort { get; set; }
 
     /// <summary>
     /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway on a travel leg (its derived incoming, its largest hit, its known health and

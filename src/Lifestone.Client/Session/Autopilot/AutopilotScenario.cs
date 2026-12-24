@@ -389,6 +389,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private int _failureRepeats;
     private TypedRetry? _retry; // M5 7 D141: the typed failure whose one retry is under way (cleared when a station passes, or by the safe stop)
     private IDisposable? _diedSubscription;
+    private IDisposable? _blowSubscription; // a weapon's landed blows, one line each (NoteBlow)
     private IDisposable? _chatSubscription; // M5 7 S2b: the worn items' low and out lines for the mana watch
     private readonly WornManaWatch _manaWatch;
     private StationSpec? _spec;
@@ -577,6 +578,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
         _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
+        _context.Facts.WayHomeShort = WayHomeShort;
         _context.Facts.ComingRead = GuardComing; // M6 fight as they come (docs/session.md section 196): a travel leg's walk prices a creature that will catch her with the guard's own numbers
         _context.Facts.WakeRace = GuardWakeRace; // the wake rule judges a group by the guard's own race, on the quest steps' walks too
         _context.Facts.WakeRead = GuardWakeComing;
@@ -866,6 +868,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _guard ??= new AutopilotVitalsGuard(_context.Spells, _ground, _options, (_options.Buff ?? new BuffOptions()).CastChance, _hostiles, _log)
         {
             Times = Vitals.CreatureAttackTimes.For(_context.Dats),
+            SwingSide = new Fighter.SwingSide(_context.Dats, _log),
             FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
             LeaveRoad = RaceRoad,
@@ -997,6 +1000,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _diedSubscription = null;
         _chatSubscription?.Dispose();
         _chatSubscription = null;
+        _blowSubscription?.Dispose();
+        _blowSubscription = null;
         _vitae.Dispose(); // M6 6 F2
         _deathTally?.Dispose();
     }
@@ -1025,6 +1030,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BeginRestartReads(); // M6 item 14: the hand-over and the bind's proof, before the audit reads them
         _diedSubscription = session.Events.Subscribe<PlayerDied>(OnDied);
         _chatSubscription = session.Events.Subscribe<ChatReceived>(OnChat); // M5 7 S2b
+        _blowSubscription = session.Events.Subscribe<CombatEvent>(NoteBlow);
         if (_deathTally is null)
         {
             _deathTally = new DeathTally();
@@ -1578,7 +1584,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus VitalsStep(IGameSessionView session, double now)
     {
         var keeper = _context.Keeper!;
-        if (_healOnly && !_retreatHeal && _state == AutopilotState.Upkeep && RetreatDue(session, "upkeep heal"))
+        if (_healOnly && !_retreatHeal && _state == AutopilotState.Upkeep && RetreatGoes(session, "upkeep heal"))
         {
             NoteWhy(RetreatWhy);
             return TakeRetreat(_retreatWhy); // M6 6 F2: the keeper's pass in place cannot outheal what comes in: home

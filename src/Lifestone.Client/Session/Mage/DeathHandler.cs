@@ -909,6 +909,11 @@ public sealed partial class DeathHandler : IDisposable
     /// </summary>
     private HealOutcome Heal(IGameSessionView session, double now, double goal, ref int casts, string what)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return PackHeal(session, now, goal, ref casts, what);
+        }
+
         if (_healCast is { } cast)
         {
             if (cast.Outcome is not { } done)
@@ -1013,6 +1018,43 @@ public sealed partial class DeathHandler : IDisposable
         _healOpen = true;
         _healAttempt.Start(new CastRequest { Levels = [heal.Id], Rules = CastRules.Once, Purpose = "handler " + what, Source = ActionSource.Automation }, now);
         return HealOutcome.Running;
+    }
+
+    private FieldHeal? _fieldHeal;
+
+    // The same for a role that casts nothing in the field: the kits and the drinks its fights use, and with none held the regeneration under the same bound. Nothing is known here of what hits it.
+    private HealOutcome PackHeal(IGameSessionView session, double now, double goal, ref int uses, string what)
+    {
+        _fieldHeal ??= new FieldHeal(_log, LogCategory);
+        var nothing = default(IncomingRead);
+        if (_fieldHeal.Pending && _fieldHeal.Step(session, now, in nothing, what))
+        {
+            return HealOutcome.Running;
+        }
+
+        if (_healWindDown)
+        {
+            return HealOutcome.GaveUp;
+        }
+
+        var health = Share(session, 1);
+        if (double.IsNaN(health) || health >= goal)
+        {
+            return HealOutcome.Healthy;
+        }
+
+        if (now - _stepStart > HealSeconds)
+        {
+            return HealOutcome.GaveUp;
+        }
+
+        if (_fieldHeal.Step(session, now, in nothing, what))
+        {
+            uses++;
+            return HealOutcome.Running;
+        }
+
+        return _healNoWait && !_fieldHeal.Asking ? HealOutcome.GaveUp : HealOutcome.Running;
     }
 
     /// <summary>
@@ -2021,7 +2063,7 @@ public sealed partial class DeathHandler : IDisposable
                 return ScenarioStatus.Running;
             }
 
-            if (_healOpen || _healCast is not null)
+            if (_healOpen || _healCast is not null || _fieldHeal is { Pending: true })
             {
                 _healWindDown = true;
                 var winding = Heal(session, now, TopUpPercent, ref _topupHeals, "top-up heal");
@@ -2047,9 +2089,15 @@ public sealed partial class DeathHandler : IDisposable
                     return ScenarioStatus.Running;
                 case HealOutcome.GaveUp:
                     _topupHealOver = true;
-                    _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: the health is {Share(session, 1):0}% after {_topupHeals} heal(s); the mana and the stamina are topped up and the trip goes"));
+                    _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: the health is {Share(session, 1):0}% after {_topupHeals} heal(s); {(session.State.Policy.Role.CastsInTheField ? "the mana and the stamina are topped up and the trip goes" : "the trip goes")}"));
                     break;
             }
+        }
+
+        if (session.State.Policy.Role is { CastsInTheField: false } role)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: top-up: done in {now - _stepStart:0.#} s: health {Share(session, 1):0}%, stamina {Share(session, MageTemplate.MaxStamina):0}%; {role.Title} needs no mana in the field; heals={_topupHeals}"));
+            return Enter("route", now);
         }
 
         var q = session.State.Self.Qualities;

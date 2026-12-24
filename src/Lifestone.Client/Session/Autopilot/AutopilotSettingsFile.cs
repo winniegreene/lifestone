@@ -197,6 +197,15 @@ public sealed class AutopilotSettings
     /// <summary>The <c>buff_bot_word</c> setting: the round she asks the buff bot for; null (<c>own</c>, the default) is her role's (<see cref="Mage.CharacterRole.BuffBotRound"/>).</summary>
     public BuffBot.BuffBotProfile? BuffBotWord { get; set; }
 
+    /// <summary>The <c>pull_rest_stamina_percent</c> setting; null (<c>own</c>, the default) is the role's (<see cref="Mage.CharacterRole.PullRest"/>).</summary>
+    public int? PullRestStaminaPercent { get; set; }
+
+    /// <summary>The <c>pull_rest_health_percent</c> setting; null as above.</summary>
+    public int? PullRestHealthPercent { get; set; }
+
+    /// <summary>The <c>pull_rest_until_percent</c> setting; null as above.</summary>
+    public int? PullRestUntilPercent { get; set; }
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 
@@ -1189,7 +1198,7 @@ public static partial class AutopilotSettingsFile
     }
 
     /// <summary>
-    /// The first file of the swordsman (<c>tools/templates/Autopilot-Hazzard.ini</c>, the climb launcher's copy): <see cref="First(Mage.CharacterRole)"/> of his role, looting on and his word for the buff bot written out.
+    /// The first file of the swordsman (<c>tools/templates/Autopilot-Hazzard.ini</c>, the climb launcher's copy): <see cref="First(Mage.CharacterRole)"/> of his role, looting on, his word for the buff bot and his rest lines written out.
     /// Off: the bot's bank, the villa, a scroll for every spell and the early end of the bot's visits.
     /// </summary>
     public static AutopilotSettings FirstSwordsman()
@@ -1199,6 +1208,7 @@ public static partial class AutopilotSettingsFile
         settings.PlaysAs = AutopilotPlaysAs.Fighter;
         SwordsmanValues(settings);
         settings.BuffBotWord = role.BuffBotRound;
+        (settings.PullRestStaminaPercent, settings.PullRestHealthPercent, settings.PullRestUntilPercent) = (role.PullRest?.StaminaPercent, role.PullRest?.HealthPercent, role.PullRest?.UntilPercent);
         settings.PcWindow = new AutopilotWindow(800, 600);
         return settings;
     }
