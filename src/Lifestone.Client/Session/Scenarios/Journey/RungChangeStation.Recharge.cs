@@ -83,6 +83,16 @@ public sealed partial class RungChangeStation
         /// <inheritdoc />
         protected override void SayMove(string sentence) => Say(sentence);
 
+        /// <inheritdoc />
+        protected override void HomeWaits(string? sentence)
+        {
+            WorkedAt = S.Clock.Now;
+            if (sentence is not null)
+            {
+                Say(sentence);
+            }
+        }
+
         private readonly List<uint> _rechargeScratch = [];
         private RestPose? _rechargePoseMade;
 

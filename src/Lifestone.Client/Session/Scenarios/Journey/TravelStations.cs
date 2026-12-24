@@ -289,7 +289,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
                 yield break;
             }
 
-            var (since, mark) = (S.Clock.Now, TravelMark);
+            var (since, mark, fought) = (S.Clock.Now, TravelMark, false);
             string? cannot = null;
             while (!AttackerOnHer(out _, out _, out _) && HomeNotNow() is not null && cannot is null)
             {
@@ -299,10 +299,13 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
 
             if (AttackerOnHer(out _, out var name, out var metres))
             {
+                fought = true;
                 Log(string.Create(CultureInfo.InvariantCulture, $"{Name}: {name} stands {metres:0.#} m off: he fights back first, then goes home ({recall.Detail})"));
+                HomeWaits(Autopilot.AutopilotPlain.FightsBeforeHome(name, Vitals.RemedyTimes.Lifestone, S.State.Policy.Role));
                 var kills = FightBackKills;
                 foreach (var h in Catching(FightBackStanding(Name, "the way home", start: null, leaving: true), f => cannot = f))
                 {
+                    HomeWaits(null); // the fight-back has bounds of its own
                     yield return h;
                 }
 
@@ -314,8 +317,14 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
             {
                 _homeAnyway = true;
                 Log($"{Name}: /lifestone is sent whatever his health is: {cannot}");
+                HomeWaits(Autopilot.AutopilotPlain.GoesHomeAnyway(fought, S.State.Policy.Role));
             }
         }
+    }
+
+    /// <summary>A sign that a way home is at work where it stands (<see cref="IStationWorking"/>), with the move's sentence for the HUD's story when there is a new one (<see cref="IStationSays"/>).</summary>
+    protected virtual void HomeWaits(string? sentence)
+    {
     }
 
     /// <summary>The stance Lifestone Recall is cast in; none for a role that goes home by command.</summary>
@@ -1228,10 +1237,19 @@ public sealed class RecallHomeStation : IStation
         return new Run(context);
     }
 
-    private sealed class Run(JourneyContext context) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context) : TravelLeg(StationName, context), IStationWorking, IStationSays
     {
         private RecallHome? _recall;
         private bool _walked;
+
+        /// <inheritdoc />
+        public double? WorkedAt { get; private set; }
+
+        /// <inheritdoc />
+        public (double At, string Text)? Said { get; private set; }
+
+        /// <inheritdoc />
+        protected override void HomeWaits(string? sentence) => (WorkedAt, Said) = (S.Clock.Now, sentence is null ? Said : (S.Clock.Now, sentence));
 
         public override string VerdictFields() =>
             (_recall?.Fields ?? "recalls=0 recall_s=0.0") + " stepped_off=" + (SteppedOff ? "yes" : "no") + (_walked ? string.Create(CultureInfo.InvariantCulture, $" home=walk walk_s={WalkedSeconds:0.0}") : string.Empty) + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));

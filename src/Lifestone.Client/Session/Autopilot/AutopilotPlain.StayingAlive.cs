@@ -51,11 +51,27 @@ public static partial class AutopilotPlain
     /// <param name="role">Whose words they are.</param>
     public static string FightsOnForNow(double seconds, CharacterRole role) => string.Create(
         CultureInfo.InvariantCulture,
-        $"Too dangerous to stay, but the lifestone command would hold {(He(role) == "he" ? "him" : "her")} still for {seconds:0} seconds, longer than {His(role)} health lasts: fighting on.");
+        $"Too dangerous to stay, but the lifestone command would hold {Him(role)} still for {seconds:0} seconds, longer than {His(role)} health lasts: fighting on.");
+
+    /// <summary>A way home that waits: with the creature on him his health does not last the lifestone command.</summary>
+    /// <param name="creature">The creature's name.</param>
+    /// <param name="seconds">The seconds the command takes.</param>
+    /// <param name="role">Whose words they are.</param>
+    public static string FightsBeforeHome(string creature, double seconds, CharacterRole role) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"Attacked by {Article(creature)} on the way home. The lifestone command would hold {Him(role)} still for {seconds:0} seconds, longer than {His(role)} health lasts: fighting back first.");
+
+    /// <summary>The command is taken although his health may not last it.</summary>
+    /// <param name="fought">True after a fight that did not help, false with nothing in reach to fight.</param>
+    /// <param name="role">Whose words they are.</param>
+    public static string GoesHomeAnyway(bool fought, CharacterRole role) =>
+        $"{(fought ? "Fighting back did not help" : "Nothing in reach to fight")}: taking the lifestone command, though {His(role)} health may not last it.";
 
     private static string He(CharacterRole? role) => (role ?? CharacterRole.WarMage).Pronoun;
 
     private static string His(CharacterRole? role) => He(role) == "he" ? "his" : "her";
+
+    private static string Him(CharacterRole? role) => He(role) == "he" ? "him" : "her";
 
     private static string Upper(string word) => char.ToUpperInvariant(word[0]) + word[1..];
 }

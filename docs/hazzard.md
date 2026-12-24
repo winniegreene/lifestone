@@ -423,6 +423,11 @@ panel say so. A travel leg that must turn back then walks back to where it began
 race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
 needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
 
+The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
+one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes
+(`TravelLeg.RunHome`). He sends it whatever his health is when no attacker was in reach for the command's own 15.06 seconds,
+and after a fight-back that killed nothing. The log and the panel say which.
+
 **After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
 the bot he goes on as a mage does.
 

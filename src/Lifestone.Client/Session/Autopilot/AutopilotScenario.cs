@@ -1748,6 +1748,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             NoteStationWorking(); // M6 14 entry recharge: so is a recharge that fills the bars where she stands
             NoteQuestHold(); // the quest's hold: the HUD says why she hunts before the hand-in
         }
+        else if (ReferenceEquals(_spec, RecallHomeSpec))
+        {
+            NoteStationWorking(); // so is a fight-back before /lifestone
+        }
 
         if (_state == AutopilotState.Upkeep && UpkeepStalled(session, out var hostile))
         {
