@@ -2140,7 +2140,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             var reason = defence == DefenceMove.Cast ? (_pickWhy.Length > 0 ? _pickWhy : "self-defence: it attacked the player") : leaving ? "the tour leaves this storey: the next storey's nearest" : previous == 0 ? "the first pick: the nearest profile target in range with a clear line" : TargetGone(session.State.Objects, previous) || _killed.Contains(previous) ? "the last target is dead or gone: the nearest profile target in range with a clear line" : "the last target is out of the pick (out of range, no clear line, or not the nearest): the nearest profile target in range with a clear line";
             _log.Info(LogCategory, $"target 0x{guid:X8} ({chosen?.Name ?? "unknown"}), was 0x{previous:X8}: {reason}");
             SelectTarget(session, guid, clock); // M5 7 F20: selected, so ACE pushes its health on every change
-            ElementFor(session, guid); // M6 14 the element line: the bolt line that hits this creature hardest from her book (FightScenario.Element.cs)
+            ElementFor(session, guid); // Compare bolt lines and the vulnerability she can actually land on this target.
         }
 
         _finisher = FinisherFor(session, clock, guid, in here);

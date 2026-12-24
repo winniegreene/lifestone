@@ -54,7 +54,7 @@ internal static class WarCap
     /// <summary>
     /// The spells the live fight casts at the creature of weenie class <paramref name="wcid"/>, by its own functions:
     /// <list type="bullet">
-    /// <item>the bolt line that hits it hardest from her book (<see cref="BoltElement.Lines"/>, as <c>CastElement.BestOn</c> asks it when a target is begun, <c>FightScenario.ElementFor</c>), at <see cref="PlanChance"/> and under
+    /// <item>the bolt line from <see cref="BoltElement.Lines"/> after pricing useful vulnerability openers when the target and caster are known, at <see cref="PlanChance"/> and under
     /// <see cref="LiveCap"/>; a tie goes to <paramref name="inHand"/>, the line the fight holds when the creature is begun (<c>CastElement.BestOn</c>'s <c>current</c>), else to fire, the line a fight starts on when no ground plan names
     /// another (<c>FightScenario.StartElement</c>); with <paramref name="element"/>, that line's highest level she casts;</item>
     /// <item>while the line is fire, each war option line of the profile at its highest level under the cap she casts at that chance (<c>FightScenario.WarBuildOptions</c>, <see cref="WarSpellData.HighestUnderCap"/>), never an arc
@@ -68,7 +68,8 @@ internal static class WarCap
     /// <param name="element">The one line to cast (<c>--element</c>), or null for the fight's own choice.</param>
     /// <param name="caster">The caster in her hands, or null for none.</param>
     /// <param name="inHand">The element of the line in hand when the creature is begun (<c>--in-hand</c>), which wins a tie, or null for none.</param>
-    public static LiveWar LiveSpells(uint wcid, Func<uint, SpellInfo?> spell, Func<uint, bool> usable, uint warSkill, string? element, CasterWar? caster, string? inHand = null)
+    /// <param name="facts">The opponent and spell resources used for comparing vulnerability openers.</param>
+    public static LiveWar LiveSpells(uint wcid, Func<uint, SpellInfo?> spell, Func<uint, bool> usable, uint warSkill, string? element, CasterWar? caster, string? inHand = null, OpenerFacts? facts = null)
     {
         ArgumentNullException.ThrowIfNull(spell);
         ArgumentNullException.ThrowIfNull(usable);
@@ -87,7 +88,8 @@ internal static class WarCap
         }
 
         var lines = BoltElement.Lines(wcid, spell, usable, warSkill, PlanChance, cap, inHand, caster);
-        var line = element is null ? lines.FirstOrDefault() : lines.FirstOrDefault(l => l.Element == element);
+        var line = element is not null ? lines.FirstOrDefault(l => l.Element == element)
+            : (facts is null ? null : OpenerPick.Element(facts, lines)) ?? lines.FirstOrDefault();
         if (line is null)
         {
             return new LiveWar(null, [], [], lines);

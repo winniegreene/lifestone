@@ -264,6 +264,7 @@ public sealed partial class FightScenario
 
         var planAttack = attack && !_options.ArenaHere;
         s.Roll = null;
+        s.BoltCleaving = 1;
         s.VulnerabilityLevels = null;
         s.BoltFlightSeconds = 0;
         (s.TargetGuid, s.TargetName, s.TargetHealthFraction, s.TargetMaxHealth, s.TargetMagicDefense, s.Distance, s.LineClear) = (guid, target.Name ?? "creature", fraction, maxHealth, defence, distance, true);
@@ -325,8 +326,8 @@ public sealed partial class FightScenario
         var group = walk?.Group ?? _group;
         var count = picks.Options.Count > 1 ? walk?.Group.Count ?? WarGather(session, in here) : 0;
         var (rating, levels) = CombatAttack.ReadLivePricing(ref s, Picker, in supply, target.Weenie.WeenieClassId, bolt, planAttack);
-        var index = CombatAttack.Price(ref s, Picker, bolt, picks.Picker, picks.Options, group.Targets[..count],
-            clock, castSeconds, rating, levels);
+        CombatAttack.PriceBolt(ref s, bolt, picks.Picker, castSeconds, rating, levels);
+        var index = CombatAttack.PriceOptions(ref s, Picker, bolt, picks.Picker, picks.Options, group.Targets[..count], clock, rating);
         if (index > 0)
         {
             var o = picks.Options[index];
@@ -344,18 +345,32 @@ public sealed partial class FightScenario
         FightPicker? picker = null, bool opens = true)
     {
         picker ??= new FightPicker(NullLogSink.Instance, "forecast") { Rows = forecast.Rows };
+        PrepareForecast(ref s, in forecast, wcid, creatureTrained, opens);
+        var rating = PriceForecastBolt(ref s, in forecast, wcid, bolt, element, caster, damageRating, picker);
+        Span<WarTarget> targets = stackalloc WarTarget[1];
+        CombatAttack.PriceOptions(ref s, picker, bolt, ForecastModel, options, targets, 0, rating);
+        return picker;
+    }
+
+    private static void PrepareForecast(ref FightSnapshot s, in ForecastAttack forecast, uint wcid, bool creatureTrained, bool opens)
+    {
         s.DebuffLevel = Math.Clamp(forecast.Cap, 1, Levels);
         s.AllowedDebuffs = opens ? CastableDebuffs : 0;
         FillAttackTarget(ref s, wcid, null, forecast.Rows, forecast.Knows, creatureTrained);
+    }
+
+    private static double PriceForecastBolt(ref FightSnapshot s, in ForecastAttack forecast, uint wcid, WarOption bolt,
+        string element, CasterWar? caster, double damageRating, FightPicker picker)
+    {
         s.BoltElement = element;
+        s.BoltCleaving = caster?.Cleaving(element) ?? 1;
         var rating = ForecastAttack.Rating(caster, wcid, element, damageRating);
-        var levels = opens ? CombatAttack.VulnerabilityLevels(in s, picker, in forecast, forecast.LifeInitPlusRanks, forecast.Chance) : 0;
+        var levels = s.AllowedDebuffs != 0 ? CombatAttack.VulnerabilityLevels(in s, picker, in forecast, forecast.LifeInitPlusRanks, forecast.Chance) : 0;
         var measured = double.IsFinite(forecast.BoltCycle) && forecast.BoltCycle > 0;
         var cast = measured ? forecast.BoltCycle : bolt.EffectSeconds + ForecastModel.Settings.CastOverheadSeconds;
         s.DebuffCastSeconds = DebuffCastOnBoltFooting(forecast.OpenerCycle, measured, ForecastModel.Settings);
-        Span<WarTarget> targets = stackalloc WarTarget[1];
-        CombatAttack.Price(ref s, picker, bolt, ForecastModel, options, targets, 0, cast, rating, levels);
-        return picker;
+        CombatAttack.PriceBolt(ref s, bolt, ForecastModel, cast, rating, levels);
+        return rating;
     }
 
     private static void FillAttackTarget(ref FightSnapshot s, uint wcid, GroundTarget? ground, DebuffRows rows,

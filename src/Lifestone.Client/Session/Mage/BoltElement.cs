@@ -35,7 +35,7 @@ public sealed record BoltPick(string Element, string LineName, int Index, uint S
 /// cleaving, the mastery bonus: <see cref="CasterWar.Whole"/>), given by the caller (<c>CastElement.BestOn</c> reads the caster she holds, <see cref="CasterWar.Held"/>); none given is x1 on every line, as with no caster in her hands. Checked with
 /// <c>tools/fight-sim.ps1 matchup --wield</c> (2026-11-18, level 82, War Magic 394): the Atlan wand makes her Flame Bolt VI x2.25 of the same bolt through a plain Orb, so the Stinging Chittick (fire 0.65, acid and pierce 1)
 /// takes the fire line hardest with the wand in hand and the acid line with the Orb; the Reaper (fire 0.38, cold and slash 1) takes the frost line hardest with either.</para>
-/// <para>Not read: the target's own vulnerabilities and protections (enchantments on it), and a cleaving under a larger vulnerability (<c>TODO(m6-caster-cleave-under-vuln)</c>).</para>
+/// <para>These are the bare line rankings. FightScenario.PlanElement compares them with landed and castable vulnerabilities, keeping the stronger of cleaving and vulnerability.</para>
 /// </summary>
 public static class BoltElement
 {

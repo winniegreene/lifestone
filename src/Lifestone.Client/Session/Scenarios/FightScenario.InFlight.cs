@@ -62,7 +62,9 @@ public sealed partial class FightScenario : IDealtLines
         if (option.Row.Kind == WarKind.Bolt && session.State.Objects.TryGet(target, out var victim))
         {
             var element = BoltElement.OfBolt(spellId);
-            factor = Journey.WarBoltPick.BoltFactor(session.State, victim.Weenie.WeenieClassId, element) * Picker.BoltMultiplier(target, element, clock + reach / option.Row.SpeedMetresPerSecond);
+            var caster = CasterWar.Held(session.State);
+            factor = Journey.WarBoltPick.BoltFactor(caster, victim.Weenie.WeenieClassId, element)
+                * Picker.BoltMultiplier(target, element, clock + reach / option.Row.SpeedMetresPerSecond, caster.Cleaving(element));
         }
 
         var slot = _flight.Enter(target, null, option, InFlightPicker.MeanHit(option, war, factor), from, reach, clock, sentAt);

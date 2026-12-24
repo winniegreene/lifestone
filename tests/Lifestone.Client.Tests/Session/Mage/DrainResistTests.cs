@@ -115,7 +115,8 @@ public sealed class DrainResistTests
 
         // the lookup across every profile: the values other than 1, a kind no profile names at 1
         Assert.Equal((0.0, 0.0, 0.0, 0.75, 0.75, 0.85, 0.85), (DrainResist.RecordedOf(ArmoredTusker), DrainResist.RecordedOf(TuskHolder), DrainResist.RecordedOf(11541), DrainResist.RecordedOf(27800), DrainResist.RecordedOf(22053), DrainResist.RecordedOf(7978), DrainResist.RecordedOf(7979)));
-        Assert.Equal(7, DrainResist.Recorded(GroundCatalog.All).Count);
+        Assert.Equal((0.0, 0.1), (DrainResist.RecordedOf(22517), DrainResist.RecordedOf(22518))); // Food Storage's Annihilator and Devastator
+        Assert.Equal(9, DrainResist.Recorded(GroundCatalog.All).Count);
         Assert.Equal((1.0, 1.0, 0.5), (DrainResist.RecordedOf(1629), DrainResist.RecordedOf(1628), DrainResist.RecordedOf(HalfResistTusker))); // M6 14 walk drains: a kind no profile names reads the world database's table (the server's database holds every creature)
 
         // a bad value is refused by its path

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Session.Creatures;
@@ -307,15 +308,32 @@ public static class RatedSpotHer
         {
             var i = RatingElements.IndexOf(element);
             return her.Elemental[i] * her.Cleave[i] * her.DamageRating;
-        }, her.DamageRating > 1, "rated caster");
-        if (CastElement.BestSpellOn(wcid, tables.Spell, book.Contains, her.WarMagic, tables.FightCastChance, cap, caster)
-            is not { } selectedBolt)
+        }, her.DamageRating > 1, "rated caster", element => her.Cleave[RatingElements.IndexOf(element)]);
+        var lines = CastElement.LinesOn(wcid, tables.Spell, book.Contains, her.WarMagic, tables.FightCastChance, cap, caster: caster);
+        if (lines.Count == 0)
         {
             return default;
         }
 
-        var (pick, info, boltRow) = selectedBolt;
         var war = body.WarInitPlusRanks ?? 0;
+        var levels = her.HuntLevels.IsDefault ? her.Vulnerabilities : her.HuntLevels;
+        var snapshot = new FightSnapshot
+        {
+            WarSkill = her.WarMagic, LifeSkill = her.LifeMagic, ManaConversion = her.PickerConversion ?? her.ManaConversion,
+            Health = her.HealthMax, HealthMax = her.HealthMax, Mana = her.ManaMax, ManaMax = her.ManaMax,
+            Stamina = her.StaminaMax, StaminaMax = her.StaminaMax, TargetGuid = 1, TargetName = kind.Identity.Name,
+            TargetMaxHealth = health, TargetHealthFraction = 1, TargetMagicDefense = defence, LineClear = true,
+        };
+        var attack = new ForecastAttack(tables.Spell, id => levels.Any(v => v.SpellId == id), tables.Debuffs, tables.FightCastChance, cap);
+        var picker = new FightPicker(NullLogSink.Instance, "forecast") { Rows = tables.Debuffs };
+        var plan = FightScenario.PlanElement(lines, wcid, caster, war, snapshot, attack, picker,
+            castCycle: id => her.CastCycles.GetValueOrDefault(id, double.NaN));
+        var pick = plan?.Bolt ?? lines[0];
+        if (tables.Spell(pick.SpellId) is not { } info || !WarSpellData.TryGet(pick.SpellId, out var boltRow))
+        {
+            return default;
+        }
+
         var bolt = FightScenario.WarOptionOf(info, pick.LineName, boltRow, war);
         var options = new List<WarOption> { bolt };
         if (pick.Element == "fire")
@@ -329,21 +347,13 @@ public static class RatedSpotHer
             }
         }
 
-        var levels = her.HuntLevels.IsDefault ? her.Vulnerabilities : her.HuntLevels;
-        var snapshot = new FightSnapshot
-        {
-            WarSkill = her.WarMagic, LifeSkill = her.LifeMagic, ManaConversion = her.PickerConversion ?? her.ManaConversion,
-            Health = her.HealthMax, HealthMax = her.HealthMax, Mana = her.ManaMax, ManaMax = her.ManaMax,
-            Stamina = her.StaminaMax, StaminaMax = her.StaminaMax, TargetGuid = 1, TargetName = kind.Identity.Name,
-            TargetMaxHealth = health, TargetHealthFraction = 1, TargetMagicDefense = defence, LineClear = true,
-        };
         var opener = levels.FirstOrDefault(v => v.Element == RatingElements.IndexOf(pick.Element));
-        var attack = new ForecastAttack(tables.Spell, id => levels.Any(v => v.SpellId == id), tables.Debuffs, tables.FightCastChance, cap)
+        attack = attack with
         {
             BoltCycle = her.CastCycles.GetValueOrDefault(info.Id, double.NaN),
             OpenerCycle = her.CastCycles.GetValueOrDefault(opener.SpellId, double.NaN),
         };
-        var picker = FightScenario.PriceForecast(ref snapshot, in attack, wcid, bolt, pick.Element, caster, her.DamageRating, options, creatureTrained: false);
+        FightScenario.PriceForecast(ref snapshot, in attack, wcid, bolt, pick.Element, caster, her.DamageRating, options, creatureTrained: false, picker);
         var move = picker.Decide(in snapshot, 0);
         var id = move.Kind == FightMoveKind.War ? options.First(o => o.Name == move.Spell).Row.Id : info.Id;
         var selected = her.Bolts.First(b => b.SpellId == id);

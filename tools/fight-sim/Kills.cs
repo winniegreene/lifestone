@@ -89,7 +89,7 @@ internal static class Kills
                     continue;
                 }
 
-                var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand); // the client's war pick at this creature (WarCap.LiveSpells)
+                var bolts = Strikes.ClientBolts(her, options.With, null, monster, options.InHand, options.Distance); // the client's war pick at this creature (WarCap.LiveSpells)
                 var v = Ranking.Evaluate(her, monster, bolts, options, xpModifier, herFight, healedSizes: herFight is null ? 0 : 6);
 
                 // Her recovery between kills (matchup's all-in: her heals on it and their mana, her own regeneration and the stamina-to-mana dance) and its death animation (Creature_Death.cs:94-136: from Ready to Dead in the

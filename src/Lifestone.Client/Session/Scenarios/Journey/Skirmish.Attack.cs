@@ -139,6 +139,17 @@ internal sealed partial class Skirmish
         var chance = WarBoltPick.FightChance(state);
         var spells = Context.Spells;
         var remaining = Math.Max(0, health.Health - incoming);
+        var defence = host.Kinds.Of(wcid, name).MagicDefence ?? 0;
+        var opened = _opened.Contains(guid);
+        if (combat.LiveElement(S, guid, wcid, remaining, defence, distance, BoltCap, element, !opened,
+            id => _boltsRefused.Contains(id) || _permanentRefusals.Contains(id)) is { } plan
+            && plan.Bolt.SpellId != top.Id && spells.TryGetValue(plan.Bolt.SpellId, out var selected))
+        {
+            top = selected;
+            element = plan.Bolt.Element;
+            why = FormattableString.Invariant($"element plan: {plan.Opener ?? "no opener"} then {top.Name}, {plan.Seconds:0.0} s including recovery");
+        }
+
         var bolt = top;
         if (remaining < health.Max && WarBoltPick.Finisher(state, spells, top, wcid, remaining, distance, chance,
             Account, _boltsRefused, _permanentRefusals, vulnerability: at => Picker.BoltMultiplier(guid, element, at), clock: clock) is { } cheaper)
@@ -154,8 +165,7 @@ internal sealed partial class Skirmish
 
         combat.ReadRecovery(S, guid, bolt, in s, _boltsRefused);
         GatherGroup(guid, distance, remaining / health.Max);
-        var target = new FightScenario.WalkTarget(health, host.Kinds.Of(wcid, name).MagicDefence ?? 0, distance,
-            incoming, _group, _opened.Contains(guid), _lastOpener);
+        var target = new FightScenario.WalkTarget(health, defence, distance, incoming, _group, opened, _lastOpener);
         if (combat.ScoreWalk(S, guid, in target, out s, out var alternative) is not { } pick)
         {
             return bolt;

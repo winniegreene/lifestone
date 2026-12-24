@@ -234,7 +234,7 @@ internal static class Commands
         // The client's own spells at this creature (WarCap.LiveSpells: its cap on her War Magic, the line that hits it hardest or --element's, the fire shapes) join the table where they are not the highest level of their family she holds.
         var warSkill = (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current;
         var cap = WarCap.LiveCap(warSkill);
-        var (live, client, leftOut) = Strikes.LiveWarOn(her, options.With, options.Element, monster, options.InHand);
+        var (live, client, leftOut) = Strikes.LiveWarOn(her, options.With, options.Element, monster, options.InHand, options.Distance);
         var facts = Openers.FactsOf(her, monster, options.With, options.Distance);
         var plans = new PlanCache();
         var ends = KillEndsOn.Of(her, monster, options.Ends);
@@ -450,7 +450,7 @@ internal static class Commands
     /// <summary>The client's line at a creature as one line of text.</summary>
     private static string LiveWarText(LiveWar live, string? element, string? inHand) => (live.Line is not { } line
         ? Line($"she holds no level of {(element is null ? "any bolt line" : "the " + element + " line")} the fight casts (WarCap.LiveSpells)")
-        : Line($"{(element is null ? "the line that hits it hardest from her book" : "--element's line")} is {line.LineName}, {line.SpellName} ({line.Element} x{line.Resist:0.###}, {line.Expected:0.#} a hit by the client's mean: BoltElement.Lines){(line.Element == "fire" ? "; with the fire line in hand the fight offers its shapes too (WarBuildOptions)" : "; the fire shapes are offered only with the fire line in hand (WarBuildOptions)")}"))
+        : Line($"{(element is null ? "the line chosen after pricing vulnerabilities" : "--element's line")} is {line.LineName}, {line.SpellName} ({line.Element} x{line.Resist:0.###}, {line.Expected:0.#} a hit by the client's mean: BoltElement.Lines){(line.Element == "fire" ? "; with the fire line in hand the fight offers its shapes too (WarBuildOptions)" : "; the fire shapes are offered only with the fire line in hand (WarBuildOptions)")}"))
         + (inHand is null
             ? "; the line in hand when it is begun: none given, so a tie goes to fire (--in-hand names one)"
             : Line($"; the line in hand when it is begun: {Lifestone.Client.Session.Mage.SpellPlan.BoltLineNames[inHand]} ({inHand}, --in-hand), which wins a tie (CastElement.BestOn's current)"));
@@ -511,7 +511,7 @@ internal static class Commands
             var monster = World.BuildCreature(subject);
             var health = (int)monster.Health.MaxValue;
             var regen = RegenPerTick(monster);
-            var (live, bolts, _) = Strikes.LiveWarOn(her, options.With, options.Element, monster, options.InHand);
+            var (live, bolts, _) = Strikes.LiveWarOn(her, options.With, options.Element, monster, options.InHand, options.Distance);
             if (bolts.FirstOrDefault(b => b.Id == live.Line?.SpellId) is not { } held)
             {
                 throw new ArgumentException($"{her.Name} knows no single-projectile war spell{(options.Element is null ? string.Empty : " of the " + options.Element + " line")} the client casts at {monster.Name} on her War Magic (WarCap.LiveSpells): no fight to play");

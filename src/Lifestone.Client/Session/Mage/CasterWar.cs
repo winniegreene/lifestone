@@ -69,10 +69,12 @@ public readonly record struct WarFactor(bool OnElement, double Elemental, double
 public sealed class CasterWar
 {
     private readonly double[] _factors;
+    private readonly double[]? _cleaving;
 
-    private CasterWar(uint guid, string? name, double[] factors, bool read, bool mastered, string note)
+    private CasterWar(uint guid, string? name, double[] factors, bool read, bool mastered, string note, double[]? cleaving = null)
     {
         (Guid, Name, _factors, Read, Mastered, Note) = (guid, name, factors, read, mastered, note);
+        _cleaving = cleaving;
         Plain = Array.TrueForAll(factors, f => f == 1.0);
     }
 
@@ -111,6 +113,13 @@ public sealed class CasterWar
     /// master so comes to its elemental and cleaving alone. 1 with no caster read.
     /// </summary>
     public double Whole(string element) => Read ? On(element) * GearScore.MasteryBonus : 1.0;
+
+    /// <summary>The part of Whole that overlaps a matching vulnerability (ACE Creature.GetResistanceMod).</summary>
+    public double Cleaving(string element) => _cleaving is not null && Index(element) is var i and >= 0 ? _cleaving[i] : 1;
+
+    /// <summary>The incremental multiplier on damage already priced with the wand in hand.</summary>
+    internal static double VulnerabilityGain(double cleaving, double vulnerability) =>
+        Math.Max(1, vulnerability / Math.Max(1, cleaving));
 
     /// <summary><see cref="DamageRating"/> of the caster in her hands now, read without building the lines. Allocates nothing: the fight asks it at every pick.</summary>
     public static double DamageRatingOf(GameState state)
@@ -160,10 +169,13 @@ public sealed class CasterWar
         var ench = a.ItemEnchantments.IsDefaultOrEmpty ? [] : a.ItemEnchantments.ToArray();
         var add = CasterSpells.Top(ench, CasterFold.ElementalKey, aura: true, 0) + CasterSpells.Top(ench, CasterFold.ElementalKey, aura: false, 0) + (guid == fold.WieldedCaster ? fold.Elemental : 0);
         var factors = new double[Elements.Length];
+        var cleaving = new double[Elements.Length];
         var parts = new List<string>();
         for (var i = 0; i < Elements.Length; i++)
         {
-            factors[i] = WarFactor.Of(a, SelfEquipJudge.ElementBits[Elements[i]], intrinsic.Elemental, add, baseWar).Value;
+            var factor = WarFactor.Of(a, SelfEquipJudge.ElementBits[Elements[i]], intrinsic.Elemental, add, baseWar);
+            factors[i] = factor.Value;
+            cleaving[i] = factor.Cleave;
             if (factors[i] != 1.0)
             {
                 parts.Add(string.Create(CultureInfo.InvariantCulture, $"{Elements[i]} x{factors[i]:0.###}"));
@@ -173,7 +185,7 @@ public sealed class CasterWar
         var note = parts.Count == 0
             ? $"'{name}' 0x{guid:X8}: x1 on every line (no element, no cleaving, masterable)"
             : string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8}: {string.Join(", ", parts)}{(parts.Count < Elements.Length ? ", every other line x1" : string.Empty)} (its elemental x{intrinsic.Elemental ?? 1.0:0.###} + {add:0.###} on its element, cleaving, mastery)");
-        return new CasterWar(guid, name, factors, true, !IsTough(a), note);
+        return new CasterWar(guid, name, factors, true, !IsTough(a), note, cleaving);
     }
 
     /// <summary>
@@ -185,7 +197,8 @@ public sealed class CasterWar
     /// <param name="whole">Its whole factor on a bolt of each element, by the element's name (slash to electric).</param>
     /// <param name="mastered">True when she has the mastery bonus with it.</param>
     /// <param name="note">What was read, for a line.</param>
-    internal static CasterWar OfWhole(uint guid, string? name, Func<string, double> whole, bool mastered, string note)
+    /// <param name="cleaving">The resistance factor included in whole, per element.</param>
+    internal static CasterWar OfWhole(uint guid, string? name, Func<string, double> whole, bool mastered, string note, Func<string, double>? cleaving = null)
     {
         ArgumentNullException.ThrowIfNull(whole);
         var factors = new double[Elements.Length];
@@ -194,7 +207,7 @@ public sealed class CasterWar
             factors[i] = whole(Elements[i]) / GearScore.MasteryBonus; // Whole multiplies the mastery bonus back in
         }
 
-        return new CasterWar(guid, name, factors, true, mastered, note);
+        return new CasterWar(guid, name, factors, true, mastered, note, cleaving is null ? null : Array.ConvertAll(Elements, e => cleaving(e)));
     }
 
     private static readonly string[] Elements = ["slash", "pierce", "bludgeon", "cold", "fire", "acid", "electric"];
