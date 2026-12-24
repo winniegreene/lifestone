@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -211,6 +212,7 @@ internal sealed class PlainSentences(string name)
             _ when type == typeof(double) => [90d, 0d],
             _ when type == typeof(DateTimeOffset) => [DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(3)],
             _ when type == typeof((string, string)) => [("Foci of Strife", "War Magic"), ("Focus of " + name, "Life Magic")],
+            _ when type == typeof(CharacterRole) => [CharacterRole.WarMage, CharacterRole.Fighter],
             _ when type == typeof(Quest) => [.. QuestCatalog.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Kill)).Take(6)],
             _ => null,
         };

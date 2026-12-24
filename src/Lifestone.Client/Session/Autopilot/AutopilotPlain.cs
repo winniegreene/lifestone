@@ -51,6 +51,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
 /// <param name="OwnPassWhy">Why his own pass is passed over for now (<see cref="AutopilotPlain.BuffsUnpaidWhy"/>), or null.</param>
 /// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
+/// <param name="ChestSet">For the Pathwarden's chest: the armour the role takes there, or null for the mage's robe.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
     AutopilotState From,
@@ -91,7 +92,8 @@ public readonly record struct PlainFacts(
     int? KillTripGoal = null,
     bool OwnPassSkipped = false,
     string? OwnPassWhy = null,
-    CharacterRole? Role = null);
+    CharacterRole? Role = null,
+    ArmourSet? ChestSet = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
 /// <param name="Town">The town.</param>
@@ -247,7 +249,7 @@ public static partial class AutopilotPlain
 
         if (f.State == AutopilotState.Stopped)
         {
-            var why = StopReason(f.StopName);
+            var why = StopReason(f.StopName, f.Role is { HomeByCommand: true });
             return new("Stopped.", why, "Stopped: " + Lower(why));
         }
 
@@ -397,7 +399,7 @@ public static partial class AutopilotPlain
             }
 
             case StationKinds.Pathwarden:
-                return new("Opening the Pathwarden's chest.", "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
+                return new("Opening the Pathwarden's chest.", f.ChestSet is { } set ? $"It holds her first armour: {Joined([.. set.Pieces.Select(p => p.Name.Replace("Pathwarden ", string.Empty, StringComparison.Ordinal))])}." : "It holds a robe, gloves and boots for a new character.", "Went to collect the Pathwarden's gear.");
 
             case StationKinds.Academy:
                 return new("Doing the Academy's training.", "The training quest for a new character.", "Started the Academy's training.");
@@ -628,7 +630,8 @@ public static partial class AutopilotPlain
 
     /// <summary>Why the run stopped, as one short sentence.</summary>
     /// <param name="stop">The stop's token (<see cref="AutopilotScenario.StopName"/>), or null.</param>
-    public static string StopReason(string? stop)
+    /// <param name="byCommand">True when the way home is the lifestone command, not the recall spell.</param>
+    public static string StopReason(string? stop, bool byCommand = false)
     {
         if (string.IsNullOrEmpty(stop))
         {
@@ -677,7 +680,7 @@ public static partial class AutopilotPlain
         switch (stop)
         {
             case AutopilotScenario.NoBindStop:
-                return "Lifestone Recall still failed after binding again.";
+                return byCommand ? "The lifestone command still failed after binding again." : "Lifestone Recall still failed after binding again.";
             case AutopilotScenario.ReconnectFailedStop:
                 return "She could not reconnect to the game.";
             case AutopilotScenario.SessionClosedStop:
@@ -1157,6 +1160,12 @@ public static partial class AutopilotPlain
         return $"Out of {Plural(component)}, which only {names} {(one ? "uses" : "use")}: going on without {(one ? "it" : "them")} until her next trip home.";
     }
 
+    /// <summary>A component only her own buffs use is low, as she casts nothing in the field: no trip is made for it.</summary>
+    /// <param name="component">The component's name.</param>
+    /// <param name="held">How many are left.</param>
+    public static string OwnBuffsShort(string component, int held) =>
+        string.Create(CultureInfo.InvariantCulture, $"{(held > 0 ? "Low on" : "Out of")} {Plural(component)}{(held > 0 ? $" ({held} left)" : string.Empty)}, which only her own buffs use: she buys more on her next trip home.");
+
     /// <summary>The town trip failed twice: she goes back to hunting with what she holds, the supplies still short named.</summary>
     /// <param name="shortOf">The supplies under their stop line, by name; empty when none is short.</param>
     public static string TripGivenUp(IReadOnlyList<string> shortOf)
@@ -1177,10 +1186,16 @@ public static partial class AutopilotPlain
 
     /// <summary>A starter focus is not in her pack: she casts its school with the full set of components until she buys it back.</summary>
     /// <param name="lost">Each focus missing, by the item's name and its school in words.</param>
-    public static string CastsWithoutFoci(IReadOnlyList<(string Focus, string School)> lost)
+    /// <param name="waits">True for a role that casts nothing in the field: its pack holds no full set, so its own buffs of the school wait (<see cref="BurnPlanInput.OwnBuffsOnly"/>).</param>
+    public static string CastsWithoutFoci(IReadOnlyList<(string Focus, string School)> lost, bool waits = false)
     {
         ArgumentNullException.ThrowIfNull(lost);
         var one = lost.Count == 1;
+        if (waits)
+        {
+            return $"Her {string.Join(" and ", lost.Select(l => l.Focus))} {(one ? "is" : "are")} not in her pack: her own {string.Join(" and ", lost.Select(l => l.School))} buffs wait until she buys {(one ? "it" : "them")} back.";
+        }
+
         return $"Her {string.Join(" and ", lost.Select(l => l.Focus))} {(one ? "is" : "are")} not in her pack: she casts {string.Join(" and ", lost.Select(l => l.School))} with the full set of components until she buys {(one ? "it" : "them")} back.";
     }
 
@@ -1388,11 +1403,14 @@ public static partial class AutopilotPlain
     /// <summary>Why she recalls out of a fight-back that owed a trip and never got a lull.</summary>
     public const string NoLullRecall = "Due in town, but enemies kept coming: recalling home while she can still pay for it.";
 
+    /// <summary>The same where the way home is the lifestone command, which costs nothing and holds her still until it goes.</summary>
+    public const string NoLullCommand = "Due in town, but enemies kept coming: going home while her health still lasts the lifestone command.";
+
     private static string HomeReason(in PlainFacts f) =>
         f.SuppliesLeave && f.Trip is not null ? TripReason(f.Trip)
         : f.Retreating ? "Too dangerous to stay."
         : f.UrgentRecall && f.Trip is { Trigger: "buff-bot" } ? "Her buffs are expiring and combat has not let up."
-        : f.UrgentRecall && f.NoLull ? NoLullRecall
+        : f.UrgentRecall && f.NoLull ? f.Role is { HomeByCommand: true } ? NoLullCommand : NoLullRecall
         : f.UrgentRecall && f.Trip is { } trip ? TripReason(trip)
         : f.UrgentRecall ? "She needs to get back to town right away."
         : f.NextStoneFromHome ? "The next stone's cave cannot be reached from here: home first."

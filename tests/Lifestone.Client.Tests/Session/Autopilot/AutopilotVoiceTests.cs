@@ -2,7 +2,9 @@ using System.Text.RegularExpressions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Repository;
 using Xunit.Abstractions;
 
@@ -124,6 +126,41 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
         Assert.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong.Take(40)));
     }
 
+    /// <summary>Where a man with a sword has another reason than a mage, the fact at hand gives him his own sentence, with none of a mage's words in it. Hers is as it was.</summary>
+    [Fact]
+    public void His_own_reasons_are_told_and_hers_stay()
+    {
+        var foci = new[] { ("Foci of Artifice", "Item Enchantment") };
+        PlainNow Chest(CharacterRole role) => AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.Pathwarden) with { Role = role, ChestSet = ArmourSet.FirstOf(role) });
+        PlainNow Stopped(CharacterRole role) => AutopilotPlain.Describe(Facts(AutopilotState.Stopped, null) with { Role = role, StopName = AutopilotScenario.NoBindStop });
+        PlainNow NoLull(CharacterRole role) => AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome) with { Role = role, UrgentRecall = true, NoLull = true });
+        (string? Hers, string Before, string? His, string Now)[] table =
+        [
+            (Chest(CharacterRole.WarMage).Why, "It holds a robe, gloves and boots for a new character.",
+                Chest(CharacterRole.Fighter).Why, "It holds his first armour: Plate Hauberk, Plate Leggings, Helm, Gauntlets and Sollerets."),
+            (Stopped(CharacterRole.WarMage).Why, "Lifestone Recall still failed after binding again.",
+                Stopped(CharacterRole.Fighter).Why, "The lifestone command still failed after binding again."),
+            (NoLull(CharacterRole.WarMage).Why, "Due in town, but enemies kept coming: recalling home while she can still pay for it.",
+                NoLull(CharacterRole.Fighter).Why, "Due in town, but enemies kept coming: going home while his health still lasts the lifestone command."),
+            (AutopilotPlain.CastsWithoutFoci(foci), "Her Foci of Artifice is not in her pack: she casts Item Enchantment with the full set of components until she buys it back.",
+                AutopilotPlain.CastsWithoutFoci(foci, waits: true), "His Foci of Artifice is not in his pack: his own Item Enchantment buffs wait until he buys it back."),
+            (AutopilotPlain.SkipsUntilTrip("Prismatic Taper", ["Strength", "Armor"]), "Out of Prismatic Tapers, which only Strength and Armor use: going on without them until her next trip home.",
+                AutopilotPlain.OwnBuffsShort("Prismatic Taper", 25), "Low on Prismatic Tapers (25 left), which only his own buffs use: he buys more on his next trip home."),
+            (AutopilotPlain.SkipsUntilTrip("Prismatic Taper", ["Armor"]), "Out of Prismatic Tapers, which only Armor uses: going on without it until her next trip home.",
+                AutopilotPlain.OwnBuffsShort("Prismatic Taper", 0), "Out of Prismatic Tapers, which only his own buffs use: he buys more on his next trip home."),
+        ];
+        Assert.All(table, row =>
+        {
+            var his = HisWords.Of(row.His!);
+            Assert.Equal((row.Before, row.Now), (row.Hers, his));
+            Assert.Null(AutopilotPlain.Jargon(his));
+            Assert.DoesNotMatch(MagesWords(), his);
+        });
+    }
+
+    private static PlainFacts Facts(AutopilotState state, string? kind) =>
+        new(state, AutopilotState.Fight, kind, null, null, Retreating: false, false, false, null, null, "Drudge Hideout", null, InGround: true);
+
     /// <summary>A name with her words in it goes through every sentence as it is, and the words round it are what they are for any other name.</summary>
     [Theory]
     [InlineData("Zorn Lost Locket", "Her Lost Locket")]
@@ -218,6 +255,9 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
 
     [GeneratedRegex(@"\b(she|her|hers|herself)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HerWords();
+
+    [GeneratedRegex(@"\b(spells?|mana|robe|wands?|scrolls?|bolts?|Lifestone Recall)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MagesWords();
 
     [GeneratedRegex("\"[^\"]*\"")]
     private static partial Regex Quoted();

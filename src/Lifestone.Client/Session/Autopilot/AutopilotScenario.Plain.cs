@@ -221,7 +221,8 @@ public sealed partial class AutopilotScenario
             spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null,
             OwnPassSkipped: spec?.Kind == StationKinds.Buff && _station is SkippedPass { Why: null },
             OwnPassWhy: spec?.Kind == StationKinds.Buff ? (_station as SkippedPass)?.Why : null,
-            Role: _session?.State.Policy.Role);
+            Role: _session?.State.Policy.Role,
+            ChestSet: spec?.Kind == StationKinds.Pathwarden && _session is { } atChest ? ArmourSet.FirstOf(atChest.State.Policy.Role) : null);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
         {

@@ -1991,17 +1991,17 @@ public sealed class LogisticsCounters
     }
 
     /// <summary>
-    /// The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held, the line it was judged against (<see cref="StockOutlook.Under"/>) and the skippable buffs that burn it. Allocates: ask
+    /// The skip-only lines under their lines at the last counted <see cref="Check"/>: each line, the count held, the line it was judged against (<see cref="StockOutlook.Under"/>), the skippable buffs that burn it and whether they are its only use (<see cref="StockOutlook.OwnBuffs"/>). Allocates: ask
     /// when <see cref="SkipShortMask"/> changes.
     /// </summary>
-    public IReadOnlyList<(StockLine Line, int Held, int Under, IReadOnlyList<string> Buffs)> SkipShort()
+    public IReadOnlyList<(StockLine Line, int Held, int Under, IReadOnlyList<string> Buffs, bool OwnBuffs)> SkipShort()
     {
-        var list = new List<(StockLine, int, int, IReadOnlyList<string>)>();
+        var list = new List<(StockLine, int, int, IReadOnlyList<string>, bool)>();
         for (var i = 0; i < _skipShort.Length; i++)
         {
             if (_skipShort[i])
             {
-                list.Add((_lines[i], _held[i], _outlook[i].Under, _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : []));
+                list.Add((_lines[i], _held[i], _outlook[i].Under, _needs.Plan.Components.TryGetValue(_lines[i].Wcid, out var c) ? c.SkippableLines : [], _outlook[i].OwnBuffs));
             }
         }
 
