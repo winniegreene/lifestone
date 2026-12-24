@@ -706,8 +706,8 @@ section 3), made by this command:
   `WieldedLocationIsAvailable`).
 - **`weapons`:** each weapon and ammunition of an outcome, with what ACE's damage reads of it. Those weapons'
   WeaponSkill rows are in `creature-skills.json`'s `weapons` too.
-- **`ratings`**, **`untyped_parts`**, **`spell_facts`:** a creature's own DamageRating, CritRating, CritDamageRating
-  and armour cleaving; the creatures with an attacking body part of no damage type; what each spell of a creature's
+- **`ratings`**, **`untyped_parts`**, **`spell_facts`:** a creature's own DamageRating, CritRating, CritDamageRating,
+  armour cleaving and passing of shields (`ignore_shield`, a weapon's too); the creatures with an attacking body part of no damage type; what each spell of a creature's
   book changes or transfers, with what the dats say of its cast (cast on the caster, school, category, power, mana,
   resistable).
 - **`worn`**, **`worn_spells`:** every outcome of a creature's arms with the spells its items cast on it as ACE

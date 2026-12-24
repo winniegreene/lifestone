@@ -307,20 +307,32 @@ Each end of a run has one answer:
 **What he sets aside** he does not pick again until it moves a metre or stands in his reach, for 120 s at most. After three
 times without a swing at it only his reach brings it back. The log gives the reason.
 
-**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health, for as long as
-he takes to kill them one after another. `SwingPackTests` holds it with his kill times. The deaths are the simulator's
-(`fight-sim packs`), with the bot's round and no heal:
+**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health and his stamina,
+for as long as he takes to kill them one after another. The kills take stamina by the swings they need, every attack on him
+takes 1, and his heartbeat gives some back. Once it is gone his defense and his power read 0: every attack hits him, and his
+kills take longer. The race is walked creature by creature as they fall (`RaceStamina`), and his health must hold two things
+to the last one:
+
+- the largest hit, with all of them on him to the end. That is the margin for bad luck;
+- as they fall, what the way home needs from those that still stand.
+
+`SwingPackTests` holds it with every figure read from the live state. The deaths are the simulator's (`fight-sim packs`), with
+the bot's round and no heal:
 
 | Level | Creature | Kill, s | The rule takes on | He dies in | And in |
 |---|---|---|---|---|---|
-| 12 | Tusker Crimsonback (1627) | 5.6 | 6 | 0.8% | 77.1% of 8 |
+| 12 | Male Tusker (11) | 3.7 | 9 | 0.0% | 4.3% of 10 |
+| 12 | Tusker Crimsonback (1627) | 5.6 | 6 | 0.8% | 8.4% of 7 |
 | 12 | Goldenback Tusker (235) | 7.0 | 4 | 0.7% | 14.1% of 5 |
 | 35 | Olthoi Swarm Worker (24306) | 16.4 | 4 | 0.0% | 9.6% of 5 |
-| 35 | Tusker Guard (1629) | 8.9 | 10 | 60.8% | 0.0% of 8 |
-| 35 | Armored Tusker (11540) | 71.8 | 3 | 47.4% | 0.0% of 2 |
+| 35 | Tusker Guard (1629) | 8.9 | 8 | 0.0% | 6.9% of 9 |
+| 35 | Armored Tusker (11540) | 71.8 | 2 | 0.0% | 47.4% of 3 |
+| 35 | Tusker Redeemer (22520) | 6.3 | 10 of 10 | 0.0% | |
 
-In the last two his stamina ends before the pack does, and his defence with it. The rule counts no stamina, so there it takes
-on too many.
+**What a creature does to him** is a mage's read (`LiveFightLine`) with what he holds in it (`SwingDefence`): his weapon's
+share of his Melee Defense, and his shield. A shield's level counts up to half his Shield skill, or all of it when that is
+specialised (`Creature.GetShieldMod`). Some creatures and some weapons pass it, in part or whole: the creature tables say
+which (`IgnoreShield`). It covers his front half alone, and a blow from behind is not counted here, nor in the simulator.
 
 **A swing carries him.** Its motion holds the target (`Player_Melee.cs` 420, `StickToObject`), and the client glides his body
 up to it, as retail's does. A swing from 4 m at a creature inside a cell the walk may not enter would carry him in. So one
@@ -393,6 +405,8 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
   her mana, and he has no mana half.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
   the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
+- **Whether he can win** counts it, for a group before he goes to it and for the creatures on him now ("How many at once",
+  above). The way home is priced with the stamina that is left for it.
 
 **The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
