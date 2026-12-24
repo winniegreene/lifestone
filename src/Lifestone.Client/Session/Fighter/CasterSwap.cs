@@ -216,7 +216,7 @@ public sealed class CasterSwap
             _firstFailure = null;
             _firstDetail = null;
             _restoring = false;
-            (HandsAside.Of(_state).Left, HandsAside.Of(_state).Uncast) = (false, false);
+            HandsAside.Of(_state).Left = false;
             HandsAside.Of(_state).Note(_state, _hands);
         }
 

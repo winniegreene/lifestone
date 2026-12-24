@@ -410,6 +410,24 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The server names his pieces but one. The mana went, so the line does not wait: it is cast again once the mana pays for it, and that second cast tells that the piece cannot be enchanted (<see cref="BuffCycle.SilentCastsToLearn"/>).
+    /// </summary>
+    [Fact]
+    public void A_line_that_missed_one_of_his_pieces_does_not_wait()
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 3)]); // his plate has level II of its own
+        t.Examine();
+        t.Caster.SilencePiece(Plate[0].Name);
+
+        var passes = Passes(t, Wait - 10);
+
+        Dump(t);
+        Assert.Equal(BuffCycle.SilentCastsToLearn, passes);
+        Assert.Equal((1, 1 + BuffCycle.SilentCastsToLearn), (t.ShieldLines.Count, t.CastLines.Count));
+        Assert.False(Due(t));
+    }
+
+    /// <summary>
     /// He has no wand, or no room in his packs for his weapon and shield, and a pass is begun all the same, as at a login whose worn pieces are not examined yet. It ends by the name of what is missing and holds no line back: they are due
     /// as soon as he has it.
     /// </summary>
@@ -523,6 +541,40 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         t.Run(t.Pass());
         Assert.Equal(["Armor Self", Impenetrability], Casts(t).Select(c => c.Line).Order(StringComparer.Ordinal));
         Assert.False(HandsAside.Of(t.State).Uncast);
+    }
+
+    /// <summary>The words are the last pass's alone: one that is turned round while his hands still change is not told as the pass before it, which could cast nothing.</summary>
+    [Fact]
+    public void A_pass_turned_round_before_its_first_cast_is_not_told_as_the_failed_one_before_it()
+    {
+        var t = Rig(mana: 110, max: 110, [(Impenetrability, 2)]);
+        t.Hands.Refuses.Add(HandItem.TrainingWand.Name);
+        t.Run(t.Pass());
+        Assert.True(HandsAside.Of(t.State).Uncast);
+
+        t.Hands.Refuses.Clear();
+        t.Tick(Wait);
+        var (told, attacked) = (new List<bool>(), false);
+        t.Run(t.Pass(), each: () =>
+        {
+            var aside = HandsAside.Of(t.State);
+            if (aside.Move == HandsMove.PuttingAway && !attacked)
+            {
+                attacked = true;
+                t.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Drudge Slinker"));
+            }
+
+            if (aside.Move == HandsMove.TakingBack)
+            {
+                told.Add(aside.Uncast);
+            }
+        });
+
+        Dump(t);
+        Assert.Empty(Casts(t));
+        Assert.NotEmpty(told);
+        Assert.DoesNotContain(true, told);
+        Assert.Equal(Armed, t.Hands.Hands);
     }
 
     /// <summary>Why a line is not due is in the log once for as long as the reason stands, and again when it is another: the autopilot reads its lines through one cycle for the whole run.</summary>
