@@ -48,7 +48,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// <param name="KillTripGoal">The configured kill count that called this trip, if any.</param>
 /// <param name="LearnSchool">For a trip made for a school order: the school's name as the game shows it (<c>War Magic</c>), or null.</param>
 /// <param name="OwnPassSkipped">True when the character's own buffs are passed over: its settings file turns them off.</param>
-/// <param name="OwnPassUnpaid">Null unless his own pass is passed over for now: true when buffs are due that his mana does not pay for, false when none is due.</param>
+/// <param name="OwnPassWhy">Why his own pass is passed over for now (<see cref="AutopilotPlain.BuffsUnpaidWhy"/>), or null.</param>
 /// <param name="Role">Whose moves these are, or null for the war mage's words.</param>
 public readonly record struct PlainFacts(
     AutopilotState State,
@@ -89,7 +89,7 @@ public readonly record struct PlainFacts(
     string? LearnSchool = null,
     int? KillTripGoal = null,
     bool OwnPassSkipped = false,
-    bool? OwnPassUnpaid = null,
+    string? OwnPassWhy = null,
     CharacterRole? Role = null);
 
 /// <summary>The town stop's sale as the HUD tells it, read from the live state at the move.</summary>
@@ -214,6 +214,12 @@ public static partial class AutopilotPlain
     public static string NoPassWhy(bool noCaster) => noCaster
         ? "He holds no wand, so he casts no buffs of his own until he has one."
         : "His packs have no room for his weapon and his shield, so he casts no buffs of his own until they have.";
+
+    /// <summary>The why of going on without a pass whose buffs are due.</summary>
+    public const string BuffsUnpaidWhy = "His mana does not pay for the buffs that are due, so he goes on with the ones he has.";
+
+    /// <summary>The why of going on without a pass that has nothing to cast.</summary>
+    public const string NoBuffDueWhy = "None of his buffs needs casting now.";
 
     /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
     public const string BuffsWaitWhy = "His buffs are running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
@@ -344,8 +350,8 @@ public static partial class AutopilotPlain
             case StationKinds.Buff when f.OwnPassSkipped:
                 return new("Going on without casting buffs.", "Casting this character's own buffs is turned off.", "Cast no buffs: they are turned off for this character.");
 
-            case StationKinds.Buff when f.OwnPassUnpaid is { } unpaid:
-                return new("Going on without casting buffs.", unpaid ? "His mana does not pay for the buffs that are due, so he goes on with the ones he has." : "None of his buffs needs casting now.", null);
+            case StationKinds.Buff when f.OwnPassWhy is { } goesOn:
+                return new("Going on without casting buffs.", goesOn, null);
 
             case StationKinds.Buff when f.Role is { CastsInTheField: false }:
                 return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? f.RebuffDue is > 0 and var lapsing ? RebuffWhy(lapsing, f.RebuffMarginSeconds) : "Some were about to wear off."

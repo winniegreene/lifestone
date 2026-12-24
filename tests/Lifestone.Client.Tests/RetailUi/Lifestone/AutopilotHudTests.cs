@@ -89,23 +89,38 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     public void His_own_buffs_say_why_he_casts_them_now(AutopilotState state, bool inGround, string why) =>
         Assert.Equal(new PlainNow("Seeing to his buffs.", why, null), AutopilotPlain.Describe(Facts(state, StationKinds.Buff, inGround: inGround) with { Role = CharacterRole.Fighter }));
 
+    /// <summary>A pass of his that would cast nothing now is passed over, and the panel says why.</summary>
+    [Theory]
+    [InlineData(AutopilotPlain.BuffsUnpaidWhy)]
+    [InlineData(AutopilotPlain.NoBuffDueWhy)]
+    public void A_pass_of_his_with_nothing_to_cast_now_says_why_he_goes_on_without(string why)
+    {
+        var plain = AutopilotPlain.Describe(Facts(AutopilotState.Buff, StationKinds.Buff) with { OwnPassWhy = why, Role = CharacterRole.Fighter });
+
+        Assert.Equal(new PlainNow("Going on without casting buffs.", why, null), plain);
+        Assert.All(new[] { plain.Doing, plain.Why }, text => Assert.Null(AutopilotPlain.Jargon(text)));
+    }
+
     [Fact]
     public void Each_move_of_his_hands_for_a_buff_pass_is_told_with_its_why()
     {
         const string Hands = "the Academy Dirk and the Round Shield";
         PlainNow?[] told =
         [
-            AutopilotPlain.Hands(HandsMove.PuttingAway, Hands, resting: false, cut: false),
-            AutopilotPlain.Hands(HandsMove.Aside, Hands, resting: false, cut: false),
-            AutopilotPlain.Hands(HandsMove.Aside, Hands, resting: true, cut: false),
-            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, resting: false, cut: false),
-            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, resting: false, cut: true),
+            AutopilotPlain.Hands(HandsMove.PuttingAway, Hands, spent: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.Aside, Hands, spent: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: true, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: false, cut: false),
+            AutopilotPlain.Hands(HandsMove.TakingBack, Hands, spent: false, cut: true),
             new PlainNow("Hunting.", AutopilotPlain.BuffsWaitWhy, null),
         ];
 
-        Assert.Equal(["Putting away " + Hands + ".", "Casting his buffs.", "Waiting for mana.", "Taking back " + Hands + ".", "Taking back " + Hands + "."], told.SkipLast(1).Select(p => p!.Value.Doing));
-        Assert.Equal(["Put away " + Hands + " to cast his buffs.", "Took back " + Hands + ".", "Took back " + Hands + " with buffs still to cast: something could attack him."], told.Select(p => p!.Value.Story).OfType<string>());
-        Assert.Null(AutopilotPlain.Hands(HandsMove.None, Hands, resting: false, cut: false));
+        Assert.Equal(["Putting away " + Hands + ".", "Casting his buffs.", "Taking back " + Hands + ".", "Taking back " + Hands + ".", "Taking back " + Hands + "."], told.SkipLast(1).Select(p => p!.Value.Doing));
+        Assert.Equal("His mana is spent, so he goes on with the buffs it paid for.", told[2]!.Value.Why);
+        Assert.Equal(
+            ["Put away " + Hands + " to cast his buffs.", "Took back " + Hands + ": his mana paid for some of his buffs, and he goes on with those.", "Took back " + Hands + ".", "Took back " + Hands + " with buffs still to cast: something could attack him."],
+            told.Select(p => p!.Value.Story).OfType<string>());
+        Assert.Null(AutopilotPlain.Hands(HandsMove.None, Hands, spent: false, cut: false));
         foreach (var text in told.SelectMany(p => new[] { p!.Value.Doing, p.Value.Why, p.Value.Story ?? string.Empty }))
         {
             Assert.True(AutopilotPlain.Jargon(text) is null, $"jargon '{AutopilotPlain.Jargon(text)}' in: {text}");

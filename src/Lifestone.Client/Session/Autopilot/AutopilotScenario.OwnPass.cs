@@ -117,11 +117,13 @@ public sealed partial class AutopilotScenario
         _lackSaid = lack;
         if (lack is not null)
         {
-            var why = AutopilotPlain.NoPassWhy(noCaster: lack == "caster-missing");
+            var why = NoPassWhy(lack);
             Plain = new PlainNow(Plain.Doing, why, null);
             _story.Add(_clock, why);
         }
     }
+
+    private static string NoPassWhy(string lack) => AutopilotPlain.NoPassWhy(noCaster: lack == "caster-missing");
 
     /// <summary><paramref name="words"/> of a sentence that promise the character's own pass, or nothing for a character whose pass is passed over.</summary>
     private string WithOwnPass(string words) => _session?.State.Policy.NoOwnBuffs is not null ? string.Empty : words;
@@ -145,7 +147,7 @@ public sealed partial class AutopilotScenario
                 _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {why}: the buff bot's lines stand alone");
             }
 
-            return new SkippedPass(spec.Name, Unpaid: null);
+            return new SkippedPass(spec.Name, Why: null);
         }
 
         if (session.State.Policy.Role.CastsInTheField)
@@ -153,14 +155,15 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        var reads = BuffReads(session, inFight: spec.Arguments.ContainsKey(JourneyStations.FieldArgument)); // the lines the station would read
+        var reads = BuffReads(session, inFight: JourneyStations.FieldOptions(spec, new BuffOptions(), _ground).FieldDamageTypes is not null); // the lines the station would read
         if (reads.PassCastsNow(_clock, _homePassCasts) != 0)
         {
             return null;
         }
 
-        _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {(reads.DueUnpaid ? "the mana does not pay for the lines that are due" : "no line is due")}: {ManaWords(session)}");
-        return new SkippedPass(spec.Name, reads.DueUnpaid);
+        var lack = reads.HandsLack();
+        _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {lack ?? (reads.LinesDue ? "the mana does not pay for the lines that are due" : "no line is due")}: {ManaWords(session)}");
+        return new SkippedPass(spec.Name, lack is not null ? NoPassWhy(lack) : reads.LinesDue ? AutopilotPlain.BuffsUnpaidWhy : AutopilotPlain.NoBuffDueWhy);
     }
 
     /// <summary>
@@ -175,8 +178,8 @@ public sealed partial class AutopilotScenario
 
     /// <summary>A pass that needs nothing, casts nothing and ends well at its first step.</summary>
     /// <param name="Name">The station's name.</param>
-    /// <param name="Unpaid">Null when the character casts no buffs of its own; else whether lines are due that the mana does not pay for.</param>
-    private sealed record SkippedPass(string Name, bool? Unpaid) : IStation, IStationRun
+    /// <param name="Why">Why he goes on without it, in a player's words; null when the character casts no buffs of its own.</param>
+    private sealed record SkippedPass(string Name, string? Why) : IStation, IStationRun
     {
         public StationNeeds Needs => StationNeeds.None;
 

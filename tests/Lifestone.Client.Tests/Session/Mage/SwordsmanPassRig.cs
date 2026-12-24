@@ -13,8 +13,8 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>
-/// The swordsman on one scripted server: <see cref="HandsServer"/> answers for his weapon, his shield and his wand by ACE's rules, <see cref="ScriptedCaster"/> for his casts, and every other appraisal reads an item with no spell on
-/// it. His pass is the session's (<see cref="BuffPasses"/>), as every caller makes it.
+/// The swordsman on one scripted server: <see cref="HandsServer"/> answers for his weapon, his shield, his wand and what he wears by ACE's rules, <see cref="ScriptedCaster"/> for his casts, and every other appraisal reads an item with
+/// no spell on it. His pass is the session's (<see cref="BuffPasses"/>), as every caller makes it. The mana comes back faster than he spends it, unless a test sets <see cref="ScriptedCaster.ManaRegenPerSecond"/>.
 /// </summary>
 internal sealed class SwordsmanPassRig
 {
@@ -26,41 +26,38 @@ internal sealed class SwordsmanPassRig
     /// <summary>The seconds between two of the server's answers and the client's frames.</summary>
     private const double Frame = 0.1;
 
+    /// <summary>A full pool at every frame: more than any maximum in one.</summary>
+    private const double ManaForEverything = 1e5;
+
     private int _seen;
 
     /// <param name="qualities">His sheet; null: the scripted caster's, whose skills land every line.</param>
     /// <param name="spells">The spell table's rows of his lines; null: the scripted caster's.</param>
     /// <param name="known">The spells his book holds; null: every level of his lines.</param>
-    /// <param name="armour">The worn pieces an armour line lands on.</param>
-    /// <param name="others">The jewelry worn beside them.</param>
+    /// <param name="worn">What he wears; null: his plate over his clothes (<see cref="SwordsmanSheet.Worn"/>).</param>
+    /// <param name="others">The jewelry worn beside it.</param>
     /// <param name="held">False: the hands and the packs are empty, for a test that fills them.</param>
-    public SwordsmanPassRig(PlayerQualities? qualities = null, IReadOnlyDictionary<uint, SpellInfo>? spells = null, IReadOnlyList<uint>? known = null, int armour = 5, int others = 0, bool held = true)
+    public SwordsmanPassRig(PlayerQualities? qualities = null, IReadOnlyDictionary<uint, SpellInfo>? spells = null, IReadOnlyList<uint>? known = null, IReadOnlyList<HandItem>? worn = null, int others = 0, bool held = true)
     {
         var lines = CharacterRole.Fighter.Buffs.Lines;
         known ??= [.. lines.SelectMany(l => l.Spells).Select(s => s.Id)];
         R = new WorldActionRig();
         R.H.State.Policy = Policies.Swordsman();
         Caster = qualities is null ? new ScriptedCaster(R, 426, 275, lines: [.. lines], known: [.. known]) : new ScriptedCaster(R, 1, 1, lines: [.. lines], known: [.. known]);
-        Caster.AnswerModes = false;
+        (Caster.AnswerModes, Caster.ManaRegenPerSecond) = (false, ManaForEverything);
         foreach (var id in spells is null ? [] : Caster.Table.Keys.ToArray())
         {
             Caster.Table[id] = spells![id];
         }
 
         R.Spells([.. Caster.Table.Values]);
-        Caster.TakenOff.AddRange(ScriptedCaster.PieceNames.Skip(armour));
-        var worn = Caster.PieceGuids.Take(armour).Select(g => new EquippedDesc(g, 0x200, 0)).ToList();
-        for (var i = Caster.PieceGuids.Count; i < armour + others; i++)
+        Caster.TakenOff.AddRange(ScriptedCaster.PieceNames);
+        var jewelry = new List<EquippedDesc>();
+        for (var i = 0; i < others; i++)
         {
-            var (guid, clothing) = (0x80000900 + (uint)i, i < armour);
-            var name = (clothing ? "Piece " : "Ring ") + i.ToString(CultureInfo.InvariantCulture);
-            var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
-            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = clothing ? 0x2u : 0x8u } }, isUpdate: false);
-            worn.Add(new EquippedDesc(guid, 0x40000, 0));
-            if (clothing)
-            {
-                Caster.MorePieces.Add(name);
-            }
+            var basis = ReducerHarness.Create(0x80000900 + (uint)i, ReducerHarness.Stamps(), null, name: "Ring " + i.ToString(CultureInfo.InvariantCulture));
+            R.H.R.Reducer.OnCreateObject(R.H.R.Context, basis with { Weenie = basis.Weenie with { ItemType = 0x8 } }, isUpdate: false);
+            jewelry.Add(new EquippedDesc(basis.Guid, 0x40000, 0));
         }
 
         var q = qualities ?? R.H.State.Self.Qualities;
@@ -68,8 +65,8 @@ internal sealed class SwordsmanPassRig
         {
             Attributes = [.. q.Attributes.Values],
             Vitals = [.. q.Vitals.Values],
-            Skills = [.. q.Skills.Values],
-            Equipped = [.. worn],
+            Skills = q.Skills.ContainsKey(FighterTemplate.Shield) ? [.. q.Skills.Values] : [.. q.Skills.Values, new SkillDesc(FighterTemplate.Shield, 600, 1, SkillRules.SpecializedClass, 0, 10, 0, 0)], // over the armour of all eight lines on the shield, so that each adds something
+            Equipped = [.. jewelry],
             Inventory = [],
             IntProperties = ImmutableDictionary<uint, int>.Empty.Add(PlayerQualities.LevelProperty, q.Level).Add(SkillRules.JackOfAllTradesProperty, 1),
             Spells = known.ToImmutableDictionary(id => id, _ => 2f),
@@ -78,10 +75,16 @@ internal sealed class SwordsmanPassRig
         Hands = new HandsServer(R);
         View = new RigView(R);
         _seen = R.H.Net.Sends.Count;
+        foreach (var piece in worn ?? SwordsmanSheet.Worn)
+        {
+            Pieces.Add(Hands.Wear(piece));
+            Caster.MorePieces.Add(piece.Name);
+        }
+
         if (held)
         {
             Dirk = Hands.Wear(HandItem.AcademyDirk);
-            Shield = Hands.Wear(HandItem.RoundShield);
+            Shield = Hands.Wear(SwordsmanSheet.Shield);
             Wand = Hands.Give(HandItem.TrainingWand);
             Caster.ItemTargets[Shield] = HandItem.RoundShield.Name;
         }
@@ -98,6 +101,9 @@ internal sealed class SwordsmanPassRig
     public IGameSessionView View { get; }
 
     public BuffOptions Options { get; init; } = new();
+
+    /// <summary>What he wears, by guid, in the order it was given.</summary>
+    public List<uint> Pieces { get; } = [];
 
     public uint Dirk { get; }
 

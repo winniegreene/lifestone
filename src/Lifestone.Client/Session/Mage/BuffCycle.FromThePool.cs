@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -11,7 +12,7 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed partial class BuffCycle
 {
-    /// <summary>A line that is due: the level a pass casts now, its price, and what it takes off a blow (<see cref="ArmourStand.Worth"/>).</summary>
+    /// <summary>A line that is due: the level a pass casts now, its price, and what it takes off a blow (<see cref="BlowFactor"/>).</summary>
     private readonly record struct DueLine(WantedLine Line, int Index, uint Price, double Worth);
 
     /// <summary>The seconds an answer of <see cref="NextPoolPassIn"/> stands: it weighs every line, and the panel asks each frame. Lifestone's own.</summary>
@@ -26,35 +27,35 @@ public sealed partial class BuffCycle
     /// <summary>The DamageType bits the creatures of his ground deal, wherever he stands (<see cref="ArmourBanes.FieldMask"/>); null or 0: not known, and every type counts alike.</summary>
     public uint? GroundDamageTypes { get; set; }
 
-    /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>): with none to cast, the mana does not pay for them.</summary>
-    public bool DueUnpaid => _dueLines.Count > 0;
+    /// <summary>True when lines were due at the last read of such a pass (<see cref="PassCastsNow(double, List{string})"/>). With none to cast and no <see cref="HandsLack"/>, the mana does not pay for them.</summary>
+    public bool LinesDue => _dueLines.Count > 0;
 
     private bool FromThePool => !_state.Policy.Role.CastsInTheField;
 
     /// <summary>
-    /// The one question before such a pass, whoever would begin it: a line is due, and the mana pays for every due line or is full. So the lines a pass could not pay for wait until the mana is back, and the weapon is not put away again
-    /// while it fills. <see cref="_dueLines"/> holds the due lines after it.
+    /// The one question before such a pass, whoever would begin it: his hands can hold a caster, a line is due, and the mana pays for every due line or is full. So the lines a pass could not pay for wait until the mana is back, and the
+    /// weapon is not put away again while it fills. <see cref="_dueLines"/> holds the due lines after it.
     /// </summary>
     private bool PassPays(double now, double margin, out uint mana)
     {
         ReadDueLines(now, margin);
-        return _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out mana, out var max) && _dueLines.Count > 0 && mana >= Math.Min(max, _dueLines.Sum(d => (long)d.Price));
+        return _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out mana, out var max) && HandsLack() is null && _dueLines.Count > 0 && mana >= Math.Min(max, _dueLines.Sum(d => (long)d.Price));
     }
 
     /// <summary>
     /// The lines a pass has to cast now, the most useful first: wanted, not held back by a failed pass, a level of it can be cast, a piece it lands on carries less than that level or loses it within the margin, and it takes something off a
-    /// blow of his ground's creatures. A line whose use is not known comes last.
+    /// blow of his ground's creatures. The lines that change no blow (an attribute, a mastery), and those on a piece not examined, come last in the profile's order.
     /// </summary>
     private void ReadDueLines(double now, double margin)
     {
         _dueLines.Clear();
         CollectExpected();
-        if (HandsLack() is not null || !_state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max))
+        if (!_state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max))
         {
             return;
         }
 
-        ArmourStand? stand = null;
+        BlowFactor? blow = null;
         foreach (var w in _order)
         {
             if (!HasPieces(w) || !Wants(w) || _ledger.LeftAtLimit(w.Name, now) || Choose(w, out _) is not (>= 0 and var index) || w.Infos[index] is not { } info
@@ -63,7 +64,7 @@ public sealed partial class BuffCycle
                 continue;
             }
 
-            var worth = (stand ??= Stand(now, margin)).Worth(info.Id, w.OnShield) ?? double.Epsilon;
+            var worth = Worth(blow ??= Blow(now, margin), w, index, info) ?? double.Epsilon;
             if (worth > 0)
             {
                 _dueLines.Add(new DueLine(w, index, PriceOf(w, info, max, out _), worth));
@@ -73,18 +74,22 @@ public sealed partial class BuffCycle
         _dueLines.Sort(static (a, b) => b.Worth.CompareTo(a.Worth) is not 0 and var by ? by : a.Line.Index.CompareTo(b.Line.Index));
     }
 
-    private ArmourStand Stand(double now, double margin)
+    private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info) =>
+        w.Armour ? blow.OnPieces(info.Id, w.OnShield) : GearBuffs.RowOf(w.Line, w.Line.Spells[index], info, _state.Self.Guid) is { } row ? blow.OnHim(row) : null;
+
+    /// <summary>A blow as it meets what stands on him, his pieces and his shield past the margin.</summary>
+    private BlowFactor Blow(double now, double margin)
     {
-        var stand = new ArmourStand(_state, _shield, GroundDamageTypes ?? 0, (piece, key) => OnPiece(piece, key, now + margin));
-        foreach (var name in stand.Unread)
+        var blow = new BlowFactor(_state, _shield, GroundDamageTypes ?? 0, GearBuffs.Active(_state.Self.Qualities, now + margin), (piece, key) => OnPiece(piece, key, now + margin));
+        foreach (var name in blow.Unread)
         {
             if (_unreadNoted.Add(name))
             {
-                _log.Warn(LogCategory, $"buff: pass: TODO(own-pass-unread-piece): {name} is not examined: a blow is weighed without it");
+                _log.Warn(LogCategory, $"buff: pass: {name} is not examined: a blow is weighed without it");
             }
         }
 
-        return stand;
+        return blow;
     }
 
     /// <summary>What stands on a piece, past <paramref name="until"/>, of the lines that change <paramref name="key"/>: its own spell's, or the strongest cast on it.</summary>
@@ -203,7 +208,7 @@ public sealed partial class BuffCycle
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {(begins ? "begins" : "nothing to cast now")}: mana {mana}, {_dueLines.Count} lines due: {string.Join(", ", _dueLines.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Line.Infos[d.Index]!.Name}{(d.Line.OnShield ? " on the shield" : string.Empty)} for {d.Price} takes {d.Worth:0.0000} of a blow")))}"));
             if (!begins)
             {
-                return Finish(now);
+                return HandsLack() is null || !LinesDue ? Finish(now) : CasterInHand(now, _dueLines[0].Line); // the swap ends the pass by the name of what is missing
             }
         }
 

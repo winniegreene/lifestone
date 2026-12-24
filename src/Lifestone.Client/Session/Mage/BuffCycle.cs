@@ -1787,7 +1787,7 @@ public sealed partial class BuffCycle
         if (w.OnShield)
         {
             pieces = 0;
-            return GearCasts.ManaCeiling(info, pieces);
+            return Math.Max(info.BaseMana, 1);
         }
 
         if (!Swings) // its hands change in the pass itself, so the price before the swap has to be the price after it

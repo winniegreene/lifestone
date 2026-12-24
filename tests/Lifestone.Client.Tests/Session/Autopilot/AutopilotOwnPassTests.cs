@@ -197,7 +197,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman(lack != "off");
         var sheet = SwordsmanSheet.Description(level: 5);
-        var self = lack == "mana" ? 10u : 60u;
+        var self = lack == "mana" ? 9u : 60u; // under the price of the cheapest line, level I at the shield
         var lines = CharacterRole.Fighter.Buffs.Lines;
         var caster = new ScriptedCaster(w.Trip.Vendor.R, self, 1, lines: [.. lines], known: [.. lines.Select(l => l.Spells[0].Id)])
         {
