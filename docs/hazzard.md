@@ -527,7 +527,8 @@ the next is not counted (`KillRate`).
 kits, stamina drinks and health drinks. A war mage's role has none, so hers are her ground's alone. Of the ground's lines he
 keeps what the casts he makes burn: the components of his own buffs, from the burn plan (`ComponentNeeds`), and nothing for a
 bolt or for his mana. What the coin is saved for, the stops in other towns, the sale and the drops ask the same lines
-(`SupplyLines`). So the Platinum Scarab is the buff bot's fee to him, from level 60 on and `scarab_town_stop_under` of them.
+(`SupplyLines`). So the Platinum Scarab is the buff bot's fee to him and nothing else, from level 60 on, by the counts she
+stocks it in ([autopilot-rules.md](autopilot-rules.md)).
 
 **Which kit and which drink** (`RemedyPick`). The healer of his ground's home town sells several (`healers.json`). He buys
 the one that gives back the most a second by the rules his fight heals by, its chance counted, at the health he heals at
