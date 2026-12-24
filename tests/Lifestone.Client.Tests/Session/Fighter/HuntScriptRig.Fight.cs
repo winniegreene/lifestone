@@ -91,7 +91,8 @@ internal sealed partial class HuntScriptRig
     {
         if (TargetLives(guid) && Session.State.Objects.TryGet(guid, out var o) && o.Position is { } at)
         {
-            Moved(guid, o.Stamps, at with { Frame = at.Frame with { Origin = at.Frame.Origin + by } });
+            var to = at.Frame.Origin + by;
+            Moved(guid, o.Stamps, new CellFrame(CellAt(to) is not 0 and var cell ? cell : at.CellId, at.Frame with { Origin = to }));
         }
     }
 

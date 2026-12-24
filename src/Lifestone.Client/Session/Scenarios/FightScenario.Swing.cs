@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
+using Lifestone.Data.Motion;
+using Lifestone.Data.Physics;
 using Lifestone.Data.World;
 
 namespace Lifestone.Client.Session.Scenarios;
@@ -43,6 +46,9 @@ public sealed partial class FightScenario
 
     /// <summary>The times in a row a creature may be set aside without a swing at it before its own moves no longer bring it back.</summary>
     private const int MaxAsidesByPlace = 3;
+
+    /// <summary>How far apart the cells are read on the way a swing carries him, in metres.</summary>
+    private const float GlideStepMetres = 0.5f;
 
     /// <summary>The name a fight fails by when the server answers neither his swings nor a new start of them.</summary>
     internal const string SwingStalled = "swing-stalled";
@@ -213,6 +219,11 @@ public sealed partial class FightScenario
         var saving = EmergencyStep(session, clock, in here);
         if (_swingStage == SwingStage.Swinging)
         {
+            if (SwingUnderWay && CarriedInto(session, in here, _swing!.Target) is not 0 and var cell)
+            {
+                _swing.Stop($"the next swing would carry him into the cell 0x{cell:X8}, where the walk may not go", clock);
+            }
+
             return SwingUnderWay || _swing is { ServerHolds: true } ? ScenarioStatus.Running : SwingEnded(session, clock);
         }
 
@@ -261,7 +272,7 @@ public sealed partial class FightScenario
         }
 
         var wcid = it.Weenie.WeenieClassId;
-        if (SwingReach.Read(session, _target) is { InReach: false } reach)
+        if (Reach(session, _target) is { InReach: false } reach)
         {
             if (reach.Gap == SwingGap.Unknown && clock - _swingReadyAt < BodyStandsSeconds)
             {
@@ -412,6 +423,44 @@ public sealed partial class FightScenario
         return ScenarioStatus.Running;
     }
 
+    // ------------------------------------------------------------------ his reach
+
+    /// <summary><see cref="SwingReach.Read"/>, and no line where a swing would carry him into a cell the walk may not enter (<see cref="CarriedInto"/>).</summary>
+    private SwingReading Reach(IGameSessionView session, uint guid)
+    {
+        var reach = SwingReach.Read(session, guid);
+        return reach.InReach && (session.Actions.Move?.BodyPosition ?? session.State.Self.Position) is { } here && CarriedInto(session, in here, guid) is not 0 and var cell
+            ? reach with { Gap = SwingGap.NoLine, Why = string.Create(CultureInfo.InvariantCulture, $"it is {reach.Metres:0.0} m away, and a swing would carry him into the cell 0x{cell:X8}, where the walk may not go") }
+            : reach;
+    }
+
+    /// <summary>
+    /// The first cell the walk may not enter on the way a swing at <paramref name="guid"/> carries him from <paramref name="here"/>, or 0. The motion of a swing names its target to stick to (<c>Player_Melee.DoSwingMotion</c>,
+    /// Player_Melee.cs 420 @95ef426d), and the client's own body then glides to it, up to <see cref="StickyManager.StickyGap"/> from touching.
+    /// </summary>
+    private uint CarriedInto(IGameSessionView session, in CellFrame here, uint guid)
+    {
+        if (_options.ArenaHere || _ground.NoGo.Count == 0 || session.Actions.Shots is not { } shots || !session.State.Objects.TryGet(guid, out var it) || StandsAt(session, it) is not { } at
+            || !session.State.Objects.TryGet(session.State.Self.Guid, out var self) || shots.Body(self) is not { } mine || shots.Body(it) is not { } its)
+        {
+            return 0;
+        }
+
+        var way = here.GetOffset(at);
+        var level = new Vector2(way.X, way.Y);
+        var metres = level.Length();
+        for (var gone = metres - mine.Radius - its.Radius - StickyManager.StickyGap; gone > 0; gone -= GlideStepMetres)
+        {
+            var place = here with { Frame = here.Frame with { Origin = here.Origin + (way * (gone / metres)) } };
+            if (shots.FloorUnder(session, in place) is { } floor && _ground.IsNoGo(floor.CellId))
+            {
+                return floor.CellId;
+            }
+        }
+
+        return 0;
+    }
+
     // ------------------------------------------------------------------ the walk to it
 
     private void NewApproach() => (_approachBest, _approachVainPlans, _approachVainArrivals, _approachPlanAt) = (double.PositiveInfinity, 0, 0, double.NegativeInfinity);
@@ -427,6 +476,11 @@ public sealed partial class FightScenario
         if (_walk is null)
         {
             return LeaveAlone(session, clock, _target, $"it is out of his reach ({reach.Why}) and this fight has no walk");
+        }
+
+        if (SwingReach.Read(session, _target).InReach)
+        {
+            return LeaveAlone(session, clock, _target, reach.Why); // no other place is looked for
         }
 
         if (SwingReach.StandFor(session, _target) is not { } spot)
@@ -460,7 +514,7 @@ public sealed partial class FightScenario
         }
 
         // One that moves is out of reach again by the time he stands, so he goes on to the standing place.
-        var reach = SwingReach.Read(session, _target);
+        var reach = Reach(session, _target);
         var moved = at.ToGlobal().DistanceTo(_approachTarget.ToGlobal());
         if (reach.InReach && (walk != FightWalkStatus.Walking || reach.Metres <= SwingReach.StandMetres || moved <= ApproachStillMetres))
         {
@@ -514,7 +568,7 @@ public sealed partial class FightScenario
     {
         foreach (var a in _attackers)
         {
-            if (a.Guid != _target && !_killed.Contains(a.Guid) && !TargetGone(session.State.Objects, a.Guid) && SwingReach.Read(session, a.Guid).InReach)
+            if (a.Guid != _target && !_killed.Contains(a.Guid) && !TargetGone(session.State.Objects, a.Guid) && Reach(session, a.Guid).InReach)
             {
                 return a.Guid;
             }
@@ -551,7 +605,7 @@ public sealed partial class FightScenario
         var itMoved = session.State.Objects.TryGet(guid, out var it) && StandsAt(session, it) is { } at && (aside.At is not { } then || at.ToGlobal().DistanceTo(then.ToGlobal()) > ApproachMovedMetres);
         return aside.Him is { } him
             ? !itMoved && session.State.Self.Position is { } here && here.ToGlobal().DistanceTo(him.ToGlobal()) <= ApproachMovedMetres
-            : !(itMoved && aside.Times < MaxAsidesByPlace) && !SwingReach.Read(session, guid).InReach;
+            : !(itMoved && aside.Times < MaxAsidesByPlace) && !Reach(session, guid).InReach;
     }
 
     /// <summary>Leaves out of the pick what he set aside, and what stands where the walk may not go and out of his reach.</summary>
@@ -585,7 +639,7 @@ public sealed partial class FightScenario
         foreach (var o in session.State.Objects.All)
         {
             if (_targetWcids.Contains(o.Weenie.WeenieClassId) && StandsAt(session, o) is { } at && at.ToGlobal().DistanceTo(origin) <= _range && _ground.IsNoGo(at.CellId)
-                && !_pickExcluded.Contains(o.Guid) && !SwingReach.Read(session, o.Guid).InReach)
+                && !_pickExcluded.Contains(o.Guid) && !Reach(session, o.Guid).InReach)
             {
                 _pickExcluded.Add(o.Guid);
             }
@@ -593,12 +647,12 @@ public sealed partial class FightScenario
     }
 
     /// <summary>
-    /// Whether he can fight an attacker that stands at <paramref name="at"/>: from where he stands, or by a walk to it. One in a cell the walk may not enter is only swung at from where he stands, since the server charges him at
-    /// anything farther off (<c>Player_Melee.cs</c> 166-213 @95ef426d).
+    /// Whether he can fight an attacker that stands at <paramref name="at"/>: from where he stands, or by a walk to it. One in a cell the walk may not enter is only swung at from where he stands and where the swing does not carry him in
+    /// (<see cref="Reach"/>), since the server charges him at anything farther off (<c>Player_Melee.cs</c> 166-213 @95ef426d).
     /// </summary>
     private bool SwingsAt(IGameSessionView session, double clock, uint guid, in CellFrame at, double distance, out bool inReach)
     {
-        inReach = SwingReach.Read(session, guid).InReach;
+        inReach = Reach(session, guid).InReach;
         return inReach || (distance <= _range && (_options.ArenaHere || !_ground.IsNoGo(at.CellId)) && !SwingAsideHolds(session, guid, clock));
     }
 
@@ -607,13 +661,13 @@ public sealed partial class FightScenario
     {
         if (any && Swings(session))
         {
-            _castableAttackers.RemoveAll(a => !SwingReach.Read(session, a.Guid).InReach);
+            _castableAttackers.RemoveAll(a => !Reach(session, a.Guid).InReach);
         }
     }
 
     /// <summary>True when an attacker stands in his reach and <paramref name="current"/>, which he fought, does not.</summary>
     private bool SwingOutreached(IGameSessionView session, uint current) =>
-        Swings(session) && !SwingReach.Read(session, current).InReach && _castableAttackers.Exists(a => SwingReach.Read(session, a.Guid).InReach);
+        Swings(session) && !Reach(session, current).InReach && _castableAttackers.Exists(a => Reach(session, a.Guid).InReach);
 
     // ------------------------------------------------------------------ what it says of itself
 

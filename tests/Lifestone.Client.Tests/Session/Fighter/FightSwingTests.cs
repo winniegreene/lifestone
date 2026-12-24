@@ -12,8 +12,8 @@ public sealed class FightSwingTests(ITestOutputHelper output)
 
     private static FightOptions Hunt(int kills = 1) => new() { Kills = kills, Seconds = 600 };
 
-    private static void Slave(HuntScriptRig r, uint guid, double north, double east = 0, uint health = 100, uint? cell = null) =>
-        r.PlaceCreature(guid, "Tusker Slave", north, health, HuntScriptRig.TuskerSlave, eastMetres: east, inCell: cell);
+    private static void Slave(HuntScriptRig r, uint guid, double north, double east = 0, uint health = 100, uint? cell = null, string name = "Tusker Slave") =>
+        r.PlaceCreature(guid, name, north, health, HuntScriptRig.TuskerSlave, eastMetres: east, inCell: cell);
 
     /// <summary>What holds in every fight of his: the server never swallowed an attack, and he never walked while it held a target.</summary>
     private void Clean(HuntScriptRig rig)
@@ -156,8 +156,8 @@ public sealed class FightSwingTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(3.5, 22)] // it stands beside him: he swings from where he is
-    [InlineData(8.0, 26)] // 2 m past the border: he steps up to it
+    [InlineData(3.5, 23)] // it stands beside him: he swings from where he is
+    [InlineData(8.0, 27)] // 1 m past the border: he steps up to it
     public void An_attacker_in_a_forbidden_cell_is_swung_at_from_a_floor_he_may_stand_on(double north, float border)
     {
         using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => InForbiddenCell(r, north, border));
@@ -167,20 +167,19 @@ public sealed class FightSwingTests(ITestOutputHelper output)
         Clean(rig);
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
         Assert.All(rig.Walk.Legs, leg => Assert.Equal(HuntScriptRig.FloorCell, leg.CellId));
-        Assert.Equal(north > 4, rig.Logged("a step to a spot with a line to Tusker Slave 0x80001001"));
+        Assert.Equal(north > 4, rig.Logged("a step to a spot with a line to Tusker Guard 0x80001001"));
     }
 
-    [Fact]
-    public void An_attacker_in_a_forbidden_cell_out_of_every_reach_is_dropped_by_name_and_the_hunt_goes_on()
+    [Theory]
+    [InlineData(16, 26)] // out of reach from every allowed floor
+    [InlineData(3.5, 22)] // near enough, but a swing would carry him over the border
+    public void An_attacker_in_a_forbidden_cell_he_can_not_swing_at_is_dropped_by_name_and_the_hunt_goes_on(double north, float border)
     {
-        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
-        {
-            InForbiddenCell(r, 16, 26);
-            Slave(r, Second, -30);
-            r.Passes = (from, to) => Math.Max(from.Y, to.Y) < 26 || Math.Min(from.Y, to.Y) > 10; // the second is out of its sight, and of his while he stands near the first
-        });
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => InForbiddenCell(r, north, border));
+        Assert.True(rig.RunUntil(() => rig.Logged("self-defence: Tusker Guard 0x80001001 could not be swung at for "), 120), rig.Tail(60));
+        Slave(rig, Second, -12);
 
-        var status = rig.Run(240);
+        var status = rig.Run(120);
 
         Clean(rig);
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
@@ -188,10 +187,30 @@ public sealed class FightSwingTests(ITestOutputHelper output)
         Assert.All(rig.Walk.Legs, leg => Assert.Equal(HuntScriptRig.FloorCell, leg.CellId));
     }
 
+    [Fact]
+    public void A_target_that_steps_over_the_border_of_a_forbidden_cell_is_let_go_before_a_swing_carries_him_in()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.CellAt = at => at.Y > 23 ? HuntScriptRig.ForbiddenCell : HuntScriptRig.FloorCell;
+            Slave(r, First, 3);
+            Slave(r, Second, -8);
+        });
+        Assert.True(rig.RunUntil(() => rig.Swings == 1, 30), rig.Tail(60));
+        rig.MoveCreature(First, new Vector3(0, 2.5f, 0));
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.Logged("over, Stopped: the next swing would carry him into the cell 0x01050120, where the walk may not go; 1 swing(s)"), rig.Tail(60));
+        Assert.Equal(Second, rig.Attacks[^1].Target);
+    }
+
     private static void InForbiddenCell(HuntScriptRig r, double north, float border)
     {
         r.CellAt = at => at.Y > border ? HuntScriptRig.ForbiddenCell : HuntScriptRig.FloorCell;
-        Slave(r, First, north, cell: HuntScriptRig.ForbiddenCell);
+        Slave(r, First, north, cell: HuntScriptRig.ForbiddenCell, name: "Tusker Guard"); // named apart: its blows are its own
         r.AttacksPlayer(First);
     }
 
