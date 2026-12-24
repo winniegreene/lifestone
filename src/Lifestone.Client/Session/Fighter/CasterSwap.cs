@@ -469,6 +469,7 @@ public sealed class CasterSwap
         _targets = null;
         _turnBack = false;
         Status = SwapStatus.Running;
+        HandsAside.Of(_state).Move = direction == SwapDirection.In ? HandsMove.PuttingAway : HandsMove.TakingBack;
     }
 
     private SwapStatus CheckClock(double now) =>
@@ -480,6 +481,7 @@ public sealed class CasterSwap
     {
         _seconds += Math.Max(0, now - _halfStart);
         _pending = null;
+        HandsAside.Of(_state).Move = _direction == SwapDirection.In ? HandsMove.Aside : HandsMove.None;
         if (_restoring)
         {
             _restoring = false;
@@ -508,6 +510,7 @@ public sealed class CasterSwap
             Failure = _firstFailure;
             Detail = (_firstDetail ?? string.Empty) + "; the restore then failed at " + failure + ": " + detail;
             Status = SwapStatus.Failed;
+            HandsAside.Of(_state).Move = HandsMove.None;
             return Status;
         }
 
@@ -525,6 +528,7 @@ public sealed class CasterSwap
         Failure = failure;
         Detail = detail;
         Status = SwapStatus.Failed;
+        HandsAside.Of(_state).Move = HandsMove.None;
         return Status;
     }
 

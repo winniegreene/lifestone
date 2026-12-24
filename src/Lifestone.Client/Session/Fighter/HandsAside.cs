@@ -4,6 +4,22 @@ using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Fighter;
 
+/// <summary>What a swap is doing with a character's weapon and shield.</summary>
+public enum HandsMove
+{
+    /// <summary>Nothing: they are where they belong.</summary>
+    None,
+
+    /// <summary>They go to the pack and the caster to the hand.</summary>
+    PuttingAway,
+
+    /// <summary>They lie in the pack and the caster is in the hand.</summary>
+    Aside,
+
+    /// <summary>The caster goes to the pack and they go back to the hands.</summary>
+    TakingBack,
+}
+
 /// <summary>
 /// The pieces a swap took out of a character's hands, one list for a session: the swap that puts them back may be another one than took them off. A piece is aside while it lies in a pack and its hand holds nothing or a caster,
 /// so a swap that was cut stays open, and it closes by itself when the hand is filled again, by whatever fills it.
@@ -55,6 +71,16 @@ internal sealed class HandsAside
         return 0;
     }
 
+    /// <summary>What the last swap is doing, for the panel. A swap that was cut leaves it as it was.</summary>
+    public HandsMove Move { get; set; }
+
+    /// <summary>The noted weapon and shield in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when there is neither.</summary>
+    public string? InWords(GameState state)
+    {
+        var names = _pieces.Where(p => (p.Location & EquipMask.MissileAmmo) == 0).Select(p => state.Objects.TryGet(p.Guid, out var o) ? "the " + o.Name : null).OfType<string>().ToList();
+        return names.Count == 0 ? null : string.Join(" and ", names);
+    }
+
     /// <summary>The pieces as they were noted, the main hand's before the off hand's and the ammunition last.</summary>
     public IReadOnlyList<(uint Guid, EquipMask Location)> Pieces => _pieces;
 
@@ -80,7 +106,11 @@ internal sealed class HandsAside
     }
 
     /// <summary>Forgets every piece: what the hands hold now is what they are to hold.</summary>
-    public void Clear() => _pieces.Clear();
+    public void Clear()
+    {
+        _pieces.Clear();
+        Move = HandsMove.None;
+    }
 
     /// <summary>True when both slots are the same hand's: one item at a time holds the main hand, whatever its slot (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
     public static bool SameHand(EquipMask a, EquipMask b) => (a & b) != 0 || ((a & MainHand) != 0 && (b & MainHand) != 0);

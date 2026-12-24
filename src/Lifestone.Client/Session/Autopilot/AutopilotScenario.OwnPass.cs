@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -16,6 +17,33 @@ public sealed partial class AutopilotScenario
     internal const string OwnPassPrefix = "buff: own pass: ";
 
     private int _ownPassSaidIn = -1; // the cycle the skip was last said in: a cycle has one visit home
+
+    private HandsMove _handsSaid;
+
+    /// <summary>Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass.</summary>
+    private void NoteHands(IGameSessionView session)
+    {
+        if (session.State.Policy.Role.CastsInTheField)
+        {
+            return;
+        }
+
+        var aside = HandsAside.Of(session.State);
+        if (aside.Move == _handsSaid)
+        {
+            return;
+        }
+
+        _handsSaid = aside.Move;
+        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(aside.Move, hands, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
+        {
+            Plain = plain;
+            if (plain.Story is { } line)
+            {
+                _story.Add(_clock, line);
+            }
+        }
+    }
 
     /// <summary><paramref name="words"/> of a sentence that promise the character's own pass, or nothing for a character whose pass is passed over.</summary>
     private string WithOwnPass(string words) => _session?.State.Policy.NoOwnBuffs is not null ? string.Empty : words;
@@ -36,6 +64,16 @@ public sealed partial class AutopilotScenario
 
         return new SkippedPass(spec.Name);
     }
+
+    /// <summary>
+    /// <paramref name="fight"/> when it keeps the buff lines up itself, or null. It does so with casts between its kills, so only for a role that casts in the field. A role that swings puts its weapon away for a pass, so its fight stops
+    /// for one instead, where nothing can reach it (<see cref="SwapQuiet"/>).
+    /// </summary>
+    private static IBuffRefreshFight? KeepsItsLines(IGameSessionView session, IStoppableFight? fight) => session.State.Policy.Role.CastsInTheField ? fight as IBuffRefreshFight : null;
+
+    /// <summary>Why the fight is not stopped for a buff pass now, or null: a hostile in reach, and for a role that swings whatever keeps a caster out of its hands. Its pass asks the same before the hands are emptied.</summary>
+    private string? PassWaits(IGameSessionView session) =>
+        !session.State.Policy.Role.CastsInTheField ? SwapQuiet.Blocks(session, session.Clock.Now) : HostileInReach(out var what) ? what : null;
 
     /// <summary>A pass that needs nothing, casts nothing and ends well at its first step.</summary>
     private sealed class SkippedPass(string name) : IStation, IStationRun

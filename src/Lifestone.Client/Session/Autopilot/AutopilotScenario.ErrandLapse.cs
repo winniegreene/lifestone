@@ -75,7 +75,7 @@ public sealed partial class AutopilotScenario
         var expected = QuestStation.FightExpectedSeconds;
         var keep = BuffLapseRule.KeepFromStart(_errandBotReads, expected);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={_questKey}: the errand's fight keeps her lines as every fight does, with no trip for the bot (the owner, 2026-11-17: she relies on her own buffs): check before: {up} of the {_errandBotReads.Count} lines of '{BotProfile.Key}' stand on her; {split.Text} (m6-errand-lapse)"));
-        if (!keep || fight is not IBuffRefreshFight refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
+        if (!keep || KeepsItsLines(session, fight) is not { } refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
         {
             return;
         }
@@ -93,7 +93,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void ErrandFightKeepsLines(IGameSessionView session, IStoppableFight fight)
     {
-        if (fight is not IBuffRefreshFight refresh || _clock - _errandUpkeepAt < UpkeepCheckSeconds)
+        if (KeepsItsLines(session, fight) is not { } refresh || _clock - _errandUpkeepAt < UpkeepCheckSeconds)
         {
             return;
         }

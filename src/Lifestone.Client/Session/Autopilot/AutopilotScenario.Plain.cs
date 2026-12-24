@@ -215,7 +215,7 @@ public sealed partial class AutopilotScenario
             (ReferenceEquals(spec, RecallHomeSpec) || ReferenceEquals(spec, RungHomeSpec)) && _errandPending is { Wait: ErrandWait.Home } waiting ? QuestPlain(waiting.Key) : null,
             spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null,
             OwnPassSkipped: spec?.Kind == StationKinds.Buff && _station is SkippedPass,
-            InHand: spec?.Kind == StationKinds.Buff && _station is SkippedPass && _session is { } holder ? RoleHands.InWords(holder.State) : null);
+            InHand: spec?.Kind == StationKinds.Buff && _session is { } holder && !holder.State.Policy.Role.CastsInTheField ? RoleHands.InWords(holder.State) : null);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
         {

@@ -910,6 +910,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _worn.Snapshot(session.State); // M5 7 S2d (M6 6 F2: the run's own memory): the worn set while alive (the death's take-back and the audit wear it again)
         }
 
+        NoteHands(session);
         BindWatch(); // M6 item 14: a respawn is judged against the proven lifestone; the tie follows what the server said
         _manaWatch.Step(session, _clock, _state == AutopilotState.Fight ? LootFight() : null); // M5 7 S2b: each worn item's mana re-read every few minutes (ACE pushes none as it burns)
         AnswerUnasked(session); // M6 5 Q5: the server's unasked Yes/No (m5-6-headless-confirm-reply)
@@ -3073,7 +3074,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (reason is { } asked)
         {
-            if ((asked == FightStopReason.LogisticsTrip || asked == FightStopReason.ForcedTrip || (asked == OrderStop && _order is { Kind: ScenarioOrderKind.Trip })) && !_tripUrgent && !_botTrip && fight is IBuffRefreshFight leaving) // the bot's trip recasts nothing of her own first: the bot renews it
+            if ((asked == FightStopReason.LogisticsTrip || asked == FightStopReason.ForcedTrip || (asked == OrderStop && _order is { Kind: ScenarioOrderKind.Trip })) && !_tripUrgent && !_botTrip && KeepsItsLines(session, fight) is { } leaving) // the bot's trip recasts nothing of her own first: the bot renews it
             {
                 // D126 (a) (soak round 12, 10:27 UTC: 15 lines came due inside the trip and lapsed in it): the lines due within the trip's expected length are recast before the fight ends for it
                 _buffOptions ??= _options.Buff ?? new BuffOptions();
@@ -3266,7 +3267,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// </summary>
     private void KeeperFightBuffs(IGameSessionView session)
     {
-        if (_clock - _lastUpkeep < UpkeepCheckSeconds || StoppableFight() is not IBuffRefreshFight refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
+        if (_clock - _lastUpkeep < UpkeepCheckSeconds || KeepsItsLines(session, StoppableFight()) is not { } refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
         {
             return;
         }
@@ -3345,7 +3346,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         var detail = string.Create(CultureInfo.InvariantCulture, $"{string.Join(';', due)} under the {_buffOptions.RebuffMarginSeconds:0.#} s margin");
-        if (StoppableFight() is IBuffRefreshFight refresh)
+        if (KeepsItsLines(session, StoppableFight()) is { } refresh)
         {
             // M5 7 F23: the fight refreshes the lines itself, between kills, when no hostile is in reach; it is never stopped for a buff margin (any ground: only when the buff is cast changes, never what)
             if (!refresh.BuffRefreshAsked && !refresh.BuffsKeptAhead) // M5 7 F25: once armed, the fight keeps the lines itself (the lookahead at each lull): asked once
@@ -3357,12 +3358,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return null;
         }
 
-        if (HostileInReach(out var what))
+        if (PassWaits(session) is { } what)
         {
             // M5 7 F23: never stop the fight for a buff margin while a hostile is in reach or attacking: the upkeep waits until it is clear (a line that runs out is the lesser harm)
             if (!_upkeepDeferLogged)
             {
                 _upkeepDeferLogged = true;
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    Plain = new PlainNow(Plain.Doing, AutopilotPlain.BuffsWaitWhy, null);
+                }
+
                 _log.Info(LogCategory, $"autopilot fight: a buff line is due: {detail}; the upkeep is deferred while {what} (F23: the fight is never stopped with a hostile in reach)");
             }
 
