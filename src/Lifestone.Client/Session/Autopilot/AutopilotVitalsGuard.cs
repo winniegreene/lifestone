@@ -191,7 +191,12 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     /// <summary>The hold off's end from <paramref name="clock"/>: <see cref="HoldOffSeconds"/> after her hands are free of the cast in flight the last race read (<see cref="HandsBusy"/>), as the recall cannot be cast before.</summary>
-    private double HoldOffEnd(double clock) => Math.Max(clock, _handsFreeAt) + HoldOffSeconds;
+    private double HoldOffEnd(double clock) => Math.Max(clock, _handsFreeAt) + HoldOffNow;
+
+    /// <summary>The hold off's seconds for the way home of his role (<see cref="RecallWayOut.SecondsOf"/>).</summary>
+    public double HoldOffNow => _wayOutSeconds + RetrySeconds;
+
+    private double _wayOutSeconds = RecallWayOut.Seconds;
 
     private double _handsFreeAt = double.NegativeInfinity;
     private uint _handsSpell; // the spell of the cast in flight the last HandsBusy read, 0 with none
@@ -264,6 +269,12 @@ internal sealed partial class AutopilotVitalsGuard
 
         ReadChat(session.State.Chat);
         Sample(session, session.Clock.Now);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            (healPerSecond, _, payable) = FieldHealNow(session, session.Clock.Now, health, max);
+            return true;
+        }
+
         var choice = Assess(session, session.Clock.Now, health, max);
         if (choice == NotRead)
         {
@@ -294,6 +305,14 @@ internal sealed partial class AutopilotVitalsGuard
 
         ReadChat(session.State.Chat);
         Sample(session, clock);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            var (healPerSecond, healSeconds, held) = FieldHealNow(session, clock, health, max);
+            input = RaceInput(session, clock, health, healPerSecond, healSeconds, held);
+            answer = LosingRace.Decide(in input);
+            return true;
+        }
+
         var choice = Assess(session, clock, health, max);
         if (choice == NotRead)
         {
@@ -348,6 +367,7 @@ internal sealed partial class AutopilotVitalsGuard
         var busy = HandsBusy(session, clock, out var busyWhy);
         return new LosingRaceInput(health, incoming, biggest, healPerSecond, healSeconds, RecallWayOut.SecondsOf(session.State.Policy.Role) + busy)
         {
+            WayOutBinds = session.State.Policy.Role.HomeByCommand,
             BusySeconds = busy,
             BusyWhy = busyWhy,
             HealInFlight = busy > 0 ? HealOfCast(session, _handsSpell, health) : 0,
@@ -914,6 +934,7 @@ internal sealed partial class AutopilotVitalsGuard
     public bool Step(IGameSessionView session, double clock, string state)
     {
         _state = state;
+        _wayOutSeconds = RecallWayOut.SecondsOf(session.State.Policy.Role);
         ReadChat(session.State.Chat); // M6 14 the losing race: the heals ACE gave and the takes of her drains, measured
         Sample(session, clock);
         if (_drain.Cast is { IsRunning: true } running)
@@ -971,7 +992,7 @@ internal sealed partial class AutopilotVitalsGuard
             if (RaceLost)
             {
                 RaceLost = false; // nobody took the leave it asked for: the guard is back
-                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {state}: the losing race's leave was not taken within {HoldOffSeconds:0.##} s (health {health}/{max}): the guard heals again"));
+                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {state}: the losing race's leave was not taken within {HoldOffNow:0.##} s (health {health}/{max}): the guard heals again"));
             }
         }
 

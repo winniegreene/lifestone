@@ -63,8 +63,9 @@ public static class RecallWayOut
     /// <param name="lossPerSecond">The loss a second: the larger of the measured and the modelled (<see cref="LosingRace.Loss"/>).</param>
     /// <param name="largestHit">The largest single hit that can land.</param>
     /// <param name="busySeconds">The seconds of the cast in flight.</param>
-    public static bool MayMatter(double health, double lossPerSecond, double largestHit, double busySeconds) =>
-        lossPerSecond > 0 && health <= Math.Max(0, largestHit) + (lossPerSecond * (Seconds + Math.Max(0, busySeconds) + Math.Max(MeasuredHeals.DrainSecondsSeed[^1], MeasuredHeals.SelfSecondsSeed[^1]) + SpreadSeconds));
+    /// <param name="wayOutSeconds">The seconds the way out takes (<see cref="SecondsOf"/>).</param>
+    public static bool MayMatter(double health, double lossPerSecond, double largestHit, double busySeconds, double wayOutSeconds = Seconds) =>
+        lossPerSecond > 0 && health <= Math.Max(0, largestHit) + (lossPerSecond * (wayOutSeconds + Math.Max(0, busySeconds) + Math.Max(MeasuredHeals.DrainSecondsSeed[^1], MeasuredHeals.SelfSecondsSeed[^1]) + SpreadSeconds));
 }
 
 /// <summary>One attacker on her, for the kills about to land (<see cref="LosingRace.Decide"/>).</summary>
@@ -132,6 +133,12 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
 
     /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
     public ReadOnlyMemory<RaceAttacker> Each { get; init; }
+
+    /// <summary>The way out is the /lifestone command (<see cref="CharacterRole.HomeByCommand"/>): nothing can be done in its motion, and no hit ends it (<c>Player.HandleActionTeleToLifestone</c>, Player_Location.cs:135-195 @95ef426d).</summary>
+    public bool WayOutBinds { get; init; }
+
+    /// <summary>The way out's own seconds, with nothing in flight before it.</summary>
+    public double WayOutAlone => WayOutBinds ? RemedyTimes.Lifestone : RecallWayOut.Seconds;
 
     /// <summary>
     /// The seconds her hands stay on a cast in flight before the recall can be cast (<see cref="Actions.ActionApi.CastHandsNow"/>), already in <see cref="WayOutSeconds"/>; 0 with none. ACE gives a non-PK player no way to cancel a cast
@@ -218,6 +225,11 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// </summary>
     public bool NotYet { get; init; }
 
+    /// <summary>
+    /// The race is lost and the way out is no answer: /lifestone binds the hands for the whole of its motion (<see cref="LosingRaceInput.WayOutBinds"/>), and the loss over it takes more than the health left. Fighting on is the better chance.
+    /// </summary>
+    public bool NoWayOut { get; init; }
+
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
 
@@ -255,9 +267,12 @@ public static class LosingRace
     {
         var a = Forecast(in i);
         var hits = double.IsNaN(i.HitsPerSecond) ? i.IncomingPerSecond : i.HitsPerSecond;
-        return a.Lost && !RecallWayOut.MayMatter(i.Health, Loss(hits, i.TrendPerSecond), i.BiggestHit, i.BusySeconds)
-            ? a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst }
-            : a;
+        if (a.Lost && !RecallWayOut.MayMatter(i.Health, Loss(hits, i.TrendPerSecond), i.BiggestHit, i.BusySeconds, i.WayOutAlone))
+        {
+            return a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
+        }
+
+        return a.Lost && i.WayOutBinds && (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need ? a with { Lost = false, NoWayOut = true } : a;
     }
 
     /// <summary>
@@ -455,7 +470,7 @@ public static class LosingRace
     /// (the race is held: the heal goes first), <c>losing</c> or <c>lost</c>.
     /// </summary>
     /// <param name="a">The answer.</param>
-    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.FightsOn ? "fights-on" : a.NotYet ? "stays" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
+    public static string Verdict(in LosingRaceAnswer a) => a.Lost ? "lost" : a.NoWayOut ? "no-way-out" : a.FightsOn ? "fights-on" : a.NotYet ? "stays" : a.Held ? "outlasts" : a.Losing ? "losing" : !a.Falling ? "winning" : "holding";
 
     /// <summary>The race in words with both sides' numbers, for the guard's and the retreat's lines.</summary>
     /// <param name="i">The inputs.</param>

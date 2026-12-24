@@ -340,7 +340,7 @@ public sealed partial class AutopilotScenario
         var read = watch.Read(_clock);
         var biggest = Math.Max(read.BiggestHit, watch.LargestOfAttack(_clock));
         var busy = guard.HandsBusy(session, _clock, out _); // a cast in flight comes before the recall: ACE gives a non-PK player no way to cancel it (Player_Magic.cs DoCastSpell_Inner)
-        if (!RecallWayOut.MayMatter(health, Math.Max(read.PerSecond, guard.MeasuredLoss(_clock)), biggest, busy))
+        if (!RecallWayOut.MayMatter(health, Math.Max(read.PerSecond, guard.MeasuredLoss(_clock)), biggest, busy, RecallWayOut.SecondsOf(session.State.Policy.Role)))
         {
             held = true;
             return false; // the incoming cannot make the race lost before the next cast: no pick is read
@@ -413,6 +413,12 @@ public sealed partial class AutopilotScenario
     /// <summary>What the recall needs now (<see cref="ManaWayOut.RecallNeed"/>), or null when Lifestone Recall is not ready (each reason named once, as the urgent recall names it).</summary>
     private uint? RecallNeedNow(IGameSessionView session)
     {
+        if (session.State.Policy.Role.HomeByCommand)
+        {
+            NoteWayOutArmed("way out: /lifestone, which asks for no mana: nothing is kept for it");
+            return null;
+        }
+
         string? off = null;
         if (!RecallNeeds(session, out var cost, out var shortOf))
         {

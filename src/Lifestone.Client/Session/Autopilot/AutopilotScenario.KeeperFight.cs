@@ -489,6 +489,12 @@ public sealed partial class AutopilotScenario
     /// <param name="manaAside">The mana is taken as paid, so the answer names every lack but the mana.</param>
     private (bool Payable, string Why) UrgentRecallRead(IGameSessionView session, bool manaAside = false)
     {
+        if (session.State.Policy.Role.HomeByCommand)
+        {
+            var home = RecallReadiness.Of(session.State, _context.Facts, _context.Spells);
+            return (home.Castable, home.WhyNot ?? "/lifestone asks for no mana and no component");
+        }
+
         if (!RecallNeeds(session, out var cost, out var shortOf))
         {
             return (false, "the spell table does not hold it");

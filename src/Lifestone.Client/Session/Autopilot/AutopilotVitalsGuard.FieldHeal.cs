@@ -16,7 +16,7 @@ internal sealed partial class AutopilotVitalsGuard
 
     private bool FieldHealStep(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read)
     {
-        _fieldHeal ??= new FieldHeal(_log, AutopilotScenario.LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
+        _fieldHeal ??= NewFieldHeal(session);
         var place = "guard: " + _state;
         if (_fieldHeal.Pending && _fieldHeal.Step(session, clock, in read, place))
         {
@@ -47,13 +47,36 @@ internal sealed partial class AutopilotVitalsGuard
             return true;
         }
 
-        var heal = use.IsKit ? pick.Kit : pick.Drink;
-        if (RaceHandedOver(clock, health, max, RaceInput(session, clock, health, HealPick.Sustained(in heal), heal.CastSeconds, true)))
+        var (healPerSecond, healSeconds, _) = Priced(in pick);
+        if (RaceHandedOver(clock, health, max, RaceInput(session, clock, health, healPerSecond, healSeconds, true)))
         {
             return false;
         }
 
         NothingPaid = false;
         return Holding = _fieldHeal.Step(session, clock, in read, place);
+    }
+
+    private FieldHeal NewFieldHeal(IGameSessionView session) =>
+        new(_log, AutopilotScenario.LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
+
+    /// <summary>What the kit or the drink he would use now heals a second and takes, for the race and the retreat; not payable with nothing held.</summary>
+    private (double PerSecond, double Seconds, bool Payable) FieldHealNow(IGameSessionView session, double clock, uint health, uint max)
+    {
+        _fieldHeal ??= NewFieldHeal(session);
+        _fieldHeal.Learn(session, clock);
+        var read = _watch.Read(clock);
+        return Priced(_fieldHeal.Look(session, health, max, in read));
+    }
+
+    private static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)
+    {
+        if (pick.Use is not { } use)
+        {
+            return (0, 0, false);
+        }
+
+        var heal = use.IsKit ? pick.Kit : pick.Drink;
+        return (HealPick.Sustained(in heal), heal.CastSeconds, true);
     }
 }

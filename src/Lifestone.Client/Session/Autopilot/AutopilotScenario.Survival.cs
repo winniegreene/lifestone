@@ -521,7 +521,7 @@ public sealed partial class AutopilotScenario
             if (payable)
             {
                 _retreating = true;
-                _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: {RaceToken}: Lifestone Recall, check before: {paid}; the vitals guard holds off its heals for {AutopilotVitalsGuard.HoldOffSeconds:0.##} s while it is cast (M6 14 the losing race)");
+                _log.Warn(LogCategory, $"survival: {StateName(_state)}: leave: {RaceToken}: Lifestone Recall, check before: {paid}; the vitals guard holds off its heals for {_guard?.HoldOffNow ?? AutopilotVitalsGuard.HoldOffSeconds:0.##} s while it is cast (M6 14 the losing race)");
                 return BeginRun(AutopilotState.Travel, RecallHomeSpec, $"retreat: {name}: {why}");
             }
 
