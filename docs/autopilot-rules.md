@@ -121,8 +121,9 @@ its figures are [hazzard.md](hazzard.md).
   carries what his own hunts use between two trips, and never less than a model's hour takes. `healing_kits_to_carry`,
   `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`) name another count, and 0 is none.
 - **Less than half a kit's uses calls a trip,** and with no kit and no health drink left it does not wait, when his hunts there
-  ask for heals. A trip his purse and his loot cannot use is not made. In town what heals him is bought before a focus and a
-  scroll.
+  ask for heals. The loot he carries counts as money for it. A trip that this money cannot use is not made, and with nothing
+  left that heals him all of it may go on kits. In town he sells first. The coin he then holds chooses the kit and the
+  drinks, and they are bought before a focus and a scroll.
 - **A sale leaves him two trips' worth of both.** The kit that heals him worst goes first, and of two alike the emptier
   ([pack-rules.md](pack-rules.md)).
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").

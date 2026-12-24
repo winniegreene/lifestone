@@ -553,9 +553,15 @@ attack on him takes a point of stamina besides, and his rests give that back. At
 
 **When he goes for more.** The kits call the trip, with less than half a kit's uses left. The drinks call none, or the
 health drinks do when his file says no kits. With no kit and no health drink left the line is under its stop, as a mage's is
-without tapers, unless his hunts on this ground never asked for a heal. A trip his purse and his loot cannot use is not made
-(`LogisticsCounters.IsHeldBack`). The first audit of a session fills his stock up before he goes out. In a visit all of it is
-bought before a focus and a scroll.
+without tapers, unless his hunts on this ground never asked for a heal. A trip that cannot pay its kits clear of the trip line
+is not made (`LogisticsCounters.IsHeldBack`). What pays is his coin and what his buyers give for the loot he carries: the
+ground's share of the two (`trip_spend_percent`), and all of both when nothing is left that heals him. The first audit of a
+session fills his stock up before he goes out, when the money pays one kit or one drink at least.
+
+**In a visit what heals him comes first.** His kits and his drinks are bought to their counts before a focus and a scroll.
+When he has loot to sell, the healer's stop comes after the stops that buy it, and what the healer himself buys, his spare
+kits among it, goes at the same stop. The ware is chosen again by the coin held then (`ResupplyRun.RemediesNow`), since a sale
+can bring more than the plan counted on, or less.
 
 **A sale leaves him the stock of two trips** (`RemedyLines.TripsKept`), since a kit sold today and bought again at the next
 trip costs him both of the healer's rates. Of what is over, the kit that heals him worst goes first, and of two alike the
