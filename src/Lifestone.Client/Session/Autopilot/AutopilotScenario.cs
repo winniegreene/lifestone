@@ -945,6 +945,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return cut; // M6 item 14: a pending stop request cuts a station at home at its safe point; away from home it ends at its own end
         }
 
+        if (HandsComeBack(session))
+        {
+            return ScenarioStatus.Running; // a swap whose pass is gone: weapon and shield before anything else (AutopilotScenario.OwnPass.cs)
+        }
+
         return _phase switch
         {
             RunPhase.Known => KnownState(session),
@@ -3340,6 +3345,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         var due = _buffCycle.RebuffDue(_clock, _buffOptions.RebuffMarginSeconds);
+        NoteLack(_buffCycle.HandsLack());
         if (due.Count == 0)
         {
             return null;
@@ -3449,7 +3455,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _actionsSeen = total;
         }
 
-        return _healOnly is false && _clock - _upkeepLastCastAt >= UpkeepNoCastSeconds && _hostiles is { } watch && watch.InReach(_clock, out hostile);
+        return _healOnly is false && RunWait is not { EndsForAttacker: true } && _clock - _upkeepLastCastAt >= UpkeepNoCastSeconds && _hostiles is { } watch && watch.InReach(_clock, out hostile);
     }
 
     /// <summary>M5 7 F23: the upkeep station is ended by name (<see cref="UpkeepNoCastName"/>) and the fight takes the hostile.</summary>

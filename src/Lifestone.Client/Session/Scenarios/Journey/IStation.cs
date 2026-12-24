@@ -55,6 +55,9 @@ public interface IStationWait
 {
     /// <summary>What it waits for (one clause, logged), or null while it does not wait.</summary>
     string? Waiting { get; }
+
+    /// <summary>True while it looks for an attacker itself and has something to put right before it ends (a weapon put away for a cast), so nothing else ends it for one.</summary>
+    bool EndsForAttacker => false;
 }
 
 /// <summary>M6 8 K: a station in a step the survival layer must not cut: a portal's Use has been sent and the server is walking her to it, so a cast or a sit would cancel the hop. The layer stands down while it says so.</summary>

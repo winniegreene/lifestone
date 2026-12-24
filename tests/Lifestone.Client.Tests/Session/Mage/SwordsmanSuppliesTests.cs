@@ -40,6 +40,7 @@ public sealed class SwordsmanSuppliesTests
             }
         }
 
+        Assert.NotEmpty(Grounds);
         Assert.NotEqual(0, components);
         Assert.NotEqual(0, scrolls);
         Assert.Contains(Grounds, g => new LogisticsCounters(g).Check(StarterPack(Policies.Climber())).IsTrip);

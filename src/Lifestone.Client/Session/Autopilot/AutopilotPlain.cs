@@ -207,6 +207,12 @@ public static partial class AutopilotPlain
         _ => null,
     };
 
+    /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>
+    /// <param name="noCaster">True when no wand is held, false when the packs have no room for the weapon and the shield.</param>
+    public static string NoPassWhy(bool noCaster) => noCaster
+        ? "He holds no wand, so he casts no buffs of his own until he has one."
+        : "His packs have no room for his weapon and his shield, so he casts no buffs of his own until they have.";
+
     /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
     public const string BuffsWaitWhy = "His buffs are running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
 

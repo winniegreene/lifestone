@@ -182,6 +182,20 @@ public sealed class CasterSwap
     /// <summary>True when the caster is held (pack or hand): a swap can run.</summary>
     public bool CasterHeld => _hands.FindCaster(_state, out _, out _, out _);
 
+    /// <summary>Why no caster can go into the hand now, as the In half's step and its reason: none is held, or the packs have no room for what has to come off. Null when one can, or is in the hand.</summary>
+    public (string Step, string Why)? Lack()
+    {
+        if (!_hands.FindCaster(_state, out _, out _, out var why))
+        {
+            return ("caster-missing", why);
+        }
+
+        var off = PutAway();
+        return off.Count > 0 && PackView.ReceiveRoom(_state) is var free && free < off.Count
+            ? ("no-room", string.Create(CultureInfo.InvariantCulture, $"{off.Count} free pack slots are needed for {string.Join(" and ", off.Select(p => Name(p.Guid)))}, and the packs have {free}: nothing is taken off"))
+            : null;
+    }
+
     /// <summary>Begins a half. An In half clears the record of the last swap. Returns false when a half is already running.</summary>
     /// <param name="direction">The half.</param>
     /// <param name="now">The session clock's time.</param>
@@ -202,6 +216,7 @@ public sealed class CasterSwap
             _firstFailure = null;
             _firstDetail = null;
             _restoring = false;
+            HandsAside.Of(_state).Left = false;
             HandsAside.Of(_state).Note(_state, _hands);
         }
 
@@ -321,16 +336,10 @@ public sealed class CasterSwap
         var off = PutAway();
         if (off.Count > 0)
         {
-            if (!_hands.FindCaster(_state, out _, out _, out _lack))
+            if (Lack() is { } lack)
             {
-                return "caster-missing"; // the hands are not emptied for a caster that is not there
-            }
-
-            var free = PackView.ReceiveRoom(_state);
-            if (free < off.Count)
-            {
-                _lack = string.Create(CultureInfo.InvariantCulture, $"{off.Count} free pack slots are needed for {string.Join(" and ", off.Select(p => Name(p.Guid)))}, and the packs have {free}: nothing is taken off");
-                return "no-room";
+                _lack = lack.Why;
+                return lack.Step; // the hands are not emptied for a caster that is not there, nor into packs with no room
             }
 
             if (_state.Self.Qualities.CombatMode is CombatModes.Melee or CombatModes.Missile or CombatModes.Magic)
@@ -510,7 +519,7 @@ public sealed class CasterSwap
             Failure = _firstFailure;
             Detail = (_firstDetail ?? string.Empty) + "; the restore then failed at " + failure + ": " + detail;
             Status = SwapStatus.Failed;
-            HandsAside.Of(_state).Move = HandsMove.None;
+            (HandsAside.Of(_state).Move, HandsAside.Of(_state).Left) = (HandsMove.None, true);
             return Status;
         }
 
@@ -528,7 +537,7 @@ public sealed class CasterSwap
         Failure = failure;
         Detail = detail;
         Status = SwapStatus.Failed;
-        HandsAside.Of(_state).Move = HandsMove.None;
+        (HandsAside.Of(_state).Move, HandsAside.Of(_state).Left) = (HandsMove.None, true);
         return Status;
     }
 

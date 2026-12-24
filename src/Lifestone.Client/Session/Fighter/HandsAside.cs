@@ -74,6 +74,9 @@ internal sealed class HandsAside
     /// <summary>What the last swap is doing, for the panel. A swap that was cut leaves it as it was.</summary>
     public HandsMove Move { get; set; }
 
+    /// <summary>True after a way back that failed: its pass is over and will not try again. A new swap, or whatever fills the hands (<see cref="HandsRun"/>), clears it.</summary>
+    public bool Left { get; set; }
+
     /// <summary>The noted weapon and shield in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when there is neither.</summary>
     public string? InWords(GameState state)
     {
@@ -109,7 +112,7 @@ internal sealed class HandsAside
     public void Clear()
     {
         _pieces.Clear();
-        Move = HandsMove.None;
+        (Move, Left) = (HandsMove.None, false);
     }
 
     /// <summary>True when both slots are the same hand's: one item at a time holds the main hand, whatever its slot (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>

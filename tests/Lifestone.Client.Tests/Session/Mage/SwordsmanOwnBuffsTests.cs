@@ -331,7 +331,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
         climb.To(level);
         uint[] known = [.. CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
-        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, armour: SpendClimb.Pieces(level) - 1, others: 3);
+        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, armour: SpendClimb.Pieces(level) - 1, others: 3) { Options = new BuffOptions { WaitsForMana = true } };
         BuffBotCover.For(t.State).Set(true, "the test's", sword);
         t.LandRound(sword);
         var castSeconds = HerTables.FromDats(fixture.Dats, "hazzard").CastSeconds!;
@@ -409,6 +409,154 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal(["pack:Training Wand", "wield:Academy Dirk", "wield:Round Shield"], cut.Moves);
         Assert.Equal(Armed, cut.Hands.Hands);
         Assert.All(his, piece => Assert.Contains(piece, memory.Entries()));
+    }
+
+    /// <summary>
+    /// His buffs over two lives of a line (3,600 s) as his fight asks for them: every 5 s a pass runs when one is due. The wand is in his hand for casts alone, and what the mana does not pay for is cast by a later pass. His stamina does not
+    /// come back in the field here, for his swings take what does (docs/hazzard.md, "How a swing is chosen"). Printed: the passes, their seconds, the lines that stand and what the casts leave of his stamina.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(5, true, null)]
+    [InlineData(5, false, null)]
+    [InlineData(10, false, null)]
+    [InlineData(18, true, null)]
+    [InlineData(18, false, null)]
+    [InlineData(32, true, null)]
+    [InlineData(32, true, 0x4u)]
+    [InlineData(32, false, 0x4u)]
+    public void He_never_stands_with_the_wand_in_his_hand_and_no_line_he_cannot_cast_is_due(int level, bool round, uint? field)
+    {
+        const double ManaASecond = 1 / 5.0; // SELECT weenie_properties_float, weenie 1: type 5 over type 1
+        var sword = BuffBotWire.Sword;
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
+        climb.To(level);
+        uint[] known = [.. CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
+        var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, armour: SpendClimb.Pieces(level) - 1, others: 3);
+        BuffBotCover.For(t.State).Set(round, "the test's", sword);
+        if (round)
+        {
+            t.LandRound(sword, 7200);
+        }
+
+        t.Caster.SecondsOf = HerTables.FromDats(fixture.Dats, "hazzard").CastSeconds!;
+        t.Caster.CeilingCost = true;
+        Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var mana));
+        Assert.True(t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina));
+        t.Caster.SetVitals(mana, stamina);
+        (t.Caster.ManaRegenPerSecond, t.Caster.StaminaRegenPerSecond) = (ManaASecond, 0);
+        var (began, away, longest, passes, empty) = (t.Now, 0.0, 0.0, 0, 0);
+        var stands = new List<string>();
+        while (t.Now - began < 3600)
+        {
+            var read = t.Pass();
+            read.FieldDamageTypes = field;
+            if (read.RebuffDue(t.Now, 300).Count == 0)
+            {
+                t.Tick(5);
+                continue;
+            }
+
+            var (start, casts) = (t.Now, t.Caster.Answered.Count);
+            Assert.Equal(BuffStatus.Done, t.Run(read));
+            Assert.Equal(Armed, t.Hands.Hands);
+            passes++;
+            empty += t.Caster.Answered.Count == casts ? 1 : 0;
+            away += t.Now - start;
+            longest = Math.Max(longest, t.Now - start);
+            stands.Add($"{t.Now - began:0} s {read.Result!.Active}/{read.Result.Wanted}");
+        }
+
+        t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var left, out _);
+        output.WriteLine($"level {level}{(round ? string.Empty : ", no round")}{(field is null ? string.Empty : ", in the ground")}: maximum mana {mana}: {passes} passes in 3,600 s, {away:0} s in all, the longest {longest:0} s; {t.Caster.Answered.Count} casts; stamina {left} of {stamina} at the end; {string.Join(", ", stands.Take(14))}");
+        Assert.Equal(0, empty);
+        Assert.InRange(longest, 0, 60);
+    }
+
+    /// <summary>The server refuses the shield once on the way back: the next pass closes the swap, though nothing is due.</summary>
+    [Fact]
+    public void A_shield_refused_on_the_way_back_comes_back_with_the_next_pass()
+    {
+        var t = new SwordsmanPassRig();
+        t.Hands.Refuses.Add("Round Shield");
+        Assert.Equal(BuffStatus.Failed, t.Run(t.Pass()));
+        Assert.True(HandsAside.Open(t.State));
+        t.Hands.Refuses.Clear();
+        var casts = t.Caster.Answered.Count;
+
+        Assert.Equal(BuffStatus.Done, t.Run(t.Pass()));
+
+        Assert.Equal((Armed, casts), (t.Hands.Hands, t.Caster.Answered.Count));
+        Assert.False(HandsAside.Open(t.State));
+    }
+
+    /// <summary>The server refuses the wand: his lines are not due again until the named time is over, so his next fight is not stopped for the same refusal.</summary>
+    [Fact]
+    public void After_a_refused_swap_no_line_is_due_for_the_passs_limit()
+    {
+        var t = new SwordsmanPassRig();
+        Assert.NotEmpty(t.Pass().RebuffDue(t.Now, 300));
+        t.Hands.Refuses.Add("Training Wand");
+        var pass = t.Pass();
+        t.Run(pass);
+
+        Assert.True(pass.Result!.EndsWithWhatStands);
+        Assert.Empty(t.Pass().RebuffDue(t.Now, 300));
+        t.Tick(LadderLoader.For(CharacterRole.Fighter).Vitals.BuffPassWaitSeconds + 1);
+        Assert.NotEmpty(t.Pass().RebuffDue(t.Now, 300));
+    }
+
+    /// <summary>What a pass needs is read from the state: nothing is due without it, and every line is once it is there.</summary>
+    [Theory]
+    [InlineData("wand")]
+    [InlineData("room")]
+    [InlineData("mana")]
+    [InlineData("off")]
+    public void No_line_is_due_while_no_pass_could_cast_it(string lack)
+    {
+        var t = new SwordsmanPassRig(held: lack != "wand");
+        if (lack == "wand")
+        {
+            t.Hands.Wear(HandItem.AcademyDirk);
+            t.Hands.Wear(HandItem.RoundShield);
+        }
+
+        while (lack == "room" && PackView.ReceiveRoom(t.State) > 1)
+        {
+            t.Hands.Give(HandItem.TrainingDirk);
+        }
+
+        if (lack == "mana")
+        {
+            t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var stamina);
+            t.Caster.SetVitals(1, stamina);
+        }
+
+        if (lack == "off")
+        {
+            t.State.Policy = Policies.Swordsman(ownBuffs: false);
+        }
+
+        t.R.Tick();
+        Assert.Empty(t.Pass().RebuffDue(t.Now, 300));
+
+        if (lack == "wand")
+        {
+            t.Hands.Give(HandItem.TrainingWand);
+        }
+        else if (lack == "mana")
+        {
+            t.Tick(1200);
+        }
+        else if (lack == "off")
+        {
+            t.State.Policy = Policies.Swordsman();
+        }
+        else
+        {
+            return; // the packs stay full in this rig
+        }
+
+        Assert.NotEmpty(t.Pass().RebuffDue(t.Now, 300));
     }
 
     /// <summary>What the pass's casts burn on average with their schools' foci held, by component (<see cref="GearCasts.SlotBurnChance"/>).</summary>

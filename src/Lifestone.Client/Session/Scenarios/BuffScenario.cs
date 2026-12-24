@@ -221,6 +221,9 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
         : null;
 
     /// <inheritdoc/>
+    public bool EndsForAttacker => _cycle is { HandsOut: true };
+
+    /// <inheritdoc/>
     public string? Failure { get; private set; }
 
     /// <inheritdoc/>
@@ -450,6 +453,11 @@ public sealed class BuffScenario : IScenario, Journey.IStationWait
             case "cycle":
                 switch (_cycle!.Step(clock))
                 {
+                    case BuffStatus.Failed when _cycle.Result is { EndsWithWhatStands: true, SwapFailure: { } swap } && EndPass == BuffEndPass.Driver && _options.DriverUnattended:
+                        _final = _first = _cycle.Result;
+                        _unattendedEnd = true;
+                        _log.Warn(LogCategory, $"the pass ended at its swap ({swap}): the station ends with what stands, and the hands are filled before the next one");
+                        return Judge() is { } wrong ? Fail(session, wrong) : ToPeace(session, clock);
                     case BuffStatus.Failed:
                         _first = _cycle.Result;
                         return Fail(session, "cycle: " + _cycle.Result?.Failure);

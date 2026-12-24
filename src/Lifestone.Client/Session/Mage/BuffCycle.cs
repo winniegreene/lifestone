@@ -545,6 +545,7 @@ public sealed class BuffCycle
     private bool _swapped; // the pass's own swap put the caster in the hand
     private string? _endFailure; // why the pass fails once the hands are filled again
     private bool _handsFailed; // the swap itself is what the pass fails on
+    private string? _lackLogged;
     private double _nextGuard;
     private bool _noArmourLogged;
     private uint _lifeSkill;
@@ -838,6 +839,11 @@ public sealed class BuffCycle
         }
 
         CollectExpected();
+        if (HandsLack() is not null)
+        {
+            return 0;
+        }
+
         foreach (var w in _order)
         {
             if (!Wants(w) || !HasPieces(w))
@@ -867,13 +873,23 @@ public sealed class BuffCycle
         return into.Count;
     }
 
-    /// <summary>The names of the wanted lines whose remaining time at <paramref name="now"/> is under <paramref name="margin"/> (a line with no active buff has none left: it is due). <see cref="RebuffDriver"/> calls this at each of its checks.</summary>
+    /// <summary>
+    /// The names of the wanted lines whose remaining time at <paramref name="now"/> is under <paramref name="margin"/> (a line with no active buff has none left: it is due). <see cref="RebuffDriver"/> calls this at each of its checks.
+    /// A role that swings has its fight stopped and its weapon put away for them, so for it a line is due only when a pass begun now could cast it: a caster is at hand, a level of the line can be cast, and the mana holds the due lines,
+    /// or as many of them as its maximum ever holds.
+    /// </summary>
     /// <param name="now">The session clock's time.</param>
     /// <param name="margin">The margin in seconds (<see cref="double.PositiveInfinity"/> lists every line).</param>
     public IReadOnlyList<string> RebuffDue(double now, double margin)
     {
         var due = new List<string>();
         CollectExpected();
+        if (HandsLack() is not null)
+        {
+            return due;
+        }
+
+        var price = 0L;
         foreach (var w in _order)
         {
             if (!RebuffKeeps(w, now))
@@ -882,10 +898,15 @@ public sealed class BuffCycle
             }
 
             ActiveState(w, now, out _, out var remaining);
-            if (remaining < margin)
+            if (remaining < margin && (!Swings || CanCast(w, ref price)))
             {
                 due.Add(w.Name);
             }
+        }
+
+        if (due.Count > 0 && Swings && _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max) && mana < Math.Min(max, price))
+        {
+            due.Clear(); // it comes back by itself while he fights
         }
 
         return due;
@@ -902,9 +923,15 @@ public sealed class BuffCycle
         CollectExpected();
         var least = double.PositiveInfinity;
         var any = false;
+        if (HandsLack() is not null)
+        {
+            return null;
+        }
+
         foreach (var w in _order)
         {
-            if (!RebuffKeeps(w, now))
+            var price = 0L;
+            if (!RebuffKeeps(w, now) || (Swings && !CanCast(w, ref price)))
             {
                 continue;
             }
@@ -915,6 +942,39 @@ public sealed class BuffCycle
         }
 
         return any ? Math.Max(0, least) : null;
+    }
+
+    /// <summary>Whether a level of <paramref name="w"/> can be cast now, by the pass's own choice (<see cref="Choose"/>: the skill, the maximum mana, the components held); its price is added to <paramref name="price"/>.</summary>
+    private bool CanCast(WantedLine w, ref long price)
+    {
+        var index = Choose(w, out _);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        if (w.Infos[index] is { } info && _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max))
+        {
+            price += PriceOf(w, info, max, out _);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Why the hands of a role that swings cannot hold a caster for a pass, as the swap names it (<c>caster-missing</c>, <c>no-room</c>), or null. Read from the state each time, so a trip that buys a caster or empties a pack ends it. The
+    /// first answer and each change are logged.
+    /// </summary>
+    public string? HandsLack()
+    {
+        var lack = Swings ? Swap?.Lack() : null;
+        if (lack?.Step != _lackLogged)
+        {
+            _lackLogged = lack?.Step;
+            _log.Info(LogCategory, lack is { } l ? $"buff: pass: none for now: swap:{l.Step}: {l.Why}; no line is due until that has changed" : "buff: pass: the hands can hold a caster again: the lines are due by their time");
+        }
+
+        return lack?.Step;
     }
 
     /// <summary>The rebuff's per-line filter: true when the line <paramref name="w"/> is kept up at <paramref name="now"/>, on the pieces <see cref="CollectExpected"/> found.</summary>
@@ -1331,7 +1391,7 @@ public sealed class BuffCycle
                 _log.Info(LogCategory, $"upgrade: {w.Line.Name} holds {w.Line.Spells[activeIndex].Name} and the rule now gives {w.Infos[index]!.Name} (D10: the highest level the current skill gives)");
             }
 
-            if (!_handsReady && !CasterInHand(now, w))
+            if (!_handsReady && !CasterInHand(now, w, index))
             {
                 return Status == BuffStatus.Running;
             }
@@ -1568,7 +1628,7 @@ public sealed class BuffCycle
     /// </summary>
     private bool Wants(WantedLine w)
     {
-        if (w.OnShield && _shield == 0)
+        if (_state.Policy.NoOwnBuffs is not null || (w.OnShield && _shield == 0))
         {
             return false;
         }
@@ -2067,6 +2127,11 @@ public sealed class BuffCycle
                 SendDance(_danceIndex[decision.DanceIndex], mana, max, floor, now);
                 return false;
             default:
+                if (Swings && _swapped && !_options.WaitsForMana)
+                {
+                    return PoolSpent(now, info.Name, mana, max, floor);
+                }
+
                 // A rest in peace for stamina, or the wait for mana regeneration: the bounded mana wait.
                 var forStamina = decision.Step == Vitals.ManaStep.RestStamina;
                 if (_phase != Phase.ManaWait)
@@ -3454,6 +3519,14 @@ public sealed class BuffCycle
         return Finish(now);
     }
 
+    /// <summary>The mana cannot pay for the next line and nothing can be pressed for it: the pass ends as done, with what stands, so the weapon and the shield are not away for a wait. <see cref="RebuffDue"/> asks for the rest once the mana is back.</summary>
+    private bool PoolSpent(double now, string line, uint mana, uint max, uint need)
+    {
+        _waitStart = double.NaN;
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: the mana is spent at {line}: {mana} of {max}, {need} needed: he takes his weapon back and goes on with what stands; the lines left are due again when the mana is back"));
+        return Finish(now);
+    }
+
     /// <summary>
     /// M6 7 AT (live, 2026-11-06: a Drudge Skulker at 17 m held her standing two rests of about three minutes): the pass ends as done, with what stands, when an attackable creature near her could break the pass's wait; the
     /// fight that follows shoots it by its own rule, and the lines still missing are due again at the next audit. From the wait it comes back to the magic mode first. Check before: the blocker named, check after: the pass's end line.
@@ -3482,13 +3555,24 @@ public sealed class BuffCycle
 
     private bool Swings => _state.Policy.Role.Attack == RoleAttack.Swing;
 
+    /// <summary>True while the running pass has put the weapon of a role that swings away: it looks for an attacker itself (<see cref="SwapQuiet"/>) and gives the hands back before it ends.</summary>
+    public bool HandsOut => Status == BuffStatus.Running && Swings && _swapped;
+
     /// <summary>The caster for the pass's first cast: true when it is in the hand in the magic mode; else the swap has begun, or the pass has ended because the hands may not be empty here.</summary>
-    private bool CasterInHand(double now, WantedLine w)
+    private bool CasterInHand(double now, WantedLine w, int index)
     {
         if (Swap!.CasterWielded && _state.Self.Qualities.CombatMode == CombatModes.Magic)
         {
             _handsReady = true;
             return true;
+        }
+
+        var q = _state.Self.Qualities;
+        if (Swings && !_options.WaitsForMana && w.Infos[index] is { } info && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max) && PriceOf(w, info, max, out _) is var price && mana < price
+            && !(q.TryGetSkill(MageTemplate.LifeMagic, out var life) && life.AdvancementClass >= SkillRules.TrainedClass)) // with Life Magic it may press Stamina to Mana
+        {
+            PoolSpent(now, info.Name, mana, max, price);
+            return false;
         }
 
         if (HandsTied(now) is { } tied)
@@ -3571,16 +3655,34 @@ public sealed class BuffCycle
         return _endFailure is { } why ? EndFailed(now, why) : End(now);
     }
 
+    /// <summary>The swap failed: the pass fails by its name, and for a climber the lines it leaves are not due for as long as after a pass at its limit, so the next fight is not stopped for the same refusal.</summary>
     private bool HandsEnd(double now, string failure)
     {
         _handsFailed = true;
+        if (_climbing)
+        {
+            CollectExpected();
+            var hold = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
+            _ledger.PassLeft.Clear();
+            foreach (var w in _order)
+            {
+                if (Wants(w) && !(ActiveState(w, now, out _, out var left) && left >= _margin))
+                {
+                    _ledger.PassLeft.Add(w.Name);
+                }
+            }
+
+            _ledger.PassLeftUntil = now + hold;
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {failure}: not due again for {hold:0} s: {string.Join(", ", _ledger.PassLeft)}"));
+        }
+
         return EndFailed(now, failure);
     }
 
     /// <summary>The caster out of the hand and the hands filled again before the pass ends, whatever ended it; false when they hold what they are to hold.</summary>
     private bool FillHands(double now, string? failure)
     {
-        if (Swap is null || !(_swapped && _handsReady) && !(Swings && Swap.CasterWielded))
+        if (Swap is null || !(_swapped && _handsReady) && !(Swings && (Swap.CasterWielded || HandsAside.Open(_state)))) // an earlier swap that is still open is closed here too
         {
             return false;
         }
@@ -3677,7 +3779,7 @@ public sealed class BuffCycle
         {
             Wanted = wanted,
             Active = active,
-            EndsWithWhatStands = _climbing && failure is null,
+            EndsWithWhatStands = _climbing && (failure is null || (_handsFailed && Swings)), // he fights on without the lines, and the swap's failure is named
             Levels = levels.ToString(),
             RecastWhileActive = _passRecast,
             MinRemainingSeconds = double.IsPositiveInfinity(min) ? double.NaN : min,

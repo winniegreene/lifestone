@@ -156,10 +156,12 @@ public sealed partial class AutopilotScenario
         return KeeperFight(session, hostile, Wait);
     }
 
+    private IStationWait? RunWait => (_run as IStationInner)?.Scenario as IStationWait ?? _run as IStationWait;
+
     /// <summary>The rule in a station's wait (<see cref="IStationWait"/>): the station ends by name and runs again from its start after the fight. Null: it does not wait, or nothing stands against it.</summary>
     private ScenarioStatus? StationWaitStands(IGameSessionView session)
     {
-        if (((_run as IStationInner)?.Scenario as IStationWait ?? _run as IStationWait)?.Waiting is not { } wait || !KeeperGivesWay(session, out var hostile))
+        if (RunWait is not { EndsForAttacker: false, Waiting: { } wait } || !KeeperGivesWay(session, out var hostile))
         {
             return null;
         }

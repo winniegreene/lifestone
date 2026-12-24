@@ -31,7 +31,10 @@ internal sealed class OwnPassLeg(IReadOnlyDictionary<uint, SpellInfo> spells, Bu
 
     public bool BuffsAllUp => BuffsNote == "skipped" || _pass?.Result is { Wanted: > 0 } result && result.Active >= result.Wanted;
 
-    public IReadOnlyList<string> BuffMisses => _pass?.Result?.Misses ?? [];
+    public IReadOnlyList<string> BuffMisses => _pass?.Result?.Misses ?? _down;
+
+    private readonly List<BuffCycle.LineState> _lines = [];
+    private IReadOnlyList<string> _down = [];
 
     public string VerdictFields() => "buffs=" + BuffsNote;
 
@@ -42,7 +45,9 @@ internal sealed class OwnPassLeg(IReadOnlyDictionary<uint, SpellInfo> spells, Bu
             _pass = BuffPasses.Pass(session, spells, options, log);
             if (_pass.RebuffDue(now, FightScenario.TopUpSeconds).Count == 0)
             {
-                (BuffsNote, Stage) = ("skipped", "place");
+                _pass.ReadLines(now, _lines);
+                _down = [.. _lines.Where(l => !l.Active).Select(l => l.Line.Name + ":not-now")]; // down, and not to be cast now: no wand, or less mana than they cost
+                (BuffsNote, Stage) = (_down.Count == 0 ? "skipped" : "not-now", "place");
                 return ScenarioStatus.Running;
             }
 
