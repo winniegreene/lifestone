@@ -51,6 +51,18 @@ public sealed class RetreatRuleTests
         Assert.True(Held(new RetreatRule(), In(incoming: 20, heal: 10, aside: true) with { RaceHeld = true }).Retreat);
     }
 
+    /// <summary>His pack runs empty in a day's play: a race that is held then holds him, and a race that is not, the next hit that kills or a lost race still send him home.</summary>
+    [Fact]
+    public void An_empty_pack_leaves_only_when_the_race_does_not_hold()
+    {
+        var empty = In(incoming: 0.08, nothing: true) with { PackHeals = true };
+        var held = Held(new RetreatRule(), empty with { RaceHeld = true });
+        Assert.Equal((false, "hold:race-held"), (held.Retreat, held.Why));
+        Assert.Equal((true, "nothing-payable"), (Held(new RetreatRule(), empty).Retreat, Held(new RetreatRule(), empty).Why));
+        Assert.True(new RetreatRule().Decide(empty with { RaceHeld = true, NextHitKills = true }).Retreat);
+        Assert.True(new RetreatRule().Decide(empty with { Losing = true }).Retreat);
+    }
+
     [Fact]
     public void A_heal_that_keeps_up_with_the_incoming_never_retreats()
     {

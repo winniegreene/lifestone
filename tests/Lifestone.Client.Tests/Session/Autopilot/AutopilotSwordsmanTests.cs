@@ -190,6 +190,62 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Equal(40, hits); // the blows were over before he left
     }
 
+    /// <summary>
+    /// A walk asks what the hunt asks. Under blows his health does not last, the leave rule keeps him on the walk and the leg's own retreat is told why; the mage's way home is a spell, and a leg reads nothing of it here.
+    /// </summary>
+    [Fact]
+    public void A_walk_waits_until_his_health_lasts_the_way_home()
+    {
+        var (w, hands) = Swordsman(Temple, atHome: false);
+        JourneyContext? context = null;
+        var prime = w.Prime;
+        w.Prime = c =>
+        {
+            prime?.Invoke(c);
+            context = c;
+        };
+        DirkAndShieldInHand(hands);
+        var state = w.Trip.Vendor.State;
+        byte sequence = 0;
+        var (frames, hits, asked) = (0, 0, false);
+        string? leaves = "unasked", tooShort = null, hers = "unasked";
+        w.Run(
+            w.Autopilot(new AutopilotOptions()),
+            _ => asked,
+            6000,
+            a =>
+            {
+                hands.Pump();
+                if (asked || a.State != AutopilotState.Fight || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max))
+                {
+                    return;
+                }
+
+                w.Trip.Vendor.R.Raw(AceWireWriters.PrivateUpdateAttribute2ndLevel(++sequence, 2, Math.Max(1, max * 40 / 100)));
+                if (++frames % 10 == 1)
+                {
+                    hits++;
+                    w.Trip.Vendor.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Tusker Guard", 4, 0.1, 6, 4, false, 0));
+                }
+
+                if (hits == 30)
+                {
+                    tooShort = context!.Facts.WayHomeShort!(w.Trip.View);
+                    leaves = context.Facts.WalkLeave!(w.Trip.View, 50, "the walk's line");
+                    var policy = state.Policy;
+                    state.Policy = Policies.Climber();
+                    hers = context.Facts.WayHomeShort(w.Trip.View);
+                    state.Policy = policy;
+                    asked = true;
+                }
+            });
+
+        Assert.True(asked);
+        Assert.StartsWith("/lifestone binds the hands for 15.1 s", tooShort, StringComparison.Ordinal);
+        Assert.Equal((null, null), (leaves, hers));
+        Assert.Single(w.Lines, l => l.StartsWith("retreat: the way out cannot be made now: /lifestone binds the hands for ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void What_he_heals_and_drinks_with_is_named_once_as_not_counted()
     {
