@@ -385,13 +385,18 @@ public sealed class QuestWalkFightBackTests
     /// Try 5, 2026-11-25 22:01:37 to 22:01:59 UTC (Nen Ai's Pet Drudge, step 8 to the Greenmire Cheese): a Drudge Sneaker a fight-back left standing became a body on the plan, the walker waited for it as for a peaceful NPC, and
     /// the quest failed on <c>npc-in-lane</c>. Now a hostile creature the walker names in the lane is fought, and the same walk goes on.
     /// </summary>
-    [Fact]
-    public void A_hostile_creature_in_the_lane_is_fought_and_the_same_walk_goes_on()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_hostile_creature_in_the_lane_is_fought_and_the_same_walk_goes_on(bool drop)
     {
         var rig = Rig();
         rig.Creature(Sneaker, "Drudge Sneaker", 10f, SneakerWcid); // hostile, not attacking
         var walks = 0;
-        rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? LaneFailure(Sneaker) : null;
+        var failure = drop
+            ? $"run 'journey-cell-20' to object 0x75D483EC plan 1 rung 0: leg-in-a-fight: the Drop drop 0x5D480143>0x5D480111: creature 0x{Sneaker:X8} stands 18.1 m from her, inside its awareness (26.3 m): no jump is taken in a fight; not taken"
+            : LaneFailure(Sneaker);
+        rig.Travel.Refuse = r => r.Destination.Name == "her room" && ++walks == 1 ? failure : null;
         var run = GoRun(rig);
         var (_, status) = rig.Run(run);
 

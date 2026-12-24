@@ -68,6 +68,22 @@ public abstract partial class QuestStepLeg
     private uint HostileInLane(string? failure)
     {
         var guid = LaneBlockerIn(failure);
+        // A refused drop/jump names the creature whose awareness covers takeoff.
+        // It need not have swung yet. Reuse the bounded lane fight and replan
+        // from rest, leaving the movement guard and its landing checks intact.
+        if (guid == 0 && failure is not null)
+        {
+            const string marker = ": creature 0x";
+            var leg = failure.IndexOf(NavRunner.LegFightFailure + ": the ", StringComparison.Ordinal);
+            var at = leg < 0 ? -1 : failure.IndexOf(marker, leg, StringComparison.Ordinal);
+            if (at < 0 || failure.Length < at + marker.Length + 8 ||
+                !uint.TryParse(failure.AsSpan(at + marker.Length, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out guid) ||
+                !Alive(guid) || Distance(guid) > HuntScenario.DefendReachMetres)
+            {
+                return 0;
+            }
+        }
+
         return guid != 0 && !_laneFought.Contains(guid) && S.State.Objects.TryGet(guid, out var o) && HostileCreatureFeed.IsHostile(o, S.State.Self.Guid) ? guid : 0;
     }
 

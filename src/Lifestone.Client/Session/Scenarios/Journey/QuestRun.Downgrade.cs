@@ -147,6 +147,7 @@ public sealed partial class QuestRun
 
         var cost = specialised ? entry!.SpecializedCost - entry.TrainedCost : entry!.TrainedCost; // ACE passes UpgradeCostFromTrainedToSpecialized (SpecializedCost - TrainedCost, SkillBase.cs) or TrainedCost
         _ = SkillRules.TryBase(q, down.Skill, entry.Formula, entry.MinLevel, out var baseNow);
+        KeepTempleHerbs(true);
         _downgradeBefore = (held.AdvancementClass, q.AvailableSkillCredits, q.AvailableExperience, held.Experience, cost, baseNow);
         Log(string.Create(CultureInfo.InvariantCulture, $"downgrade: check before: {name} {ClassWord(held.AdvancementClass)} base {baseNow} ranks {held.Ranks} experience spent {held.Experience:N0}; credits {q.AvailableSkillCredits}, unassigned {q.AvailableExperience:N0}; the gem lowers it to {ClassWord(held.AdvancementClass - 1)} for {cost} credits and {held.Experience:N0} experience back ({down.Source})"));
         Say(AutopilotPlain.DowngradesSkill(name, ClassWord(held.AdvancementClass), ClassWord(held.AdvancementClass - 1), DowngradeSkills.Temple, cost, held.Experience));
@@ -356,11 +357,24 @@ public sealed partial class QuestRun
             yield break;
         }
 
+        KeepTempleHerbs(false);
         Say(AutopilotPlain.SkillDowngraded(down.Name, ClassWord(after.AdvancementClass), before.Cost, before.Spent));
         if (MageTemplate.ClimberCreationOrder.Contains(down.Skill) || down.Skill is MageTemplate.WarMagic or MageTemplate.LifeMagic or MageTemplate.Alchemy)
         {
             // docs/autopilot-rules.md, "Downgrading a skill": her climb may train it or buy its ranks again.
             Log($"downgrade: {down.Name} is a skill her own climb trains or raises: her next level-ups may train it or buy its ranks again");
+        }
+    }
+
+    private void KeepTempleHerbs(bool pending)
+    {
+        var timers = Context.QuestTimersInUse;
+        if (!timers.SetTempleHerbsPending(pending)) return;
+        Log(pending ? "Temple herbs reserved until the skill refund is confirmed." : "Temple herb reservation released after the skill refund.");
+        if (Context.QuestStore is { } store)
+        {
+            try { timers.Save(store); }
+            catch (IOException e) { Warn("temple herbs", $"The reservation changed in memory only: {e.Message}"); }
         }
     }
 

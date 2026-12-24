@@ -108,6 +108,7 @@ public sealed partial class RungChangeStation : IStation
         private string _gate = "pass";
         private bool _replan;
         private bool _finished;
+        private bool _returnForOrder;
         private bool _fellBack;
         private bool _shortcutRefused;
         private bool _replanWithoutShortcut;
@@ -118,7 +119,7 @@ public sealed partial class RungChangeStation : IStation
         private int? _takenMark; // M6 7 N: the travel mark of the run leg the entry portal took the body on: the gate, the tie and the enter have nothing to do
 
         public override string VerdictFields() =>
-            string.Create(CultureInfo.InvariantCulture, $"ground={Context.Dungeon.Key} level={_level} route={_plan?.RouteKey ?? RungRoute.NoRoute} hops={_hops} walked_m={_walked:0} gem={_gem} tied={_tied} gate={_gate} ok={(_finished && Failure is null ? "yes" : "no")} fail={FailOf()} direction={(direction == RungDirection.Home ? "home" : "out")}{(stopAt is null ? string.Empty : " stop_at=" + stopAt)}{(_routeFallback is null ? string.Empty : " route_fallback=" + _routeFallback)}{(_koji is null ? string.Empty : " koji=" + _koji)}");
+            string.Create(CultureInfo.InvariantCulture, $"ground={Context.Dungeon.Key} level={_level} route={_plan?.RouteKey ?? RungRoute.NoRoute}{(_returnForOrder ? " turn_back=order" : string.Empty)} hops={_hops} walked_m={_walked:0} gem={_gem} tied={_tied} gate={_gate} ok={(_finished && Failure is null ? "yes" : "no")} fail={FailOf()} direction={(direction == RungDirection.Home ? "home" : "out")}{(stopAt is null ? string.Empty : " stop_at=" + stopAt)}{(_routeFallback is null ? string.Empty : " route_fallback=" + _routeFallback)}{(_koji is null ? string.Empty : " koji=" + _koji)}");
 
         private string FailOf() => _finished && Failure is null ? "none" : (FailName ?? HopStep ?? Stage).Replace(' ', '_');
 
@@ -344,11 +345,23 @@ public sealed partial class RungChangeStation : IStation
             Fail("rung-change:not-at-place:" + key, string.Create(CultureInfo.InvariantCulture, $"the rung change cut at {key} ended with the player at {(at is { } q ? $"cell 0x{q.CellId:X8}" : "an unknown place")} (travel {S.State.Self.Travel}), not in {key}'s landblocks ({(place is null ? "unknown place" : string.Join(", ", place.Landblocks.Select(l => RungRoute.Hex(l))))})"));
         }
 
+        private bool TurnBack()
+        {
+            if (direction != RungDirection.Out || stopAt is not null || _takenMark is not null || RetreatIsDue ||
+                S.State.Self.Travel != SelfTravel.Present || S.State.Self.Position is null || Context.Facts.ReturnForOrder?.Invoke() != true)
+                return false;
+
+            _returnForOrder = true;
+            Log("An order needs a return home. Ending the outward journey before the next move.");
+            return true;
+        }
+
         private IEnumerable<ActionHandle?> Legs()
         {
             var plan = _plan!;
             for (var n = 0; n < plan.Legs.Count; n++)
             {
+                if (TurnBack()) yield break;
                 var leg = plan.Legs[n];
                 var number = n + 1;
                 Stage = leg.KindName;
@@ -460,11 +473,18 @@ public sealed partial class RungChangeStation : IStation
                                 }
                             }
 
-                            var hop = new PortalHopLeg(Context, leg.Portal!, $"{plan.RouteKey} leg {n + 1} of {plan.Legs.Count} to {(direction == RungDirection.Home ? "home" : Context.Dungeon.Key)}");
+                            var hop = new PortalHopLeg(Context, leg.Portal!, $"{plan.RouteKey} leg {n + 1} of {plan.Legs.Count} to {(direction == RungDirection.Home ? "home" : Context.Dungeon.Key)}", TurnBack);
                             var status = ScenarioStatus.Running;
                             while ((status = hop.Step(S, S.Clock.Now)) == ScenarioStatus.Running)
                             {
                                 yield return null;
+                            }
+
+                            if (_returnForOrder)
+                            {
+                                ok = true;
+                                extra = " turn_back=order";
+                                yield break;
                             }
 
                             var seen = hop.Outcome;

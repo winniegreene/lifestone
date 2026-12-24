@@ -213,7 +213,10 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        return new ItemDropFacts(foci, stock, _ground.Name, keptFor, all, g => ItemDropOwnerHold(state, g));
+        return new ItemDropFacts(foci, stock, _ground.Name, keptFor, all, g => ItemDropOwnerHold(state, g))
+        {
+            TempleHerbsPending = _context.QuestTimersInUse.TempleHerbsPending,
+        };
     }
 
     /// <summary>A school in a player's words.</summary>

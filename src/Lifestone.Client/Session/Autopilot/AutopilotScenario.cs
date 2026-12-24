@@ -572,6 +572,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.DailySpells = DailiesOn && options.DailyQuests == DailyQuestMode.On ? DailyShopping : null;
         _context.Facts.LightTownStock = options.LightTownStock;
         _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
+        _context.Facts.ReturnForOrder = ReturnForTravelOrder;
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs
         _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
@@ -2703,6 +2704,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (!ReferenceEquals(_spec, RungOutSpec) && !AutomaticWayOut)
         {
             return null;
+        }
+
+        if (ReferenceEquals(_spec, RungOutSpec) && Token(fields, "turn_back") == "order")
+        {
+            return _order is { State: ScenarioOrderState.Waiting } waiting && Classify(_session!.State, _ground) != AutopilotPlace.Home
+                ? OrderGoHome(waiting, "travel checkpoint")
+                : EnterKnown("outward journey ended at an order checkpoint");
         }
 
         var self = _session!.State.Self;

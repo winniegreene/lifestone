@@ -200,6 +200,24 @@ public sealed partial class RungChangeTests
 
     // ------------------------------------------------------------------------------------------------ the station over the stand-in ACE
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_outbound_order_can_turn_back_on_approach_or_after_a_confirmed_hop(bool beforeUse)
+    {
+        var t = new RungRig(level: 10);
+        t.Portals(Routes, "holtburg-to-network", "network-to-refuge");
+        t.Entry(BurrowEntry, Burrow);
+        var context = t.Context(Burrow);
+        var first = "use:" + Routes.Edge("holtburg-to-network").Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+        context.Facts.ReturnForOrder = () => beforeUse ? t.Travel.Requests.Count > 0 : t.Events.Contains(first);
+        var (run, status) = t.RunStation(new RungChangeStation(), context);
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.Contains(" turn_back=order ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.Equal(!beforeUse, t.Events.Contains(first));
+        Assert.DoesNotContain("use:" + Routes.Edge("network-to-refuge").Guid.ToString("X8", System.Globalization.CultureInfo.InvariantCulture), t.Events);
+    }
+
     [Fact]
     public void The_station_hops_by_the_Refuge_and_enters_the_Burrow_with_one_line_a_leg()
     {

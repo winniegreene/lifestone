@@ -133,6 +133,8 @@ public sealed class QuestDowngradeTests
 
         public void Holds(uint guid, uint wcid, string name) => Rig.PackItem(guid, wcid, name);
 
+        public bool HerbsReserved { get; private set; }
+
         public (QuestRun Run, ScenarioStatus Status) Run(Quest? quest = null, bool jobsDone = true, Lifestone.Client.Session.Travel.TravelRoutes? routes = null)
         {
             var context = Rig.Context(routes: routes);
@@ -145,6 +147,7 @@ public sealed class QuestDowngradeTests
             }
 
             var (run, status) = Rig.Run(new QuestRun(context, quest ?? DowngradeSkills.Of(Row, Way), JourneyPlans.FromHome, null), pump: Shops.Pump);
+            HerbsReserved = context.QuestTimersInUse.TempleHerbsPending;
             return ((QuestRun)run, status);
         }
 
@@ -167,6 +170,7 @@ public sealed class QuestDowngradeTests
 
         Assert.True(status == ScenarioStatus.Succeeded, t.Dump);
         Assert.True(run.QuestDone);
+        Assert.False(t.HerbsReserved);
         Assert.Single(t.Rig.Lines("downgrade: the way in: 1 of 2 herbs held, 1 to buy from Archmage Cindrue at 14 each (14; coin 1000, notes 0)"));
         Assert.Equal(1, t.Shops.Buys); // Bistort bought; Comfrey held, not bought
         Assert.Single(t.Rig.Lines("buy: Comfrey (767) is held (1): not bought"));
@@ -213,6 +217,7 @@ public sealed class QuestDowngradeTests
         var wrong = new Temple(MageTemplate.Alchemy, 2) { GuardianWants = "Comfrey" }; // he names Yanoi (Bistort) but his stamp asks for another
         var (given, _) = wrong.Run();
         Assert.True(given.FailName == "downgrade:wrong-herb", wrong.Dump);
+        Assert.True(wrong.HerbsReserved);
         Assert.Equal("The Guardian of the Temple of Forgetfulness turned her away: \"That is not what I asked for! Try again!\"", wrong.Said(given));
         Assert.False(wrong.GemUsed);
     }

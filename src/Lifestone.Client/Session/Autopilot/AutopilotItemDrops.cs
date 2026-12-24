@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -21,7 +22,10 @@ public sealed record PackThing(uint Guid, uint Wcid, string Name, int Stack, boo
 /// <param name="KeptFor">Each component a school she casts without its focus burns, by weenie, with the school's name.</param>
 /// <param name="AllComponentsKept">Set when every component is kept and why (the pack's foci or her spellbook not read, or the account's formula unreadable); null otherwise.</param>
 /// <param name="OwnerHold">The owner's hold on a guid: <see cref="AutopilotItemDropRule.Pinned"/> for a pinned piece, <see cref="AutopilotItemDropRule.Kept"/> for a kept weenie, else null; null when nothing is pinned or kept.</param>
-public sealed record ItemDropFacts(IReadOnlySet<uint> Foci, IReadOnlySet<uint> Stock, string Ground, IReadOnlyDictionary<uint, string> KeptFor, string? AllComponentsKept, Func<uint, string?>? OwnerHold = null);
+public sealed record ItemDropFacts(IReadOnlySet<uint> Foci, IReadOnlySet<uint> Stock, string Ground, IReadOnlyDictionary<uint, string> KeptFor, string? AllComponentsKept, Func<uint, string?>? OwnerHold = null)
+{
+    public bool TempleHerbsPending { get; init; }
+}
 
 /// <summary>The rule's answer for one item the file marks DROP.</summary>
 /// <param name="Drop">True when it is dropped.</param>
@@ -84,6 +88,11 @@ public static class AutopilotItemDropRule
         if (facts.OwnerHold?.Invoke(thing.Guid) is { } hold)
         {
             return Keep(hold, hold == Pinned ? "the owner pinned it, and a pinned piece is never dropped" : "the owner kept its kind, and a kept item is never dropped");
+        }
+
+        if (facts.TempleHerbsPending && DowngradeSkills.Way.Herbs.Any(h => h.Herb.Wcid == thing.Wcid))
+        {
+            return Keep("temple-herb", "the Temple of Forgetfulness may ask for it on the next attempt");
         }
 
         if (thing.Worn)

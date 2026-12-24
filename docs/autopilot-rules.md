@@ -457,6 +457,10 @@ section of [session.md](session.md).
   At 80 she resumes spending. The credit plan trains Melee Defense when she has its ten credits.
   Newly trained skills get the normal XP floor. If the trip finishes at 80 or later, she checks her
   credits again that level. A completed downgrade stays completed across logins.
+- **Temple retries.** Once she is ready to make a skill change, the character's quest file reserves
+  the Guardian's herbs across attempts and logins. Her DROP rules apply again after the confirmed refund.
+  If a hostile creature blocks a jump or drop, she fights it using the quest walk's usual limits,
+  then checks the route and landing again. A failed attempt never counts as a skill refund.
 - **Lockpick** (2026-11-27; session.md section 80, "A skill, a lock, a lever and a deadline"). She trains Lockpick only
   at the start of an ordered quest that needs it (the file's `needs_skill`), and raises it with her unspent experience to
   the level the file asks. Her credit order and her level-up spend never train or raise it, not even by the every-skill
@@ -1371,6 +1375,9 @@ carries, and its quests' words decide which quests she runs by herself or by an 
 - **Travel legs** (M6 D137; amended 2026-11-22; session.md section 196). She runs past what she can outpace. She
   fights an attacker that keeps pace and keeps hitting, or one in her way. Creatures that will catch her anyway, and
   whose race she wins, are fought as they come. She leaves only when the race reads lost.
+- **Recovery during a crossing.** She keeps a wounded pull target in spell range while its chase motion
+  catches up. When she can safely run past ranged fire, she postpones an optional refill until a lull
+  if she has at least 90% health, 80% mana and 50% stamina. Required mana for the crossing still comes first.
 - **Wake reach on the way** (2026-11-22; M6 D145; `--travel-aggro`, pull by default; session.md section 200). On a
   travel leg or a quest walk she works out, from the world database, where each sleeping creature on the route would
   wake on her, and keeps out of every one she can. A group the route cannot keep out of is judged by the survival

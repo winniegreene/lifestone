@@ -1,5 +1,10 @@
 # Autopilot commands
 
+On the way out to hunt, a queued trip or an order that needs home can turn her around
+between route legs or after approaching a portal, before she uses it. She waits for a
+settled position, no nearby threats, ten seconds without a hit and a known way home.
+An in-progress portal transfer finishes first. The order stays queued until she reaches home.
+
 Orders the owner gives the running autopilot (2026-11-17). One registry (`src/Lifestone.Client/Session/Autopilot/Commands/CommandRegistry.cs`) and one runner serve both ways in:
 
 - **In-game chat:** type `/trip`, `/rebuff`, `/quest atlan-wand`, `/ladder` and so on. The replies appear in her chat window. They show under `--clean-hud` too: a typed command's reply and the progress of an order typed in the chat are answers to the person, while the lines of other orders stay out of a recording's chat.

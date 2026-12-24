@@ -598,6 +598,19 @@ public sealed partial class AutopilotScenario
     private static bool OrderStartsFromHome(ScenarioOrderKind kind) =>
         kind is ScenarioOrderKind.RebuffBot or ScenarioOrderKind.Quest or ScenarioOrderKind.Errand or ScenarioOrderKind.Villa or ScenarioOrderKind.Retrieve or ScenarioOrderKind.Discard;
 
+    private bool ReturnForTravelOrder()
+    {
+        if (_state != AutopilotState.Travel || !ReferenceEquals(_spec, RungOutSpec) ||
+            _order is not { State: ScenarioOrderState.Waiting } order ||
+            !(order.Kind == ScenarioOrderKind.Trip || OrderStartsFromHome(order.Kind)) || !OrderLeavesTheGround(order) ||
+            !ControlAvailable || _deathSeen || _finalStop is not null || _keeperBack is not null || _survivalHeld ||
+            _hostiles is null || !_departureWait.Quiet(_hostiles, _clock) || !_inPlaceWait.Quiet(_hostiles, _clock))
+            return false;
+
+        // A home order must have a real way back from the intermediate place.
+        return HomeDecision()?.Way is TravelWay.AtHome or TravelWay.Recall or TravelWay.RungChange;
+    }
+
     /// <summary>
     /// The fight's lull, its last arm (as <see cref="SeatAtLull"/>): the reason the fight is asked to stop for, or null. An order that takes her off the ground leaves in a lull, as every departure does; one that acts where she
     /// stands also waits for no hostile in reach.

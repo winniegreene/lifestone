@@ -25,6 +25,25 @@ public sealed partial class RungChangeTests
     /// <summary>The Reedshark Ravager's weenie class (the rung tests' own).</summary>
     private const uint ReedsharkRavagerWcid = 22746;
 
+    [Fact]
+    public void A_healthy_runner_clears_ranged_fire_before_topping_off()
+    {
+        var (t, context) = RunOnRig(Run10Race, chittick: true, secondRun: 4);
+        t.CastAt = (_, target) =>
+        {
+            if (target == Runner)
+            {
+                t.Caster.SetVitals(370, 240);
+                t.Hit("Stinging Chittick", 2u);
+            }
+            t.Kill(target);
+        };
+        var (_, status) = t.RunStation(new RungChangeStation(), context, maxSeconds: 1200);
+        var (_, _, trace) = DanceLog(t);
+        Assert.True(status == ScenarioStatus.Succeeded, trace);
+        Assert.Contains("optional top-off waits", trace, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Run 10's race as the vitals guard read it at 07:29:02.916 UTC (its line): winning: health 192 of 245 rising 3.1/s over the last 6 s; the heal she can sustain 12.6/s against the incoming 3.9/s (4/s with the dead attackers'); a largest
     /// hit of 7; the next heal 2.8 s and the way out 4.45 s; 4 attackers with 1581 health left at her 28.8 damage a second.

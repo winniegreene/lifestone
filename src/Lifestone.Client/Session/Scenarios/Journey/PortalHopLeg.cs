@@ -229,7 +229,8 @@ internal abstract partial class TravelLeg
     /// <param name="portal">The portal.</param>
     /// <param name="outcome">What the hop did.</param>
     /// <param name="why">The hop's purpose (logged, M5 D47).</param>
-    protected IEnumerable<ActionHandle?> HopThrough(RungPortal portal, HopOutcome outcome, string why)
+    /// <param name="turnBack">Optional handoff after the approach, before the first use.</param>
+    protected IEnumerable<ActionHandle?> HopThrough(RungPortal portal, HopOutcome outcome, string why, Func<bool>? turnBack = null)
     {
         ArgumentNullException.ThrowIfNull(portal);
         var key = portal.Key;
@@ -566,6 +567,12 @@ internal abstract partial class TravelLeg
 
                     break;
                 }
+            }
+
+            if (outcome.Recoveries == 0 && turnBack?.Invoke() == true)
+            {
+                HopStep = null;
+                yield break;
             }
 
             var before = S.State.Self.Position ?? from;
@@ -1484,7 +1491,7 @@ internal abstract partial class TravelLeg
 /// One portal hop as its own leg (M6 item 4 t2): <see cref="TravelLeg.HopThrough"/> stepped by a station that must see the hop's failure without ending (the rung change's gem recovery). <see cref="FailureName"/> is the hop's named failure
 /// (<c>gate:&lt;key&gt;:...</c>, <c>hop:&lt;key&gt;:no-teleport</c>, <c>&lt;key&gt;:walk</c>, ...), null when it arrived.
 /// </summary>
-internal sealed class PortalHopLeg(JourneyContext context, RungPortal portal, string why) : TravelLeg("portal-hop", context)
+internal sealed class PortalHopLeg(JourneyContext context, RungPortal portal, string why, Func<bool>? turnBack = null) : TravelLeg("portal-hop", context)
 {
     /// <summary>What the hop did.</summary>
     public HopOutcomeView Outcome => new(_outcome.Portal, _outcome.Taken, _outcome.Recoveries, _outcome.WalkMetres);
@@ -1499,7 +1506,7 @@ internal sealed class PortalHopLeg(JourneyContext context, RungPortal portal, st
         string.Create(CultureInfo.InvariantCulture, $"portal={portal.Key} taken={(_outcome.Taken ? "yes" : "no")} recoveries={_outcome.Recoveries} walk_m={_outcome.WalkMetres:0}") + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
 
     /// <inheritdoc />
-    protected override IEnumerable<ActionHandle?> Body() => HopThrough(portal, _outcome, why);
+    protected override IEnumerable<ActionHandle?> Body() => HopThrough(portal, _outcome, why, turnBack);
 }
 
 /// <summary>A hop's outcome as the station reads it.</summary>

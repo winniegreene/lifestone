@@ -460,6 +460,9 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<bool>? MinutesStopDue { get; set; }
 
+    // Polled only at settled boundaries on the automated journey out.
+    internal Func<bool>? ReturnForOrder { get; set; }
+
     /// <summary>
     /// M6 audit (finding 9, the owner's decision of 2026-11-19): at the logistics trip's end at home, the reason the buff pass must run here before the way back (more lines to cast than the ladder's
     /// <c>pass_home_over_lines</c>), else null; the autopilot sets it for the level up job. Live 2026-11-19, runs 2 to 4 at level 9: the trip learned 43 to 45 spells, walked 456 to 461 m back to the Redoubt, read

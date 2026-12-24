@@ -102,7 +102,7 @@ public sealed class QuestTimers
 
         var was = CharacterGuid;
         CharacterGuid = characterGuid;
-        if (_entries.Count == 0)
+        if (_entries.Count == 0 && !TempleHerbsPending)
         {
             return null;
         }
@@ -114,6 +114,7 @@ public sealed class QuestTimers
         }
 
         _entries.Clear();
+        TempleHerbsPending = false;
         Version++;
         return new QuestTimersBind(Dropped: true, was, entries);
     }
@@ -126,6 +127,18 @@ public sealed class QuestTimers
     /// <c>sec.quests</c> counter, because no bus event carries a quest (M7 slice S2). A freshly parsed copy starts at 0, so a reader compares the instance as well.
     /// </summary>
     public int Version { get; private set; }
+
+    // All wardens share the same random herb request. A retry needs the
+    // leftovers even across a logout, but this is never a completion/timer.
+    internal bool TempleHerbsPending { get; private set; }
+
+    internal bool SetTempleHerbsPending(bool pending)
+    {
+        if (TempleHerbsPending == pending) return false;
+        TempleHerbsPending = pending;
+        Version++;
+        return true;
+    }
 
     /// <summary>The timers' file name under the host's folder: <c>quests/&lt;character&gt;.json</c> (<c>quests/winnie.json</c>).</summary>
     /// <param name="character">The character's name.</param>
@@ -245,6 +258,7 @@ public sealed class QuestTimers
             w.WriteNumber("schema", CurrentSchema);
             w.WriteString("character", Character);
             w.WriteNumber("character_guid", CharacterGuid);
+            if (TempleHerbsPending) w.WriteBoolean("temple_herbs_pending", true);
             w.WriteStartArray("quests");
             foreach (var e in _entries.Values)
             {
@@ -308,7 +322,15 @@ public sealed class QuestTimers
             }
             else
             {
-                Fields(root, "$", character, "schema", "character", "character_guid", "quests");
+                if (root.TryGetProperty("temple_herbs_pending", out var pending))
+                {
+                    Fields(root, "$", character, "schema", "character", "character_guid", "quests", "temple_herbs_pending");
+                    timers.TempleHerbsPending = pending.GetBoolean();
+                }
+                else
+                {
+                    Fields(root, "$", character, "schema", "character", "character_guid", "quests");
+                }
                 if (!root.GetProperty("character_guid").TryGetUInt32(out var guid))
                 {
                     throw Bad(character, "$.character_guid", "is not a guid (a whole number from 0 to 4294967295)");
