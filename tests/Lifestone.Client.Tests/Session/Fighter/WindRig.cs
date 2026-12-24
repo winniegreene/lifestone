@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Net.Messages;
@@ -56,6 +57,7 @@ internal sealed class WindRig
             Keeper = new VitalsKeeper(P.View, P.Caster.Table, new VitalsOptions(), P.R.H.Log);
         }
 
+        _ = ThreatBoard.For(P.View); // it hears an attack from its first use on
         P.Hands.Ops.Clear();
     }
 
@@ -84,7 +86,17 @@ internal sealed class WindRig
 
     public int Lines(string text) => P.R.H.Log.Lines.Count(l => l.Contains(text, StringComparison.Ordinal));
 
+    /// <summary>What the guard does where the race says that he falls without the spell and lives with it.</summary>
+    public void RaceCalls()
+    {
+        Assert.True(Wind.InFight(P.View, P.Caster.Table, P.R.H.Log, P.Now).Count > 0);
+        Wind.Call(P.Now);
+    }
+
     public void Hit() => P.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.03, 5, 4, false, 0));
+
+    /// <summary>What steps him in place of the hunt or the keeper: a fight-back of a walk.</summary>
+    public Action<double>? Instead { get; set; }
 
     /// <summary>Runs until <paramref name="until"/> holds; false when it did not within <paramref name="seconds"/>.</summary>
     public bool Run(Func<bool> until, double seconds = 120, Action? each = null)
@@ -93,7 +105,11 @@ internal sealed class WindRig
         {
             P.Tick();
             Serve();
-            if (Fight is { } fight)
+            if (Instead is { } step)
+            {
+                step(P.Now);
+            }
+            else if (Fight is { } fight)
             {
                 _ = fight.Step(P.View, P.Now);
             }

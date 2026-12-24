@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Tests.Session.Vitals;
@@ -87,7 +88,18 @@ public sealed class VitalsKeeperFieldHealTests
         Assert.True(keeper.State == VitalsKeeperState.Ready, string.Join("\n##", rig.Lines(VitalsKeeper.LogCategory)));
     }
 
-    /// <summary>His stamina begins to be restored under 30 percent and is up at 80, the keeper's own line for a character with no bar of mana to fill.</summary>
+    /// <summary>With nothing on him a rest spends no coin, and it goes before the drinks he holds.</summary>
+    [Fact]
+    public void Where_he_may_lie_down_he_keeps_his_drinks()
+    {
+        var rig = new FieldHealRig(60, 60, 29, mode: CombatModes.NonCombat).Holds(FieldHealRig.Tonic, "Stamina Tonic", false, 26, 2, vital: Remedies.Stamina);
+        var keeper = Keeper(rig.Enter());
+        Assert.False(keeper.NeedsFor(new VitalsNeeds()));
+        rig.Run(20, () => keeper.Step(rig.Now));
+        Assert.Equal((0, VitalsKeeperState.Resting), (rig.Used.Count, keeper.State));
+    }
+
+    /// <summary>His stamina begins to be restored under 30 percent and is up at 80, the keeper's own line for a character with no bar of mana to fill. Without the rule of the spell he drinks first.</summary>
     [Theory]
     [InlineData(29u, 2, 2)]
     [InlineData(29u, 0, 0)]
@@ -95,6 +107,7 @@ public sealed class VitalsKeeperFieldHealTests
     public void Under_its_line_his_stamina_is_drunk_for_or_he_lies_down(uint stamina, int held, int drunk)
     {
         var rig = new FieldHealRig(60, 60, stamina, mode: CombatModes.NonCombat);
+        rig.R.H.State.Policy = Policies.Of("plays_as = fighter", "stamina_from_health = off");
         if (held > 0)
         {
             rig.Holds(FieldHealRig.Tonic, "Stamina Tonic", false, 26, held, vital: Remedies.Stamina);

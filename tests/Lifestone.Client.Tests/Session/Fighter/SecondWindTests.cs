@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Mage;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
@@ -76,6 +77,23 @@ public sealed class SecondWindTests
             Assert.Equal(said is null ? 0 : 1, rig.Lines("the spell waits: "));
             Assert.True(said is null || rig.Lines(said) > 0, string.Join("\n", rig.P.R.H.Log.Lines.Where(l => l.Contains("the spell waits", StringComparison.Ordinal))));
         }
+    }
+
+    /// <summary>A sword or a shield that the server does not let go of: nothing is cast, his hands are as they were, he rests, and the next try waits.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void A_swap_the_server_refuses_ends_in_a_rest(bool hunt, bool shield)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        _ = rig.P.Hands.RefusesPack.Add(shield ? SwordsmanSheet.Shield.Name : HandItem.AcademyDirk.Name);
+        Assert.True(rig.Run(() => rig.Wind.Moves > 0, 30));
+        Assert.True(rig.Run(() => rig.Rests, 10), "he does not rest");
+        _ = rig.Run(() => false, 20);
+        Assert.True(rig.Rests && rig.HandsFull);
+        Assert.Equal((0, 1, 1), (rig.Casts.Count, rig.Wind.Moves, rig.Lines("no such cast for 60 s")));
     }
 
     /// <summary>The mana that a due line of his own needs is not free for the spell. The line cast, or paid for beside it, the spell goes.</summary>
@@ -152,5 +170,55 @@ public sealed class SecondWindTests
         }));
         Assert.True(lowest < before);
         Assert.Equal(0.0, fell, 6);
+    }
+
+    /// <summary>
+    /// With something on him he casts only where the race calls for it, in a hunt and in the fight-back of a walk alike: one cast of the level that gives the most for the seconds without his shield, no kit in the move, and
+    /// sword and shield back at once. Uncalled he swings on with an empty bar.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void In_a_fight_he_casts_only_where_the_race_calls_for_it(bool hunt, bool called)
+    {
+        var rig = new WindRig(hunt: true, [WindRig.First, WindRig.Second]);
+        var fightBack = new FieldStamina(rig.P.R.H.Log, "fight-back");
+        rig.Instead = hunt ? null : now => fightBack.Step(rig.P.View, now, 0, null);
+        var (next, kitsThen) = (0.0, -1);
+        void Strikes()
+        {
+            if (rig.P.Now >= next)
+            {
+                rig.Hit();
+                next = rig.P.Now + 2;
+            }
+
+            if (called && rig.Wind.Moves == 0)
+            {
+                rig.RaceCalls();
+            }
+
+            kitsThen = rig.Wind.Moves > 0 && kitsThen < 0 ? rig.KitsUsed : kitsThen;
+        }
+
+        Strikes();
+        Assert.Equal(called, rig.Run(() => rig.Wind.Moves > 0, 20, Strikes));
+        _ = rig.Run(() => false, 10, Strikes);
+        Assert.Equal(called ? [WindRig.Second] : [], rig.Casts);
+        Assert.Equal(called ? (66, 66, true) : (0, 0, false), ((int)rig.Wind.Totals.Took, (int)rig.Wind.Totals.Gave, rig.Wind.Last.InFight));
+        Assert.True(rig.HandsFull && rig.P.State.Self.Qualities.CombatMode == CombatModes.Melee);
+        Assert.True(kitsThen <= 0);
+        Assert.Equal(called ? 1 : 0, rig.Lines("fight: turned 66 health into 66 stamina in 1 cast(s)"));
+    }
+
+    /// <summary>What a fight says on the panel names no rest: there was none to have.</summary>
+    [Fact]
+    public void The_panel_says_why_he_cast_in_a_fight()
+    {
+        var told = AutopilotPlain.TurnedHealth(66, 73, healed: false, inFight: true);
+        Assert.Equal(("Turned 66 health into 73 stamina.", "His stamina was gone, and with more of it he can win this fight."), (told.Story, HisWords.Of(told.Why)));
+        Assert.Null(AutopilotPlain.Jargon(told.Doing + " " + told.Why));
     }
 }

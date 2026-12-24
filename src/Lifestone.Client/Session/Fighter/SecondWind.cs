@@ -237,8 +237,9 @@ public sealed class SecondWind
         if (now < _foughtAt || now >= _foughtAt + LookSeconds)
         {
             (_spells, _log, _foughtAt) = (spells, log, now);
-            _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _)
-                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(session.State).ManaOwed(now)) / pick.Mana)), pick.Seconds) : default;
+            var (state, q) = (session.State, session.State.Self.Qualities);
+            _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var most)
+                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now)) / pick.Mana)), pick.Seconds, KitPerSecond(state, health - pick.Takes, most, pick.Gives, CombatModes.Melee)) : default;
         }
 
         return _inFight;
@@ -635,11 +636,11 @@ public sealed class SecondWind
         return BestHealSelf(state, healthMax - (health / 2), mana - _levels[0].Info.BaseMana) is { PerSecond: > 0 } heal ? (1 / heal.PerSecond, 0) : (regen > 0 ? 1 / regen : double.PositiveInfinity, 0);
     }
 
-    private double KitPerSecond(GameState state, uint health, uint healthMax, uint stamina)
+    private double KitPerSecond(GameState state, uint health, uint healthMax, uint stamina, int mode = CombatModes.NonCombat)
     {
         Remedies.Held(state, _scratch, Remedies.Health, _held, out _);
         _ = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out var healing, out var specialised);
-        var input = new FieldHealInput(health, healthMax, stamina, healing, specialised, CombatModes.NonCombat, default);
+        var input = new FieldHealInput(health, healthMax, stamina, healing, specialised, mode, default);
         var best = 0.0;
         foreach (var one in _held)
         {

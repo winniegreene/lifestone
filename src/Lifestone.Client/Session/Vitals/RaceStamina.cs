@@ -12,8 +12,11 @@ public readonly record struct StaminaCost(double Kills, double PerSecond, double
     /// <summary>What they do to him while he stands in peace mode.</summary>
     public BlowsInPeace InPeace { get; init; }
 
+    /// <summary>The damage a second they deal him while he has stamina, by the same derived rates as <see cref="Incoming"/>; 0 when not read.</summary>
+    public double WithStamina { get; init; }
+
     /// <summary>These and <paramref name="more"/> on him together.</summary>
-    public StaminaCost Plus(in StaminaCost more) => new(Kills + more.Kills, PerSecond + more.PerSecond, Incoming + more.Incoming, KillSeconds + more.KillSeconds) { InPeace = InPeace.Plus(more.InPeace) };
+    public StaminaCost Plus(in StaminaCost more) => new(Kills + more.Kills, PerSecond + more.PerSecond, Incoming + more.Incoming, KillSeconds + more.KillSeconds) { InPeace = InPeace.Plus(more.InPeace), WithStamina = WithStamina + more.WithStamina };
 }
 
 /// <summary>The stamina drinks he holds.</summary>
@@ -26,7 +29,8 @@ public readonly record struct StaminaDrinks(int Count, double Gift, double Secon
 /// <param name="Row">What one takes and gives.</param>
 /// <param name="Count">How many his mana pays for.</param>
 /// <param name="Seconds">The seconds of one until it succeeded, his hands before and after it counted: his shield and his weapon are away so long.</param>
-public readonly record struct StaminaSpell(TransferRow Row, int Count, double Seconds);
+/// <param name="HealPerSecond">What his kits heal a second with the stamina it gives: at none they heal nothing.</param>
+public readonly record struct StaminaSpell(TransferRow Row, int Count, double Seconds, double HealPerSecond);
 
 /// <summary>A fight as his stamina lets it go (<see cref="RaceStamina.Walk"/>).</summary>
 /// <param name="GoneAt">The seconds until his stamina and his drinks are gone; infinity when they last to the last kill.</param>
@@ -93,10 +97,10 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
         {
             var share = (double)standing / count;
             var struck = (OnHim.PerSecond * share) - BackPerSecond;
-            var drain = struck + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heal, incoming * share) * KitShare);
             var rest = 1.0; // the part of this kill that is still to do
             while (rest > 0)
             {
+                var drain = struck + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heal, incoming * share) * KitShare);
                 if (left <= 0 && drinks > 0)
                 {
                     drinks--;
@@ -110,7 +114,9 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
                     spells--;
                     casts++;
                     Pass(Spell.Seconds, Math.Max(incoming, OnHim.InPeace.AtNone), share, 0); // with the caster in his hand he has as little to stop a blow with as in peace mode
-                    (margin, course, left) = (margin - takes, course - takes, gives);
+                    heal = Math.Max(heal, Spell.HealPerSecond);
+                    (margin, course, left) = (margin - takes, course - takes, gives - (heal > 0 ? takes * KitShare : 0)); // the kits that repay it take their share of the gift
+                    incoming *= casts == 1 && Now <= 0 && OnHim is { Incoming: > 0, WithStamina: > 0 } ? Math.Min(1, OnHim.WithStamina / OnHim.Incoming) : 1; // read with his bar empty, it is what they deal at none
                     continue;
                 }
 
@@ -177,6 +183,6 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     public RaceStamina After(double seconds, double health, double count) => this with
     {
         Now = Math.Clamp(Now - (OnHim.Kills * (1 - health)) - ((OnHim.PerSecond - BackPerSecond) * seconds), 0, Most),
-        OnHim = new(OnHim.Kills * health, OnHim.PerSecond * count, OnHim.Incoming * count, OnHim.KillSeconds * health) { InPeace = OnHim.InPeace.Of(count) },
+        OnHim = new(OnHim.Kills * health, OnHim.PerSecond * count, OnHim.Incoming * count, OnHim.KillSeconds * health) { InPeace = OnHim.InPeace.Of(count), WithStamina = OnHim.WithStamina * count },
     };
 }
