@@ -75,10 +75,35 @@ public sealed class BlowLogTests
 
         Assert.True(_rate.TryBolt(_rig.Now, out var mean, out var seconds, out var hits, out var tries));
         Assert.Equal((Damage, 3, 3), (mean, hits, tries)); // four blows are three times between two
-        Assert.InRange(seconds, SwingScriptRig.SwingSeconds + 0.5 - SwingScriptRig.StepSeconds, SwingScriptRig.SwingSeconds + 0.5 + SwingScriptRig.StepSeconds); // the swing and the refill of half a power bar
+        IsOneSwing(seconds);
         Assert.Equal((3, 1), _rate.Of(SwingScriptRig.TargetName));
         Assert.True(_rate.TryAgainst(_rig.Now, SwingScriptRig.TargetName, 1, out var perSecond));
         Assert.Equal(Damage * _rate.LandShare(SwingScriptRig.TargetName, 1) / seconds, perSecond, 6);
+    }
+
+    // The swing and the refill of half a power bar
+    private static void IsOneSwing(double seconds) =>
+        Assert.InRange(seconds, SwingScriptRig.SwingSeconds + 0.5 - SwingScriptRig.StepSeconds, SwingScriptRig.SwingSeconds + 0.5 + SwingScriptRig.StepSeconds);
+
+    [Fact]
+    public void The_way_from_one_creature_to_the_next_of_its_kind_is_no_swings_time()
+    {
+        _rig.Place(SwingScriptRig.Other, SwingScriptRig.TargetName, 3);
+        foreach (var blow in new[] { Blow.Hit, Blow.Hit, Blow.Kill, Blow.Hit, Blow.Hit })
+        {
+            _rig.Blows.Enqueue(blow);
+        }
+
+        Assert.True(_run.Start(new SwingRequest(SwingScriptRig.Target, AttackHeight.Medium, 0.5f), _rig.Now));
+        _rig.Run(_run, 20, () => _run.State == SwingState.Ended);
+        _rig.Run(null, 3);
+        Assert.True(_run.Start(new SwingRequest(SwingScriptRig.Other, AttackHeight.Medium, 0.5f), _rig.Now));
+        _rig.Run(_run, 20, () => Log.Total == 4);
+        ReadRate();
+
+        Assert.True(_rate.TryBolt(_rig.Now, out _, out var seconds, out var hits, out var tries));
+        Assert.Equal((4, 2), (hits, tries));
+        IsOneSwing(seconds);
     }
 
     [Fact]
