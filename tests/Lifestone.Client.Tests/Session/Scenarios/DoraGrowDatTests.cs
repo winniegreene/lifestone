@@ -12,11 +12,12 @@ using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
+using Lifestone.Net.Messages;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Scenarios;
 
-/// <summary>A character file grown to another level (docs/character-file.md, "Growing a file"), on the retail tables. The source is made by hand: a swordsman as his creation leaves him, in six pieces of plate and with a shield.</summary>
+/// <summary>A character file grown to another level (docs/character-file.md, "Growing a file"), on the retail tables. The source is made by hand: a swordsman with nothing spent yet, in the outfit he wears from his first town on.</summary>
 public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     private static readonly uint[] Columns = [FighterTemplate.HeavyWeapons, FighterTemplate.MeleeDefense, FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment, FighterTemplate.LifeMagic, FighterTemplate.CreatureEnchantment];
@@ -28,14 +29,16 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
 
     private static AutopilotSettings Swordsman => AutopilotSettingsFile.FirstSwordsman();
 
-    private DoraGrow Grown(int level, int pieces = PiecesWorn) =>
-        DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(SourceFile(Policies.Swordsman(), CreationSpells, morePieces: Math.Max(0, pieces - PiecesWorn))), level);
+    private DoraGrow Grown(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(SourceFile(Policies.Swordsman(), CreationSpells)), level);
 
-    /// <summary>The worn pieces of the source an armour line is charged for: five of plate and the shield. Its tunic is not enchantable.</summary>
-    private const int PiecesWorn = 6;
+    /// <summary>The worn pieces of the source an armour line is charged for: every one but the trinket, which is no Clothing and no shield (Creature_Magic.cs:23-32 @95ef426d).</summary>
+    private const int PiecesWorn = 8;
 
-    /// <summary>A character of level 6 as its creation left it: the ranks ACE gives free and nothing spent.</summary>
-    private string SourceFile(CharacterPolicy policy, IReadOnlyList<uint> spells, IReadOnlyList<uint>? trainedLater = null, int morePieces = 0, bool buffBot = true, string? playsAs = null)
+    /// <summary>
+    /// A character of level 6 as its creation left it: the ranks ACE gives free and nothing spent. It wears what a swordsman does from his first town on, with the world's rows the growth reads (SELECT PropertyInt 5, 36 and 51 of the nine
+    /// weenies: none has 36).
+    /// </summary>
+    private string SourceFile(CharacterPolicy policy, IReadOnlyList<uint> spells, IReadOnlyList<uint>? trainedLater = null, bool buffBot = true, string? playsAs = null)
     {
         var creation = ClimberCreateScenario.PlanOf(policy.Role, fixture.Dats, buffBot);
         var intent = MageTemplate.ClimberCreationIntent("Source", HeadlessCharacter.RetailSkillClasses(fixture.Dats), creation, policy);
@@ -68,11 +71,12 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
                 spells,
                 augmentations = new Dictionary<string, long> { ["int 326"] = 1 },
             },
-            items = Enumerable.Range(0, morePieces).Select(i => Worn(100u + (uint)i, 1000, 2, "Piece", 0, ("int 5", "0"))).Concat(new[]
+            items = new[]
             {
-                Worn(1, 33597, 2, "Hauberk", 0x1E00, ("int 5", "1000")), Worn(2, 33601, 2, "Leggings", 0x6000, ("int 5", "900")), Worn(3, 33607, 2, "Helm", 0x1, ("int 5", "300")), Worn(4, 33606, 2, "Gauntlets", 0x20, ("int 5", "300")),
-                Worn(5, 33605, 2, "Sollerets", 0x100, ("int 5", "300")), Worn(6, 134, 2, "Tunic", 0xE, ("int 5", "50"), ("int 36", "9999")), Worn(7, 93, 1, "Round Shield", 0x200000, ("int 5", "400"), ("int 51", "4")),
-            }),
+                Worn(1, 33597, 2, "Pathwarden Plate Hauberk", 0x1E00, ("int 5", "2500")), Worn(2, 33601, 2, "Pathwarden Plate Leggings", 0x6000, ("int 5", "2000")), Worn(3, 33607, 2, "Pathwarden Helm", 0x1, ("int 5", "600")),
+                Worn(4, 33606, 2, "Pathwarden Gauntlets", 0x20, ("int 5", "900")), Worn(5, 33605, 2, "Pathwarden Sollerets", 0x100, ("int 5", "540")), Worn(6, 134, 2, "Tunic", 0xE, ("int 5", "57")),
+                Worn(7, 2599, 2, "Trousers", 0xC4, ("int 5", "135")), Worn(8, 93, 1, "Round Shield", 0x200000, ("int 5", "690"), ("int 51", "4")), Worn(9, 41513, 1, "Pathwarden Trinket", 0x4000000, ("int 5", "60")),
+            },
         });
     }
 
@@ -90,36 +94,55 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     }
 
     /// <summary>
-    /// The sheet of a grown file beside the character that spent at every level under the same round (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>), charged for as many pieces. The level, the experience, the
-    /// trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what waits and gives what the caps leave to Heavy Weapons and Melee
-    /// Defense; and it gives the every-skill floor to no skill that has spent over it, where the growth adds the floor to each share.
+    /// The sheet of a grown file beside the character that spent at every level under the same round in the same eight pieces (<see cref="SpendClimb"/>, the harness of <see cref="SwordsmanSpendTests"/>, whose own pieces are five under
+    /// level 27). The level, the experience, the trained skills and the credits are the same. The ranks are a few apart, for two reasons: the live spend holds a stat to 10% of one level's experience, banks what waits and gives what the
+    /// caps leave to Heavy Weapons and Melee Defense; and it gives the every-skill floor to no skill that has spent over it, where the growth adds the floor to each share.
     /// </summary>
     [RequiresDatsFact]
     public void A_file_grown_to_a_level_has_the_sheet_he_climbs_to()
     {
+        const uint FirstMore = 0x80000A00;
+        const int Eight = 27; // the level the harness wears eight pieces from
         var skills = SkillTableData.Load(fixture.Dats);
         string Row(string what, PlayerQualities q, int level, long earned, long unspent) => string.Create(CultureInfo.InvariantCulture,
             $"{what} | {level,2} | {earned,10:N0} | {string.Join(' ', AttributeOrder.Select(id => $"{q.Attributes[id].Start + q.Attributes[id].Ranks,3}"))} | {q.Vitals[MageTemplate.MaxHealth].Ranks,3} | {string.Join(' ', Columns.Select(id => q.Skills[id].AdvancementClass < HeadlessCharacter.TrainedSkill ? "  -" : skills.TryGetSkill(id, out var s) && SkillRules.TryBase(q, id, s.Formula, s.MinLevel, out var v) ? $"{v,3}" : "  ?"))} | {unspent:N0}");
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), BuffBotWire.Sword, trips: true);
+        var more = Enumerable.Range(0, PiecesWorn - SpendClimb.Pieces(1)).Select(i => FirstMore + (uint)i).ToList();
+        foreach (var guid in more)
+        {
+            var piece = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Piece");
+            climb.H.R.Reducer.OnCreateObject(climb.H.R.Context, piece with { Weenie = piece.Weenie with { ItemType = 0x2 } }, isUpdate: false);
+            climb.H.R.Reducer.OnWieldObject(climb.H.R.Context, climb.H.Header, new WieldObjectEvent(guid, 0x200));
+        }
+
+        var apart = new List<string>();
         output.WriteLine("sheet | level | earned | Str End Coo Qui Foc Self | Max Health | " + string.Join(", ", Columns.Select(MageTemplate.SkillName)) + " | unspent");
         foreach (var level in new[] { 6, 12, 20, 30, 40 })
         {
-            var asWorn = Grown(level);
-            var grown = Grown(level, pieces: SpendClimb.Pieces(level));
+            if (level >= Eight && more.Count > 0)
+            {
+                climb.To(Eight - 1);
+                more.ForEach(guid => climb.H.R.Reducer.OnInventoryRemoveObject(climb.H.R.Context, new InventoryRemoveObjectMsg(guid)));
+                more.Clear();
+            }
+
             climb.To(level);
+            Assert.Equal(PiecesWorn, SpendClimb.Pieces(level) + more.Count);
+            var grown = Grown(level);
+            var sheet = grown.Sheet;
             var q = climb.Qualities;
-            output.WriteLine(Row("grown", DoraCopy.QualitiesOf(asWorn.Sheet), level, asWorn.Sheet.TotalXp, asWorn.Sheet.AvailableXp));
-            output.WriteLine(Row(string.Create(CultureInfo.InvariantCulture, $"  in {SpendClimb.Pieces(level)} pieces"), DoraCopy.QualitiesOf(grown.Sheet), level, grown.Sheet.TotalXp, grown.Sheet.AvailableXp));
+            output.WriteLine(Row("grown  ", DoraCopy.QualitiesOf(sheet), level, sheet.TotalXp, sheet.AvailableXp));
             output.WriteLine(Row("climbed", q, level, q.TotalExperience, q.AvailableExperience));
 
-            var sheet = grown.Sheet;
             Assert.Equal((level, q.TotalExperience, q.Ints[PlayerQualities.AvailableSkillCreditsProperty]), (sheet.Level, sheet.TotalXp, sheet.SkillCredits));
             Assert.Equal((long)grown.Growth.Plan.Remainder, sheet.AvailableXp);
             Assert.All(sheet.Attributes, a => Assert.InRange(a.Ranks - (int)q.Attributes[a.Id].Ranks, -2, 2));
             Assert.InRange(sheet.Vitals.Single(v => v.Id == MageTemplate.MaxHealth).Ranks - (int)q.Vitals[MageTemplate.MaxHealth].Ranks, 0, 2);
             Assert.All(sheet.Skills, s => Assert.Equal(q.Skills[s.Id].AdvancementClass, s.Class));
-            Assert.All(sheet.Skills, s => Assert.InRange(s.Ranks - q.Skills[s.Id].Ranks, -4, 6));
+            apart.AddRange(sheet.Skills.Select(s => (s.Id, By: s.Ranks - q.Skills[s.Id].Ranks)).Where(s => s.By is < -4 or > 6).Select(s => string.Create(CultureInfo.InvariantCulture, $"level {level}: {MageTemplate.SkillName(s.Id)} {s.By:+0;-0}")));
         }
+
+        Assert.Equal(["level 6: Item Enchantment +7"], apart); // the climb's part of one level holds it back there, with 1,219 experience still in hand
     }
 
     /// <summary>A grown file is the source's with another sheet: what it holds stays, its text says it was grown and from what, and it is a file the load takes, whose plan is the grown sheet's.</summary>
@@ -147,15 +170,15 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal("tusker-abode", order.Ground.Key);
         Assert.Equal(grown.Sheet.Spells, order.Plan.Spells);
         Assert.Equal(grown.Growth.Trained.Order(), order.Plan.Train.Select(t => t.Skill).Order());
-        Assert.Equal(7, order.Plan.Built.Count);
+        Assert.Equal(9, order.Plan.Built.Count);
 
         // What --dora-plan prints: his creation, the sheet the file ends with, his spells by name, what he wears by slot, and the ground of the level.
         var lines = order.Lines(fixture.Dats);
         Assert.Equal("kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", lines[0]);
         Assert.Contains("specialised Melee Defense, Heavy Weapons; trained ", lines[1], StringComparison.Ordinal);
         Assert.Contains(lines, l => l.StartsWith("experience: level 30, 5,834,900 earned", StringComparison.Ordinal) && l.EndsWith("trains Creature Enchantment (8 credits), Life Magic (12 credits)", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 237 (111)", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("spells: ", StringComparison.Ordinal) && l.Contains("Impenetrability IV", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 238 (112)", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("spells: ", StringComparison.Ordinal) && l.Contains("Impenetrability III", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("worn: ", StringComparison.Ordinal) && l.Contains("Round Shield (93 at 0x200000)", StringComparison.Ordinal));
         Assert.Contains("ground: 'tusker-abode'; bound at the lifestone of " + order.Ground.Home.Town, lines);
     }
@@ -181,7 +204,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     {
         var json = SourceFile(Policies.Swordsman(), CreationSpells).Replace("\"int 51\":\"4\"", "\"int 51\":\"4\",\"int 158\":\"2\",\"int 159\":\"44\",\"int 160\":\"250\"", StringComparison.Ordinal);
         DoraGrow To(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(json), level);
-        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 237 < 250 (";
+        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 238 < 250 (";
         Assert.StartsWith(Thirty, Assert.Throws<ArgumentException>(() => To(30)).Message, StringComparison.Ordinal);
         var forty = To(40);
         Assert.Empty(forty.Open);
@@ -202,7 +225,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal([.. CreationSpells.Append(ImpenetrabilityII).Append(1512u).Order()], six.Sheet.Spells);
         Assert.Empty(six.Dropped);
         var forty = Grown(40);
-        Assert.All(new[] { (ImpenetrabilityII, 5), (ImpenetrabilityIII, 18), (ImpenetrabilityIV, 27) }, l => Assert.Contains(l, forty.Learned));
+        Assert.All(new[] { (ImpenetrabilityII, 6), (ImpenetrabilityIII, 21), (ImpenetrabilityIV, 31) }, l => Assert.Contains(l, forty.Learned));
         Assert.Equal(forty.Learned.Count, forty.Learned.DistinctBy(l => l.Spell).Count());
         Assert.Equal(CreationSpells.Count + forty.Learned.Count, forty.Sheet.Spells.Count);
 
@@ -290,7 +313,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             Assert.Equal(0, ran.ExitCode);
             Assert.Equal(json, File.ReadAllText(source));
             var read = DoraCopySheet.Parse(File.ReadAllText(grown));
-            Assert.Equal((12, 7), (read.Level, read.Items.Count));
+            Assert.Equal((12, 9), (read.Level, read.Items.Count));
             using var after = JsonDocument.Parse(File.ReadAllText(grown));
             Assert.Equal("grown offline, not saved from a live character: Source of level 6 (saved 2026-01-01T00:00:00Z, Source.json) as the swordsman's plan has it at level 12 with no buff bot", after.RootElement.GetProperty(DoraGrow.Block).GetProperty("text").GetString());
             Assert.Contains("exists; a grow never overwrites a file", Grow("-File", source, "-Level", "12", "-Out", grown).Output, StringComparison.Ordinal);
@@ -302,7 +325,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     }
 
     /// <summary>
-    /// <c>grow -Item</c> end to end, over the world's rows of a made-up sword that asks for 250 raw Heavy Weapons: at 40 it is worn in the grown file, and at 30, where the plan with no buff bot has 232, the host refuses it by name and nothing is written.
+    /// <c>grow -Item</c> end to end, over the world's rows of a made-up sword that asks for 250 raw Heavy Weapons: at 40 it is worn in the grown file, and at 30, where the plan with no buff bot has 235, the host refuses it by name and nothing is written.
     /// </summary>
     [RequiresDatsFact]
     public void The_script_puts_an_item_of_the_world_on_the_character_it_grows()
@@ -321,13 +344,13 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             output.WriteLine(refused.Output);
             SkipOnAStaleHost(refused.Output, "REFUSED: ", grown);
             Assert.Equal(1, refused.ExitCode);
-            Assert.Contains("Source at level 30 cannot hold the file's items: Sword (501), worn at 0x100000: wield: skill 44 base 232 < 250 (", refused.Output, StringComparison.Ordinal);
+            Assert.Contains("Source at level 30 cannot hold the file's items: Sword (501), worn at 0x100000: wield: skill 44 base 235 < 250 (", refused.Output, StringComparison.Ordinal);
             Assert.False(File.Exists(grown));
 
             var forty = Grow(40);
             Assert.True(forty.ExitCode == 0, forty.Output);
             var read = DoraCopySheet.Parse(File.ReadAllText(grown));
-            Assert.Equal((40, 9), (read.Level, read.Items.Count));
+            Assert.Equal((40, 11), (read.Level, read.Items.Count));
             Assert.Equal([(501u, 0x100000u), (502u, 0x200000u)], read.Items.Where(i => i is { Place: CharacterItemPlace.Worn, Slot: 0x100000 or 0x200000 }).Select(i => (i.Wcid, i.Slot)).Order());
             Assert.Equal("Round Shield", Assert.Single(read.Items, i => i.Place == CharacterItemPlace.Main).Name);
             using var after = JsonDocument.Parse(File.ReadAllText(grown));

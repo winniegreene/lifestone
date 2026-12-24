@@ -32,7 +32,8 @@ The save reads the shard by `SELECT`s only, through the read-only `server\runtim
 ```
 { "format": "lifestone-character", "version": 1,
   "saved": "<UTC time>",
-  "source": { "name", "guid", "level", "commit" },       commit: the repository commit that wrote the file; a grown file adds "playsAs", its kind
+  "source": { "name", "guid", "level", "commit",         commit: the repository commit that wrote the file
+              "playsAs" },                               the kind its settings file names (plays_as); left out when it names none
   "notCarried": [ { "field", "why" } ... ],              every field left out, why, and how much the source held of it
   "sheet": { "level", "totalXp", "availableXp", "skillCredits",
              "attributes": [ { "id", "init", "ranks", "spent" } ], "vitals": [ ... ],
@@ -68,9 +69,9 @@ Loading can set only what the mod's verbs and the game's own actions set, so the
 1. Reads the file (a wrong `format` or `version` is refused by name) and writes the run's copy `cache\dora\<tag>\character.json`: the file and a `load` block (the name asked and
    given, the account, the order of creation). The file itself is never changed.
 2. Names the character ([the name](#the-name)).
-3. Writes her settings file from the source's own `Autopilot-<name>.ini` when it exists, else from Dora's template with no buff bot, each change logged (`New-DoraCopySettings`). She plays as the
-   source does: `plays_as` is its own word, or the kind the file names, and the build takes her creation, her credits and her ladder from that role ([hazzard.md](hazzard.md)). The buff-bot lines are kept as the
-   source has them, its round's word among them; the window is her runs', and `cheat_free = off` and `banks_with_buff_bot = off` stay hers whatever the source's file says.
+3. Writes her settings file from the source's own `Autopilot-<name>.ini` when it exists, else from Dora's template with no buff bot (`New-DoraCopySettings`): only the window, `cheat_free = off` and
+   `banks_with_buff_bot = off` are hers, each change logged. She plays as the source does: the build takes her creation, her credits and her ladder from the role `plays_as` names there, or `source.playsAs` where
+   there is no such file ([hazzard.md](hazzard.md)).
 4. Runs the headless build, `--scenario=dora-build --dora-file=<run copy> [--dora-character=<name>]` ([session.md](session.md) section 219): created with the file's innate
    attributes; given its experience; each stat raised to the experience the source spent on it; the skills it trained; its spellbook and none more; then **everything her creation
    gave her** goes: worn pieces back to the pack, then the pack clear drops them (an attuned item, which ACE refuses a player's drop of, and the side pack and foci her creation gave her, which take her seven pack slots, are taken out by the mod's `item remove`). This comes **before**
@@ -87,13 +88,9 @@ alone (`TODO(character-file-play)`).
 
 ### Growing a file
 
-`character-file.ps1 grow` gives the character another level with no backend: the built headless host (`--dora-grow`, `DoraGrow`) grows the sheet by the plan of its kind (`BuildGrowth.Grow` with the role and the buff bot of the
-settings a load would write), with the spells of its creation and those its learn plan calls a trip for by that level, and keeps everything it holds and wears. The new file says in its `grown` block that it was grown, from
-what and to what, with each spell learned and its level; a level off the kind's ladder, a level under a skill the source has trained and a skill the plan never trains (`TODO(dora-grow-skill)`) are refused by name.
-
-`-Item` first puts on items the source does not have, each by its weenie id and slot, from the world database's rows (`Add-CharacterFileItem`); what was worn there, or held in the same hand, goes to the main pack. A slot
-the item is not worn at and a level it needs are refused by name, any other wield requirement is said and left to the load's wear step (`TODO(dora-grow-wield)`), and the compare after a load skips the rows ACE adds to such
-an item in play.
+`character-file.ps1 grow` writes a new file of the same character at another level with no backend: the built headless host (`--dora-grow`, `DoraGrow`) gives it the sheet and the spells of its kind's growth plan
+(`BuildGrowth.Grow`), keeps what it holds, puts on the items `-Item` names from the world's rows, and refuses by name what no build could make. The `grown` block says what it was grown from, and the sheet is the plan's,
+not the one a climb reaches: a climb's spend caps each stat's part of a level and banks the rest, and a war mage's play also raises Arcane Lore, Magic Defense, Run and Jump and learns more spells than the plan.
 
 ### The wire: `item build`
 

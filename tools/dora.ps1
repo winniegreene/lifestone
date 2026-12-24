@@ -12,10 +12,10 @@
     here visits the buff bot; a load whose source file asks him for buffs does the same, by tells from her own account, and never banks with him (the owner, 2026-12-10).
 
 .PARAMETER Level
-    The level she is built to (1 to the top of the ladder of the kind her settings file names: plays_as).
+    The level she is built to, up to the top of the ladder of the kind her settings file names (plays_as). The host refuses a level with less experience than the Training Academy's exit gives.
 
 .PARAMETER Build
-    The build file (the dungeon fit's format); default: the model climber's starting attributes.
+    The build file (the dungeon fit's format); default: the starting attributes of the kind her settings file names (plays_as).
 
 .PARAMETER CopyOf
     A character's name: it is saved to a character file (tools\character-file.ps1 save: read-only SELECTs, cache\characters\<name>-<UTC stamp>.json) and that file is loaded as Dora, as -FromFile does (the owner, 2026-12-10;
@@ -143,7 +143,8 @@
     headless host or game by name (stale-build) before anything starts (docs/development.md, "The build stamp").
 
 .PARAMETER Plan
-    Prints the command lines and the refusals, and runs nothing.
+    Prints the command lines and the refusals, and starts neither her build nor the game. For a character file the headless host prints the whole plan too, or refuses the file by name (--dora-plan): it reads the file and
+    the dats and connects to nothing.
 
 .EXAMPLE
     pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -Plan
@@ -327,7 +328,7 @@ if ($Resolution -and $FullScreen) { Stop-Dora '-FullScreen draws at the screen''
 # Her settings file (docs/session.md section 220) beside her UserPreferences.ini: its [Settings] and [Display] decide where no switch of this launcher was given.
 $settingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$(if ($Settings) { $Settings } else { 'Dora' }).ini"
 if (-not $loading) {
-    # The game plays her by her file, and its level up job stops by name unless the file says plays_as = climber: her play keys are put there before it starts (her template when she has no file).
+    # The game plays her by her file, and its level up job stops by name when the file's plays_as names no ladder's kind: her play keys are put there before it starts (her template when she has no file).
     if ($Settings -and -not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
     try { $play = Set-DoraPlayKeys -Path $settingsPath -Template $playTemplate -PlanOnly:$Plan } catch { Stop-Dora $_.Exception.Message }
     foreach ($line in $play.Lines) { Write-Host "[dora] $line" }
@@ -387,6 +388,7 @@ function Set-DoraRunCopy([string] $Path) {
     $runCopy['load'] = [ordered]@{ createdWithBuffBot = $useBot; asked = $asName; name = $finalName; account = $Account; file = $FromFile }
     Set-Content -LiteralPath $Path -Value ($runCopy | ConvertTo-Json -Depth 32) -Encoding utf8NoBOM
 }
+$hostRead = ''
 if ($Plan -and $loading) {
     # The whole plan of the file is the host's, which builds it: read from the files and the dats, or refused by name as the build would refuse it. A host that is not this checkout's is not asked.
     Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
@@ -405,9 +407,10 @@ if ($Plan -and $loading) {
         }
         finally { Pop-Location; Remove-Item -LiteralPath $scratch -Recurse -Force }
         if ($hostExit -ne 0) { Stop-Dora "the host refuses the file (exit code $hostExit): its reason is above" }
+        $hostRead = ' but the headless host, which read the file offline and has ended'
     }
 }
-if ($Plan) { Write-Host '[dora] -Plan: nothing was started'; exit 0 }
+if ($Plan) { Write-Host "[dora] -Plan: nothing was started$hostRead"; exit 0 }
 
 # Her build runs the headless host with --no-build and her test the game with -NoBuild, so each build in place must be this checkout's (docs/development.md, "The build stamp").
 Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
