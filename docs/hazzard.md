@@ -23,7 +23,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
 | Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
 | Starter foci | War, Life | Item |
-| Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
+| Buffs of his or her own | the climber's lines | the same, without the wand's and those that serve only casts, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
@@ -602,10 +602,12 @@ ledger counts it by the shield's own id (`ArmourBuffLedger`).
 
 **When a pass begins.** Every caller asks one question first (`PassPays`): at home after the bot's round, on a trip, in the
 hunt between two fights, after a death. A wand is held and his packs have room for what comes off, a line is due, and the
-mana pays for every due line or is full. With no wand or no room he goes on without the lines, and the log and the panel say
-why. A pass casts what the mana at hand pays for and ends. It turns no stamina into mana, drinks nothing and rests for
-nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait until the pool is full again.
-It fills while he fights, and his weapon is not put away while it does.
+mana pays for every due line or is full. A line that stood this session and has run out waits for its own price alone: he
+fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
+why. A pass casts what the mana at hand pays for, what has run out first, and ends: when the 40 mana of a line on what he
+wears are not there, the 20 of one at the shield may be. It turns no stamina into mana, drinks nothing and rests for
+nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait. The pool fills while he
+fights, and his weapon is not put away for a line that still stands or was never cast while it does.
 
 **What is due.** A line is due while a piece it lands on would gain by it: the piece carries less than the level he would
 cast, or loses it within 300 s. What it carries is the stronger of an earlier cast and its own spell, for of one family the

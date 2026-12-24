@@ -93,6 +93,40 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
         Assert.False(HandsAside.Of(t.State).ManaSpent);
     }
 
+    /// <summary>
+    /// Three lines run out while his mana is short. Each is cast as soon as the mana pays for it alone, the one at the shield (20) while the one on what he wears (40) still waits, and no pass waits for the price of all three or for a full
+    /// pool. A line that was never cast still waits for that.
+    /// </summary>
+    [Fact]
+    public void A_line_that_has_run_out_is_cast_as_soon_as_the_mana_pays_for_it_alone()
+    {
+        var t = Rig(mana: 100, max: 100, [(Impenetrability, 2), (BludgeonBane, 2)]);
+        t.Run(t.Pass());
+        Assert.Equal(80, Casts(t).Sum(c => c.Mana)); // the shield's two at 20 and one on himself at 40
+        var first = Casts(t).Count;
+        Assert.True(t.While(_ => Mana(t) < 100, 600));
+        t.Tick(1_800); // a line stands 1,800 s
+        t.State.Self.Spellbook.Learn(CharacterRole.Fighter.Buffs.LineNamed(BladeBane)!.Spells[1].Id);
+        t.Caster.SetVitals(33, Stamina(t).Max);
+
+        Assert.True(Due(t));
+        t.Run(t.Pass());
+
+        Assert.Equal([20], Casts(t).Skip(first).Select(c => c.Mana));
+        Assert.True(HandsAside.Of(t.State).ManaSpent);
+        var spent = new List<uint>();
+        while (Casts(t).Count < first + 3)
+        {
+            Assert.True(t.While(_ => !Due(t), 300));
+            spent.Add(Mana(t));
+            t.Run(t.Pass());
+        }
+
+        Assert.Equal([20u, 40u], spent);
+        Assert.DoesNotContain(BladeBane, Casts(t).Select(c => c.Line));
+        Assert.Equal(Armed, t.Hands.Hands);
+    }
+
     /// <summary>The mana pays for the cheapest line and the pool is not full: whoever would begin a pass, nothing is cast and his hands keep what they hold.</summary>
     [Theory]
     [InlineData("pass")]
