@@ -108,7 +108,7 @@ public sealed partial class AutopilotScenario
         {
             var role = session.State.Policy.Role;
             _log.Warn(LogCategory, $"retreat: the way out cannot be made now: {why}: {role.Title} fights on and leaves when the health lasts it");
-            _story.Add(_clock, AutopilotPlain.FightsOnForNow(RecallWayOut.SecondsOf(role), role));
+            _story.Add(_clock, AutopilotPlain.FightsOnForNow(RecallWayOut.SecondsOf(role)));
         }
 
         if (!covered)

@@ -301,7 +301,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
             {
                 fought = true;
                 Log(string.Create(CultureInfo.InvariantCulture, $"{Name}: {name} stands {metres:0.#} m off: he fights back first, then goes home ({recall.Detail})"));
-                HomeWaits(Autopilot.AutopilotPlain.FightsBeforeHome(name, Vitals.RemedyTimes.Lifestone, S.State.Policy.Role));
+                HomeWaits(Autopilot.AutopilotPlain.FightsBeforeHome(name, Vitals.RemedyTimes.Lifestone));
                 var kills = FightBackKills;
                 foreach (var h in Catching(FightBackStanding(Name, "the way home", start: null, leaving: true), f => cannot = f))
                 {
@@ -317,7 +317,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
             {
                 _homeAnyway = true;
                 Log($"{Name}: /lifestone is sent whatever his health is: {cannot}");
-                HomeWaits(Autopilot.AutopilotPlain.GoesHomeAnyway(fought, S.State.Policy.Role));
+                HomeWaits(Autopilot.AutopilotPlain.GoesHomeAnyway(fought));
             }
         }
     }

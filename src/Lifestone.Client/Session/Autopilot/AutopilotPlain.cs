@@ -198,14 +198,14 @@ public static partial class AutopilotPlain
     /// <summary>The panel's words while the hands of a role that swings are swapped for its own buffs, or null when no swap is going on.</summary>
     /// <param name="move">What the swap is doing.</param>
     /// <param name="hands">The weapon and the shield it moves (<see cref="Fighter.HandsAside.InWords"/>).</param>
-    /// <param name="spent">True when they come back with buffs still due that his mana did not pay for.</param>
-    /// <param name="cut">True when they come back because something can attack him, with buffs still to cast.</param>
+    /// <param name="spent">True when they come back with buffs still due that the mana did not pay for.</param>
+    /// <param name="cut">True when they come back because something can attack, with buffs still to cast.</param>
     public static PlainNow? Hands(Fighter.HandsMove move, string hands, bool spent, bool cut) => move switch
     {
-        Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "His buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast his buffs."),
-        Fighter.HandsMove.Aside => new("Casting his buffs.", $"He takes {hands} back once they are cast.", null),
-        Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "His mana is spent, so he goes on with the buffs it paid for.", $"Took back {hands}: his mana paid for some of his buffs, and he goes on with those."),
-        Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack him here, so the rest of his buffs wait.", $"Took back {hands} with buffs still to cast: something could attack him."),
+        Fighter.HandsMove.PuttingAway => new($"Putting away {hands}.", "Her buffs are due, and no spell can be cast with a weapon or a shield in hand.", $"Put away {hands} to cast her buffs."),
+        Fighter.HandsMove.Aside => new("Casting her buffs.", $"She takes {hands} back once they are cast.", null),
+        Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "Her mana is spent, so she goes on with the buffs it paid for.", $"Took back {hands}: her mana paid for some of her buffs, and she goes on with those."),
+        Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack her here, so the rest of her buffs wait.", $"Took back {hands} with buffs still to cast: something could attack her."),
         Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
         _ => null,
     };
@@ -213,17 +213,17 @@ public static partial class AutopilotPlain
     /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>
     /// <param name="noCaster">True when no wand is held, false when the packs have no room for the weapon and the shield.</param>
     public static string NoPassWhy(bool noCaster) => noCaster
-        ? "He holds no wand, so he casts no buffs of his own until he has one."
-        : "His packs have no room for his weapon and his shield, so he casts no buffs of his own until they have.";
+        ? "She holds no wand, so she casts no buffs of her own until she has one."
+        : "Her packs have no room for her weapon and her shield, so she casts no buffs of her own until they have.";
 
     /// <summary>The why of going on without a pass whose buffs are due.</summary>
-    public const string BuffsUnpaidWhy = "His mana does not pay for the buffs that are due, so he goes on with the ones he has.";
+    public const string BuffsUnpaidWhy = "Her mana does not pay for the buffs that are due, so she goes on with the ones she has.";
 
     /// <summary>The why of going on without a pass that has nothing to cast.</summary>
-    public const string NoBuffDueWhy = "None of his buffs needs casting now.";
+    public const string NoBuffDueWhy = "None of her buffs needs casting now.";
 
     /// <summary>The why of a hunt that goes on while the buffs of a role that swings are due.</summary>
-    public const string BuffsWaitWhy = "Some of his buffs are off or running out. He casts them once nothing can attack him: it takes his weapon and shield out of his hands.";
+    public const string BuffsWaitWhy = "Some of her buffs are off or running out. She casts them once nothing can attack her: it takes her weapon and shield out of her hands.";
 
     /// <summary>A move in a player's words.</summary>
     /// <param name="f">The move's facts.</param>
@@ -355,7 +355,7 @@ public static partial class AutopilotPlain
                 return new("Going on without casting buffs.", goesOn, null);
 
             case StationKinds.Buff when f.Role is { CastsInTheField: false }:
-                return new("Seeing to his buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffMarginSeconds)
+                return new("Seeing to her buffs.", f.State == AutopilotState.Upkeep ? OwnRebuffWhy(f.RebuffDue, f.RebuffMarginSeconds)
                     : f.InGround ? "Getting ready to resume the hunt." : "Getting ready to leave for the hunt.", null); // the story tells it once his hands move (Hands)
 
             case StationKinds.Buff:
@@ -367,7 +367,7 @@ public static partial class AutopilotPlain
                 return new("Getting buffs from the buff bot.", "To renew her buffs before she leaves town.", "Went to the buff bot.");
 
             case StationKinds.HarmHeal:
-                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health, f.Role) : $"{Upper(His(f.Role))} health was low.", "Stopped to heal.");
+                return new("Healing up.", f.HealthPercent is { } health ? HealthFellTo(health) : "Her health was low.", "Stopped to heal.");
 
             case StationKinds.Bind:
                 return new("Binding to the lifestone.", "So she comes back here if she dies.", "Started binding to the lifestone.");
@@ -1015,9 +1015,8 @@ public static partial class AutopilotPlain
     /// <summary>Her rest to recharge a bar no potion or spell of hers can fill (the vitals policy's rest).</summary>
     /// <param name="bar">The bar: "health", "stamina" or "mana".</param>
     /// <param name="lying">True when she lies down for it.</param>
-    /// <param name="role">Whose words they are; null for the war mage's.</param>
-    public static string RestsFor(string bar, bool lying, CharacterRole? role = null) =>
-        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : $"resting on {His(role)} feet")}, only until {He(role)} has enough to go on.";
+    public static string RestsFor(string bar, bool lying) =>
+        $"Low on {bar} with nothing to restore it: {(lying ? "lying down to rest" : "resting on her feet")}, only until she has enough to go on.";
 
     /// <summary>A quest's fight ran her out of mana with no drink held and nothing attacking her: she rests until she can cast again, then fights on.</summary>
     /// <param name="lying">True when she lies down for it.</param>

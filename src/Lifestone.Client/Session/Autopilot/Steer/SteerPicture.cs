@@ -123,8 +123,8 @@ public static partial class SteerPicture
             w.WriteStartObject("dial");
             w.WriteString("mode", dial.Mode.ToString().ToLowerInvariant());
             w.WriteString("state", dial.State);
-            w.WriteString("decision", dial.LastDecision);
-            w.WriteString("next_trigger", dial.NextTrigger);
+            WriteSentence(w, state, "decision", dial.LastDecision);
+            WriteSentence(w, state, "next_trigger", dial.NextTrigger);
             w.WriteNumber("cycle", dial.Cycle);
             w.WriteString("job", dial.Job);
             WriteNullable(w, "seated_overlay", seatedOverlay);
@@ -638,7 +638,7 @@ public static partial class SteerPicture
             switch (section)
             {
                 case QueueSection:
-                    WriteQueueSheet(w, args.Orders);
+                    WriteQueueSheet(w, session.State, args.Orders);
                     break;
                 case "gear":
                     WriteGearSheet(w, session.State, args.Orders?.PolicyStore);
@@ -771,6 +771,9 @@ public static partial class SteerPicture
             }
         }
     }
+
+    /// <summary>A sentence about the character, in the words for its gender (<see cref="AutopilotVoice"/>).</summary>
+    private static void WriteSentence(Utf8JsonWriter w, GameState state, string name, string? sentence) => w.WriteString(name, AutopilotVoice.Of(sentence, state.Self.Qualities.Gender));
 
     private static void WriteNullable(Utf8JsonWriter w, string name, long? value)
     {

@@ -950,10 +950,11 @@ public sealed partial class AutopilotHost : Node
 
     /// <summary>
     /// Shows <paramref name="line"/> in the current game screen's chat as a local system line (never sent) and logs it; a screen with no chat logs that it was not shown. An <paramref name="answer"/> to what the
-    /// person typed is shown under <c>--clean-hud</c> too (<see cref="GameChat.Answer"/>).
+    /// person typed is shown under <c>--clean-hud</c> too (<see cref="GameChat.Answer"/>). Every line of the autopilot's own reaches the chat here, in the words for the character's gender (<see cref="AutopilotVoice"/>).
     /// </summary>
     internal static void ShowChat(RetailUiLayer? ui, string line, bool answer = false)
     {
+        line = AutopilotVoice.Of(line, ui?.Session?.State.Self.Qualities.Gender ?? 0);
         if (ui?.Screens?.Flow.CurrentScreen is GamePlayScreen { Chat: { } chat })
         {
             if (answer)

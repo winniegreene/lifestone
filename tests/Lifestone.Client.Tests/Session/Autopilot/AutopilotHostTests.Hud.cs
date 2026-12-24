@@ -12,6 +12,35 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// <summary>The autopilot HUD's words over the scripted run (docs/session.md section 212): a trip out and back is told in a player's words, and nothing the HUD shows reads as jargon.</summary>
 public sealed partial class AutopilotHostTests
 {
+    /// <summary>The panel, the inspector's lines and the status file go by the gender the server sent (ACE's Gender.cs: 1 a man, 2 a woman), whichever way the character plays. Not sent yet, it is "she".</summary>
+    /// <param name="gender">The server's gender, or null while it has not said.</param>
+    /// <param name="swordsman">The swordsman's role in place of the climber's.</param>
+    /// <param name="who">The word the sentences use.</param>
+    [Theory]
+    [InlineData(1, false, "he")]
+    [InlineData(1, true, "he")]
+    [InlineData(2, true, "she")]
+    [InlineData(null, false, "she")]
+    public void Every_word_of_the_panel_goes_by_the_gender_the_server_sent(int? gender, bool swordsman, string who)
+    {
+        var rig = new Rig(output, Den, new AutopilotOptions { TripAfterKills = 2, Minutes = 30, Level = 80 });
+        rig.Host.Toggle(rig.View);
+        Assert.True(rig.RunUntil(() => rig.World.Factory.Made.Any(s => s.Kind == StationKinds.Logistics) && rig.Fighting()));
+        rig.View.State.Policy = swordsman ? Policies.Swordsman() : rig.View.State.Policy;
+        if (gender is { } said)
+        {
+            rig.View.State.Self.Qualities.Ints[PlayerQualities.GenderProperty] = said;
+        }
+
+        var input = AutopilotHudFeed.Gather(rig.Host, rig.View) with { Attackers = 2 };
+        var view = AutopilotHudModel.Format(input);
+        var place = AutopilotPlain.Place(GroundCatalog.Get(Den).Name);
+        Assert.Equal(gender ?? 0, input.Gender);
+        Assert.Contains(view.Story, l => l.EndsWith($"Left {place}: {who} reached the town trip goal of 2 kills.", StringComparison.Ordinal));
+        Assert.Equal($"2 creatures are attacking {(who == "he" ? "him" : "her")}.", view.NowLines[^1]);
+        Assert.Contains(Enumerable.Range(0, rig.Host.Story.Count).Select(i => rig.Host.Story.Back(i).Text), l => l == $"Left {place}: she reached the town trip goal of 2 kills."); // as it is written
+    }
+
     [Fact]
     public void The_story_tells_why_she_left_the_ground_and_that_she_came_back_in_plain_words()
     {

@@ -89,7 +89,7 @@ public static class AutopilotHudModel
             story[i] = PlainNumbers.Ago(input.Now - entry.At) + "  " + entry.Text;
         }
 
-        return new AutopilotHudView(
+        var view = new AutopilotHudView(
             "Autopilot: " + ModeWord(input.Mode),
             heading,
             active ? NowLines(input) : [doing],
@@ -107,7 +107,18 @@ public static class AutopilotHudModel
             Notice = RareNotice(input.Rares, brief: false),
             ShortNotice = RareNotice(input.Rares, brief: true),
         };
+        return input.Gender != AutopilotVoice.Man ? view : view with
+        {
+            NowLines = Voiced(view.NowLines, input.Gender),
+            WhyLines = Voiced(view.WhyLines, input.Gender),
+            NextLines = Voiced(view.NextLines, input.Gender),
+            ProgressLines = Voiced(view.ProgressLines, input.Gender),
+            SuppliesLines = Voiced(view.SuppliesLines, input.Gender),
+            Story = Voiced(view.Story, input.Gender),
+        };
     }
+
+    private static IReadOnlyList<string> Voiced(IReadOnlyList<string> lines, int gender) => [.. lines.Select(line => AutopilotVoice.Of(line, gender))];
 
     /// <summary>The notice of the rare finds not yet clicked away: the one's name, or how many.</summary>
     private static string RareNotice(IReadOnlyList<string>? rares, bool brief) => rares switch

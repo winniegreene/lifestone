@@ -128,7 +128,7 @@ public sealed class AutopilotGroundRules
     /// </summary>
     public string? SwingQuestsTodo => Policy.Role.Attack == Mage.RoleAttack.Swing
         ? $"TODO(swing-quest-offers): no rule says yet which quests are for {Policy.Role.Title}, so every quest starts out as command: none runs by itself unless {File} says so, and an order runs any. "
-          + $"An order stops at the recall by spell, which {Policy.Role.Pronoun} does not learn, in {string.Join(", ", QuestCatalog.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Recall)).Select(q => q.Key))}"
+          + $"An order stops at the recall by spell, which he does not learn, in {string.Join(", ", QuestCatalog.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Recall)).Select(q => q.Key))}"
         : null;
 
     /// <summary>The grounds the committed or ranged ladder names (a rung's own ground or a live alternate) that the ladder may not take: held for the process (<see cref="NoteHolds"/>).</summary>

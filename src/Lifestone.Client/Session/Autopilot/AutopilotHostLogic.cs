@@ -138,7 +138,7 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         // The settings' defaults are the war mage's and a file for another role names that role's values, so one line makes a file hers and no other role's.
         var mend = asked == AutopilotPlaysAs.Climber || row is null
             ? null
-            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it and the rest of his values";
+            : $"set it aside and start from tools/templates/{AutopilotSettingsFile.FileName(row.Character)}, which has it and the rest of her values";
         if (policy.PlaysLadder)
         {
             return $"{plays} for {options.Climber}, and {options.GroundRules?.File ?? "the settings file given"} says {AutopilotSettingsFile.PlaysAsKey} = {AutopilotSettingsFile.Word(policy.PlaysAs)}, which is {policy.Role.Title}'s: {options.Climber}'s file must say {key} ({mend ?? "a first file from tools/templates has it"})";

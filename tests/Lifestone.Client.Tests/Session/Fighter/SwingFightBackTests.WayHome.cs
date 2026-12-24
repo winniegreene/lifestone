@@ -38,7 +38,7 @@ public sealed partial class SwingFightBackTests
         Assert.False(rig.Logged("/lifestone is sent whatever his health is"), rig.Tail(60));
         Assert.Equal(rig.Journey.Dungeon.Home.LifestoneCell, rig.Here.CellId);
         string[] fights = rungChange ? [AutopilotPlain.StopsToFight("Tusker Slave", walksUp: false)] : []; // the recall station says only its own
-        Assert.Equal([AutopilotPlain.FightsBeforeHome("Tusker Slave", RemedyTimes.Lifestone, rig.Session.State.Policy.Role), .. fights], told.Sentences);
+        Assert.Equal([AutopilotPlain.FightsBeforeHome("Tusker Slave", RemedyTimes.Lifestone), .. fights], told.Sentences);
     }
 
     /// <summary>The way home is put off by no more than the command's own motion with nobody in reach, and by one fight-back that kills nothing. Then the command goes out whatever his health is, and the player is told so.</summary>
@@ -65,8 +65,7 @@ public sealed partial class SwingFightBackTests
         Clean(rig);
         Assert.Single(Commands(rig));
         Assert.Single(rig.Log.Lines, l => l.Contains("/lifestone is sent whatever his health is: " + why, StringComparison.Ordinal));
-        var role = rig.Session.State.Policy.Role;
-        string[] said = [.. attacker ? [AutopilotPlain.FightsBeforeHome("Tusker Slave", RemedyTimes.Lifestone, role)] : Array.Empty<string>(), AutopilotPlain.GoesHomeAnyway(attacker, role)];
+        string[] said = [.. attacker ? [AutopilotPlain.FightsBeforeHome("Tusker Slave", RemedyTimes.Lifestone)] : Array.Empty<string>(), AutopilotPlain.GoesHomeAnyway(attacker)];
         Assert.Equal(said, told.Sentences);
         Assert.InRange(told.LongestSilence, 0, RemedyTimes.Lifestone + 5); // the wait for an attacker and the command's own motion are the longest
         Assert.Equal(attacker && !deaf, told.SentAfter > AutopilotWatchdogs.BaseSeconds(AutopilotState.Travel)); // the fight-back's own bound is longer than the travel state's

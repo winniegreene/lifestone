@@ -374,7 +374,7 @@ public sealed partial class AutopilotScenario
                 var role = session.State.Policy.Role;
                 if ((RestPolicy.Applies(session.State) || !role.CastsInTheField) && keeper.RestingFor is { } bar)
                 {
-                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.PostureOf(session.State) == RestPosture.Lie, role));
+                    _story.Add(_clock, AutopilotPlain.RestsFor(bar, RestPolicy.PostureOf(session.State) == RestPosture.Lie));
                 }
 
                 break;
