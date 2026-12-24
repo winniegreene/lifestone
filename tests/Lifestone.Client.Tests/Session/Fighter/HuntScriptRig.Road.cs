@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -9,6 +11,7 @@ using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Physics.World;
 using Lifestone.Data.World;
 using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared;
@@ -38,7 +41,7 @@ internal sealed partial class HuntScriptRig
         rig._road = road!;
         road!.Rig = rig;
         rig.Session.State.Policy = policy ?? Policies.Swordsman();
-        rig.Session.Actions.UseShots(new Floor(rig));
+        rig.Session.Actions.UseShots(new SeenFloor(rig));
         Assert.True(rig.RunUntil(() => road.Arrived, 60), rig.Tail());
         return rig;
     }
@@ -54,6 +57,28 @@ internal sealed partial class HuntScriptRig
     {
         var at = Here.Frame.Origin + new Vector3((float)east, (float)north, 0);
         return Here with { CellId = CellAt(at), Frame = Here.Frame with { Origin = at } };
+    }
+
+    /// <summary>The floor of a hunt, on which he also sees what stands behind nothing (<see cref="Passes"/>).</summary>
+    private sealed class SeenFloor(HuntScriptRig rig) : IShotCheck, IReachWorld
+    {
+        private readonly Floor _floor = new(rig);
+
+        public ShotBody Player => new(1.8f, BodyRadius, BodyRadius);
+
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => _floor.Check(session, spellId, target);
+
+        public ShotBody? Body(WorldObject o) => _floor.Body(o);
+
+        public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) => _floor.SweepPlayer(session, in from, in to);
+
+        public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => _floor.FloorUnder(session, in at);
+
+        public IReachWorld? ReachWorld(IGameSessionView session) => this;
+
+        public bool Clear(in CellFrame caster, in CellFrame target, uint wcid) => rig.Passes(caster.Origin, target.Origin);
+
+        public bool Chases(in CellFrame from, in CellFrame to, uint wcid) => rig.Passes(from.Origin, to.Origin);
     }
 
     /// <summary>The run, once he stands on the floor and the client has told the server that it is there.</summary>

@@ -36,6 +36,9 @@ internal sealed partial class Skirmish
 
     private bool Swings => S.State.Policy.Role.Attack == RoleAttack.Swing;
 
+    /// <summary>What a fight-back counts as its tries, in words.</summary>
+    private string Tries => Swings ? "run(s) of swings" : "cast(s)";
+
     /// <summary>The run of a fight-back whose role swings, or null for a role that casts.</summary>
     private SwingRun? BeginSwings()
     {

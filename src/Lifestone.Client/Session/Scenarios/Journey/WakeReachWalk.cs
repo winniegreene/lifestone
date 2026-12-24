@@ -593,7 +593,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         var metres = Vector2.Distance(her, group.Waker.Centre);
         var friends = group.Friends.Count == 0 ? "no friend wakes with it" : string.Join(", ", group.Friends.Select(f => string.Create(c, $"'{f.Creature.Name}' 0x{f.Creature.Guid:X8}")));
         var piece = whole is null ? string.Empty : $", a piece of the group of {whole}";
-        return string.Create(c, $"aggro: pull: she stops at the spot {spot.Why} and opens the fight on '{group.Waker.Name}' 0x{group.Waker.Guid:X8} {metres:0.0} m off with her bolt ({_reachWhy}); the group of {group.Count} ({friends}{piece}) is taken on her terms: {again.Why}; {plan.Groups.Count - 1} more group(s) ahead (M6 aggro reach, D145)");
+        return string.Create(c, $"aggro: pull: she stops at the spot {spot.Why} and opens the fight on '{group.Waker.Name}' 0x{group.Waker.Guid:X8} {metres:0.0} m off with {(S.State.Policy.Role.Attack == RoleAttack.Swing ? "his swings" : "her bolt")} ({_reachWhy}); the group of {group.Count} ({friends}{piece}) is taken on her terms: {again.Why}; {plan.Groups.Count - 1} more group(s) ahead (M6 aggro reach, D145)");
     }
 
     /// <summary>

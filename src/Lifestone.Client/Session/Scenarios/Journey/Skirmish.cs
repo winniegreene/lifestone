@@ -160,7 +160,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             kills++;
             Kills++;
             host.Counted(SkirmishTally.Kill);
-            Log($"fight-back: '{name}' 0x{guid:X8} is dead ({casts} cast(s) in this fight-back)");
+            Log($"fight-back: '{name}' 0x{guid:X8} is dead ({casts} {Tries} in this fight-back)");
             host.Killed(guid, name);
         }
 
@@ -271,7 +271,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             rejudged = false;
             if (S.Clock.Now - started - ExcusedSeconds > FightBackSeconds) // M6 14 fire dance: the dance's seconds are not the attacker's, nor the steps for a line
             {
-                var timedOut = string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8} still attacks after {FightBackSeconds:0} s of fight-back ({casts} cast(s), {kills} kill(s))");
+                var timedOut = string.Create(CultureInfo.InvariantCulture, $"'{name}' 0x{guid:X8} still attacks after {FightBackSeconds:0} s of fight-back ({casts} {Tries}, {kills} kill(s))");
                 if (!retreating && host.WayHomeShort() is { } unlasting)
                 {
                     Log($"fight-back: {timedOut}, but no way home begins under it now: {unlasting}: the fight goes on, and its bound begins again");

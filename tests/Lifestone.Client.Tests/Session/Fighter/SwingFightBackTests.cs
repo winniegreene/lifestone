@@ -248,6 +248,26 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
     }
 
     [Fact]
+    public void At_the_bound_of_a_fight_a_way_home_that_outlasts_his_health_is_not_begun_and_he_fights_on()
+    {
+        using var rig = On(Host.Trip, r =>
+        {
+            Slave(r, First, 1.5, health: 100_000);
+            r.AttacksPlayer(First);
+            r.Journey.Facts.WayHomeShort = _ => "his health is gone before the way home is over";
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Logged("no way home begins under it now"), 240), rig.Tail(60));
+        var swings = rig.Swings;
+        Assert.True(rig.RunUntil(() => rig.Swings > swings + 3, 20), rig.Tail(60));
+        Assert.False(rig.Logged("why=timeout"), rig.Tail(60));
+
+        rig.Journey.Facts.WayHomeShort = null; // now it lasts: the next bound begins the way home
+        Assert.True(rig.RunUntil(() => rig.Logged("why=timeout"), 240), rig.Tail(60));
+        Clean(rig);
+    }
+
+    [Fact]
     public void One_that_keeps_away_from_him_is_run_past_when_the_window_is_over()
     {
         using var rig = On(Host.Trip, r =>
