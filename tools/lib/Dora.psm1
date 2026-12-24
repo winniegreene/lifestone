@@ -258,10 +258,32 @@ function Get-DoraPlayKeys {
     return $keys
 }
 
+function Get-DoraCopyPlayKeys {
+    <#
+      The play keys (Get-DoraPlayKeys) of a loaded character's settings file: the source's own words, from its settings file (-SourceFile, as Read-AutopilotSettingsFile read it, or $null), else the kind its character file names
+      (-PlaysAs, the file's source.playsAs), else her template's. cheat_free and banks_with_buff_bot are hers whatever the source's file says: the server mod's verbs that build her are refused to a cheat-free character
+      (ClimberRefusal in PlayerTools.cs), and a copy never banks with the buff bot. Returns @{ Keys; Lines }, a line a key with whose word it is.
+    #>
+    param([Parameter(Mandatory)] [string] $Template, $SourceFile = $null, [string] $PlaysAs = '', [string] $Source = 'the source')
+    $keys = Get-DoraPlayKeys -Template $Template
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in @($keys.Keys)) {
+        $hers = @{ cheat_free = 'the server mod builds no cheat-free character'; banks_with_buff_bot = 'a copy never banks with the buff bot' }[$key]
+        if ($hers) { $lines.Add("[Settings] $key = $($keys[$key]) (hers, not ${Source}'s: $hers)"); continue }
+        $own = if ($SourceFile -and $SourceFile.Found -and $SourceFile.Settings.ContainsKey($key)) { [string]$SourceFile.Settings[$key] } else { '' }
+        $whose = "as ${Source}'s settings file has it"
+        if ($key -eq 'plays_as' -and $own -in '', 'other') { $own = $PlaysAs; $whose = "as ${Source}'s character file has it" } # other: a character with no ladder, which the level up job does not play
+        if ($own -and $own -ne 'other') { $keys[$key] = $own; $lines.Add("[Settings] $key = $own ($whose)") }
+        else { $lines.Add("[Settings] $key = $($keys[$key]) (her template's: $Source names none)") }
+    }
+    return @{ Keys = $keys; Lines = @($lines) }
+}
+
 function Set-DoraPlayKeys {
     <#
       Her settings file with her play keys (Get-DoraPlayKeys) in it, checked after it is written: a file she has is kept as it is but for those keys, set where they differ and added where they are missing; with none, her template is
-      copied (the first file of the live test character). The game plays her by this file (the level up job stops by name when it does not say plays_as = climber), so her launcher puts them there before the game starts. -PlanOnly writes nothing.
+      copied (the first file of the live test character). The game plays her by this file (the level up job stops by name when its plays_as names no ladder's kind), so her launcher puts them there before the game starts. A kind the
+      file names stays, so a file that says plays_as = fighter builds and plays her as a swordsman. -PlanOnly writes nothing.
       Returns @{ Lines } with a line for the change or for what stands.
     #>
     param([string] $Path, [string] $Template, [switch] $PlanOnly)
@@ -276,6 +298,7 @@ function Set-DoraPlayKeys {
     }
     else {
         $had = (Read-AutopilotSettingsFile -Path $Path).Settings
+        if ($had.ContainsKey('plays_as') -and $had['plays_as'] -ne 'other') { $keys['plays_as'] = $had['plays_as'] }
         $changed = @($keys.Keys | Where-Object { -not $had.ContainsKey($_) -or $had[$_] -ne $keys[$_] })
         if ($changed.Count -eq 0) { $lines.Add('play keys: stand: ' + (($keys.Keys | ForEach-Object { "$_ = $($keys[$_])" }) -join ', ')) }
         else {
@@ -293,4 +316,4 @@ function Set-DoraPlayKeys {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-DoraPlayKeys, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands
+Export-ModuleMember -Function Get-DoraPlayKeys, Get-DoraCopyPlayKeys, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands

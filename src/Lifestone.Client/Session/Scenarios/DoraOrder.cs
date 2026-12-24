@@ -98,7 +98,9 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         }
 
         lines.Add(string.Create(c, $"ground: '{Ground.Key}'; bound at the lifestone of {Ground.Home.Town}"));
-        lines.Add("buffs: none from the build: a file's character is as saved; they come from its play");
+        lines.Add("buffs: none from the build, whose character is as its file; in play " + (copy.CreatedWithBuffBot
+            ? $"the buff bot's {Policy.BuffBotRound.Key} round, {(Policy.BanksWithBuffBot ? "and it banks with him" : "and it never banks with him")}"
+            : "its own, with no buff bot"));
         return lines;
     }
 

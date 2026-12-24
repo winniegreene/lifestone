@@ -598,8 +598,8 @@ function New-CharacterFileSettings {
 }
 
 function Get-CharacterFileBotKeys {
-    # The settings keys about the buff bot a loaded character keeps as its source has them (AutopilotSettingsFile's BuffBotKey and TaperKeepWithBotKey, and the bot's portals' key).
-    return @('buff_bot', 'taper_keep_with_bot', 'koji_portals')
+    # The settings keys about the buff bot a loaded character keeps as its source has them (AutopilotSettingsFile's BuffBotKey, BuffBotWordKey and TaperKeepWithBotKey, and the bot's portals' key).
+    return @('buff_bot', 'buff_bot_word', 'taper_keep_with_bot', 'koji_portals')
 }
 
 Export-ModuleMember -Function Get-CharacterFileRowsNotSent, Get-CharacterFileRowsNotCompared, Get-CharacterFileTables, Get-CharacterFileSql, ConvertFrom-CharacterFileRows, ConvertFrom-LiveCharacterSnapshot, Read-CharacterSheet, Get-CharacterFileNotCarried, New-CharacterFile, ConvertTo-CharacterFileJson,
