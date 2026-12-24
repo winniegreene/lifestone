@@ -1533,7 +1533,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         SetState(state, why);
         _phaseStart = _clock;
         RecallDrinkForget();
-        return StartPhases(skipKeeper: (state == AutopilotState.Death && _unscripted) || (_retreating && state == AutopilotState.Travel) || _fightBack || _urgentRecall); // M6 6 F2: the retreat goes home before any keeper's pass; M6 7 BB: so does a fight with a hostile on her; M6 7 BD: and the urgent recall
+        return StartPhases(skipKeeper: (state == AutopilotState.Death && _unscripted) || (_retreating && state == AutopilotState.Travel) || _fightBack || _urgentRecall || PassGoesFirst(state)); // M6 6 F2: the retreat goes home before any keeper's pass; M6 7 BB: so does a fight with a hostile on her; M6 7 BD: and the urgent recall
     }
 
     /// <summary>The fight starts at once, no keeper's pass or health, mana or buff need before it, when a hostile is attacking her or in reach in the ground (D88; the fight's own emergency drain, dance and heal run under fire). Named in the log.</summary>
@@ -2891,7 +2891,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             KeeperLootFrame(session, fight, standing); // M6 14 recall unblock (m6-loot-hold) as narrowed by M6 sprint (m6-fightback-loot): a fight-back loots on her own ground; one that stands in for a travel or a trip opens no corpse
         }
 
-        if (fight.StopReason is not null)
+        if (fight.StopReason is not null && !PassStopTakenBack(session, fight))
         {
             return;
         }
@@ -3321,7 +3321,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private FightStopReason? UpkeepDue(IGameSessionView session)
     {
         var healthFloor = HealthFloorNow(session); // M5 7 F16 (D91): the ground's profile may say the fight never retreats for the health (0); M6 14 holding safety: the derived line where the place gives the facts
-        if (healthFloor > 0 && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) && max > 0 && health * 100.0 / max < healthFloor)
+        var rests = session.State.Policy.PullRest is { } own && own.HealthPercent >= healthFloor; // the role's rest before a pull is its heal in place
+        if (healthFloor > 0 && !rests && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) && max > 0 && health * 100.0 / max < healthFloor)
         {
             if (WayOutOn() && _hostiles is { } onHer && onHer.InReach(_clock, out var hostile))
             {
@@ -3375,6 +3376,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 refresh.RequestBuffRefresh(_buffOptions.RebuffMarginSeconds, _options.AggroReachMetres, detail);
             }
 
+            return null;
+        }
+
+        if (RestsFirst(session))
+        {
             return null;
         }
 

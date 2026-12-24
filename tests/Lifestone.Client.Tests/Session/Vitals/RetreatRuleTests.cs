@@ -61,6 +61,8 @@ public sealed class RetreatRuleTests
         Assert.Equal((true, "nothing-payable"), (Held(new RetreatRule(), empty).Retreat, Held(new RetreatRule(), empty).Why));
         Assert.True(new RetreatRule().Decide(empty with { RaceHeld = true, NextHitKills = true }).Retreat);
         Assert.True(new RetreatRule().Decide(empty with { Losing = true }).Retreat);
+        var alone = Held(new RetreatRule(), empty with { IncomingPerSecond = 0 }); // nothing hurts him: he lies down where he is
+        Assert.Equal((false, "clear"), (alone.Retreat, alone.Why));
     }
 
     [Fact]

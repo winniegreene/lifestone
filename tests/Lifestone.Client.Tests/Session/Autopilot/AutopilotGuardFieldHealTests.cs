@@ -162,6 +162,33 @@ public sealed class AutopilotGuardFieldHealTests
         Assert.Equal(new StaminaDrinks(12, 20, RemedyTimes.Drink(CombatModes.Melee).Whole), Remedies.StaminaDrinksOf(rig.Session.State, [], []));
     }
 
+    /// <summary>A kit gives a whole man nothing (<c>Healer.DoHealing</c>), and he uses none over his line. The race and the retreat count what it gives him on it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_race_of_a_whole_man_counts_the_kit_he_holds(bool kit)
+    {
+        var rig = new FieldHealRig(60, 60);
+        var (_, guard) = Make(kit ? rig.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 20) : rig);
+        var next = rig.Now;
+        rig.Run(5, () =>
+        {
+            if (rig.Now >= next)
+            {
+                next = rig.Now + 1;
+                rig.R.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.03, 2, 4, false, 0));
+            }
+
+            guard.Step(rig.Session, rig.Now, "travel");
+        });
+
+        Assert.True(guard.Race(rig.Session, rig.Now, out var race, out _));
+        Assert.Equal((60u, kit, kit), (race.Health, race.HealPaid, race.HealPerSecond > 0));
+        Assert.True(guard.AssessHeal(rig.Session, out var healPerSecond, out var payable));
+        Assert.Equal((race.HealPerSecond, kit), (healPerSecond, payable));
+        Assert.Empty(rig.Used);
+    }
+
     [Fact]
     public void Over_the_line_it_uses_nothing()
     {

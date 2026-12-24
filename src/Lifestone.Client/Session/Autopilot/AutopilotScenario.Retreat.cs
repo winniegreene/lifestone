@@ -226,8 +226,9 @@ public sealed partial class AutopilotScenario
         }
 
         var read = _hostiles?.Read(_clock) ?? default; // M6 7 Y: the recent hits, the fight's emergency's number
-        var loss = Math.Max(read.PerSecond, _guard?.MeasuredLoss(_clock) ?? 0); // the larger of the modelled and the measured, as the race reads it (LosingRace.Loss)
-        var input = new RetreatInput(share, loss, heal, nothing, aside, line, _clock) { NextHitKills = read.NextHitKills(health), Finishing = combat is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld, PackHeals = !session.State.Policy.Role.CastsInTheField };
+        var over = under && LossIsOver(session);
+        var loss = over ? 0 : Math.Max(read.PerSecond, _guard?.MeasuredLoss(_clock) ?? 0); // the larger of the modelled and the measured, as the race reads it (LosingRace.Loss)
+        var input = new RetreatInput(share, loss, heal, nothing, aside && !over, line, _clock) { NextHitKills = !over && read.NextHitKills(health), Finishing = combat is FightScenario { FinishingBolt: true }, Losing = losing, RaceHeld = !losing && raceHeld, PackHeals = !session.State.Policy.Role.CastsInTheField };
         var decided = _retreat.Decide(in input);
         if (_retreat.ChangedSince(in input, in decided))
         {
@@ -250,6 +251,10 @@ public sealed partial class AutopilotScenario
 
         return decided.Retreat;
     }
+
+    // The race's own reading (LosingRaceInput.LossIsOver): with none alive on him the next hit is a dead creature's, and he rests where he won instead of leaving
+    private bool LossIsOver(IGameSessionView session) =>
+        session.State.Policy.Role.HomeByCommand && _guard is { } guard && guard.Race(session, _clock, out var race, out _) && race.LossIsOver;
 
     private enum RetreatAction { Continue, Wait, Leave }
 

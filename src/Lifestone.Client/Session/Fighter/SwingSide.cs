@@ -21,6 +21,7 @@ public sealed class SwingSide(DatSet? dats, ILogSink log)
     private readonly Dictionary<uint, (double At, SwingAnswer Answer)> _read = [];
     private readonly Dictionary<uint, (double At, SwingPace? Pace)> _pace = [];
     private SwingChoice? _choice;
+    private bool _wandSaid;
 
     /// <summary>His swing at a creature of class <paramref name="wcid"/>, or at bare skin for 0.</summary>
     public SwingAnswer At(IGameSessionView session, uint wcid, double clock) =>
@@ -30,6 +31,18 @@ public sealed class SwingSide(DatSet? dats, ILogSink log)
     public SwingAnswer Now(IGameSessionView session, uint wcid, double clock)
     {
         ArgumentNullException.ThrowIfNull(session);
+        if (CombatModeGuard.Read(session.State) is { Caster: { } wand, Other: null })
+        {
+            if (!_wandSaid)
+            {
+                log.Info("swing", $"the {wand.Name} for his own buffs is in his hands: he takes his weapon before he swings");
+            }
+
+            _wandSaid = true;
+            return new SwingAnswer(null, null, null, "his wand is in his hands", []);
+        }
+
+        _wandSaid = false;
         _choice ??= new SwingChoice(dats, log, session.State.Policy.Swings.Margin);
         var answer = _choice.At(session.State, session.SkillTable, wcid);
         _read[wcid] = (clock, answer);

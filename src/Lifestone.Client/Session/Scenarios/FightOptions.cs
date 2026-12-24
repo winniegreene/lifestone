@@ -811,6 +811,9 @@ public interface IStoppableFight
     /// <param name="reason">Why.</param>
     void RequestStop(FightStopReason reason);
 
+    /// <summary>Takes back the stop asked for <paramref name="reason"/> while the fight has not come to its safe point; false when it was not asked for that, or is over.</summary>
+    bool WithdrawStop(FightStopReason reason) => false;
+
     /// <summary>
     /// M6 14 recall unblock (m6-loot-hold; live 2026-11-14 17:27:19 UTC: a corpse opened in the fight's last seconds held the Use lane her trip's recall waited on): from now on the fight opens no corpse. A loot in hand stands down
     /// (its walk cut, its open view closed), and the queued and put-off corpses are left for the next ground visit. Asked for a keeper's fight-back that stands in for a travel, a trip or a death station, or one off her ground

@@ -266,8 +266,9 @@ public sealed partial class FightScenario
 
             case PullRestStage.Resting:
                 // Every way out of the wait stands her first where she lies (RestPose, the rest policy's posture)
-                if (PullRestCutBy(session, clock, rule) is { } cut)
+                if ((PullRestCutHeld(session) ?? PullRestCutBy(session, clock, rule)) is { } cut)
                 {
+                    _pullRestCut = cut;
                     return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestCutNow(session, clock, q, cut);
                 }
 
@@ -598,6 +599,10 @@ public sealed partial class FightScenario
         _pullRestLookAt = clock + PullRestLookSeconds;
         return PullRestHostile(session, in here, rule, out var what, out _) ? what : null;
     }
+
+    // What cut the rest holds until he is on his feet: getting up takes more steps than one, and what is in sight is looked for only every PullRestLookSeconds.
+    // TODO(rest-cut-held): a mage who lies down gets up and lies down again in turn, until an attack comes.
+    private string? PullRestCutHeld(IGameSessionView session) => session.State.Policy.Role.CastsInTheField ? null : _pullRestCut;
 
     /// <summary>A hit or a creature cut the rest: she stands (M5 D88) and the fight goes on; the rest stays aside for <see cref="PullRestCutAsideSeconds"/> or until the next kill.</summary>
     private ScenarioStatus PullRestCutNow(IGameSessionView session, double clock, PlayerQualities q, string why)

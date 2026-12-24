@@ -633,6 +633,19 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
     }
 
+    /// <inheritdoc />
+    public bool WithdrawStop(FightStopReason reason)
+    {
+        if (_stopRequest != reason || !double.IsNaN(_fightEnd))
+        {
+            return false;
+        }
+
+        _stopRequest = null;
+        _log.Info(LogCategory, $"the fight is no longer asked to stop ({reason.Name}): it goes on");
+        return true;
+    }
+
     /// <summary>
     /// M6 14 recall unblock (m6-loot-hold): true for a stop after which she leaves the ground (a trip, a retreat, the stop's recall home): under it no corpse is opened, so the way out never waits behind a corpse's Use. The other stops
     /// (the quest's end, a trial's or a fight-back's end, a scripted death) keep the clean stop's rule: the loot in hand finishes first.

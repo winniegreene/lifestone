@@ -39,6 +39,7 @@ public sealed class AutopilotPlainStayingAliveTests
             (AutopilotPlain.FightsBeforeHome("Armored Tusker", RemedyTimes.Lifestone, him), "Attacked by an Armored Tusker on the way home. The lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting back first."),
             (AutopilotPlain.GoesHomeAnyway(fought: false, him), "Nothing in reach to fight: taking the lifestone command, though his health may not last it."),
             (AutopilotPlain.GoesHomeAnyway(fought: true, him), "Fighting back did not help: taking the lifestone command, though his health may not last it."),
+            (AutopilotPlain.WalksOutUnderAttack("the Redoubt", him), "Under attack, and his health would not last the lifestone command: walking out of the Redoubt instead."),
         ];
 
         Assert.All(moves, m => Assert.Equal(m.Wanted, m.Said));

@@ -58,7 +58,7 @@ public sealed class KillRate
     private long _actionsSeen = -1;
     private long _chatSeen = -1;
     private long _blowsSeen = -1;
-    private double _blowAt = double.NegativeInfinity;
+    private Blow _blow = new(0, string.Empty, 0, false, double.NegativeInfinity);
 
     /// <summary>The rate of the spells of <paramref name="spells"/> (their schools say which are War Magic).</summary>
     /// <param name="spells">The SpellTable's spells.</param>
@@ -141,7 +141,8 @@ public sealed class KillRate
         _chatSeen = chat.Total;
     }
 
-    // A swing counts as a bolt does: each blow is one try, its seconds are the time since the blow before it, and one the creature evaded is one it resisted. A pause longer than a try can take is no try's time.
+    // A swing counts as a bolt does: each blow is one try, its seconds are the time since the blow before it on the same creature, and one the creature evaded is one it resisted. A pause longer than a try can take is no try's time,
+    // and nor is the way from one creature to the next.
     private void ReadBlows(BlowLog? blows)
     {
         if (blows is null)
@@ -156,12 +157,12 @@ public sealed class KillRate
                 continue;
             }
 
-            if (blow.At - _blowAt <= MaxCastSeconds)
+            if ((blow.Creature, blow.Name) == (_blow.Creature, _blow.Name) && blow.At - _blow.At <= MaxCastSeconds)
             {
-                NoteCast(blow.At, blow.At - _blowAt);
+                NoteCast(blow.At, blow.At - _blow.At);
             }
 
-            _blowAt = blow.At;
+            _blow = blow;
             if (blow.Landed)
             {
                 NoteHit(blow.At, blow.Damage, blow.Name);

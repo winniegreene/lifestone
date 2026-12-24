@@ -50,6 +50,9 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
 
     /// <summary>The item's own spells (weenie_properties_spell_book).</summary>
     public IReadOnlyList<uint> Spells { get; init; } = [];
+
+    /// <summary>What the server says it is (ObjectDescriptionFlag): a healing kit, a drink.</summary>
+    public uint Flags { get; init; }
 }
 
 /// <summary>
@@ -125,6 +128,7 @@ internal sealed class HandsServer
                 {
                     Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Burden | WeenieHeaderFlags.StackSize | WeenieHeaderFlags.Value | (item.Coverage == 0 ? 0 : WeenieHeaderFlags.Priority),
                     WeenieClassId = item.Wcid,
+                    ObjectDescriptionFlags = item.Flags,
                     ContainerId = container ?? WorldActionRig.Player,
                     ValidLocations = (uint)item.Valid,
                     Burden = (ushort)item.Burden,

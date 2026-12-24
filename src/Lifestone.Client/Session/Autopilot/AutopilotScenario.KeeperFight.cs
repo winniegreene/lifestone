@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// pass in a fight and BB's keeper before a fight). In any state's keeper phase (<see cref="RunPhase.Vitals"/>, <see cref="RunPhase.Peace"/>) and any station's wait (<see cref="IStationWait"/>), on a ground, when a hit breaks the lull
 /// (<see cref="HostileWatch.Lull"/>: docs/autopilot-rules.md, "A lull means no hits"), the keeper stops at once (<see cref="VitalsKeeper.Halt"/>), she fights back (M5 D88) until the lull (<see cref="KeeperFightOver"/>), and the state resumes from its start
 /// (<see cref="KeeperResume()"/>). A creature that only stands near holds no state; one that hits her again is fought again. The trip's wait (<see cref="TripWaitsForLull"/>) and its urgent read (<see cref="TripUrgent"/>) ask the same lull.
-/// It stands down for what must not fight: the retreat's way home, the urgent recall, the recall before a stop, a death not yet handled, a scripted death (<see cref="GuardStandsDown"/>), the heal in place under the retreat line (the retreat rule decides),
+/// It stands down for what must not fight: the retreat's way home, the urgent recall, the recall before a stop, a death not yet handled, a scripted death (<see cref="GuardStandsDown"/>), a mage's heal in place under the retreat line (the retreat rule decides; his way home takes too long to be the answer to a hit),
 /// and a one-shot task, whose own fight-back is bounded (M6 6 FXM1: <see cref="TaskFightBackOver"/>; the task's stations fight back with their own legs). Every step is one line, <c>autopilot keeper:</c>.
 /// </summary>
 public sealed partial class AutopilotScenario
@@ -62,7 +62,7 @@ public sealed partial class AutopilotScenario
         hostile = string.Empty;
         if (_fightBackWait.Quiet(_hostiles, _clock)
             || _retreating || _urgentRecall || _finalStop is not null || _deathSeen || (_state == AutopilotState.Fight && _fightBack) || GuardStandsDown(_state, _unscripted, SawDeath(_deathTally))
-            || _options.Task.Kind != AutopilotTaskKind.Job || (_healOnly && UnderRetreatLine(session))
+            || _options.Task.Kind != AutopilotTaskKind.Job || (_healOnly && session.State.Policy.Role.CastsInTheField && UnderRetreatLine(session))
             || session.State.Self.Travel != SelfTravel.Present || Classify(session.State, _ground) != AutopilotPlace.Ground)
         {
             return false;
@@ -207,7 +207,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool KeeperFightOver()
     {
-        if (_keeperBack is not { } back || _hostiles is null || !_fightBackWait.Quiet(_hostiles, _clock))
+        if (_keeperBack is not { } back || _hostiles is null || !_fightBackWait.Quiet(_hostiles, _clock) || FightBackGoesOn(back.State))
         {
             return false;
         }

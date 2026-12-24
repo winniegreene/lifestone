@@ -3,6 +3,7 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
+using Lifestone.Data.Animation;
 
 namespace Lifestone.Client.Session.Contracts;
 
@@ -408,7 +409,7 @@ public sealed partial class MoveIntents : IRunByDefaultSource
     /// True for a key that moves the body until it is released: the walks, turns and sidesteps retail books in a list
     /// (<c>CommandInterpreter::WhichList</c>, 11.6096 0x006B4890). A stance, a posture and the stop key are over at the press.
     /// </summary>
-    private static bool StaysHeld(uint command) => (command & Lifestone.Data.Animation.MotionCommands.ToggleMask) != 0;
+    private static bool StaysHeld(uint command) => (command & MotionCommands.ToggleMask) != 0;
 
     /// <summary>
     /// The kill switch engaged: releases every command automation started and has not stopped, the run and sidestep holds
