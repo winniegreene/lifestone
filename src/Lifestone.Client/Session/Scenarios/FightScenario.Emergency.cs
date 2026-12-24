@@ -274,13 +274,16 @@ public sealed partial class FightScenario
             return stamina.Step(session, clock, default, StaminaPlace);
         }
 
-        if (EmergencyWanted(session, clock, out _, out _, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock))) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
+        if (HealthCalls(session, clock, in read, out _, out _) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
         {
             return true;
         }
 
-        return FieldStaminaStep(session, clock, stamina);
+        return StaminaCalls(session, clock, stamina, out _, out _) && (EmergencyPreempts(session, clock) || stamina.Step(session, clock, default, StaminaPlace));
     }
+
+    private bool HealthCalls(IGameSessionView session, double clock, in IncomingRead read, out uint health, out uint healthMax) =>
+        EmergencyWanted(session, clock, out health, out healthMax, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)));
 
     /// <summary>What his pack restores his health and his stamina with. Each call asks the server for one more thing it has not described yet, so a rest and a choice of target read the pack before a fight needs it.</summary>
     private (FieldHeal Health, FieldHeal Stamina) Remedies(IGameSessionView session, double clock)
@@ -300,12 +303,12 @@ public sealed partial class FightScenario
     /// <summary>True while a kit or a drink is in his hands.</summary>
     private bool RemedyInHand => _fieldHeal is { Pending: true } || _fieldStamina is { Pending: true };
 
-    /// <summary>The stamina of a role that casts nothing in the field: a stamina kit or a stamina drink of the pack before it is gone (<see cref="StaminaNeed"/>).</summary>
-    private bool FieldStaminaStep(IGameSessionView session, double clock, FieldHeal pack)
+    /// <summary>The stamina of a role that casts nothing in the field calls for a stamina kit or a stamina drink of the pack before it is gone (<see cref="StaminaNeed"/>).</summary>
+    private bool StaminaCalls(IGameSessionView session, double clock, FieldHeal pack, out uint stamina, out uint staminaMax)
     {
+        stamina = staminaMax = 0;
         var attacks = _attacksOnHim.PerSecond(clock, _tally.HitsTaken + _tally.Evades);
-        var q = session.State.Self.Qualities;
-        if ((SwingNow is null && attacks <= 0) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
+        if ((SwingNow is null && attacks <= 0) || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out stamina, out staminaMax))
         {
             return false;
         }
@@ -313,7 +316,7 @@ public sealed partial class FightScenario
         var seconds = pack.SecondsToGive(session, stamina, staminaMax);
         var left = _target != 0 && session.State.Objects.TryGet(_target, out var it) && it.Health is { } share ? Math.Clamp(share, 0, 1) : 1;
         var input = new StaminaNeedInput(stamina, staminaMax, SwingNow?.Choice?.Stamina ?? LeastSwingCost, SwingNow?.Choice?.Clock.Seconds ?? 0, SwingNow?.Kill is { } kill ? kill.Swings * left : double.NaN, attacks, seconds);
-        return StaminaNeed.Decide(in input) != StaminaCall.Enough && (EmergencyPreempts(session, clock) || pack.Step(session, clock, default, StaminaPlace));
+        return StaminaNeed.Decide(in input) != StaminaCall.Enough;
     }
 
     /// <summary>The least a swing takes (<see cref="SwingMath.Stamina"/>).</summary>
@@ -707,6 +710,11 @@ public sealed partial class FightScenario
     /// <summary>A walk is on and the emergency holds with a tusker in reach: the walk is dropped and the fight chooses again (the emergency drain outranks the walk). True when it dropped.</summary>
     private bool EmergencyDropsWalk(IGameSessionView session, double clock)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return RemedyDropsWalk(session, clock);
+        }
+
         if (!EmergencyWanted(session, clock, out _, out _) || EmergencyLevelIndex() < 0 || session.State.Self.Position is not { } here || !session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
         {
             return false;
@@ -719,6 +727,24 @@ public sealed partial class FightScenario
 
         _walk?.Abandon();
         _log.Info(LogCategory, "emergency: the walk is dropped; a tusker is in reach with a clear line");
+        _phase = Phase.Choose;
+        return true;
+    }
+
+    /// <summary>The same for a role that casts nothing in the field, whose heal needs no creature: the walk is dropped for the kit or the drink he would use now. With none he walks on.</summary>
+    private bool RemedyDropsWalk(IGameSessionView session, double clock)
+    {
+        var (heal, stamina) = Remedies(session, clock);
+        var read = Picker.Rates.Read(clock);
+        var use = HealthCalls(session, clock, in read, out var now, out var max) && !heal.Aside(clock) ? heal.Look(session, now, max, in read).Use : null;
+        use ??= StaminaCalls(session, clock, stamina, out now, out max) && !stamina.Aside(clock) ? stamina.Look(session, now, max, default).Use : null;
+        if (use is not { } remedy)
+        {
+            return false;
+        }
+
+        _walk?.Abandon();
+        _log.Info(LogCategory, $"emergency: the walk is dropped for the {remedy.Name}");
         _phase = Phase.Choose;
         return true;
     }

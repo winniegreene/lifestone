@@ -372,6 +372,8 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
   large share of a small health (`HitsInFront`).
+- **A leg of the hunt's tour** is dropped for the kit or the drink he would use now, as a mage's is for a drain in reach
+  (`EmergencyDropsWalk`). With an empty pack he walks on.
 
 What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
 in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
