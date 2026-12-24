@@ -192,8 +192,9 @@ wield, and the best shield. The start audit, a recovery, a death, the worn resto
 
 **The Academy's two oils are used at the end of his first journey** (`OilCraft`), on the dirk and then on the wand. The
 crafts are recipes 2465 and 2470 (SELECT `recipe` with `cook_book`, source 12711): no skill, no difficulty, and the oil and
-the weapon are used up. A craft that fails is named, and he goes on with the dirk he has. A mage's oil is used on her first
-town trip.
+the weapon are used up. The server refuses a craft while he is busy (`RecipeManager.cs` 45), and the last piece he lifts from
+the chest keeps him busy for 0.73 s. So the use waits for that, and a busy answer gets one more. A craft that fails is named,
+and he goes on with the dirk he has. A mage's oil is used on her first town trip.
 
 | Weapon | A hit | Weapon time | Swing speed at Quickness 10 | Mean hit times speed |
 |---|---|---|---|---|

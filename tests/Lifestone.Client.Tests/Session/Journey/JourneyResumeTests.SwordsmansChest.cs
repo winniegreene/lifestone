@@ -14,7 +14,7 @@ namespace Lifestone.Client.Tests.Session.Journey;
 /// <summary>The swordsman at the starting chest with everything the Academy leaves him with: the plate in the robe's place, what he carries at each step, and the two oils after it.</summary>
 public sealed partial class JourneyResumeTests
 {
-    private const uint Oil = 0x80000D40, OilTwo = 0x80000D41, Boots = 0x80000D42, Coat = 0x80000D43, RobeGuid = 0x80000D56;
+    private const uint Oil = 0x80000D40, OilTwo = 0x80000D41, Boots = 0x80000D42, Coat = 0x80000D43, RobeGuid = 0x80000D56, Stone = 0x80000D57;
     private const uint StrengthSelfTwo = 1328, StrengthOtherSeven = 2086;
 
     /// <summary>The plate of the chest (<see cref="SwordsmanSheet.Plate"/>) and its trinket.</summary>
@@ -61,7 +61,8 @@ public sealed partial class JourneyResumeTests
                 }
 
                 World.Piece(RobeGuid, Robe, "Pathwarden Robe", 0x17F00, 0x200, 200, inChest: true);
-                World.Rig.ChestOpens(World.Chest, [.. Plate.Select(p => p.Guid), RobeGuid]);
+                World.Piece(Stone, 4616, "Great Mana Stone", 0, 0, 50, inChest: true); // the last lift, with no wield after it: the oil comes right behind
+                World.Rig.ChestOpens(World.Chest, [.. Plate.Select(p => p.Guid), RobeGuid, Stone]);
             };
             World.Rig.OnRecipe = Craft;
             Weigh();
@@ -83,7 +84,10 @@ public sealed partial class JourneyResumeTests
         /// <summary>The weenie class of the target whose craft the server answers with nothing.</summary>
         public uint MakesNothing { get; init; }
 
-        /// <summary>The targets an oil was used on, in order.</summary>
+        /// <summary>How many of the next crafts the server answers as busy, with nothing of the client's own to show why.</summary>
+        public int BusyAnswers { get; set; }
+
+        /// <summary>The targets an oil was used on, in order, a refused use too.</summary>
         public List<uint> Crafts { get; } = [];
 
         public PathwardenRun Play()
@@ -91,11 +95,15 @@ public sealed partial class JourneyResumeTests
             var context = World.Rig.Context();
             context.Facts.BuffBotOn = () => BotOn;
             var run = new PathwardenRun(context, QuestCatalog.Get("pathwarden"));
-            Status = World.Rig.Run(run, pump: () =>
+            Status = World.Rig.Run(run, dt: 0.05, pump: () => // fine enough to send the oil inside a pick-up's return motion
             {
                 World.Serve();
                 Hands.Pump();
                 Weigh();
+                if (_lifts != (_lifts = World.Rig.Events.Count(e => e.StartsWith("pick-up:", StringComparison.Ordinal))))
+                {
+                    _busyUntil = World.Rig.Now + 0.25 + 0.733; // the rig's answer to the lift, then ACE's EnqueuePickupDone over the human motion table
+                }
             }).Status;
             return run;
         }
@@ -114,6 +122,11 @@ public sealed partial class JourneyResumeTests
             if (source is Oil or OilTwo)
             {
                 Crafts.Add(target);
+                if (World.Rig.Now - 0.5 < _busyUntil || BusyAnswers-- > 0) // the rig hands the use over 0.5 s after its send; ACE's RecipeManager.cs:45
+                {
+                    World.Rig.R.UseDone(WeenieErrorText.YoureTooBusy);
+                    return;
+                }
             }
 
             if (source is Oil or OilTwo && State.Objects.TryGet(target, out var o) && o.Weenie.WeenieClassId != MakesNothing && State.Policy.Role.OilCrafts.FirstOrDefault(c => c.Target == o.Weenie.WeenieClassId) is { } craft)
@@ -150,12 +163,14 @@ public sealed partial class JourneyResumeTests
             AceM3Writers.MagicUpdateEnchantment(p, s, new AceEnchantment((ushort)spell, 1, 1, 0, power, 0, 3600, p, 0f, 0f, 0.0, 0x2000000 | 0x8000 | 0x1000 | 0x1, 1, points, 0)));
 
         private int _burden = -1;
+        private int _lifts;
+        private double _busyUntil;
         private bool _hauberk;
     }
 
     /// <summary>
     /// His load at each step, by the world database's burdens: the starter pack 1,410 (<see cref="SwordsmanSheet"/>), what the Jump skill's gear leaves him 65, the two oils 10 and the clothes he wears 147 make 1,632 once the coat and the
-    /// boots are shed; the plate and the trinket add 6,600. The capacity is 150 a point of Strength (Player_Inventory.cs <c>GetEncumbranceCapacity</c> @95ef426d): 115 with the hauberk's own Strength line, 140 under the buff bot's, the stronger one.
+    /// boots are shed; the plate and the trinket add 6,600 and the mana stone 50. The capacity is 150 a point of Strength (Player_Inventory.cs <c>GetEncumbranceCapacity</c> @95ef426d): 115 with the hauberk's own Strength line, 140 under the buff bot's, the stronger one.
     /// </summary>
     [Theory]
     [InlineData(false, "17250 (Strength 115)", "off")]
@@ -166,9 +181,9 @@ public sealed partial class JourneyResumeTests
         var run = v.Play();
 
         Assert.True(v.Status == ScenarioStatus.Succeeded, v.Log);
-        Assert.Contains($"form=armour load={(botsLines ? 39 : 47)}% bot_first={botFirst} ", run.VerdictFields(), StringComparison.Ordinal);
+        Assert.Contains($"form=armour load={(botsLines ? 39 : 48)}% bot_first={botFirst} ", run.VerdictFields(), StringComparison.Ordinal);
         Assert.Contains("worn=6/6 blocked=0", run.VerdictFields(), StringComparison.Ordinal);
-        Assert.Equal([4132, 6132, 6732, 7632, 8172, 8232, 8232], v.Loads.Select(l => int.Parse(l.Split("burden ")[1].Split(' ')[0], CultureInfo.InvariantCulture)));
+        Assert.Equal([4132, 6132, 6732, 7632, 8172, 8232, 8282], v.Loads.Select(l => int.Parse(l.Split("burden ")[1].Split(' ')[0], CultureInfo.InvariantCulture)));
         Assert.All(v.Loads, l => Assert.Contains($" of the capacity {capacity}: ", l, StringComparison.Ordinal));
         Assert.All(v.Loads, l => Assert.Contains("run modifier 1.00 (raw Strength 100)", l, StringComparison.Ordinal));
         Assert.All(Plate, p => Assert.True(v.World.Wears(p.Guid), p.Name));
@@ -177,8 +192,24 @@ public sealed partial class JourneyResumeTests
         // The dirk first, then the wand with the second oil: the hands stay empty, the start audit fills them
         Assert.Equal([v.Dirk, v.Wand], v.Crafts);
         Assert.Equal("Academy Dirk, Academy Wand, Foci of Artifice, Handy Healing Kit, Lead Scarab, Prismatic Taper, Round Shield", v.Hands.Held);
+        Assert.Contains(Stone, v.State.Self.Inventory.Pack.Select(e => e.Guid));
         Assert.Equal(string.Empty, v.Hands.Hands);
         Assert.EndsWith("; it stays in the pack (m6-academy-oil)", v.Lines("gear: academy oil: check after: ")[1], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, "Academy Dirk")]
+    [InlineData(2, "Training Dirk")]
+    public void A_busy_answer_gets_the_oil_used_once_more_and_no_more(int refusals, string dirk)
+    {
+        var v = new Visit(Policies.Swordsman()) { BusyAnswers = refusals };
+        v.Play();
+
+        Assert.True(v.Status == ScenarioStatus.Succeeded, v.Log);
+        Assert.Equal([v.Dirk, v.Dirk, v.Wand], v.Crafts);
+        Assert.Contains(dirk, v.Hands.Held, StringComparison.Ordinal);
+        Assert.Contains("Academy Wand", v.Hands.Held, StringComparison.Ordinal);
+        Assert.Single(v.Lines("gear: academy oil: recovery=use-after-busy: "));
     }
 
     [Fact]

@@ -16,6 +16,9 @@ public abstract partial class StationLeg
     /// <summary>The wait for the made item to show in the pack after the use (Lifestone's own: the craft's ClapHands motion and the created object's 0xF745).</summary>
     private const double OilArrivalSeconds = 5;
 
+    /// <summary>The longest wait for the server to end the action before the use (Lifestone's own bound): a pick-up from the chest holds the player busy for 0.73 s after it is confirmed.</summary>
+    private const double OilFreeSeconds = 5;
+
     /// <summary>The targets an oil was used on this run, or was found refused for: each is tried once a run.</summary>
     private readonly HashSet<uint> _oilsTried = [];
 
@@ -92,8 +95,21 @@ public abstract partial class StationLeg
             }
         }
 
-        var use = S.Actions.UseWithTarget(oil, target, ActionSource.Automation);
-        yield return use;
+        ActionHandle use;
+        for (var again = false; ; again = true)
+        {
+            // ACE refuses a craft while the player is busy (RecipeManager.cs:45), and a pick-up's return motion keeps him so (Player.EnqueuePickupDone)
+            foreach (var h in Until(() => S.Actions.UseBusyReason is null, OilFreeSeconds)) { yield return h; }
+            use = S.Actions.UseWithTarget(oil, target, ActionSource.Automation);
+            yield return use;
+            if (again || use.Outcome is not { Code: WeenieErrorText.YoureTooBusy })
+            {
+                break;
+            }
+
+            LogOil($"recovery=use-after-busy: the server was busy with the action before ({Describe(use)}): the oil is used once more when it is free");
+        }
+
         foreach (var h in Until(() => HeldOf(craft.Made).Count != 0, OilArrivalSeconds)) { yield return h; }
 
         var made = HeldOf(craft.Made).FirstOrDefault();
