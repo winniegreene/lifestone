@@ -5,7 +5,6 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.Threat;
 using Lifestone.Client.World;
 using Lifestone.Data.World;
 

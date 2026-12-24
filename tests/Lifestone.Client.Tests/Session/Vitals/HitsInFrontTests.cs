@@ -1,6 +1,5 @@
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Data.World;
 
 namespace Lifestone.Client.Tests.Session.Vitals;
 

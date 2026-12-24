@@ -6,7 +6,6 @@ using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Tests.Session.Contracts;
 using Lifestone.Client.Tests.Session.Vitals;
 
 namespace Lifestone.Client.Tests.Session.Mage;

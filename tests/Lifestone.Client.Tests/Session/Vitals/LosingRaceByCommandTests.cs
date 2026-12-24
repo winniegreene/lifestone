@@ -145,6 +145,30 @@ public sealed class LosingRaceByCommandTests
         Assert.True(LosingRace.Forecast(in input).Lost); // before a fight it still counts as one too many
     }
 
+    /// <summary>Two are on him, and nobody has measured the kind of the second. With one more thrust for the first he fells it before he thinks of leaving. A way home begun now has both on him, and its price says so.</summary>
+    [Theory]
+    [InlineData(24, "fights-on")]
+    [InlineData(240, "lost")]
+    public void He_fells_the_next_one_before_he_leaves(double left, string verdict)
+    {
+        var input = At(120, CharacterRole.Fighter) with
+        {
+            IncomingPerSecond = 6,
+            HealPerSecond = 0,
+            HealPaid = false,
+            Attackers = 2,
+            AttackersHealth = null,
+            KillPerSecond = null,
+            BoltSeconds = 1.467,
+            Each = new RaceAttacker[] { new(1, "Tusker Crimsonback", left, 0, 24, 5), new(2, "Tusker Guard", double.NaN, 0, 24, 1) },
+        };
+        var answer = LosingRace.Decide(in input);
+        Assert.Equal(verdict, LosingRace.Verdict(in answer));
+        Assert.Equal((false, verdict is "lost"), (answer.LivesThrough, answer.Lost));
+        Assert.Equal((6 * RemedyTimes.Lifestone) + 8, answer.WayOutTakes, 6);
+        Assert.Equal(verdict is not "lost", LosingRace.Words(in input, in answer).Contains("he stays: the next to fall goes first", StringComparison.Ordinal));
+    }
+
     /// <summary>What his health still shows falling after the last attacker's death is over, and he rests where he is. With no attacker's hit in it the loss goes on, and he leaves.</summary>
     [Theory]
     [InlineData(0.3, false)]

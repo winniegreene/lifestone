@@ -4,7 +4,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
-using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;

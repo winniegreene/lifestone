@@ -289,7 +289,7 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// <summary>With the heals he has he lives to the last kill as the fight goes on average (<see cref="StaminaWalk.FallsAt"/>), whatever a way out would need. Read only for one that binds the hands.</summary>
     public bool LivesToTheEnd { get; init; }
 
-    /// <summary>He stays, for he lives through it: his heals hold, or he lives to the last kill, or the kills about to land save him. Read only for a way out that binds the hands.</summary>
+    /// <summary>He stays, for he lives through it: his heals hold, or he lives to the last kill. Read only for a way out that binds the hands.</summary>
     public bool LivesThrough { get; init; }
 
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
@@ -318,6 +318,8 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
 /// <item><b>Lost</b> when she does not kill first and either she is falling and out of time (<see cref="RecallWayOut.LeaveLine"/>: one more cast would leave her no time to get out, whatever heal she could sustain, as the heal she could
 /// cast is not the heal she is casting), or she is losing and the kills outlast her health at the net loss too. Live 06:17:07 to 06:17:11.9 UTC: 122 to 50 over one resisted drain and the retry's second. The net loss assumes her heals
 /// keep pace beside her bolts; a held race is read again at every pick, and the time she spends bolting is at the full incoming, so a race held at one pick can be lost at the next.</item>
+/// <item><b>A way home that binds the hands</b> (<see cref="LosingRaceInput.WayOutBinds"/>, /lifestone): <see cref="Decide"/> keeps him in a fight he lives through and lets him fell the one that is about to fall; from any other he
+/// goes while his health still pays for the motion with all of them on him (<see cref="RecallWayOut.GoesHomeAt"/>), and once it no longer does he fights on (docs/hazzard.md).</item>
 /// </list>
 /// The caller hands over to the leave (the survival layer's, or the autopilot's retreat by Lifestone Recall) only while the recall is paid; the guard heals on otherwise, and says so.
 /// </summary>
@@ -344,9 +346,14 @@ public static class LosingRace
     /// </summary>
     private static LosingRaceAnswer ByCommand(in LosingRaceInput i, in LosingRaceAnswer a, double loss)
     {
-        if (a.HealHolds || a.LivesToTheEnd || a is { NearKills: > 0, Lost: false }) // with the next to fall the answer is the survivors' already
+        if (a.HealHolds || a.LivesToTheEnd)
         {
             return a with { Lost = false, OutOfTime = false, Held = a.Losing && !a.KillsFirst, LivesThrough = true };
+        }
+
+        if (a is { NearKills: > 0, Lost: false }) // he fells the next one first: the motion costs less with fewer on him, and the race is asked again then
+        {
+            return NotYet(in a);
         }
 
         var health = double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth;
@@ -423,7 +430,7 @@ public static class LosingRace
         var b = Read(in after);
         var then = b.Lost ? "still lost on the survivors" : "the race is not lost";
         var said = string.Create(CultureInfo.InvariantCulture, $"{words}; the incoming drops to the survivors' {survivors:0.#}/s (of {incoming:0.#}/s) at health {left} after {casts} more cast(s) ({spent:0.0} s): {Verdict(in b)}: {then}");
-        return b.Lost ? a with { NearKills = near, NearWords = said } : b with { NearKills = near, NearWords = said };
+        return (b.Lost ? a : b) with { NearKills = near, NearWords = said, WayOutTakes = a.WayOutTakes, GoesHomeAt = a.GoesHomeAt }; // a way home begun now has them all on him
     }
 
     /// <summary>
@@ -640,7 +647,7 @@ public static class LosingRace
     {
         var c = CultureInfo.InvariantCulture;
         var health = double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth;
-        var why = a.HealHolds ? "the heal keeps up" : a.LivesToTheEnd ? "on average he lives to the last kill" : a.NoWayOut ? "it takes more than he has" : null;
+        var why = a.HealHolds ? "the heal keeps up" : a.LivesToTheEnd ? "on average he lives to the last kill" : a.NoWayOut ? "it takes more than he has" : a is { NearKills: > 0, Lost: false } ? "the next to fall goes first" : null;
         var peace = i.InPeace is { PerSecond: > 0 } blows ? string.Create(c, $" ({blows.PerSecond:0.##}/s in peace mode, {blows.AtNone:0.##}/s with no stamina, a largest hit of {blows.LargestHit:0})") : string.Empty;
         return health > a.GoesHomeAt ? string.Empty
             : string.Create(c, $"; the motion of /lifestone takes {a.WayOutTakes:0} of his health{peace}, so from a fight he will not live through he goes at {a.GoesHomeAt:0} or under{(why is null ? string.Empty : ": he stays: " + why)}");

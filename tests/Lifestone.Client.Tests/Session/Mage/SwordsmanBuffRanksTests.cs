@@ -4,7 +4,6 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Lifestone.Net.Messages;

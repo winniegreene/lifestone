@@ -1,7 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared.Net;

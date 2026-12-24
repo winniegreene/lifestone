@@ -7,7 +7,6 @@ using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
-using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 

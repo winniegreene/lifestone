@@ -1,4 +1,3 @@
-using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -8,7 +7,6 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
-using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;

@@ -5,7 +5,6 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Vitals;
-using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.World;
 using Lifestone.Net.Messages;
@@ -105,7 +104,7 @@ internal sealed partial class SwordsmanHour
     /// <summary>The creatures' attacks go on, and he evades each one.</summary>
     public bool EvadesAll { get; set; }
 
-    /// <summary>The motion of their attacks names nobody, as an archer's does (<c>Monster_Missile.RangeAttack</c>).</summary>
+    /// <summary>The motion of their attacks names nobody, as an archer's aim does (<c>Monster_Missile.LaunchMissile</c>).</summary>
     public bool AttacksNameNobody { get; set; }
 
     /// <summary>His health as the server states it, with no blow told.</summary>

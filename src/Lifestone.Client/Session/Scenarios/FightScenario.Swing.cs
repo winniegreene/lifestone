@@ -1,11 +1,9 @@
 using System.Globalization;
-using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.World;
-using Lifestone.Data.Motion;
 using Lifestone.Data.Physics;
 using Lifestone.Data.World;
 

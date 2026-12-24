@@ -1,6 +1,5 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Wayfinding;
-using Lifestone.Client.Session;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
@@ -8,7 +7,6 @@ using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
-using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
@@ -90,6 +88,7 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(12, 1627, 0.22, 0.64, 1.37, 10)] // 0.22, 0.64, 1.38, 10
     [InlineData(35, 22520, 0.01, 0.24, 1.96, 13)] // 0.01, 0.25, 1.94, 13
     [InlineData(35, 24306, 0.58, 3.21, 3.67, 15)] // 0.46, 2.74, 3.12, 15: a hit is priced at his least covered part
+    [InlineData(35, 205, 0.12, 0.40, 1.15, 12)] // 0.09, 0.36, 1.05, 12: it throws what it holds
     public void Peace_mode_costs_him_what_the_simulator_has_it_cost(int level, uint wcid, double fights, double stands, double atNone, double largest)
     {
         var (rig, view, guard) = Him(level, staminaRanks: true);

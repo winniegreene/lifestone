@@ -8,10 +8,8 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Threat;
 using Lifestone.Client.Session.Vitals;
-using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
-using Lifestone.Data.World;
 using Lifestone.Tests.Shared;
 using Xunit.Abstractions;
 

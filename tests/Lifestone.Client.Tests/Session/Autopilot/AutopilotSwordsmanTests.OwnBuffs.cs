@@ -1,4 +1,3 @@
-using Lifestone.Client.Session;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
@@ -9,7 +8,6 @@ using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Net.Messages;
-using Lifestone.Tests.Shared.Net;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;

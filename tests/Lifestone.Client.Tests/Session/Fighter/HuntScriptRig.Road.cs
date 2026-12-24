@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Numerics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Casting;
@@ -8,13 +7,11 @@ using Lifestone.Client.Session.Grounds.Maps;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Physics.World;
 using Lifestone.Data.World;
-using Lifestone.Net.Messages;
 using Lifestone.Tests.Shared;
 using Lifestone.Tests.Shared.Net;
 

@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Session.Contracts;
-using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Fighter;
 

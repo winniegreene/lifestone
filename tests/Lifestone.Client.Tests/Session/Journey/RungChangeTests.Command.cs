@@ -1,7 +1,5 @@
-using System.Numerics;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Session.Travel;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Tests.Session.Journey;

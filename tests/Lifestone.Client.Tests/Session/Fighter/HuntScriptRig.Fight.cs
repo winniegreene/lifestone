@@ -15,7 +15,6 @@ using Lifestone.Data.Physics.World;
 using Lifestone.Data.World;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
-using Lifestone.Tests.Shared;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Fighter;

@@ -1,5 +1,4 @@
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;

@@ -1,4 +1,3 @@
-using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;

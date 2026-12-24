@@ -5,7 +5,6 @@ using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios.Journey;
-using Lifestone.Client.Session.Travel;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Magic;
 

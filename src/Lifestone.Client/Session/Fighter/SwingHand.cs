@@ -4,7 +4,6 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
-using Lifestone.Client.World;
 using Lifestone.Data.Motion;
 using Lifestone.Data.Physics;
 using Lifestone.Data.World;

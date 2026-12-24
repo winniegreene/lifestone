@@ -3,7 +3,6 @@ using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
-using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;

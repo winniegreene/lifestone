@@ -3,7 +3,6 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
-using Lifestone.Tests.Shared;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
