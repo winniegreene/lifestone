@@ -1,0 +1,659 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Data.Magic;
+
+namespace Lifestone.Client.Session.Fighter;
+
+/// <summary>What his casts of Health to Stamina Self did.</summary>
+/// <param name="Casts">The casts that succeeded.</param>
+/// <param name="Fizzles">Those that did not.</param>
+/// <param name="Took">The health they took.</param>
+/// <param name="Gave">The stamina they gave.</param>
+/// <param name="Seconds">The seconds of the whole moves, from the hands to the last heal.</param>
+public readonly record struct WindTotals(int Casts, int Fizzles, long Took, long Gave, double Seconds)
+{
+    /// <summary>These less <paramref name="earlier"/>.</summary>
+    public WindTotals Since(in WindTotals earlier) => new(Casts - earlier.Casts, Fizzles - earlier.Fizzles, Took - earlier.Took, Gave - earlier.Gave, Seconds - earlier.Seconds);
+
+    /// <summary><c>wind_casts= wind_fizzles= wind_health= wind_stamina= wind_s=</c> for a verdict line.</summary>
+    public string Fields => string.Create(CultureInfo.InvariantCulture, $"wind_casts={Casts} wind_fizzles={Fizzles} wind_health={Took} wind_stamina={Gave} wind_s={Seconds:0.0}");
+}
+
+/// <summary>What <see cref="SecondWind.Look"/> says.</summary>
+/// <param name="Pick">The level he can cast now, or null.</param>
+/// <param name="Soon">True when it would pay and only the last attack on him is not long enough ago.</param>
+/// <param name="Why">Why he casts none now.</param>
+public readonly record struct WindRead(WindPick? Pick, bool Soon, string Why);
+
+/// <summary>What a move is to reach.</summary>
+/// <param name="Stamina">The stamina at which he casts no more.</param>
+/// <param name="Health">The health at which he heals no more.</param>
+/// <param name="Place">Who asks, for the log.</param>
+/// <param name="InFight">True with creatures on him: one cast, and the hands come back at once; the fight heals him.</param>
+public readonly record struct WindGoal(uint Stamina, uint Health, string Place, bool InFight = false);
+
+/// <summary>
+/// The move that turns health into stamina for a character that casts nothing in the field: the caster in his hand, Health to Stamina Self while it pays (<see cref="StaminaWays.Pick"/>), the weapon and the shield back, and his
+/// health healed. One a session, whoever asks for it. docs/hazzard.md, "His stamina".
+/// </summary>
+public sealed class SecondWind
+{
+    /// <summary>Its log category.</summary>
+    public const string LogCategory = "stamina";
+
+    /// <summary>The seconds one look stands. Lifestone's own: the rest that asks runs every frame.</summary>
+    private const double LookSeconds = 0.5;
+
+    /// <summary>The seconds between two looks round while his hands are open. Lifestone's own, as the rest before a pull looks.</summary>
+    private const double WatchSeconds = 0.25;
+
+    /// <summary>The seconds without a try after his hands or a cast failed. Lifestone's own.</summary>
+    public const double AsideSeconds = 60;
+
+    /// <summary>The most casts and the most kits of one move. Lifestone's own bound: his mana and his health end it before that.</summary>
+    private const int MostTries = 12;
+
+    /// <summary>The seconds after which a move that nobody steps is over: its caller was ended from outside.</summary>
+    private const double LeftSeconds = 1;
+
+    /// <summary>The seconds his hands take there and back until he measured them: the longest <c>swap_s=</c> of his own buff passes.</summary>
+    private const double SeedHandSeconds = 1.9;
+
+    /// <summary>What a kit takes of his stamina for each point it heals (<c>Healer.GetHealAmount</c>).</summary>
+    private const double KitStamina = 1 / 5.0;
+
+    private static readonly ConditionalWeakTable<GameState, SecondWind> PerSession = [];
+
+    private readonly List<WindLevel> _levels = [];
+    private readonly List<uint> _scratch = [];
+    private readonly List<Remedy> _held = [];
+    private readonly HashSet<(uint Wcid, string Name)> _kinds = [];
+    private readonly uint[] _spell = new uint[1];
+    private LiveFightLine? _line;
+    private uint _landblock;
+    private IReadOnlyDictionary<uint, SpellInfo> _spells = new Dictionary<uint, SpellInfo>();
+    private ILogSink _log = NullLogSink.Instance;
+    private CasterSwap? _swap;
+    private CastAttempt? _cast;
+    private CastChatProof? _proof;
+    private FieldHeal? _kits;
+    private ActionHandle? _stance;
+
+    private double _lookedAt = double.NegativeInfinity;
+    private WindRead _read;
+    private string _said = string.Empty;
+    private double _asideUntil = double.NegativeInfinity;
+    private string _asideWhy = string.Empty;
+    private double _handSeconds = SeedHandSeconds;
+
+    private Stage _stage;
+    private WindGoal _goal;
+    private WindPick _pick;
+    private bool _healing; // the cast in flight is Heal Self
+    private double _began;
+    private double _steppedAt;
+    private double _watchAt;
+    private int _mode;
+    private int _tries;
+    private uint _healthFrom, _staminaFrom, _manaFrom;
+    private WindTotals _at;
+    private long _healed;
+    private string _end = string.Empty;
+    private string? _cut;
+
+    private enum Stage
+    {
+        None,
+        HandsIn,
+        Casting,
+        HandsOut,
+        Kits,
+        Stance,
+    }
+
+    /// <summary>The session's move, made on first use.</summary>
+    public static SecondWind Of(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return PerSession.GetValue(state, static _ => new SecondWind());
+    }
+
+    /// <summary>True while a caller steps the move: his hands are its own until it ends.</summary>
+    public bool Holds(double now) => _stage != Stage.None && now - _steppedAt < LeftSeconds;
+
+    /// <summary>What it did so far this session.</summary>
+    public WindTotals Totals { get; private set; }
+
+    /// <summary>What the last move did, for the panel; its casts are 0 when none succeeded.</summary>
+    public (WindTotals Did, bool Healed) Last { get; private set; }
+
+    /// <summary>How many moves are over.</summary>
+    public int Moves { get; private set; }
+
+    /// <summary>The largest blow he may take here as he fights: of the kinds seen in this landblock, since his shield is back before one that comes from outside <see cref="VitalsKeeper.QuietMetres"/> reaches him.</summary>
+    public double LargestBlow(IGameSessionView session, double now)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state = session.State;
+        if (state.Self.Position is { } here && here.CellId >> 16 is var landblock && landblock != _landblock)
+        {
+            _landblock = landblock;
+            _kinds.Clear();
+        }
+
+        foreach (var o in state.Objects.All)
+        {
+            if (HostileCreatureFeed.IsHostile(o, state.Self.Guid))
+            {
+                _ = _kinds.Add((o.Weenie.WeenieClassId, o.Name ?? "creature"));
+            }
+        }
+
+        _line ??= new LiveFightLine { Times = CreatureAttackTimes.For(session.Dats) };
+        var largest = 0.0;
+        foreach (var (wcid, name) in _kinds)
+        {
+            largest = CreatureFacts.All.Find(wcid) is { } fact ? Math.Max(largest, _line.DerivedOn(state, wcid, name, fact, now).LargestHit) : largest;
+        }
+
+        return largest;
+    }
+
+    /// <summary>What the spell would do for him now, with nothing on him. Nothing is sent. The reason he casts none is logged when it changes.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="spells">The SpellTable.</param>
+    /// <param name="log">The asker's log.</param>
+    /// <param name="now">The session clock's seconds.</param>
+    public WindRead Look(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, double now)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.State.Policy.StaminaFromHealth)
+        {
+            return default;
+        }
+
+        (_spells, _log) = (spells, log);
+        if (now >= _lookedAt && now < _lookedAt + LookSeconds)
+        {
+            return _read;
+        }
+
+        _lookedAt = now;
+        var pick = Choose(session, now, inHand: false, out var why);
+        var attacked = now - ThreatBoard.For(session).LastAttackAt < RebuffDriver.FightQuietSeconds;
+        var blocks = pick is null ? null : SwapQuiet.Blocks(session, now);
+        _read = new WindRead(blocks is null ? pick : null, blocks is not null && attacked, blocks ?? why);
+        var said = blocks is null ? why : attacked ? "attacked a moment ago" : "a creature is near";
+        if (said != _said)
+        {
+            _said = said;
+            if (said.Length > 0)
+            {
+                _log.Info(LogCategory, $"the spell waits: {_read.Why}");
+            }
+        }
+
+        return _read;
+    }
+
+    /// <summary>Begins the move with <paramref name="pick"/>. The caller steps it each frame until it is over and does nothing else meanwhile.</summary>
+    public void Begin(IGameSessionView session, double now, in WindPick pick, in WindGoal goal)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state = session.State;
+        var q = state.Self.Qualities;
+        (_goal, _pick, _healing, _began, _steppedAt, _watchAt, _tries, _at, _end, _cut) = (goal, pick, false, now, now, now + WatchSeconds, 0, Totals, string.Empty, null);
+        (_mode, _healed, _spell[0]) = (q.CombatMode, _kits?.Restored ?? 0, pick.Level.Info.Id);
+        q.TryGetVitalLevels(MageTemplate.MaxHealth, out _healthFrom, out var healthMax);
+        q.TryGetVitalLevels(MageTemplate.MaxStamina, out _staminaFrom, out var staminaMax);
+        q.TryGetVitalLevels(MageTemplate.MaxMana, out _manaFrom, out _);
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{goal.Place}: the spell at stamina {_staminaFrom} of {staminaMax}, health {_healthFrom} of {healthMax}, mana {_manaFrom}: {pick.Level.Info.Name} takes {pick.Takes} health and gives {pick.Gives} stamina, chance {pick.Level.Chance:0.00}, {pick.Mana:0.#} mana, {pick.Seconds:0.0} s with its heal, {pick.Saves:0.0} s less than a rest; on to stamina {goal.Stamina}, health {goal.Health}"));
+        _cast ??= new CastAttempt(session.Actions, state, _log, _spells);
+        _swap ??= CasterSwap.For(session.Actions, state, null, _log);
+        if (_swap is null)
+        {
+            Fail(now, "his hands hold no caster");
+            Over(session, now);
+            return;
+        }
+
+        if (_swap.CasterWielded && q.CombatMode == CombatModes.Magic)
+        {
+            Press(session, now);
+            return;
+        }
+
+        _stage = Stage.HandsIn;
+        _ = _swap.Begin(SwapDirection.In, now);
+    }
+
+    /// <summary>One frame of the move. True while it runs.</summary>
+    public bool Step(IGameSessionView session, double now)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        _steppedAt = now;
+        switch (_stage)
+        {
+            case Stage.HandsIn:
+                if (Disturbed(session, now) is { } early && _end.Length == 0)
+                {
+                    _end = early;
+                    _ = _swap!.TurnBack();
+                }
+
+                if (_swap!.Step(now) == SwapStatus.Running)
+                {
+                    return true;
+                }
+
+                if (_swap.Status == SwapStatus.Done && _swap.CasterWielded)
+                {
+                    Press(session, now);
+                    return true;
+                }
+
+                if (_end.Length == 0)
+                {
+                    Fail(now, $"the caster did not come to his hand ({_swap.Failure}: {_swap.Detail})");
+                }
+
+                _stage = Stage.Kits; // a half that did not end with the caster in the hand gave the hands back itself
+                return true;
+
+            case Stage.Casting:
+                if (_cast!.Step(now) == CastEnd.Running)
+                {
+                    return true;
+                }
+
+                Settle(session, now);
+                if (Next(session, now))
+                {
+                    return true;
+                }
+
+                _stage = Stage.HandsOut;
+                _ = _swap!.Begin(SwapDirection.Out, now);
+                return true;
+
+            case Stage.HandsOut:
+                if (_swap!.Step(now) == SwapStatus.Running)
+                {
+                    return true;
+                }
+
+                if (_swap.Status == SwapStatus.Failed)
+                {
+                    Fail(now, $"his hands were not filled again ({_swap.Failure}: {_swap.Detail})");
+                }
+
+                _handSeconds = _swap.Seconds > 0 ? _swap.Seconds : _handSeconds;
+                _tries = 0;
+                _stage = Stage.Kits;
+                return true;
+
+            case Stage.Kits:
+                if (Heals(session, now))
+                {
+                    return true;
+                }
+
+                if (_mode == CombatModes.Melee && session.State.Self.Qualities.CombatMode != CombatModes.Melee)
+                {
+                    _stage = Stage.Stance;
+                    _stance = session.Actions.SetCombatMode(CombatMode.Melee, ActionSource.Automation);
+                    return true;
+                }
+
+                break;
+
+            case Stage.Stance when _stance is { IsCompleted: false }:
+                return true;
+
+            case Stage.None:
+                return false;
+
+            default:
+                break;
+        }
+
+        Over(session, now);
+        return false;
+    }
+
+    /// <summary>Ends the move early: a cast in flight finishes, the hands come back, and nothing more is healed. The caller steps it on until it is over.</summary>
+    public void Cut(string why) => _cut ??= why;
+
+    /// <summary>The caller is ended and steps it no more: the cast in flight is left, and the hands are given back by who watches over them (<see cref="HandsAside.Left"/>).</summary>
+    public void Stop(IGameSessionView session, double now, string why)
+    {
+        if (_stage == Stage.None)
+        {
+            return;
+        }
+
+        if (_cast is { IsRunning: true })
+        {
+            _cast.Stop(why, now);
+            Own(session).Ends(0, 0, now);
+        }
+
+        HandsAside.Of(session.State).Left |= HandsAside.Open(session.State);
+        _end = why;
+        Over(session, now);
+    }
+
+    private static OwnHealthSpent Own(IGameSessionView session) => OwnHealthSpent.Of(session.State);
+
+    // A creature that came near or attacked: the caster leaves the hand at once. In a fight the attacks are known
+    private string? Disturbed(IGameSessionView session, double now)
+    {
+        if (_cut is not null || _goal.InFight || now < _watchAt)
+        {
+            return _cut;
+        }
+
+        _watchAt = now + WatchSeconds;
+        return SwapQuiet.Blocks(session, now);
+    }
+
+    private void Press(IGameSessionView session, double now)
+    {
+        _stage = Stage.Casting;
+        _tries++;
+        var q = session.State.Self.Qualities;
+        _ = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
+        if (!_healing)
+        {
+            Own(session).Begins(health, _pick.Takes);
+        }
+
+        _proof ??= new CastChatProof(session.State, _spells);
+        _ = _cast!.Start(
+            new CastRequest
+            {
+                Levels = _spell,
+                Rules = CastRules.Once,
+                Purpose = "stamina",
+                WornItems = session.State.Self.Inventory.Equipped.Count,
+                Proof = _proof,
+            },
+            now);
+    }
+
+    // What the cast did, by the server's own line
+    private void Settle(IGameSessionView session, double now)
+    {
+        var state = session.State;
+        var report = _cast!.Report;
+        _ = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
+        if (_healing)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: Heal Self with the caster in his hand: {report.End}; health {health}"));
+            _tries = report.End is CastEnd.Landed or CastEnd.Unproven or CastEnd.Fizzled ? _tries : MostTries;
+            return;
+        }
+
+        var (took, gave) = (0u, 0u);
+        if (report.End == CastEnd.Landed)
+        {
+            var chat = state.Chat;
+            for (var i = chat.Count - (int)Math.Min(chat.Count, Math.Max(0, chat.Total - _cast.ChatMark)); i < chat.Count; i++)
+            {
+                if (TryParse(chat[i].Text, out var took1, out var gave1))
+                {
+                    (took, gave) = (took1, gave1);
+                }
+            }
+        }
+
+        Own(session).Ends(took, health, now);
+        Totals = Totals with { Casts = Totals.Casts + (took > 0 ? 1 : 0), Fizzles = Totals.Fizzles + (report.End == CastEnd.Fizzled ? 1 : 0), Took = Totals.Took + took, Gave = Totals.Gave + gave };
+        if (took > 0)
+        {
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: {_pick.Level.Info.Name} took {took} health and gave {gave} stamina"));
+        }
+        else if (report.End == CastEnd.Fizzled)
+        {
+            _log.Info(LogCategory, $"{_goal.Place}: {_pick.Level.Info.Name} fizzled");
+        }
+        else
+        {
+            Fail(now, $"{_pick.Level.Info.Name}: {report.End}: {report.Why}");
+        }
+    }
+
+    // The next cast with the caster still in his hand; false when the hands come back now
+    private bool Next(IGameSessionView session, double now)
+    {
+        _watchAt = double.NegativeInfinity;
+        if (now < _asideUntil || _tries >= MostTries || (_goal.InFight && Totals.Casts > _at.Casts))
+        {
+            return false;
+        }
+
+        if (Disturbed(session, now) is { } why)
+        {
+            _end = why;
+            return false;
+        }
+
+        var q = session.State.Self.Qualities;
+        _ = q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
+        if (stamina < _goal.Stamina && Choose(session, now, inHand: true, out _) is { } again)
+        {
+            (_pick, _spell[0], _healing) = (again, again.Level.Info.Id, false);
+            Press(session, now);
+            return true;
+        }
+
+        if (_goal.InFight || HealSelf(session, now) is not { } heal)
+        {
+            return false;
+        }
+
+        (_spell[0], _healing) = (heal.Id, true);
+        Press(session, now);
+        return true;
+    }
+
+    private bool Heals(IGameSessionView session, double now)
+    {
+        _kits ??= new FieldHeal(_log, LogCategory);
+        if (_kits.Pending)
+        {
+            return _kits.Step(session, now, default, _goal.Place) || true;
+        }
+
+        if (_goal.InFight || _cut is not null || _end.Length > 0 || _tries >= MostTries || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || health >= Math.Min(_goal.Health, max))
+        {
+            return false;
+        }
+
+        if (ThreatBoard.For(session).LastAttackAt > _began)
+        {
+            _end = "an attack came";
+            return false;
+        }
+
+        if (_kits.Aside(now) || _kits.Look(session, health, max, default).Use is not { IsKit: true })
+        {
+            return false;
+        }
+
+        _tries++;
+        _ = _kits.Step(session, now, default, _goal.Place);
+        return true;
+    }
+
+    private void Fail(double now, string why)
+    {
+        (_asideUntil, _asideWhy, _end) = (now + AsideSeconds, why, why);
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: {why}: no such cast for {AsideSeconds:0} s"));
+    }
+
+    private void Over(IGameSessionView session, double now)
+    {
+        (_stage, _stance, _lookedAt) = (Stage.None, null, double.NegativeInfinity);
+        Totals = Totals with { Seconds = Totals.Seconds + (now - _began) };
+        Moves++;
+        var did = Totals.Since(in _at);
+        var q = session.State.Self.Qualities;
+        _ = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
+        _ = q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
+        _ = q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
+        Last = (did, health >= Math.Min(_healthFrom, _goal.Health));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: turned {did.Took} health into {did.Gave} stamina in {did.Casts} cast(s), {did.Fizzles} fizzled; stamina {_staminaFrom} -> {stamina}, health {_healthFrom} -> {health} ({(_kits?.Restored ?? 0) - _healed} by kits), mana {_manaFrom} -> {mana}, {did.Seconds:0.0} s, hands {_handSeconds:0.0} s{(_end.Length > 0 ? "; ended: " + _end : string.Empty)}"));
+    }
+
+    // The level he would cast now
+    private WindPick? Choose(IGameSessionView session, double now, bool inHand, out string why)
+    {
+        var state = session.State;
+        var q = state.Self.Qualities;
+        why = string.Empty;
+        if (now < _asideUntil)
+        {
+            why = _asideWhy;
+            return null;
+        }
+
+        if (!q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax) || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _))
+        {
+            return null;
+        }
+
+        _swap ??= CasterSwap.For(session.Actions, state, null, _log);
+        if (!inHand && (_swap is null ? ("caster-missing", "his hands hold no caster") : _swap.Lack()) is var (_, lack))
+        {
+            why = lack;
+            return null;
+        }
+
+        var passes = BuffPasses.For(state);
+        ReadLevels(state, passes);
+        if (_levels.Count == 0)
+        {
+            why = "he knows no level of Health to Stamina Self that he holds the components for";
+            return null;
+        }
+
+        var owed = passes.ManaOwed(now);
+        var multipliers = VitalsPolicy.RegenMultipliers(q);
+        var lying = PullRestRule.HealthStance(RestPosture.Lie);
+        var (healSeconds, healStamina) = HealCost(state, health, healthMax, staminaMax, mana - owed, VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health));
+        var input = new WindInput(health, stamina, staminaMax, mana - owed, LargestBlow(session, now), VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : _handSeconds);
+        var pick = StaminaWays.Pick(_levels, in input, out why);
+        if (pick is null && owed > 0 && StaminaWays.Pick(_levels, input with { Mana = mana }, out _) is not null)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"the lines of his own that are due need {owed:0} of his {mana} mana");
+        }
+
+        _spell[0] = pick?.Level.Info.Id ?? 0;
+        return pick;
+    }
+
+    private void ReadLevels(GameState state, BuffPasses passes)
+    {
+        _levels.Clear();
+        var rows = BuffStatMods.HealthToStamina;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (state.Self.Spellbook.Knows(rows[i].Id) && _spells.TryGetValue(rows[i].Id, out var info) && GearCasts.TryCurrentSkill(state.Self.Qualities, GearCasts.SkillOf(info.School), out var skill, out _) && passes.HasComponents(state, info))
+            {
+                // the seconds of a level are those measured of the same level of Heal Self: the simulator's 1.31, 1.85 and 2.32 s of the first three are 0.17 s under them
+                _levels.Add(new WindLevel(info, rows[i], GearCasts.Chance(skill, info.Power), MeasuredHeals.SelfSecondsSeedOf(i + 1)));
+            }
+        }
+    }
+
+    // What a point of health costs him to heal: with the best kit he holds, else with Heal Self while the mana pays, else lying down
+    private (double Seconds, double Stamina) HealCost(GameState state, uint health, uint healthMax, uint staminaMax, double mana, double regen)
+    {
+        if (KitPerSecond(state, health / 2, healthMax, staminaMax) is > 0 and var kit)
+        {
+            return (1 / kit, KitStamina);
+        }
+
+        return BestHealSelf(state, healthMax - (health / 2), mana - _levels[0].Info.BaseMana) is { PerSecond: > 0 } heal ? (1 / heal.PerSecond, 0) : (regen > 0 ? 1 / regen : double.PositiveInfinity, 0);
+    }
+
+    private double KitPerSecond(GameState state, uint health, uint healthMax, uint stamina)
+    {
+        Remedies.Held(state, _scratch, Remedies.Health, _held, out _);
+        _ = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out var healing, out var specialised);
+        var input = new FieldHealInput(health, healthMax, stamina, healing, specialised, CombatModes.NonCombat, default);
+        var best = 0.0;
+        foreach (var one in _held)
+        {
+            if (one.IsKit)
+            {
+                var candidate = FieldHeal.Kit(in one, in input);
+                best = Math.Max(best, HealPick.Sustained(in candidate));
+            }
+        }
+
+        return best;
+    }
+
+    private (SpellInfo Info, double PerSecond)? BestHealSelf(GameState state, double missing, double mana)
+    {
+        (SpellInfo Info, double PerSecond)? best = null;
+        var ids = VitalsMeans.HealSelf;
+        for (var i = 0; i < ids.Count; i++)
+        {
+            if (state.Self.Spellbook.Knows(ids[i]) && _spells.TryGetValue(ids[i], out var info) && info.BaseMana <= mana && BuffStatMods.HealOf(ids[i]) is { } row
+                && GearCasts.TryCurrentSkill(state.Self.Qualities, GearCasts.SkillOf(info.School), out var skill, out _) && BuffPasses.For(state).HasComponents(state, info))
+            {
+                var perSecond = Math.Min(missing, row.Boost + (row.Variance / 2.0)) * GearCasts.Chance(skill, info.Power) / MeasuredHeals.SelfSecondsSeedOf(i + 1);
+                best = best is { } other && other.PerSecond >= perSecond ? best : (info, perSecond);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Heal Self with the caster in his hand anyway: where it heals more a second than his best kit, the stamina that kit takes counted, and his mana pays for it and for the next cast of the spell.</summary>
+    private SpellInfo? HealSelf(IGameSessionView session, double now)
+    {
+        var state = session.State;
+        var q = state.Self.Qualities;
+        if (!q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || health >= Math.Min(_goal.Health, max) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _))
+        {
+            return null;
+        }
+
+        var rest = VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, PullRestRule.HealthStance(RestPosture.Lie), VitalsPolicy.RegenMultipliers(q).Stamina);
+        var kit = KitPerSecond(state, health, max, stamina);
+        var withKit = kit > 0 ? (1 / kit) + (KitStamina / rest) : double.PositiveInfinity;
+        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now) - _pick.Level.Info.BaseMana) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
+    }
+
+    /// <summary>Reads ACE's line of a transfer on oneself: "You cast X on yourself and lose N points of health and also gain M points of stamina".</summary>
+    /// <param name="text">The line.</param>
+    /// <param name="took">The health.</param>
+    /// <param name="gave">The stamina.</param>
+    internal static bool TryParse(string? text, out uint took, out uint gave)
+    {
+        const string Lose = " on yourself and lose ";
+        const string Gain = " points of health and also gain ";
+        const string End = " points of stamina";
+        (took, gave) = (0, 0);
+        if (text is null || !text.StartsWith("You cast ", StringComparison.Ordinal) || text.IndexOf(Lose, StringComparison.Ordinal) is not (> 0 and var lose) || text.IndexOf(Gain, StringComparison.Ordinal) is not (> 0 and var gain) || gain < lose
+            || text.IndexOf(End, gain + Gain.Length, StringComparison.Ordinal) is not (> 0 and var end))
+        {
+            return false;
+        }
+
+        return uint.TryParse(text.AsSpan(lose + Lose.Length, gain - lose - Lose.Length), NumberStyles.None, CultureInfo.InvariantCulture, out took)
+            & uint.TryParse(text.AsSpan(gain + Gain.Length, end - gain - Gain.Length), NumberStyles.None, CultureInfo.InvariantCulture, out gave);
+    }
+}

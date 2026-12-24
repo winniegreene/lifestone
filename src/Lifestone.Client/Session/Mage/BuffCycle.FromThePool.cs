@@ -234,6 +234,21 @@ public sealed partial class BuffCycle
         return into.Count;
     }
 
+    /// <summary>The mana of the lines that a pass has to cast now, whether or not the mana pays for them yet: no other spell of his takes it.</summary>
+    internal double ManaOwed(double now)
+    {
+        if (!FromThePool || _state.Policy.NoOwnBuffs is not null || HandsLack() is not null)
+        {
+            return 0;
+        }
+
+        ReadDueLines(now, _options.RebuffMarginSeconds);
+        return _dueLines.Where(d => KeptUp(d.Line)).Sum(d => (double)d.Price);
+    }
+
+    /// <summary>True when the pack holds what a cast of <paramref name="info"/> needs (<see cref="LevelFloor"/>).</summary>
+    internal bool HasComponents(SpellInfo info) => LevelFloor.HeldForAccount(_state, info.School, _options.AccountName) is not { } held || !LevelFloor.ShortOf(held, info, out _, _options.AccountName);
+
     /// <summary>The due lines when a pass would begin now, for <see cref="RebuffDue"/>.</summary>
     private List<string> PoolDue(double now, double margin) => PassPays(now, margin, out _) ? [.. _dueLines.Where(d => KeptUp(d.Line)).Select(d => d.Line.Name)] : [];
 

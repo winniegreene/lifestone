@@ -20,6 +20,7 @@ public sealed partial class AutopilotScenario
     private int _ownPassSaidIn = -1; // the cycle the skip was last said in: a cycle has one visit home
 
     private HandsMove _handsSaid;
+    private int? _windsSaid;
 
     /// <summary>Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass.</summary>
     private void NoteHands(IGameSessionView session)
@@ -30,6 +31,22 @@ public sealed partial class AutopilotScenario
         }
 
         var aside = HandsAside.Of(session.State);
+        var wind = SecondWind.Of(session.State);
+        if (wind.Moves != (_windsSaid ??= wind.Moves))
+        {
+            _windsSaid = wind.Moves;
+            if (wind.Last is { Did.Casts: > 0 } last)
+            {
+                Plain = AutopilotPlain.TurnedHealth(last.Did.Took, last.Did.Gave, last.Healed);
+                _story.Add(_clock, Plain.Story!);
+            }
+        }
+
+        if (wind.Holds(_clock))
+        {
+            _handsSaid = aside.Move; // the hands move for the spell, not for the buffs
+        }
+
         if (aside.Move == _handsSaid)
         {
             return;
@@ -70,6 +87,11 @@ public sealed partial class AutopilotScenario
         var aside = HandsAside.Of(state);
         if (_handsBack is null)
         {
+            if (SecondWind.Of(state).Holds(_clock))
+            {
+                return false; // its caller gives them back
+            }
+
             if (!HandsAside.Open(state))
             {
                 _swapUnder = null;

@@ -109,7 +109,7 @@ public sealed partial class FightScenario
     private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax, double biggestHit = 0)
     {
         health = healthMax = 0;
-        if (!_emergency.Enabled || _options.ArenaHere || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out health, out healthMax))
+        if (!_emergency.Enabled || _options.ArenaHere || !OwnHealthSpent.TryLevels(session, out health, out healthMax))
         {
             return false;
         }

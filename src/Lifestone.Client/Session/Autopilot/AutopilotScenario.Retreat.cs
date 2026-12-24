@@ -194,7 +194,7 @@ public sealed partial class AutopilotScenario
     private bool RetreatDue(IGameSessionView session, string where, bool nothingPaid = false, bool raceLost = false, FightScenario? sub = null, (int Percent, string Why)? walk = null, IStoppableFight? combat = null)
     {
         var inFight = combat is not null || walk is not null;
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0)
+        if (!Vitals.OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0 || health == 0)
         {
             return false; // unread or dead: the death path, never a retreat
         }

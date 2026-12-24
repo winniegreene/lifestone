@@ -3936,6 +3936,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         SubscribeDefence(session); // M5 7 F4: self-defence hears the attacks on the player
         SubscribeHeals(session); // M5 7 F19 (D92): the measured heals hear ACE's chat lines
         _view = session;
+        _windFrom = SecondWind.Of(session.State).Totals;
         HealthShadowReady()?.UseLedger(this); // the one health picture names her war lines' creatures by this fight's casts in flight
     }
 

@@ -268,7 +268,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         ArgumentNullException.ThrowIfNull(session);
         (healPerSecond, payable) = (0, true);
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0)
+        if (!OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0)
         {
             return false;
         }
@@ -304,7 +304,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         ArgumentNullException.ThrowIfNull(session);
         (input, answer) = (default, default);
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0)
+        if (!OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0 || health == 0)
         {
             return false;
         }
@@ -977,7 +977,7 @@ internal sealed partial class AutopilotVitalsGuard
             CastEnded(session, end, clock);
         }
 
-        if (!_emergency.Enabled || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || health == 0 || max == 0)
+        if (!_emergency.Enabled || !OwnHealthSpent.TryLevels(session, out var health, out var max) || health == 0 || max == 0)
         {
             return Release(null);
         }

@@ -232,7 +232,7 @@ public sealed partial class FightScenario
         (_survivalAskedAt, _survivalHeldAsked, _survivalRead, decision) = (clock, held, false, default);
         var q = session.State.Self.Qualities;
         if (Survival is not { } ask || SurvivalBoardOf(session) is not { } board
-            || !q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax) || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
+            || !OwnHealthSpent.TryLevels(session, out var health, out var healthMax) || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax)
             || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax) || healthMax == 0 || manaMax == 0 || staminaMax == 0 || health == 0)
         {
             return false;

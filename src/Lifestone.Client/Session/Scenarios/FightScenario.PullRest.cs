@@ -2,6 +2,7 @@ using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
@@ -93,10 +94,11 @@ public sealed partial class FightScenario
         Drinking, // M6 8: a Mana Potion instead of the rest (m6-potion-before-rest)
         DrinkVital,
         DrinkBusy,
+        Wind, // health into stamina in place of the rest (SecondWind)
     }
 
     /// <summary>True while the rest before a pull waits in peace (after peace, before a press or the magic mode).</summary>
-    public bool PullRestWaiting => _phase == Phase.PullRest && _pullRestStage == PullRestStage.Resting;
+    public bool PullRestWaiting => _phase == Phase.PullRest && _pullRestStage is PullRestStage.Resting or PullRestStage.Wind;
 
     /// <summary>The rests before a pull that started (M6 7 AB).</summary>
     public int PullRests { get; private set; }
@@ -117,7 +119,10 @@ public sealed partial class FightScenario
     public int PullRestPressNet { get; private set; }
 
     /// <summary>The verdict's <c>rest_s= rests_pull= rests_cut= rests_refused= rest_presses= rest_net=</c> (M6 7 AB, AD, report-only, D27: the optimizer's share of the time at rest).</summary>
-    public string PullRestFields() => string.Create(CultureInfo.InvariantCulture, $"rest_s={PullRestSeconds:0} rests_pull={PullRests} rests_cut={PullRestsCut} rests_refused={PullRestsRefused} rest_presses={PullRestPressesSent} rest_net={PullRestPressNet} rest_s_per_kill={(_tally.Kills > 0 ? PullRestSeconds / _tally.Kills : 0):0.#}");
+    public string PullRestFields() => string.Create(CultureInfo.InvariantCulture, $"rest_s={PullRestSeconds:0} rests_pull={PullRests} rests_cut={PullRestsCut} rests_refused={PullRestsRefused} rest_presses={PullRestPressesSent} rest_net={PullRestPressNet} rest_s_per_kill={(_tally.Kills > 0 ? PullRestSeconds / _tally.Kills : 0):0.#}")
+        + (_view is { } v && !v.State.Policy.Role.CastsInTheField ? " " + SecondWind.Of(v.State).Totals.Since(in _windFrom).Fields : string.Empty);
+
+    private WindTotals _windFrom; // the session's count when this fight began
 
     /// <summary>
     /// The gate at a <c>Choose</c> point with no attacker: true when a rest started (the phase is the rest's). With <paramref name="forGroup"/>, the pick has just left creatures alone that he may hold once he is rested: it is then due as soon
@@ -222,6 +227,11 @@ public sealed partial class FightScenario
                 CultureInfo.InvariantCulture,
                 $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), {InPeace(PullRestLies(session)).Words}, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
         _phase = Phase.PullRest;
+        if (!casts && PullRestWindBegins(session, clock))
+        {
+            return true;
+        }
+
         if (PullRestPressDue(session, clock) is >= 0 and var first)
         {
             _pullRestPressIndex = first; // the stamina is already near full: the press first, then the wait
@@ -309,13 +319,21 @@ public sealed partial class FightScenario
                     return ScenarioStatus.Running; // a creature came in sight while he lay
                 }
 
-                PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding);
+                if (PullRestWindBegins(session, clock))
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding && !_pullRestWindSoon);
                 if (!session.State.Policy.Role.CastsInTheField)
                 {
                     Remedies(session, clock);
                 }
 
                 return ScenarioStatus.Running;
+
+            case PullRestStage.Wind:
+                return SecondWind.Of(session.State).Step(session, clock) ? ScenarioStatus.Running : PullRestToMagic(session, q);
 
             case PullRestStage.ToMagic:
                 if (_pullRestPending is not { Outcome: { } magic })
@@ -595,6 +613,36 @@ public sealed partial class FightScenario
         _phase = Phase.Choose;
         return ScenarioStatus.Running;
     }
+
+    /// <summary>The rest's stamina by the spell instead, once nothing is near (<see cref="SecondWind"/>): true when the move began, or while he gets up for it.</summary>
+    private bool PullRestWindBegins(IGameSessionView session, double clock)
+    {
+        _pullRestWindSoon = false;
+        if (_pullRestStanding || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) || stamina >= _pullRestPlan.StaminaTarget)
+        {
+            return false;
+        }
+
+        var wind = SecondWind.Of(session.State);
+        var read = wind.Look(session, _spells, _log, clock);
+        _pullRestWindSoon = read.Soon;
+        if (StaminaWays.Choose(onHim: false, spell: read.Pick is not null, rest: true, drink: false) != StaminaWay.Spell || read.Pick is not { } pick)
+        {
+            return false;
+        }
+
+        if (!PullRestPose.StandFirst(session.Actions, clock))
+        {
+            _pullRestStage = PullRestStage.Wind;
+            _pullRestCut = "he turned health into stamina";
+            session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var healthMax);
+            wind.Begin(session, clock, in pick, new WindGoal(_pullRestPlan.StaminaTarget, Math.Max(_pullRestPlan.HealthTarget, (uint)Math.Ceiling(healthMax * _emergency.SafePercent / 100.0)), "rest"));
+        }
+
+        return true;
+    }
+
+    private bool _pullRestWindSoon; // he stays on his feet: the spell goes as soon as the last attack is long enough ago
 
     /// <summary>What ends the rest now: a hit, a health fall, or a creature in sight (read each <see cref="PullRestLookSeconds"/>); null while nothing does.</summary>
     private string? PullRestCutBy(IGameSessionView session, double clock, GroundPullRest rule)
@@ -903,6 +951,11 @@ public sealed partial class FightScenario
         }
 
         _pullRestCut = why;
+
+        if (_pullRestStage == PullRestStage.Wind)
+        {
+            SecondWind.Of(session.State).Stop(session, clock, why);
+        }
 
         if (_pullRestStage == PullRestStage.Pressing && _manaCast is { IsRunning: true })
         {
