@@ -165,6 +165,9 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     public Func<KnownTargetHealth?>? WalkTarget { get; set; }
 
+    /// <summary>True while a fight runs that holds each attack to the creature that made it, and none of those is alive; null or false: the attackers are known by their names alone (<see cref="Race"/>).</summary>
+    public Func<IGameSessionView, double, bool>? NobodyOnHim { get; set; }
+
     internal Func<IncomingRead, double, double, bool>? FinishAvailable { get; init; }
 
     /// <summary>
@@ -312,6 +315,12 @@ internal sealed partial class AutopilotVitalsGuard
         {
             var (healPerSecond, healSeconds, held) = FieldHealNow(session, clock, health, max);
             input = RaceInput(session, clock, health, healPerSecond, healSeconds, held);
+            if (input.Attackers > 0 && NobodyOnHim?.Invoke(session, clock) == true && !_watch.AttackedSinceKill(clock))
+            {
+                // For some seconds after a win every creature of the dead one's name in reach is read as an attacker, one that sleeps too, and what the dead one took as its work
+                input = PullOnPurpose.NobodyOnHer(in input) with { IncomingAllPerSecond = input.IncomingPerSecond };
+            }
+
             answer = LosingRace.Decide(in input);
             return true;
         }

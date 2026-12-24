@@ -321,6 +321,21 @@ public static class WakeReach
         return count;
     }
 
+    /// <summary>The creatures that waking <paramref name="self"/> brings: it first, then those its call wakes, as <see cref="PullSize"/> counts them.</summary>
+    internal static void PullMembers(IReadOnlyList<WakeCreature> creatures, int self, List<WakeCreature> into)
+    {
+        var waker = creatures[self];
+        into.Clear();
+        into.Add(waker);
+        for (var i = 0; i < creatures.Count; i++)
+        {
+            if (i != self && AnswersCall(in waker, creatures[i], out _))
+            {
+                into.Add(creatures[i]);
+            }
+        }
+    }
+
     private static bool AnswersCall(in WakeCreature waker, in WakeCreature other, out float metres)
     {
         metres = 0;

@@ -6,7 +6,9 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Threat;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
@@ -486,6 +488,62 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.True(rig.LineAt("over, Interrupted") > 0, rig.Tail(60));
         Assert.False(rig.Logged(": not used: "), "the server refused none of them" + rig.Tail(60));
         Assert.False(rig.Logged("nothing has started"), "a heal is something started" + rig.Tail(60));
+    }
+
+    /// <summary>
+    /// Two stand together, and the group rule says that they are more than he holds until his health is back at three quarters: he keeps off, rests for them though he is over the lines a rest begins at, on his feet for they are in sight, and
+    /// goes to them then. What he cannot beat at all he does not rest for. With the rule off he goes at once.
+    /// </summary>
+    [Theory]
+    [InlineData(true, PullCall.TooMany, 1)]
+    [InlineData(true, PullCall.Losing, 1)]
+    [InlineData(true, PullCall.Deadly, 0)]
+    [InlineData(false, PullCall.TooMany, 0)]
+    public void What_the_group_rule_says_he_does_not_hold_he_leaves_alone_and_rests_for(bool rule, PullCall call, int rests)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), Policies.Of("plays_as = fighter", $"fight_group_rule = {(rule ? "on" : "off")}"));
+        rig.Run(15); // the arrival is over
+        rig.LosesHisKits();
+        rig.LosesHisHealthDrinks();
+        var (_, most) = rig.HealthNow();
+        rig.SetPlayerHealthLater(0, most * 6 / 10);
+        var asked = new List<int>();
+        rig.Fight.GroupRule = (_, _, pull) =>
+        {
+            asked.Add(pull.Count);
+            return new PullAnswer(rig.HealthNow().Current >= most * 3 / 4.0 ? PullCall.Pull : call, 0, pull.Count, "as the test says", null);
+        };
+        rig.Run(1);
+        Slave(rig, First, 12);
+        Slave(rig, Second, 13, east: 1);
+        rig.Run(20);
+
+        Assert.Equal(!rule, rig.Attacks.Count > 0);
+        Assert.Equal(rule, asked.Count > 0);
+        Assert.All(asked, a => Assert.Equal(2, a)); // the other hears its call
+        Assert.Equal(rests, rig.Fight.PullRests);
+        Assert.False(rig.Logged("rest: lying down"), rig.Tail(60));
+        Assert.Equal(rule ? "A group of 2 with a Tusker Slave in it is more than his health and stamina hold right now: leaving it alone." : null, ((IStationSays)rig.Fight).Said?.Text);
+
+        rig.SetPlayerHealthLater(0, (uint)Math.Ceiling(most * 0.75));
+        Assert.True(rig.RunUntil(() => rig.Kills > 0, 30), rig.Tail(60));
+        Clean(rig);
+    }
+
+    /// <summary>What attacks him is fought back, whatever the rule says of it.</summary>
+    [Fact]
+    public void An_attacker_is_fought_back_though_the_group_rule_would_leave_it_alone()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt());
+        rig.Run(15); // the arrival is over
+        rig.Fight.GroupRule = (_, _, pull) => new PullAnswer(PullCall.TooMany, 0, pull.Count, "as the test says", null);
+        Slave(rig, First, 12);
+        rig.Run(5);
+        Assert.Empty(rig.Attacks);
+
+        rig.AttacksPlayer(First, 1.5);
+        Assert.True(rig.RunUntil(() => rig.Kills > 0, 30), rig.Tail(60));
+        Clean(rig);
     }
 
     /// <summary>One hit of it can take all his health, so his line is all of it. While its hits only scratch him the next swing still goes before a kit.</summary>

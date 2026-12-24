@@ -160,6 +160,43 @@ public sealed class SwordsmanPullRestTests
         Assert.Equal((int)CombatMode.Melee, r.Caster.ModesSent[^1]);
     }
 
+    /// <summary>A creature that the group rule has him leave alone cuts no rest, whether it stood there before or comes in sight while he lies. He is on his feet as long as he rests beside it, and the rest is over once he holds it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_he_leaves_alone_cuts_no_rest_and_has_him_on_his_feet(bool before)
+    {
+        var r = Rig(Fighter, At(MageTemplate.MaxStamina, 30) - 1, At(MageTemplate.MaxHealth, 50));
+        HasABody(r);
+        r.TuskerFlags = WorldObjectTable.AttackableFlag;
+        var scenario = r.Scenario();
+        var call = PullCall.TooMany;
+        scenario.GroupRule = (_, _, pull) => new PullAnswer(call, 0, pull.Count, "as the test says", null);
+        if (before)
+        {
+            r.AddTusker(y: 40); // 20 m off
+        }
+
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        r.Run(scenario, 3, 0.1);
+        if (!before)
+        {
+            Assert.Equal((1, 0), (Lines(r, "rest: lying down (0x"), Lines(r, "rest: standing up (")));
+            r.AddTusker(y: 40);
+        }
+
+        r.Run(scenario, 10, 0.1);
+        Assert.True(scenario.PullRestWaiting);
+        Assert.Equal((1, 0, 0), (scenario.PullRests, scenario.PullRestsCut, scenario.PullRestsRefused));
+        Assert.Equal(before ? (0, 0) : (1, 1), (Lines(r, "rest: lying down (0x"), Lines(r, "rest: standing up (")));
+
+        call = PullCall.Pull;
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestsCut > 0);
+        Assert.Equal(1, scenario.PullRestsCut);
+        r.Run(scenario, 5, 0.1);
+        Assert.Equal((int)CombatMode.Melee, r.Caster.ModesSent[^1]);
+    }
+
     [Fact]
     public void An_attack_ends_the_rest_and_he_stands_in_his_weapons_stance_at_once()
     {

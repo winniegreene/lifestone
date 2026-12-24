@@ -3,6 +3,7 @@ using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -225,6 +226,38 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : 
 
         Assert.Single(w.Lines, l => l.StartsWith("retreat: the way out cannot be made now: /lifestone binds the hands for ", StringComparison.Ordinal));
         Assert.Equal(40, hits); // the blows were over before he left
+    }
+
+    /// <summary>His way home is the command, and the station that sends it asks first whether his health lasts it. A Lifestone Recall that he has learned since, with no stone linked to it, does not lead him past that question.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void His_way_home_is_the_station_that_asks_whatever_his_book_holds(bool knowsRecall)
+    {
+        var (w, hands) = Swordsman(Temple, atHome: false);
+        DirkAndShieldInHand(hands);
+        var prime = w.Prime;
+        w.Prime = c =>
+        {
+            prime!(c);
+            c.Facts.Bound = true;
+            c.Facts.LifestoneTied = false;
+        };
+        var book = w.Trip.Vendor.State.Self.Spellbook;
+        book.IsKnown = true;
+        if (knowsRecall)
+        {
+            book.Learn(RecallHome.LifestoneRecallSpell);
+        }
+
+        var autopilot = w.Autopilot(new AutopilotOptions { Level = 10 });
+        w.Run(autopilot, a => a.State == AutopilotState.Fight, 6000, _ => hands.Pump());
+        w.Level(10);
+        w.Run(autopilot, a => a.State == AutopilotState.Travel, 6000, _ => hands.Pump());
+
+        Assert.Equal(AutopilotState.Travel, autopilot.State);
+        Assert.Equal(AutopilotScenario.RecallHomeSpec.Name, w.Factory.Made[^1].Name);
+        Assert.DoesNotContain(w.Lines, l => l.Contains("lifestone-recall: check before", StringComparison.Ordinal));
     }
 
     /// <summary>His hunt stops at the ground's health line for a heal in place only when his own rest before a pull begins under that line: else the rest comes first, in the fight itself.</summary>

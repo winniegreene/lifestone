@@ -324,6 +324,19 @@ public sealed class HostileWatch : IDisposable
         return true;
     }
 
+    /// <summary>True when a hit, or an attack that missed, came after the last killer notice and within <see cref="AttackQuietSeconds"/>: whoever made it did not fall with that kill.</summary>
+    public bool AttackedSinceKill(double now)
+    {
+        var fell = KillNotices == 0 ? double.NegativeInfinity : _killAt[(int)((KillNotices - 1) % KillRing)];
+        var last = LastAttackAt; // a hit with no name is in this alone
+        foreach (var at in _attackLast.Values)
+        {
+            last = Math.Max(last, at);
+        }
+
+        return last > fell && now - last < AttackQuietSeconds;
+    }
+
     private void OnKill(in PlayerKilledSomething e)
     {
         var i = (int)(KillNotices % KillRing);

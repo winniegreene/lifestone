@@ -53,6 +53,35 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         Assert.Empty(hour.Wrong);
     }
 
+    /// <summary>
+    /// He wins with less health than one hit takes, his pack is empty, and another of the kind stands in sight that has done nothing to him. He goes neither to it nor home: he rests on his feet until he would outlast it.
+    /// </summary>
+    [RequiresDatsFact]
+    public void He_does_not_go_to_the_next_one_before_he_would_outlast_it()
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output);
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight && hour.Kills >= 1 && hour.Living == 1 && hour.Swings > 6, 900);
+        hour.Sleeper(12);
+        while (hour.HealthNow > 6 && hour.Living == 2)
+        {
+            hour.Smite((int)Math.Min(8, hour.HealthNow - 6));
+            hour.Run(() => false, 0.3);
+        }
+
+        var kills = hour.Kills;
+        hour.Run(() => hour.Kills > kills, 60);
+        var (at, swings) = (hour.Now, hour.Swings);
+        Assert.True(hour.Living == 1 && hour.HealthNow <= 6, $"{hour.Living} left, {hour.HealthNow} health");
+        hour.Run(() => hour.Swings > swings, 400);
+        Assert.True(hour.Swings > swings && hour.HealthNow > 15, $"he swings at {hour.Now:0} with {hour.HealthNow} health"); // a hit of 11, the largest the race counts for one, and what the way home needs
+        hour.Run(() => hour.Kills > kills + 1, 60);
+
+        Assert.True(hour.Kills > kills + 1 && hour.Autopilot.StopName is null, $"kills {hour.Kills - kills}, {hour.Autopilot.State} {hour.Autopilot.StopName}");
+        Assert.DoesNotContain(hour.Log, l => l.At >= at && l.Text.StartsWith("recall: sending /lifestone", StringComparison.Ordinal));
+        Assert.Empty(hour.Wrong);
+    }
+
     [RequiresDatsTheory]
     [InlineData(new[] { 20, 20, 2 }, 1)]
     [InlineData(new[] { 2 }, 0)] // he buys none, so an empty pack is his usual state
@@ -71,6 +100,9 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
 
         Assert.True(hour.Now - began > Hour - (2 * SwordsmanHour.Frame) && hour.Autopilot.StopName is null, $"the job ended after {hour.Now - began:0} s: {hour.Autopilot.StopName}");
         Assert.DoesNotContain(hour.Log, l => l.Text.StartsWith("watchdog:", StringComparison.Ordinal) || l.Text.Contains("Not explained yet", StringComparison.Ordinal));
+
+        // while a kit is in his pack his health stays over the line at which he would leave the ground; with none, how low it goes is the timetable's doing, and he lives (SwordsmanHour.Wrong)
+        Assert.True(left == 0 || hour.LeastHealthShare * 100 > hour.Ground.FightRetreatHealthPercent, $"his least health was {hour.LeastHealthShare:P0}");
         Assert.Empty(hour.Wrong);
         Assert.Equal((0, 0), (hour.Swallowed, hour.TooBusy)); // nothing the server swallows or refuses
         Assert.DoesNotContain(hour.SentWhileHeld.Keys, k => k is not (FakeSendKind.UseWithTarget or FakeSendKind.CancelAttack or FakeSendKind.RaiseAttribute or FakeSendKind.RaiseVital or FakeSendKind.RaiseSkill

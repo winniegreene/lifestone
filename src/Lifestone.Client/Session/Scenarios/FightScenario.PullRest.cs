@@ -119,12 +119,20 @@ public sealed partial class FightScenario
     /// <summary>The verdict's <c>rest_s= rests_pull= rests_cut= rests_refused= rest_presses= rest_net=</c> (M6 7 AB, AD, report-only, D27: the optimizer's share of the time at rest).</summary>
     public string PullRestFields() => string.Create(CultureInfo.InvariantCulture, $"rest_s={PullRestSeconds:0} rests_pull={PullRests} rests_cut={PullRestsCut} rests_refused={PullRestsRefused} rest_presses={PullRestPressesSent} rest_net={PullRestPressNet} rest_s_per_kill={(_tally.Kills > 0 ? PullRestSeconds / _tally.Kills : 0):0.#}");
 
-    /// <summary>The gate at a <c>Choose</c> point with no attacker: true when a rest started (the phase is the rest's).</summary>
-    private bool PullRestBegins(IGameSessionView session, double clock, in CellFrame here)
+    /// <summary>
+    /// The gate at a <c>Choose</c> point with no attacker: true when a rest started (the phase is the rest's). With <paramref name="forGroup"/>, the pick has just left creatures alone that he may hold once he is rested: it is then due as soon
+    /// as he is short of where a rest ends.
+    /// </summary>
+    private bool PullRestBegins(IGameSessionView session, double clock, in CellFrame here, bool forGroup = false)
     {
         if (PullRule(session) is not { } rule)
         {
             return false;
+        }
+
+        if (forGroup)
+        {
+            rule = rule with { HealthPercent = rule.UntilPercent, StaminaPercent = rule.UntilPercent };
         }
 
         var casts = session.State.Policy.Role.CastsInTheField;
@@ -175,12 +183,17 @@ public sealed partial class FightScenario
         }
 
         var standing = false;
-        if (PullRestHostile(session, in here, rule, out var what, out var hurtTarget))
+        if (PullRestHostile(session, in here, rule, out var what, out var hurtTarget, out var leftAlone))
         {
             if (rule.FullPercent > 0 && !hurtTarget)
             {
                 standing = true; // M6 7 AN (the owner): under the bar a creature in sight is no reason to pull: she waits, ready to answer it
                 _log.Info(LogCategory, $"rest: {what}: under the bar she does not pull: she waits on her feet, and only an attack ends the wait");
+            }
+            else if (leftAlone)
+            {
+                standing = true;
+                _log.Info(LogCategory, $"rest: {what}: he leaves it alone as he is now, and rests on his feet");
             }
             else
             {
@@ -289,6 +302,11 @@ public sealed partial class FightScenario
                 {
                     _pullRestPressIndex = due;
                     return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestStand(session, q); // the magic mode, then the press (PullRestToMagic)
+                }
+
+                if (_pullRestStanding && PullRestPose.Down && PullRestPose.StandFirst(session.Actions, clock))
+                {
+                    return ScenarioStatus.Running; // a creature came in sight while he lay
                 }
 
                 PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding);
@@ -591,13 +609,24 @@ public sealed partial class FightScenario
             return string.Create(CultureInfo.InvariantCulture, $"the health fell from {_pullRestHealthFrom} to {health}");
         }
 
-        if (_pullRestStanding || clock < _pullRestLookAt || session.State.Self.Position is not { } here)
+        if ((_pullRestStanding && rule.FullPercent > 0) || clock < _pullRestLookAt || session.State.Self.Position is not { } here)
         {
             return null; // M6 7 AN: a standing rest under the bar began with the creature in sight: only an attack ends it
         }
 
         _pullRestLookAt = clock + PullRestLookSeconds;
-        return PullRestHostile(session, in here, rule, out var what, out _) ? what : null;
+        if (!PullRestHostile(session, in here, rule, out var what, out _, out var leftAlone))
+        {
+            return null;
+        }
+
+        if (leftAlone && !_pullRestStanding)
+        {
+            _pullRestStanding = true;
+            _log.Info(LogCategory, $"rest: {what}: he leaves it alone as he is now, and rests on his feet");
+        }
+
+        return leftAlone ? null : what;
     }
 
     // What cut the rest holds until he is on his feet: getting up takes more steps than one, and what is in sight is looked for only every PullRestLookSeconds.
@@ -797,7 +826,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (PullRestHostile(session, in here, rule, out _, out var hurtTarget) && hurtTarget)
+        if (PullRestHostile(session, in here, rule, out _, out var hurtTarget, out _) && hurtTarget)
         {
             return false;
         }
@@ -890,10 +919,11 @@ public sealed partial class FightScenario
     /// True when a rest may not start or go on: the fight's own target is hurt, alive and in range (it comes for her), or a living target creature of the ground stands within <see cref="GroundPullRest.AggroMetres"/> with a clear line (a wall hides her:
     /// ACE's awareness looks for the player with a line, <c>Monster_Awareness.cs</c>).
     /// </summary>
-    private bool PullRestHostileOwn(IGameSessionView session, in CellFrame here, GroundPullRest rule, out string what, out bool hurtTarget)
+    private bool PullRestHostileOwn(IGameSessionView session, in CellFrame here, GroundPullRest rule, out string what, out bool hurtTarget, out bool leftAlone)
     {
         what = string.Empty;
         hurtTarget = false;
+        leftAlone = false; // true when he leaves alone every one in sight (FightScenario.GroupRule.cs)
         var objects = session.State.Objects;
         var origin = here.ToGlobal();
         if (_target != 0 && !_killed.Contains(_target) && !TargetGone(objects, _target) && objects.TryGet(_target, out var engaged) && engaged.Health is < 1f && StandsAt(session, engaged) is { } at && at.ToGlobal().DistanceTo(origin) <= _range)
@@ -914,10 +944,14 @@ public sealed partial class FightScenario
             if (d <= rule.AggroMetres && LineIsClear(session, in here, o.Guid))
             {
                 what = string.Create(CultureInfo.InvariantCulture, $"{o.Name ?? "creature"} 0x{o.Guid:X8} is in sight {d:0.#} m away");
-                return true;
+                leftAlone = LeavesAlone(session, o.Guid);
+                if (!leftAlone)
+                {
+                    return true;
+                }
             }
         }
 
-        return false;
+        return leftAlone;
     }
 }

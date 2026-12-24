@@ -398,6 +398,11 @@ public sealed partial class AutopilotScenario
     private void ArmFightWayOut(IGameSessionView session, IStoppableFight fight)
     {
         var real = fight as FightScenario;
+        if (real is not null)
+        {
+            real.GroupRule ??= (view, clock, pull) => _guard?.Pull(view, clock, pull);
+        }
+
         if (!WayOutOn())
         {
             real?.ArmRecall(null);

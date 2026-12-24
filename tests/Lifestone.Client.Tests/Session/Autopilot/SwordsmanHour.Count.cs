@@ -19,6 +19,9 @@ internal sealed partial class SwordsmanHour
 
     public uint LeastHealth { get; private set; } = uint.MaxValue;
 
+    /// <summary>The least share of his full health.</summary>
+    public double LeastHealthShare { get; private set; } = 1;
+
     public uint LeastStamina { get; private set; } = uint.MaxValue;
 
     /// <summary>His rests: when he lay down, how long he lay, the shares of his stamina and his health at the start and at the end, and whether a creature came and got him up.</summary>
@@ -77,6 +80,7 @@ internal sealed partial class SwordsmanHour
         LongestIdle = _idle > LongestIdle.Seconds ? (_idle, Now) : LongestIdle;
         (LeastHealth, LeastStamina) = (Math.Min(LeastHealth, _caster.Health), Math.Min(LeastStamina, _caster.Stamina));
         var bars = new Bars((double)_caster.Stamina / Most(MageTemplate.MaxStamina), (double)_caster.Health / Most(MageTemplate.MaxHealth));
+        LeastHealthShare = Math.Min(LeastHealthShare, bars.Health);
         var creature = _creatures.Values.Any(c => !c.Dead);
         if (_posture.Lies && !_layBefore)
         {

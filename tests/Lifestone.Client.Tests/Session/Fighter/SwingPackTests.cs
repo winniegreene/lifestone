@@ -1,4 +1,5 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Autopilot;
@@ -39,17 +40,17 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         });
     }
 
-    [RequiresDatsTheory] // level, creature; how many the rule lets him take on, of ten
+    [RequiresDatsTheory] // level, creature; how many the rule lets him take on, of fourteen
     [InlineData(12, 11, 10)] // he dies in 0.4 % of such packs, in 19.9 % of 11
     [InlineData(12, 1627, 6)] // 0.5 %, 4.6 % of 7
     [InlineData(12, 235, 4)] // 1.0 %, 17.1 % of 5
     [InlineData(35, 24306, 4)] // 0.0 %, 0.7 % of 5
     [InlineData(35, 1629, 9)] // 0.0 %, 3.4 % of 10
     [InlineData(35, 11540, 2)] // 0.0 %, 1.8 % of 3
-    [InlineData(35, 22520, 10)] // 0.0 %
-    public void The_group_rule_takes_on_no_more_than_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: true);
+    [InlineData(35, 22520, 12)] // 0.0 %, 0.0 % of 13, 8.4 % of 14
+    public void The_group_rule_takes_on_no_more_than_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14);
 
-    /// <summary>The same before his ranks in Max Stamina: a smaller bar carries him through fewer.</summary>
+    /// <summary>The same, of ten, before his ranks in Max Stamina: a smaller bar carries him through fewer.</summary>
     [RequiresDatsTheory]
     [InlineData(12, 11, 9)] // he dies in 0.0 % of such packs, in 4.3 % of 10
     [InlineData(12, 1627, 6)] // 0.8 %, 8.4 % of 7
@@ -60,12 +61,12 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 22520, 10)] // 0.0 %
     public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: false);
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks)
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10)
     {
         var (rig, view, guard) = Him(level, staminaRanks);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
-        for (var i = 0u; i < 10; i++)
+        for (var i = 0u; i < offered; i++)
         {
             rig.Meets(First + i, wcid, name, 5);
             pack.Add(guard.Coming(view, 0, First + i, 5, heard: false, "it stands there")!.Value);
@@ -110,6 +111,48 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal(default, without.Stamina!.Value.Drinks);
         Assert.Equal(new StaminaDrinks(8, 25, RemedyTimes.Drink(rig.State.Self.Qualities.CombatMode).Whole), with.Stamina!.Value.Drinks);
         Assert.Equal(without.Stamina.Value.Now, with.Stamina.Value.Now);
+    }
+
+    /// <summary>
+    /// The server names an attacker by its kind alone, so for some seconds after one struck him the live race counts all of the kind that stand in reach, and the rule adds none of them a second time. The fight knows which one it was: once that
+    /// one is dead and no attack has come since, nobody is on him, what it took goes on no longer, and the six are weighed as a pull.
+    /// </summary>
+    [RequiresDatsFact]
+    public void Once_the_one_that_struck_him_is_dead_the_others_of_its_kind_are_not_on_him()
+    {
+        const uint crimsonback = 1627;
+        var (rig, view, guard) = Him(12, staminaRanks: true);
+        var name = Bestiary.Find(crimsonback)!.Identity.Name;
+        var pull = new List<WakeCreature>();
+        for (var i = 0u; i < 6; i++)
+        {
+            rig.Meets(First + i, crimsonback, name, 5);
+            var it = view.State.Objects.All.Single(o => o.Guid == First + i);
+            pull.Add(HostileCreatureFeed.WakeAt(it, it.Position!.Value, null, onHer: false));
+        }
+
+        var dead = false;
+        guard.NobodyOnHim = (_, _) => dead;
+
+        (int OnHim, bool Over, int Added, PullCall Call) Read()
+        {
+            Assert.True(guard.Race(view, view.Clock.Now, out var race, out _));
+            var rule = guard.Pull(view, view.Clock.Now, pull)!;
+            output.WriteLine($"{view.Clock.Now:0}: {race.Attackers} on him, {rule.Why}");
+            return (race.Attackers, race.LossIsOver, rule.Count, rule.Call);
+        }
+
+        Assert.Equal((0, false, 6, PullCall.Pull), Read());
+        rig.Struck(name, 9);
+        Assert.Equal((6, false, 0), (Read().OnHim, Read().Over, Read().Added));
+
+        rig.Kills(name);
+        dead = true;
+        Assert.Equal((0, true, 6, PullCall.Pull), Read());
+
+        rig.Passes(1);
+        rig.Struck(name, 9); // by one that the fight has not named yet
+        Assert.Equal((6, false, 0), (Read().OnHim, Read().Over, Read().Added));
     }
 
     /// <summary>In his own pass of buffs he holds a wand on purpose: the guard's question for his swing is answered in plain words, once, and no figure of it is missing.</summary>

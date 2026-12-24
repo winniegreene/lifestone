@@ -102,6 +102,23 @@ public static class PullOnPurpose
     /// <param name="fullHealth">Her maximum health, or null when not read.</param>
     public static PullAnswer? Unbeatable(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth) => Deadly(in live, members, fullHealth);
 
+    /// <summary>The race <paramref name="live"/> as she stands now, without its attackers and what they did to her.</summary>
+    internal static LosingRaceInput NobodyOnHer(in LosingRaceInput live) => live with
+    {
+        IncomingPerSecond = 0,
+        IncomingAllPerSecond = double.NaN,
+        IncomingWhy = null,
+        BiggestHit = 0,
+        TrendPerSecond = null,
+        Attackers = 0,
+        AttackersHealth = null,
+        KillPerSecond = null,
+        KillUnknown = null,
+        KillDetail = null,
+        Each = default,
+        Stamina = live.Stamina is { } his ? his with { OnHim = default } : null,
+    };
+
     /// <summary>
     /// The first member she cannot beat, or null: each read alone on her from a full bar (<paramref name="fullHealth"/>, or her health now when that is more), nothing else on her, with the live race's heal, next cast and way out; a death risk
     /// against it (<see cref="RecallWayOut.LeaveLine"/>, its hit counted) that the race does not read lost is one she cannot beat. A member read lost alone, or whose numbers are not read, is left to the group's read.
@@ -109,20 +126,9 @@ public static class PullOnPurpose
     private static PullAnswer? Deadly(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth)
     {
         var c = CultureInfo.InvariantCulture;
-        var bare = live with
+        var bare = NobodyOnHer(in live) with
         {
             Health = Math.Max(live.Health, fullHealth ?? 0),
-            IncomingPerSecond = 0,
-            IncomingAllPerSecond = double.NaN,
-            IncomingWhy = null,
-            BiggestHit = 0,
-            TrendPerSecond = null,
-            Attackers = 0,
-            AttackersHealth = null,
-            KillPerSecond = null,
-            KillUnknown = null,
-            KillDetail = null,
-            Each = default,
             BusySeconds = 0,
             BusyWhy = null,
             HealInFlight = 0,

@@ -221,6 +221,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>own_buffs</c> setting: whether the character casts buffs of its own.</summary>
     public bool OwnBuffs { get; set; } = true;
 
+    /// <summary>The <c>fight_group_rule</c> setting: whether a role that swings asks the group rule before it goes to a creature.</summary>
+    public bool FightGroupRule { get; set; } = true;
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 

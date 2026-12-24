@@ -171,6 +171,15 @@ internal sealed class SwingRig
         _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = wcid, ObjectDescriptionFlags = WorldObjectTable.AttackableFlag } }, isUpdate: false);
     }
 
+    /// <summary>One of the name lands a blow on him; the server names no more of it than that.</summary>
+    public void Struck(string name, uint damage) =>
+        _h.Reducer.OnDefenderNotification(_h.Context, Header(GameEventTypes.DefenderNotification), new DefenderNotificationEvent(name, 0x4, 0.1, damage, 1, false, 0));
+
+    /// <summary>The server's notice to the killer. It names no more of the dead one than <see cref="Struck"/> does.</summary>
+    public void Kills(string name) => _h.Reducer.OnKillerNotification(_h.Context, Header(GameEventTypes.KillerNotification), new KillerNotificationEvent($"You slay {name}!"));
+
+    public void Passes(double seconds) => _h.Time.Advance(TimeSpan.FromSeconds(seconds));
+
     /// <summary>An item the server describes: a melee weapon, or a piece of armour, which a shield is, by the parts it covers.</summary>
     public void Has(uint guid, string name, int burden, bool armour = false, uint covers = 0)
     {
