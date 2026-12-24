@@ -274,14 +274,29 @@ the portals' `MinLevel` (SELECT `weenie_properties_int` type 86).
 | 5 to 9 | the Holtburg Redoubt | the Academy ends at 5. The entry 4935, on foot from Holtburg, admits 1 to 20 |
 | 10 to 11 | Tusker Lodge | the Town Network's portal to Oolutanga's Refuge (43002) admits from 10; the entry 22688 from 5 |
 | 12 to 19 | Tusker Cave | the entry 22665 admits from 12 |
-| 20 to 29 | Tusker Abode | the entry 22654 admits from 20 |
-| 30 to 34 | Tusker Habitat | the entry 22678 admits from 25 |
-| 35 to 39 | Tusker Quarters | the entry 22692 admits from 30 |
-| 40 to 59 | Tusker Barracks | the entry 22661 admits from 40 |
-| 60 on | Tusker Armory | the entry 22657 admits from 50 |
+| 20 to 39 | Tusker Abode | the entry 22654 admits from 20 |
+| 40 on | Tusker Barracks | the entry 22661 admits from 40 |
 
-The move-on figures in the file are the war mage's for the same grounds, marked `TODO(fighter-ladder-figures)` until the
-simulator prices his swing there.
+The simulator chose them: `tools\fight-sim.ps1 rank`, on Hazzard grown to each level with the bot's round, his plate and the
+weapon of that level. Each cell is the experience an hour of swinging alone, with no walk and no rest, and how often the
+ground's usual pack kills him with no heal counted.
+
+| Ground, pack | 20 | 30 | 40 | 60 |
+|---|---|---|---|---|
+| Tusker Abode, 4.5 | 3.92 M, 4.4% | 8.09 M, 0% | 9.52 M, 0% | 11.43 M, 0% |
+| Tusker Habitat, 5.7 | 3.10 M, 90.2% | 7.34 M, 0% | 8.99 M, 0% | 10.95 M, 0% |
+| Tusker Quarters, 5.4 | 2.21 M, 100% | 7.24 M, 0% | 9.99 M, 0% | 12.45 M, 0% |
+| Tusker Barracks, 10.3 | shut | shut | 13.20 M, 0% | 17.45 M, 0% |
+| Tusker Holding, 10.9 | shut | shut | shut | 17.45 M, 0.2% |
+| Tusker Armory, 9.4 | shut | shut | shut | 8.85 M, 97.3% |
+
+- **The Habitat and the Quarters are no steps of their own.** The Abode pays more than the Habitat at every level, and more
+  than the Quarters at 30. The Quarters' 5% at 40 come when the Barracks open. They are the Barracks' alternate.
+- **The Armory is not for him.** One Armored Tusker takes him 33.1 s at level 60, and its usual pack is 9.4.
+- **Matron Hive North** (landblock 0x6347, from 60) ranks above the Barracks: 22.59 M an hour and 0%. It has no ground
+  profile yet: `TODO(fighter-matron-hive)`.
+
+Each rung's `move_on` figures come from the same rankings (`sources.move_on` in the file).
 
 ## Starting him
 
