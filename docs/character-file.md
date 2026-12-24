@@ -8,9 +8,10 @@ Dora is the character a load makes by default ([session.md](session.md) section 
 |---|---|
 | `pwsh -File tools\character-file.ps1 save -Character <name> [-Out <file>]` | Writes the character to `cache\characters\<name>-<UTC stamp>.json` (gitignored; a character file is never committed). Read-only. |
 | `pwsh -File tools\character-file.ps1 show -File <file>` | Prints what a file holds and what it does not carry. |
+| `pwsh -File tools\character-file.ps1 grow -File <file> -Level <n> [-Item <weenie id>@<slot>,...] [-Out <file>]` | Writes a new file of the same character at another level ([Growing a file](#growing-a-file)). Nothing is built. |
 | `pwsh -File tools\character-file.ps1 load -File <file> [-Account dora\|test-tools] [-Name <name>] [-Allow]` | Makes a character from the file, through the server mod's verbs only. The default is Dora on `dora`. |
 | `pwsh -File tools\character-file.ps1 -Rule` | Prints the rule that names a loaded character. |
-| `pwsh -File tools\dora.ps1 -FromFile <file> ...` | The load as Dora, with every `dora.ps1` test (`-Hunt`, `-Walk`, ...) after it. |
+| `pwsh -File tools\dora.ps1 -FromFile <file> ...` | The load as Dora, with every `dora.ps1` test (`-Hunt`, `-Walk`, ...) after it. With `-Plan` it prints the whole plan, reads no backend and starts nothing. |
 | `pwsh -File tools\dora.ps1 -CopyOf <name> ...` | Saves `<name>`, then loads that file as Dora. One path: no second copy routine. |
 
 `-FromFile` also reads a saved `lifestone-live-character-v1` level snapshot. The player, inventory and wielded rows are translated in memory using the character-file row reader. The original snapshot stays unchanged and the run's `character.json` holds the translated file. The snapshot's account name is not copied. A snapshot has no settings file of its own, so Dora follows the same source-name settings lookup and template fallback as any other load. The usual load restrictions still apply.
@@ -31,7 +32,7 @@ The save reads the shard by `SELECT`s only, through the read-only `server\runtim
 ```
 { "format": "lifestone-character", "version": 1,
   "saved": "<UTC time>",
-  "source": { "name", "guid", "level", "commit" },       commit: the repository commit that wrote the file
+  "source": { "name", "guid", "level", "commit" },       commit: the repository commit that wrote the file; a grown file adds "playsAs", its kind
   "notCarried": [ { "field", "why" } ... ],              every field left out, why, and how much the source held of it
   "sheet": { "level", "totalXp", "availableXp", "skillCredits",
              "attributes": [ { "id", "init", "ranks", "spent" } ], "vitals": [ ... ],
@@ -42,7 +43,7 @@ The save reads the shard by `SELECT`s only, through the read-only `server\runtim
 
 `items` is in the order a load builds them: the main pack's items in order, then its side packs, then each side pack's items, then what is worn. A row key is `<kind> <id>`
 with the kind `int`, `int64`, `float`, `bool`, `string`, `did` or `iid` and the id ACE's property enum value; every value is a string. A reader refuses a file whose `format` or
-`version` it does not know, by name.
+`version` it does not know, by name. A grown file has a `grown` block too, and `"world": true` on each item put on from the world's rows ([Growing a file](#growing-a-file)).
 
 ### Not carried
 
@@ -67,8 +68,9 @@ Loading can set only what the mod's verbs and the game's own actions set, so the
 1. Reads the file (a wrong `format` or `version` is refused by name) and writes the run's copy `cache\dora\<tag>\character.json`: the file and a `load` block (the name asked and
    given, the account, the order of creation). The file itself is never changed.
 2. Names the character ([the name](#the-name)).
-3. Writes her settings file from the source's own `Autopilot-<name>.ini` when it exists (only the window changes; the buff-bot lines are kept as the source has them, each logged),
-   else from Dora's template (logged, no buff bot).
+3. Writes her settings file from the source's own `Autopilot-<name>.ini` when it exists, else from Dora's template with no buff bot, each change logged (`New-DoraCopySettings`). She plays as the
+   source does: `plays_as` is its own word, or the kind the file names, and the build takes her creation, her credits and her ladder from that role ([hazzard.md](hazzard.md)). The buff-bot lines are kept as the
+   source has them, its round's word among them; the window is her runs', and `cheat_free = off` and `banks_with_buff_bot = off` stay hers whatever the source's file says.
 4. Runs the headless build, `--scenario=dora-build --dora-file=<run copy> [--dora-character=<name>]` ([session.md](session.md) section 219): created with the file's innate
    attributes; given its experience; each stat raised to the experience the source spent on it; the skills it trained; its spellbook and none more; then **everything her creation
    gave her** goes: worn pieces back to the pack, then the pack clear drops them (an attuned item, which ACE refuses a player's drop of, and the side pack and foci her creation gave her, which take her seven pack slots, are taken out by the mod's `item remove`). This comes **before**
@@ -82,6 +84,16 @@ Loading can set only what the mod's verbs and the game's own actions set, so the
 
 Only a character on `dora` or `test-tools` can be built: the mod refuses any other account (below). A test (`-Hunt` and the rest) runs only on Dora; another character is the build
 alone (`TODO(character-file-play)`).
+
+### Growing a file
+
+`character-file.ps1 grow` gives the character another level with no backend: the built headless host (`--dora-grow`, `DoraGrow`) grows the sheet by the plan of its kind (`BuildGrowth.Grow` with the role and the buff bot of the
+settings a load would write), with the spells of its creation and those its learn plan calls a trip for by that level, and keeps everything it holds and wears. The new file says in its `grown` block that it was grown, from
+what and to what, with each spell learned and its level; a level off the kind's ladder, a level under a skill the source has trained and a skill the plan never trains (`TODO(dora-grow-skill)`) are refused by name.
+
+`-Item` first puts on items the source does not have, each by its weenie id and slot, from the world database's rows (`Add-CharacterFileItem`); what was worn there, or held in the same hand, goes to the main pack. A slot
+the item is not worn at and a level it needs are refused by name, any other wield requirement is said and left to the load's wear step (`TODO(dora-grow-wield)`), and the compare after a load skips the rows ACE adds to such
+an item in play.
 
 ### The wire: `item build`
 
