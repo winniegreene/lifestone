@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.State;
 using Lifestone.Data.CharacterCreation;
@@ -87,7 +88,7 @@ public static class DoraItemCheck
     {
         // The skills ACE retired: a melee one is read as the highest of Light, Heavy and Finesse Weapons, a missile one as Missile Weapons (WorldObject.ConvertToMoASkill, WorldObject.cs:1025-1036; SkillExtensions, Skill.cs:72-89;
         // Player.GetHighestMeleeSkill, Player_Combat.cs:91-104 @95ef426d).
-        private static readonly uint[] RetiredMelee = [1, 4, 5, 9, 10, 11, 13], InTheirPlace = [45, 44, 46], RetiredMissile = [2, 3, 8, 12];
+        private static readonly uint[] RetiredMissile = [2, 3, 8, 12];
         private const uint MissileWeapons = 47;
 
         private readonly QualitiesSkills _other = new(q);
@@ -112,6 +113,6 @@ public static class DoraItemCheck
 
         private int? Of(uint skill) => skills.TryGetSkill(skill, out var row) && SkillRules.TryBase(q, skill, row.Formula, row.MinLevel, out var value) ? (int)value : null;
 
-        private uint Now(uint skill) => RetiredMissile.Contains(skill) ? MissileWeapons : RetiredMelee.Contains(skill) ? InTheirPlace.MaxBy(s => Of(s) ?? 0) : skill;
+        private uint Now(uint skill) => RetiredMissile.Contains(skill) ? MissileWeapons : SwingSheetLive.RetiredMelee.Contains(skill) ? SwingSheetLive.InTheirPlace.MaxBy(s => Of(s) ?? 0) : skill;
     }
 }
