@@ -28,6 +28,7 @@ public sealed partial class FightScenario
     private bool _emergencyUnavailableNoted;
     private readonly MeasuredHeals _heals = new();
     private readonly EmergencyHealing _healing = new();
+    private FieldHeal? _fieldHeal;
     private string _emergencyName = string.Empty;
     private readonly HashSet<uint> _drainedSinceAnswer = [];
     private IDisposable? _healChatSubscription;
@@ -129,6 +130,11 @@ public sealed partial class FightScenario
     /// </summary>
     private bool EmergencyStepOwn(IGameSessionView session, double clock, in CellFrame here) // M6 16 E3.0: the old EmergencyStep, unchanged; the name is now its wrapper with the survival layer's ask beside it (FightScenario.SurvivalShadow.cs)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return FieldHealStep(session, clock);
+        }
+
         if (!EmergencyWanted(session, clock, out var health, out var healthMax))
         {
             // M6 8: set aside after failed casts, the health still under its line: a held health drink goes all the same (it is no cast and costs no mana)
@@ -250,6 +256,20 @@ public sealed partial class FightScenario
         Picker.Count(info.Name);
         _phase = Phase.Drain;
         return true;
+    }
+
+    /// <summary>The emergency of a role that casts nothing in the field: the same line, and a kit or a drink of the pack for the heal (<see cref="FieldHeal"/>). True while one is in his hands.</summary>
+    private bool FieldHealStep(IGameSessionView session, double clock)
+    {
+        _fieldHeal ??= new FieldHeal(_log, LogCategory);
+        var read = Picker.Rates.Read(clock);
+        if (_fieldHeal.Pending)
+        {
+            return _fieldHeal.Step(session, clock, in read, "emergency");
+        }
+
+        _fieldHeal.Learn(session, clock);
+        return EmergencyWanted(session, clock, out _, out _) && (EmergencyPreempts(session, clock) || _fieldHeal.Step(session, clock, in read, "emergency"));
     }
 
     /// <summary>
