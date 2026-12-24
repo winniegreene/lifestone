@@ -187,7 +187,7 @@ public sealed class VillaPurchaseStation(VillaBlock block, DateTimeOffset opensA
                         yield break;
                     }
 
-                    Fail("block-owned", $"every dwelling of {block.Key} this file lists ({block.Houses.Count}) is owned (TODO(villa-more-houses): the block's other landblocks are not listed)");
+                    Fail("block-owned", $"houses {string.Join(", ", block.Houses.Select(h => h.HouseId))} of {block.Key}, the purchase's order, are all owned (TODO(villa-more-houses): no other house of the block is tried)");
                     yield break;
                 }
 

@@ -204,6 +204,18 @@ public sealed class VillaHouseTests
         {
             Assert.Contains(world.Lines, l => l.Contains($"house {wanted} is the one wanted and belongs to Somebody: no other is bought", StringComparison.Ordinal));
         }
+        else if (bought == 0)
+        {
+            Assert.Contains(world.Lines, l => l.Contains("houses 1423, 1426, 1425 of slumlordvilla1401-1440, the purchase's order, are all owned", StringComparison.Ordinal)); // 1422 is free and is not said to be owned
+        }
+    }
+
+    /// <summary>1422 and 1423 stand in one place of the travel file, and the trip's lines log a place by its name: no name says whose villa the trip goes to.</summary>
+    [Fact]
+    public void No_place_of_the_travel_file_is_named_after_one_villa()
+    {
+        Assert.Same(TravelRoutes.Default.PlaceAt((ushort)(House(1422).Guardian.Cell >> 16)), TravelRoutes.Default.PlaceAt((ushort)(House(1423).Guardian.Cell >> 16)));
+        Assert.All(TravelRoutes.Default.Places, p => Assert.All(VillaFacts.Houses, h => Assert.DoesNotContain($"{h.HouseId}", p.Name, StringComparison.Ordinal)));
     }
 
     /// <summary>The check after the purchase reads the house's own cell: the neighbour's, in the same landblock, is not it.</summary>
