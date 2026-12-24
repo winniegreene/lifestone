@@ -21,7 +21,7 @@ public sealed partial class ResupplyRun
             }
 
             var name = buy.Line.Name;
-            if (PriceNote(name, vendor.Name, stock.PriceToBuy(entry, 1), ground.SupplyPriceOf(buy.Line.Wcid) ?? vendor.Sells.FirstOrDefault(w => w.Wcid == buy.Line.Wcid)?.Price) is { } note) // M6 item 14: a vendor the profile does not list (the leather set's) is read by his own sells
+            if (PriceNote(name, vendor.Name, stock.PriceToBuy(entry, 1), ground.PriceOf(buy.Line.Wcid) ?? vendor.Sells.FirstOrDefault(w => w.Wcid == buy.Line.Wcid)?.Price) is { } note) // M6 item 14: a vendor the profile does not list (the leather set's) is read by his own sells
             {
                 run.Log(note);
             }

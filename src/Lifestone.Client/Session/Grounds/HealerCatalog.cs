@@ -39,7 +39,7 @@ public sealed record RemedyWare(uint Wcid, string Name, RemedyKind Kind, int Val
 }
 
 /// <summary>
-/// Who sells healing kits and drinks in the home towns, <c>Grounds/healers.json</c>: each number's SELECT is a row of its <c>sources</c>. The home town's healers join a ground's vendor view at load (<see cref="HuntingGround.Healers"/>),
+/// Who sells healing kits and drinks in the home towns, <c>Grounds/healers.json</c>: each number's SELECT is a row of its <c>sources</c>. A ground gets those of its home town at load (<see cref="HuntingGround.Healers"/>),
 /// so no ground's file names them. docs/hazzard.md, "What he carries".
 /// </summary>
 public sealed class HealerCatalog

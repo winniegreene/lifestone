@@ -491,7 +491,7 @@ public static class ResupplyPlanner
         {
             var stock = StockIndexOf(counters, line.Line.Wcid);
             var row = stock < 0 ? -1 : rows.FindIndex(r => r.Index == stock);
-            var buy = Afford(Math.Max(0, line.Count - (row >= 0 ? rows[row].Count : 0)), ground.SupplyPriceOf(line.Line.Wcid) ?? 0);
+            var buy = Afford(Math.Max(0, line.Count - (row >= 0 ? rows[row].Count : 0)), ground.PriceOf(line.Line.Wcid) ?? 0);
             if (buy > 0)
             {
                 Place(line.Line.Wcid, line.Line.Name, line.Line.Keep, line.Held, line.Vendor, buy);
@@ -633,7 +633,7 @@ public static class ResupplyPlanner
                 continue;
             }
 
-            if (ground.SupplierOf(line.Wcid) is { } vendor)
+            if (ground.VendorSelling(line.Wcid) is { } vendor)
             {
                 list.Add(ResupplyBuy.ForKit(line, vendor));
             }

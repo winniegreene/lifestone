@@ -2,7 +2,7 @@ using Lifestone.Client.Session.Grounds;
 
 namespace Lifestone.Client.Tests.Session.Grounds;
 
-/// <summary>The healers of the home towns (<see cref="HealerCatalog"/>): their prices by the server's rule, and that joining a ground's vendor view moves none of the ground's own wares.</summary>
+/// <summary>The healers of the home towns (<see cref="HealerCatalog"/>): their prices by the server's rule, and that every ground has them beside its own vendors, whose wares they are not asked for.</summary>
 public sealed class HealerCatalogTests
 {
     [Fact]
@@ -26,6 +26,7 @@ public sealed class HealerCatalogTests
                 Assert.Contains(healers, h => h.Guid == ground.SupplierOf(ware.Wcid)!.Guid);
                 Assert.Equal(ware.Price, ground.SupplyPriceOf(ware.Wcid));
                 Assert.Null(ground.Supplies.StockOf(ware.Wcid));
+                Assert.Null(ground.PriceOf(ware.Wcid)); // the ground's own lookups name no healer
             }
 
             // One stop for a healer the ground's file names too: the visit groups its buys by the guid.

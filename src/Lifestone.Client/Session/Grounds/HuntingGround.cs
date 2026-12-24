@@ -512,7 +512,7 @@ public sealed record HuntingGround(
     /// </summary>
     public IReadOnlyList<GroundVendor> Scriveners { get; init; } = [];
 
-    /// <summary>The home town's healers with the kits and the drinks they sell (<see cref="HealerCatalog.VendorsIn"/>), merged at load as the scriveners are. One who also stands in <see cref="Vendors"/> has the same guid there, so a visit makes one stop of the two.</summary>
+    /// <summary>The home town's healers with the kits and the drinks they sell (<see cref="HealerCatalog.VendorsIn"/>), set at load. Only <see cref="SupplierOf"/> asks them, for a role's own lines. One who also stands in <see cref="Vendors"/> has the same guid there, so a visit makes one stop of the two.</summary>
     public IReadOnlyList<GroundVendor> Healers { get; init; } = [];
 
     private static GroundVendor? Selling(IReadOnlyList<GroundVendor> vendors, uint wcid)
@@ -536,7 +536,7 @@ public sealed record HuntingGround(
     /// <param name="wcid">The ware's weenie class id.</param>
     public int? PriceOf(uint wcid) => PriceAt(VendorSelling(wcid), wcid);
 
-    /// <summary>Who sells <paramref name="wcid"/> for a character's supply lines: the profile's vendor, else the home town's healer, whose wares no ground stocks (<see cref="Mage.RemedyLines"/>).</summary>
+    /// <summary>Who sells <paramref name="wcid"/> for a character's supply lines: the profile's vendor, else a healer of the home town, whose wares no ground's file stocks (<see cref="Mage.RemedyLines"/>).</summary>
     public GroundVendor? SupplierOf(uint wcid) => VendorSelling(wcid) ?? Selling(Healers, wcid);
 
     /// <summary>The price <see cref="SupplierOf"/> asks, or null when nobody at home sells it.</summary>
