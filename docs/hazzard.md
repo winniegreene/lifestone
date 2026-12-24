@@ -295,7 +295,7 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
   leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
-  stands over the largest hit of the creatures near him and what lands while a heal is on its way, since one hit can be a
+  stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
   large share of a small health (`HitsInFront`).
 
 What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
@@ -311,9 +311,14 @@ in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Los
 Before his first experience is spent his own health is 5, half his Endurance (`ClimberHealthRule.BaseHealth`), and his line
 then 4.25, its top of 85%. In his plate the simulator gives him 25 at level 1, a line of 15, and a drudge's largest hit is 1.
 
-**On the road** the guard uses the same line and the same pick (`AutopilotVitalsGuard`). With nothing held it holds no
-state up. Between two states the vitals keeper uses a kit or a drink, and with neither it lies him down: ACE gives
-back three times as much lying as standing (`Creature_Vitals.cs`).
+**On the road** the guard uses the same line and the same pick (`AutopilotVitalsGuard`). It does not rest him. That is the
+vitals keeper's, between two states and in the survival layer's wait, which begins under 50% health with nothing hostile
+near and ends at 80% (the ladder's `survival`): it uses a kit or a drink, and with neither, or while the server refuses
+them, it lies him down. ACE gives back three times as much lying as standing (`Creature_Vitals.cs`).
+
+**With an empty pack** he fights on. The guard reads the race with no heal, and only a race that is lost asks for the way
+home: he buys no kit yet, so having none is his usual state and no danger beside a creature that scratches him
+(`RetreatInput.PackHeals`). No line of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
 
 **His stamina.** At none ACE reads his power bar and his defense as 0 (`Player_Melee.cs` `PowerLevel`,
 `Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and each attack on him 1, whether it hits or
@@ -321,7 +326,8 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
-  under the other two. A mage's rest follows her ground and her mana, and he has no mana half.
+  under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
+  her mana, and he has no mana half.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, or when the swings his
   stamina pays for do not finish the creature and the drink fits whole (`StaminaNeed`).
 
@@ -334,8 +340,11 @@ of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
 - it takes half his mana, and nothing he does in the field needs that;
 - it is refused while he is busy, after a fight with a player, where recalls are off, and when he is tied to no lifestone.
 
-So with attackers on him he goes only while his health outlasts those seconds. Under that he fights on and heals, and the
-log and the panel say so (`LosingRace`, `RecallWayOut.SecondsOf`). A trip waits for its lull as a mage's does.
+So with attackers on him he goes only while his health outlasts those seconds, whoever asks: a hunt, a walk, the guard, the
+keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he fights on and heals, and the log and the
+panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the
+race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
+needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
 
 **After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
 the bot he goes on as a mage does.
