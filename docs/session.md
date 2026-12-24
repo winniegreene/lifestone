@@ -9893,6 +9893,9 @@ drain_until_percent = 75 ; 0 to 100: the health share at which the fight stops d
 heal_below_percent = 75  ; 1 to 100: the health share under which her vitals keeper starts a heal
 heal_until_percent = 90  ; 1 to 100: the share a started heal goes on to, at least heal_below_percent
 heal_kit_chance_percent = 70 ; 0 to 100: the least chance at which the keeper uses a Handy Healing Kit
+pull_rest_stamina_percent = own ; own | 1 to 100: a character with a weapon rests before the next fight with less stamina
+pull_rest_health_percent = own ; own | 1 to 100: the same for its health
+pull_rest_until_percent = own ; own | 1 to 100: where that rest stops
 watchdog_recoveries = 2  ; 0 to 20: recoveries a cycle's watchdog may make before the next trip stops the run
 fight_hold_spot = report ; off | report | on: the tour holds at the ground's hold spot while the respawns come to her
 fight_walk_worth = on    ; off | report | on: a tour walk is made only when its kill comes sooner than the next respawn she takes where she stands
@@ -10013,6 +10016,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `drain_until_percent` | a whole number, 0 to 100 (default `75`; `--fight-drain-until`, `FightOptions.DefaultDrainUntilPercent`; the option holds it at least the drain's start line, `--fight-drain-under`, which is the ladder's data and no key) |
 | | `heal_below_percent`, `heal_until_percent` | whole numbers, 1 to 100 (defaults `75` and `90`; `--heal-below` and `--heal-until`, `RecoveryOptions`; the vitals keeper's health rule, `RecoveryRules.Decide`, raised to a station's `MinHealthPercent`). The option refuses an until under its below, so `AutopilotDisplay.Switches` hands `--heal-until` the larger of the two keys; the file keeps what it says |
 | | `heal_kit_chance_percent` | a whole number, 0 to 100 (default `70`; `--heal-chance`, `RecoveryOptions.DefaultChance`, which the run is handed as a share of 1, `0.7`): the least chance at which the keeper uses a Handy Healing Kit |
+| | `pull_rest_stamina_percent`, `pull_rest_health_percent`, `pull_rest_until_percent` | `own` \| a whole number, 1 to 100 (default `own`: the role's, 30, 50 and 75 with `plays_as = fighter`; read at the start, no option; `CharacterPolicy.PullRest`, [hazzard.md](hazzard.md), "How he stays alive"). They do nothing with `plays_as = climber` |
 | | `watchdog_recoveries` | a whole number, 0 to 20 (default `2`; `--autopilot-watchdog-recoveries`, `AutopilotWatchdogs.DefaultMaxRecoveries`): the recoveries (the recall home, then the known state) a cycle's watchdog makes before the next trip stops the run |
 | | `fight_hold_spot` | `off` \| `report` \| `on` (default `report`; `--fight-hold-spot`, `FightOptions.HoldSpot`, section 156) |
 | | `fight_walk_worth` | `off` \| `report` \| `on` (default `on`; `--fight-walk-worth`, `FightOptions.WalkWorth`, section 195) |

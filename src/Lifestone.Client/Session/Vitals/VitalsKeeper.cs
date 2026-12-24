@@ -984,7 +984,7 @@ public sealed partial class VitalsKeeper
     // The health of a role that casts nothing in the field: the kit or the drink its fights use, else the rest
     private VitalsKeeperState? FieldHealthStep(double now, uint h, uint hMax)
     {
-        _fieldHeal ??= new FieldHeal(_log, LogCategory);
+        _fieldHeal ??= new FieldHeal(_log, LogCategory) { KitChance = (_recovery.Chance, _recovery.FloorChance) };
         var nothing = default(IncomingRead);
         if ((_fieldHeal.Pending && _fieldHeal.Step(_session, now, in nothing, "vitals")) || (_fieldStamina is { Pending: true } && _fieldStamina.Step(_session, now, in nothing, "vitals")))
         {
@@ -1029,7 +1029,7 @@ public sealed partial class VitalsKeeper
     // And its stamina: null with nothing to restore it, for the rest
     private VitalsKeeperState? FieldStaminaStep(double now, uint s, uint sMax)
     {
-        _fieldStamina ??= new FieldHeal(_log, LogCategory, Remedies.Stamina);
+        _fieldStamina ??= new FieldHeal(_log, LogCategory, Remedies.Stamina) { KitChance = (_recovery.Chance, _recovery.FloorChance) };
         var nothing = default(IncomingRead);
         _fieldStamina.Learn(_session, now);
         if (_fieldStamina.Look(_session, s, sMax, in nothing).Use is null)

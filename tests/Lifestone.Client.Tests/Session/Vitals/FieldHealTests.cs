@@ -38,6 +38,20 @@ public sealed class FieldHealTests
         Assert.Null(FieldHeal.Choose([Handy, Potion], At(60, 60, Hits(1, 5))).Use); // nothing is missing
     }
 
+    /// <summary>Between two states a kit under the chance wanted leaves the turn to a drink, and goes all the same with none held; under the floor it does not go. ACE's chance here: 86 in Healing and a boost of 50, trained, against the health missing.</summary>
+    [Theory]
+    [InlineData(10u, true, "Handy Healing Kit")] // 98 %
+    [InlineData(75u, true, "Potion of Healing")] // 50 %
+    [InlineData(75u, false, "Handy Healing Kit")]
+    [InlineData(100u, false, null)] // 18 %
+    public void A_kit_of_little_chance_is_kept_out_of_a_fight(uint missing, bool drink, string? use)
+    {
+        var calm = At(90, 90 + missing, default, mode: CombatModes.NonCombat) with { KitChance = 0.7, KitFloor = 0.3 };
+        var pick = FieldHeal.Choose(drink ? [Handy, Potion] : [Handy], calm);
+        Assert.True(use == pick.Use?.Name, pick.Words);
+        Assert.Equal("Handy Healing Kit", FieldHeal.Choose([Handy, Potion], At(90, 90 + missing, Hits(1, 5))).Use?.Name); // in a fight any chance is better than none
+    }
+
     /// <summary>Only the drink that is not wasted in part, while there is one; of a small health every drink is, and the smallest is drunk all the same.</summary>
     [Fact]
     public void The_drink_is_the_biggest_that_fits_or_the_smallest()

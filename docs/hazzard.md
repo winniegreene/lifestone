@@ -291,7 +291,8 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
 - **The pick** takes the kit that heals the most a second, by the rule a mage's heals have (`HealPick.Sustained`). The kit
   goes first and the drinks are kept, as hers are beside a cast (`HealthDrinks.Reserve`): a drink goes when no kit can heal,
   when the next hit kills, or when he would not live to the end of the kit's motion. In the last two the kit still goes
-  when it is likelier to save him (`FightHealPick.SaveChance`).
+  when it is likelier to save him (`FightHealPick.SaveChance`). Out of a fight a kit under `heal_kit_chance_percent` (70)
+  leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the creatures near him and what lands while a heal is on its way, since one hit can be a

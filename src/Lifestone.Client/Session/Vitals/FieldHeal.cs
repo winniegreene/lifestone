@@ -15,7 +15,9 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Specialised">Healing is specialised.</param>
 /// <param name="Mode">His combat mode.</param>
 /// <param name="Read">What hits him.</param>
-public readonly record struct FieldHealInput(uint Health, uint HealthMax, uint Stamina, int Healing, bool Specialised, int Mode, IncomingRead Read);
+/// <param name="KitChance">The least chance at which a kit goes while a drink is held (<see cref="FieldHeal.KitChance"/>).</param>
+/// <param name="KitFloor">The least chance at which a kit goes at all.</param>
+public readonly record struct FieldHealInput(uint Health, uint HealthMax, uint Stamina, int Healing, bool Specialised, int Mode, IncomingRead Read, double KitChance = 0, double KitFloor = 0);
 
 /// <summary>The heal chosen, and what it was chosen from.</summary>
 /// <param name="Use">What to use, or null when nothing held heals him.</param>
@@ -36,7 +38,7 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
                 HealthDrinkCall.NoneHeld => Use is null ? "nothing to heal with" : "no drink is held",
                 HealthDrinkCall.NextHitKills => "the next hit kills, and a drink is quicker and never fails",
                 HealthDrinkCall.Desperate => "he would not live through the kit's motion",
-                HealthDrinkCall.NoHealPaid => "no kit heals him now",
+                HealthDrinkCall.NoHealPaid => Kit.Heal > 0 ? "the kit's chance is too low" : "no kit heals him now",
                 _ => "the kit goes first, the drinks are kept",
             };
             return $"kit {Of(Kit)}, drink {Of(Drink)}: {why}";
@@ -87,6 +89,12 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
 
     /// <summary>Told each use's end: whether it healed him, whether the kit's roll lost, and the seconds it took.</summary>
     public Action<bool, bool, double>? Ended { get; init; }
+
+    /// <summary>
+    /// The least chance at which a kit goes while a drink is held, and the least at which it goes at all: the vitals keeper's <see cref="RecoveryOptions.Chance"/> and <see cref="RecoveryOptions.FloorChance"/>. 0 in a fight, where a
+    /// poor chance is better than none.
+    /// </summary>
+    public (double Wanted, double Floor) KitChance { get; init; }
 
     /// <summary>The kits' uses that healed him and the drinks that did.</summary>
     public int Heals { get; private set; }
@@ -151,10 +159,10 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             return new FieldHealPick(null, kitCandidate, drinkCandidate, HealthDrinkCall.HealFirst);
         }
 
-        var heals = kit is not null && HealPick.Sustained(in kitCandidate) > 0;
-        var call = HealthDrinks.Reserve(drinks, drinks > 0, heals, i.Read.NextHitKills(i.Health), heals && !i.Read.Survives(i.Health, kitCandidate.CastSeconds));
+        var heals = kit is not null && HealPick.Sustained(in kitCandidate) > 0 && kitCandidate.Chance >= i.KitFloor;
+        var call = HealthDrinks.Reserve(drinks, drinks > 0, heals && kitCandidate.Chance >= i.KitChance, i.Read.NextHitKills(i.Health), heals && !i.Read.Survives(i.Health, kitCandidate.CastSeconds));
         var drinkNow = HealthDrinks.Drinks(call);
-        if (drinkNow && heals)
+        if (heals && call is (HealthDrinkCall.NextHitKills or HealthDrinkCall.Desperate))
         {
             var quick = drinkCandidate with { CastSeconds = RemedyTimes.Drink(i.Mode).Effect };
             drinkNow = FightHealPick.SaveChance(in quick, i.Read, i.Health) >= FightHealPick.SaveChance(in kitCandidate, i.Read, i.Health);
@@ -268,12 +276,12 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     }
 
     /// <summary>What <see cref="Choose"/> reads, from the live state.</summary>
-    private static FieldHealInput Read(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
+    private FieldHealInput Read(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
     {
         var self = session.State.Self;
         var stamina = self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var now, out _) ? now : 0;
         _ = RecoveryRules.ReadHealingSkill(self.Qualities, out var healing, out var specialised);
-        return new FieldHealInput(health, healthMax, stamina, healing, specialised, self.Qualities.CombatMode, read);
+        return new FieldHealInput(health, healthMax, stamina, healing, specialised, self.Qualities.CombatMode, read, KitChance.Wanted, KitChance.Floor);
     }
 
     private void Send(IGameSessionView session, in Remedy use, double clock, uint health, uint healthMax)

@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
@@ -23,6 +24,22 @@ public sealed class VitalsKeeperFieldHealTests
         rig.Run(40, () => keeper.Step(rig.Now));
         Assert.Equal((VitalsKeeperState.Ready, 3), (keeper.State, rig.Used.Count)); // 15 to 30, 45, 60: a recovery that began goes on over the line it starts at
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind is FakeSendKind.ChangeCombatMode or FakeSendKind.CastTargetedSpell or FakeSendKind.CastUntargetedSpell);
+    }
+
+    /// <summary>The settings file's least chance (<c>heal_kit_chance_percent</c>) holds for him as for a mage: under it the drink goes.</summary>
+    [Theory]
+    [InlineData(0.7, "Handy Healing Kit")]
+    [InlineData(1.0, "Potion of Healing")]
+    public void A_kit_goes_from_the_least_chance_on(double least, string used)
+    {
+        var rig = new FieldHealRig(40, 60, mode: CombatModes.NonCombat) { Heals = 20 }
+            .Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 9).Holds(FieldHealRig.Drink, "Potion of Healing", false, 20, 9).Enter();
+        var pack = new FieldHeal(rig.R.H.Log, VitalsKeeper.LogCategory);
+        rig.Run(40, () => pack.Learn(rig.Session, rig.Now)); // both are described before he needs one
+        var keeper = new VitalsKeeper(rig.Session, NoSpells, new VitalsOptions { Recovery = RecoveryOptions.Default with { Chance = least } }, rig.R.H.Log);
+        Assert.False(keeper.NeedsFor(new VitalsNeeds()));
+        rig.Run(20, () => keeper.Step(rig.Now));
+        Assert.Equal([used], rig.Used);
     }
 
     [Fact]
