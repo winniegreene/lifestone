@@ -356,9 +356,8 @@ where it does, or drops the creature by name.
 **What only a caster does is passed over,** and the log says so once a fight: the choice of a bolt, a vulnerability, the
 drains, stamina turned into mana, a pull by a bolt, a second bolt in flight and buffs cast in the field.
 
-**He leaves town for a hunt by order:** `pwsh -File tools\order.ps1 -Run hazzard hunt <ground> kills <n>`
-([commands.md](commands.md)). By himself he does not yet: the ground rating prices war bolts and no swing (`KindRating`), so
-it names him no ground.
+**He leaves town for a hunt by himself,** for the ground the live rating picks ("Where he climbs"). An order sends him to
+another: `pwsh -File tools\order.ps1 -Run hazzard hunt <ground> kills <n>` ([commands.md](commands.md)).
 
 ## How he stays alive
 
@@ -683,7 +682,37 @@ ground's usual pack kills him with no heal counted.
   profile yet: `TODO(fighter-matron-hive)`.
 
 Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
-file).
+file). The floor of a rung is half the kills an hour he makes on its ground, with his walks, his looting and his rests in
+them. The simulator's rank has none of those.
+
+**His kills an hour live** at the Holtburg Redoubt: 185. A double of him at level 6, with no round of the bot, made 38 kills
+in 738 s of fighting there (run `d06-b`, 2026-12-24 08:20 UTC). A kill took 19.4 s: 5.5 of swinging, 5.6 of looting and
+8.3 of walks and waits. The rating has 157 an hour on that double's sheet, and 223 with the bot's round.
+
+**The ground he hunts is the live rating's pick,** as a mage's is ([rating.md](rating.md), section 11, and section 16 for
+his figures). He leaves his ladder's ground for one that pays a fifth more, at his next departure from town. These are the
+picks over the whole catalogue: the experience and the kills an hour, with his walks, his looting, his rests, the bot's
+round and the way in (`SwordsmanPickDatTests`; his sheet at that level with the bot's round and a Handy Healing Kit).
+
+| Level | His ladder's ground | The rating's best |
+|---|---|---|
+| 5 | the Redoubt: 219,000, 222 | the same |
+| 6 | the Redoubt: 220,000, 223 | the same |
+| 10 | the Lodge: 678,000, 201 | Tusker Retreat: 737,000, 219. That is no fifth more, so he stays |
+| 12 | the Cave: 535,000, 110 | Tusker Retreat: 751,000, 223 |
+| 20 | the Abode: 2.50 M, 143 | the same |
+| 30 | the Abode: 3.01 M, 172 | the Sho Black Spawn Den: 4.09 M, 135 |
+| 40 | the Barracks: 6.20 M, 207 | the same |
+| 60 | the Barracks: 6.87 M, 229 | Crystalline Crag: 13.58 M, 126, by the outdoor estimate, which knows no packs |
+
+- **His first settings file keeps him to his ladder.** Its `[Grounds]` gives the rating the ladder's ground of each level
+  and its alternate, and every other ground by order only. So he goes where the middle column says until a line there is
+  changed to `auto` or to a range of levels.
+- **Without his shield** he picks the same but at 30, where it is Tusker Quarters. Where the others of a pack stand is not
+  known, so the shield is read as in front of all of them.
+- **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
+  priced without its kills, and a pack with one is refused. The Black Spawn Dens hold them in 16 of 117 slots and the
+  Tusker Temple in 19 of 145. No ground of his ladder holds one.
 
 ## Starting him
 
@@ -719,8 +748,8 @@ without it his settings file decides, and that names none.
   included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
   (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
-  ([commands.md](commands.md)), given in the checkout he was started from. Only an order (`hunt`) takes him
-  to a hunting ground ("How a hunt goes"). No quest starts without an order either: no rule says yet which quests are his.
+  ([commands.md](commands.md)), given in the checkout he was started from. He goes to a hunting ground by himself, and to
+  one of your choice by an order (`hunt`). No quest starts without an order: no rule says yet which quests are his.
   Each run's log says so once, with the quests an order cannot finish (`TODO(swing-quest-offers)`).
 
 ### What a start refuses
