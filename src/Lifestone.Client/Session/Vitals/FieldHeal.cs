@@ -46,7 +46,7 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
 
 /// <summary>
 /// The heal of a role that casts nothing in the field: a healing kit or a health drink of the pack. The fight's emergency and the guard both ask it. The kit stands where a mage's heal stands, and the drinks are kept back by the
-/// same rule (<see cref="HealthDrinks.Emergency"/>). See docs/hazzard.md, "How he stays alive".
+/// same rule (<see cref="HealthDrinks.Reserve"/>). See docs/hazzard.md, "How he stays alive".
 /// </summary>
 public sealed class FieldHeal(ILogSink log, string category)
 {
@@ -68,6 +68,7 @@ public sealed class FieldHeal(ILogSink log, string category)
     private HealHandle? _action;
     private Remedy _used;
     private double _sentAt;
+    private double _waitUntil;
     private uint _healthThen;
     private int _refusals;
     private double _asideUntil = double.NegativeInfinity;
@@ -143,7 +144,7 @@ public sealed class FieldHeal(ILogSink log, string category)
         }
 
         var heals = kit is not null && HealPick.Sustained(in kitCandidate) > 0;
-        var call = HealthDrinks.Emergency(drinks, drinks > 0, heals, i.Read.NextHitKills(i.Health), heals && !i.Read.Survives(i.Health, kitCandidate.CastSeconds));
+        var call = HealthDrinks.Reserve(drinks, drinks > 0, heals, i.Read.NextHitKills(i.Health), heals && !i.Read.Survives(i.Health, kitCandidate.CastSeconds));
         var drinkNow = HealthDrinks.Drinks(call);
         if (drinkNow && heals)
         {
@@ -191,7 +192,7 @@ public sealed class FieldHeal(ILogSink log, string category)
     {
         if (_action is { } running)
         {
-            if (clock - _sentAt < DrinkWaits.Seconds(DrinkWait.Emergency))
+            if (clock < _waitUntil)
             {
                 return true;
             }
@@ -240,6 +241,7 @@ public sealed class FieldHeal(ILogSink log, string category)
     {
         var sent = use.IsKit ? session.Actions.UseWithTarget(use.Guid, session.State.Self.Guid, ActionSource.Automation) : session.Actions.Drink(use.Guid, ActionSource.Automation);
         (_action, _used, _sentAt, _healthThen) = (sent, use, clock, health);
+        _waitUntil = clock + RemedyTimes.Wait(use.IsKit, session.State.Self.Qualities.CombatMode);
         if (sent.IsCompleted)
         {
             Settle(sent, session);

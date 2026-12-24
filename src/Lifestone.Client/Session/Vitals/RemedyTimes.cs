@@ -33,6 +33,12 @@ public static class RemedyTimes
         return (change + DrinkMotion, 2 * (change + DrinkMotion));
     }
 
+    /// <summary>The seconds an answer is waited for after the motion's own (Lifestone's own bound): one that never comes does not hold his hands for good.</summary>
+    public const double AnswerSeconds = 1.5;
+
+    /// <summary>The seconds a use is waited for in the combat mode <paramref name="mode"/>.</summary>
+    public static double Wait(bool kit, int mode) => (kit ? Kit(mode) : Drink(mode).Whole) + AnswerSeconds;
+
     /// <summary>True in every combat mode but peace.</summary>
     public static bool InCombat(int mode) => mode is CombatModes.Melee or CombatModes.Missile or CombatModes.Magic;
 }
