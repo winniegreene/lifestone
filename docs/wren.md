@@ -101,6 +101,10 @@ ACE `CasterWcids` and a world lookup of weenie property 45 give Blunt Sceptre 29
 
 Fire Rending applies to fire spells even on a plain caster. The resistance multiplier is base War Magic divided by 144, bounded between 1 and 2.5. The highest of rending, fixed cleaving and target vulnerability wins. The target-independent gear score assumes no existing vulnerability. At 288 base War Magic a +3% Fire Sceptre with Fire Rending therefore gives 2.06 times a plain caster's fire damage against an otherwise identical unvulned target.
 
+When Qwinnie still needs her first Bludgeon Rending and the pair has a backup, a spare and a full White Sapphire bag,
+she gives Wren up to two seconds to offer the spare after the handoff. This covers the gap between the two clients
+seeing the last trade. An existing job keeps its place. The offer still has to pass the ordinary safety checks.
+
 ## Automatic follow-ups
 
 After a new spare wins Fire Rending, Bludgeon Rending or Melee Defense, Wren checks the result before giving it back. She compares stopping now with using as many of the remaining nine slots as her stock allows. She only uses full bags with workmanship at least 8. The workshop sets a **1% maximum combined risk of losing the imbued item** across all follow-ups. The original imbue is already won and is excluded from this risk. Earlier successful follow-ups still count against the limit after a reconnect.

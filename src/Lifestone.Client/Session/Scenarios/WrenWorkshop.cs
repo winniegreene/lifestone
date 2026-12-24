@@ -498,6 +498,7 @@ internal sealed class WrenWorkshop(ILogSink log)
 
         var inv = state.Self.Inventory;
         var goals = SalvageGoals.For(state);
+        var gaveWhite = false;
         var held = new List<uint>();
         GearInventory.Collect(state, held);
         foreach (var id in held)
@@ -505,6 +506,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (!state.Objects.TryGet(id, out var o) || !goals.StoresBag(o)) continue;
             yield return session.Actions.Give(wren, id, 1, ActionSource.Automation);
             if (inv.Contains(id)) break;
+            gaveWhite |= o.Weenie.WeenieClassId == WrenCasters.White.BagWcid;
         }
 
         if (string.IsNullOrEmpty(WrenOffice.Read("job")))
@@ -513,7 +515,35 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (string.IsNullOrEmpty(WrenOffice.Read("job")))
                 foreach (var action in WrenCasters.Deposit(session, wren, ground)) yield return action;
         }
+        foreach (var action in AwaitFirstBludgeonOffer(session, gaveWhite)) yield return action;
         foreach (var action in Service(session, wren, allowCaster: true, note)) yield return action;
+    }
+
+    // The last Give can finish on Qwinnie's client before Wren sees the bag or spare. Give
+    // her one short chance to publish the matching offer before considering another job.
+    internal static IEnumerable<ActionHandle?> AwaitFirstBludgeonOffer(IGameSessionView session, bool gaveWhite)
+    {
+        var state = session.State;
+        if (!string.IsNullOrEmpty(WrenOffice.Read("job")) ||
+            (!gaveWhite && WrenOffice.Read("bags")?.Split('\n').Any(line =>
+                line.StartsWith(FormattableString.Invariant($"{WrenCasters.White.Id} "), StringComparison.Ordinal)) != true) ||
+            !WrenCasters.Roster().Any(c => c.Element == WrenCasters.Bludgeon && !state.Self.Inventory.Contains(c.Id) &&
+                WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, c.Id)) is null) ||
+            !WrenCasters.HasUsable(state, 0, WrenCasters.Bludgeon) ||
+            WrenCasters.HasUsable(state, 0, WrenCasters.Bludgeon, requireRend: true)) yield break;
+
+        var until = session.Clock.Now + 2;
+        var poll = session.Clock.Now;
+        while (session.Clock.Now < until)
+        {
+            if (session.Clock.Now >= poll)
+            {
+                if (!string.IsNullOrEmpty(WrenOffice.Read("job")) ||
+                    WrenCasters.Requested(state)?.Element == WrenCasters.Bludgeon) yield break;
+                poll = session.Clock.Now + 0.1;
+            }
+            yield return null;
+        }
     }
 
     internal static uint BestSpare(IEnumerable<GearKeepPiece> pieces, string? offer,

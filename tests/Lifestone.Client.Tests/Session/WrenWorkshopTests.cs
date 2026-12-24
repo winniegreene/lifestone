@@ -43,6 +43,48 @@ public sealed class WrenWorkshopTests : IDisposable
     private static readonly WrenGreen Order = new(1, 2, 101, 31823, 6, 4, 201, 202, 0.99899, 0.99737);
 
     [Fact]
+    public void A_new_white_sapphire_delivery_can_get_its_offer_before_a_fire_job_wins_the_visit()
+    {
+        var rig = new VendorRig();
+        var session = new J3aView(rig.R);
+        var blunt = WrenCasters.Rate(101, 29260, 4, 3, 3, 9, 7, 0)!;
+        var fire = WrenCasters.Rate(102, 31823, 16, 4, 7, 9, 7, 0)!;
+        _desk.Publish("casters", System.Text.Json.JsonSerializer.Serialize(new[] { blunt, fire }));
+        _desk.Publish("fire-next", "102");
+        Assert.Empty(WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: true));
+        foreach (var (wcid, element) in new[] { (31821u, 4), (31823u, 16) })
+        {
+            var id = rig.NextGuid();
+            rig.Arrive(id, "Backup", wcid, SelfEquipJudge.CasterType, 1);
+            rig.Put(id);
+            rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id, new AceAppraisal
+            {
+                Success = true, Ints = new Dictionary<uint, int> { [45] = element }
+            }));
+            rig.Tick();
+        }
+
+        Assert.Equal(fire, WrenCasters.Requested(rig.State));
+        Assert.Empty(WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: false));
+        using var wait = WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: true).GetEnumerator();
+        Assert.True(wait.MoveNext());
+        _desk.Publish("bludgeon-next", "101");
+        rig.Tick(0.2);
+        Assert.False(wait.MoveNext());
+        Assert.Equal(blunt, WrenCasters.Requested(rig.State));
+        Assert.Null(_desk.Read("job"));
+
+        _desk.Publish("bludgeon-next", "0");
+        _desk.Publish("bags", WrenWorkshop.Manifest([Bag(301, "White Sapphire")]));
+        using var timeout = WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: false).GetEnumerator();
+        Assert.True(timeout.MoveNext());
+        rig.Tick(2.1);
+        Assert.False(timeout.MoveNext());
+        _desk.Publish("job", "1 102 fire");
+        Assert.Empty(WrenWorkshop.AwaitFirstBludgeonOffer(session, gaveWhite: true));
+    }
+
+    [Fact]
     public void Blunt_offers_need_a_blunt_backup_and_never_hijack_a_fire_job()
     {
         var rig = new VendorRig();
