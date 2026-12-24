@@ -187,6 +187,8 @@ public sealed class SecondWind
         }
 
         _lookedAt = now;
+        _kits ??= new FieldHeal(_log, LogCategory);
+        _kits.Learn(session, now); // a kit counts once the server said what it heals
         var pick = Choose(session, now, inHand: false, out var why);
         var attacked = now - ThreatBoard.For(session).LastAttackAt < RebuffDriver.FightQuietSeconds;
         var blocks = pick is null ? null : SwapQuiet.Blocks(session, now);
@@ -343,7 +345,7 @@ public sealed class SecondWind
         if (_cast is { IsRunning: true })
         {
             _cast.Stop(why, now);
-            Own(session).Ends(0, 0, now);
+            Own(session).Ends(0, 0);
         }
 
         HandsAside.Of(session.State).Left |= HandsAside.Open(session.State);
@@ -373,7 +375,7 @@ public sealed class SecondWind
         _ = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
         if (!_healing)
         {
-            Own(session).Begins(health, _pick.Takes);
+            Own(session).Begins(health, _pick.Takes, now);
         }
 
         _proof ??= new CastChatProof(session.State, _spells);
@@ -415,7 +417,7 @@ public sealed class SecondWind
             }
         }
 
-        Own(session).Ends(took, health, now);
+        Own(session).Ends(took, health);
         Totals = Totals with { Casts = Totals.Casts + (took > 0 ? 1 : 0), Fizzles = Totals.Fizzles + (report.End == CastEnd.Fizzled ? 1 : 0), Took = Totals.Took + took, Gave = Totals.Gave + gave };
         if (took > 0)
         {

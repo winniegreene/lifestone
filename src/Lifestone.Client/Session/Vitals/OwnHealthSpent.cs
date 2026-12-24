@@ -17,7 +17,7 @@ public sealed class OwnHealthSpent
     private uint _takes; // what that cast will take
     private uint _upTo; // the health he had before he gave any; 0 with nothing given that counts still
     private uint _low; // what he had left
-    private double _since;
+    private double _since = double.PositiveInfinity; // when the last cast of it began
 
     /// <summary>The session's count, made on first use.</summary>
     public static OwnHealthSpent Of(GameState state)
@@ -37,12 +37,14 @@ public sealed class OwnHealthSpent
     /// <param name="health">His health now.</param>
     public uint AsIf(IGameSessionView session, uint health)
     {
-        var own = health + InFlight(health);
-        if (_upTo != 0 && (own >= _upTo || own < _low || ThreatBoard.For(session).LastAttackAt > _since))
+        if (ThreatBoard.For(session).LastAttackAt >= _since)
         {
             _upTo = 0;
+            return health;
         }
 
+        var own = health + InFlight(health);
+        _upTo = own >= _upTo || own < _low ? 0 : _upTo;
         return Math.Max(own, _upTo);
     }
 
@@ -59,15 +61,15 @@ public sealed class OwnHealthSpent
     }
 
     /// <summary>A cast that will take <paramref name="takes"/> is on its way.</summary>
-    internal void Begins(uint health, uint takes) => (_from, _takes) = (health, takes);
+    internal void Begins(uint health, uint takes, double now) => (_from, _takes, _since) = (health, takes, now);
 
     /// <summary>The cast in flight is over; it took <paramref name="took"/> health, 0 when it did not succeed.</summary>
-    internal void Ends(uint took, uint health, double now)
+    internal void Ends(uint took, uint health)
     {
         _takes = 0;
         if (took > 0)
         {
-            (_given, _upTo, _low, _since) = (_given + took, Math.Max(_upTo, health + took), health, now);
+            (_given, _upTo, _low) = (_given + took, Math.Max(_upTo, health + took), health);
         }
     }
 
