@@ -76,6 +76,9 @@ public sealed class FieldHeal(ILogSink log, string category)
     /// <summary>True while a kit or a drink is being used: he can not swing, and a second one would be refused.</summary>
     public bool Pending => _action is not null;
 
+    /// <summary>Told each use's end: whether it healed him, whether the kit's roll lost, and the seconds it took.</summary>
+    public Action<bool, bool, double>? Ended { get; init; }
+
     /// <summary>The kits' uses that healed him and the drinks that did.</summary>
     public int Heals { get; private set; }
 
@@ -254,6 +257,7 @@ public sealed class FieldHeal(ILogSink log, string category)
         }
 
         _action = null;
+        Ended?.Invoke(handle.Result is { Restored: true }, handle.Result is { Kind: HealResultKind.FailedRoll }, session.Clock.Now - _sentAt);
         var c = CultureInfo.InvariantCulture;
         var state = session.State;
         var now = state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) ? string.Create(c, $"{health} of {max}") : "unread";

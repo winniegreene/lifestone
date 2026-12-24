@@ -29,6 +29,7 @@ public sealed partial class FightScenario
     private readonly MeasuredHeals _heals = new();
     private readonly EmergencyHealing _healing = new();
     private FieldHeal? _fieldHeal;
+    private readonly HitsInFront _hitsInFront = new();
     private string _emergencyName = string.Empty;
     private readonly HashSet<uint> _drainedSinceAnswer = [];
     private IDisposable? _healChatSubscription;
@@ -105,7 +106,7 @@ public sealed partial class FightScenario
         return _emergencyPreempt.Step("the emergency's drink or heal", clock);
     }
 
-    private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax)
+    private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax, double biggestHit = 0)
     {
         health = healthMax = 0;
         if (!_emergency.Enabled || _options.ArenaHere || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out health, out healthMax))
@@ -114,7 +115,7 @@ public sealed partial class FightScenario
         }
 
         var incoming = Picker.Rates.Read(clock).PerSecond; // M6 7 Y: the recent hits, the retreat rule's number
-        var wanted = _emergency.Wanted(health, healthMax, incoming, clock);
+        var wanted = _emergency.Wanted(health, healthMax, incoming, clock, biggestHit);
         if (_emergency.LineNote(healthMax, incoming) is { } note)
         {
             _log.Info(LogCategory, note);
@@ -261,7 +262,7 @@ public sealed partial class FightScenario
     /// <summary>The emergency of a role that casts nothing in the field: the same line, and a kit or a drink of the pack for the heal (<see cref="FieldHeal"/>). True while one is in his hands.</summary>
     private bool FieldHealStep(IGameSessionView session, double clock)
     {
-        _fieldHeal ??= new FieldHeal(_log, LogCategory);
+        _fieldHeal ??= new FieldHeal(_log, LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
         var read = Picker.Rates.Read(clock);
         if (_fieldHeal.Pending)
         {
@@ -269,7 +270,7 @@ public sealed partial class FightScenario
         }
 
         _fieldHeal.Learn(session, clock);
-        return EmergencyWanted(session, clock, out _, out _) && (EmergencyPreempts(session, clock) || _fieldHeal.Step(session, clock, in read, "emergency"));
+        return EmergencyWanted(session, clock, out _, out _, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock))) && (EmergencyPreempts(session, clock) || _fieldHeal.Step(session, clock, in read, "emergency"));
     }
 
     /// <summary>
