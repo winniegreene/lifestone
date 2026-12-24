@@ -81,15 +81,15 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     }
 
     /// <summary>
-    /// The scripts run the headless host in place and refuse one that is not this tree's (tools/lib/BuildStamp.psm1). What is left of the test is then skipped with the refusal, which names the command that builds the host. xunit reports a
-    /// throw with this first word as a skip.
+    /// The scripts run the headless host in place and refuse one that is not this tree's (tools/lib/BuildStamp.psm1). What is left of the test would then prove nothing, so it fails with the refusal, which names the command that builds
+    /// the host.
     /// </summary>
-    private static void SkipOnAStaleHost(string output, string before, string? notWritten = null)
+    private static void NeedsThisTreesHost(string output, string before, string? notWritten = null)
     {
         if (output.IndexOf(before + "stale-build", StringComparison.Ordinal) is var at and >= 0)
         {
             Assert.False(File.Exists(notWritten));
-            throw new InvalidOperationException("$XunitDynamicSkip$" + output[(at + before.Length)..].Split('\n')[0].Trim());
+            Assert.Fail(output[(at + before.Length)..].Split('\n')[0].Trim());
         }
     }
 
@@ -280,7 +280,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             var hers = Plan(SourceFile(Policies.Climber(), [27, 86, 28, 64], buffBot: false));
             Assert.Equal(0, hers.ExitCode);
             Assert.Contains("[Settings] plays_as = climber (her template's: Source names none)", hers.Output, StringComparison.Ordinal);
-            SkipOnAStaleHost(his.Output, "host: its plan of the file is not printed: ");
+            NeedsThisTreesHost(his.Output, "host: its plan of the file is not printed: ");
             Assert.Contains("host: plan: kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", his.Output, StringComparison.Ordinal);
             Assert.Contains("host: plan: ground: 'tusker-abode'", his.Output, StringComparison.Ordinal);
             Assert.Contains("host: plan: kind: the war mage (plays_as = climber)", hers.Output, StringComparison.Ordinal);
@@ -309,7 +309,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             Assert.Contains("REFUSED: grow needs -File <file> and -Level <level>", Grow("-File", source).Output, StringComparison.Ordinal);
             var ran = Grow("-File", source, "-Level", "12", "-Out", grown);
             output.WriteLine(ran.Output);
-            SkipOnAStaleHost(ran.Output, "REFUSED: ", grown);
+            NeedsThisTreesHost(ran.Output, "REFUSED: ", grown);
             Assert.Equal(0, ran.ExitCode);
             Assert.Equal(json, File.ReadAllText(source));
             var read = DoraCopySheet.Parse(File.ReadAllText(grown));
@@ -342,7 +342,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             (int ExitCode, string Output) Grow(int level) => DoraScriptTests.Pwsh("-Command", backend + $"& '{RepositoryFiles.PathOf("tools", "character-file.ps1")}' grow -File '{source}' -Level {level} -Item '501@0x100000,502@0x200000' -Out '{grown}'; exit $LASTEXITCODE");
             var refused = Grow(30);
             output.WriteLine(refused.Output);
-            SkipOnAStaleHost(refused.Output, "REFUSED: ", grown);
+            NeedsThisTreesHost(refused.Output, "REFUSED: ", grown);
             Assert.Equal(1, refused.ExitCode);
             Assert.Contains("Source at level 30 cannot hold the file's items: Sword (501), worn at 0x100000: wield: skill 44 base 235 < 250 (", refused.Output, StringComparison.Ordinal);
             Assert.False(File.Exists(grown));
