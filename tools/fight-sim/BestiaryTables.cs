@@ -279,6 +279,41 @@ internal static class BestiaryTables
         Col.Rule("part_dvar", "that part's d_Var", e => Arms.UntypedPart(e)?.DVar ?? -1f),
     ];
 
+    /// <summary>creature-armour.json, <c>creatures</c>: one row a creature weenie, with what ACE reads of it when a player's strike lands or is evaded. Where ACE states each default is in the table's own header.</summary>
+    public static readonly IReadOnlyList<Column> ArmourOf =
+    [
+        Col.Key("wcid"),
+        Col.Rule("body", "the number of its row of bodies, -1 for a creature with no body part: ACE finds nothing to strike and counts the strike as evaded (BodyPartTable.RollBodyPart, DamageEvent.GetBodyPart)", e => Armour.NumbersOf(e).Body),
+        Col.Rule("versus", "the number of its row of versus", e => Armour.NumbersOf(e).Versus),
+        Col.Skill("defence_start", "MeleeDefense", 6, Field.Start, absent: 0),
+        Col.Skill("defence_ranks", "MeleeDefense", 6, Field.Ranks, absent: 0),
+        Col.Skill("defence_sac", "MeleeDefense", 6, Field.Sac, absent: 1),
+        Col.Int("damage_resist", "DamageResistRating", 308, absent: 0),
+        Col.Int("crit_resist", "CritResistRating", 315, absent: 0),
+        Col.Int("crit_damage_resist", "CritDamageResistRating", 316, absent: 0),
+        Col.Rule("gear", "what its build may hold or wear that a strike on it also reads and this table does not hold, as bits: 1 a piece of armour, 2 a shield, 4 an item with a melee defence, 8 an item that casts a spell on it", Armour.Gear),
+    ];
+
+    /// <summary>creature-armour.json, <c>bodies</c>: one row a distinct body (<see cref="Armour.SetsOf"/>).</summary>
+    public static readonly IReadOnlyList<Column> Bodies =
+    [
+        Col.Rule("body", "its number", _ => -1L),
+        Col.Rule("parts", "its body parts by key, each [key, base_Armor, its weights]: three weights, high, medium and low, where its four sides hold the same three, else twelve, h_l_f, m_l_f, l_l_f, h_r_f, m_r_f, l_r_f, h_l_b, m_l_b, l_l_b, h_r_b, m_r_b, l_r_b", _ => -1L),
+    ];
+
+    /// <summary>creature-armour.json, <c>versus</c>: one row a distinct set of what a creature's armour is multiplied by, a damage type each, in the order of creature-resists.json's elements.</summary>
+    public static readonly IReadOnlyList<Column> Versus =
+    [
+        Col.Rule("versus", "its number", _ => -1L),
+        Col.Float("slash", "ArmorModVsSlash", 13, absent: 1),
+        Col.Float("pierce", "ArmorModVsPierce", 14, absent: 1),
+        Col.Float("bludgeon", "ArmorModVsBludgeon", 15, absent: 1),
+        Col.Float("fire", "ArmorModVsFire", 17, absent: 1),
+        Col.Float("cold", "ArmorModVsCold", 16, absent: 1),
+        Col.Float("acid", "ArmorModVsAcid", 18, absent: 1),
+        Col.Float("electric", "ArmorModVsElectric", 19, absent: 1),
+    ];
+
     /// <summary>The date the arms table was last written from the world database (UTC); a lead moves it at each refresh.</summary>
     public const string ArmsRead = "2026-11-30";
 
@@ -387,5 +422,13 @@ internal static class BestiaryTables
             new("worn", Shape.Block, new WornRows(WornOf)),
         ])
         { StatedSources = ArmsSources },
+        new("creature-armour.json", MemberLines: true,
+        [
+            new("columns", Shape.Names, new WeenieRows(Scope.Creatures, ArmourOf)),
+            new("versus_columns", Shape.Names, new VersusRows(Versus)),
+            new("bodies", Shape.Block, new BodyRows(Bodies)),
+            new("versus", Shape.Block, new VersusRows(Versus)),
+            new("creatures", Shape.Block, new WeenieRows(Scope.Creatures, ArmourOf)),
+        ]),
     ];
 }

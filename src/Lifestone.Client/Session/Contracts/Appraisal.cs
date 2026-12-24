@@ -151,9 +151,11 @@ public readonly record struct WieldRequirement(int Type, int Skill, int Difficul
 /// </summary>
 public sealed class Appraisal
 {
-    internal Appraisal(IdentifyResponseMsg message, long sequence, double receivedAt)
+    internal Appraisal(IdentifyResponseMsg message, long sequence, double receivedAt, ImmutableArray<EnchantmentDesc>? wielder = null, Appraisal? timed = null)
     {
         ArgumentNullException.ThrowIfNull(message);
+        WielderEnchantments = wielder;
+        Timed = timed;
         Guid = message.Guid;
         Flags = message.Flags;
         Success = message.Success;
@@ -209,6 +211,18 @@ public sealed class Appraisal
 
     /// <summary>The session-clock second the answer was applied.</summary>
     public double ReceivedAt { get; }
+
+    /// <summary>
+    /// The enchantments on the player when the answer came, for an item he wielded or wore then; null for any other. ACE folds his weapon auras into the figures of a weapon in his hands and of no other
+    /// (<c>WeaponProfile</c> @95ef426d asks for a wielder), so a reader needs these to take them out.
+    /// </summary>
+    public ImmutableArray<EnchantmentDesc>? WielderEnchantments { get; }
+
+    /// <summary>
+    /// For an answer that shows a weapon's time as 0: the last one before it that showed more, or null. ACE shows no time under 0 (<c>WeaponProfile.GetWeaponSpeed</c>), so an aura that takes more than the weapon's own time
+    /// hides it, and only the earlier answer tells it.
+    /// </summary>
+    public Appraisal? Timed { get; }
 
     /// <summary>PropertyInt values by property id.</summary>
     public IReadOnlyDictionary<uint, int> Ints { get; }
@@ -479,9 +493,10 @@ public sealed class AppraisalCache
         return false;
     }
 
-    internal Appraisal Add(IdentifyResponseMsg message, double now)
+    internal Appraisal Add(IdentifyResponseMsg message, double now, ImmutableArray<EnchantmentDesc>? wielder = null)
     {
-        var appraisal = new Appraisal(message, ++Sequence, now);
+        var before = message.Weapon is { WeaponTime: 0 } && _byGuid.TryGetValue(message.Guid, out var last) ? last.Value : null;
+        var appraisal = new Appraisal(message, ++Sequence, now, wielder, before is { Weapon.WeaponTime: > 0 } ? before : before?.Timed);
         Received++;
         if (appraisal.IsNotFound)
         {

@@ -717,6 +717,19 @@ section 3), made by this command:
   factory and names each outcome whose share is over 4 standard errors from the table's chance. ACE keeps what it
   builds in memory (about 4 GB at 100 builds each), so `n` is 200 at most.
 
+The sixth, `creature-armour.json`, is what ACE reads of a creature when a player's melee or missile strike lands on it,
+made by this command (`tools\fight-sim\BestiaryArmour.cs`) and read by the choice of a swing ([hazzard.md](hazzard.md),
+"How he fights"):
+
+- **`bodies`:** each distinct body once: its parts, each with its base armour and its twelve weights, a height and a
+  side each. ACE picks the part by the weights alone (`BodyPartTable.RollBodyPart`). A height and side with no weight
+  is a strike ACE counts as evaded.
+- **`versus`:** each distinct set of what a creature multiplies its base armour by, a damage type each
+  (`Creature_BodyPart.GetEffectiveArmorVsType`). A part's own `armor_Vs_*` columns are only shown in an appraisal, and
+  the table leaves them out.
+- **`creatures`:** each creature's body and set, by number, its Melee Defense row, its three resist ratings, and
+  `gear`: what its build may hold or wear that a strike also reads and the table does not hold.
+
 ```powershell
 pwsh -File tools\fight-sim.ps1 bestiary                  # write the tables under cache\fight-sim\bestiary\
 pwsh -File tools\fight-sim.ps1 bestiary --check          # write them, then compare each with the tracked table
@@ -733,9 +746,9 @@ pwsh -File tools\fight-sim.ps1 bestiary --arms-check 100 # build each creature o
   - the spell table.
 
   It builds no server object and reads no dat. A second row for one weenie and property stops the run.
-- **What it writes:** `creatures.json`, `creature-resists.json`, `creature-skills.json` and
-  `creature-behaviour.json` under `cache\fight-sim\bestiary\` of the checkout it runs in, each in the tracked table's
-  layout to the byte. Nowhere else.
+- **What it writes:** `creatures.json`, `creature-resists.json`, `creature-skills.json`, `creature-behaviour.json`,
+  `creature-arms.json` and `creature-armour.json` under `cache\fight-sim\bestiary\` of the checkout it runs in, each in
+  the tracked table's layout to the byte. Nowhere else.
 - **`creature-behaviour.json`** (E1d) has one row a creature weenie: its kind of creature, its body's setup and scale,
   how near it sees and hears, its tolerance, targeting tactic, friend and foe, the start and ranks of its stamina and
   mana, its three regeneration rates and the seconds of the heartbeat they are given at (E1e: `heartbeat_interval`, ACE's
@@ -759,8 +772,8 @@ pwsh -File tools\fight-sim.ps1 bestiary --arms-check 100 # build each creature o
   - The picks a creature's attack columns read (the wielded weapon that hits hardest, the earliest wielded launcher,
     the hardest ammunition, the body part that hits hardest) are in `BestiaryRows.cs`, each beside the clause of the
     first SELECT it follows.
-- **The `sources` header** is not data. Each of the first three tables carries the header of the tracked table, byte
-  for byte, so the prose is kept once. A new table states its own (`TableFile.StatedSources`):
+- **The `sources` header** is not data. Each of the first three tables and `creature-armour.json` carries the header of
+  the tracked table, byte for byte, so the prose is kept once. The others state their own (`TableFile.StatedSources`):
   `creature-behaviour.json`'s is built in `BestiaryTables.cs` from what was read, the date (`BehaviourRead`, which a
   refresh moves) and every column's own line.
 - **`--weenie`** answers "why is this weenie in a table, or not": its `weenie.type` by ACE's name, whether each table

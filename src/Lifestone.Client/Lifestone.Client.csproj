@@ -51,6 +51,8 @@
     <EmbeddedResource Include="Session\Grounds\creature-behaviour.json" LogicalName="Lifestone.Client.Session.Grounds.creature-behaviour.json" />
     <!-- What each creature weenie holds once ACE has built it, each outcome with its chance, read by Session/Bestiary/CreatureArms.cs. -->
     <EmbeddedResource Include="Session\Grounds\creature-arms.json" LogicalName="Lifestone.Client.Session.Grounds.creature-arms.json" />
+    <!-- Every creature weenie's body armour, Melee Defense and resist ratings, read by Session/Grounds/CreatureArmour.cs. -->
+    <EmbeddedResource Include="Session\Grounds\creature-armour.json" LogicalName="Lifestone.Client.Session.Grounds.creature-armour.json" />
     <!-- M6 item 4 D50: the travel routes (portal edges, routes per ground, ways home), read by Session/Travel/TravelRoutes.cs. -->
     <EmbeddedResource Include="Session\Travel\travel-routes.json" LogicalName="Lifestone.Client.Session.Travel.travel-routes.json" />
     <!-- M6 14 (m6-14-plaza): every placed portal of the world (the pinned world SQL), read by Session/Travel/WorldPortals.cs: the portals every walk keeps off, and the portal a teleport came from. -->
