@@ -504,16 +504,21 @@ public static partial class AutopilotPlain
     /// set fetched, the set put on, or the swap undone.
     /// </summary>
     /// <param name="e">The event, with its count read from the stop.</param>
-    public static string ArmourStory(ArmourStoreEvent e) => OutfitStory(e) ?? e.Kind switch
+    /// <param name="robe">True for a role that starts in a mage's robe, false for one whose first armour is a set of pieces (<see cref="ArmourSet.FirstOf"/>).</param>
+    public static string ArmourStory(ArmourStoreEvent e, bool robe = true)
     {
-        ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
-        ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
-        ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats her robe: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
-        ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats her robe: took {Pieces(e.Count)} of it out of the villa's chests.",
-        ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
-        ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than the robe: put on the full set of {Pieces(e.Count)}.",
-        _ => "Could not put on the full set of cantrip armour, so the robe went back on.",
-    };
+        var (worn, before) = robe ? ("her robe", "the robe") : ("what she wears", "what she wore");
+        return OutfitStory(e) ?? e.Kind switch
+        {
+            ArmourStoreEventKind.Banked => $"Saving armour for a full set of cantrip armour: left {Pieces(e.Count)} with {BuffBotWire.Name} rather than carry them.",
+            ArmourStoreEventKind.Stored => $"Saving armour for a full set of cantrip armour: put {Pieces(e.Count)} in the villa's chests rather than carry them.",
+            ArmourStoreEventKind.FetchedFromBot => $"A full set of cantrip armour beats {worn}: took back {Pieces(e.Count)} of it from {BuffBotWire.Name}.",
+            ArmourStoreEventKind.FetchedFromVilla => $"A full set of cantrip armour beats {worn}: took {Pieces(e.Count)} of it out of the villa's chests.",
+            ArmourStoreEventKind.SetWorn when e.Dark > 0 => $"Her cantrip armour serves her better than {before}: put on the full set of {Pieces(e.Count)}, {Pieces(e.Dark)} of it waiting on her Arcane Lore to light.",
+            ArmourStoreEventKind.SetWorn => $"Her cantrip armour serves her better than {before}: put on the full set of {Pieces(e.Count)}.",
+            _ => $"Could not put on the full set of cantrip armour, so {before} went back on.",
+        };
+    }
 
     private static string Pieces(int count) => count == 1 ? "1 piece" : string.Create(CultureInfo.InvariantCulture, $"{count} pieces");
 

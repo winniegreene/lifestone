@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -44,6 +45,20 @@ public sealed partial class AutopilotHostTests
         var dial = status.RootElement.GetProperty("dial");
         Assert.All([("decision", rig.Host.Status.LastDecision), ("next_trigger", rig.Host.Status.NextTrigger)], ((string Name, string Said) line) =>
             Assert.Equal(who == "he" ? HisWords.Of(line.Said) : line.Said, dial.GetProperty(line.Name).GetString()));
+    }
+
+    /// <summary>The set rule runs for one who never wore a robe too: only a role that starts in one is told that the set beats it.</summary>
+    [Theory]
+    [InlineData(false, "the robe")]
+    [InlineData(true, "what she wore")]
+    public void The_armour_rules_line_names_a_robe_only_for_a_role_that_starts_in_one(bool swordsman, string before)
+    {
+        var rig = new Rig(output, Den, new AutopilotOptions { Minutes = 30, Level = 80 });
+        rig.Host.Toggle(rig.View);
+        Assert.True(rig.RunUntil(() => rig.Fighting()));
+        rig.View.State.Policy = swordsman ? Policies.Swordsman() : rig.View.State.Policy;
+        ArmourSetMemory.For(rig.View.State).Note(ArmourStoreEventKind.SetWorn, 5);
+        Assert.True(rig.RunUntil(() => Enumerable.Range(0, rig.Host.Story.Count).Any(i => rig.Host.Story.Back(i).Text == $"Her cantrip armour serves her better than {before}: put on the full set of 5 pieces.")));
     }
 
     [Fact]

@@ -8697,10 +8697,12 @@ is the check. The tests run it over every move, trip reason, stop, place name, s
 story.
 
 **She or he.** Every sentence is written with "she", and `AutopilotVoice` turns she, her, hers and herself into a man's
-words where a finished sentence leaves for the panel, the chat, a desk reply or the status file, by the gender the server
-sent (PropertyInt 113; until it has, "she"). A "he" in a sentence is therefore always someone else and stays, as do names
-and what stands in quotes. "Her" becomes "his" or "him" by the word that follows: `AutopilotVoiceTests` fails on a sentence
-the rule cannot decide, and the cure is a plainer word after "her", or the word in the rule's lists.
+words where a finished sentence leaves for the panel, the chat, the automation menu, a desk reply or the status file, by
+the gender the server sent (PropertyInt 113; until it has, "she"). It is the same for every character: Winnie and Dora
+are men there, so their screens say "he". A "he" in a sentence is therefore always someone else and stays, as do names
+and what stands in quotes. "Her" becomes "his" or "him" by the words round it: `AutopilotVoiceTests` fails on a sentence
+the rule cannot decide, and the cure is a plainer sentence, or the word in the rule's lists. A sentence is turned before
+anything is joined in front of it, such as the story's age.
 
 **Where the words come from.**
 

@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 
@@ -320,7 +321,7 @@ public sealed partial class AutopilotScenario
         var memory = ArmourSetMemory.For(session.State);
         foreach (var e in memory.TakeEvents())
         {
-            _story.Add(_clock, AutopilotPlain.ArmourStory(e));
+            _story.Add(_clock, AutopilotPlain.ArmourStory(e, robe: ArmourSet.FirstOf(session.State.Policy.Role) is null));
         }
 
         foreach (var sentence in memory.TakeSaid())

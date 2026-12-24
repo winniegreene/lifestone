@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
 using Lifestone.Client.RetailUi.LifestonePanels;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Tests.Repository;
@@ -181,6 +183,7 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
         var foci = new[] { ("Foci of Artifice", "Item Enchantment") };
         PlainNow Chest(CharacterRole role) => AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.Pathwarden) with { Role = role, ChestSet = ArmourSet.FirstOf(role) });
         PlainNow Stopped(CharacterRole role) => AutopilotPlain.Describe(Facts(AutopilotState.Stopped, null) with { Role = role, StopName = AutopilotScenario.NoBindStop });
+        string Armour(CharacterRole role, ArmourStoreEventKind kind, int dark = 0) => AutopilotPlain.ArmourStory(new ArmourStoreEvent(kind, 5, dark), robe: ArmourSet.FirstOf(role) is null);
         PlainNow NoLull(CharacterRole role) => AutopilotPlain.Describe(Facts(AutopilotState.Travel, StationKinds.RecallHome) with { Role = role, UrgentRecall = true, NoLull = true });
         (string? Hers, string Before, string? His, string Now)[] table =
         [
@@ -196,6 +199,16 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
                 AutopilotPlain.OwnBuffsShort("Prismatic Taper", 25), "Low on Prismatic Tapers (25 left), which only his own buffs use: he buys more on his next trip home."),
             (AutopilotPlain.SkipsUntilTrip("Prismatic Taper", ["Armor"]), "Out of Prismatic Tapers, which only Armor uses: going on without it until her next trip home.",
                 AutopilotPlain.OwnBuffsShort("Prismatic Taper", 0), "Out of Prismatic Tapers, which only his own buffs use: he buys more on his next trip home."),
+            (Armour(CharacterRole.WarMage, ArmourStoreEventKind.SetWorn), "Her cantrip armour serves her better than the robe: put on the full set of 5 pieces.",
+                Armour(CharacterRole.Fighter, ArmourStoreEventKind.SetWorn), "His cantrip armour serves him better than what he wore: put on the full set of 5 pieces."),
+            (Armour(CharacterRole.WarMage, ArmourStoreEventKind.SetWorn, 2), "Her cantrip armour serves her better than the robe: put on the full set of 5 pieces, 2 pieces of it waiting on her Arcane Lore to light.",
+                Armour(CharacterRole.Fighter, ArmourStoreEventKind.SetWorn, 2), "His cantrip armour serves him better than what he wore: put on the full set of 5 pieces, 2 pieces of it waiting on his Arcane Lore to light."),
+            (Armour(CharacterRole.WarMage, ArmourStoreEventKind.SwapFailed), "Could not put on the full set of cantrip armour, so the robe went back on.",
+                Armour(CharacterRole.Fighter, ArmourStoreEventKind.SwapFailed), "Could not put on the full set of cantrip armour, so what he wore went back on."),
+            (Armour(CharacterRole.WarMage, ArmourStoreEventKind.FetchedFromBot), $"A full set of cantrip armour beats her robe: took back 5 pieces of it from {BuffBotWire.Name}.",
+                Armour(CharacterRole.Fighter, ArmourStoreEventKind.FetchedFromBot), $"A full set of cantrip armour beats what he wears: took back 5 pieces of it from {BuffBotWire.Name}."),
+            (Armour(CharacterRole.WarMage, ArmourStoreEventKind.FetchedFromVilla), "A full set of cantrip armour beats her robe: took 5 pieces of it out of the villa's chests.",
+                Armour(CharacterRole.Fighter, ArmourStoreEventKind.FetchedFromVilla), "A full set of cantrip armour beats what he wears: took 5 pieces of it out of the villa's chests."),
         ];
         Assert.All(table, row =>
         {
