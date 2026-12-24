@@ -467,9 +467,13 @@ shield back and fights, and the rest is cast later.
 an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
 (`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn
 restore and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands
-("What his hands hold"). A swap the server refuses, or a cast it does not answer, ends the pass and not the run, and its
-lines are not due again for 900 s (`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open,
-so the wand is never remembered as his gear.
+("What his hands hold"). The memory of the worn set takes nothing while a swap is open, so the wand is never remembered as
+his gear.
+
+**What the server refuses waits,** so his fight is not stopped for the same refusal again. A swap it refuses, or a cast it
+does not answer, ends the pass and not the run, and every line still due is held back for 900 s (`buff_pass_wait_seconds`).
+When it answers a cast and casts nothing (an error, or no enchantment named), the pass goes on and that line alone is held
+back as long. A fizzle holds nothing back, nor do a wand or room he lacks: his lines are due as soon as he has them.
 
 **The cost,** over an hour, two lives of a line (1,800 s), from full mana, with his first armour over his clothes and the
 Round Shield, in the ground of his level, whose creatures bludgeon (`SwordsmanOwnBuffsTests` prints it). Each cast takes the

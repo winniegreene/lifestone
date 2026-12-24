@@ -22,7 +22,7 @@ public sealed partial class AutopilotScenario
     private QuestReason _questReason; // why the running errand's quest runs, as StartErrand's caller said
 
     /// <summary>What the fight's upkeep read when it last stopped the fight: the buff lines under the margin, or her health in percent. The next move takes it.</summary>
-    private (int? RebuffDue, int? HealthPercent) _plainUpkeep;
+    private (int? RebuffDue, int? HealthPercent, int Stronger) _plainUpkeep;
 
     /// <summary>The last way out the travel rule chose (<see cref="AutopilotTravelRule.Out"/>): whether it recalls by her portal tie or ties on the way in.</summary>
     private TravelDecision? _plainOut;
@@ -222,7 +222,8 @@ public sealed partial class AutopilotScenario
             spec?.Kind == StationKinds.Logistics && _order is { Kind: ScenarioOrderKind.Trip, Learn: { } school, Ended: false } ? SchoolLearnPlan.NameOf(school.School) : null,
             OwnPassSkipped: spec?.Kind == StationKinds.Buff && _station is SkippedPass { Why: null },
             OwnPassWhy: spec?.Kind == StationKinds.Buff ? (_station as SkippedPass)?.Why : null,
-            Role: _session?.State.Policy.Role);
+            Role: _session?.State.Policy.Role,
+            RebuffStronger: ReferenceEquals(spec, UpkeepSpec) ? _plainUpkeep.Stronger : 0);
         _plainUpkeep = default; // the move that follows the upkeep's stop takes it; a later move reads none
         if (spec?.Kind == StationKinds.Logistics && _plainKillTrip is { } goal && tripArgument == JourneyPlans.TripForced)
         {

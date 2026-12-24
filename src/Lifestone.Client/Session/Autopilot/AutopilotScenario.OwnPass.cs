@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -35,7 +36,7 @@ public sealed partial class AutopilotScenario
         }
 
         _handsSaid = aside.Move;
-        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(aside.Move, hands, aside.ManaSpent, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
+        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(aside.Move, hands, aside.ManaSpent, SwapQuiet.Blocks(session, session.Clock.Now) is not null, aside.Uncast) is { } plain)
         {
             Plain = plain;
             if (plain.Story is { } line)
@@ -162,8 +163,18 @@ public sealed partial class AutopilotScenario
         }
 
         var lack = reads.HandsLack();
-        _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {lack ?? (reads.LinesDue ? "the mana does not pay for the lines that are due" : "no line is due")}: {ManaWords(session)}");
+        _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {NoCastWhy(reads, reads.LinesDue, "no line is due")}: {ManaWords(session)}");
         return new SkippedPass(spec.Name, lack is not null ? NoPassWhy(lack) : reads.LinesDue ? AutopilotPlain.BuffsUnpaidWhy : AutopilotPlain.NoBuffDueWhy);
+    }
+
+    /// <summary>Why a pass begun now would cast nothing, for the log: what the hands lack, else the mana when lines are <paramref name="due"/>, else <paramref name="none"/>. A role that casts in the field has only the last.</summary>
+    private static string NoCastWhy(BuffCycle reads, bool due, string none) => reads.HandsLack() ?? (due ? "the mana does not pay for the lines that are due" : none);
+
+    /// <summary>The due lines as the log names them: those under the margin, then those that stand at a lower level than he casts now.</summary>
+    private static string DueInWords(IReadOnlyList<string> due, string[] stronger, double marginSeconds)
+    {
+        var off = string.Create(CultureInfo.InvariantCulture, $"{string.Join(';', due.Except(stronger))} under the {marginSeconds:0.#} s margin");
+        return stronger.Length == 0 ? off : (stronger.Length == due.Count ? string.Empty : off + ", ") + string.Join(';', stronger) + " at a higher level than the one that stands";
     }
 
     /// <summary>

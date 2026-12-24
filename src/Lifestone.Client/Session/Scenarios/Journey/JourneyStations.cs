@@ -192,7 +192,7 @@ public static class JourneyStations
     public const string FieldArgument = "field";
 
     /// <summary>
-    /// M6 14 (<c>m6-banes</c>): <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged
+    /// <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged
     /// (a pass at home: null, every armour line). The ground's own damage types are told either way (<see cref="Mage.BuffOptions.GroundDamageTypes"/>).
     /// </summary>
     /// <param name="spec">The buff station's spec.</param>

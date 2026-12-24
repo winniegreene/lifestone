@@ -1155,7 +1155,7 @@ public sealed partial class BuffCycle
         _only = _onlyNext; // M5 7 F24: a one-line pass (StartRebuffLine), else -1
         _rebuff = rebuff;
         _forced = forced;
-        _margin = rebuff || FromThePool ? _options.RebuffMarginSeconds : _options.StartMarginSeconds ?? _options.RebuffMarginSeconds; // D126 (a): a start's pass has its own margin
+        _margin = rebuff || FromThePool ? _options.RebuffMarginSeconds : _options.StartMarginSeconds ?? _options.RebuffMarginSeconds; // a start's pass has its own margin
         _forcedLine = -1;
         _passRecast = 0;
         _upgrading = false;
@@ -1185,6 +1185,7 @@ public sealed partial class BuffCycle
         _nextGuard = now;
         _passAsked = false;
         _passTried.Clear();
+        _passUncast.Clear();
         Array.Clear(_standingNoted);
         _passStanding = 0;
         _misses.Clear();
@@ -1421,7 +1422,7 @@ public sealed partial class BuffCycle
         _ceilingAttempts = 0;
         if (!_rebuff)
         {
-            _passDanceDue = true; // M5 7 P7c: a start's pass looks again before every line (PassDance's reserve), one look a line
+            _passDanceDue = true; // a start's pass looks again before every line (PassDance's reserve), one look a line
         }
 
         if (_options.Mana.On)
@@ -2997,8 +2998,8 @@ public sealed partial class BuffCycle
 
         if (report.End == CastEnd.InTheAir)
         {
-            // M6 14 airborne: the body was in the air past the cast's hold (CastAttempt.MaxAirSeconds): the moment's, not the line's; missed this pass only, by that name.
-            Miss(w, "in-the-air", w.Line.Name + ": " + ExplainEnd(report));
+            // the body was in the air past the cast's hold (CastAttempt.MaxAirSeconds): the moment's, not the line's; missed by that name
+            Miss(w, "in-the-air", w.Line.Name + ": " + ExplainEnd(report), uncast: true);
             return NextLine();
         }
 
@@ -3006,7 +3007,7 @@ public sealed partial class BuffCycle
         {
             // Any other answer (a refusal for mana the read model did not know of, busy, a missing component, out of range): a named miss, never retried.
             var code = _cast.LastOutcome?.Code ?? 0;
-            Miss(w, "error-0x" + code.ToString("X4", CultureInfo.InvariantCulture), w.Line.Name + ": " + ExplainEnd(report));
+            Miss(w, "error-0x" + code.ToString("X4", CultureInfo.InvariantCulture), w.Line.Name + ": " + ExplainEnd(report), uncast: true);
             return NextLine();
         }
 
@@ -3019,7 +3020,7 @@ public sealed partial class BuffCycle
 
         if (outcome.Kind != ActionOutcomeKind.Confirmed)
         {
-            Miss(w, "no-enchantment", w.Line.Name + ": the cast ended (" + outcome.Kind + ") with no enchantment on the player");
+            Miss(w, "no-enchantment", w.Line.Name + ": the cast ended (" + outcome.Kind + ") with no enchantment on the player", uncast: true);
             return NextLine();
         }
 
@@ -3142,11 +3143,11 @@ public sealed partial class BuffCycle
 
         if (count == 0)
         {
-            Miss(w, "no-worn-piece", w.Line.Name + ": no worn armour or clothing piece is known to the read model, so the cast at the caster had nothing to enchant");
+            Miss(w, "no-worn-piece", w.Line.Name + ": no worn armour or clothing piece is known to the read model, so the cast at the caster had nothing to enchant", uncast: true);
         }
         else if (missingCount > 0)
         {
-            Miss(w, "no-piece:" + missing, string.Create(CultureInfo.InvariantCulture, $"{w.Name}: {missingCount} of {count} worn pieces got no \"You cast {info.Name} on <item>\" line during the cast ({missing})"));
+            Miss(w, "no-piece:" + missing, string.Create(CultureInfo.InvariantCulture, $"{w.Name}: {missingCount} of {count} worn pieces got no \"You cast {info.Name} on <item>\" line during the cast ({missing})"), uncast: recorded == 0);
         }
         else
         {
@@ -3651,22 +3652,32 @@ public sealed partial class BuffCycle
         return EndFailed(now, failure);
     }
 
-    /// <summary>The lines a failed pass leaves are not due for as long as after a pass at its limit, so the next fight is not stopped for the same refusal.</summary>
-    private void HoldBack(double now, string failure)
+    /// <summary>
+    /// Holds back what a pass leaves due because it could not cast it, for as long as after a pass at its limit. Else his fight would stop for the same refusal at the next look. After a failed pass that is every line still due
+    /// (<see cref="ReadDueLines"/>), else the lines the server answered without casting. Nothing waits for a caster or room his hands lack: no line is due until they have it (<see cref="HandsLack"/>), and then at once.
+    /// </summary>
+    private void HoldBack(double now, string? failure)
     {
-        CollectExpected();
-        var hold = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
-        _ledger.PassLeft.Clear();
-        foreach (var w in _order)
+        var all = failure is not null && HandsLack() is null;
+        if (!all && _passUncast.Count == 0)
         {
-            if (Wants(w) && !(ActiveState(w, now, out _, out var left) && left >= _margin))
-            {
-                _ledger.PassLeft.Add(w.Name);
-            }
+            return;
         }
 
-        _ledger.PassLeftUntil = now + hold;
-        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {failure}: not due again for {hold:0} s: {string.Join(", ", _ledger.PassLeft)}"));
+        ReadDueLines(now, _margin);
+        string[] held = [.. DueNames.Where(name => all || _passUncast.Contains(name))];
+        if (held.Length == 0)
+        {
+            return;
+        }
+
+        var hold = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
+        foreach (var name in held)
+        {
+            _ledger.Hold(name, now + hold);
+        }
+
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {(all ? failure : "the server answered and cast nothing")}: not due again for {hold:0} s: {string.Join(", ", held)}"));
     }
 
     /// <summary>The caster out of the hand and the hands filled again before the pass ends, whatever ended it; false when they hold what they are to hold.</summary>
@@ -3679,6 +3690,7 @@ public sealed partial class BuffCycle
 
         _swapped = true;
         _endFailure = failure;
+        HandsAside.Of(_state).Uncast = _abortWhy is null && _passCast == 0 && (failure is not null || _passUncast.Count > 0);
         _phase = Phase.SwapOut;
         Stage = StageSwap;
         Swap.Begin(SwapDirection.Out, now);
@@ -3695,6 +3707,11 @@ public sealed partial class BuffCycle
 
     private bool End(double now)
     {
+        if (_climbing && Swings)
+        {
+            HoldBack(now, null);
+        }
+
         Stage = StageDone;
         _phase = Phase.Idle;
         Status = BuffStatus.Done;
@@ -3811,10 +3828,19 @@ public sealed partial class BuffCycle
         return result with { Fields = BuffResult.FormatFields(result) + (result.SwapFields is { } swap ? " " + swap : string.Empty) };
     }
 
-    private void Miss(WantedLine w, string token, string detail)
+    /// <param name="w">The line.</param>
+    /// <param name="token">The miss in the result's fields.</param>
+    /// <param name="detail">The miss in words.</param>
+    /// <param name="uncast">True when the server answered and nothing was enchanted, which no fizzle is.</param>
+    private void Miss(WantedLine w, string token, string detail, bool uncast = false)
     {
         _misses.Add(w.Short + ":" + token);
         _missDetails.Add(detail);
+        if (uncast)
+        {
+            _passUncast.Add(w.Name);
+        }
+
         _log.Warn(LogCategory, "MISS " + detail);
     }
 

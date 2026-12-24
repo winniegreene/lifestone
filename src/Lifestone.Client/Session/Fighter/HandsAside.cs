@@ -80,6 +80,9 @@ internal sealed class HandsAside
     /// <summary>True when the last pass ended with lines due that its mana did not pay for; the next pass clears it.</summary>
     public bool ManaSpent { get; set; }
 
+    /// <summary>True when the hands are filled again and nothing was cast, because the caster did not come into the hand or the server cast nothing; the next pass clears it.</summary>
+    public bool Uncast { get; set; }
+
     /// <summary>The noted weapon and shield in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when there is neither.</summary>
     public string? InWords(GameState state)
     {

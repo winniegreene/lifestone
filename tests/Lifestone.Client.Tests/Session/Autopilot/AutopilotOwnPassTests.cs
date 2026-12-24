@@ -261,6 +261,127 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.DoesNotContain(said, p => $"{p.Doing} {p.Why} {p.Story}" is var words && words.Contains("mana", StringComparison.Ordinal) && (words.Contains("wait", StringComparison.OrdinalIgnoreCase) || words.Contains("rest", StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>The server refuses the cast at his shield. It takes no mana, so the pool pays for it again at every look, but his fight is not stopped for it before the wait is over.</summary>
+    [RequiresDatsFact]
+    public void A_cast_the_server_refuses_does_not_stop_his_fight_again()
+    {
+        var (w, hands, context, caster) = World(mana: 100);
+        RealSpells(w, caster);
+        var (shield, asked, stops) = (caster.ItemTargets.Keys.Single(), 0, 0);
+        caster.TargetedCastHook = (_, guid) =>
+        {
+            if (guid != shield)
+            {
+                return false;
+            }
+
+            asked++;
+            w.Trip.Vendor.R.UseDone(0x0400);
+            return true;
+        };
+        var state = w.Trip.Vendor.State;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        autopilot.StateChanged = a => stops += a.To == AutopilotState.Upkeep ? 1 : 0;
+
+        w.Run(autopilot, _ => w.Now > 600, 80000, _ =>
+        {
+            hands.Pump();
+            caster.Pump();
+        });
+
+        var lines = caster.Charged.Select(c => SwordsmanPassRig.LineOf(c.Spell)!.Name).ToList();
+        output.WriteLine($"asked {asked}, stops {stops}, cast {string.Join(", ", lines)}, mana {caster.Mana}, {autopilot.State}, {hands.Hands}");
+        Assert.NotEmpty(lines);
+        Assert.Equal(100u, caster.Mana);
+        Assert.Equal((2, 0), (asked, stops)); // his two armour lines at the shield, each asked once by the pass at the start
+        Assert.Equal((AutopilotState.Fight, Armed), (autopilot.State, hands.Hands));
+    }
+
+    /// <summary>
+    /// He learns the next level of his lines while they stand with time left. While a creature is near the panel says that he can cast some at a higher level, and once it is gone his fight stops for them, for that reason, in the log too.
+    /// The server refuses the wand: the panel says that no buff could be cast, and his fight is not stopped for them again.
+    /// </summary>
+    [RequiresDatsFact]
+    public void For_a_higher_level_his_fight_stops_once_and_the_panel_says_that_it_is_for_the_level()
+    {
+        var (w, hands, context, caster) = World(mana: 140, focus: 280); // level II of his Item lines lands three times in four
+        RealSpells(w, caster);
+        hands.Give(SwordsmanSheet.LeadScarabs with { Name = "Iron Scarab", Wcid = 689 }); // level II burns one
+        var state = w.Trip.Vendor.State;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var (stops, said) = (0, new List<PlainNow>());
+        autopilot.StateChanged = a => stops += a.To == AutopilotState.Upkeep ? 1 : 0;
+        void Until(Func<AutopilotScenario, bool> end)
+        {
+            said.Clear();
+            w.Run(autopilot, end, 80000, a =>
+            {
+                hands.Pump();
+                caster.Pump();
+                if (said.Count == 0 || said[^1] != a.Plain)
+                {
+                    said.Add(a.Plain);
+                }
+            });
+        }
+
+        Until(a => a.State == AutopilotState.Fight && caster.Charged.Count > 0 && caster.Mana == 140);
+        var casts = caster.Charged.Count;
+        CreatureStands(w, w.Ground, 22, WorldObjectTable.AttackableFlag);
+        foreach (var line in CharacterRole.Fighter.Buffs.Lines)
+        {
+            state.Self.Spellbook.Learn(line.Spells[1].Id);
+        }
+
+        hands.Refuses.Add(HandItem.TrainingWand.Name);
+        var until = w.Now + 20;
+        Until(_ => w.Now >= until);
+        Assert.Contains(said, p => p.Why == AutopilotPlain.StrongerBuffsWaitWhy);
+        Assert.DoesNotContain(said, p => p.Why == AutopilotPlain.BuffsWaitWhy);
+        Assert.Equal(0, stops);
+
+        CreatureGone(w);
+        until = w.Now + 300;
+        Until(_ => w.Now >= until);
+
+        output.WriteLine(string.Join(" | ", said));
+        output.WriteLine(string.Join("\n", w.Lines.Where(l => l.StartsWith("autopilot fight: a buff line is due", StringComparison.Ordinal))));
+        Assert.Equal((1, casts), (stops, caster.Charged.Count));
+        Assert.Contains(said, p => p.Doing == "Seeing to his buffs." && p.Why == "He can cast 4 of his buffs at a higher level now, and he has the mana to cast.");
+        Assert.Contains(said, p => p.Why == "No buff could be cast, so he goes on with the ones he has.");
+        Assert.DoesNotContain(said, p => p.Why == "The casting is over.");
+        Assert.All(w.Lines.Where(l => l.StartsWith("autopilot fight: a buff line is due: ", StringComparison.Ordinal)), l => Assert.True(l.Contains(" at a higher level than the one that stands", StringComparison.Ordinal) && !l.Contains("margin", StringComparison.Ordinal), l));
+        Assert.Equal((AutopilotState.Fight, Armed), (autopilot.State, hands.Hands));
+    }
+
+    /// <summary>He logs in without a wand, and what stands on his gear is not examined yet, so the pass at the start begins. It ends by that name, and his lines are due as soon as he has a wand.</summary>
+    [RequiresDatsFact]
+    public void After_a_login_without_a_wand_his_lines_are_due_once_he_has_one()
+    {
+        var (w, hands, context, caster) = World("wand", seeded: false);
+        RealSpells(w, caster);
+        var state = w.Trip.Vendor.State;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff ? null : JourneyStations.Create(JourneyPlans.Mage, [], null, null, w.Ground, state.Policy).Create(spec).Start(context());
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        void Until(double at) => w.Run(autopilot, _ => w.Now > at, 80000, _ =>
+        {
+            hands.Pump();
+            caster.Pump();
+        });
+
+        Until(100);
+        Assert.Contains(w.Lines, l => l.StartsWith("FAILED: swap:caster-missing", StringComparison.Ordinal));
+        Assert.Empty(caster.Charged);
+
+        hands.Give(HandItem.TrainingWand);
+        Until(130);
+
+        output.WriteLine($"cast {string.Join(", ", caster.Charged.Select(c => SwordsmanPassRig.LineOf(c.Spell)?.Name))}, {autopilot.State}, {hands.Hands}");
+        Assert.NotEmpty(caster.Charged);
+    }
+
     private static void Hit(ApWorld w) =>
         w.Trip.Vendor.H.R.Bus.Publish(new CombatEvent(CombatEventKind.DefenseHit, "Drudge", 4, 5, 0.1, false, 4, false, 0, "Drudge grazes your lower arm for 5 points of bludgeoning damage!"));
 
@@ -277,7 +398,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         w.Spells = spells;
     }
 
-    private (ApWorld World, HandsServer Hands, Func<JourneyContext> Context, ScriptedCaster Caster) World(string lack = "nothing", uint mana = 60)
+    private (ApWorld World, HandsServer Hands, Func<JourneyContext> Context, ScriptedCaster Caster) World(string lack = "nothing", uint mana = 60, uint focus = 0, bool seeded = true)
     {
         JourneyContext? context = null;
         var w = new ApWorld(Ground, output, atHome: false)
@@ -292,6 +413,7 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman(lack != "off");
         var sheet = SwordsmanSheet.Description(level: 5);
+        sheet = focus == 0 ? sheet : sheet with { Attributes = [.. sheet.Attributes.Select(a => a.Id == MageTemplate.Focus ? a with { Start = focus } : a)] };
         var self = lack == "mana" ? 9u : mana; // under the price of the cheapest line, level I at the shield
         var lines = CharacterRole.Fighter.Buffs.Lines;
         var caster = new ScriptedCaster(w.Trip.Vendor.R, self, 1, lines: [.. lines], known: [.. lines.Select(l => l.Spells[0].Id)])
@@ -326,7 +448,11 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
             state.Self.Spellbook.Learn(line.Spells[0].Id);
         }
 
-        ArmourBuffLedger.For(state).MarkSeeded();
+        if (seeded)
+        {
+            ArmourBuffLedger.For(state).MarkSeeded();
+        }
+
         return (w, hands, () => context!, caster);
     }
 

@@ -58,8 +58,16 @@ public sealed class ArmourBuffLedger
     /// <summary>M6 7 AN: the session clock at which <see cref="PassLeft"/> counts as due again.</summary>
     public double PassLeftUntil { get; set; } = double.NegativeInfinity;
 
-    /// <summary>True while the line <paramref name="name"/> is one the last pass left at its mana limit and <paramref name="now"/> (session clock seconds) is before <see cref="PassLeftUntil"/>: not due yet, so no stop is made for it.</summary>
-    public bool LeftAtLimit(string name, double now) => now < PassLeftUntil && PassLeft.Contains(name);
+    private readonly Dictionary<string, double> _held = [];
+
+    /// <summary>
+    /// True while the line <paramref name="name"/> waits at <paramref name="now"/> (session clock seconds): the last pass left it at its mana limit (<see cref="PassLeftUntil"/>), or a pass could not cast it (<see cref="Hold"/>). It is not
+    /// due yet, so no stop is made for it.
+    /// </summary>
+    public bool LeftAtLimit(string name, double now) => (now < PassLeftUntil && PassLeft.Contains(name)) || (_held.TryGetValue(name, out var until) && now < until);
+
+    /// <summary>Holds one line back until <paramref name="until"/> (session clock seconds). Each line has a time of its own, so a line another pass holds later does not lengthen its wait.</summary>
+    public void Hold(string name, double until) => _held[name] = until;
 
     private readonly Dictionary<uint, Dictionary<string, ArmourEntry>> _pieces = [];
     private readonly List<uint> _scratch = [];

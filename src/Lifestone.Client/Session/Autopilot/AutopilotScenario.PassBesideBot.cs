@@ -42,7 +42,9 @@ public sealed partial class AutopilotScenario
         _log.Info(LogCategory, string.Create(c, $"pass beside the bot: check before (m6-pass-beside-bot): {read}; the round casts the {profile.Lines.Count} lines of '{profile.Key}'; {ManaWords(session)}"));
         if (casts == 0)
         {
-            _log.Info(LogCategory, "pass beside the bot: act: none: nothing of hers outside the round is due, so she waits for the round");
+            var reads = BuffReads(session);
+            var why = NoCastWhy(reads, LeaveRound([.. reads.DueNames], profile) > 0, "nothing of hers outside the round is due");
+            _log.Info(LogCategory, $"pass beside the bot: act: none: {why}, so she waits for the round");
             return null;
         }
 

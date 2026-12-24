@@ -13,8 +13,8 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed partial class BuffCycle
 {
-    /// <summary>A line that is due: the level a pass casts now, its price, and what it takes off a blow (<see cref="BlowFactor"/>).</summary>
-    private readonly record struct DueLine(WantedLine Line, int Index, uint Price, double Worth);
+    /// <summary>A line that is due: the level a pass casts now, its price, what it takes off a blow (<see cref="BlowFactor"/>), and whether it stands past the margin at a lower level.</summary>
+    private readonly record struct DueLine(WantedLine Line, int Index, uint Price, double Worth, bool Stands);
 
     /// <summary>The seconds an answer of <see cref="NextPoolPassIn"/> stands: it weighs every line, and the panel asks each frame. Lifestone's own.</summary>
     private const double NextReadSeconds = 1;
@@ -22,7 +22,8 @@ public sealed partial class BuffCycle
     private readonly List<DueLine> _dueLines = [];
     private readonly HashSet<int> _passTried = [];
     private readonly HashSet<string> _unreadNoted = [];
-    private readonly HashSet<int> _notDueNoted = []; // the lines whose reason not to be cast is in the log
+    private readonly HashSet<string> _passUncast = []; // the lines of this pass the server answered without enchanting anything
+    private readonly Dictionary<int, string> _notDueWhy = []; // why a line is not cast, as the log last said it
     private bool _passAsked;
     private (double At, double? In) _nextRead = (double.NegativeInfinity, null);
 
@@ -34,6 +35,9 @@ public sealed partial class BuffCycle
 
     /// <summary>The names of the lines <see cref="LinesDue"/> tells of, the most useful first.</summary>
     public IEnumerable<string> DueNames => _dueLines.Select(d => d.Line.Name);
+
+    /// <summary>Those of the <see cref="RebuffDue"/> lines that stand past the margin and are due for the higher level he casts now.</summary>
+    public IEnumerable<string> StrongerNames => _dueLines.Where(d => d.Stands && KeptUp(d.Line)).Select(d => d.Line.Name);
 
     private bool FromThePool => !_state.Policy.Role.CastsInTheField;
 
@@ -69,28 +73,46 @@ public sealed partial class BuffCycle
             }
 
             var index = Choose(w, out var why);
-            if (index < 0 && _notDueNoted.Add(w.Index))
+            if (index < 0 || w.Infos[index] is not { } info)
             {
-                _log.Info(LogCategory, $"buff: pass: {w.Name}: {why}: not due");
+                NoteNotDue(w, index < 0 ? why : w.Line.Spells[index].Name + " is not in the SpellTable");
+                continue;
             }
 
-            if (index < 0 || w.Infos[index] is not { } info || (ActiveState(w, now, out var level, out var left) && level >= index && left > margin))
+            var stands = ActiveState(w, now, out var level, out var left) && left > margin;
+            if (stands && level >= index)
             {
+                NoteNotDue(w, null);
                 continue;
             }
 
             var worth = Worth(blow ??= Blow(now, margin), w, index, info) ?? double.Epsilon;
             if (worth > 0)
             {
-                _dueLines.Add(new DueLine(w, index, PriceOf(w, index, max, out _), worth));
+                NoteNotDue(w, null);
+                _dueLines.Add(new DueLine(w, index, PriceOf(w, index, max, out _), worth, stands));
             }
-            else if (_notDueNoted.Add(w.Index))
+            else
             {
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {w.Name}: {info.Name} takes nothing off a blow of the ground's damage types 0x{GroundDamageTypes ?? 0:X}: not due"));
+                NoteNotDue(w, string.Create(CultureInfo.InvariantCulture, $"{info.Name} takes nothing off a blow of the ground's damage types 0x{GroundDamageTypes ?? 0:X}"));
             }
         }
 
         _dueLines.Sort(static (a, b) => b.Worth.CompareTo(a.Worth) is not 0 and var by ? by : a.Line.Index.CompareTo(b.Line.Index));
+    }
+
+    /// <summary>Logs why a line is not cast, when the reason is another than the log last gave; null when there is none.</summary>
+    private void NoteNotDue(WantedLine w, string? why)
+    {
+        if (why is null)
+        {
+            _notDueWhy.Remove(w.Index);
+        }
+        else if (_notDueWhy.GetValueOrDefault(w.Index) != why)
+        {
+            _notDueWhy[w.Index] = why;
+            _log.Info(LogCategory, $"buff: pass: {w.Name}: {why}: not due");
+        }
     }
 
     private double? Worth(BlowFactor blow, WantedLine w, int index, SpellInfo info) =>
@@ -241,7 +263,7 @@ public sealed partial class BuffCycle
         if (!_passAsked)
         {
             _passAsked = true;
-            HandsAside.Of(_state).ManaSpent = false;
+            (HandsAside.Of(_state).ManaSpent, HandsAside.Of(_state).Uncast) = (false, false);
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {(begins ? "begins" : "nothing to cast now")}: mana {mana}, a blow keeps {100 * BlowKept(now):0.0} % of its damage, {_dueLines.Count} lines due: {string.Join(", ", _dueLines.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Line.Infos[d.Index]!.Name}{(d.Line.OnShield ? " on the shield" : string.Empty)} for {d.Price} takes {d.Worth:0.0000} of a blow")))}"));
             if (!begins)
             {

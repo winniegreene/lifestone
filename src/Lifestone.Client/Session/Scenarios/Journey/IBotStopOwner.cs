@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <param name="NoLevel">Lines she holds a level of whose level the pass's rule gives none now (the chance, the table): named, never counted down.</param>
 /// <param name="NotHers">The profile's lines her book holds no level of.</param>
 /// <param name="Unread">True when the lines cannot be read (a school's skill unread, the armour memory not seeded): nothing is judged.</param>
-/// <param name="LeftAtLimit">Lines she knows that her last pass left at its mana limit, not due until that wait ends (M6 7 AN: never a stop), and lines a pass that waits for nothing has no mana for: named, never counted down.</param>
+/// <param name="LeftAtLimit">Lines she knows that wait after her last pass, which had no mana for them or could not cast them, and lines a pass that waits for nothing has no mana for: named, never counted down, never a stop.</param>
 public sealed record BotLinesRead(IReadOnlyList<string> Up, IReadOnlyList<string> Down, IReadOnlyList<string> NoLevel, int NotHers, bool Unread = false, IReadOnlyList<string>? LeftAtLimit = null)
 {
     /// <summary>A read that holds nothing (no owner of her pass).</summary>
