@@ -34,9 +34,8 @@ internal sealed partial class AutopilotVitalsGuard
             }
         }
 
-        var pick = _fieldHeal.Look(session, health, max, in read);
-        var none = pick.Use is null || _fieldHeal.Aside(clock);
-        var (healPerSecond, healSeconds, _) = none ? default : Priced(in pick);
+        var (healPerSecond, healSeconds, held) = FieldHealAt(session, clock, health, max, in read);
+        var none = !held;
         if (!wanted)
         {
             // /lifestone takes 15 s, and the health it needs can stand over the line he heals at: the leave is asked while his health still lasts it, as in a hunt
@@ -94,13 +93,27 @@ internal sealed partial class AutopilotVitalsGuard
     private FieldHeal NewFieldHeal(IGameSessionView session) =>
         new(_log, AutopilotScenario.LogCategory) { Ended = (healed, lostRoll, seconds) => _ = _emergency.Ended(healed, lostRoll, seconds, session.Clock.Now) };
 
-    /// <summary>What the kit or the drink he would use now heals a second and takes, for the race and the retreat; not payable with nothing held.</summary>
+    /// <summary>What the kit or the drink of the pack heals a second and takes, for the race and the retreat; not payable with nothing held.</summary>
     private (double PerSecond, double Seconds, bool Payable) FieldHealNow(IGameSessionView session, double clock, uint health, uint max)
     {
         _fieldHeal ??= NewFieldHeal(session);
         _fieldHeal.Learn(session, clock);
         var read = _watch.Read(clock);
-        return _fieldHeal.Aside(clock) ? (0, 0, false) : Priced(_fieldHeal.Look(session, health, max, in read));
+        return FieldHealAt(session, clock, health, max, in read);
+    }
+
+    /// <summary>
+    /// The heal he counts on. Over the line he heals at it is priced at that line, where he will use it: the health missing now cuts a kit's heal, so at full health a pack of kits would read as one with nothing to heal with.
+    /// </summary>
+    private (double PerSecond, double Seconds, bool Payable) FieldHealAt(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read)
+    {
+        if (_fieldHeal!.Aside(clock))
+        {
+            return default;
+        }
+
+        var line = FightEmergency.Line(read.PerSecond, _emergency.CastSeconds, max, _emergency.FloorPercent, _emergency.MarginPercent, _emergency.SafePercent);
+        return Priced(_fieldHeal.Look(session, Math.Min(health, (uint)Math.Ceiling(line)), max, in read));
     }
 
     private static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)
