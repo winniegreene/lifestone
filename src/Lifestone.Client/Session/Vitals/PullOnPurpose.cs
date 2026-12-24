@@ -102,6 +102,22 @@ public static class PullOnPurpose
     /// <param name="fullHealth">Her maximum health, or null when not read.</param>
     public static PullAnswer? Unbeatable(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth) => Deadly(in live, members, fullHealth);
 
+    /// <summary>
+    /// The answer for <paramref name="one"/> alone on her from a full bar, with nothing else on her: <see cref="PullCall.TooMany"/> and <see cref="PullCall.Deadly"/> are one she cannot beat, <see cref="PullCall.Unread"/> says nothing.
+    /// </summary>
+    public static PullAnswer Alone(in LosingRaceInput live, in ComingCreature one, uint? fullHealth) => Decide(FromAFullBar(in live, fullHealth), [one], fullHealth);
+
+    /// <summary>The race with nobody on her, her bars full and nothing under way.</summary>
+    private static LosingRaceInput FromAFullBar(in LosingRaceInput live, uint? fullHealth) => NobodyOnHer(in live) with
+    {
+        Health = Math.Max(live.Health, fullHealth ?? 0),
+        BusySeconds = 0,
+        BusyWhy = null,
+        HealInFlight = 0,
+        WayOutSeconds = live.WayOutAlone,
+        Stamina = live.Stamina is { } his ? his with { Now = his.Most, OnHim = default } : null,
+    };
+
     /// <summary>The race <paramref name="live"/> as she stands now, without its attackers and what they did to her.</summary>
     internal static LosingRaceInput NobodyOnHer(in LosingRaceInput live) => live with
     {
@@ -126,15 +142,7 @@ public static class PullOnPurpose
     private static PullAnswer? Deadly(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth)
     {
         var c = CultureInfo.InvariantCulture;
-        var bare = NobodyOnHer(in live) with
-        {
-            Health = Math.Max(live.Health, fullHealth ?? 0),
-            BusySeconds = 0,
-            BusyWhy = null,
-            HealInFlight = 0,
-            WayOutSeconds = live.WayOutAlone,
-            Stamina = live.Stamina is { } his ? his with { Now = his.Most, OnHim = default } : null,
-        };
+        var bare = FromAFullBar(in live, fullHealth);
         foreach (var m in members)
         {
             if (m.IncomingPerSecond is not { } incoming || m.Health is not { } health || m.KillSeconds is not { } kill)
