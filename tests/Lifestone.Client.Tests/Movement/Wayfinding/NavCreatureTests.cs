@@ -341,6 +341,16 @@ public sealed class NavCreatureTests
         Assert.Equal(NavRunState.Arrived, seek.Runner.State);
         Assert.Equal(0, seek.Runner.CreaturesMax); // the goal is left out of the layer
         Assert.Null(seek.Runner.CreatureMinMetres);
+
+        // so is the creature a spot is beside, and only that one
+        var beside = new CreatureRig(20, 96);
+        beside.Creatures.Add(new NavCreature(Drudge, NavPoint.At(beside.Block, 95, 96).Global, NavCreatures.AggroRadius(10f)));
+        beside.Creatures.Add(new NavCreature(Drudge + 1, NavPoint.At(beside.Block, 60, 130).Global, NavCreatures.AggroRadius(10f)));
+        beside.Runner.Start(NavGoal.ToPoint(NavPoint.At(beside.Block, 93, 96)) with { Beside = Drudge }, beside.Body.Now);
+        beside.RunFor(20);
+        Assert.Equal(NavRunState.Arrived, beside.Runner.State);
+        Assert.Equal(1, beside.Runner.CreaturesMax);
+        Assert.Equal(0, beside.Runner.CreatureReplans);
     }
 
     [Fact]

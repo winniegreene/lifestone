@@ -285,7 +285,12 @@ mage's rules, with his reach and his kill time in them.
 - **He looks** for creatures within 60 m (`swing_search_metres`), where a mage looks as far as her bolt flies. Before his
   first swing with a weapon whose figures are not known he has it appraised, and waits 3 s for the answer at most.
 - **He walks up to one** by a planned walk, to 3 m in a clear line. The way is planned again when the creature has moved a
-  metre. He gives one up that eight plans in a row bring him no nearer to.
+  quarter of the distance between them, a metre at least. The way does not keep clear of the creature he goes to. He gives
+  one up that eight plans in a row bring him no nearer to.
+- **What is far round on foot he leaves to the tour.** From a bridge he sees a drudge 6 m below that is 88 m away on
+  foot. When the way between two rooms is over twice the line between them (`GroundTour.FarRound`), the pick passes the
+  creature over, unless he can hit it where he stands. The tour goes to it in its turn, the nearest on foot first, and
+  waits for no respawn that is far round.
 - **He swings** with the swing chosen for that creature, chosen anew at each start of a run. He keeps a target while he can
   hit it. A change of target first stops the run and waits for its end. So does every end of the fight.
 - **The emergency is read each frame,** also in the middle of a run: a heal, a drink, a way out and a death come before the

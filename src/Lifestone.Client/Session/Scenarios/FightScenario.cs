@@ -1508,6 +1508,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         _phase = Phase.Choose;
         _log.Info(LogCategory, how);
         ApplyHuntKeepOut(session); // M6 7 AR: before the seed, so the slots kept out are not counted standing
+        if (Swings(session) && _walk is { } walk)
+        {
+            walk.Tour?.LeaveFar(_farRound, walk.FarRound);
+        }
+
         _walk?.Tour?.Seed(session.State.Objects, clock); // F4: the creatures already standing in their slots' cells were created before the fight (OnCreated hears only the fight's own), so their kills would pair by the death cell alone
         Enter("fight", clock);
         return ScenarioStatus.Running;

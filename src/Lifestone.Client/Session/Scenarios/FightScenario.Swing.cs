@@ -23,8 +23,11 @@ public sealed partial class FightScenario
     /// <summary>The wait for his body to stand after a walk was dropped, in seconds. The server does not begin a swing for one that walks.</summary>
     private const double BodyStandsSeconds = 3;
 
-    /// <summary>How far the target may move before the way to it is planned again, in metres.</summary>
+    /// <summary>How far the target may move before the way to it is planned again, in metres, or as a share of what is left between them (<see cref="ApproachMovedShare"/>) where that is more.</summary>
     private const float ApproachMovedMetres = 1;
+
+    /// <summary>See <see cref="ApproachMovedMetres"/>. He stands for each plan, and far off the way to its old place is the way to its new one but for the last of it.</summary>
+    private const float ApproachMovedShare = 0.25f;
 
     /// <summary>The movement of the target since the last plan under which it counts as standing, in metres.</summary>
     private const float ApproachStillMetres = 0.2f;
@@ -97,6 +100,8 @@ public sealed partial class FightScenario
     private bool _weaponNeeded;
     private ActionHandle? _swingFree;
     private int _approaches;
+    private readonly HashSet<uint> _farRound = []; // what the pick leaves to the tour now
+    private readonly HashSet<uint> _farRoundSeen = []; // each named once
     private CellFrame _approachTarget;
     private double _approachPlanAt = double.NegativeInfinity;
     private double _approachBest;
@@ -493,7 +498,7 @@ public sealed partial class FightScenario
             return LeaveAlone(session, clock, _target, $"the floor beside it is in the cell 0x{spot.CellId:X8}, where the walk may not go");
         }
 
-        if (!_walk.BeginLegTo(session, clock, in spot, out var leg))
+        if (!_walk.BeginLegBeside(session, clock, in spot, _target, out var leg))
         {
             return LeaveAlone(session, clock, _target, $"no way to it: {_walk.Failure ?? leg}");
         }
@@ -542,7 +547,7 @@ public sealed partial class FightScenario
                 : Approach(session, clock, in here, in reach);
         }
 
-        if (clock - _approachPlanAt < ApproachPlanSeconds || moved <= ApproachMovedMetres)
+        if (clock - _approachPlanAt < ApproachPlanSeconds || moved <= Math.Max(ApproachMovedMetres, ApproachMovedShare * metres))
         {
             return ScenarioStatus.Running;
         }
@@ -608,9 +613,10 @@ public sealed partial class FightScenario
             : !(itMoved && aside.Times < MaxAsidesByPlace) && !Reach(session, guid).InReach;
     }
 
-    /// <summary>Leaves out of the pick what he set aside, and what stands where the walk may not go and out of his reach.</summary>
+    /// <summary>Leaves out of the pick what he set aside and, out of his reach, what stands where the walk may not go or far round on foot. The tour goes to those by the way on foot (<see cref="IFightWalk.FarRound"/>).</summary>
     private void ExcludeUnswingable(IGameSessionView session, double clock)
     {
+        _farRound.Clear();
         if (!Swings(session) || session.State.Self.Position is not { } here)
         {
             return;
@@ -638,10 +644,21 @@ public sealed partial class FightScenario
         var origin = here.ToGlobal();
         foreach (var o in session.State.Objects.All)
         {
-            if (_targetWcids.Contains(o.Weenie.WeenieClassId) && StandsAt(session, o) is { } at && at.ToGlobal().DistanceTo(origin) <= _range && _ground.IsNoGo(at.CellId)
-                && !_pickExcluded.Contains(o.Guid) && !Reach(session, o.Guid).InReach)
+            if (!_targetWcids.Contains(o.Weenie.WeenieClassId) || StandsAt(session, o) is not { } at || at.ToGlobal().DistanceTo(origin) > _range || _pickExcluded.Contains(o.Guid))
             {
-                _pickExcluded.Add(o.Guid);
+                continue;
+            }
+
+            var forbidden = _ground.IsNoGo(at.CellId);
+            if (!(forbidden || _walk?.FarRound(here.CellId, at.CellId) == true) || Reach(session, o.Guid).InReach)
+            {
+                continue;
+            }
+
+            _pickExcluded.Add(o.Guid);
+            if (!forbidden && _farRound.Add(o.Guid) && _farRoundSeen.Add(o.Guid))
+            {
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"swing: {o.Name} 0x{o.Guid:X8} in 0x{at.CellId:X8} is {at.ToGlobal().DistanceTo(origin):0.#} m off but far round on foot from 0x{here.CellId:X8}: left to the tour"));
             }
         }
     }

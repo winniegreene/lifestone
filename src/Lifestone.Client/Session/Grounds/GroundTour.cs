@@ -139,6 +139,8 @@ public sealed class GroundTour : IGroundTour
     private double _holdSince = double.NaN;
     private double _holdTotal;
     private double _loopHoldUntil = double.NaN;
+    private IReadOnlySet<uint>? _leftFar; // LeaveFar's two
+    private Func<uint, uint, bool>? _farRound;
     private readonly HashSet<uint> _prefer = []; // M6 audit: the wanted trophy's carriers (Prefer)
     private string _preferWhy = string.Empty;
     private readonly List<uint> _backCells = []; // m6-respawn-ace-rule: the cells of the slots Expire took as back
@@ -233,9 +235,34 @@ public sealed class GroundTour : IGroundTour
     /// <param name="rooms">The ground's room graph.</param>
     public static Func<uint, uint, double> RoomMetres(RoomGraph rooms)
     {
+        var ways = Ways(rooms);
+        return (from, to) => ways(from, to).Metres;
+    }
+
+    /// <summary>
+    /// The way on foot between two rooms that is far round, as a multiple of the line between their middles. Two sides of a square room are 1.4 times its diagonal, three sides three times the fourth. Not retail: Lifestone's own.
+    /// </summary>
+    public const double FarRoundTimes = 2;
+
+    /// <summary>
+    /// Whether the way on foot between two rooms is far longer than the line between them (<see cref="FarRoundTimes"/>), as from a ledge to the floor below it. For one who has to stand beside a creature to fight it. Where no way is known
+    /// it is not far round: whoever walks there finds out.
+    /// </summary>
+    /// <param name="rooms">The ground's room graph.</param>
+    public static Func<uint, uint, bool> FarRound(RoomGraph rooms)
+    {
+        var ways = Ways(rooms);
+        return (from, to) => ways(from, to).FarRound;
+    }
+
+    /// <summary>
+    /// The way between two rooms from middle to middle, and whether it is far round. A room without a floor has no middle and adds no metres. As the end of a way it is where its cell is: the Redoubt's bridge stands in such a cell, over the hall.
+    /// </summary>
+    private static Func<uint, uint, (double Metres, bool FarRound)> Ways(RoomGraph rooms)
+    {
         ArgumentNullException.ThrowIfNull(rooms);
-        var known = new Dictionary<ulong, double>();
         var middles = new Dictionary<uint, Vector3?>();
+        var known = new Dictionary<ulong, (double Metres, bool FarRound)>();
         var directed = rooms.Jumps.Any(j => j.Drop);
         var jumpsKnown = -1L;
         long JumpsMade()
@@ -249,6 +276,7 @@ public sealed class GroundTour : IGroundTour
 
             return made;
         }
+
         Vector3? Middle(uint cell)
         {
             if (!middles.TryGetValue(cell, out var m))
@@ -264,7 +292,7 @@ public sealed class GroundTour : IGroundTour
         {
             if (from == to)
             {
-                return 0;
+                return (0, false);
             }
 
             if (JumpsMade() is var made && made != jumpsKnown)
@@ -274,28 +302,32 @@ public sealed class GroundTour : IGroundTour
             }
 
             var key = directed || from < to ? ((ulong)from << 32) | to : ((ulong)to << 32) | from;
-            if (known.TryGetValue(key, out var metres))
+            if (known.TryGetValue(key, out var way))
             {
-                return metres;
+                return way;
             }
 
-            metres = double.PositiveInfinity;
+            way = (double.PositiveInfinity, false);
             if (rooms.FindPath(from, to) is { Count: > 0 } path)
             {
-                metres = 0;
-                Vector3? last = null;
+                var metres = 0d;
+                Vector3? first = null, last = null;
                 foreach (var cell in path)
                 {
                     if (Middle(cell) is { } here)
                     {
                         metres += last is { } before ? Vector3.Distance(before, here) : 0;
+                        first ??= here;
                         last = here;
                     }
                 }
+
+                way = (metres, first is { } a && last is { } b && (Middle(from) ?? rooms.Cells.GetCell(from)?.Frame.Origin) is { } start && (Middle(to) ?? rooms.Cells.GetCell(to)?.Frame.Origin) is { } end &&
+                    Vector3.Distance(start, a) + metres + Vector3.Distance(b, end) > FarRoundTimes * Vector3.Distance(start, end));
             }
 
-            known[key] = metres;
-            return metres;
+            known[key] = way;
+            return way;
         };
     }
 
@@ -363,6 +395,9 @@ public sealed class GroundTour : IGroundTour
     /// <inheritdoc/>
     /// <remarks>The creature is not walked toward (<see cref="TourPurpose.Seen"/>) for <see cref="FailedCellRestSeconds"/>; the fight also rests the leg's cell (<see cref="LegFailed"/>).</remarks>
     public void Avoid(uint guid, double now) => _avoidedAt[guid] = now;
+
+    /// <inheritdoc/>
+    public void LeaveFar(IReadOnlySet<uint> creatures, Func<uint, uint, bool> farRound) => (_leftFar, _farRound) = (creatures, farRound);
 
     /// <summary>The holds begun (<c>holds=</c>, F5): each a run of hold offers with no walk, kill or create between them.</summary>
     public int Holds { get; private set; }
@@ -628,6 +663,9 @@ public sealed class GroundTour : IGroundTour
     /// <param name="from">The player's cell.</param>
     /// <param name="cell">The cell looked for.</param>
     public bool InView(uint from, uint cell) => from == cell || ViewOf(from).Contains(cell);
+
+    /// <summary>Whether a respawn in <paramref name="cell"/> is waited for in <paramref name="from"/>: it is in view and, where the fight said so, not far round on foot (<see cref="LeaveFar"/>).</summary>
+    private bool WaitsFor(uint from, uint cell) => InView(from, cell) && _farRound?.Invoke(from, cell) != true;
 
     /// <summary>
     /// 2-R2: true when the tour wants the player off the storey of <paramref name="cell"/> now: it is the storey the tour last saw the player on, a kill was made here, fewer storeys than <see cref="StoreysMin"/> are visited, the tour
@@ -1024,7 +1062,7 @@ public sealed class GroundTour : IGroundTour
 
         if (DueSoon(from, -1, now) is { } soon)
         {
-            return soon == from || InView(from, soon) ? Hold(from, DueNote(SlotDueIn(soon), now) + "; in view") : Offer(soon, TourPurpose.Due, DueNote(SlotDueIn(soon), now));
+            return WaitsFor(from, soon) ? Hold(from, DueNote(SlotDueIn(soon), now) + "; in view") : Offer(soon, TourPurpose.Due, DueNote(SlotDueIn(soon), now));
         }
 
         // D47: no purpose to walk. Hold where the earliest due slot is in view; else walk once to its cell (purpose due) and hold there. M6 14 pit-hold: only a slot she can reach now is waited for (EarliestReachable).
@@ -1037,9 +1075,9 @@ public sealed class GroundTour : IGroundTour
         }
 
         var cell = Schedule.Slot(first).Cell;
-        return cell == from || InView(from, cell)
+        return WaitsFor(from, cell)
             ? Hold(from, DueNote(first, now) + (cell == from ? "; here" : "; in view"))
-            : Offer(cell, TourPurpose.Due, DueNote(first, now) + "; the walk to where it is in view before the hold");
+            : Offer(cell, TourPurpose.Due, DueNote(first, now) + (InView(from, cell) ? "; in view but far round on foot, so the walk there before the hold" : "; the walk to where it is in view before the hold"));
     }
 
     /// <summary>
@@ -1060,7 +1098,7 @@ public sealed class GroundTour : IGroundTour
             }
 
             var cell = Schedule.Slot(i).Cell;
-            if (cell != from && (!double.IsFinite(_metres(from, cell)) || (!InView(from, cell) && !Offerable(cell, from, now, looked: false)))) // a cell in view is held for, not walked to
+            if (cell != from && (!double.IsFinite(_metres(from, cell)) || (!WaitsFor(from, cell) && !Offerable(cell, from, now, looked: false)))) // a cell in view is held for, not walked to
             {
                 unreached++;
                 continue;
@@ -1385,7 +1423,7 @@ public sealed class GroundTour : IGroundTour
             }
 
             var cell = at.CellId;
-            if ((notOn >= 0 && _ground.StoreyOf(cell) == notOn) || !Offerable(cell, from, now))
+            if ((notOn >= 0 && _ground.StoreyOf(cell) == notOn) || !Offerable(cell, from, now, looked: _leftFar?.Contains(o.Guid) != true))
             {
                 continue;
             }

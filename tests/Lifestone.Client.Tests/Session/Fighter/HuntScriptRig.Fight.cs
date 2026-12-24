@@ -210,6 +210,13 @@ internal sealed partial class HuntScriptRig
         /// <summary>Whether a way leads to a place.</summary>
         public Func<CellFrame, bool> Leads { get; set; } = static _ => true;
 
+        /// <summary>Whether the way on foot between two cells is far round.</summary>
+        public Func<uint, uint, bool> Round { get; set; } = static (_, _) => false;
+
+        public bool FarRound(uint from, uint to) => Round(from, to);
+
+        public IGroundTour? Tour { get; set; }
+
         public string? Failure { get; private set; }
 
         /// <summary>A spot every 2 m around where the fight began, as a floor's rooms give them.</summary>

@@ -111,7 +111,8 @@ step steers. When it is back: `the plan came back from the thinking thread compu
 - A plan whose work throws ends the run `Failed`: `no path: the plan failed on the thinking thread: <type>: <message>`,
   with an error line and its stack.
 - A run started again while its plan computes throws (a host that broke the hold), and the autopilot's fault guard stops
-  the run.
+  the run. A plan queued in the same frame has read nothing yet, so the new start takes it back
+  (`ThinkingThread.Withdraw`).
 - A plan queued and never handed over within `NavRunner.PlanNeverStartedSeconds` (5 s: a host that does not call
   `Start`) ends the run with `TODO(thinking-not-started)` and gives the map back.
 - A job that has run 10 s is named once: `TODO(thinking-long-job)`. The decisions still wait for it; the frames go on.

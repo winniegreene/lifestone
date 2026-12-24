@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
@@ -90,6 +91,68 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Clean(rig);
         Assert.True(rig.Status == ScenarioStatus.Succeeded, rig.Tail(60));
         Assert.InRange(rig.Walk.Legs.Count, 4, 12);
+    }
+
+    [Fact]
+    public void Far_off_the_way_to_a_target_that_moves_is_not_planned_again_at_every_metre()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 40));
+
+        // it walks 1 m a second to the side, and he runs 4
+        _ = rig.RunUntil(() =>
+        {
+            if (rig.Walk.Legs.Count > 0 && rig.MetresTo(First) > 20)
+            {
+                rig.MoveCreature(First, new Vector3(0.05f, 0, 0));
+            }
+
+            return rig.MetresTo(First) <= 20;
+        }, 60);
+
+        Assert.InRange(rig.Walk.Legs.Count, 1, 2);
+        Assert.True(rig.Run(60) == ScenarioStatus.Succeeded, rig.Tail(60));
+        Clean(rig);
+    }
+
+    [Fact]
+    public void What_he_sees_but_is_far_round_on_foot_is_left_to_the_tour_until_he_is_near_it()
+    {
+        const uint Below = HuntScriptRig.FloorCell + 1;
+        var near = false;
+        var tour = new Listener();
+        using var rig = HuntScriptRig.InAFight(Hunt(kills: 2), ready: r =>
+        {
+            Slave(r, First, 7, cell: Below); // the nearest, and one floor down
+            Slave(r, Second, 9, east: 14);
+            r.Walk.Round = (_, to) => to == Below && !near;
+            r.Walk.Tour = tour;
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Kills == 1 && rig.Walk.Legs.Count > 6, 120), rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Second, a.Target));
+        Assert.Equal([First], tour.Left);
+        Assert.True(rig.LineCount("0x80001001 in 0x01050376 is 7 m off but far round on foot from 0x01050375: left to the tour") == 1, rig.Tail(60));
+
+        near = true;
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Contains(rig.Attacks, a => a.Target == First);
+        Assert.Empty(tour.Left);
+        Assert.True(rig.Logged(" swing_asides=0 "), rig.Tail(60));
+    }
+
+    /// <summary>A tour that offers nothing and hears what the fight leaves to it.</summary>
+    private sealed class Listener : IGroundTour
+    {
+        public IReadOnlySet<uint> Left { get; private set; } = new HashSet<uint>();
+
+        public int Waypoints => 0;
+
+        public uint? Next(uint from, double now) => null;
+
+        public void LeaveFar(IReadOnlySet<uint> creatures, Func<uint, uint, bool> farRound) => Left = creatures;
     }
 
     [Fact]

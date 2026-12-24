@@ -1042,10 +1042,17 @@ public sealed partial class NavRunner : IDisposable
     public void Start(NavGoal goal, double now)
     {
         ArgumentNullException.ThrowIfNull(goal);
-        if (_planJob is { IsCompleted: false })
+        if (_planJob is { IsCompleted: false } outThere)
         {
-            // The thinking thread's rule (docs/thinking-thread.md): a host steps and starts its runners only while nothing it handed over computes; a start now would rewrite what that plan reads.
-            throw new InvalidOperationException($"the run '{Options.Name}' was started again while its plan still runs on the thinking thread (the host stepped it while ThinkingThread.Computing)");
+            if (Options.Thinking?.Withdraw(outThere) != true)
+            {
+                // The thinking thread's rule (docs/thinking-thread.md): a host steps and starts its runners only while nothing it handed over computes; a start now would rewrite what that plan reads.
+                throw new InvalidOperationException($"the run '{Options.Name}' was started again while its plan still runs on the thinking thread (the host stepped it while ThinkingThread.Computing)");
+            }
+
+            // This run's last step asked for the plan in this same frame, and its owner sends the body elsewhere: nothing has read the map yet.
+            _planLoan?.Return();
+            _planLoan = null;
         }
 
         _planJob = null;
@@ -1759,7 +1766,7 @@ public sealed partial class NavRunner : IDisposable
 
         _nextCreatureRefresh = now + CreatureRefreshSeconds;
         var me = here.Global;
-        Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal!.Guid ?? 0);
+        Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal!.Sought);
         CreaturesMax = Math.Max(CreaturesMax, Creatures.Count);
         LifeCreaturesMax = Math.Max(LifeCreaturesMax, Creatures.Count);
         if (Creatures.Nearest(me, out _, out var nearest))
@@ -2655,7 +2662,7 @@ public sealed partial class NavRunner : IDisposable
         var rooms = (_paths as INavRoomSource)?.Rooms;
         if (_creatureFeed is not null && (_paths.Planner is not null || rooms is not null))
         {
-            Creatures.Refresh(_creatureFeed, NavMap.FromCellFrame(position).Global, CreatureLookMetres, _goal!.Guid ?? 0);
+            Creatures.Refresh(_creatureFeed, NavMap.FromCellFrame(position).Global, CreatureLookMetres, _goal!.Sought);
             _nextCreatureRefresh = now + CreatureRefreshSeconds;
         }
 

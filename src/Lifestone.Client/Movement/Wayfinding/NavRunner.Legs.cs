@@ -385,7 +385,7 @@ public sealed partial class NavRunner
         var me = here.Global;
         if (_creatureFeed is not null)
         {
-            Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal?.Guid ?? 0);
+            Creatures.Refresh(_creatureFeed, me, CreatureLookMetres, _goal?.Sought ?? 0);
         }
 
         (NavCreature Creature, float Metres)? found = null;

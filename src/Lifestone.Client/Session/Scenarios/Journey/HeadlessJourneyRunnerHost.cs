@@ -324,7 +324,13 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
         public IGroundTour Tour => tour;
 
         /// <summary>M6 6 B1 (<c>m5-loot-walk-back-walk</c>): a leg over the room graph to <paramref name="goal"/> (the host's runner, the same seam as the tour's legs); a leg that fails ends Arrived, logged (IFightWalk.BeginLegTo).</summary>
-        public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description)
+        public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description) => BeginLegBeside(session, now, in goal, 0, out description);
+
+        private Func<uint, uint, bool>? _farRound;
+
+        public bool FarRound(uint from, uint to) => (_farRound ??= GroundTour.FarRound(host.GroundGraph(ground)))(from, to);
+
+        public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description)
         {
             host.Frame(session, now);
             if (!host._body.Placed || host._body.Walker is not { } walker)
@@ -343,7 +349,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
             _pacing.Stop();
             _leg?.Dispose();
             var destination = new Navigation.TeleportDestination("ground spot", [], new World.WorldLocation("ground spot", new World.CellPosition(goal.CellId, goal.Origin), HasHeight: true, HeadingDegrees: 0), "journey: the fight's own spot");
-            _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot), _walkPlanner);
+            _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot) { Beside = creature }, _walkPlanner);
             (_goal, _spot) = (goal.CellId, true);
             _legs++;
             _pacing.BeginWalk(now);

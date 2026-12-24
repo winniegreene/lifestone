@@ -190,6 +190,53 @@ public sealed class GroundTourPurposeTests
         Assert.Equal(TourPurpose.Presumed, tour.Purpose);
     }
 
+    /// <summary>A caster's pick takes what is in view, so the tour does not walk to it. One who fights beside his targets leaves what is far round on foot to the tour.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_is_in_view_but_far_round_is_walked_to_for_one_who_fights_beside_his_targets(bool beside)
+    {
+        const uint Stray = 0x80000F04;
+        HashSet<uint> left = [Stray];
+        GroundTour Tour()
+        {
+            var tour = new GroundTour(Build(oneStorey: true), Metres, NullLogSink.Instance, visible: _ => [T(1), T(2)]);
+            if (beside)
+            {
+                tour.LeaveFar(left, static (from, to) => from != to);
+            }
+
+            return tour;
+        }
+
+        // both rooms are looked at, and then a creature strolls into the first
+        var tour = Tour();
+        Assert.Equal(T(1), tour.Next(Arrival, 0));
+        tour.LegArrived(T(1), 1);
+        Assert.Equal(T(2), tour.Next(T(1), 2));
+        tour.LegArrived(T(2), 3);
+        tour.Look(T(2), Table(Creature(Stray, Slave, T(1), "Slave")), 4);
+        Assert.Equal(beside ? T(1) : T(2), tour.Next(T(2), 5));
+        Assert.Equal(beside ? TourPurpose.Seen : TourPurpose.Hold, tour.Purpose);
+        if (beside)
+        {
+            left.Clear(); // the fight set it aside: no walk to it either
+            tour.LegArrived(T(1), 6);
+            Assert.Equal(T(2), tour.Next(T(2), 7));
+        }
+
+        // the next to come back stands in the other room
+        tour = Tour();
+        tour.Killed(Slave, T(2), 1);
+        tour.Killed(Slave, T(2), 1);
+        tour.Killed(Slave, T(1), 200);
+        Assert.Equal(beside ? T(2) : T(1), tour.Next(T(1), 201));
+        Assert.Equal(beside ? TourPurpose.Due : TourPurpose.Hold, tour.Purpose);
+        tour.LegArrived(T(2), 210);
+        Assert.Equal(T(2), tour.Next(T(2), 211));
+        Assert.Equal(TourPurpose.Hold, tour.Purpose);
+    }
+
     [Fact]
     public void The_loop_guard_holds_on_a_repeating_cycle_with_no_kill_and_no_create_and_counts_it()
     {
