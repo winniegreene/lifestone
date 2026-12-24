@@ -55,19 +55,29 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     /// <summary>What he heals with at each health (<see cref="Over"/>); null when he carries nothing that heals.</summary>
     internal SwingHeals? Heals { get; private init; }
 
-    /// <summary>His heal in a fight that takes so much a second in hits of at most <paramref name="largest"/>: at the line he heals at there (<see cref="FightEmergency.LineFor"/>), where a kit's chance and what it gives are read.</summary>
-    internal HealLine HealAgainst(double perSecond, double largest, uint healthMax) => Heals is { } heals
-        ? heals.At(GroupRating.LineOf(perSecond, heals.At(healthMax * Scenarios.FightOptions.DefaultEmergencyFloorPercent / 100.0).CastSeconds, healthMax, largest))
-        : default;
+    /// <summary>
+    /// His heal in a fight that takes so much a second in hits of at most <paramref name="largest"/>, where a kit's chance and what it gives are read: at the line he heals at there (<see cref="FightEmergency.LineFor"/>), less what
+    /// the hit that takes him under it takes beyond it. That is half the hits' mean square over their mean, the mean overshoot of a level by a sum of hits.
+    /// </summary>
+    internal HealLine HealAgainst(double perSecond, double variancePerSecond, double largest, uint healthMax)
+    {
+        if (Heals is not { } heals)
+        {
+            return default;
+        }
+
+        var line = GroupRating.LineOf(perSecond, heals.At(healthMax * Scenarios.FightOptions.DefaultEmergencyFloorPercent / 100.0).CastSeconds, healthMax, largest);
+        return heals.At(line - (perSecond > 0 ? variancePerSecond / (2 * perSecond) : 0));
+    }
 
     /// <summary>
     /// What comes back to him between two fights, after one that took so much a second: his health a second, by what he carries or else by his own regeneration, the stamina a point of it takes, and his stamina a second. Standing in
     /// peace gives twice what a combat stance does (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236 @95ef426d).
     /// </summary>
-    internal (double HealthPerSecond, double StaminaPerHealth, double StaminaPerSecond) RestRates(HerSheet him, double perSecond, double largest)
+    internal (double HealthPerSecond, double StaminaPerHealth, double StaminaPerSecond) RestRates(HerSheet him, double perSecond, double variancePerSecond, double largest)
     {
         const double InPeace = 2;
-        var heal = HealAgainst(perSecond, largest, him.HealthMax);
+        var heal = HealAgainst(perSecond, variancePerSecond, largest, him.HealthMax);
         return (heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * InPeace, heal.Heal > 0 ? RaceStamina.KitShare : 0, him.StaminaRegen * InPeace);
     }
 

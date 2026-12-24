@@ -170,10 +170,11 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         var (easy, hard) = (GroupRating.LineOf(0.5, 2.33, him.HealthMax, 5), GroupRating.LineOf(2, 2.33, him.HealthMax, 25));
 
         Assert.Equal((0.6, true), (easy / him.HealthMax, hard > easy));
-        Assert.Equal(his.Heals!.At(hard), his.HealAgainst(2, 25, him.HealthMax));
-        Assert.Equal(his.Heals!.At(easy), his.HealAgainst(0.5, 5, him.HealthMax));
+        Assert.Equal(his.Heals!.At(hard), his.HealAgainst(2, 0, 25, him.HealthMax));
+        Assert.Equal(his.Heals!.At(easy), his.HealAgainst(0.5, 0, 5, him.HealthMax));
+        Assert.Equal(his.Heals!.At(hard - 6), his.HealAgainst(2, 2 * 12, 25, him.HealthMax)); // hits of 12 take him 6 under it on the average
         Assert.True(his.Heals!.At(1).CastChance < his.Heals!.At(easy).CastChance);
-        Assert.Equal(default, With(him, s => s with { Remedies = [] }).Swing!.HealAgainst(2, 25, him.HealthMax));
+        Assert.Equal(default, With(him, s => s with { Remedies = [] }).Swing!.HealAgainst(2, 0, 25, him.HealthMax));
     }
 
     /// <summary>What a walk asks of the creatures on its way: a wall to him only if one alone beats him.</summary>
@@ -203,7 +204,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     {
         var him = Him(level);
         var drudges = Enumerable.Range(1, 3).Select(i => Coming(him, DrudgeSkulker, (uint)i)).ToList();
-        var heal = him.Swing!.HealAgainst(1, 5, him.HealthMax);
+        var heal = him.Swing!.HealAgainst(1, 0, 5, him.HealthMax);
         var race = new LosingRaceInput(him.HealthMax, 0, 0, heal.PerSecond, heal.CastSeconds, him.Swing.WayHomeSeconds)
         {
             HealPaid = true,
@@ -253,7 +254,7 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
 
         var score = OutfitScore.Fast(him, pack, start);
 
-        var kit = him.Swing!.HealAgainst(fight.HealthLost / fight.Seconds, 0, him.HealthMax);
+        var kit = him.Swing!.HealAgainst(fight.HealthLost / fight.Seconds, fight.HealthLostVariance / fight.Seconds, 0, him.HealthMax);
         var rest = ((him.StaminaMax - fight.StaminaLeft) / (2 * him.StaminaRegen)) + (fight.HealthLost / kit.PerSecond);
         Assert.Equal((FightVerdict.WinClean, true), (fight.Verdict, score.Survives));
         Assert.Equal(3 * pack[0].Rating.Best.XpPerKill * 3600 / (fight.Seconds + rest), score.XpPerHour, 3);

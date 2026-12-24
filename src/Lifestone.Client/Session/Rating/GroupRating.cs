@@ -100,7 +100,7 @@ public readonly record struct GroupRating(
 
     public const string TailReason = "lost: her mana and her presses do not pay the heals, or the chance of a burst between two heals is over the bar";
 
-    public const string StaminaReason = "lost: his stamina runs out before the last of them falls, and a kit gives nothing without it";
+    public const string StaminaReason = "lost: the chance is over the bar that his stamina runs out with too many of them left, and a kit gives nothing without it";
 
     public const string RemedyReason = "lost: what he carries does not hold the heals of the fight";
 
@@ -209,12 +209,12 @@ public readonly record struct GroupRating(
         }
 
         // one who swings fights on his stamina: the same sums, walked with it (SwingFight)
-        var (his, gone, staminaLeft, healthMax) = (her.Swing, double.PositiveInfinity, 0.0, (uint)Math.Max(0, her.HealthMax));
+        var (his, staminaLeft, healthMax) = (her.Swing, 0.0, (uint)Math.Max(0, her.HealthMax));
         var (heal, stamina) = (her.Heal, Math.Clamp(start.StaminaShare, 0, 1) * her.StaminaMax);
         if (his is not null)
         {
-            heal = his.HealAgainst(all, biggest, healthMax);
-            (elapsed, loss, variance, third, gone, staminaLeft) = SwingFight.Walk(her, members, order, stamina, 0);
+            heal = his.HealAgainst(all, allVariance, biggest, healthMax);
+            (elapsed, loss, variance, third, staminaLeft) = SwingFight.Walk(her, members, order, stamina);
         }
 
         // ---- her side: the health above her retreat line with her own regeneration over the fight, and the mana the kills leave
@@ -251,17 +251,21 @@ public readonly record struct GroupRating(
             return With(FightVerdict.WinClean, tail, 0, false, CleanReason);
         }
 
-        if (his is not null && heal.Heal > 0)
-        {
-            // his kits take their part of his stamina
-            above -= her.HealthRegen * elapsed;
-            (elapsed, loss, variance, third, gone, staminaLeft) = SwingFight.Walk(her, members, order, stamina, heal.PerSecond);
-            above += her.HealthRegen * elapsed;
-        }
-
         // ---- not clean. The race at the first moment (LosingRace with no trend): every one of them on her, her heal against them, her kills against her health
         var healSeconds = heal.CastSeconds + her.LoopSeconds;
         var paid = heal.Heal > 0 && (manaLeft >= heal.Mana || !double.IsPositiveInfinity(SessionStart.PressSeconds(her, heal.Mana - manaLeft, 0, 0, pressed, start.StaminaShare)));
+        var gain = (heal.Heal * heal.CastChance) - (all * healSeconds);
+        var safe = healthMax * FightOptions.DefaultEmergencySafePercent / 100.0;
+        var kits = default(SwingFight);
+        if (his is not null && gain > 0)
+        {
+            // his kits go beside his swings and take their part of his stamina: the kills' sums are walked with them. He has the middle of his line and his safe line when it ends
+            above -= her.HealthRegen * elapsed;
+            kits = SwingFight.Healed(her, members, order, stamina, in heal, start.Health - safe, (Math.Min(safe, LineOf(all, healSeconds, healthMax, biggest)) + safe) / 2);
+            (elapsed, loss, variance, third, staminaLeft) = kits;
+            above += her.HealthRegen * elapsed;
+        }
+
         var input = new LosingRaceInput((uint)Math.Max(0, start.Health), all, biggest, heal.PerSecond, healSeconds, his?.WayHomeSeconds ?? RecallWayOut.Seconds)
         {
             Attackers = count,
@@ -278,20 +282,18 @@ public readonly record struct GroupRating(
         }
 
         // ---- the heals her mana pays: each gives its mean heal and costs its seconds, in which every one of them still hits her and no kill comes nearer (the safe side)
-        var gain = (heal.Heal * heal.CastChance) - (all * healSeconds);
         if (!paid || gain <= 0)
         {
             return With(FightVerdict.Lose, tail, 0, false, HealRateReason);
         }
 
-        if (gone < elapsed)
+        if (kits.RunsOut > deathBar)
         {
-            return With(FightVerdict.Lose, tail, 0, false, StaminaReason);
+            return With(FightVerdict.Lose, kits.RunsOut, kits.Heals, false, StaminaReason);
         }
 
         // she heals whatever the fight takes beyond her health above the line the emergency heals her back to (FightEmergency's safe line)
-        var safe = healthMax * FightOptions.DefaultEmergencySafePercent / 100.0;
-        var casts = Math.Max(0, loss - Math.Max(0, above - safe)) / gain;
+        var casts = his is null ? Math.Max(0, loss - Math.Max(0, above - safe)) / gain : kits.Heals;
 
         // her mana must pay the heals of a fight as bad as the bar allows, not of the mean one: the loss only the bar's share of fights exceed
         var (under, over) = (loss, loss + (LossSpreads * Math.Sqrt(variance)) + 1);
@@ -308,7 +310,7 @@ public readonly record struct GroupRating(
             return With(FightVerdict.Lose, tail, manaLeft / heal.Mana, false, TailReason);
         }
 
-        if (his?.Heals is { } carried && Math.Max(0, over - Math.Max(0, above - safe)) / gain > carried.Uses)
+        if (his?.Heals is { } carried && casts + (Math.Max(0, over - Math.Max(loss, above - safe)) / gain) > carried.Uses)
         {
             return With(FightVerdict.Lose, tail, carried.Uses, false, RemedyReason);
         }
@@ -367,6 +369,7 @@ public readonly record struct GroupRating(
             healed = Math.Min(healed, HealedFight.DeathChance(her, members, order, start.Health, healSeconds, deathBar, pressed));
         }
 
+        healed = Math.Min(1, healed + kits.RunsOut);
         return healed > deathBar ? With(FightVerdict.Lose, healed, casts, false, TailReason) : With(FightVerdict.WinWithHeals, healed, casts, false, HealsReason);
     }
 
@@ -376,7 +379,7 @@ public readonly record struct GroupRating(
     private const double LossSpreads = 12;
 
     /// <summary>True for a kind ACE lets nobody attack (the bestiary's Attackable).</summary>
-    private static bool Shut(in GroupMember m) => m.Kind?.Defence.Attackable == false;
+    internal static bool Shut(in GroupMember m) => m.Kind?.Defence.Attackable == false;
 
     /// <summary>
     /// The chance the hits of a window reach the emergency's line (<see cref="FightEmergency.Line"/> at the fight's own options, <see cref="FightOptions"/>): the health she holds at the least when she starts

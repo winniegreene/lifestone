@@ -293,7 +293,7 @@ public static class RatedSpotHer
         var (kind, best, incoming) = (one.Kind, one.Rating.Best, one.Incoming);
         var kills = one.Rating.Rated;
         var seconds = kills ? best.SecondsPerKill - best.AfterSeconds : 0; // it hits him until the strike that kills it; the swing's end and its bar are his time all the same
-        var rest = his.RestRates(him, incoming.PerSecond, incoming.LargestHit);
+        var rest = his.RestRates(him, incoming.PerSecond, incoming.VariancePerSecond, incoming.LargestHit);
         var level = kills ? LevelShare(best.XpPerKill, body.Level, tables) : 0;
         var pull = his.AtPull(him, RetreatShare);
         return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, kills ? best.SecondsPerKill : null, kills ? his.SearchMetres : null, kills ? him.RunSpeed * SpotPace.MeasuredLive.WalkSpeedShare : null, death)
