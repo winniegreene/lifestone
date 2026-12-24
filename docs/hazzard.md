@@ -27,7 +27,7 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
-| Casts in the field | yes | not yet (`TODO(fighter-own-buffs)`, "What his hands hold") |
+| Casts in the field | yes | no: his own buffs alone, with sword and shield put away ("His own buffs") |
 | Heals in the field | Heal Self, drains and health drinks | healing kits and drinks ("How he stays alive") |
 | Way home | Lifestone Recall | the /lifestone command |
 | Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75% |
@@ -122,8 +122,9 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
 - **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
   the dear one: the server charges it by the clothing, armour and shield he wears (`Creature.CalculateManaUsage`,
   `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With eight pieces on,
-  IV costs 104. No share of his names Self or Max Mana, so his whole mana is small: 51 at level 5 with the `sword` round's
-  Willpower up, 72 at 18, 106 at 31 and 194 at 126.
+  IV costs 104. The shield lies in the pack while he casts, so the rule does not count it. No share of his names Self or
+  Max Mana, so his whole mana is small: 51 at level 5 with the `sword` round's Willpower up, 72 at 18, 106 at 31 and 194
+  at 126.
 - **The price is limited:** a school's ranks may have cost 30% of the experience earned for level II and 10% for each
   level after it. These two are figures to replace, as the shares are.
 
@@ -134,6 +135,9 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 | `sword` | Item at 5 | Item at 18 | Item at 32, or at 26 with his own Item Enchantment Mastery up |
 | `all`, `tusker` | from creation | Item at 13 | Item at 22, Creature at 26 |
 | none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
+
+The test's sheet pays for the shield as for a piece of clothing. With one piece fewer the same test gives IV at 30 under
+`sword`, and III at 10 under `all` and `tusker`.
 
 With no round of the bot his whole mana is his bare Self, 14 at level 9 and 27 at 17. That holds neither Impenetrability
 II (40) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log names each level that waits
@@ -152,10 +156,8 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
-- **All eight armour lines in one pass.** From level 32 on, his pass at home ends at its 900 seconds
-  (`buff_pass_wait_seconds`) with three or four of the elemental banes uncast: each line at IV asks for 104 mana or more,
-  and his whole mana is 108 there (`SwordsmanBuffPassTests` has the pass at 40). Impenetrability and Bludgeon Bane come
-  first in the pass.
+- **Every armour line at once.** From level 32 on his mana does not hold them all up at home: 4 to 7 of 20 stand there
+  ("His own buffs"). Impenetrability and Bludgeon Bane come first, on what he wears and then on the shield.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -401,16 +403,74 @@ and he goes on with the dirk he has. A mage's oil is used on her first town trip
 The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
 Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
 
-**One wand stays in the pack** (`CharacterRole.CastersWanted`), for the buffs he is to cast himself. He does not cast them
-yet: the magic mode asks for a caster in the hand, and no rule puts the dirk and the shield away for one
-(`TODO(fighter-own-buffs)`). `CharacterRole.CastsInTheField` is the one switch. While it is off:
-
-- his own buff pass is passed over, the log says so once a visit, and the buff bot's lines stand alone;
-- no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason still buys the scrolls.
-  The Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
+**One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs"). Nothing else of his is
+a cast (`CharacterRole.CastsInTheField`), so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for
+another reason buys the scrolls, and the tapers and scarabs his own buffs burn until the next planned one (`BurnPlan`). The
+Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
 
 Two more things ask for a caster in the hand and fail by name for him: a quest's own fights, and lighting a piece of gear.
 He learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home.
+
+## His own buffs
+
+He casts what the buff bot's round does not hold: the armour lines, on what he wears and on the shield. With no round he
+casts every line his skills allow. The pass is the buff cycle's, as a mage's is: its mana, its rests, the level of each line
+and their order (`BuffCycle`). His own is the way to the wand and back, and the shield.
+
+**The order.** A caster cannot be in the hand beside a weapon or a shield (`Player_Inventory.cs` `CheckWeaponCollision`), so
+`CasterSwap` frames the cycle for every caller of it: at home, in the ground, after a death and on a trip.
+
+1. The run of swings ends, then peace, the shield to the pack, the weapon to the pack, the wand in the hand, the magic mode.
+2. The lines on himself, then the armour lines on what he wears.
+3. Each armour line once more, at the shield in the pack.
+4. Peace, the wand to the pack, the weapon in the hand, the shield on the arm. The fighting stance waits for a fight.
+
+The swap begins at the first line that is really cast, so a pass with nothing due moves nothing. It asks for two free slots
+in his packs and says so by name when they are not there: the server takes a piece off before it looks for the room
+(`Player_Inventory.cs` `DoHandleActionPutItemInContainer`).
+
+**The shield in the pack.** An armour line cast at himself reaches what he wears and nothing else (`WorldObject_Magic.cs`
+`TryCastItemEnchantment_WithRedirects`), and the shield is off his arm by then. A shield in his own pack is a target the
+server takes (`Player_Magic.cs` `GetTargetCategory`, `VerifyNonComponentTargetType`). Such a cast costs the line's bare
+mana, with nothing added for the pieces he wears. Its time runs in the pack as on the arm (`Container_Tick.cs`), and the
+ledger counts it by the shield's own id (`ArmourBuffLedger`).
+
+**What is due.** His fight is stopped only for a line a pass begun then could cast (`BuffCycle.RebuffDue`): a wand is held
+and his packs have room for what comes off, his skill, his maximum mana and his components allow a level of the line, and the
+mana pays for the lines due or is full. With no wand or no room he goes on without the lines, and the log and the panel say why.
+The pass casts what the mana pays for and ends. He never stands with the wand in his hand for mana to come back; the
+lines left are due again when it is back.
+
+**Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
+no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
+it is quiet, and until then the panel says why the buffs wait. What attacks in the middle ends the pass: he takes weapon and
+shield back and fights, and the rest is cast later.
+
+**A swap that was cut** leaves nothing wrong. When the pass is gone with the wand still in his hand (a watchdog, a retreat or
+an order ended it), or the server refused a piece on the way back, weapon and shield come back before anything else runs
+(`AutopilotScenario.OwnPass.cs` `HandsComeBack`). After a crash, a sign-out, a stop or a death the start audit, the worn restore
+and the death's own steps do it. All of them run `HandsRun`, which empties the hand of the wand and fills both hands ("What his
+hands hold"). A swap the server refuses ends the pass, not the run, and its lines are not due again for 900 s
+(`buff_pass_wait_seconds`). The memory of the worn set takes nothing while a swap is open, so the wand is never remembered as
+his gear.
+
+**The cost,** over an hour, two lives of a line (1,800 s), from full mana under the `sword` round, each cast at the server's own
+seconds and none a fizzle. Mana comes back at its base rate of 1 in 5 s, and stamina not at all, for his swings take what does
+(`SwordsmanOwnBuffsTests`). A swap both ways is six moves of the hands and 0.8 s.
+
+| Level | Passes | Seconds in all | The longest | Buff casts | Lines that stand after a pass |
+|---|---|---|---|---|---|
+| 5 | 9 | 35 | 5 | 12 | all 4 from 357 s on |
+| 5 and 10, with no round | 0 | 0 | | 0 | none: no line fits a maximum of 11 or 17 mana |
+| 18 | 10 | 44 | 9 | 15 | all 5 from 454 s on |
+| 18, with no round | 9 | 26 | 3 | 9 | 3 of 5: two fit no level in 32 mana |
+| 32, at home | 9 | 45 | 13 | 18 | 4 to 7 of 20 |
+| 32, in a ground whose creatures bludgeon | 9 | 48 | 13 | 19 | all 8 from 1,173 s to 1,712 s, then 6 or 7 |
+| 32, there, with no round | 17 | 57 | 11 | 22 | 7 or 8 of 8 from 899 s on |
+
+Stamina to Mana pays for part of it at 18 and 32: of his stamina 34 of 112 and 23 of 189 are left at the end of the hour.
+
+`own_buffs = off` in the settings file turns the pass off, and the bot's round then stands alone.
 
 ## His first armour
 

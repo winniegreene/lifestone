@@ -2556,14 +2556,16 @@ unchanged. So the two fighters' kits keep a caster in the pack: weenie 8552 "The
 `FighterRole.Caster`, burden 50, granted by the build once (a rerun adds it to the existing characters; `kit=` names it when short).
 `FighterBuildScenario.Caster` reads pack, hand, none or n/a, and the build fails if the caster ends in the hand.
 
-`CasterSwap` (`Session/Fighter/CasterSwap.cs`) moves the weapons. The In half unwields the ammunition, then the weapon or launcher, wields
-the caster (Held) and enters the magic mode; the Out half returns to peace, unwields the caster, wields the weapon and then the ammunition.
-Each step is one `IActionApi` action, waited for by its tracker, and then the read model is read again. Bounds: 12 steps and 60 s a half,
-and 3 s for the model to catch up. A failure is named `swap:<step>` and never retried. A failed In half runs the Out half as a restore and
-then reports the first failure. The fields are `swapped=yes|no swap_s=<n.n>`, and `swap_why=` after a failure. `RebuffDriver` takes an
-optional swap: a pass that finds no caster in the hand swaps in first and out after the pass, and a refused swap ends the pass with
-`LastFailure = swap:<step>` and a back-off. `RebuffHostLogic` passes `CasterSwap.ForCharacter(name)` (null for the mage, the Hunter and
-others). The vendor wand's Value is read (`SupplyWeenieSqlTests`); the Healer's Heart's is not.
+`CasterSwap` (`Session/Fighter/CasterSwap.cs`) moves what the hands hold. `SwapHands` says what that is: a gate fighter's kit, or for a role
+that swings the pieces its hands are filled by (`RoleHands`, [hazzard.md](hazzard.md) "What his hands hold"). The In half returns to peace,
+unwields the shield, the ammunition, then the weapon or launcher, wields the caster (Held) and enters the magic mode; the Out half returns to
+peace, unwields the caster, wields the weapon, then the shield or the ammunition. What it took off is kept by id (`HandsAside`), so the same
+pieces come back. It asks for the free slots of the main pack before it takes anything off (`swap:no-room`). Each step is one `IActionApi`
+action, waited for by its tracker, and then the read model is read again. Bounds: 12 steps and 60 s a half, and 3 s for the model to catch
+up. A failure is named `swap:<step>` and never retried. A failed In half runs the Out half as a restore and then reports the first failure.
+The fields are `swapped=yes|no swap_s=<n.n>`, and `swap_why=` after a failure. The buff cycle runs the swap for every caller of it
+(`BuffPasses.Make`): in before the first line it casts with no caster in the hand, out before it ends. A refused swap ends the pass with the
+failure `swap:<step>`, and `RebuffDriver` backs off. The vendor wand's Value is read (`SupplyWeenieSqlTests`); the Healer's Heart's is not.
 
 **The fighters' spell components.** A cast with a component missing is refused with 0x0400 (`YouDontHaveAllTheComponents`), so the fighters' kit carries components. `FighterComponents.For(profile, spells, account)` derives them as `GearKit.Build` does for the mage: the covered spells' formulas as the account casts them (ACE rewrites the taper slots from the stored account name, `SpellFormula.cs:224` at ACE 95ef426d), one `FighterRole.Component` line per component. The covered spells are those whose cast chance reaches 0.9 at the school's planned skill plus 20 (Creature Enchantment 183, Item Enchantment 161, Life Magic 183): levels I to IV of the buffs, Heal Self, Stamina to Mana and Revitalize, Harm Self I to III, Lifestone Recall. A stack is 3 times the expected burn of one gate (3 buff cycles, 8 casts of each mana line in the 3 cycles and 3 harm-heal legs, 12 Harm Self and 6 Heal Self casts a leg, 6 recalls), at least 5, at most the weenie's maximum (100). `FighterKit.WithComponents` adds them to the template's kit, and `FighterBuildScenario` (given the SpellTable and the account name) grants only the missing count, so a rerun tops up what casts burned and `kit=` names a short component as `Name:held/needed`. The sale rule keeps every spell component and the caster.
 
@@ -3722,7 +3724,7 @@ The vendors: every starter focus is sold in Holtburg at 25,000 (Value 500 x Sell
 
 **Tools and places.** `-Steps login-check` (or `login`) prints `[slicecheck] steps SKIP backend step <name>`, since slice-check never starts the backend. The default seams place only when no travel is given, and the journey's stations always pass the context's `JourneyTravel`.
 
-**The stations on the run's ground, the vitals guard and the bare kit.** The journey's stations read the run's ground: `JourneyStations.Create(plan, arguments, dats, kitAccount, ground)` sets `FightOptions.Ground` to the ground the level up job's parts are built over (`JourneyLegRunner.BuildParts` passes it). The known-state vitals guard stands down while the hands hold no caster and a pack does (`PackHoldsCaster`, logged once: the state goes on and its caster step wields one first). For a role that casts nothing in the field (`CharacterRole.CastsInTheField`) the guard casts no heal and asks for no magic mode: it drinks what is held and says `TODO(fighter-own-buffs)` once an emergency. A ground with no vendor kit has the bare kit (`GearKit.Bare`): its gear verdict reads `gear=bare` rather than failed, the buff leg's judge accepts it, and a gear stage over a bare kit judges nothing short, since there is nothing listed to wield or wear there. The buff cycle given no profile takes the climber's own (`BuffProfiles.For`, every line learned by play), so a line she cannot cast is not in it. A line learned by play is wanted only while its school's skill is trained, logged once by name. A fresh climber trains her later schools from the levels' credits (section 67).
+**The stations on the run's ground, the vitals guard and the bare kit.** The journey's stations read the run's ground: `JourneyStations.Create(plan, arguments, dats, kitAccount, ground)` sets `FightOptions.Ground` to the ground the level up job's parts are built over (`JourneyLegRunner.BuildParts` passes it). The known-state vitals guard stands down while the hands hold no caster and a pack does (`PackHoldsCaster`, logged once: the state goes on and its caster step wields one first). For a role that casts nothing in the field (`CharacterRole.CastsInTheField`) the guard casts no heal and asks for no magic mode: it drinks what is held and says so once an emergency. A ground with no vendor kit has the bare kit (`GearKit.Bare`): its gear verdict reads `gear=bare` rather than failed, the buff leg's judge accepts it, and a gear stage over a bare kit judges nothing short, since there is nothing listed to wield or wear there. The buff cycle given no profile takes the climber's own (`BuffProfiles.For`, every line learned by play), so a line she cannot cast is not in it. A line learned by play is wanted only while its school's skill is trained, logged once by name. A fresh climber trains her later schools from the levels' credits (section 67).
 
 ## 64. The outskirts profile (profiles/holtburg-outskirts.json)
 
@@ -8408,8 +8410,8 @@ credit, the bot absent, its round failing):
   ground sells the short one (`SelfBuffRule.SoldOn`: a home vendor's ware or a town stock line).
 - **A read in doubt** (her qualities, book or pack not read, an item not settled, the spell table short of a bot spell, no table) keeps the
   last answer and is named once. It is read every 15 s (`BotTripReadSeconds`).
-- **A role that casts nothing in the field has no pass of its own,** so no line counts as covered for it, here or in the
-  cut-over below (`CharacterRole.NoOwnPass`): the bot is not given up for a pass that never runs.
+- **A character with `own_buffs = off` in its settings file has no pass of its own** (`CharacterPolicy.NoOwnBuffs`), so no line counts
+  as covered for it, here or in the cut-over below: the bot is not given up for a pass that never runs.
 
 While it holds, `BuffBotApplies` is false, so every reader of the stop stands down as for a run with the option off: no stop at home
 (`buff bot: she casts every spell the bot does: her own pass alone, wherever she is`), no trip for the bot's lines, no hour held for them,
@@ -9753,7 +9755,7 @@ pwsh -File tools\auto-ground.ps1 -Her Qwinnie -Join join-aerlinthe-landing-crate
 
 **Who she is.** Dora is alone on the account `dora` (`TestAccounts.Dora`). The agents build her to a chosen build and level and run one test on her at a time; her grants, her re-creation and her hops need no further word (m6-plan D146, ruling 10). She plays by the climber's rules because her own settings file says so (section 220, "Who she is"): `plays_as = climber` with `cheat_free = off` and `banks_with_buff_bot = off` and the swapped creation, so the mod's verbs answer her (`PlayerTools`' climber refusal reads `CheatFree`). `tools\dora.ps1` puts those keys in the file she plays by before the game starts (`Set-DoraPlayKeys`, from `tools/templates/Autopilot-Dora.ini`, which `AutopilotSettingsFile.FirstTestClimberText` writes); a file that names another ladder's kind keeps it. `--autopilot-climber=Dora` plays her in the level up job, and `JourneyPlans.TestClimber` is her plan.
 
-**Her kind.** `DoraOrder.Of` takes her creation, her credits, her ladder, her growth, her ground and her first items from the one `CharacterRole` her settings file's `plays_as` names ([hazzard.md](hazzard.md)), the war mage's when it names none. What follows is the war mage's build; a swordsman's has no travel spell, no buff pass and no tie, since he casts nothing in the field (`TODO(fighter-own-buffs)`).
+**Her kind.** `DoraOrder.Of` takes her creation, her credits, her ladder, her growth, her ground and her first items from the one `CharacterRole` her settings file's `plays_as` names ([hazzard.md](hazzard.md)), the war mage's when it names none. What follows is the war mage's build; a swordsman's has no travel spell and no tie, and no buff pass in the build: he puts his weapon away to cast, and his play does that.
 
 **The build** (`--scenario=dora-build --account=dora --dora-level=N`; the host refuses every other account, `--character` and `--create-character`). `DoraBuild.Plan` grows a build file to the level with `BuildGrowth.Grow`, the code `tools\fight-sim.ps1 grow` and `tools\dungeon-fit.ps1 -Build -Level` use ([dungeon-fit.md](dungeon-fit.md), "A build at any level"):
 
@@ -9833,6 +9835,7 @@ that name not there yet is written as a first file.
 plays_as = other         ; other | climber | fighter: who climbs the ladder, a war mage or a swordsman
 cheat_free = on          ; on | off: for a climber, the server mod never grants her anything
 banks_with_buff_bot = on ; on | off: for a climber, she gives the buff bot pieces to hold
+own_buffs = on           ; on | off: the character casts its own buffs beside the buff bot's round
 endurance_for_coordination = off ; on | off: at creation, Endurance 100 and Coordination 10
 look = none              ; none | auburn-pigtails: her gender and face at creation
 gates = check            ; check | ignore
@@ -9963,6 +9966,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | `[Settings]` | `plays_as` | `other` \| `climber` \| `fighter` (default `other`; read at the start, no option; "Who she is" below) |
 | | `cheat_free` | `on` \| `off` (default `on`; read for a climber only) |
 | | `banks_with_buff_bot` | `on` \| `off` (default `on`; read for a climber only) |
+| | `own_buffs` | `on` \| `off` (default `on`; off = no buff pass of its own, the buff bot's round is all it has) |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |
 | | `look` | `none` \| `auburn-pigtails` (default `none`; read when she is created, `ClimberLooks.All`) |
 | | `gates` | `check` \| `ignore` |

@@ -1,5 +1,6 @@
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -7,23 +8,132 @@ using Lifestone.Client.Session.Scenarios.Journey;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// The character's own buff pass for a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>): it would ask the magic mode, which ACE refuses to hands that hold a weapon and a shield. A station that
-/// ends at once stands in its place wherever the outer loop begins a pass, so what follows a pass follows here, with the buff bot's lines alone.
+/// The buff pass of a character that casts none of its own (<see cref="CharacterPolicy.NoOwnBuffs"/>). A station that ends at once stands in its place wherever the outer loop begins a pass, so what follows a pass follows here,
+/// with the buff bot's lines alone.
 /// </summary>
 public sealed partial class AutopilotScenario
 {
     /// <summary>The log line's prefix.</summary>
-    internal const string OwnPassPrefix = "buff: own pass: TODO(fighter-own-buffs): ";
+    internal const string OwnPassPrefix = "buff: own pass: ";
 
     private int _ownPassSaidIn = -1; // the cycle the skip was last said in: a cycle has one visit home
 
-    /// <summary><paramref name="words"/> of a sentence that promise the character's own pass, or nothing for a role whose pass is passed over.</summary>
-    private string WithOwnPass(string words) => _session?.State.Policy.Role.CastsInTheField == false ? string.Empty : words;
+    private (HandsMove Move, bool Resting) _handsSaid;
 
-    /// <summary>The station in place of <paramref name="spec"/> when it is a pass the role cannot cast, or null: the factory makes the station.</summary>
+    /// <summary>
+    /// Each frame, for a role that swings: the panel says what a swap for its own buffs does with the weapon and the shield, whichever station runs the pass. With the caster in the hand, peace is the pass's wait for mana
+    /// (<see cref="BuffCycle"/>).
+    /// </summary>
+    private void NoteHands(IGameSessionView session)
+    {
+        if (session.State.Policy.Role.CastsInTheField)
+        {
+            return;
+        }
+
+        var aside = HandsAside.Of(session.State);
+        var said = (aside.Move, aside.Move == HandsMove.Aside && session.State.Self.Qualities.CombatMode == CombatModes.NonCombat);
+        if (said == _handsSaid)
+        {
+            return;
+        }
+
+        _handsSaid = said;
+        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(said.Move, hands, said.Item2, SwapQuiet.Blocks(session, session.Clock.Now) is not null) is { } plain)
+        {
+            Plain = plain;
+            if (plain.Story is { } line)
+            {
+                _story.Add(_clock, line);
+            }
+        }
+    }
+
+    private HandsRun? _handsBack;
+    private IStationRun? _swapUnder; // the station under which the open swap began: its pass closes it
+    private double _handsBackAfter = double.NegativeInfinity;
+    private string? _lackSaid;
+
+    /// <summary>The seconds before the hands are tried again after they could not be filled. Lifestone's own.</summary>
+    private const double HandsAgainSeconds = 30;
+
+    /// <summary>
+    /// The one place where weapon and shield come back to a role that swings when the pass that put them away is gone: its station was ended from outside (an attacker, a watchdog, a retreat, an order), or its own way back failed. True
+    /// while the hands are being filled; nothing else runs until they are, so no fight begins with a caster in the hand. A death fills them by its own steps.
+    /// </summary>
+    private bool HandsComeBack(IGameSessionView session)
+    {
+        var state = session.State;
+        if (state.Policy.Role.CastsInTheField || _deathSeen || _state == AutopilotState.Death || _audit is not null || _wornRestorer is not null || _phase is not (RunPhase.Known or RunPhase.Vitals or RunPhase.Peace or RunPhase.Running))
+        {
+            _handsBack = null;
+            return false;
+        }
+
+        var aside = HandsAside.Of(state);
+        if (_handsBack is null)
+        {
+            if (!HandsAside.Open(state))
+            {
+                _swapUnder = null;
+                return false;
+            }
+
+            if ((_run is { } run && !aside.Left && ReferenceEquals(_swapUnder ??= run, run)) || _clock < _handsBackAfter)
+            {
+                return false;
+            }
+
+            _log.Warn(LogCategory, $"hands: a swap for a cast is open and its pass is over ({StateName(_state)} state): the hands hold {RoleHands.Names(state)}; {aside.InWords(state)} come back before anything else");
+            aside.Move = HandsMove.TakingBack;
+            _handsBack = new HandsRun();
+        }
+
+        var status = _handsBack.Step(session, _clock);
+        if (status == HandsStatus.Running)
+        {
+            return true;
+        }
+
+        _handsBackAfter = status == HandsStatus.Failed ? _clock + HandsAgainSeconds : double.NegativeInfinity;
+        var said = $"hands: {(status == HandsStatus.Failed ? "not filled" : "filled")}: {_handsBack.Why}{(_handsBack.Gap is { } gap ? "; missing: " + gap : string.Empty)}";
+        if (status == HandsStatus.Failed || _handsBack.Gap is not null)
+        {
+            _log.Warn(LogCategory, said);
+        }
+        else
+        {
+            _log.Info(LogCategory, said);
+        }
+
+        (_handsBack, _swapUnder, aside.Move) = (null, null, HandsMove.None);
+        return false;
+    }
+
+    /// <summary>Says once on the panel that no buffs of his own are cast for now and why; <paramref name="lack"/> is <see cref="BuffCycle.HandsLack"/>'s answer.</summary>
+    private void NoteLack(string? lack)
+    {
+        if (lack == _lackSaid)
+        {
+            return;
+        }
+
+        _lackSaid = lack;
+        if (lack is not null)
+        {
+            var why = AutopilotPlain.NoPassWhy(noCaster: lack == "caster-missing");
+            Plain = new PlainNow(Plain.Doing, why, null);
+            _story.Add(_clock, why);
+        }
+    }
+
+    /// <summary><paramref name="words"/> of a sentence that promise the character's own pass, or nothing for a character whose pass is passed over.</summary>
+    private string WithOwnPass(string words) => _session?.State.Policy.NoOwnBuffs is not null ? string.Empty : words;
+
+    /// <summary>The station in place of <paramref name="spec"/> when it is a pass the character casts none of, or null: the factory makes the station.</summary>
     private SkippedPass? OwnPassSkipped(StationSpec spec)
     {
-        if (spec.Kind != StationKinds.Buff || _session?.State.Policy.Role is not { CastsInTheField: false } role)
+        if (spec.Kind != StationKinds.Buff || _session?.State.Policy.NoOwnBuffs is not { } why)
         {
             return null;
         }
@@ -31,11 +141,21 @@ public sealed partial class AutopilotScenario
         if (_ownPassSaidIn != _cycle)
         {
             _ownPassSaidIn = _cycle;
-            _log.Info(LogCategory, $"{OwnPassPrefix}{role.Title} casts nothing with what the hands hold: the pass is passed over and the buff bot's lines stand alone");
+            _log.Info(LogCategory, $"{OwnPassPrefix}passed over: {why}: the buff bot's lines stand alone");
         }
 
         return new SkippedPass(spec.Name);
     }
+
+    /// <summary>
+    /// <paramref name="fight"/> when it keeps the buff lines up itself, or null. It does so with casts between its kills, so only for a role that casts in the field. A role that swings puts its weapon away for a pass, so its fight stops
+    /// for one instead, where nothing can reach it (<see cref="SwapQuiet"/>).
+    /// </summary>
+    private static IBuffRefreshFight? KeepsItsLines(IGameSessionView session, IStoppableFight? fight) => session.State.Policy.Role.CastsInTheField ? fight as IBuffRefreshFight : null;
+
+    /// <summary>Why the fight is not stopped for a buff pass now, or null: a hostile in reach, and for a role that swings whatever keeps a caster out of its hands. Its pass asks the same before the hands are emptied.</summary>
+    private string? PassWaits(IGameSessionView session) =>
+        !session.State.Policy.Role.CastsInTheField ? SwapQuiet.Blocks(session, session.Clock.Now) : HostileInReach(out var what) ? what : null;
 
     /// <summary>A pass that needs nothing, casts nothing and ends well at its first step.</summary>
     private sealed class SkippedPass(string name) : IStation, IStationRun

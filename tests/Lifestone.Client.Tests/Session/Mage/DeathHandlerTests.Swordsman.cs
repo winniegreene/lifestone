@@ -14,10 +14,10 @@ namespace Lifestone.Client.Tests.Session.Mage;
 public sealed partial class DeathHandlerTests
 {
     /// <summary>The swordsman on foot beside Holtburg at <paramref name="level"/>, with his own sheet, no kit and nothing held; <paramref name="hold"/> gives him his things.</summary>
-    private static (HandlerRig Rig, HandsServer Hands) Swordsman(int level, Action<HandsServer> hold)
+    private static (HandlerRig Rig, HandsServer Hands) Swordsman(int level, Action<HandsServer> hold, bool ownBuffs = true)
     {
         var rig = new HandlerRig("holtburg-outskirts", spare: false, kitless: true, level: level);
-        rig.R.H.State.Policy = Policies.Swordsman();
+        rig.R.H.State.Policy = Policies.Swordsman(ownBuffs);
         rig.R.H.Describe(SwordsmanSheet.Description(level));
         var hands = new HandsServer(rig.R);
         rig.Hands = hands;
@@ -28,11 +28,11 @@ public sealed partial class DeathHandlerTests
         return (rig, hands);
     }
 
-    /// <summary>He casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>): no rebuff of his own before the trip or after it, and the magic mode is never asked.</summary>
+    /// <summary>With his own buffs turned off in his settings: no rebuff of his own before the trip or after it, and the magic mode is never asked.</summary>
     private static void CastNothing(HandlerRig rig, DeathHandler handler, HandsServer hands)
     {
         Assert.Equal((DeathLegVerdict.RebuffedSkipped, DeathLegVerdict.RebuffedSkipped, 0), (handler.Rebuffed, handler.RebuffedPretrip, handler.Relines));
-        Assert.Single(rig.Log.Entries, e => e.Message.StartsWith("handler: TODO(fighter-own-buffs): the swordsman casts nothing in the field: ", StringComparison.Ordinal));
+        Assert.Single(rig.Log.Entries, e => e.Message.StartsWith("handler: no buff pass of its own: the settings file says own_buffs = off: ", StringComparison.Ordinal));
         Assert.DoesNotContain($"mode:{CombatModes.Magic}", hands.Ops);
     }
 
@@ -56,7 +56,7 @@ public sealed partial class DeathHandlerTests
             h.Give(HandItem.AcademyDirk);
             h.Give(HandItem.RoundShield);
             h.Wear(HandItem.TrainingWand);
-        });
+        }, ownBuffs: false);
 
         var (handler, status) = Handled(rig);
 
@@ -98,7 +98,7 @@ public sealed partial class DeathHandlerTests
             weapon = h.Wear(HandItem.TrainingDirk);
             shield = h.Wear(HandItem.RoundShield);
             h.Give(HandItem.TrainingWand);
-        });
+        }, ownBuffs: false);
         rig.Drops.AddRange([weapon, shield]);
 
         var (handler, status) = Handled(rig);

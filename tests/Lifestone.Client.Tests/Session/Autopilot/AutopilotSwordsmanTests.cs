@@ -123,13 +123,13 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>His own pass needs the magic mode: it is passed over at home behind the buff bot's stop, and what follows a pass follows (<see cref="CharacterRole.CastsInTheField"/>).</summary>
+    /// <summary>With his own buffs turned off in his settings the pass is passed over at home behind the buff bot's stop, and what follows a pass follows.</summary>
     [Theory]
     [InlineData(null, 1)]
     [InlineData("buffs: buff-bot: lines-missing: 40 of 42 lines landed after 2 tell(s): Armor Self, Mana Renewal Self", AutopilotSettings.DefaultTriesBeforeMovingOn)]
-    public void At_home_the_bots_round_stands_alone_and_he_goes_out(string? botFailure, int stops)
+    public void With_his_own_buffs_off_the_bots_round_stands_alone_and_he_goes_out(string? botFailure, int stops)
     {
-        var (w, hands) = Swordsman(Outskirts, atHome: true);
+        var (w, hands) = Swordsman(Outskirts, atHome: true, ownBuffs: false);
         DirkAndShieldInHand(hands);
         var rounds = 0;
         w.Factory.Script = spec => spec.Kind != StationKinds.BuffBot ? null : new ScriptedRun(
@@ -147,7 +147,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
             },
             () => "word=sword")
         { Failure = botFailure };
-        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
+        var autopilot = w.Autopilot(new AutopilotOptions { CharacterPolicy = Policies.Swordsman(ownBuffs: false), Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, Minutes = 30, LadderQuests = false });
         var said = new List<PlainNow>();
 
         w.Run(autopilot, _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ =>
@@ -160,21 +160,21 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Equal(AutopilotState.Fight, autopilot.State);
         Assert.Equal(stops, rounds);
         Assert.DoesNotContain(w.Lines, l => Regex.IsMatch(l, "her own (whole )?(pass|spells)")); // no line promises a pass he has not
-        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: ", StringComparison.Ordinal) && l.Contains(CharacterRole.Fighter.NoOwnPass!, StringComparison.Ordinal));
+        Assert.Contains(w.Lines, l => l.StartsWith("buff bot: ", StringComparison.Ordinal) && l.Contains(Policies.Swordsman(ownBuffs: false).NoOwnBuffs!, StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.Contains($"home: the buff bot first: 0 of {CharacterRole.Fighter.BuffBotRound.Lines.Count} lines of 'sword' are up", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot chat: ", StringComparison.Ordinal) && l.EndsWith("; the buff bot first, then the way to Holtburg's outskirts.", StringComparison.Ordinal));
         Assert.DoesNotContain(said, p => p.Doing == "Casting her buffs.");
         Assert.Contains(said, p => p.Doing == "Going on without casting buffs."); // true after a round that failed as well
-        Assert.All(said.Where(p => p.Doing == "Going on without casting buffs."), p => Assert.Equal("No spell can be cast with the Training Dirk and the Round Shield in hand.", p.Why));
+        Assert.All(said.Where(p => p.Doing == "Going on without casting buffs."), p => Assert.Equal("Casting this character's own buffs is turned off.", p.Why));
         Assert.All(said.SelectMany(p => new[] { p.Doing, p.Why, p.Story ?? string.Empty }).Distinct(), text => Assert.Null(AutopilotPlain.Jargon(text)));
         PassedOver(w, hands);
     }
 
     /// <summary>In the ground with nothing up the pass before the first fight is passed over by the same rule.</summary>
     [Fact]
-    public void In_the_ground_with_no_buff_up_he_fights_without_a_pass()
+    public void In_the_ground_with_no_buff_up_and_his_own_off_he_fights_without_a_pass()
     {
-        var (w, hands) = Swordsman(Den, atHome: false);
+        var (w, hands) = Swordsman(Den, atHome: false, ownBuffs: false);
         DirkAndShieldInHand(hands);
         var autopilot = w.Autopilot(new AutopilotOptions());
 
@@ -311,7 +311,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
 
         Assert.Equal((0, false), (guard.Casts, guard.Holding));
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind == FakeSendKind.ChangeCombatMode);
-        Assert.Single(rig.Log.Lines, l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("the swordsman casts nothing in the field", StringComparison.Ordinal));
+        Assert.Single(rig.Log.Lines, l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("the swordsman casts no heal in the field", StringComparison.Ordinal));
     }
 
     /// <summary>The panel and the chat call every character she. That is said by its name, once a run, when the server says the character is a man, whichever way he plays.</summary>
@@ -372,7 +372,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
     private static string AuditLine(ApWorld w, string check) => Assert.Single(w.Lines, l => l.StartsWith($"autopilot audit {check}: ", StringComparison.Ordinal));
 
     /// <summary>The ground's scripted world with the swordsman in it (<see cref="SwordsmanSheet"/>, his own settings file, an empty pack), his bind and portal tie proven, and ACE's side of his hands.</summary>
-    private (ApWorld World, HandsServer Hands) Swordsman(string key, bool atHome, int coins = 0)
+    private (ApWorld World, HandsServer Hands) Swordsman(string key, bool atHome, int coins = 0, bool ownBuffs = true)
     {
         var w = new ApWorld(key, output, atHome: atHome)
         {
@@ -382,7 +382,7 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
                 c.Facts.SetPortalTie(key, PortalTie.Tied);
             },
         };
-        w.Trip.Vendor.State.Policy = Policies.Swordsman();
+        w.Trip.Vendor.State.Policy = Policies.Swordsman(ownBuffs);
         w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 5, coins: coins));
         return (w, new HandsServer(w.Trip.Vendor.R));
     }

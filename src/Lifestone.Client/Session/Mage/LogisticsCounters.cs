@@ -215,7 +215,7 @@ public enum StockRule
     /// <summary>A component only buffs she may skip burn (<see cref="LogisticsCounters.IsSkipOnly"/>): short, it calls no trip of its own.</summary>
     SkipOnly,
 
-    /// <summary>A component of a role that casts nothing in the field (<see cref="LogisticsCounters.IsNotCast"/>): no stop, no trip, no buy, and those held are kept.</summary>
+    /// <summary>A component nothing the role casts burns (<see cref="LogisticsCounters.IsNotCast"/>, and none of its own buffs by the stated plan): no stop, no trip, no buy, and those held are kept.</summary>
     NotCast,
 }
 
@@ -400,7 +400,7 @@ public sealed class LogisticsCounters
     private readonly int _saleTripValue;
     private bool _learnCoinShort;
 
-    /// <summary>True when the coin of a sale may be raised for a scroll. No trip is made for one a role cannot cast in the field (<see cref="CharacterRole.CastsInTheField"/>): a visit made for another reason buys it.</summary>
+    /// <summary>True when the coin of a sale may be raised for a scroll. No trip is made for a role that casts only its own buffs (<see cref="CharacterRole.CastsInTheField"/>): a visit made for another reason buys the scroll.</summary>
     private bool LearnShort => _learnCoinShort && _role.CastsInTheField;
 
     private const uint FocusContainerType = 2;
@@ -1043,7 +1043,10 @@ public sealed class LogisticsCounters
     /// (<see cref="DrinksDitched"/>, the rule's own read), never from the resupply's memory, which a new session holds empty until a resupply runs (run 8, 2026-11-20 18:34:30 UTC: the start audit called a trip for
     /// <c>Mana Potion 0&lt;2</c> with the dance covering her).
     /// </remarks>
-    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut, _role, _level);
+    public bool IsSuspended(int index) => IsSuspendedLine(_lines[index].Wcid, _drinksOff, _potionsOut, _role, _level) && !IsForOwnBuffs(index);
+
+    /// <summary>True for a component the role burns for its own buffs alone, by the stated plan (<see cref="BurnPlan"/>): bought at a visit made for another reason, to the plan's count.</summary>
+    private bool IsForOwnBuffs(int index) => IsNotCast(_lines[index].Wcid, _role, _level) && _needs.KeepOf(_lines[index].Wcid) > 0;
 
     /// <summary>True for the Mana Potion's line over the rule's level (<c>potions_max_level</c>), as read at the last counted <see cref="Check"/>: the rule carries none.</summary>
     /// <param name="index">The line's index.</param>
@@ -1384,7 +1387,7 @@ public sealed class LogisticsCounters
     /// </summary>
     private void AssertTaperRule()
     {
-        if (_taperIndex < 0)
+        if (_taperIndex < 0 || IsForOwnBuffs(_taperIndex)) // the plan's count stands: a ruled keep is for a mage's bolts
         {
             return;
         }
@@ -1542,6 +1545,12 @@ public sealed class LogisticsCounters
             return Unread(LogisticsCause.PackUnread, 0);
         }
 
+        if (_role != state.Policy.Role)
+        {
+            _needsSeen = int.MinValue; // a role that casts only its own buffs has its lines sized by the plan alone
+        }
+
+        (_role, _level) = (state.Policy.Role, state.Self.Qualities.Level);
         ApplyNeeds();
         Array.Clear(_held);
         _noteFaces = PurseView.NotesHeld(state); // M6 16 E5a1: the quartermaster's read of every note held (M6 7 V: a note pays at its face), kept until the next check
@@ -1577,7 +1586,6 @@ public sealed class LogisticsCounters
         _fillTapers = cover.FillTapers;
         _drinksOff = DrinksDitchedNow(state); // M6 14 (the owner): the stamina dance covers her mana: no drink line stops, trips or buys; M6 sprint (m6-drinks-ditched): read live, never the resupply's memory
         _potionsOut = !Vitals.ManaPotionRule.Carries(state);
-        (_role, _level) = (state.Policy.Role, state.Self.Qualities.Level);
         ApplyPotionLine(state);
         ApplyScarabLines(state);
 
@@ -1718,6 +1726,7 @@ public sealed class LogisticsCounters
             : _carried[i] ? StockRule.Carried
             : _accountOnly[i] ? StockRule.AccountOnly
             : IsPotionOut(i) ? StockRule.PotionsOut
+            : IsForOwnBuffs(i) ? StockRule.SkipOnly
             : IsNotCast(_lines[i].Wcid, _role, _level) ? StockRule.NotCast
             : IsSuspended(i) ? StockRule.DrinksCovered
             : _skipOnly[i] ? StockRule.SkipOnly
@@ -1885,6 +1894,15 @@ public sealed class LogisticsCounters
         {
             if (_carried[i])
             {
+                continue;
+            }
+
+            if (IsForOwnBuffs(i))
+            {
+                var count = _needs.KeepOf(_profile[i].Wcid); // the plan's count alone: the ground's are a mage's, for her bolts
+                _lines[i] = _profile[i] with { Keep = count, TripUnder = Math.Min(_profile[i].TripUnder, count), StopUnder = Math.Min(_profile[i].StopUnder, count) };
+                _skipOnly[i] = true; // a buff waits for the next visit
+                _keepBeforePlan[i] = _profile[i].Keep; // for the day the plan burns none of it
                 continue;
             }
 

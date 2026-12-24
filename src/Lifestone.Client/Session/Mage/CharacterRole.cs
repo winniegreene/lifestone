@@ -157,8 +157,8 @@ public sealed record CharacterRole
     public required int CastersWanted { get; init; }
 
     /// <summary>
-    /// True when it can cast as it stands in the field. False for a swordsman: ACE refuses the magic mode without a caster in hand, and a caster beside a weapon or a shield (Player_Inventory.cs <c>CheckWeaponCollision</c> @95ef426d),
-    /// and his hands do not swap for a cast yet: <c>TODO(fighter-own-buffs)</c>. While it is false his own buff pass is passed over and no trip is made for what only casts burn.
+    /// True when it can cast as it stands in the field: a heal, a bolt, a recall. False for a swordsman: ACE refuses the magic mode without a caster in hand, and a caster beside a weapon or a shield (Player_Inventory.cs
+    /// <c>CheckWeaponCollision</c> 1878-2055 @95ef426d). For a buff pass his hands swap (<see cref="Fighter.CasterSwap"/>), where nothing can reach him.
     /// </summary>
     public required bool CastsInTheField { get; init; }
 
@@ -169,9 +169,6 @@ public sealed record CharacterRole
 
     /// <summary>The lines of its rest before a pull, as its settings file may change them (<see cref="CharacterPolicy.PullRest"/>); null for a role whose rests follow its ground and its mana.</summary>
     public required RoleRest? PullRest { get; init; }
-
-    /// <summary>Why no buff pass of its own follows the buff bot's round or takes its place, for the log; null for a role that casts one.</summary>
-    public string? NoOwnPass => CastsInTheField ? null : $"TODO(fighter-own-buffs): no buff pass of its own: {Title} casts nothing in the field";
 
     /// <summary>What the Academy's Oils of Rendering are used on, in this order.</summary>
     public required IReadOnlyList<OilCraft> OilCrafts { get; init; }

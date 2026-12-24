@@ -59,7 +59,7 @@ internal sealed partial class AutopilotVitalsGuard
             if (!_noCasterLogged)
             {
                 _noCasterLogged = true;
-                _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, with no healing kit and no health drink to use, and {session.State.Policy.Role.Title} casts nothing in the field: the state goes on");
+                _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, with no healing kit and no health drink to use, and {session.State.Policy.Role.Title} casts no heal in the field: the state goes on");
             }
 
             var bare = RaceInput(session, clock, health, 0, 0, false);

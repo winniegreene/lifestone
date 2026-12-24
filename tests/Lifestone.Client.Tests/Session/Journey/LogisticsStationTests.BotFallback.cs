@@ -172,18 +172,18 @@ public sealed partial class LogisticsStationTests
         Assert.Equal(TravelPurpose.Ground, trip.Travel.Requests[^1].Purpose); // the way back to the ground without them
     }
 
-    /// <summary>A role that casts nothing in the field has no pass to put in the bot's place: none is asked of the owner, and no line of the trip says one ran.</summary>
+    /// <summary>A character whose settings turn its own buffs off has no pass to put in the bot's place: none is asked of the owner, and no line of the trip says one ran.</summary>
     [Fact]
     public void A_swordsmans_failed_stop_at_the_bot_is_followed_by_no_pass_and_the_trip_goes_on()
     {
         var (trip, run, owner) = BotTrip();
-        trip.Vendor.State.Policy = Policies.Swordsman();
+        trip.Vendor.State.Policy = Policies.Swordsman(ownBuffs: false);
         foreach (var foci in GearKit.MageFociWcids)
         {
             trip.Own("Foci", foci, 0x80, 500); // the rig's sheet trains their schools: without them the check after the visit names a focus and not the bot
         }
 
-        const string None = "TODO(fighter-own-buffs): no buff pass of its own: the swordsman casts nothing in the field (m6-bot-fail-own-pass)";
+        const string None = "no buff pass of its own: the settings file says own_buffs = off (m6-bot-fail-own-pass)";
 
         Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
 

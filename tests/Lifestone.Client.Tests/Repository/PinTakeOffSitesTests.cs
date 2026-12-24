@@ -45,10 +45,7 @@ public sealed class PinTakeOffSitesTests
         ("BuffBot/BotBrainScenario.cs", ": session.Actions.MoveToPack(step.Item, step.Container, 0, ActionSource.Host)", OtherPath),
         ("BuffBot/BotKitScenario.cs", "BotKitStepKind.Pack => actions.MoveToPack(", OtherPath),
         ("Scenarios/DoraBuildScenario.cs", "DoraStepKind.Unwield => actions.MoveToPack(", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(ammo,", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(launcher.Guid,", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(inHand,", OtherPath),
-        ("Fighter/CasterSwap.cs", "_actions.Unwield(caster,", OtherPath),
+        ("Fighter/CasterSwap.cs", "action = into == _state.Self.Guid ? () => _actions.Unwield(guid,", OffAndOn), // what the hands hold makes way for a caster and comes back after the casts
         ("Fighter/GearRecharge.cs", "Wardrobe.SendTakeOff(session, new Quartermaster.WieldBlocker(read.Guid, piece.Name))", OtherPath),
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, chest.Guid,", PackMove), // a pack item only: a worn one is refused by name before, and its list holds no pin or keep (VillaSchedule.StoreList)
         ("Housing/StorageTripStation.cs", "MoveToPack(item.Guid, 0, 0,", PackMove), // the take-back: a chest item into her main pack

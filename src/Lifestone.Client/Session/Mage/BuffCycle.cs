@@ -3,6 +3,7 @@ using System.Text;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Magic;
 
@@ -120,8 +121,11 @@ public sealed record BuffResult
     /// <summary>The Sent casts the proof proved (<c>proved</c>; report-only).</summary>
     public int Proved { get; init; }
 
-    /// <summary>The fighter's caster swap around the pass (M4 P5a C1b): <c>swapped=yes|no swap_s=n</c>, set by <see cref="RebuffDriver"/> once the swap is back; null for the mage, who never swaps (its <see cref="Fields"/> are unchanged).</summary>
+    /// <summary>The caster swap around the pass, <c>swapped=yes swap_s=n</c> (<see cref="CasterSwap.Fields"/>), or null when the pass moved nothing in the hands.</summary>
     public string? SwapFields { get; init; }
+
+    /// <summary>The swap's own failure, <c>swap:&lt;step&gt;</c>, when it is what the pass failed on; else null.</summary>
+    public string? SwapFailure { get; init; }
 
     /// <summary>The verdict fields: <c>buffs=a/w levels=... rebuffed=yes|no min_remaining_s=n fizzles=n transfers=f/t revitalizes=n mana_min=n cycle_s=n mode_changes=n misses=... surpassed=n</c> (and <c>forced=yes</c> for a forced pass).</summary>
     public string Fields { get; init; } = string.Empty;
@@ -153,7 +157,7 @@ public sealed record BuffResult
 /// The buff cycle (M3 2.1 s0b; plan section 4.5, decisions D10, D23, D24 and D25): a steppable machine that casts the profile's 24 buff lines on the mage in the owner's dependency order, keeps the mana to do it
 /// with, and knows when each buff ends, over <see cref="IActionApi"/> and the read model only. It never ends the session (the buff scenario of s1 and the game's buff leg of s3 own that): <see cref="Start"/> or
 /// <see cref="StartRebuff"/>, then <see cref="Step"/> every frame until it returns <see cref="BuffStatus.Done"/> or <see cref="BuffStatus.Failed"/>, then <see cref="Result"/>. The player must be in the magic combat mode
-/// (ACE answers a cast made in another mode with a bare UseDone, <c>Player_Magic.cs</c> 84 and 275): the caller changes the mode, the cycle fails loudly when it is not Magic.
+/// (ACE answers a cast made in another mode with a bare UseDone, <c>Player_Magic.cs</c> 84 and 275): a cycle with a <see cref="Swap"/> goes there itself; for any other the caller changes the mode, and the cycle fails loudly when it is not Magic.
 /// </summary>
 /// <remarks>
 /// <para><b>The order</b> is the owner's: Focus Self and Willpower Self, then Creature Enchantment Mastery Self, then the other masteries (War, Item, Life, Mana Conversion), then the rest in profile order.</para>
@@ -212,6 +216,9 @@ public sealed class BuffCycle
 
     /// <summary>The stage while the worn pieces are appraised to seed an empty armour ledger (M4 4.1 lane b).</summary>
     public const string StageSeed = "seed";
+
+    /// <summary>The stage while the hands make way for a caster, or are filled again.</summary>
+    public const string StageSwap = "swap";
 
     /// <summary>The stage of a finished pass.</summary>
     public const string StageDone = "done";
@@ -312,6 +319,8 @@ public sealed class BuffCycle
         ManaCasting,
         ModeAway,
         ModeBack,
+        SwapIn,
+        SwapOut,
         StandUp, // she stands from the wait's posture before the mode change kept in _modeAfterStand
     }
 
@@ -330,9 +339,19 @@ public sealed class BuffCycle
         Potion,
     }
 
-    private sealed class WantedLine(int index, ProfileLine line, string shortName, SpellInfo?[] infos, bool armour)
+    // shieldOf: for an armour line cast at the shield in the pack, the line it is a second cast of; null for every other line
+    private sealed class WantedLine(int index, ProfileLine line, string shortName, SpellInfo?[] infos, bool armour, WantedLine? shieldOf = null)
     {
         public int Index { get; } = index;
+
+        /// <summary>True for an armour line cast at the shield alone, which lies in the pack while a caster is in the hand.</summary>
+        public bool OnShield { get; } = shieldOf is not null;
+
+        /// <summary>The index the line's spells are looked up under: its own, or that of the line it is a second cast of.</summary>
+        public int SpellsOf { get; } = shieldOf?.Index ?? index;
+
+        /// <summary>The line's name in what is due, missed and reported.</summary>
+        public string Name { get; } = shieldOf is null ? line.Name : line.Name + " on the shield";
 
         /// <summary>The line's spell ids, lowest level first: the <see cref="CastRequest.Levels"/> of its casts (built once).</summary>
         public uint[] Ids { get; } = IdsOf(line);
@@ -396,11 +415,6 @@ public sealed class BuffCycle
     private readonly WantedLine[] _order;
     private readonly sbyte[] _byPlayNoted; // M5 7 P7j: per line learned by play, what was last logged of it (0 nothing, -1 not in the spellbook, 1 in it, 2 in it with the school untrained: M6 0, 3 in it and left to the pass at home: M6 14)
     private readonly bool[] _standingNoted; // m6-one-home-pass: per line, whether this pass left it standing (its check before is logged once a pass; its check after reads it again at the pass's end)
-    private bool _castsNothingNoted;
-
-    /// <summary>True for a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>) while its hands hold no caster.</summary>
-    private bool CastsNothing => !_state.Policy.Role.CastsInTheField && !HeldCaster.Held(_state);
-
     private readonly bool[] _leftNoted; // per line, whether its being left to the bot's round was logged
     private int _passStanding; // m6-one-home-pass: the lines this pass left standing
     private bool _durationAugNoted; // m6-one-home-pass: the duration augmentation's TODO is logged once
@@ -526,6 +540,13 @@ public sealed class BuffCycle
     private int _modeChanges;
     private double _passStart;
     private int _expectedCount;
+    private uint _shield; // the shield worn, or put away by the swap: the arrays hold it after the other pieces
+    private bool _handsReady; // the pass's first cast found or made its caster
+    private bool _swapped; // the pass's own swap put the caster in the hand
+    private string? _endFailure; // why the pass fails once the hands are filled again
+    private bool _handsFailed; // the swap itself is what the pass fails on
+    private string? _lackLogged;
+    private double _nextGuard;
     private bool _noArmourLogged;
     private uint _lifeSkill;
     private int _pricedPieces; // the pieces the line's price counts (PriceOf): its cast's retries are priced on the same
@@ -580,21 +601,31 @@ public sealed class BuffCycle
         _bootstrapLines = climbing ? BuffReach.Bootstrap.Count : 0;
 
         var lines = Profile.BuffOrder;
-        _order = new WantedLine[lines.Count];
-        _byPlayNoted = new sbyte[lines.Count];
-        _standingNoted = new bool[lines.Count];
-        _leftNoted = new bool[lines.Count];
+        var order = new List<WantedLine>(lines.Count);
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
             var infos = InfosOf(line, spells);
-            _order[i] = new WantedLine(i, line, ShortNames.GetValueOrDefault(line.Name) ?? line.Name.Replace(" ", string.Empty, StringComparison.Ordinal), infos, line.Role == ProfileRole.ItemBuffArmor);
+            order.Add(new WantedLine(i, line, ShortNames.GetValueOrDefault(line.Name) ?? line.Name.Replace(" ", string.Empty, StringComparison.Ordinal), infos, line.Role == ProfileRole.ItemBuffArmor));
             for (var s = 0; s < line.Spells.Count; s++)
             {
                 _spellOf[line.Spells[s].Id] = (i, s);
             }
         }
 
+        if (state.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            // The shield is in the pack while a caster is in the hand, so an armour line cast at himself passes it over: each is cast once more, at the shield.
+            foreach (var w in order.Where(w => w.Armour).ToList())
+            {
+                order.Add(new WantedLine(order.Count, w.Line, w.Short + "@shield", w.Infos, armour: true, shieldOf: w));
+            }
+        }
+
+        _order = [.. order];
+        _byPlayNoted = new sbyte[_order.Length];
+        _standingNoted = new bool[_order.Length];
+        _leftNoted = new bool[_order.Length];
         _transferLine = Profile.ManaTransferLine;
         _boostLine = Profile.StaminaRestoreLine;
         if (ledger is not null)
@@ -602,7 +633,7 @@ public sealed class BuffCycle
             var armour = new List<ArmourLineSpells>();
             foreach (var w in _order)
             {
-                if (w.Armour)
+                if (w.Armour && !w.OnShield)
                 {
                     armour.Add(new ArmourLineSpells(w.Line.Name, w.Infos));
                 }
@@ -696,7 +727,7 @@ public sealed class BuffCycle
             {
                 if (Wants(w))
                 {
-                    names.Add(w.Line.Name);
+                    names.Add(w.Name);
                 }
             }
 
@@ -738,7 +769,7 @@ public sealed class BuffCycle
         var at = -1;
         for (var i = 0; i < _order.Length && at < 0; i++)
         {
-            at = string.Equals(_order[i].Line.Name, lineName, StringComparison.Ordinal) ? i : -1;
+            at = string.Equals(_order[i].Name, lineName, StringComparison.Ordinal) ? i : -1;
         }
 
         if (at < 0 || Status == BuffStatus.Running || !Wants(_order[at]))
@@ -765,10 +796,10 @@ public sealed class BuffCycle
     {
         ArgumentNullException.ThrowIfNull(into);
         into.Clear();
-        var worn = CollectExpected();
+        CollectExpected();
         foreach (var w in _order)
         {
-            if ((w.Armour && worn == 0) || !Wants(w))
+            if (w.OnShield || !HasPieces(w) || !Wants(w))
             {
                 continue; // M5 7 P7j: a line learned by play is left out until the spellbook holds it
             }
@@ -802,20 +833,20 @@ public sealed class BuffCycle
     {
         ArgumentNullException.ThrowIfNull(into);
         into.Clear();
-        if (CastsNothing)
-        {
-            return 0; // no line is wanted, whatever the armour memory still has to read
-        }
-
         if (SeedPending)
         {
             return -1;
         }
 
-        var worn = CollectExpected();
+        CollectExpected();
+        if (HandsLack() is not null)
+        {
+            return 0;
+        }
+
         foreach (var w in _order)
         {
-            if (!Wants(w) || (w.Armour && worn == 0))
+            if (!Wants(w) || !HasPieces(w))
             {
                 continue;
             }
@@ -835,32 +866,47 @@ public sealed class BuffCycle
             var active = ActiveState(w, now, out var activeIndex, out var remaining, out _, out var another);
             if (!(active && activeIndex >= index && remaining > StartNeedAt(w, index, another, margin)))
             {
-                into.Add(w.Line.Name);
+                into.Add(w.Name);
             }
         }
 
         return into.Count;
     }
 
-    /// <summary>The names of the wanted lines whose remaining time at <paramref name="now"/> is under <paramref name="margin"/> (a line with no active buff has none left: it is due). <see cref="RebuffDriver"/> calls this at each of its checks.</summary>
+    /// <summary>
+    /// The names of the wanted lines whose remaining time at <paramref name="now"/> is under <paramref name="margin"/> (a line with no active buff has none left: it is due). <see cref="RebuffDriver"/> calls this at each of its checks.
+    /// A role that swings has its fight stopped and its weapon put away for them, so for it a line is due only when a pass begun now could cast it: a caster is at hand, a level of the line can be cast, and the mana holds the due lines,
+    /// or as many of them as its maximum ever holds.
+    /// </summary>
     /// <param name="now">The session clock's time.</param>
     /// <param name="margin">The margin in seconds (<see cref="double.PositiveInfinity"/> lists every line).</param>
     public IReadOnlyList<string> RebuffDue(double now, double margin)
     {
         var due = new List<string>();
-        var worn = CollectExpected();
+        CollectExpected();
+        if (HandsLack() is not null)
+        {
+            return due;
+        }
+
+        var price = 0L;
         foreach (var w in _order)
         {
-            if (!RebuffKeeps(w, now, worn))
+            if (!RebuffKeeps(w, now))
             {
                 continue;
             }
 
             ActiveState(w, now, out _, out var remaining);
-            if (remaining < margin)
+            if (remaining < margin && (!Swings || CanCast(w, ref price)))
             {
-                due.Add(w.Line.Name);
+                due.Add(w.Name);
             }
+        }
+
+        if (due.Count > 0 && Swings && _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max) && mana < Math.Min(max, price))
+        {
+            due.Clear(); // it comes back by itself while he fights
         }
 
         return due;
@@ -874,12 +920,18 @@ public sealed class BuffCycle
     /// <param name="margin">The margin in seconds.</param>
     public double? NextRebuffIn(double now, double margin)
     {
-        var worn = CollectExpected();
+        CollectExpected();
         var least = double.PositiveInfinity;
         var any = false;
+        if (HandsLack() is not null)
+        {
+            return null;
+        }
+
         foreach (var w in _order)
         {
-            if (!RebuffKeeps(w, now, worn))
+            var price = 0L;
+            if (!RebuffKeeps(w, now) || (Swings && !CanCast(w, ref price)))
             {
                 continue;
             }
@@ -892,12 +944,49 @@ public sealed class BuffCycle
         return any ? Math.Max(0, least) : null;
     }
 
-    /// <summary>The rebuff's per-line filter: true when the line <paramref name="w"/> is kept up at <paramref name="now"/>, <paramref name="worn"/> the pieces <see cref="CollectExpected"/> counted.</summary>
-    private bool RebuffKeeps(WantedLine w, double now, int worn)
+    /// <summary>Whether a level of <paramref name="w"/> can be cast now, by the pass's own choice (<see cref="Choose"/>: the skill, the maximum mana, the components held); its price is added to <paramref name="price"/>.</summary>
+    private bool CanCast(WantedLine w, ref long price)
     {
-        if (w.Armour && worn == 0)
+        var index = Choose(w, out _);
+        if (index < 0)
         {
-            NoteNoArmour();
+            return false;
+        }
+
+        if (w.Infos[index] is { } info && _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max))
+        {
+            price += PriceOf(w, info, max, out _);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Why the hands of a role that swings cannot hold a caster for a pass, as the swap names it (<c>caster-missing</c>, <c>no-room</c>), or null. Read from the state each time, so a trip that buys a caster or empties a pack ends it. The
+    /// first answer and each change are logged.
+    /// </summary>
+    public string? HandsLack()
+    {
+        var lack = Swings ? Swap?.Lack() : null;
+        if (lack?.Step != _lackLogged)
+        {
+            _lackLogged = lack?.Step;
+            _log.Info(LogCategory, lack is { } l ? $"buff: pass: none for now: swap:{l.Step}: {l.Why}; no line is due until that has changed" : "buff: pass: the hands can hold a caster again: the lines are due by their time");
+        }
+
+        return lack?.Step;
+    }
+
+    /// <summary>The rebuff's per-line filter: true when the line <paramref name="w"/> is kept up at <paramref name="now"/>, on the pieces <see cref="CollectExpected"/> found.</summary>
+    private bool RebuffKeeps(WantedLine w, double now)
+    {
+        if (!HasPieces(w))
+        {
+            if (!w.OnShield)
+            {
+                NoteNoArmour();
+            }
+
             return false; // nothing is worn to enchant: an armour line is not wanted (review R4)
         }
 
@@ -907,7 +996,7 @@ public sealed class BuffCycle
         }
 
         // M6 7 AN: a line the last pass left at its mana limit waits; a start-only line (her settings file's start_only_lines) is not kept up in a fight
-        return !(_climbing && (_ledger.LeftAtLimit(w.Line.Name, now) || _state.OwnerFigures.StartOnly(w.Line.Name)));
+        return !(_climbing && (_ledger.LeftAtLimit(w.Name, now) || _state.OwnerFigures.StartOnly(w.Line.Name)));
     }
 
     /// <summary>True when the armour ledger still has to be seeded by the appraisal of the worn pieces and the restore of the saved store (<see cref="StartSeed"/>), so the armour lines cannot be counted due yet (review R2).</summary>
@@ -926,7 +1015,7 @@ public sealed class BuffCycle
         }
 
         CollectExpected();
-        _seeder!.Start(now, _expectedGuid.AsSpan(0, _expectedCount));
+        _seeder!.Start(now, SeedPieces);
         return true;
     }
 
@@ -990,9 +1079,9 @@ public sealed class BuffCycle
             case Phase.NextLine:
             case Phase.Mana:
             case Phase.ManaWait:
-                if (_awayFromMagic)
+                if (_awayFromMagic && !_swapped)
                 {
-                    return BeginMode(CombatMode.Magic, Phase.ModeBack);
+                    return BeginMode(CombatMode.Magic, Phase.ModeBack); // the swap out needs peace, which this is
                 }
 
                 _waitStart = double.NaN;
@@ -1013,6 +1102,7 @@ public sealed class BuffCycle
             return Status;
         }
 
+        Guard(now);
         while (true)
         {
             bool again;
@@ -1049,6 +1139,10 @@ public sealed class BuffCycle
                 case Phase.ModeBack:
                     again = ModeOutcome(now);
                     break;
+                case Phase.SwapIn:
+                case Phase.SwapOut:
+                    again = SwapOutcome(now);
+                    break;
                 case Phase.StandUp:
                     again = !StandingFirst() && BeginMode(_modeAfterStand.Mode, _modeAfterStand.Phase);
                     break;
@@ -1072,7 +1166,7 @@ public sealed class BuffCycle
             return false;
         }
 
-        _abortWhy = null;
+        _abortWhy = _state.Policy.NoOwnBuffs; // whoever began the pass, it ends before its first cast
         _only = _onlyNext; // M5 7 F24: a one-line pass (StartRebuffLine), else -1
         _rebuff = rebuff;
         _forced = forced;
@@ -1100,6 +1194,10 @@ public sealed class BuffCycle
         _potionWaiting = false;
         _passArmour = 0;
         _passSurpassed = 0;
+        _handsReady = Swap is null;
+        _swapped = false;
+        _handsFailed = false;
+        _nextGuard = now;
         Array.Clear(_standingNoted);
         _passStanding = 0;
         _misses.Clear();
@@ -1126,7 +1224,7 @@ public sealed class BuffCycle
         _passRevives = 0;
         Result = null;
         Status = BuffStatus.Running;
-        if (_state.Self.Qualities.CombatMode != CombatModes.Magic)
+        if (Swap is null && _state.Self.Qualities.CombatMode != CombatModes.Magic)
         {
             return Fail(now, "the player is not in the magic combat mode (ACE ends a cast made in another mode with a bare UseDone): the caller changes the mode before the cycle starts");
         }
@@ -1135,7 +1233,7 @@ public sealed class BuffCycle
         {
             // M4 4.1 lane b: a login left the ledger empty, so the worn pieces are appraised once before the first line is chosen (the appraisal tells which armour lines are already on).
             CollectExpected();
-            _seeder.Start(now, _expectedGuid.AsSpan(0, _expectedCount));
+            _seeder.Start(now, SeedPieces);
             if (_seeder.Status == BuffStatus.Running)
             {
                 _phase = Phase.Seed;
@@ -1203,7 +1301,7 @@ public sealed class BuffCycle
                 continue; // M5 7 P7j: a line learned by play the spellbook does not hold yet is not wanted: no cast, no miss (logged once by Wants)
             }
 
-            if (_rebuff && w.Armour && _expectedCount == 0)
+            if (_rebuff && !HasPieces(w))
             {
                 NoteNoArmour();
                 _line++;
@@ -1219,14 +1317,14 @@ public sealed class BuffCycle
             if (index >= 0 && why.Length > 0 && !_upgrading)
             {
                 // M5 3 w1: the level the rule gave is one the pack cannot pay for; the level below it that the pack can pay for is cast, and the line is reported down with the reason (never a silent substitute).
-                Miss(w, "down", w.Line.Name + ": " + why + "; cast " + w.Line.Spells[index].Name + " instead");
+                Miss(w, "down", w.Name + ": " + why + "; cast " + w.Line.Spells[index].Name + " instead");
             }
 
             if (index < 0)
             {
                 if (!_upgrading)
                 {
-                    Miss(w, "no-level", w.Line.Name + ": " + why);
+                    Miss(w, "no-level", w.Name + ": " + why);
                 }
 
                 _line++;
@@ -1282,7 +1380,7 @@ public sealed class BuffCycle
                     continue;
                 }
 
-                Miss(w, "no-spell", w.Line.Name + ": the SpellTable given to the cycle has no spell " + w.Line.Spells[index].Id.ToString(CultureInfo.InvariantCulture));
+                Miss(w, "no-spell", w.Name + ": the SpellTable given to the cycle has no spell " + w.Line.Spells[index].Id.ToString(CultureInfo.InvariantCulture));
                 _line++;
                 continue;
             }
@@ -1291,6 +1389,11 @@ public sealed class BuffCycle
             {
                 _upgraded++;
                 _log.Info(LogCategory, $"upgrade: {w.Line.Name} holds {w.Line.Spells[activeIndex].Name} and the rule now gives {w.Infos[index]!.Name} (D10: the highest level the current skill gives)");
+            }
+
+            if (!_handsReady && !CasterInHand(now, w, index))
+            {
+                return Status == BuffStatus.Running;
             }
 
             NoteBootstrapStep(w, index);
@@ -1389,7 +1492,7 @@ public sealed class BuffCycle
             why = string.Create(CultureInfo.InvariantCulture, $"its {_margin:0.#} s margin{(another ? "; another's stronger spell is read on the margin, as before" : string.Empty)}");
         }
 
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: check before (m6-one-home-pass): {w.Line.Name} stands at level {level}{(another ? " by another's spell" : string.Empty)} with {remaining:0} s left, over the {need:0} s this {kind} needs ({why}): not cast again"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: check before (m6-one-home-pass): {w.Name} stands at level {level}{(another ? " by another's spell" : string.Empty)} with {remaining:0} s left, over the {need:0} s this {kind} needs ({why}): not cast again"));
     }
 
     /// <summary>
@@ -1417,7 +1520,7 @@ public sealed class BuffCycle
             if (!ActiveState(w, now, out _, out var left))
             {
                 downCount++;
-                down = down is null ? w.Line.Name : down + ", " + w.Line.Name;
+                down = down is null ? w.Name : down + ", " + w.Name;
                 continue;
             }
 
@@ -1525,14 +1628,8 @@ public sealed class BuffCycle
     /// </summary>
     private bool Wants(WantedLine w)
     {
-        if (CastsNothing)
+        if (_state.Policy.NoOwnBuffs is not null || (w.OnShield && _shield == 0))
         {
-            if (!_castsNothingNoted)
-            {
-                _castsNothingNoted = true;
-                _log.Info(LogCategory, $"TODO(fighter-own-buffs): {_state.Policy.Role.Title} casts nothing in the field: none of the pass's {_order.Length} lines is wanted");
-            }
-
             return false;
         }
 
@@ -1614,7 +1711,7 @@ public sealed class BuffCycle
                 continue; // M5 7 P7j: of a line learned by play only the levels the spellbook holds are cast
             }
 
-            if (manaRead && w.Infos[i] is { } priced && PriceOf(priced, max, out _) is var price && price > max)
+            if (manaRead && w.Infos[i] is { } priced && PriceOf(w, priced, max, out _) is var price && price > max)
             {
                 // no wait and no press brings the mana to a price over its maximum: the level below is the next candidate, and no component is asked for this one
                 var text = string.Create(CultureInfo.InvariantCulture, $"{priced.Name} costs up to {price} mana and the maximum is {max}");
@@ -1685,16 +1782,26 @@ public sealed class BuffCycle
     /// The most a cast of <paramref name="info"/> is priced at: on everything worn, which is never under what ACE charges for, or, where <paramref name="max"/> does not hold that price, on the pieces ACE does charge an armour line for
     /// (<see cref="ArmourBuffLedger.PiecesCharged"/>). So a line that can be paid for is not given up for a weapon, a ring or a necklace.
     /// </summary>
+    /// <param name="w">The line. ACE charges for the worn pieces only where the target is a player (<c>CalculateManaUsage</c>, Creature_Magic.cs 14-55 @95ef426d), so a cast at the shield costs the bare spell.</param>
     /// <param name="info">The spell.</param>
     /// <param name="max">The maximum mana.</param>
     /// <param name="pieces">The pieces the price counts.</param>
-    private uint PriceOf(SpellInfo info, uint max, out int pieces)
+    private uint PriceOf(WantedLine w, SpellInfo info, uint max, out int pieces)
     {
-        pieces = _state.Self.Inventory.Equipped.Count;
-        var price = GearCasts.ManaCeiling(info, pieces);
-        if (price <= max)
+        if (w.OnShield)
         {
-            return price;
+            pieces = 0;
+            return GearCasts.ManaCeiling(info, pieces);
+        }
+
+        if (!Swings) // its hands change in the pass itself, so the price before the swap has to be the price after it
+        {
+            pieces = _state.Self.Inventory.Equipped.Count;
+            var price = GearCasts.ManaCeiling(info, pieces);
+            if (price <= max)
+            {
+                return price;
+            }
         }
 
         pieces = _ledger.PiecesCharged(_state);
@@ -1732,7 +1839,7 @@ public sealed class BuffCycle
             }
         }
 
-        var need = PriceOf(info, max, out _pricedPieces);
+        var need = PriceOf(w, info, max, out _pricedPieces);
         if (_options.Mana.On)
         {
             return ManaOrderStep(now, w, info, mana, max, need); // M5 1 K5: the mana order (D15, D27); --cast-mana-tries 0 keeps the loop below, exactly as before
@@ -2023,6 +2130,11 @@ public sealed class BuffCycle
                 SendDance(_danceIndex[decision.DanceIndex], mana, max, floor, now);
                 return false;
             default:
+                if (Swings && _swapped && !_options.WaitsForMana)
+                {
+                    return PoolSpent(now, info.Name, mana, max, floor);
+                }
+
                 // A rest in peace for stamina, or the wait for mana regeneration: the bounded mana wait.
                 var forStamina = decision.Step == Vitals.ManaStep.RestStamina;
                 if (_phase != Phase.ManaWait)
@@ -2781,14 +2893,14 @@ public sealed class BuffCycle
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"cast {info.Name} ({info.Id}) {(atCaster ? "at the caster (every worn piece, D23)" : "on the caster")}: {w.Line.School} skill {skill}, chance {GearCasts.Chance(skill, info.Power):0.0000}, up to {need} mana{(tryFloor > 0 ? $" (from the try floor {tryFloor}: the Mana Conversion tries, D15)" : string.Empty)}"));
+                $"cast {info.Name} ({info.Id}) {(w.OnShield ? "at the shield in the pack" : atCaster ? "at the caster (every worn piece, D23)" : "on the caster")}: {w.Line.School} skill {skill}, chance {GearCasts.Chance(skill, info.Power):0.0000}, up to {need} mana{(tryFloor > 0 ? $" (from the try floor {tryFloor}: the Mana Conversion tries, D15)" : string.Empty)}"));
         // M5 1 K3: through the cast policy as Automation (D13). A buff line is BuffLineD14 (the owner's fizzle rule, D14: the same level twice more, then one level down once, then a named miss; the mana checked again before each retry); the upgrade pass is Once (cast once, never retried).
         _cast.Start(
             new CastRequest
             {
                 Levels = w.Ids,
                 Index = _castIndex,
-                Target = atCaster ? _state.Self.Guid : 0,
+                Target = w.OnShield ? _shield : atCaster ? _state.Self.Guid : 0, // a shield in the own pack is a legal target: Player_Magic.cs GetTargetCategory 221, VerifySpellRange 481, VerifyNonComponentTargetType 1379 @95ef426d
                 Rules = _upgrading ? _upgradeTriesRules : _lineTriesRules, // M5 1 K5: with the tries (D15) unless --cast-mana-tries 0, where these are Once and BuffLineD14 exactly
                 Purpose = w.Purpose,
                 WornItems = _pricedPieces,
@@ -2945,7 +3057,7 @@ public sealed class BuffCycle
             _passRecast++;
         }
 
-        _log.Info(LogCategory, $"cast {w.Line.Name}: {info.Name} landed ({_passCast} this pass)");
+        _log.Info(LogCategory, $"cast {w.Name}: {info.Name} landed ({_passCast} this pass)");
     }
 
     /// <summary>
@@ -2956,13 +3068,15 @@ public sealed class BuffCycle
     {
         var chat = _state.Chat;
         var fresh = (int)Math.Min(chat.Count, chat.Total - _chatMark);
-        var count = CollectExpected();
+        CollectExpected();
+        var (first, end) = PiecesOf(w);
+        var count = end - first;
         var prefix = "You cast " + info.Name + " on ";
         string? missing = null;
         var missingCount = 0;
         var recorded = 0;
         List<(uint Guid, string Name)>? silentGuids = null;
-        for (var p = 0; p < count; p++)
+        for (var p = first; p < end; p++)
         {
             var found = false;
             var surpassed = false;
@@ -3031,12 +3145,12 @@ public sealed class BuffCycle
         }
         else if (missingCount > 0)
         {
-            Miss(w, "no-piece:" + missing, string.Create(CultureInfo.InvariantCulture, $"{w.Line.Name}: {missingCount} of {count} worn pieces got no \"You cast {info.Name} on <item>\" line during the cast ({missing})"));
+            Miss(w, "no-piece:" + missing, string.Create(CultureInfo.InvariantCulture, $"{w.Name}: {missingCount} of {count} worn pieces got no \"You cast {info.Name} on <item>\" line during the cast ({missing})"));
         }
         else
         {
             Landed(w, info);
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{w.Line.Name}: {recorded} pieces enchanted, each ends {info.Duration:0} s after the cast's UseDone (at {doneAt + info.Duration:0.#} on the session clock; now {now:0.#})"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{w.Name}: {recorded} pieces enchanted, each ends {info.Duration:0} s after the cast's UseDone (at {doneAt + info.Duration:0.#} on the session clock; now {now:0.#})"));
         }
     }
 
@@ -3070,16 +3184,17 @@ public sealed class BuffCycle
         {
             // The ledger's memory (M4 4.1 lane b): every worn piece must hold the line, the least time left counts and the lowest level among the pieces is the line's level. A piece the
             // ledger holds with an unknown time left (an appraisal found the line and no saved time restored it) is present and due at once: 0 seconds left.
-            if (_expectedCount == 0)
+            var (first, end) = PiecesOf(w);
+            if (first == end)
             {
                 return false;
             }
 
             var least = double.PositiveInfinity;
             var lowest = int.MaxValue;
-            for (var p = 0; p < _expectedCount; p++)
+            for (var p = first; p < end; p++)
             {
-                if (!_ledger.TryGet(_expectedGuid[p], w.Line.Name, out var entry) || !_spellOf.TryGetValue(entry.SpellId, out var at) || at.Line != w.Index)
+                if (!_ledger.TryGet(_expectedGuid[p], w.Line.Name, out var entry) || !_spellOf.TryGetValue(entry.SpellId, out var at) || at.Line != w.SpellsOf)
                 {
                     return false;
                 }
@@ -3249,22 +3364,41 @@ public sealed class BuffCycle
     /// </summary>
     public const int SilentCastsToLearn = 2;
 
-    /// <summary>The worn armour and clothing pieces the read model knows (ACE enchants Clothing and shields, <c>WorldObject_Magic.cs</c> 2096): their guids and names into the scratch arrays.</summary>
+    /// <summary>True when there is a piece for the line to enchant; a line cast on the character itself needs none.</summary>
+    private bool HasPieces(WantedLine w) => !w.Armour || PiecesOf(w) is var (first, end) && first < end;
+
+    /// <summary>The pieces of the scratch arrays an armour line lands on: the shield alone, or every other piece.</summary>
+    private (int First, int End) PiecesOf(WantedLine w) => w.OnShield ? (_expectedCount, _expectedCount + (_shield == 0 ? 0 : 1)) : (0, _expectedCount);
+
+    /// <summary>The pieces the armour memory is read from: the worn ones and the shield.</summary>
+    private ReadOnlySpan<uint> SeedPieces => _expectedGuid.AsSpan(0, _expectedCount + (_shield == 0 ? 0 : 1));
+
+    /// <summary>
+    /// The worn armour and clothing pieces the read model knows (ACE enchants Clothing and shields, <c>WorldObject_Magic.cs</c> 2096): their guids and names into the scratch arrays. The shield stands after them, worn or put away
+    /// by the swap: a caster and a shield refuse each other, so no armour line cast at the character reaches it.
+    /// </summary>
     private int CollectExpected()
     {
         var equipped = _state.Self.Inventory.Equipped;
         var count = 0;
-        var worn = Math.Min(equipped.Count, MaxWorn);
+        var worn = Math.Min(equipped.Count, MaxWorn - 1);
+        _shield = HandsAside.ShieldOf(_state);
         for (var i = 0; i < worn; i++)
         {
             _wornGuid[i] = equipped[i].Guid;
+            if ((equipped[i].Location & (uint)EquipMask.Shield) != 0)
+            {
+                _shield = equipped[i].Guid;
+            }
         }
 
-        _ledger.Prune(_wornGuid.AsSpan(0, worn)); // a piece taken off loses its lines
+        // A piece taken off loses its lines. The shield the swap put away keeps its own: an enchantment's time runs in the pack as it does on the arm (Container_Tick.cs Inventory_Tick 38-51, Creature_Tick.cs 14-27 @95ef426d).
+        _wornGuid[worn] = _shield;
+        _ledger.Prune(_wornGuid.AsSpan(0, worn + 1));
 
-        for (var i = 0; i < equipped.Count && count < MaxPieces; i++)
+        for (var i = 0; i < equipped.Count && count < MaxPieces - 1; i++)
         {
-            if (_ledger.Takes(_state, equipped[i].Guid, out var item))
+            if (equipped[i].Guid != _shield && _ledger.Takes(_state, equipped[i].Guid, out var item))
             {
                 _expectedGuid[count] = equipped[i].Guid;
                 _expectedName[count] = item.Name;
@@ -3273,6 +3407,15 @@ public sealed class BuffCycle
         }
 
         _expectedCount = count;
+        if (_shield != 0 && _ledger.Takes(_state, _shield, out var shield))
+        {
+            (_expectedGuid[count], _expectedName[count]) = (_shield, shield.Name);
+        }
+        else
+        {
+            _shield = 0;
+        }
+
         if (count > 0)
         {
             _noArmourLogged = false;
@@ -3358,7 +3501,7 @@ public sealed class BuffCycle
     /// </summary>
     private bool PassLimit(double now, string line, uint mana, uint max)
     {
-        if (_awayFromMagic)
+        if (_awayFromMagic && !_swapped)
         {
             return BeginMode(CombatMode.Magic, Phase.ModeBack);
         }
@@ -3369,7 +3512,7 @@ public sealed class BuffCycle
         {
             if (Wants(w) && !ActiveState(w, now, out _, out _))
             {
-                _ledger.PassLeft.Add(w.Line.Name);
+                _ledger.PassLeft.Add(w.Name);
             }
         }
 
@@ -3379,13 +3522,21 @@ public sealed class BuffCycle
         return Finish(now);
     }
 
+    /// <summary>The mana cannot pay for the next line and nothing can be pressed for it: the pass ends as done, with what stands, so the weapon and the shield are not away for a wait. <see cref="RebuffDue"/> asks for the rest once the mana is back.</summary>
+    private bool PoolSpent(double now, string line, uint mana, uint max, uint need)
+    {
+        _waitStart = double.NaN;
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: the mana is spent at {line}: {mana} of {max}, {need} needed: he takes his weapon back and goes on with what stands; the lines left are due again when the mana is back"));
+        return Finish(now);
+    }
+
     /// <summary>
     /// M6 7 AT (live, 2026-11-06: a Drudge Skulker at 17 m held her standing two rests of about three minutes): the pass ends as done, with what stands, when an attackable creature near her could break the pass's wait; the
     /// fight that follows shoots it by its own rule, and the lines still missing are due again at the next audit. From the wait it comes back to the magic mode first. Check before: the blocker named, check after: the pass's end line.
     /// </summary>
     private bool PassCut(double now, string line, uint mana, uint max)
     {
-        if (_awayFromMagic)
+        if (_awayFromMagic && !_swapped)
         {
             return BeginMode(CombatMode.Magic, Phase.ModeBack);
         }
@@ -3397,11 +3548,166 @@ public sealed class BuffCycle
         return Finish(now);
     }
 
+    // ------------------------------------------------------------------------------------------------ the hands around the pass
+
+    /// <summary>
+    /// The swap that puts a caster in the hand before the pass's first cast and fills the hands again at its end, or null for a character that holds its caster. A pass that finds its caster in the hand, in the magic mode, moves
+    /// nothing: the swap that put it there is its caller's.
+    /// </summary>
+    public CasterSwap? Swap { get; set; }
+
+    private bool Swings => _state.Policy.Role.Attack == RoleAttack.Swing;
+
+    /// <summary>True while the running pass has put the weapon of a role that swings away: it looks for an attacker itself (<see cref="SwapQuiet"/>) and gives the hands back before it ends.</summary>
+    public bool HandsOut => Status == BuffStatus.Running && Swings && _swapped;
+
+    /// <summary>The caster for the pass's first cast: true when it is in the hand in the magic mode; else the swap has begun, or the pass has ended because the hands may not be empty here.</summary>
+    private bool CasterInHand(double now, WantedLine w, int index)
+    {
+        if (Swap!.CasterWielded && _state.Self.Qualities.CombatMode == CombatModes.Magic)
+        {
+            _handsReady = true;
+            return true;
+        }
+
+        var q = _state.Self.Qualities;
+        if (Swings && !_options.WaitsForMana && w.Infos[index] is { } info && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var max) && PriceOf(w, info, max, out _) is var price && mana < price
+            && !(q.TryGetSkill(MageTemplate.LifeMagic, out var life) && life.AdvancementClass >= SkillRules.TrainedClass)) // with Life Magic it may press Stamina to Mana
+        {
+            PoolSpent(now, info.Name, mana, max, price);
+            return false;
+        }
+
+        if (HandsTied(now) is { } tied)
+        {
+            _log.Info(LogCategory, $"buff: pass: not begun at {w.Name}: {tied}; the hands keep what they hold and the lines stay due");
+            Finish(now);
+            return false;
+        }
+
+        _log.Info(LogCategory, $"buff: pass: the hands make way for a caster before {w.Name}: they hold {RoleHands.Names(_state)}");
+        _swapped = true;
+        _phase = Phase.SwapIn;
+        Stage = StageSwap;
+        Swap.Begin(SwapDirection.In, now);
+        return false;
+    }
+
+    /// <summary>Why the hands may not hold a caster here, or null (<see cref="SwapQuiet"/>). A gate fighter's pass runs where its build runs it.</summary>
+    private string? HandsTied(double now) => Swings && _view is not null ? SwapQuiet.Blocks(_view, now) : null;
+
+    /// <summary>While the caster is in the hand: an attacker ends the pass, and the hands are filled again for the fight.</summary>
+    private void Guard(double now)
+    {
+        if (Swap is null || !(_swapped || _handsReady) || _abortWhy is not null || now < _nextGuard || _phase == Phase.SwapOut)
+        {
+            return;
+        }
+
+        _nextGuard = now + GuardSeconds;
+        if (HandsTied(now) is { } tied && Abort(tied) && _phase == Phase.SwapIn)
+        {
+            Swap!.TurnBack();
+        }
+    }
+
+    /// <summary>The seconds between two looks for an attacker while a caster is in the hand. Lifestone's own.</summary>
+    private const double GuardSeconds = 0.25;
+
+    private bool SwapOutcome(double now)
+    {
+        if (StandingFirst())
+        {
+            return false; // the wait's posture first, as before a mode change
+        }
+
+        var status = Swap!.Step(now);
+        if (status == SwapStatus.Running)
+        {
+            return false;
+        }
+
+        if (_phase == Phase.SwapIn)
+        {
+            if (status == SwapStatus.Failed)
+            {
+                return HandsEnd(now, Swap.Failure ?? "swap:unknown"); // the failed half filled the hands again as far as the server allowed
+            }
+
+            if (Swap.Direction == SwapDirection.Out)
+            {
+                _log.Info(LogCategory, "buff: pass: aborted: " + _abortWhy + "; the hands were filled again before the first cast, and the lines stay due");
+                _phase = Phase.Idle;
+                return End(now);
+            }
+
+            _handsReady = true;
+            _phase = Phase.NextLine;
+            return true;
+        }
+
+        if (status == SwapStatus.Failed)
+        {
+            _log.Warn(LogCategory, $"the caster swap back failed ({Swap.Failure}): {Swap.Detail}");
+            if (_endFailure is null)
+            {
+                return HandsEnd(now, Swap.Failure ?? "swap:unknown");
+            }
+        }
+
+        return _endFailure is { } why ? EndFailed(now, why) : End(now);
+    }
+
+    /// <summary>The swap failed: the pass fails by its name, and for a climber the lines it leaves are not due for as long as after a pass at its limit, so the next fight is not stopped for the same refusal.</summary>
+    private bool HandsEnd(double now, string failure)
+    {
+        _handsFailed = true;
+        if (_climbing)
+        {
+            CollectExpected();
+            var hold = Grounds.LadderLoader.For(_state.Policy.Role).Vitals.BuffPassWaitSeconds;
+            _ledger.PassLeft.Clear();
+            foreach (var w in _order)
+            {
+                if (Wants(w) && !(ActiveState(w, now, out _, out var left) && left >= _margin))
+                {
+                    _ledger.PassLeft.Add(w.Name);
+                }
+            }
+
+            _ledger.PassLeftUntil = now + hold;
+            _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: {failure}: not due again for {hold:0} s: {string.Join(", ", _ledger.PassLeft)}"));
+        }
+
+        return EndFailed(now, failure);
+    }
+
+    /// <summary>The caster out of the hand and the hands filled again before the pass ends, whatever ended it; false when they hold what they are to hold.</summary>
+    private bool FillHands(double now, string? failure)
+    {
+        if (Swap is null || !(_swapped && _handsReady) && !(Swings && (Swap.CasterWielded || HandsAside.Open(_state)))) // an earlier swap that is still open is closed here too
+        {
+            return false;
+        }
+
+        _swapped = true;
+        _endFailure = failure;
+        _phase = Phase.SwapOut;
+        Stage = StageSwap;
+        Swap.Begin(SwapDirection.Out, now);
+        return true;
+    }
+
     // ------------------------------------------------------------------------------------------------ the end of a pass
 
     private bool Finish(double now)
     {
         PassWaitEnds(now);
+        return FillHands(now, null) || End(now);
+    }
+
+    private bool End(double now)
+    {
         Stage = StageDone;
         _phase = Phase.Idle;
         Status = BuffStatus.Done;
@@ -3430,7 +3736,9 @@ public sealed class BuffCycle
         return false;
     }
 
-    private bool Fail(double now, string why)
+    private bool Fail(double now, string why) => FillHands(now, why) || EndFailed(now, why);
+
+    private bool EndFailed(double now, string why)
     {
         Stage = StageFailed;
         _phase = Phase.Idle;
@@ -3474,7 +3782,7 @@ public sealed class BuffCycle
         {
             Wanted = wanted,
             Active = active,
-            EndsWithWhatStands = _climbing && failure is null,
+            EndsWithWhatStands = _climbing && (failure is null || (_handsFailed && Swings)), // he fights on without the lines, and the swap's failure is named
             Levels = levels.ToString(),
             RecastWhileActive = _passRecast,
             MinRemainingSeconds = double.IsPositiveInfinity(min) ? double.NaN : min,
@@ -3496,6 +3804,8 @@ public sealed class BuffCycle
             CycleSeconds = now - _passStart,
             ModeChanges = _modeChanges,
             Failure = failure,
+            SwapFields = _swapped ? Swap!.Fields : null,
+            SwapFailure = _handsFailed ? failure : null,
             ManaTries = _tally.ManaTries,
             ManaRefusals = _tally.ManaRefusals,
             ManaLanded = _tally.ManaLanded,
@@ -3506,7 +3816,7 @@ public sealed class BuffCycle
             DancesLanded = _dancesLanded,
             DancePresses = _dancePresses,
         };
-        return result with { Fields = BuffResult.FormatFields(result) };
+        return result with { Fields = BuffResult.FormatFields(result) + (result.SwapFields is { } swap ? " " + swap : string.Empty) };
     }
 
     private void Miss(WantedLine w, string token, string detail)

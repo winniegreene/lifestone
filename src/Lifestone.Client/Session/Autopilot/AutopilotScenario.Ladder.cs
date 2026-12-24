@@ -2014,7 +2014,7 @@ public sealed partial class AutopilotScenario
     private ScenarioStatus? PassHomeFirst(IGameSessionView session, string why)
     {
         var self = session.State.Self;
-        if (_rung is null || self.Position is not { } here)
+        if (_rung is null || self.Position is not { } here || !session.State.Policy.Role.CastsInTheField) // a role that swings never rests through a pass: what its mana does not pay for is cast later, where it stands
         {
             return null;
         }

@@ -514,16 +514,16 @@ public sealed partial class DoraBuildScenario : IScenario
                 }
 
                 return Go(session, "vitals");
-            case DoraStepKind.Done when _plan.Copy is not null || session.State.Policy.Role.NoOwnPass is not null:
+            case DoraStepKind.Done when _plan.Copy is not null || !session.State.Policy.Role.CastsInTheField:
                 // A copy is the file as saved. Her own pass would burn components the file carries (a live load lost a Pyreal Scarab and 42 Prismatic Tapers to it) and her enchantments are not carried, so her
                 // buffs come from her play, as the source's do.
                 _log.Info(DoraBuild.LogCategory, next.Label);
                 _log.Info(DoraBuild.LogCategory, "buffs: " + (_plan.Copy is null
-                    ? session.State.Policy.Role.NoOwnPass
+                    ? $"no pass in the build: {session.State.Policy.Role.Title} puts a weapon away to cast, and the play does that"
                     : "no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play"));
                 if (!session.State.Policy.Role.CastsInTheField)
                 {
-                    _log.Info(DoraBuild.LogCategory, "tie: none is cast: the way home is on foot");
+                    _log.Info(DoraBuild.LogCategory, "tie: none is cast: " + (session.State.Policy.Role.HomeByCommand ? "the way home is the /lifestone command" : "the way home is on foot"));
                 }
 
                 _afterBuffs = true;

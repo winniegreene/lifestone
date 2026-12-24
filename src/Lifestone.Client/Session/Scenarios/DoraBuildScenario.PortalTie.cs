@@ -45,11 +45,11 @@ public sealed partial class DoraBuildScenario
     private ScenarioStatus StartPortalTie(IGameSessionView session)
     {
         var state = session.State;
-        if (_hop is not null && state.Policy.Role.NoOwnPass is { } castsNothing)
+        if (_hop is not null && !state.Policy.Role.CastsInTheField)
         {
             _ptieDone = true;
             _ptied = "skipped";
-            _log.Warn(DoraBuild.LogCategory, "portal tie: skipped: " + castsNothing);
+            _log.Warn(DoraBuild.LogCategory, $"portal tie: skipped: {state.Policy.Role.Title} casts none");
             return ScenarioStatus.Running;
         }
 

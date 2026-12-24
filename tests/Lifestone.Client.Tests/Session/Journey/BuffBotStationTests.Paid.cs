@@ -71,19 +71,20 @@ public sealed partial class BuffBotStationTests
         Assert.Contains(bot.Log, l => l.Contains("check after: the give took one Platinum Scarab (1 -> 0 in the pack); the bot tells 1 credit(s)", StringComparison.Ordinal));
     }
 
-    /// <summary>A stop that fails for want of a scarab, and a paid round with a line missing, promise no pass to a role that has none.</summary>
+    /// <summary>A stop that fails for want of a scarab, and a paid round with a line missing, promise no pass to a character whose own buffs are off.</summary>
     [Fact]
-    public void A_failed_stop_promises_no_pass_to_a_role_that_has_none()
+    public void A_failed_stop_promises_no_pass_when_his_own_buffs_are_off()
     {
-        var none = CharacterRole.Fighter.NoOwnPass!;
+        var his = Policies.Swordsman(ownBuffs: false);
+        var none = his.NoOwnBuffs!;
         var bot = new Bot();
         bot.Level(64);
-        bot.T.R.H.State.Policy = Policies.Swordsman();
+        bot.T.R.H.State.Policy = his;
         Assert.EndsWith($": the stop fails, and the trip goes on: {none} (m6-bot-fail-own-pass)", bot.Run().Run.Failure, StringComparison.Ordinal);
 
         bot = new Bot { Credits = 1, Casts = _ => Tusker.Lines.Take(N - 1) };
         bot.Level(64);
-        bot.T.R.H.State.Policy = Policies.Swordsman();
+        bot.T.R.H.State.Policy = his;
         bot.Run();
         Assert.Contains(bot.Log, l => l.EndsWith("would take a second credit; the lines missing stay down: " + none, StringComparison.Ordinal));
     }

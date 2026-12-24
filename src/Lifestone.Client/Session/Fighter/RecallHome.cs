@@ -188,7 +188,7 @@ public sealed class RecallHome : IDisposable
         var template = FighterTemplate.ForName(characterName);
         if (template is { HasMagic: true })
         {
-            return new RecallHome(session, CasterSwap.For(template, session.Actions, session.State, log), log, homeLandblock, spellId);
+            return new RecallHome(session, CasterSwap.InTheField(session.Actions, session.State, template, log), log, homeLandblock, spellId);
         }
 
         var name = characterName?.Trim();

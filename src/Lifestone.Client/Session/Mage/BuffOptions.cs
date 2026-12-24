@@ -131,6 +131,12 @@ public sealed record BuffOptions
     /// </summary>
     public bool StartReserve { get; init; } = true;
 
+    /// <summary>
+    /// For a role that swings, whose hands hold a caster through a pass (not a command-line option). False (the default): its pass casts what the mana pays for and ends, and the lines left are due again when the mana is back.
+    /// True: it stands with the caster in the hand until the mana has paid for every line; a test that measures a whole pass sets it.
+    /// </summary>
+    public bool WaitsForMana { get; init; }
+
     /// <summary>The seconds between the re-buff driver's checks, at least <see cref="MinAutoCheckSeconds"/> (<c>--buff-auto-check-s</c>).</summary>
     public double AutoCheckSeconds { get; init; } = DefaultAutoCheckSeconds;
 

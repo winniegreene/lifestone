@@ -284,7 +284,7 @@ public sealed partial class DeathScenario
             return false;
         }
 
-        var noPass = session.State.Policy.Role.NoOwnPass;
+        var noPass = session.State.Policy.NoOwnBuffs;
         var goesOn = noPass is null ? "the order goes on with her own whole pass" : "the order goes on: " + noPass;
         if (_botRun is null)
         {

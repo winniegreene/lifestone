@@ -259,7 +259,7 @@ public sealed partial class AutopilotScenario
         cover.Set(on, why, BotProfile);
         _log.Info(LogCategory, on
             ? $"bot cover: on: {why}: she buys, keeps and reads no Self scroll of the {BotProfile.Lines.Count} lines of '{BotProfile.Key}', and the experience push counts them in the bootstrap's place"
-            : $"bot cover: off: {why}: {session.State.Policy.Role.NoOwnPass ?? "her own scrolls are bought and her own whole pass is planned"}");
+            : $"bot cover: off: {why}: {session.State.Policy.NoOwnBuffs ?? "her own scrolls are bought and her own whole pass is planned"}");
     }
 
     private bool _selfBuffs;
@@ -496,7 +496,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The stop ended: check after, by name, then her own pass either way (none for a role that has none, which the lines then say).</summary>
     private ScenarioStatus BuffBotEnded(bool ok, string? why, string fields)
     {
-        var noPass = _session?.State.Policy.Role.NoOwnPass;
+        var noPass = _session?.State.Policy.NoOwnBuffs;
         if (ok)
         {
             RecordBotAttempt(_session, landed: true, retrying: false);

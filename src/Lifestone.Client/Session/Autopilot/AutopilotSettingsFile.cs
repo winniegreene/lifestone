@@ -206,6 +206,9 @@ public sealed class AutopilotSettings
     /// <summary>The <c>pull_rest_until_percent</c> setting; null as above.</summary>
     public int? PullRestUntilPercent { get; set; }
 
+    /// <summary>The <c>own_buffs</c> setting: whether the character casts buffs of its own.</summary>
+    public bool OwnBuffs { get; set; } = true;
+
     /// <summary>Legacy <c>pick</c> setting. Autonomous hunts always use the rating.</summary>
     public AutopilotPick Pick { get; set; } = AutopilotPick.Rating;
 

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -52,7 +53,7 @@ public sealed class BuffPasses
         return passes._reading ??= Make(session, spells, options, log, store: null, profile: null);
     }
 
-    /// <summary>The one construction of a cycle.</summary>
+    /// <summary>The one construction of a cycle, with the swap of the character's hands around its casts.</summary>
     private static BuffCycle Make(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, BuffOptions options, ILogSink log, IArmourLedgerStore? store, IBuffProfile? profile) =>
-        new BuffCycle(session, spells, options, log, ArmourBuffLedger.For(session.State), store, profile);
+        new BuffCycle(session, spells, options, log, ArmourBuffLedger.For(session.State), store, profile) { Swap = CasterSwap.For(session.Actions, session.State, (profile as FighterProfile)?.Template, log) };
 }

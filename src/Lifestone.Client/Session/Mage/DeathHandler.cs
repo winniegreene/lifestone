@@ -793,12 +793,12 @@ public sealed partial class DeathHandler : IDisposable
 
         if (_inner is null)
         {
-            if (session.State.Policy.Role is { CastsInTheField: false } role)
+            if (session.State.Policy.NoOwnBuffs is { } noBuffs)
             {
                 if (!relines)
                 {
                     Rebuffed = RebuffedPretrip = DeathLegVerdict.RebuffedSkipped;
-                    _log.Info(LogCategory, $"handler: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: no rebuff of its own, the buff bot's lines stand alone; rebuffed=skipped");
+                    _log.Info(LogCategory, $"handler: {noBuffs}: no rebuff of its own, the buff bot's lines stand alone; rebuffed=skipped");
                 }
 
                 return relines ? BeginFight(session, now) : Enter("heal", now);
@@ -819,7 +819,9 @@ public sealed partial class DeathHandler : IDisposable
                 return relines ? BeginFight(session, now) : Enter("heal", now);
             }
 
-            _inner = _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
+            _inner = session.State.Policy.Role.Attack == RoleAttack.Swing
+                ? new OwnPassLeg(_spells, _buff, _log)
+                : _factory(_kit, _spells, _buff, _fight, null, _log, _arrivalSeconds, false, FightStages.Buffs); // no walk: the inner fight disposes the walk it is given, and the ground's walk is the fight's
         }
 
         var inner = _inner;

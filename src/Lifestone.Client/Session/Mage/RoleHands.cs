@@ -24,6 +24,9 @@ public static class RoleHands
     /// <summary>The slots of the main hand: one item holds one of them at a time (ACE Creature_Equipment.cs 166 <c>GetEquippedMainHand</c> @95ef426d).</summary>
     internal const uint MainHand = (uint)(EquipMask.MeleeWeapon | EquipMask.MissileWeapon | EquipMask.Held | EquipMask.TwoHanded);
 
+    /// <summary>The slots of both hands: <see cref="MainHand"/> and the shield's.</summary>
+    internal const uint BothHands = MainHand | ShieldSlot;
+
     /// <summary>The combat mode the role fights in.</summary>
     /// <param name="role">The role.</param>
     public static CombatMode FightMode(CharacterRole role)
@@ -42,20 +45,20 @@ public static class RoleHands
             : HeldCaster.Held(state);
     }
 
+    /// <summary>False for a role that swings while its main hand holds no weapon though one is held, so a swap for a cast is open or was cut. An empty hand with nothing to fill it is what the character has.</summary>
+    /// <param name="state">The read model.</param>
+    public static bool Settled(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.Attack != RoleAttack.Swing || Armed(state) || !HoldsWeapon(state);
+    }
+
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
     /// <param name="state">The read model.</param>
     public static string Names(GameState state)
     {
         var names = SelfEquipJudge.Worn(state).Where(p => (p.Location & (MainHand | ShieldSlot)) != 0).OrderBy(p => (p.Location & ShieldSlot) != 0).Select(p => $"'{p.Name}'").ToList();
         return names.Count == 0 ? "nothing" : string.Join(" and ", names);
-    }
-
-    /// <summary>The weapon and the shield in the hands in a player's words, <c>the Academy Dirk and the Round Shield</c>, or null when they hold neither.</summary>
-    /// <param name="state">The read model.</param>
-    public static string? InWords(GameState state)
-    {
-        var names = SelfEquipJudge.Worn(state).Where(p => (p.Location & (OneHanded | ShieldSlot)) != 0).OrderBy(p => (p.Location & ShieldSlot) != 0).Select(p => "the " + p.Name).ToList();
-        return names.Count == 0 ? null : string.Join(" and ", names);
     }
 
     /// <summary>The one-handed melee weapons and the shields a role that swings holds, in its packs and in its hands.</summary>

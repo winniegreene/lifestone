@@ -460,6 +460,10 @@ public sealed class PackLayout
         return list;
     }
 
+    /// <summary>The pack a piece out of the hands goes into: the main pack while it has a free slot, else the first side pack with one; 0 when every pack is full.</summary>
+    /// <param name="state">The read model.</param>
+    public static uint PackWithRoom(GameState state) => PackView.MainPackFree(state) > 0 ? state.Self.Guid : SidePacks(state).FirstOrDefault(p => p.Free > 0).Guid;
+
     /// <summary>The ordinary items the player holds in the main pack and the side packs (not the side packs and foci themselves, not the worn items), with their containers.</summary>
     public static List<PackItem> Items(GameState state)
     {

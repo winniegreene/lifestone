@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Data.Magic;
@@ -27,10 +28,15 @@ public sealed class WornMemory
     /// <summary>The set as the checkpoint keeps it.</summary>
     public List<WornEntry> Entries() => [.. _set.Select(p => new WornEntry(p.Key, p.Value))];
 
-    /// <summary>Replaces the set with what <paramref name="state"/> wears now (the casters left out).</summary>
+    /// <summary>Replaces the set with what <paramref name="state"/> wears now (the casters left out). Nothing is taken while the hands are swapped for a cast, so a swap that was cut is never remembered as the character's gear.</summary>
     public void Snapshot(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (HandsAside.Open(state) || !RoleHands.Settled(state))
+        {
+            return;
+        }
+
         _set.Clear();
         foreach (var e in state.Self.Inventory.Equipped)
         {
@@ -353,6 +359,11 @@ public sealed class WornRestorer
             if (!place.Held || place.Kind == InventoryPlaceKind.Equipped || !_tried.Add(guid) || !state.Objects.TryGet(guid, out var o))
             {
                 continue;
+            }
+
+            if (!_memoryOnly && state.Policy.Role.Attack == RoleAttack.Swing && (location & RoleHands.BothHands) != 0)
+            {
+                continue; // (4) fills the hands, and empties them of a caster first
             }
 
             var candidate = SelfEquipJudge.CandidateOf(state, o);

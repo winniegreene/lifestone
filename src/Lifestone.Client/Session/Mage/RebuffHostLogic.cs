@@ -478,7 +478,7 @@ public sealed class RebuffHostLogic : IDisposable
     {
         _ledger = ArmourBuffLedger.For(session.State);
         _cycle = BuffPasses.Pass(session, _spells!, _options, _log, _cycleStore, _profile);
-        _driver = new RebuffDriver(_cycle, session.Actions, session, _options, _log, Fighter.CasterSwap.ForCharacter(_characterName, session.Actions, session.State, _log)); // M4 P5a C1b: a fighter swaps its weapon for the caster around a pass; the mage gets none. Made enabled: the host's switch (_want) sets it on every tick.
+        _driver = new RebuffDriver(_cycle, session.Actions, session, _options, _log); // Made enabled: the host's switch (_want) sets it on every tick.
         _notices = new RebuffPassNotices(_driver, _cycle, _options.RebuffMarginSeconds, _notice ?? LifestoneNotices.ChatSink(session));
     }
 

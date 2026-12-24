@@ -12,13 +12,14 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed class CharacterPolicy
 {
-    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null, BuffBotProfile? buffBotWord = null)
+    private CharacterPolicy(AutopilotPlaysAs playsAs, bool enduranceForCoordination, ClimberLooks.ClimberLook? look, bool cheatFree, bool banksWithBuffBot, LootFloors? lootFloors = null, BuffBotProfile? buffBotWord = null, bool ownBuffs = true)
     {
         var ladder = playsAs != AutopilotPlaysAs.Other;
         var mage = playsAs == AutopilotPlaysAs.Climber;
         PlaysAs = playsAs;
         Role = CharacterRole.Of(playsAs);
         BuffBotRound = buffBotWord ?? Role.BuffBotRound;
+        NoOwnBuffs = ownBuffs ? null : $"no buff pass of its own: the settings file says {AutopilotSettingsFile.OwnBuffsKey} = off";
         LootFloors = lootFloors;
         BanksWithBuffBot = ladder && banksWithBuffBot;
         EnduranceForCoordination = enduranceForCoordination;
@@ -43,7 +44,7 @@ public sealed class CharacterPolicy
     public static CharacterPolicy Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord) { PullRest = RestOf(settings) };
+        return new CharacterPolicy(settings.PlaysAs, settings.EnduranceForCoordination, settings.Look, settings.CheatFree, settings.BanksWithBuffBot, settings.LootFloorsOf(), settings.BuffBotWord, settings.OwnBuffs) { PullRest = RestOf(settings) };
     }
 
     private static RoleRest? RestOf(AutopilotSettings settings)
@@ -124,6 +125,9 @@ public sealed class CharacterPolicy
 
     /// <summary>The round the character asks the buff bot for: its file's <c>buff_bot_word</c>, else its role's (<see cref="CharacterRole.BuffBotRound"/>). <c>--autopilot-buff-bot-word</c> overrides both (<see cref="AutopilotOptions.BuffBotProfile"/>).</summary>
     public BuffBotProfile BuffBotRound { get; }
+
+    /// <summary>Null for a character that casts buffs of its own: what the bot's round does not hold, and every line without him. Else why it casts none, for the log (its file's <c>own_buffs</c>), and each place that begins a pass passes it over.</summary>
+    public string? NoOwnBuffs { get; }
 
     /// <summary>
     /// The scenarios that act for a mage (the gear and cast-facts character check, the recall-home host) act for her as they do for BSD Mage, with the caster swap left out where she holds no swap kit; any other character (the fighters have their own

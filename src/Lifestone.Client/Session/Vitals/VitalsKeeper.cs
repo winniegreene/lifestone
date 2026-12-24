@@ -230,7 +230,7 @@ public sealed partial class VitalsKeeper
     /// <param name="spells">The SpellTable's spells (<c>SpellTableData.Spells</c>): the utility lines' power, school and cost.</param>
     /// <param name="options">The keeper's options.</param>
     /// <param name="log">The log.</param>
-    /// <param name="swap">The fighter's caster swap (<see cref="CasterSwap.ForCharacter"/>), or null: with it the keeper's casts run inside one swap (In, the casts, Out) instead of <c>cast=needs-swap</c> (<c>TODO(m4-keeper-swap)</c>, closed).</param>
+    /// <param name="swap">The fighter's caster swap (<see cref="CasterSwap.InTheField"/>), or null: with it the keeper's casts run inside one swap (In, the casts, Out) instead of <c>cast=needs-swap</c> (<c>TODO(m4-keeper-swap)</c>, closed).</param>
     public VitalsKeeper(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, VitalsOptions options, ILogSink log, CasterSwap? swap = null)
     {
         _swap = swap;

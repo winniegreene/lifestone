@@ -201,7 +201,7 @@ public sealed class ArmourBuffLedger
         return state.Objects.TryGet(guid, out piece) && (piece.ItemType & ArmourOrClothing) != 0 && !Unenchantable(state, guid);
     }
 
-    /// <summary>The worn pieces an armour line is charged for (<see cref="Takes"/>).</summary>
+    /// <summary>The worn pieces an armour line is charged for (<see cref="Takes"/>). Not a shield: it lies in the pack while a caster is in the hand (<see cref="Fighter.CasterSwap"/>).</summary>
     /// <param name="state">The session's read model.</param>
     public int PiecesCharged(GameState state)
     {
@@ -210,7 +210,7 @@ public sealed class ArmourBuffLedger
         var count = 0;
         for (var i = 0; i < equipped.Count; i++)
         {
-            count += Takes(state, equipped[i].Guid, out _) ? 1 : 0;
+            count += (equipped[i].Location & (uint)EquipMask.Shield) == 0 && Takes(state, equipped[i].Guid, out _) ? 1 : 0;
         }
 
         return count;

@@ -202,7 +202,7 @@ public sealed partial class HarmHealRun : StationLeg
             yield break;
         }
 
-        var swap = CasterSwap.ForCharacter(Context.Character, S.Actions, S.State, Context.Log);
+        var swap = CasterSwap.InTheField(S.Actions, S.State, FighterTemplate.ForName(Context.Character), Context.Log);
         if (swap is not null)
         {
             // The fighters' kit holds 2 Handy Healing Kits and 5 Potions of Healing; the hunts and heals of earlier stations use them, so the station grants what it needs (an item, D23) and says so.
