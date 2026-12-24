@@ -2,6 +2,7 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Tests.Shared.Net;
 using Xunit.Abstractions;
 
@@ -196,6 +197,82 @@ public sealed class SwordsmanOwnBuffsTests(ITestOutputHelper output)
         var own = CharacterRole.Fighter.Buffs.Lines.Where(l => l.IsBuff).Select(l => l.Name).Where(n => !round || sword.Lines.All(b => b.Line != n)).ToList();
         Assert.Equal(own.Concat(ArmourLines).Order(), t.CastLines.Order());
         Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
+    }
+
+    /// <summary>The same pass through each of its callers: the station at home and in the ground, the driver that keeps a player's lines up, and the death's rebuff.</summary>
+    [Theory]
+    [InlineData("station")]
+    [InlineData("driver")]
+    [InlineData("death")]
+    public void Every_caller_of_the_pass_swaps_his_hands_the_same_way(string caller)
+    {
+        var t = new SwordsmanPassRig { Options = new BuffOptions { DriverUnattended = true } };
+        var log = t.R.H.Log;
+        var ended = false;
+        switch (caller)
+        {
+            case "station":
+                var station = new BuffScenario(GearKit.Bare, t.Caster.Table, t.Options, log, endSession: false, noGrant: true) { EndPass = BuffEndPass.Driver };
+                ended = t.While(now => station.Step(t.View, now) == ScenarioStatus.Running);
+                output.WriteLine($"{station.Stage} {station.Failure} {station.VerdictFields()}");
+                Assert.Equal("done", station.Stage);
+                Assert.Contains("swapped=yes swap_s=", station.VerdictFields(), StringComparison.Ordinal);
+                break;
+            case "driver":
+                var driver = new RebuffDriver(t.Pass(), t.View.Actions, t.View, t.Options, log);
+                ended = t.While(now =>
+                {
+                    driver.Tick(now);
+                    return driver.LastResult is null;
+                });
+                output.WriteLine($"{driver.LastResult?.Fields} {driver.LastFailure}");
+                break;
+            default:
+                using (var leg = new OwnPassLeg(t.Caster.Table, t.Options, log))
+                {
+                    ended = t.While(now => leg.Step(t.View, now) == ScenarioStatus.Running && leg.Stage != "place");
+                    Assert.True(leg.BuffsAllUp, leg.Failure);
+                }
+
+                break;
+        }
+
+        Assert.True(ended);
+        Assert.Equal([.. In, .. Out], t.Moves);
+        Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
+        Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
+        Assert.Empty(t.Pass().RebuffDue(t.Now, 300));
+    }
+
+    /// <summary>He dies with the wand in his hand and half his lines cast: at the lifestone the weapon and the shield come back first, then the rebuff casts what the death took and not the armour lines, which stand on the items.</summary>
+    [Fact]
+    public void A_death_in_the_middle_of_the_pass_is_followed_by_a_pass_for_what_the_death_took()
+    {
+        var t = new SwordsmanPassRig();
+        var pass = t.Pass();
+        Assert.True(pass.Start(t.Now));
+        var last = ArmourLines.Last();
+        Assert.True(t.While(now => pass.Step(now) == BuffStatus.Running && !t.CastLines.Contains(last)));
+        Assert.Equal("Training Wand", t.Hands.Hands);
+        var before = t.CastLines.Count;
+        var memory = new WornMemory();
+        memory.Snapshot(t.State);
+        Assert.Empty(memory.Set);
+
+        t.R.Server((p, s) => AceM3Writers.MagicPurgeEnchantments(p, s));
+        t.R.CombatModeIs(CombatModes.NonCombat);
+        t.Tick();
+        Assert.True(t.State.Self.Qualities.Enchantments.IsDefaultOrEmpty);
+        Start(t);
+        Assert.Equal(Armed, t.Hands.Hands);
+        using var leg = new OwnPassLeg(t.Caster.Table, t.Options, t.R.H.Log);
+        Assert.True(t.While(now => leg.Step(t.View, now) == ScenarioStatus.Running && leg.Stage != "place"));
+
+        output.WriteLine($"{before} casts before, after: {string.Join(", ", t.CastLines.Skip(before))}");
+        Assert.True(leg.BuffsAllUp, leg.Failure);
+        Assert.Equal(CharacterRole.Fighter.Buffs.Lines.Where(l => l.IsBuff).Select(l => l.Name).Order(), t.CastLines.Skip(before).Order()); // his own lines once, and each armour line at the shield alone
+        Assert.Equal(ArmourLines.Order(), t.ShieldLines.Order());
+        Assert.Equal(Armed, t.Hands.Hands);
     }
 
     private const string Armed = "Academy Dirk + Round Shield";
