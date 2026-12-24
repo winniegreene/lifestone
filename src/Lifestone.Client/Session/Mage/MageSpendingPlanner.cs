@@ -291,7 +291,7 @@ public static class MageSpendingPlanner
     /// <param name="healthFloor">The climber's health floor (<see cref="ClimberHealthRule"/>): the Max Health and Endurance ranks bought BEFORE the shares and after the Strength floor, listed after it as <see cref="StatTarget.Floor"/> targets; each stat's pool share buys on
     /// from the floor's rank. Null (the default): no floor. What the total left after the Strength floor cannot pay is bought as far as it goes.</param>
     /// <param name="push">Skills the magic skills' share raises first, in order, each to its ranks (<see cref="BuffReach.Push"/>), as far as the share pays, and listed first in it; the health floor and every other share stand. Null: no push.</param>
-    /// <param name="cap">The cap on each attribute and Max Health (<see cref="StatCap"/>); what a capped stat leaves goes to the four magic skills and Max Mana. Null (the default): no cap.
+    /// <param name="cap">The cap on each attribute and Max Health (<see cref="StatCap"/>); what a capped stat leaves goes to the split's <see cref="SpendSplit.Rest"/> (the mage's four magic skills and Max Mana). Null (the default): no cap.
     /// Each stat's limit is <see cref="StatCap.Limit"/> (the 5% aim for Max Health and Endurance, the 10% line for every other attribute).</param>
     /// <param name="strengthCureRanks">The Strength ranks the floor keeps whatever the cap says (<see cref="StrengthFloor.CureWant"/>: the least that brings a load she cannot run under back under the run line), as far as the total pays. The one case a floor
     /// passes the cap; the spend names it each time. 0 (the default): the cap wins everywhere.</param>
@@ -305,13 +305,15 @@ public static class MageSpendingPlanner
     /// (<paramref name="spentByStat"/>) is under <see cref="SkillFloor.FloorXp"/> of the experience earned is raised to the first rank whose cost is at or over it, from the ranks a floor or a before-shares target already gives it, in
     /// <see cref="SkillFloor.Order"/>, as far as the total pays (<see cref="SpendingPlan.SkillFloors"/>). Null (the default): none.</param>
     /// <param name="loyaltyShare">Budget up to 2% of lifetime XP for trained Loyalty in the skill pass.</param>
-    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null, bool loyaltyShare = false)
+    /// <param name="split">Another role's split (<see cref="CharacterRole.Split"/>), in place of <paramref name="shares"/> and <paramref name="build"/>. Null (the default): theirs (<see cref="SpendSplit.Of"/>).</param>
+    /// <param name="earned">The experience earned, of which the caps and the floors are parts, where <paramref name="totalXp"/> is not that (<see cref="SpendSplit.CountsFreeRanks"/>). Null (the default): <paramref name="totalXp"/>.</param>
+    public static SpendingPlan Compute(XpTableData table, ulong totalXp, IReadOnlyCollection<uint>? untrained = null, MageShares? shares = null, MageBuild build = MageBuild.Gate126, int strengthFloorRanks = 0, HealthBuy? healthFloor = null, IReadOnlyList<SkillPush>? push = null, StatCap? cap = null, int strengthCureRanks = 0, IReadOnlyList<StatTarget>? beforeShares = null, IReadOnlyDictionary<(MageStatKind Kind, uint Id), ulong>? spentByStat = null, bool everyAttribute = false, IReadOnlyList<StatTarget>? skillFloor = null, bool loyaltyShare = false, SpendSplit? split = null, ulong? earned = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegative(strengthFloorRanks);
         ArgumentOutOfRangeException.ThrowIfNegative(strengthCureRanks);
-        var earned = totalXp; // M6 7 finish: the caps are shares of all the experience earned, whatever the floors take off the top
-        var capMax = cap?.Max(totalXp) ?? ulong.MaxValue; // the most Strength (as every attribute but Endurance) may have cost
+        var whole = earned ?? totalXp; // the caps are parts of all the experience earned, whatever the floors take off the top
+        var capMax = cap?.Max(whole) ?? ulong.MaxValue; // the most Strength (as every attribute but Endurance) may have cost
         var attributes = table.AttributeXpList;
         var floorRanks = Math.Min(strengthFloorRanks, attributes.Count - 1);
         var cureRanks = Math.Min(strengthCureRanks, floorRanks);
@@ -370,11 +372,11 @@ public static class MageSpendingPlanner
         ulong attributeFloorXp = 0, floorEach = 0;
         if (everyAttribute && cap is not null)
         {
-            floorEach = AttributeFloor.FloorXp(cap, earned);
+            floorEach = AttributeFloor.FloorXp(cap, whole);
             foreach (var (id, name) in AttributeFloor.Attributes)
             {
                 var from = Math.Min(Before(MageStatKind.Attribute, id), attributes.Count - 1);
-                var want = Math.Min(floorEach, cap.Limit(MageStatKind.Attribute, id, earned));
+                var want = Math.Min(floorEach, cap.Limit(MageStatKind.Attribute, id, whole));
                 var r = from;
                 while (r + 1 < attributes.Count && attributes[r + 1] <= want && attributes[r + 1] - (ulong)attributes[from] <= totalXp - attributeFloorXp)
                 {
@@ -393,10 +395,10 @@ public static class MageSpendingPlanner
 
         var skillFloors = new List<StatTarget>();
         ulong skillFloorXp = 0, skillEach = 0;
-        ulong? loyaltyBudget = loyaltyShare && skillFloor is not null ? earned / 50 : null;
+        ulong? loyaltyBudget = loyaltyShare && skillFloor is not null ? whole / 50 : null;
         if (skillFloor is not null)
         {
-            skillEach = SkillFloor.FloorXp(earned);
+            skillEach = SkillFloor.FloorXp(whole);
             ulong SpentOn(uint id) => spentByStat?.GetValueOrDefault((MageStatKind.Skill, id)) ?? 0;
             foreach (var s in SkillFloor.Order(skillFloor.Where(s => s.Kind == MageStatKind.Skill), SpentOn))
             {
@@ -427,54 +429,16 @@ public static class MageSpendingPlanner
         }
 
         int Planned(StatTarget t) => Math.Max(Before(t.Kind, t.Id), attributeFloors.Concat(skillFloors).Where(f => f.Kind == t.Kind && f.Id == t.Id).Select(f => f.Ranks).DefaultIfEmpty(0).Max());
-        var split = shares ?? MageShares.D19;
+        split ??= SpendSplit.Of(shares ?? MageShares.D19, build);
         var left = untrained ?? [];
-        var magic = new StatTarget[][]
-        {
-            new[]
-            {
-                Skill(MageTemplate.WarMagic, specialized: true),
-                Skill(MageTemplate.LifeMagic, specialized: build == MageBuild.Traditional),
-                Skill(MageTemplate.CreatureEnchantment, specialized: false),
-                Skill(MageTemplate.ItemEnchantment, specialized: false),
-            }.Where(t => !left.Contains(t.Id)).ToArray(),
-            [
-                new(MageStatKind.Attribute, MageTemplate.Focus, "Focus", false, 0),
-                new(MageStatKind.Attribute, MageTemplate.Self, "Self", false, 0),
-            ],
-            left.Contains(MageTemplate.ManaConversion) ? [] : [Skill(MageTemplate.ManaConversion, specialized: false)],
-            [new(MageStatKind.Vital, MageTemplate.MaxMana, "Max Mana", false, 0)],
-        };
-
-        var pool = new List<StatTarget>
-        {
-            new(MageStatKind.Attribute, MageTemplate.Strength, "Strength", false, 0),
-            new(MageStatKind.Attribute, MageTemplate.Endurance, "Endurance", false, 0),
-            new(MageStatKind.Attribute, MageTemplate.Coordination, "Coordination", false, 0),
-            new(MageStatKind.Attribute, MageTemplate.Quickness, "Quickness", false, 0),
-            new(MageStatKind.Vital, MageTemplate.MaxHealth, "Max Health", false, 0),
-            new(MageStatKind.Vital, MageTemplate.MaxStamina, "Max Stamina", false, 0),
-        };
-        if (build == MageBuild.Gate126)
-        {
-            pool.Add(Skill(MageTemplate.MeleeDefense, specialized: true)); // the traditional mage has none: the pool shares over the stats that remain
-        }
-
-        pool.AddRange(MageTemplate.CreationTrained.Select(id => Skill(id, specialized: false)));
-        pool.AddRange(MageTemplate.TrainedLater.Where(id => !MageTemplate.IsMagicPlanSkill(id)).Select(id => Skill(id, specialized: false)));
-        pool.RemoveAll(p => split.WeightOf(p.Kind, p.Id) == 0); // D126 (b): a stat this mage gains nothing from is left out of the plan, so it is never raised
+        var groups = split.Groups.Select(g => g.Stats.Where(t => t.Kind != MageStatKind.Skill || !left.Contains(t.Id)).ToArray()).ToArray();
+        var pool = split.Pool;
         var runCap = split.RunCap?.CapRanks(table);
-        if (runCap is not null && pool.FindIndex(IsRun) is var run and > 0)
-        {
-            var target = pool[run];
-            pool.RemoveAt(run);
-            pool.Insert(0, target); // D126 (b): the capped stat first in the pool, so what its cap leaves rolls on to the stats after it, not into the remainder
-        }
 
         ulong outside = 0;
         if (spentByStat is not null)
         {
-            var shared = magic.SelectMany(g => g).Concat(pool).Select(t => (t.Kind, t.Id)).ToHashSet();
+            var shared = groups.SelectMany(g => g).Concat(pool.Select(p => p.Stat)).Select(t => (t.Kind, t.Id)).ToHashSet();
             foreach (var (stat, xp) in spentByStat)
             {
                 if (shared.Contains(stat))
@@ -496,23 +460,23 @@ public static class MageSpendingPlanner
         }
 
         var shareList = new List<Share>();
-        ulong magicXp = 0;
-        for (var g = 0; g < magic.Length; g++)
+        ulong groupsXp = 0;
+        for (var g = 0; g < groups.Length; g++)
         {
-            var percent = (ulong)split.MagicPercents[g];
-            var xp = (totalXp / 100 * percent) + (totalXp % 100 * percent / 100);
-            magicXp += xp;
-            shareList.Add(new Share(xp, magic[g]));
+            var part = (ulong)split.Groups[g].PerThousand;
+            var xp = (totalXp / 1000 * part) + (totalXp % 1000 * part / 1000);
+            groupsXp += xp;
+            shareList.Add(new Share(xp, groups[g]));
         }
 
-        var poolXp = totalXp - magicXp;
-        var weightSum = (ulong)pool.Sum(p => split.WeightOf(p.Kind, p.Id));
+        var poolXp = totalXp - groupsXp;
+        var weightSum = (ulong)pool.Sum(p => p.Weight);
         ulong given = 0;
         for (var i = 0; i < pool.Count; i++)
         {
-            var one = i == pool.Count - 1 ? poolXp - given : poolXp / weightSum * (ulong)split.WeightOf(pool[i].Kind, pool[i].Id);
+            var one = i == pool.Count - 1 ? poolXp - given : poolXp / weightSum * (ulong)pool[i].Weight;
             given += one;
-            shareList.Add(new Share(one, [pool[i]]));
+            shareList.Add(new Share(one, [pool[i].Stat]));
         }
 
         var targets = new List<StatTarget>();
@@ -537,7 +501,7 @@ public static class MageSpendingPlanner
         var sharesFrom = targets.Count; // the cap's sinks are the shares' targets, never a floor's or a before-shares one
 
         ulong carried = 0;
-        ulong freed = 0; // M6 7 finish: under a cap, what each share leaves goes to the magic skills and Max Mana, not on down the shares
+        ulong freed = pool.Count == 0 ? poolXp : 0; // under a cap, what each share leaves goes to the split's rest, not on down the shares (with no pool, the groups' rounding too)
         ulong spent = floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
         foreach (var share in shareList)
         {
@@ -571,7 +535,7 @@ public static class MageSpendingPlanner
                 for (var i = 0; i < stats.Length; i++)
                 {
                     var list = stats[i].XpList(table);
-                    if (ranks[i] + 1 >= list.Count || (runCap is { } runRanks && IsRun(stats[i]) && ranks[i] >= runRanks) || (cap is not null && list[ranks[i] + 1] > cap.Limit(stats[i].Kind, stats[i].Id, earned)))
+                    if (ranks[i] + 1 >= list.Count || (runCap is { } runRanks && IsRun(stats[i]) && ranks[i] >= runRanks) || (cap is not null && list[ranks[i] + 1] > cap.Limit(stats[i].Kind, stats[i].Id, whole)))
                     {
                         continue;
                     }
@@ -604,7 +568,7 @@ public static class MageSpendingPlanner
 
         if (cap is not null)
         {
-            var sinks = Enumerable.Range(sharesFrom, targets.Count - sharesFrom).Where(i => !targets[i].Floor && (magic[0].Any(m => m.Id == targets[i].Id && targets[i].Kind == MageStatKind.Skill) || (targets[i].Kind == MageStatKind.Vital && targets[i].Id == MageTemplate.MaxMana))).ToArray();
+            var sinks = Enumerable.Range(sharesFrom, targets.Count - sharesFrom).Where(i => split.Rest.Contains((targets[i].Kind, targets[i].Id))).ToArray();
             while (sinks.Length > 0)
             {
                 var best = -1;
@@ -632,8 +596,6 @@ public static class MageSpendingPlanner
         var total = totalXp + floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
         return new SpendingPlan(targets, total, spent, total - spent) { AttributeFloors = attributeFloors, AttributeFloorXp = floorEach, SkillFloors = skillFloors, SkillFloorXp = skillEach, LoyaltyBudget = loyaltyBudget };
     }
-
-    private static StatTarget Skill(uint id, bool specialized) => new(MageStatKind.Skill, id, MageTemplate.SkillName(id), specialized, 0);
 
     private static bool IsRun(StatTarget t) => t.Kind == MageStatKind.Skill && t.Id == MageTemplate.Run;
 }

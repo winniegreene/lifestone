@@ -257,7 +257,7 @@ public sealed partial class ResupplyRun
             return; // the climber's plan only
         }
 
-        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
+        var need = FociPlan.Next(ground, ScrivenerCatalog.Default, q, w => GearInventory.CountOf(S.State, [], w), Memory.FociRefused, out var why, S.State.Policy.Role); // M6 7 AX: a focus is a type-2 entry beside the side packs, which ScrollsHeld does not read
         if (need is null)
         {
             Log(Text($"foci: not due: {why}"));
@@ -299,7 +299,7 @@ public sealed partial class ResupplyRun
     {
         var q = S.State.Self.Qualities;
         var book = S.State.Self.Spellbook;
-        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, ground.Key, S.State) is not { } rung)
+        if (!book.IsKnown || ScrivenerLearnPlan.RungOf(LadderLoader.For(S.State.Policy.Role), ground.Key, S.State) is not { } rung)
         {
             return; // PlanLines logged why
         }
@@ -448,7 +448,7 @@ public sealed partial class ResupplyRun
     {
         var lines = new List<LearnLine>();
         var q = S.State.Self.Qualities;
-        var ladder = LadderLoader.WarMage;
+        var ladder = LadderLoader.For(S.State.Policy.Role);
         if (ScrivenerLearnPlan.RungOf(ladder, ground.Key, S.State) is not { } rung)
         {
             Log(Text($"learn: plan: no rung of the ladder '{ladder.Key}' names the ground {ground.Key}, and the ladder does not build this character: the ground's own list only"));

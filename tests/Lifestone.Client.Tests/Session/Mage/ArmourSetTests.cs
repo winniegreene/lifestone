@@ -19,7 +19,7 @@ public sealed class ArmourSetTests
     private const uint Hauberk = 33597, Leggings = 33601, Helm = 33607, Gauntlets = 33606, Sollerets = 33605, Robe = 40439, Trinket = 41513;
     private const int FreshBurden = 2_460, CoatAndBoots = 1_020;
 
-    /// <summary>The plate set: kept in the quest file under <see cref="ArmourSet.PlateOffBlock"/> since the owner's order of 2026-11-12 (leather, <c>LeatherSetTests</c>); the rules below are the plate form's, kept for the block's return.</summary>
+    /// <summary>The plate set, the swordsman's first armour (<see cref="CharacterRole.ArmourBlock"/>): the rules below are the plate form's.</summary>
     private static ArmourSet Plate => ArmourSet.OfBlock("pathwarden", ArmourSet.PlateOffBlock)!;
 
     // ------------------------------------------------------------------------------------------------ the quest file's block

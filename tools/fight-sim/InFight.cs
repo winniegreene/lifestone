@@ -215,7 +215,7 @@ internal sealed class FoeFight
     /// <summary>Its health regained each 5 s heartbeat (Commands.RegenPerTick).</summary>
     public required double HealthPerTick { get; init; }
 
-    /// <summary>Its stamina regained each heartbeat (ACE's VitalHeartBeat on it, from empty).</summary>
+    /// <summary>Its stamina regained each heartbeat (<see cref="Economy.RegenPerTick"/>).</summary>
     public required double StaminaPerTick { get; init; }
 
     /// <summary>Her casts' flights to it from <see cref="KillEnds.Distance"/>.</summary>
@@ -240,24 +240,9 @@ internal sealed class FoeFight
             seconds > 0 ? strike.MeanPerCast * strike.CastChance / seconds : 0, 1 - resist, monster.GetResistanceMod(ResistanceType.HealthDrain), monster.GetResistanceMod(ResistanceType.StaminaDrain));
         return new FoeFight
         {
-            Monster = monster, Rules = rules, Strike = strike, Log = BlowLog.Of(blows), HealthPerTick = Commands.RegenPerTick(monster), StaminaPerTick = PerTick(monster, monster.Stamina),
+            Monster = monster, Rules = rules, Strike = strike, Log = BlowLog.Of(blows), HealthPerTick = Commands.RegenPerTick(monster), StaminaPerTick = Economy.RegenPerTick(monster, monster.Stamina),
             Ends = KillEndsOn.Of(her.Her, monster, her.Ends), Plan = plan,
         };
-    }
-
-    private static double PerTick(Creature monster, CreatureVital vital)
-    {
-        var saved = vital.Current;
-        monster.UpdateVital(vital, 1);
-        const int Ticks = 12;
-        for (var i = 0; i < Ticks; i++)
-        {
-            monster.VitalHeartBeat(vital);
-        }
-
-        var gained = (double)(vital.Current - 1) / Ticks;
-        monster.UpdateVital(vital, saved);
-        return gained;
     }
 }
 

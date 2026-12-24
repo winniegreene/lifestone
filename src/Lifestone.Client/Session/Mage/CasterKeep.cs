@@ -59,7 +59,7 @@ public readonly record struct CasterKeepVerdict(uint Guid, string Name, string? 
 /// <item>a caster with a useful great cantrip (<see cref="CantripRoom.IsUsefulGreatPiece(GameState, uint, Func{uint, string}, CantripPlan, Action{string}, string)"/>);</item>
 /// <item>for each element the fight's element line uses (the plan's element and every line the fight put in hand this session, <see cref="ElementsUsed"/>) that she can cast (a level of its bolt line in her book castable at the cast
 /// chance, <see cref="WarSpellData.BoltLineIds"/>), the best caster for that element by the caster score whose wield requirements she meets (<see cref="GearScore.Caster"/>, the judge of that element);</item>
-/// <item>the gear floor's "two casters always" (<see cref="GearFloor.CastersWanted"/>): while fewer usable casters are kept, the best other on the plan's element;</item>
+/// <item>the gear floor's "two casters always" (<see cref="CharacterRole.CastersWanted"/>: one for a swordsman): while fewer usable casters are kept, the best other on the plan's element;</item>
 /// <item>the mana rule's charged spare (<see cref="CasterManaRule"/>: the spare it swaps to is the one holding the most mana);</item>
 /// <item>a caster short of a wield requirement whose score as wielded beats hers over the swap margin (<see cref="SelfEquipJudge.ShortCasters"/>): the experience spend works toward it (<see cref="CasterSpend"/>).</item>
 /// </list>
@@ -138,7 +138,7 @@ public static class CasterKeep
             }
         }
 
-        var verdicts = Choose(facts, elements, floorElement, Score, spend);
+        var verdicts = Choose(facts, elements, floorElement, Score, spend, state.Policy.Role.CastersWanted);
         if (WrenCasters.Active(state))
         {
             // The wielded caster normally claims its element. Keep a better fire implement
@@ -165,7 +165,8 @@ public static class CasterKeep
     /// <param name="floorElement">The element the floor's spare is scored on.</param>
     /// <param name="score">A usable caster's score on an element.</param>
     /// <param name="spend">The spend's targets.</param>
-    public static List<CasterKeepVerdict> Choose(IReadOnlyList<HeldCasterFacts> casters, IReadOnlyList<(string Name, uint Bits)> elements, uint floorElement, Func<uint, uint, double> score, IReadOnlyDictionary<uint, string> spend)
+    /// <param name="wanted">The casters the gear floor holds (<see cref="CharacterRole.CastersWanted"/>).</param>
+    public static List<CasterKeepVerdict> Choose(IReadOnlyList<HeldCasterFacts> casters, IReadOnlyList<(string Name, uint Bits)> elements, uint floorElement, Func<uint, uint, double> score, IReadOnlyDictionary<uint, string> spend, int wanted = GearFloor.CastersWanted)
     {
         ArgumentNullException.ThrowIfNull(casters);
         ArgumentNullException.ThrowIfNull(elements);
@@ -236,17 +237,18 @@ public static class CasterKeep
         }
 
         // the floor counts as GearFloor.CountsAsCaster does: the wielded, a usable one, and one not read yet
-        while (casters.Count(x => kept.ContainsKey(x.Guid) && (x.Wielded || x.Usable || !x.Read)) < GearFloor.CastersWanted)
+        var floor = wanted == 1 ? "the gear floor's one caster (" : "the gear floor's spare (two casters always; ";
+        while (casters.Count(x => kept.ContainsKey(x.Guid) && (x.Wielded || x.Usable || !x.Read)) < wanted)
         {
             if (Best(floorElement, g => kept.ContainsKey(g) || !Free(g), out var spareScore) is { } spare)
             {
-                Keep(spare, string.Create(c, $"the gear floor's spare (two casters always; score {spareScore:0.##} on the element 0x{floorElement:X})"));
+                Keep(spare, string.Create(c, $"{floor}score {spareScore:0.##} on the element 0x{floorElement:X})"));
             }
             else if (Best(floorElement, kept.ContainsKey, out var sameScore) is { } same)
             {
                 // M6 safe load: the floor's spare is the one exception to one caster an element. Else a mage whose casters share one element (the shops' plain wands) would sell her spare at each visit and the floor would buy
-                // it back (GearFloor.Plan buys under CastersWanted)
-                Keep(same, string.Create(c, $"the gear floor's spare (two casters always; score {sameScore:0.##} on the element 0x{floorElement:X}; no caster of another element, so the floor's spare shares one)"));
+                // it back (GearFloor.Plan buys under the number wanted)
+                Keep(same, string.Create(c, $"{floor}score {sameScore:0.##} on the element 0x{floorElement:X}; no caster of another element, so the floor's spare shares one)"));
             }
             else
             {

@@ -182,7 +182,7 @@ public sealed partial class ResupplyRun
         }
 
         long leather = 0;
-        if (LeatherTrip && LeatherSet.Default is { } set)
+        if (LeatherTrip && LeatherSet.For(S.State.Policy.Role) is { } set)
         {
             var (worn, held) = LeatherHeld();
             if (LeatherSwap.Applies(set, worn))
@@ -204,7 +204,7 @@ public sealed partial class ResupplyRun
     internal string? EverySpellKeepReason(WorldObject item) =>
         !EverySpellOn ? null : EverySpellKeep.Reason(S.State, Memory, item, () =>
         {
-            if (_planNeeds.Count == 0 && ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, Context.Dungeon.Key, S.State) is { } rung)
+            if (_planNeeds.Count == 0 && ScrivenerLearnPlan.RungOf(LadderLoader.For(S.State.Policy.Role), Context.Dungeon.Key, S.State) is { } rung)
             {
                 _planNeeds = [.. PlanNeeds(Context.Dungeon, rung)]; // the sale runs before the plan: the plan's lines are read once here, so a plan line is the plan's here too
             }

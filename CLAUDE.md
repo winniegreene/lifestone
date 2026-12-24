@@ -155,7 +155,7 @@ Every brief cites this section instead of restating it. All of these are in forc
   - At most three heavy runs at a time. A slow frame with other builds running is the machine: rerun before blaming
     the code.
 - **Accounts:** automation uses only the accounts `test`, `test-melee`, `test-archer`, `test-tools`, `qwinnie`,
-  `buffbot` and `dora`. Who lives where is the table in [docs/development.md](docs/development.md), "Live tests and
+  `buffbot`, `dora`, `wren` and `hazzard`. Who lives where is the table in [docs/development.md](docs/development.md), "Live tests and
   the live gate".
   - **Baseline, never reset or levelled:** `Lifestone Smoke` and `Lifestone Loopback`.
   - **Gate characters:** `BSD Mage`, `Holtburg Hunter`, `Holtburg Brawler` and `Holtburg Archer` are levelled only by
@@ -163,8 +163,10 @@ Every brief cites this section instead of restating it. All of these are in forc
     and re-creates `BSD Mage`, the Brawler and the Archer at its start (`--fresh-character`), and the new copy purges
     the old one. `Holtburg Hunter` is never re-created.
   - **Climbers, never granted anything:** `Winnie` (on `test`; re-created at each gate the same way, and run alone on
-    `test` after the gate's lanes) and `Qwinnie` (on `qwinnie`; in no gate's lane; only she and her own tools run on
-    that account). A gate above the ladder's reach runs on a character built to the level, never on a climber.
+    `test` after the gate's lanes), `Qwinnie` (on `qwinnie`; in no gate's lane; only she and her own tools run on
+    that account) and `Hazzard` (on `hazzard`; the swordsman, [docs/hazzard.md](docs/hazzard.md); in no gate's lane;
+    only he and his own tools run on that account; a start keeps him while he lives, and only `climb.ps1 -Recreate`
+    deletes him). A gate above the ladder's reach runs on a character built to the level, never on a climber.
   - **The buff bot:** `Koji the Enchanter` (on `buffbot`) is a real character with a granted kit. Only its own
     windowless client and its own tools run on that account, and it is in no gate's lane. A copy of a climber on
     `dora` (`-CopyOf`) visits him as its source does: tells and gives from her own account, never a login to his

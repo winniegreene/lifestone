@@ -59,7 +59,7 @@ public sealed partial class AutopilotScenario
             return;
         }
 
-        var rule = (_ladder ??= LadderLoader.WarMage).BigPack;
+        var rule = (_ladder ??= _options.RoleLadder).BigPack;
         var ground = tally.LastCorpsePosition is { } at && _ground.InLandblocks(at.CellId) ? _ground : null;
         _packHold = BigPackRule.OnDeath(_packHold, rule, ground, tally.AwakeAtDeath(rule.ReachMetres), BigPackRule.BaseMana(session.State.Self.Qualities), out var line);
         if (line is not null)
@@ -71,7 +71,7 @@ public sealed partial class AutopilotScenario
     /// <summary>Before a ladder fight: lifts the hold when her mana has grown, then says whether this fight holds to the first slots.</summary>
     private bool PackHoldOn(IGameSessionView session)
     {
-        _packHold = BigPackRule.Lift(_packHold, (_ladder ??= LadderLoader.WarMage).BigPack, BigPackRule.BaseMana(session.State.Self.Qualities), out var line);
+        _packHold = BigPackRule.Lift(_packHold, (_ladder ??= _options.RoleLadder).BigPack, BigPackRule.BaseMana(session.State.Self.Qualities), out var line);
         if (line is not null)
         {
             _log.Info(LogCategory, line);

@@ -632,6 +632,17 @@ public sealed class LadderLineTests(ITestOutputHelper output)
         Assert.False(AutopilotScenario.EarlierQuestDoneByLater("pathwarden", _ => true)); // a quest that keeps a stamp is never inferred
     }
 
+    /// <summary>The rung is the character's own ladder's: a swordsman's holds the two quests, and a ladder with no such rung infers nothing.</summary>
+    [Fact]
+    public void The_Academy_is_inferred_from_the_quest_rung_of_the_characters_own_ladder()
+    {
+        var his = LadderLoader.For(CharacterRole.Fighter);
+        var groundsOnly = new Ladder(his.Key, his.Name, his.TopLevel, his.PlanCastChance, [.. his.Rungs.Where(r => r.Kind != LadderRungKind.Quest)], his.Sources);
+
+        Assert.True(AutopilotScenario.EarlierQuestDoneByLater("academy-skip", k => k == "pathwarden", his));
+        Assert.False(AutopilotScenario.EarlierQuestDoneByLater("academy-skip", k => k == "pathwarden", groundsOnly));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(3)]

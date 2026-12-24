@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
@@ -18,6 +20,9 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="Start">Each attribute's starting value, by id (<see cref="MageTemplate.Strength"/> to <see cref="MageTemplate.Self"/>).</param>
 public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictionary<uint, uint> Start)
 {
+    /// <summary>The kind of climber it is, whose credits, shares and buffs it grows by: the build file's <c>plays_as</c>, a war mage without one.</summary>
+    public CharacterRole Role { get; init; } = CharacterRole.WarMage;
+
     /// <summary>ACE's bounds on one starting attribute (PlayerFactory.ValidateAttributeCredits, PlayerFactory.cs:622 @95ef426d).</summary>
     public const uint LowestStart = 10, HighestStart = 100;
 
@@ -27,6 +32,7 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 
     /// <summary>
     /// Reads a build file: <c>{"name": "...", "base": "Qwinnie", "start": {"Strength": 10, "Endurance": 10, ...}}</c>. Every attribute must be given; "Willpower" is read as Self (the attribute's retail name).
+    /// <c>"plays_as": "fighter"</c> makes it a swordsman, by the settings file's word (<see cref="AutopilotPlaysAs"/>).
     /// </summary>
     /// <param name="json">The file's text.</param>
     public static CharacterBuild Parse(string json)
@@ -35,6 +41,12 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
         var root = doc.RootElement;
         var name = root.TryGetProperty("name", out var n) ? n.GetString() ?? "a build" : "a build";
         var baseName = root.TryGetProperty("base", out var b) ? b.GetString() : null;
+        var playsAs = AutopilotPlaysAs.Climber;
+        if (root.TryGetProperty(AutopilotSettingsFile.PlaysAsKey, out var plays) && !(Enum.TryParse(plays.GetString(), ignoreCase: true, out playsAs) && playsAs is AutopilotPlaysAs.Climber or AutopilotPlaysAs.Fighter))
+        {
+            throw new FormatException($"the build's {AutopilotSettingsFile.PlaysAsKey} is '{plays}', and a build is a climber or a fighter");
+        }
+
         if (!root.TryGetProperty("start", out var start) || start.ValueKind != JsonValueKind.Object)
         {
             throw new FormatException("a build file needs \"start\": the six starting attributes, e.g. {\"Strength\": 10, \"Endurance\": 100, ...}");
@@ -59,7 +71,7 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
             throw new FormatException("the build's start lacks " + string.Join(", ", missing));
         }
 
-        return new CharacterBuild(name, baseName, values);
+        return new CharacterBuild(name, baseName, values) { Role = CharacterRole.Of(playsAs) };
     }
 
     /// <summary>
@@ -99,6 +111,9 @@ public sealed record CharacterBuild(string Name, string? Base, IReadOnlyDictiona
 /// <param name="Pushes">The buff pushes the plan raised first.</param>
 public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int Credits, IReadOnlyList<uint> Trained, IReadOnlyList<uint> Untrained, HealthBuy Health, int StrengthFloorRanks, IReadOnlyList<SkillPush> Pushes)
 {
+    /// <summary>What the plan leaves out for a build of this kind, by name, for the report that prints it; null: nothing.</summary>
+    public string? Open { get; init; }
+
     /// <summary>The target ranks of a stat, or 0 when the plan does not raise it.</summary>
     /// <param name="kind">The stat's kind.</param>
     /// <param name="id">Its id.</param>
@@ -106,12 +121,14 @@ public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int
 }
 
 /// <summary>
-/// dungeon-fit: a build grown to any level by the climber's own rules, offline. It is the same projection the ladder already makes of the climber (<see cref="SpellPlan"/>'s planned War Magic), for a build of any starting attributes:
+/// dungeon-fit: a build grown to any level by the climber's own rules, offline, whatever its role. It is the same projection the ladder already makes of the war mage (<see cref="SpellPlan"/>'s planned War Magic), for a build of any starting
+/// attributes:
 /// <list type="bullet">
 /// <item>the experience is the XpTable's total for the level;</item>
 /// <item>the credits are what the creation left and the levels' (<see cref="SkillCreditPlan"/>), spent on the climber's order (<see cref="SkillCreditPlan.OrderOf"/>), each skill trained once the credits cover it;</item>
-/// <item>the spend is <see cref="MageSpendingPlanner.Compute"/> with the climber's shares, the ladder's caps, the traditional build, the Strength floor, the health floor bought on her way to the level (<see cref="ClimberHealthRule"/>,
-/// from the build's own Endurance start), and the buff pushes of the skills the plan reaches (<see cref="BuffReach.Push"/>).</item>
+/// <item>the spend is <see cref="MageSpendingPlanner.Compute"/> with the climber's split (<see cref="SpendSplit.At"/>: the traditional build's for a mage), the ladder's caps, the Strength floor, the health floor bought on the way to the
+/// level (<see cref="ClimberHealthRule"/>, from the build's own Endurance start), and the buff pushes of the skills the plan reaches with no buff bot (<see cref="BuffReach.Push"/>, or the split's <see cref="SpendSplit.OwnBuffs"/>);</item>
+/// <item>for a split that counts the creation's free ranks (<see cref="SpendSplit.CountsFreeRanks"/>), those ranks and the live spend's every-attribute and every-skill floors too.</item>
 /// </list>
 /// The live spend (<see cref="XpSpendRule"/>) chases that plan one rank at a time. What it adds and this does not: the running caps of each allocation (a stat is not caught up to its cap in one go), and the Arcane Lore, caster and
 /// recipe rules that read what she holds (<c>TODO(dungeon-fit-build-held-rules)</c>): their experience stays in the shares here.
@@ -127,7 +144,9 @@ public static class BuildGrowth
     /// <param name="strengthWant">The base Strength her load needs (<see cref="StrengthFloor"/>'s want): the floor buys the ranks from the build's start to it.</param>
     /// <param name="knows">Whether she knows a buff line's level (her spell book), for the pushes.</param>
     /// <param name="creditNeeded">Whether a skill the creation's last lines hold is needed (the ladder's own test); null: none of them.</param>
-    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null)
+    /// <param name="bot">The buff bot's profile that covers its lines, for a role that buys its own buffs' ranks. Null: no bot.</param>
+    /// <param name="prices">What its casts cost in mana, for a role that buys its own buffs' ranks (<see cref="SpendSplit.OwnBuffs"/>). Null: that is not known, the experience alone decides, and each push says so.</param>
+    public static GrownBuild Grow(XpTableData table, Ladder ladder, CharacterBuild build, int level, MageTemplate.ClimberCreationPlan creation, int strengthWant, Func<string, int, bool> knows, Func<uint, bool>? creditNeeded = null, BuffBotProfile? bot = null, CastPrices? prices = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(ladder);
@@ -135,12 +154,14 @@ public static class BuildGrowth
         ArgumentNullException.ThrowIfNull(creation);
         ArgumentNullException.ThrowIfNull(knows);
         ArgumentOutOfRangeException.ThrowIfLessThan(level, 1);
+        var role = build.Role;
+        var split = SpendSplit.At(role, level, ladder.StatCap is not null, MageBuild.Traditional);
 
         // The credits: what the creation left and each level's from 2 up (ACE adds the XpTable's entry at each level a gain crosses, Player_Xp.cs:295-296 @95ef426d), spent on the order while they cover its next line.
         var credits = creation.Left + (int)table.SkillCreditsThroughLevel(level, 1);
         var left = credits;
         var trained = new List<uint>();
-        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded))
+        foreach (var line in SkillCreditPlan.OrderOf(creation, creditNeeded, role))
         {
             if (line.Cost > left)
             {
@@ -151,18 +172,52 @@ public static class BuildGrowth
             left -= line.Cost;
         }
 
-        var untrained = MageTemplate.TrainedLater.Where(id => creation.ClassOf(id) is null && !trained.Contains(id)).ToArray();
+        var untrained = split.TrainedLater.Where(id => creation.ClassOf(id) is null && !trained.Contains(id)).ToArray();
         var total = table.XpForLevel(level);
         var health = HealthOnTheWay(table, ladder, build.Start[MageTemplate.Endurance], level);
         var floor = StrengthFloor.Ranks(strengthWant, build.Start[MageTemplate.Strength]);
-        SpendingPlan Plan(IReadOnlyList<SkillPush>? push) => MageSpendingPlanner.Compute(
-            table, total, untrained, MageTemplate.SharesFor(level, ladder.StatCap is not null), MageBuild.Traditional, floor, health, push, ladder.StatCap);
+
+        // What the creation gives for nothing stands before anything is bought, and the live spend's every-attribute and every-skill floors alone raise what no share names: a swordsman's Focus and Self are among it.
+        // A mage's recorded builds rest on a plan without the free ranks and the two floors, which her grown build then says (GrownBuild.Open).
+        var floors = split.CountsFreeRanks;
+        static StatTarget Held(uint skill, bool specialised, int ranks) => new(MageStatKind.Skill, skill, MageTemplate.SkillName(skill), specialised, ranks);
+        StatTarget[] held = !floors ? [] :
+        [
+            .. MageTemplate.CreationTrained.Select(id => Held(id, false, SpendSplit.CreationRanks)),
+            .. creation.Paid.Select(p => p.Class == HeadlessCharacter.SpecializedSkill ? Held(p.Skill, true, 0) : Held(p.Skill, false, SpendSplit.CreationRanks)),
+            .. trained.Select(id => Held(id, false, 0)),
+        ];
+        var free = held.Where(h => h.Ranks > 0).ToDictionary(h => (h.Kind, h.Id), h => (ulong)h.XpList(table)[h.Ranks]);
+        SpendingPlan Plan(IReadOnlyList<SkillPush>? push, StatTarget[] buffs)
+        {
+            var plan = MageSpendingPlanner.Compute(
+                table, total + free.Values.Aggregate(0UL, static (sum, xp) => sum + xp), untrained, strengthFloorRanks: floor, healthFloor: health, push: push, cap: ladder.StatCap,
+                beforeShares: [.. held.Where(h => h.Ranks > 0 && buffs.All(b => b.Id != h.Id)), .. buffs], spentByStat: floors ? free : null, everyAttribute: floors, skillFloor: floors ? held : null, split: split, earned: total);
+            return floors ? plan with { Targets = [.. plan.Targets.GroupBy(t => (t.Kind, t.Id)).Select(g => g.MaxBy(t => t.Ranks)!)] } : plan; // a floor and a share of one stat are two targets, and RanksOf and Qualities read the first
+        }
 
         // The pushes read the skills the plan reaches, as the live spend reads her skills at a level-up.
-        var first = Plan(null);
-        var pushes = BuffReach.Push(Qualities(build, level, total, first, creation, trained), ladder.PlanBuffChance, knows);
-        var plan = pushes.Count > 0 ? Plan(pushes) : first;
-        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes);
+        var plan = Plan(null, []);
+        var q = Qualities(build, level, total, plan, creation, trained);
+        IReadOnlyList<SkillPush> pushes;
+        if (split.OwnBuffs is { } own)
+        {
+            q.IsKnown = true; // a skill of a sheet that is not known reads as nothing (SkillRules.TryBase), its ranks too: a mage's push below is made on such a sheet, and her recorded builds rest on it
+            q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
+            q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
+            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot, prices);
+            plan = pushes.Count == 0 ? plan : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
+        }
+        else
+        {
+            pushes = BuffReach.Push(q, ladder.PlanBuffChance, knows);
+            plan = pushes.Count == 0 ? plan : Plan(pushes, []);
+        }
+
+        return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes)
+        {
+            Open = floors ? null : "TODO(dungeon-fit-build-floors): the plan counts neither the ranks a creation gives for nothing nor the floors of every attribute and every skill",
+        };
     }
 
     /// <summary>
@@ -220,7 +275,7 @@ public static class BuildGrowth
             else if (target.Kind == MageStatKind.Skill)
             {
                 var specialised = creation.ClassOf(target.Id) == HeadlessCharacter.SpecializedSkill;
-                var held = specialised || creation.ClassOf(target.Id) is not null || trained.Contains(target.Id);
+                var held = specialised || creation.ClassOf(target.Id) is not null || trained.Contains(target.Id) || MageTemplate.CreationTrained.Contains(target.Id);
                 q.Skills[target.Id] = new SkillDesc(target.Id, (ushort)target.Ranks, 1, held ? (specialised ? (uint)HeadlessCharacter.SpecializedSkill : (uint)HeadlessCharacter.TrainedSkill) : (uint)HeadlessCharacter.UntrainedSkill, 0, specialised ? SpellPlan.SpecializedInitLevel : 0, 0, 0);
             }
         }

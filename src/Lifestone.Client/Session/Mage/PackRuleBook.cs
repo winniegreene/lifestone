@@ -85,7 +85,8 @@ public sealed record PackRule(string Name, PackClass Class, PackAction Action, s
 /// <param name="Component">The components rule's verdict (<see cref="FociComponents.Judge"/>), or null for no component.</param>
 /// <param name="Shed">True for an empty mana stone beyond the keep (<see cref="PackMemory.Shed"/>, <see cref="ItemManaKeeper"/>).</param>
 /// <param name="WearReview">M6 14 (<c>m6-armour</c>): true for a piece the wear pick keeps for the next visit's review (<see cref="PackMemory.WearReview"/>).</param>
-public readonly record struct PackFacts(uint Wcid, string Name, uint ItemType, int Value, bool Worn = false, bool Attuned = false, bool QuestItem = false, bool Drink = false, bool ContainerInUse = true, bool BuyerTakes = true, PackVerdict? Component = null, bool Shed = false, bool WearReview = false);
+/// <param name="KitInUse">True when the character heals with a healing kit (<see cref="Quartermaster.SaleContext.KitsInUse"/>).</param>
+public readonly record struct PackFacts(uint Wcid, string Name, uint ItemType, int Value, bool Worn = false, bool Attuned = false, bool QuestItem = false, bool Drink = false, bool ContainerInUse = true, bool BuyerTakes = true, PackVerdict? Component = null, bool Shed = false, bool WearReview = false, bool KitInUse = false);
 
 /// <summary>
 /// M6 14 pack rules (the owner, 2026-11-13: a full set of rules for every kind of item that can be in her pack, saying what she does with each; sell what she does not need, to make room). Pure: one verdict per item, its class and rule
@@ -113,6 +114,7 @@ public static class PackRuleBook
         new("side-pack-held", PackClass.Containers, PackAction.Keep, "inside a side pack and not a component, a healing kit or an essence: the sale reads the main pack and, in the side packs, those three kinds alone; the kit pack's and the review pack's pieces stay where the layout put them"),
         new("order-protected", PackClass.Quest, PackAction.Keep, "a rare find (RareItems), or a weenie a standing keep protects (an order fetched or bought it, or the owner keeps it: docs/instructions.md section 4, Pins and keeps): every stack is kept, never offered, dropped for room or banked while the keep stands"),
         new("gear-caster-kept", PackClass.Gear, PackAction.Keep, "a caster her gear rules need (CasterKeep: the wielded, the best for each element she casts, the floor's spare, the charged spare, a useful great cantrip, the spend's target, an unread one): never offered"),
+        new("gear-hands-kept", PackClass.Gear, PackAction.Keep, "for a role that swings, the best weapon and the best shield it may wield, and any not judged yet (RoleHands.Keeps): kept whether its hands hold them or not, so a refused wield, an unanswered appraisal, a pinned piece in the way or a full pack never costs it its weapon"),
         new("work-armor", PackClass.Gear, PackAction.Keep, "tinkering cantrip armor reserved for Wren to wear"),
         new("fire-reserve", PackClass.Gear, PackAction.Keep, "a spare caster reserved for Wren's Fire Rending attempts"),
         new("kept-aside-match", PackClass.KeptAside, PackAction.Keep, "the keep-aside rule matches its appraisal (KeepAsideRule: a useful great cantrip, or the bonus the rule names): worth a look, never offered"),
@@ -140,8 +142,9 @@ public static class PackRuleBook
         new("value-zero-attuned", PackClass.ValueZero, PackAction.Keep, "no value and attuned: ACE refuses its sale (Player_Commerce.cs:275-280) and its drop (Player_Inventory.cs:1389-1393 @95ef426d): it stays"),
         new("value-zero-gear", PackClass.ValueZero, PackAction.Keep, "a piece of gear of no value (a quest set's, such as the Pathwarden's): the gear judge may wear it and the return pass gives it back to its NPC for the reward: kept"),
         new("self-buff-gem", PackClass.ValueZero, PackAction.Keep, "an eternal gem that casts a lasting buff on her (SelfBuffGems: Blackmoor's Favor, +50 natural armour for 24 hours, layered with the others): kept, never sold or dropped, and used at home whenever its spell runs low (the owner, 2026-11-15)"),
-        new("academy-oil", PackClass.ValueZero, PackAction.Keep, "the Oil of Rendering (weenie 12711): its one use is the Training Wand's upgrade (m6-academy-oil), made first at the visit's gear phase; with no Training Wand held it is kept aside, never dropped: ACE refuses its drop (ace_world weenie 12711: Attuned 1, PropertyInt 114, and Bonded 1, PropertyInt 33; Player.HandleActionDropItem refuses an item IsAttunedOrContainsAttuned with WeenieError 0x0426, Player_Inventory.cs:1389-1393 @95ef426d)"),
+        new("academy-oil", PackClass.ValueZero, PackAction.Keep, "the Oil of Rendering (weenie 12711): its one use is a training weapon's upgrade (m6-academy-oil), a Training Wand's made first at the visit's gear phase; with no such weapon held it is kept aside, never dropped: ACE refuses its drop (ace_world weenie 12711: Attuned 1, PropertyInt 114, and Bonded 1, PropertyInt 33; Player.HandleActionDropItem refuses an item IsAttunedOrContainsAttuned with WeenieError 0x0426, Player_Inventory.cs:1389-1393 @95ef426d)"),
         new("value-zero-drop", PackClass.ValueZero, PackAction.Drop, "no value, so no buyer pays for it, and no rule needs it: dropped at the home, a player's own action; ACE leaves it on the ground to rot in 5 minutes (WorldObject_Decay.cs:18, 57-61 @95ef426d)"),
+        new("healing-kits-in-use", PackClass.HealingKits, PackAction.Keep, "Healing is trained, so the vitals keeper heals with it (VitalsKeeper, --heal-chance)"),
         new("healing-kits", PackClass.HealingKits, PackAction.Sell, "no autopilot rule uses a healing kit (her Healing is untrained; she heals by spell and drink): sold to Shopkeeper Renald the Elder (Misc 0x80 in his mask)"),
         new("essences", PackClass.Essences, PackAction.Sell, "a summoning essence: she has no Summoning: sold to Shopkeeper Renald the Elder (Misc 0x80)"),
         new("mana-stones", PackClass.ManaStones, PackAction.Keep, "the mana stones' keep (ItemManaKeeper): charged stones refill her items, and the keep's empty ones capture mana from junk"),
@@ -231,7 +234,7 @@ public static class PackRuleBook
             return Row("self-buff-gem"); // M6 14 (the owner): kept and used, whatever its value
         }
 
-        if (item.Wcid == Scenarios.Journey.ResupplyRun.OilOfRenderingWcid)
+        if (item.Wcid == OilCraft.OilWcid)
         {
             return Row("academy-oil"); // M6 sprint (m6-drop-refused, docs/session.md section 149): run 12, 2026-11-21 18:31:46 UTC: its drop was refused 0x0426 in every run from 9 to 12, once a run
         }
@@ -243,7 +246,7 @@ public static class PackRuleBook
 
         if (name.EndsWith("Healing Kit", StringComparison.OrdinalIgnoreCase))
         {
-            return Row("healing-kits");
+            return Row(item.KitInUse ? "healing-kits-in-use" : "healing-kits");
         }
 
         if (name.Contains(" Essence", StringComparison.OrdinalIgnoreCase))

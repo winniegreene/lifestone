@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
@@ -54,13 +55,20 @@ public sealed record ArmourSet(string Quest, IReadOnlyList<ArmourSetPiece> Piece
     /// <param name="key">The quest's key.</param>
     public static ArmourSet? Of(string key) => OfBlock(key, Block);
 
-    /// <summary>The block the Pathwarden station reads as the armour form.</summary>
+    /// <summary>The set a role's first armour is (<see cref="CharacterRole.ArmourBlock"/> of the Pathwarden quest's file), read once a block, or null when the file has no such block.</summary>
+    /// <param name="role">The role.</param>
+    public static ArmourSet? FirstOf(CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return FirstByBlock.GetOrAdd(role.ArmourBlock, static block => OfBlock("pathwarden", block));
+    }
+
+    private static readonly ConcurrentDictionary<string, ArmourSet?> FirstByBlock = new(StringComparer.Ordinal);
+
+    /// <summary>The block a mage's chest is asked for. The quest file has none under this name, so the chest gives her the robe, and the stop at the buff bot before the chest (<see cref="ArmourForm.BotFirst"/>) does not run.</summary>
     public const string Block = "armour";
 
-    /// <summary>
-    /// The block the plate set is kept under since the owner's order of 2026-11-12 (leather in place of the plate: <see cref="LeatherSet"/>): data nothing reads as the armour form, so the chest gives the robe again and the stop at the buff bot
-    /// before the chest (<see cref="ArmourForm.BotFirst"/>) does not run. Renaming it back to <see cref="Block"/> in the quest file turns the plate form on.
-    /// </summary>
+    /// <summary>The block of the plate set: the swordsman's first armour (<see cref="CharacterRole.ArmourBlock"/>). Renaming it to <see cref="Block"/> in the quest file would give it to the mage too.</summary>
     public const string PlateOffBlock = "armour_plate_off";
 
     /// <summary>The set under <paramref name="block"/> of the quest <paramref name="key"/>'s file, or null when the file has no such block.</summary>

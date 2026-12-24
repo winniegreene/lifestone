@@ -21,13 +21,13 @@ public sealed partial class AutopilotScenario
 
     private readonly List<BuffCycle.LineState> _botLineStates = [];
     private readonly List<string> _botLineCasts = [];
-    private int _botFallbackPass; // the home arrow's passes after a failed stop: 0 none, 1 the pass, 2 its recovery
+    private int _botFallbackPass; // the home arrow's passes after a failed stop: 0 none (or a role with none), 1 the pass, 2 its recovery
 
     /// <summary>The owner as the bot's stop asks it (a private seam: the autopilot's own members stay private).</summary>
     private sealed class BotStop(AutopilotScenario autopilot) : IBotStopOwner
     {
         /// <summary>The home arrow's own bounds: the keeper's vitals pass (<see cref="JourneyScenario.VitalsTimeoutSeconds"/>), then a climber's pass, which waits for mana up to the ladder's named limit (<see cref="AutopilotWatchdogs.ClimberPassSeconds"/>).</summary>
-        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals);
+        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(autopilot._options.RoleLadder.Vitals);
 
         public void ReportAttempt(IGameSessionView session, bool landed, bool retrying) =>
             autopilot.RecordBotAttempt(session, landed, retrying);

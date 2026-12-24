@@ -75,6 +75,9 @@ public sealed class SaleVerdictTests
 
         public Dictionary<uint, string> CasterNeeds { get; } = [];
 
+        /// <summary>What the hands of a role that swings need, by guid with why (<see cref="SaleContext.HandsNeed"/>).</summary>
+        public Dictionary<uint, string> HandsNeeds { get; } = [];
+
         public HashSet<uint> StonesKept { get; } = [];
 
         public HashSet<uint> FloorCasters { get; } = [];
@@ -107,6 +110,8 @@ public sealed class SaleVerdictTests
         /// <summary>Every focus held and a book that burns the Lead Scarab: a pea, a Copper Scarab and a Pink Taper are sold.</summary>
         public bool AllFoci { get; set; } = true;
 
+        public bool KitsInUse { get; set; }
+
         public SaleContext Book => new()
         {
             Ground = Den,
@@ -115,6 +120,7 @@ public sealed class SaleVerdictTests
             SpellName = id => id == MajorFocus ? "Major Focus" : null,
             Cantrips = UsefulCantripTests.Qwinnie,
             CasterNeed = g => CasterNeeds.GetValueOrDefault(g),
+            HandsNeed = g => HandsNeeds.GetValueOrDefault(g),
             FireReserve = o => FireSpares.Contains(o.Guid),
             WorkArmor = o => WorkArmor.Contains(o.Guid),
             StoneKept = StonesKept.Contains,
@@ -125,6 +131,7 @@ public sealed class SaleVerdictTests
             Packs = Packs,
             LeatherKeeps = (_, wcid) => Leather.Contains(wcid),
             DrinkSurplus = Surplus.Contains,
+            KitsInUse = KitsInUse,
             ArmourSetSaves = g => ArmourSaved.GetValueOrDefault(g),
             OutfitHolds = g => OutfitHeld.GetValueOrDefault(g),
             OrderKept = w => Keeps.GetValueOrDefault(w),
@@ -177,6 +184,7 @@ public sealed class SaleVerdictTests
         new("order-protected", PackAction.Keep, SaleStep.OrderKept, t => { t.Keeps[2394] = "keep 2394 (3) by o1"; return Item(52, 2394, "Black Garnet", Gem, 373); }, Detail: "kept by an order: keep 2394 (3) by o1"), // the table would sell it as a trade good
         new("order-protected", PackAction.Keep, SaleStep.OrderKept, _ => Rare(Item(53, 30233, "Zefir's Crystal", Gem, 0)), Detail: "kept by an order: a rare find"), // no value: the table would drop it
         new("gear-caster-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.CasterNeeds[2] = "the floor's spare"; return Item(2, 2472, "Wand", Caster, 200); }, Detail: "her gear rules need it: the floor's spare"),
+        new("gear-hands-kept", PackAction.Keep, SaleStep.Hands, t => { t.HandsNeeds[74] = "the best weapon it may wield"; return Item(74, 3828, "Flaming Khanjar", Melee, 2740); }, Detail: "the best weapon it may wield"), // the table would sell it as loot
         new("work-armor", PackAction.Keep, SaleStep.KeptAside, t => { t.WorkArmor.Add(55); return Item(55, 9055, "Helmet", Armor, 240); }),
         new("fire-reserve", PackAction.Keep, SaleStep.KeptAside, t => { t.FireSpares.Add(54); return Item(54, 29262, "Fire Sceptre", Caster, 500); }),
         new("kept-aside-match", PackAction.Keep, SaleStep.KeptAside, t => { t.Appraisals[3] = Appraised(3, spells: MajorFocus); return Item(3, 9003, "Ring of Focus", Jewelry, 700); }),
@@ -214,6 +222,7 @@ public sealed class SaleVerdictTests
         new("value-zero-gear", PackAction.Keep, SaleStep.Unsellable, _ => Item(31, 9031, "Pathwarden Sash", Clothing, 0), Detail: "value 0"),
         new("value-zero-drop", PackAction.Drop, SaleStep.Unsellable, _ => Item(32, 9032, "Broken Trinket", Misc, 0), Detail: "value 0"),
         new("academy-oil", PackAction.Keep, SaleStep.Unsellable, _ => Item(50, 12711, "Oil of Rendering", Misc, 0), Detail: "value 0"), // M6 sprint (m6-drop-refused): kept aside for the Training Wand; ACE refuses its drop
+        new("healing-kits-in-use", PackAction.Keep, SaleStep.Table, t => { t.KitsInUse = true; return Item(73, 628, "Handy Healing Kit", Misc, 10); }),
         new("healing-kits", PackAction.Sell, SaleStep.Table, _ => Item(33, 630, "Gifted Healing Kit", Misc, 120)),
         new("healing-kits", PackAction.Sell, SaleStep.Table, _ => Item(34, 629, "Adept Healing Kit", Misc, 50), InSidePack: true), // one of the three kinds the sale reads in a side pack
         new("essences", PackAction.Sell, SaleStep.Table, _ => Item(35, 49422, "Acid Spectre Essence (80)", Misc, 5000)),

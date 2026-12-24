@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -184,6 +185,63 @@ public sealed class ArmourBuffLedger
 
     /// <summary>The self-cast armour casts that passed over each worn piece while they named others (see <see cref="NotEnchanted"/>).</summary>
     public Dictionary<uint, int> SilentCasts { get; } = [];
+
+    /// <summary>
+    /// True when a self-cast armour line lands on the worn piece <paramref name="guid"/>, and so is charged for it: its ItemType is Armor or Clothing and it is not known to be unenchantable. ACE counts the equipped objects that are Clothing or a shield
+    /// and enchantable (<c>Creature.CalculateManaUsage</c>, <c>Creature_Magic.cs</c> 23-30 @95ef426d), the set the cast enchants (<c>WorldObject_Magic.cs</c> 2114). Every Clothing weenie and every shield of ace_world has the ItemType
+    /// Armor or Clothing (a read-only SELECT: 0 of 2,036 and 0 have not), so no piece ACE counts is left out.
+    /// </summary>
+    /// <param name="state">The session's read model.</param>
+    /// <param name="guid">The worn piece.</param>
+    /// <param name="piece">The piece.</param>
+    public bool Takes(GameState state, uint guid, [NotNullWhen(true)] out WorldObject? piece)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        const uint ArmourOrClothing = 0x2 | 0x4; // ItemType Armor | Clothing
+        return state.Objects.TryGet(guid, out piece) && (piece.ItemType & ArmourOrClothing) != 0 && !Unenchantable(state, guid);
+    }
+
+    /// <summary>The worn pieces an armour line is charged for (<see cref="Takes"/>).</summary>
+    /// <param name="state">The session's read model.</param>
+    public int PiecesCharged(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var equipped = state.Self.Inventory.Equipped;
+        var count = 0;
+        for (var i = 0; i < equipped.Count; i++)
+        {
+            count += Takes(state, equipped[i].Guid, out _) ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    private int _fullSet;
+
+    /// <summary>The most pieces <see cref="PiecesCharged"/> counted at the calls of this so far: what an armour line costs with everything back on, while part of the set lies on a corpse.</summary>
+    /// <param name="state">The session's read model.</param>
+    public int FullSetCharged(GameState state) => _fullSet = Math.Max(_fullSet, PiecesCharged(state));
+
+    /// <summary>
+    /// True when the worn piece's appraisal names ResistMagic 9999 or more: ACE gives a self-cast armour line only to equipped Clothing and shields that are enchantable (<c>IsEnchantable</c>: ResistMagic under 9999,
+    /// WorldObjects/WorldObject_Weapon.cs:532; WorldObject_Magic.cs 2096-2122 @95ef426d), so such a piece (every cloak in the world data: the Chevron Cloak 44849-44852 is 9999) never holds one and is not counted.
+    /// Learned once for the session, so the fact outlives the appraisal. A piece not yet appraised is counted.
+    /// </summary>
+    private bool Unenchantable(GameState state, uint guid)
+    {
+        if (NotEnchanted.Contains(guid))
+        {
+            return true;
+        }
+
+        if (state.Appraisals.TryGet(guid, out var appraisal) && appraisal.Int(AppraisalIds.ResistMagic) is >= 9999)
+        {
+            NotEnchanted.Add(guid);
+            return true;
+        }
+
+        return false;
+    }
 
     private void ForgetLearnedTakenOff(ReadOnlySpan<uint> worn)
     {

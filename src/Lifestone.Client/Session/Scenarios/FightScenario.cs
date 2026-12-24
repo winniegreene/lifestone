@@ -230,10 +230,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     /// <summary>M6 1 F2: the session the scroll keep hook reads (the book and the qualities at each loot decision); set at each step, null before the first.</summary>
     private IGameSessionView? _hookSession;
 
-    /// <summary>M6 1 F2: <see cref="ScrollKeepRule.Hook"/> over the session of the step; keeps nothing before the first step. M6 5 q4 (D57): composed with the fight's wants (<see cref="WantHook"/>).</summary>
+    /// <summary><see cref="ScrollKeepRule.HookFor"/> over the session of the step, with the fight's wants (<see cref="WantHook"/>). It keeps nothing before the first step.</summary>
     private Func<WorldObject, string?> KeepScrollHook(string groundKey, IReadOnlyDictionary<uint, SpellInfo> spells)
     {
-        var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, groundKey, spells, () => _hookSession!.State.Self.Spellbook, () => _hookSession!.State.Self.Qualities, () => _hookSession!.State.Policy.WarLadder, () => _hookSession!.State.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(_hookSession!.State).Covering); // M6 item 14 S3: no scroll of a line the buff bot casts is kept
+        var hook = ScrollKeepRule.HookFor(() => _hookSession!.State, groundKey, spells);
         return WantHook(_options.Want, _wantRefused, item => _hookSession is null ? null : hook(item), _options.Until is null ? WantHeld : null); // M6 sprint: with no until, one held is the want met
     }
 

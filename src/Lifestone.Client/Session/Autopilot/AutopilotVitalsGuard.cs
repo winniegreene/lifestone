@@ -977,7 +977,17 @@ internal sealed partial class AutopilotVitalsGuard
         var wanted = _emergency.Wanted(health, max, read.PerSecond, clock);
         if (!wanted && !_emergency.AsideNow(clock))
         {
+            _noCasterLogged &= session.State.Policy.Role.CastsInTheField; // the next emergency names it again
             return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
+        }
+
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            HealthDrinks.Find(session.State, _potionScratch, max - Math.Min(health, max), out _, out _, out _, out var drinks);
+            if (drinks == 0)
+            {
+                return CastsNothing(session.State.Policy.Role, health, max);
+            }
         }
 
         if (session.Actions is ActionApi api && (api.QueuedCount > 0 || api.InFlightCount > 0))
@@ -1016,8 +1026,26 @@ internal sealed partial class AutopilotVitalsGuard
         return Pick(session, clock, health, max);
     }
 
+    /// <summary>The guard's answer for a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>) and takes no drink now: no heal, no magic mode and no hold, said once an emergency.</summary>
+    private bool CastsNothing(CharacterRole role, uint health, uint max)
+    {
+        if (!_noCasterLogged)
+        {
+            _noCasterLogged = true;
+            _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, and no health drink to take: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: the state goes on");
+        }
+
+        Holding = false;
+        return false;
+    }
+
     private bool Pick(IGameSessionView session, double clock, uint health, uint max)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return CastsNothing(session.State.Policy.Role, health, max);
+        }
+
         // M6 0 F8 (the first climb probe: Winnie's Training Wand sat in the pack, the hands held nothing, and the guard asked for the magic mode every second for 90 s until the known-state watchdog fired; the audit's wield-caster step never ran
         // because the guard held the state): check, no caster in the hands (and no unreadable weapon). Act, none: a cast cannot start, and the mode change is refused by name (NoCasterHeld). The state goes on, and its caster step
         // (the audit's wield-caster fix, the recovery table's) wields one; the next frame checks again. With no caster in the packs either there is nothing to wield: the guard asks as before and the refusal (NoCasterHeld) goes to the recovery table.

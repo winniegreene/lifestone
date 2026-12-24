@@ -1,4 +1,7 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
+using Lifestone.Client.Session.Mage;
+
 namespace Lifestone.Client.Session.Scenarios.Journey;
 
 /// <summary>
@@ -20,5 +23,21 @@ public static class JourneyBotFacts
         ArgumentNullException.ThrowIfNull(facts);
         facts.BuffBotOn = HeadlessJourneyScenario.BotStopOf(plan, arguments);
         facts.BuffBotProfile = HeadlessJourneyScenario.BotProfileOf(arguments);
+    }
+
+    /// <summary>
+    /// Sets <see cref="JourneyFacts.BuffBotProfile"/> again for a character whose settings file is read, by the level up job's own rule (<see cref="AutopilotOptions.BuffBotProfile"/>). With no file read, the character is taken for what its
+    /// plan's file must say (<see cref="JourneyPlan.PlaysAs"/>).
+    /// </summary>
+    /// <param name="facts">The journey's facts.</param>
+    /// <param name="plan">The journey's plan.</param>
+    /// <param name="arguments">The host's command line.</param>
+    /// <param name="policy">How the character plays; <see cref="CharacterPolicy.Other"/> itself: no file was read.</param>
+    public static void ApplyRound(JourneyFacts facts, JourneyPlan plan, IReadOnlyList<string> arguments, CharacterPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(policy);
+        facts.BuffBotProfile = HeadlessJourneyScenario.BotProfileOf(arguments, ReferenceEquals(policy, CharacterPolicy.Other) ? CharacterPolicy.Of(new AutopilotSettings { PlaysAs = plan.PlaysAs }) : policy);
     }
 }

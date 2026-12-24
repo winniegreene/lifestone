@@ -204,6 +204,15 @@ public sealed class CasterKeepTests
         Assert.DoesNotContain(sessions, l => l.Guid is KitStone or Extra);
     }
 
+    /// <summary>A swordsman's floor is one caster in the pack: the better of his two is kept, and the reason speaks of one.</summary>
+    [Fact]
+    public void A_role_that_holds_one_caster_keeps_the_best_and_says_one()
+    {
+        var verdicts = CasterKeep.Choose([Held(1, "Training Wand"), Held(2, "Academy Wand")], [], Fire, (_, guid) => guid, new Dictionary<uint, string>(), CharacterRole.Fighter.CastersWanted);
+
+        Assert.Equal([null, "the gear floor's one caster (score 2 on the element 0x10)"], verdicts.OrderBy(v => v.Guid).Select(v => v.KeptFor));
+    }
+
     /// <summary>
     /// The keep counts an element as cast at any of its 8 levels with no cap (<see cref="CasterKeep.Decide"/>), where the fight that uses it casts at most level 7: a book holding Frost Bolt VIII alone keeps the frost caster,
     /// while the element line on the same book has no castable level under a cap of 7. Pinned as it is, not ruled on.

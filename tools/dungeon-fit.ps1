@@ -41,7 +41,13 @@
     Her maximum vitals as a stand-in (fight-sim --bars).
 
 .PARAMETER Wield
-    A caster she carries, put in her hands (fight-sim --wield).
+    A caster or a weapon she carries, put in her hands (fight-sim --wield).
+
+.PARAMETER Wear
+    Pieces of the world's items to wear or wield in place of what lies over the same part (fight-sim --wear).
+
+.PARAMETER Enchant
+    Spells stood on her, separated by semicolons (fight-sim --enchant).
 
 .PARAMETER With
     Spells to treat as known, separated by semicolons (fight-sim --with).
@@ -56,7 +62,8 @@
 
 .PARAMETER BuildBuffs
     With -Build: "self" (the default) re-casts each buff line she buys at the highest level she knows and casts at the
-    ladder's buff chance with the grown skills. "base" keeps the base's buffs as saved, the buff bot's included.
+    ladder's buff chance with the grown skills. "base" keeps the base's buffs as saved, the buff bot's included. "bot"
+    stands the round the build's kind asks the buff bot for on it, and casts only its own lines the round does not hold.
 
 .PARAMETER BoltsOnly
     Judge packs by the bolts-only race (no heal, no mana count), the model the maps were checked against live, in
@@ -126,10 +133,12 @@ param(
     [string]$Set,
     [string]$Bars,
     [string]$Wield,
+    [string]$Wear,
+    [string]$Enchant,
     [string]$With,
     [string]$Quests,
     [string]$Build,
-    [ValidateSet('self', 'base')][string]$BuildBuffs = 'self',
+    [ValidateSet('self', 'base', 'bot')][string]$BuildBuffs = 'self',
     [switch]$BoltsOnly,
     [switch]$Rating,
     [int]$HealedFights = 200,
@@ -254,7 +263,7 @@ if ($Set) {
 }
 $stand = [System.Collections.Generic.List[string]]::new()
 if ($HerSheet) { $HerSheet = (Resolve-Path $HerSheet).Path }
-foreach ($pair in @(@('--her-sheet', $HerSheet), @('--set', $Set), @('--bars', $Bars), @('--wield', $Wield), @('--with', $With), @('--quests', $Quests))) {
+foreach ($pair in @(@('--her-sheet', $HerSheet), @('--set', $Set), @('--bars', $Bars), @('--wield', $Wield), @('--wear', $Wear), @('--enchant', $Enchant), @('--with', $With), @('--quests', $Quests))) {
     if ($pair[1]) { $stand.Add($pair[0]); $stand.Add($pair[1]) }
 }
 if ($Build) {

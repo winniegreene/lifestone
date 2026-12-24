@@ -264,7 +264,8 @@ public static class RunSpend
     /// <param name="cap">The owner's caps, or null.</param>
     /// <param name="allocation">The allocation the account checks Quickness against (the unassigned experience the spend's first call found).</param>
     /// <param name="quicknessHere">What Quickness has taken of this allocation already.</param>
-    public static RunSpendDecision Decide(XpTableData table, PlayerQualities q, RunSpendFacts facts, int? burden, int capacity, long pool, long owed, StatCap? cap, long allocation, long quicknessHere)
+    /// <param name="skills">The skills the spend raises (<see cref="SpendSplit.Skills"/>), which the ranks are weighed against. Null (the default): the war mage's.</param>
+    public static RunSpendDecision Decide(XpTableData table, PlayerQualities q, RunSpendFacts facts, int? burden, int capacity, long pool, long owed, StatCap? cap, long allocation, long quicknessHere, IReadOnlyList<uint>? skills = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(q);
@@ -295,6 +296,11 @@ public static class RunSpend
             return None(string.Create(c, $"walking {100 * walk.Share:0.0}% of her time ({facts.WalkWhy}), but {NoPick}"), NoPick);
         }
 
+        if (LoreSpend.Unweighed(q, skills) is { } unweighed)
+        {
+            return None(string.Create(c, $"walking {100 * walk.Share:0.0}% of the time ({facts.WalkWhy}), but {unweighed}"), unweighed, loud: true);
+        }
+
         var context = judge.Context(new QualitiesSkills(q, standing)); // the magic side reads the same standing buffs as the Run side
         _ = q.TryGetAttribute(MageTemplate.Quickness, out var quickness);
         var load = EncumbranceSystem.Load(capacity, b);
@@ -320,7 +326,7 @@ public static class RunSpend
             {
                 var rate = StandingRun.Rate(load, skill);
                 var percent = Saved(walk.RateShare, rateNow, rate);
-                var (magic, magicWhy) = LoreSpend.MagicSkillsWorth(table, q, price, context, terms, wholeRanks: false);
+                var (magic, magicWhy) = LoreSpend.MagicSkillsWorth(table, q, price, context, terms, wholeRanks: false, skills);
                 options.Add((isRun, price, percent, magic, string.Create(c, $"{name} for {price:N0}: Run {skillNow} -> {skill}, rate {rateNow:0.0000} -> {rate:0.0000}, saves {0.6 * percent:0.000} min an hour ({percent:0.0000}% of her hour, {Hour(percent)}); the same {price:N0} on her magic skills: {magicWhy} ({Hour(magic)})")));
             }
 

@@ -307,7 +307,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     public HuntingGround Ground => _ground;
 
     private IReadOnlyDictionary<uint, IReadOnlyList<string>> _floorOnly; // M5 7 P7s (D148): the carried lines whose floor drops spells, with the spells
-    private int _floorFoci = AccountFormula.StarterFoci; // the foci _floorOnly was planned on (AccountFormula.FociHeld's bits)
+    private int _floorFoci; // the foci _floorOnly was planned on (AccountFormula.FociHeld's bits)
     private readonly List<uint> _fociScratch = [];
     private ulong _floorAnnounced; // M5 7 P7s (D148): the floor-only lines at their floor that were last said in chat
     private readonly List<string> _lines = [];
@@ -529,11 +529,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                 : (AutomaticHunt() ? options.FirstPick.PlanFor(key) : null, null)
             : null;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
-        _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, AccountFormula.StarterFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
+        _floorFoci = options.Role.StarterFociMask;
+        _floorOnly = ComponentFloor.FloorOnly(_ground, context.Spells, formulaAccount, FloorFociRule(options.CharacterPolicy ?? CharacterPolicy.Other, _floorFoci)); // planned on her starter foci until the pack is read (ReplanFloors). M5 7 P7s (D148): a carried line only the war options need drops them at its floor, not the run
         _counters = Quartermaster.TripDesk.Stated(_ground, _floorOnly.Keys); // M6 16 E5d: the job's statement; the session's trip desk adopts it at the first step (AutopilotScenario.Trips.cs)
         _checkpoints = checkpoints;
         _host = host;
-        _watchdogs = new AutopilotWatchdogs(options.WatchdogScale, options.WatchdogRecoveries, AutopilotWatchdogs.FightBaseSeconds(_ground), options.Job == AutopilotJob.LevelUp ? AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals) : 0);
+        _watchdogs = new AutopilotWatchdogs(options.WatchdogScale, options.WatchdogRecoveries, AutopilotWatchdogs.FightBaseSeconds(_ground), options.Job == AutopilotJob.LevelUp ? AutopilotWatchdogs.ClimberPassSeconds(options.RoleLadder.Vitals) : 0);
         _context.Facts.Clock = () => _clock;
         _options.ApproachHolds.Clock = () => _clock;
         _context.Facts.Holds = _options.ApproachHolds; // the walks' and the lost races' give-ups are the process's
@@ -703,6 +704,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     /// <summary>The stop name of a recall home refused with 0x049E after the autopilot had already bound once (a second refusal).</summary>
     public const string NoBindStop = "failed:travel:no-lifestone-bind";
+
+    /// <summary>The stop of a character whose way of fighting the fight station does not have (<see cref="IStationFactory.Refuses"/>): before he leaves home, or in place of any fight, after the way home.</summary>
+    public const string NoSwingStop = "failed:fight:no-swing";
 
     /// <summary>The open-ended fight's spec.</summary>
     public static StationSpec FightSpec { get; } = new("den-fight", StationKinds.DenFight, null, 0, OpenEnded);
@@ -918,6 +922,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         ArmourWatch(session);
         FinishWatch(session);
         BuffBotCoverSync(session); // M6 item 14 S3: the plans read what the bot covers
+        BotTurnWatch();
         TaperFillSync(session); // a hunt until her tapers run low sets off with the full keep
         if (BodyApartStep(session) is { } apart)
         {
@@ -1229,7 +1234,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
                 if (BuffBotDue(session) is { } botWhy)
                 {
-                    Announce(finished, $"the buff bot first, then her own pass and the way to {_ground.Name}");
+                    Announce(finished, "the buff bot first, then " + WithOwnPass("her own pass and ") + $"the way to {_ground.Name}");
                     return BeginRun(AutopilotState.Buff, BuffBotSpec, botWhy); // M6 item 14: the stop at the buff bot (AutopilotScenario.BuffBot.cs)
                 }
 
@@ -1245,7 +1250,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                     return BeginTravelOut(fresh); // the trip's pass (beside the bot, before the rung read, or owed at its end) is this arrow's pass
                 }
 
-                Announce(finished, $"buffing, then the way to {_ground.Name}");
+                Announce(finished, WithOwnPass("buffing, then ") + $"the way to {_ground.Name}");
                 return BeginRun(AutopilotState.Buff, BuffSpec, "home");
             case AutopilotPlace.Ground:
                 _recalledHome = false;
@@ -1282,7 +1287,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         return home; // M6 7 AW: a full pass with a creature near her walks home first
                     }
 
-                    Announce(finished, "the whole buff pass, then the fight");
+                    Announce(finished, WithOwnPass("the whole buff pass, then ") + "the fight");
                     return BeginRun(AutopilotState.Buff, GroundBuffSpec(start: LearnedPassRule.IsStartPass(passWhy)), passWhy); // M6 14 (m6-caster): a caster swap's pass casts the due lines, as a changed book's
                 }
 
@@ -1293,7 +1298,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
                         return home; // M6 7 AW
                     }
 
-                    Announce(finished, "buffing, then back to the fight from where it stands");
+                    Announce(finished, WithOwnPass("buffing, then ") + "back to the fight from where it stands");
                     return BeginRun(AutopilotState.Buff, GroundBuffSpec(), finished is { BuffsDue: > 0 } due ? string.Create(CultureInfo.InvariantCulture, $"audit: {due.BuffsDue} buff line(s) due in the ground") : "in the ground with no enchantment up");
                 }
 
@@ -1387,6 +1392,11 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
     private ScenarioStatus BeginRun(AutopilotState state, StationSpec spec, string why, bool resume = false)
     {
+        if (state == AutopilotState.Fight && StopWithNoFight() is { } noFight)
+        {
+            return noFight;
+        }
+
         if (_collection is not null && (state is AutopilotState.Trip or AutopilotState.Travel || _ground.Key != _collection.Ground))
         {
             ClearCollection();
@@ -1470,16 +1480,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         _spec = spec;
         _guardDownLogged = false; // M5 7 P7o: each death station logs its stand-down once
+        var skipped = OwnPassSkipped(spec);
         try
         {
-            _station = _factory.Create(spec);
+            _station = skipped ?? _factory.Create(spec);
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
         {
             return Stop($"failed:{StateName(state)}:factory", ok: false, $"the factory made no {spec.Name} station: {e.Message}");
         }
 
-        _needs = spec.NeedsOverride ?? _station.Needs;
+        _needs = skipped?.Needs ?? spec.NeedsOverride ?? _station.Needs;
         _needs = HomePassManaNeed(state, spec, _needs); // m6-home-pass-mana: no mana top-up before a pass at home with nothing to cast
         _routeMana = RouteManaOf(state, spec, _needs);
         _healOnly = false;
@@ -1995,6 +2006,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _packSorter = null;
         _wornRestorer = null;
         _auditFix = null; // M5 7 P7n: nothing of an earlier audit's fixes is carried
+        _auditHands = null;
         _auditAction = null;
         _auditTradeClose = null;
         _auditTradeChecked = false;
@@ -2036,7 +2048,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         // M6 6 MF (m6-climber-start-weapon): a caster in the hands before the bind and the portal tie. The bind station's Lifestone Tie is a cast, and item 2's live window had it refused once with a weapon wielded (the NoCasterHeld
         // recovery then wielded the Training Wand); now the caster check acts first, checked after, and the bind casts with a caster held. Its wait resumes here; the bind and the tie run once the caster is in.
-        if (resume is null or StartupAudit.WaitCaster)
+        if (resume is null or StartupAudit.WaitCaster or StartupAudit.WaitHands)
         {
             if (!audit.CasterDone && CasterStep(session, audit) is { } caster)
             {
@@ -2493,6 +2505,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         // 7 (P7n, D145) the vitals, the load and the loot queue: reads, each with its fix
         VitalsCheck(session, audit);
         LoadCheck(audit);
+        FirstArmourCheck(state);
         LootQueueCheck(state, audit);
         FinishAudit(audit);
         return null;
@@ -2621,8 +2634,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         return DepartForHunt(why);
     }
 
+    /// <summary>The run's end for a character the job's fight cannot fight for (<see cref="NoSwingStop"/>), or null when it can.</summary>
+    private ScenarioStatus? StopWithNoFight() =>
+        _session is { } fighter && _factory.Refuses(FightSpec, fighter.State.Policy.Role) is { } noFight ? Stop(NoSwingStop, ok: false, noFight) : null;
+
     private ScenarioStatus DepartForHunt(string why)
     {
+        if (StopWithNoFight() is { } noFight)
+        {
+            return noFight;
+        }
+
         // Resolve the destination once before checking its plan. A switch
         // can be leaving a ground that has already been set aside.
         if (LeavingHeld(why) is { } held)
@@ -3957,7 +3979,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     /// <summary>The owner of her pass before the trip reads the rung again (<see cref="IGatePassOwner"/>, <see cref="GateScrollRule.PassBeforeReadAgain"/>): the home arrow's own bounds, as <see cref="BotStop"/>'s.</summary>
     private sealed class GatePassOwner(AutopilotScenario autopilot) : IGatePassOwner
     {
-        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals);
+        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(autopilot._options.RoleLadder.Vitals);
 
         public IStationRun? Begin(IGameSessionView session) => autopilot.GatePassBegin(session);
 

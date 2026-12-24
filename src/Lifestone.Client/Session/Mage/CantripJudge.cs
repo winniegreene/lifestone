@@ -56,17 +56,26 @@ public readonly record struct CantripVerdict(uint SpellId, string SpellName, Can
 /// <param name="Source">Where the list comes from, for the log.</param>
 public sealed record CantripPlan(IReadOnlySet<uint> Skills, string Source)
 {
-    /// <summary>
-    /// The mage's skill plan: War Magic (specialised at creation), the credit order the level-up credits train (<see cref="MageTemplate.ClimberCreationOrder"/> and, with the buff bot, <see cref="MageTemplate.ClimberCreationOrderWithBot"/>: Life Magic,
-    /// Creature Enchantment, Item Enchantment, Mana Conversion), the skills her experience raises (<see cref="MageTemplate.ClimberSpendSkills"/>) and the built mage's <see cref="MageTemplate.TrainedLater"/>: the same five skills. Alchemy
-    /// (<see cref="MageTemplate.ClimberCreditsOnNeed"/>, M6 14 D136) is trained only when a job needs it, so it is not planned: an Alchemy cantrip is useful once she holds it trained.
-    /// </summary>
-    public static CantripPlan Mage { get; } = new(
-        new HashSet<uint>([MageTemplate.WarMagic, .. MageTemplate.ClimberCreationOrder, .. MageTemplate.ClimberCreationOrderWithBot, .. MageTemplate.ClimberSpendSkills, .. MageTemplate.TrainedLater]),
-        "the mage's skill plan (War Magic, the credit order, the experience's skills)");
+    /// <summary>The war mage's (<see cref="Of"/>): War, Life, Creature and Item magic and Mana Conversion.</summary>
+    public static CantripPlan Mage { get; } = From(CharacterRole.WarMage, "the mage's");
 
     /// <summary>No plan: only what she holds now counts.</summary>
     public static CantripPlan None { get; } = new(new HashSet<uint>(), "no plan");
+
+    /// <summary>
+    /// The skill plan of <paramref name="role"/>: what its creation specialises, the credit order with the buff bot and without, and the skills its experience raises. Alchemy (<see cref="MageTemplate.ClimberCreditsOnNeed"/>) is
+    /// trained only when a job needs it, so it is not planned: an Alchemy cantrip is useful once she holds it trained.
+    /// </summary>
+    /// <param name="role">The character's role.</param>
+    public static CantripPlan Of(CharacterRole role) => ReferenceEquals(role, CharacterRole.WarMage) ? Mage : From(role, "the role's");
+
+    private static CantripPlan From(CharacterRole role, string whose)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return new(
+            new HashSet<uint>([.. role.SpecializedAtCreation, .. role.CreditOrder, .. role.CreditOrderWithBot, .. role.Split.Skills, .. role.Split.TrainedLater]),
+            $"{whose} skill plan ({string.Join(" and ", role.SpecializedAtCreation.Select(MageTemplate.SkillName))}, the credit order, the experience's skills)");
+    }
 }
 
 /// <summary>
@@ -109,11 +118,11 @@ public sealed class CantripJudge
 
     /// <summary>A judge that reads her skills live from <paramref name="state"/> at each verdict (her qualities: the advancement class; null until the description arrives).</summary>
     /// <param name="state">The session's read model.</param>
-    /// <param name="plan">The plan; null: <see cref="CantripPlan.Mage"/>.</param>
+    /// <param name="plan">The plan; null: her role's (<see cref="CantripPlan.Of"/>).</param>
     public static CantripJudge Of(GameState state, CantripPlan? plan = null)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return new CantripJudge(id => SkillClassOf(state.Self.Qualities, id), plan);
+        return new CantripJudge(id => SkillClassOf(state.Self.Qualities, id), plan ?? CantripPlan.Of(state.Policy.Role));
     }
 
     /// <summary>A judge that knows no skill she holds (every skill outside the plan is <see cref="CantripUse.Unread"/>): the callers with no character state.</summary>

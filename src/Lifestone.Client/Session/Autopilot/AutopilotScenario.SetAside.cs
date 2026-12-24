@@ -160,7 +160,7 @@ public sealed partial class AutopilotScenario
             _approachLogged.Remove(ground);
             _approachReported.Remove(ground + "|over-report");
             var released = new List<string>();
-            foreach (var rung in (_ladder ??= LadderLoader.WarMage).Rungs.Where(r => r.GroundKey == ground || r.Alternates.Any(a => a.GroundKey == ground)))
+            foreach (var rung in (_ladder ??= _options.RoleLadder).Rungs.Where(r => r.GroundKey == ground || r.Alternates.Any(a => a.GroundKey == ground)))
             {
                 if (_options.ApproachHolds.Release(rung.Key))
                 {

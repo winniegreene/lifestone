@@ -48,7 +48,7 @@ public sealed partial class Wardrobe
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(judge);
         ArgumentNullException.ThrowIfNull(book);
-        var ladder = LadderLoader.WarMage;
+        var ladder = LadderLoader.For(_state.Policy.Role);
         var level = _state.Self.Qualities.Level;
         // the rung of the ground she is given (chooses none: RungOwner decides the ground), else the hardest hitter and the last gate of the rungs at or below her level
         var rung = ladder.Rungs.FirstOrDefault(r => string.Equals(r.GroundKey, ground.Key, StringComparison.Ordinal) || r.Alternates.Any(a => string.Equals(a.GroundKey, ground.Key, StringComparison.Ordinal)));
@@ -86,7 +86,7 @@ public sealed partial class Wardrobe
     {
         SaleContext? book = null;
         return piece => _state.Objects.TryGet(piece.Guid, out var o)
-            && SaleVerdict.Of(piece.Guid, o, false, book ??= makeBook()).Step is SaleStep.OrderKept or SaleStep.KeptAside or SaleStep.Rotation or SaleStep.Leather or SaleStep.StoneKept;
+            && SaleVerdict.Of(piece.Guid, o, false, book ??= makeBook()).Step is SaleStep.OrderKept or SaleStep.Hands or SaleStep.KeptAside or SaleStep.Rotation or SaleStep.Leather or SaleStep.StoneKept;
     }
 
     /// <summary>

@@ -30,7 +30,7 @@ public sealed partial class AutopilotScenario
     private IReadOnlyList<CreditLine> ClimberCreditOrder(MageTemplate.ClimberCreationPlan creation, IGameSessionView session)
     {
         var state = session.State;
-        var order = SkillCreditPlan.OrderOf(creation, JobNeedsSkill);
+        var order = SkillCreditPlan.OrderOf(creation, JobNeedsSkill, state.Policy.Role);
         if (state.OwnerFigures.MeleeDefenseFromLevel is not { } train || state.Self.Qualities.Level < train
             || session.SkillTable is not { } skills || !skills.TryGetSkill(MageTemplate.MeleeDefense, out var entry)
             || order.Any(line => line.Skill == MageTemplate.MeleeDefense))

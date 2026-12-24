@@ -6,7 +6,7 @@ using Lifestone.Client.Session.Scenarios.Journey;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// A lost starter focus (docs/autopilot-rules.md, "A lost focus is replaced"; docs/session.md, "The foci audit"): her War and Life foci leave the pack only by something major (a death's drop, a sale), and without one ACE casts
+/// A lost starter focus (docs/autopilot-rules.md, "A lost focus is replaced"; docs/session.md, "The foci audit"): the foci of her role's starter pack leave it only by something major (a death's drop, a sale), and without one ACE casts
 /// its school on the account's full formula (<c>Player.HasFoci</c>, Player_Spells.cs:458-488 @95ef426d). The audit or the fight's counted check that finds one missing calls a trip home at once (under fire, the urgent recall),
 /// and the trip's foci step buys it back (<see cref="FociPlan"/>). The trip's end checks the pack: a focus still missing is set aside for one buff cycle (<see cref="SetAsideNow"/>), she plays on the full formula, which
 /// every plan reads from the pack as held, and the replacement is tried again after the cycle.
@@ -20,7 +20,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The climber's starter foci the pack lacks now, by name and school; empty for any other character, for a pack not read, or with every one held.</summary>
     private List<(string Focus, string School)> StarterFociLost(GameState state) =>
-        state.Policy.StarterFoci && AccountFormula.FociHeld(state, _fociScratch) is { } held ? AccountFormula.StarterFociLost(held) : [];
+        state.Policy.StarterFoci && AccountFormula.FociHeld(state, _fociScratch) is { } held ? AccountFormula.StarterFociLost(state.Policy.Role, held) : [];
 
     /// <summary>The lost foci in a log's words: <c>Foci of Strife (War Magic)</c>.</summary>
     private static string FociWords(List<(string Focus, string School)> lost) => string.Join(", ", lost.Select(l => $"{l.Focus} ({l.School})"));
@@ -50,7 +50,7 @@ public sealed partial class AutopilotScenario
     /// <summary>True when the counters call a trip for a lost starter focus whose replacement is set aside: it waits for the cycle as the set-aside says, logged once a set-aside.</summary>
     private bool FocusTripAside(LogisticsVerdict verdict)
     {
-        if (verdict.Cause != LogisticsCause.Foci || verdict.Focus is not { } need || !AccountFormula.MaskHolds(AccountFormula.StarterFoci, need.Focus.School) || !AsideNow(FocusReplaceKey))
+        if (verdict.Cause != LogisticsCause.Foci || verdict.Focus is not { } need || !_options.Role.StarterFoci.Contains(need.Focus.School) || !AsideNow(FocusReplaceKey))
         {
             return false;
         }

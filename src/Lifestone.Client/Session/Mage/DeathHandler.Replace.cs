@@ -56,7 +56,7 @@ public sealed partial class DeathHandler
         }
 
         _replaceTried = true;
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(session.State.Policy.Role));
         var level = session.State.Self.Qualities.Level;
         var missing = DeathReplace.Missing(session.State, floorLevel);
         var floor = GearFloor.StateOf(session.State, 0);
@@ -130,7 +130,7 @@ public sealed partial class DeathHandler
         }
 
         // Check after: what is worn now against what was missing.
-        var after = DeathReplace.Missing(session.State, GearFloor.FloorLevel(LadderLoader.WarMage));
+        var after = DeathReplace.Missing(session.State, GearFloor.FloorLevel(LadderLoader.For(session.State.Policy.Role)));
         var got = _replaceMissing.Where(k => !after.Contains(k)).ToList();
         foreach (var kind in _replaceMissing)
         {

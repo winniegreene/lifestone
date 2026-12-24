@@ -194,14 +194,16 @@ public sealed class ScrivenerCatalog
     private readonly FrozenDictionary<string, ScrivenerLine> _lines;
     private readonly FrozenDictionary<uint, Scrivener> _scriveners;
 
-    private ScrivenerCatalog(IReadOnlyList<ScrivenerLine> lines, IReadOnlyList<Scrivener> scriveners, IReadOnlyList<ScrivenerSpell> spells, IReadOnlyDictionary<string, string> sources)
+    private ScrivenerCatalog(IReadOnlyList<ScrivenerLine> lines, IReadOnlyList<Scrivener> scriveners, IReadOnlyList<ScrivenerSpell> spells, IReadOnlyDictionary<string, string> sources, IReadOnlyList<ScrivenerLine> roleLines, IReadOnlyList<ScrivenerSpell> roleSpells)
     {
         Lines = lines;
         Scriveners = scriveners;
         Spells = spells;
         Sources = sources;
-        _spells = spells.ToFrozenDictionary(s => s.SpellId);
-        _lines = lines.ToFrozenDictionary(l => l.Name, StringComparer.Ordinal);
+        RoleLines = roleLines;
+        RoleSpells = roleSpells;
+        _spells = spells.Concat(roleSpells).ToFrozenDictionary(s => s.SpellId);
+        _lines = lines.Concat(roleLines).ToFrozenDictionary(l => l.Name, StringComparer.Ordinal);
         _scriveners = scriveners.ToFrozenDictionary(s => s.Wcid);
     }
 
@@ -216,6 +218,12 @@ public sealed class ScrivenerCatalog
 
     /// <summary>The spells, in the file's order.</summary>
     public IReadOnlyList<ScrivenerSpell> Spells { get; }
+
+    /// <summary>The lines beside <see cref="Lines"/> that a role learns only when its buff profile casts them (<see cref="Mage.CharacterRole.Casts"/>): the swordsman's weapon mastery. <see cref="Line"/>, <see cref="Spell"/> and <see cref="LineSpells"/> know them as they know the rest.</summary>
+    public IReadOnlyList<ScrivenerLine> RoleLines { get; }
+
+    /// <summary>The spells of <see cref="RoleLines"/>, in the file's order.</summary>
+    public IReadOnlyList<ScrivenerSpell> RoleSpells { get; }
 
     /// <summary>Where every section comes from.</summary>
     public IReadOnlyDictionary<string, string> Sources { get; }
@@ -234,7 +242,7 @@ public sealed class ScrivenerCatalog
 
     /// <summary>This catalog with <paramref name="stock"/> as its shop (<see cref="Stock"/>).</summary>
     /// <param name="stock">The stock.</param>
-    internal ScrivenerCatalog WithStock(ScrivenerStock stock) => new(Lines, Scriveners, Spells, Sources) { ScarabSellers = ScarabSellers, Foci = Foci, Stock = stock ?? throw new ArgumentNullException(nameof(stock)) };
+    internal ScrivenerCatalog WithStock(ScrivenerStock stock) => new(Lines, Scriveners, Spells, Sources, RoleLines, RoleSpells) { ScarabSellers = ScarabSellers, Foci = Foci, Stock = stock ?? throw new ArgumentNullException(nameof(stock)) };
 
     /// <summary>M6 item 1 d: the sellers who list the scarab <paramref name="scarabWcid"/>, in the file's order.</summary>
     /// <param name="scarabWcid">The scarab's weenie class id.</param>
@@ -254,7 +262,7 @@ public sealed class ScrivenerCatalog
 
     /// <summary>The spells of the line <paramref name="line"/>, by level (I first).</summary>
     /// <param name="line">The line's name.</param>
-    public IReadOnlyList<ScrivenerSpell> LineSpells(string line) => [.. Spells.Where(s => string.Equals(s.Line, line, StringComparison.Ordinal)).OrderBy(s => s.Level)];
+    public IReadOnlyList<ScrivenerSpell> LineSpells(string line) => [.. Spells.Concat(RoleSpells).Where(s => string.Equals(s.Line, line, StringComparison.Ordinal)).OrderBy(s => s.Level)];
 
     /// <summary>The towns where some catalog scrivener sells <paramref name="spell"/>, in name order.</summary>
     /// <param name="spell">The spell.</param>
@@ -305,7 +313,7 @@ public sealed class ScrivenerCatalog
 
         using (doc)
         {
-            var top = new Fields(doc.RootElement, "$", ["sources", "lines", "scriveners", "spells", "scarab_sellers", "foci"]);
+            var top = new Fields(doc.RootElement, "$", ["sources", "lines", "scriveners", "spells", "scarab_sellers", "foci"], optional: ["role_lines", "role_spells"]);
             var sources = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var p in top.Object("sources").EnumerateObject())
             {
@@ -320,7 +328,7 @@ public sealed class ScrivenerCatalog
                 }
             }
 
-            var lines = top.List("lines", (e, p) =>
+            static ScrivenerLine ReadLine(JsonElement e, string p)
             {
                 var f = new Fields(e, p, ["name", "kind", "element", "school"], optional: ["needs_skill", "from_level", "on_visit_tier"]);
                 var kind = f.Text("kind") switch
@@ -365,8 +373,11 @@ public sealed class ScrivenerCatalog
                 }
 
                 return new ScrivenerLine(f.Text("name"), kind, element, school, f.Has("needs_skill") ? (uint)f.Int("needs_skill") : null, fromLevel) { OnVisitTier = tier };
-            });
-            Unique(lines.Select(l => l.Name), "$.lines", "name");
+            }
+
+            var lines = top.List("lines", ReadLine);
+            var roleLines = top.Has("role_lines") ? top.List("role_lines", ReadLine) : [];
+            Unique(lines.Concat(roleLines).Select(l => l.Name), "$.lines", "name");
 
             var scriveners = top.List("scriveners", (e, p) =>
             {
@@ -396,15 +407,13 @@ public sealed class ScrivenerCatalog
             });
             Unique(scriveners.Select(s => s.Wcid.ToString(CultureInfo.InvariantCulture)), "$.scriveners", "wcid");
             var known = scriveners.Select(s => s.Wcid).ToHashSet();
-            var lineNames = lines.Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
-
-            var spells = top.List("spells", (e, p) =>
+            IReadOnlyList<ScrivenerSpell> ReadSpells(string section, string lineSection, IReadOnlyList<ScrivenerLine> of) => top.List(section, (e, p) =>
             {
                 var f = new Fields(e, p, ["spell", "name", "line", "level", "power", "scroll_wcid", "scroll_value", "sellers"]);
                 var line = f.Text("line");
-                if (!lineNames.Contains(line))
+                if (!of.Any(l => string.Equals(l.Name, line, StringComparison.Ordinal)))
                 {
-                    throw new ScrivenerCatalogException(p + ".line", $"'{line}' is not a line of $.lines");
+                    throw new ScrivenerCatalogException(p + ".line", $"'{line}' is not a line of $.{lineSection}");
                 }
 
                 var sellers = f.List("sellers", (se, sp) =>
@@ -423,7 +432,10 @@ public sealed class ScrivenerCatalog
                     ? new ScrivenerSpell((uint)f.Int("spell"), f.Text("name"), line, level, (uint)f.Int("power"), (uint)f.Int("scroll_wcid"), f.Int("scroll_value"), sellers)
                     : throw new ScrivenerCatalogException(p + ".level", $"{level} is not 0 to 6");
             });
-            Unique(spells.Select(s => s.SpellId.ToString(CultureInfo.InvariantCulture)), "$.spells", "spell");
+
+            var spells = ReadSpells("spells", "lines", lines);
+            var roleSpells = top.Has("role_spells") ? ReadSpells("role_spells", "role_lines", roleLines) : [];
+            Unique(spells.Concat(roleSpells).Select(s => s.SpellId.ToString(CultureInfo.InvariantCulture)), "$.spells", "spell");
             var sellers = top.List("scarab_sellers", (e, p) =>
             {
                 var f = new Fields(e, p, ["wcid", "name", "sell_rate", "sells", "instances"]);
@@ -467,7 +479,7 @@ public sealed class ScrivenerCatalog
                 });
                 return f.Int("value") > 0 && sold.Count > 0 ? new ScrivenerFocus((uint)f.Int("wcid"), f.Text("name"), school, f.Int("value"), f.Int("burden"), sold) : throw new ScrivenerCatalogException(p, "needs a value and a seller");
             });
-            return new ScrivenerCatalog(lines, [.. scriveners.OrderBy(s => s.Wcid)], spells, sources.ToFrozenDictionary(StringComparer.Ordinal)) { ScarabSellers = sellers, Foci = foci };
+            return new ScrivenerCatalog(lines, [.. scriveners.OrderBy(s => s.Wcid)], spells, sources.ToFrozenDictionary(StringComparer.Ordinal), roleLines, roleSpells) { ScarabSellers = sellers, Foci = foci };
         }
     }
 
