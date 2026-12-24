@@ -645,7 +645,7 @@ internal abstract partial class TravelLeg
     /// <param name="where">The way out in words, for the lines.</param>
     protected IEnumerable<ActionHandle?> DrinkForRecall(string where)
     {
-        if (!Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var recall))
+        if (ByCommand(RecallHome.LifestoneRecallSpell) || !Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var recall))
         {
             yield break;
         }
@@ -723,7 +723,7 @@ internal abstract partial class TravelLeg
         // The owner's ruling of 2026-11-24 (ManaWayOut.ForRecall): the recall is paid when the mana covers it, under the pound rule (it is recast until it lands), or under the potion rule with a mana drink held (drink, then cast).
         var manaRead = S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         var cost = Context.Spells.TryGetValue(RecallHome.LifestoneRecallSpell, out var info) ? Vitals.ManaWayOut.RecallNeed(info, manaMax: 0) : 0u;
-        var payable = cost == 0 || !manaRead
+        var payable = ByCommand(RecallHome.LifestoneRecallSpell) || cost == 0 || !manaRead
             || Vitals.ManaWayOut.ForRecall(Vitals.ManaWayOut.RuleOf(S.State), mana, cost, Vitals.ManaDrinks.FindForRecall(S.State, _recallDrinkScratch, out _, out _, out _)) != Vitals.RecallMana.Short;
         // M6 6 FXD2 (6-D4): the recall is judged as the bolt pick judges a bolt (the pack's components, LevelFloor.ShortOf over HeldForAccount) and on the tie (0x049E known false); either failing is the walk back, with the reason on the line.
         // M6, the recall's components: the one read every way home takes (RecallReadiness): a pack without the Item Enchantment focus is judged on the account's formula when the run knows the account, and a recall ACE refused for a
@@ -732,7 +732,7 @@ internal abstract partial class TravelLeg
         var known = read.Known;
         var shortOf = read.ShortOf;
         var judged = !read.Judged ? "components=not judged (the pack or its focus is unread)" : shortOf is null ? "components=held" : "components=short";
-        var tied = Context.Facts.LifestoneTied != false;
+        var tied = !read.Untied;
         var recall = known && payable && shortOf is null && tied && !read.Unavailable;
         var book = known
             ? payable ? "lifestone_recall=yes" : string.Create(CultureInfo.InvariantCulture, $"lifestone_recall=yes but the mana {VitalWord(MageTemplate.MaxMana)} is under its {cost}")
@@ -764,7 +764,7 @@ internal abstract partial class TravelLeg
     private IEnumerable<ActionHandle?> RecallBack(string leg, string why, CellFrame? from, CellFrame? start, LifeMark life)
     {
         var home = HomeLifestone.Cell >> 16;
-        foreach (var h in MagicNow())
+        foreach (var h in RecallStance())
         {
             yield return h;
         }

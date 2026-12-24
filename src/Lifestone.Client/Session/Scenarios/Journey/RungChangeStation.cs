@@ -749,7 +749,7 @@ public sealed partial class RungChangeStation : IStation
         {
             var landblock = leg.Cell >> 16;
             HopStep = "recall:lifestone";
-            foreach (var h in MagicNow())
+            foreach (var h in RecallStance())
             {
                 yield return h;
             }

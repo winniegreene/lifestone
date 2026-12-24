@@ -213,6 +213,9 @@ public sealed class RecallHome : IDisposable
     /// <summary>True when the last recall saw a teleport begin after its cast started (the answer <c>JourneyFacts.NoteRecallRefused</c> asks of a refusal).</summary>
     public bool TeleportSeen => _teleportSeen;
 
+    /// <summary>The last /lifestone sent, or null: none this recall, or the way home is a cast.</summary>
+    public ActionHandle? Sent { get; private set; }
+
     /// <summary>The name of a recall spell for the log: Lifestone Recall, Primary Portal Recall, or "spell N".</summary>
     /// <param name="spellId">The spell id.</param>
     public static string SpellName(uint spellId) => spellId switch
@@ -260,6 +263,7 @@ public sealed class RecallHome : IDisposable
         _busySince = double.NaN;
         _busyRefusals = 0;
         _movedRefusals = 0;
+        Sent = null;
         _busyRetryAt = double.NaN;
         _preempt.Reset();
         _swapIn = false;
@@ -470,7 +474,7 @@ public sealed class RecallHome : IDisposable
             }
 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"recall: sending {_spellName}: its motion takes {RemedyTimes.Lifestone:0.0} s, and nothing else can be done in it"));
-            _pending = _actions.RecallLifestone(ActionSource.Automation);
+            _pending = Sent = _actions.RecallLifestone(ActionSource.Automation);
             return Status;
         }
 
