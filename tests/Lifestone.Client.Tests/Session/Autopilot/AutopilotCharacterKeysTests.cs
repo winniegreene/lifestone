@@ -311,7 +311,7 @@ public sealed class AutopilotCharacterKeysTests
     [
         ("plays_as", "fighter"), ("cheat_free", "on"), ("banks_with_buff_bot", "off"), ("endurance_for_coordination", "off"), ("look", "none"), ("loot", "on"), ("buff_bot", "on"), ("buff_bot_word", "sword"),
         ("stop_at_level", "none"), ("stop_after_minutes", "none"), ("finish", "none"), ("timer_to_level", "none"), ("loyalty_from_level", "none"), ("koji_portals", "off"), ("daily_quests", "off"), ("villa", "off"),
-        ("every_spell", "off"), ("salvage", "off"), ("self_buff_cutover", "off"), ("pc_window", "800x600"),
+        ("every_spell", "off"), ("salvage", "off"), ("self_buff_cutover", "off"), ("pc_window", "1920x1080"),
     ];
 
     /// <summary>The swordsman's file is what the code writes over his own ladder: its rungs' grounds at their levels, every other ground and every quest by an order only, and the rest of the first file as every climber's.</summary>

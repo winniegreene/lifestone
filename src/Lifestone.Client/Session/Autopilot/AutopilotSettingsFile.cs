@@ -1224,7 +1224,6 @@ public static partial class AutopilotSettingsFile
         SwordsmanValues(settings);
         settings.BuffBotWord = role.BuffBotRound;
         (settings.PullRestStaminaPercent, settings.PullRestHealthPercent, settings.PullRestUntilPercent) = (role.PullRest?.StaminaPercent, role.PullRest?.HealthPercent, role.PullRest?.UntilPercent);
-        settings.PcWindow = new AutopilotWindow(800, 600);
         return settings;
     }
 
