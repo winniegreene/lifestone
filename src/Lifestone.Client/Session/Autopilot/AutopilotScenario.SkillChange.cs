@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
+using Lifestone.Data.CharacterCreation;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -30,14 +31,24 @@ public sealed partial class AutopilotScenario
     private IReadOnlyList<CreditLine> ClimberCreditOrder(MageTemplate.ClimberCreationPlan creation, IGameSessionView session)
     {
         var state = session.State;
-        var order = SkillCreditPlan.OrderOf(creation, JobNeedsSkill);
-        if (state.OwnerFigures.MeleeDefenseFromLevel is not { } train || state.Self.Qualities.Level < train
-            || session.SkillTable is not { } skills || !skills.TryGetSkill(MageTemplate.MeleeDefense, out var entry)
-            || order.Any(line => line.Skill == MageTemplate.MeleeDefense))
-        {
-            return order;
-        }
+        return ScheduledCredits(SkillCreditPlan.OrderOf(creation, JobNeedsSkill), state.OwnerFigures, state.Self.Qualities.Level, session.SkillTable);
+    }
 
-        return [.. order, new CreditLine(MageTemplate.MeleeDefense, entry!.TrainedCost)];
+    internal static IReadOnlyList<CreditLine> ScheduledCredits(IReadOnlyList<CreditLine> order, OwnerFigures figures, int level, SkillTableData? skills)
+    {
+        if (skills is null) return order;
+
+        Queue(MageTemplate.MeleeDefense, figures.MeleeDefenseFromLevel);
+        Queue(MageTemplate.Lockpick, figures.LockpickFromLevel);
+        return order;
+
+        void Queue(uint skill, int? firstLevel)
+        {
+            if (firstLevel is { } start && level >= start && !order.Any(line => line.Skill == skill) &&
+                skills.TryGetSkill(skill, out var entry))
+            {
+                order = [.. order, new CreditLine(skill, entry!.TrainedCost)];
+            }
+        }
     }
 }

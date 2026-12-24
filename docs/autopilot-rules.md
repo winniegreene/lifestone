@@ -461,10 +461,10 @@ section of [session.md](session.md).
   the Guardian's herbs across attempts and logins. Her DROP rules apply again after the confirmed refund.
   If a hostile creature blocks a jump or drop, she fights it using the quest walk's usual limits,
   then checks the route and landing again. A failed attempt never counts as a skill refund.
-- **Lockpick** (2026-11-27; session.md section 80, "A skill, a lock, a lever and a deadline"). She trains Lockpick only
-  at the start of an ordered quest that needs it (the file's `needs_skill`), and raises it with her unspent experience to
-  the level the file asks. Her credit order and her level-up spend never train or raise it, not even by the every-skill
-  floor. When her credits or experience fall short, the order is refused and nothing is spent.
+- **Lockpick** stays quest-only by default. Set `lockpick_from_level = 100` in `[Settings]` to queue training
+  at level 100. At each level-up spend from that point she checks her remaining credits against the training cost.
+  The queue spends no XP, never lowers another skill and never starts Lady Aerfalle. Setting the level to `none`
+  cancels pending training. An ordered quest still checks its own skill requirement before spending XP.
 - **Downgrading a skill** (2026-11-27; session.md section 80, "Downgrading a skill"). She lowers a skill one step
   (specialized to trained, or trained to untrained) when ordered by name (`downgrade-<skill>`), at the Temple of
   Forgetfulness. The Lockpick order never does it for her: short of credits it only refuses. A downgrade is refused,

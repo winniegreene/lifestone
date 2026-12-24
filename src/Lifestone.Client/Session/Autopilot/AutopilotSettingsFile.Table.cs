@@ -60,6 +60,9 @@ public static partial class AutopilotSettingsFile
     /// <summary>When Melee Defense joins the credit plan.</summary>
     public const string MeleeDefenseFromLevelKey = "melee_defense_from_level";
 
+    /// <summary>When to queue Lockpick training.</summary>
+    public const string LockpickFromLevelKey = "lockpick_from_level";
+
     /// <summary>The <c>taper_keep_with_bot</c> key.</summary>
     public const string TaperKeepWithBotKey = "taper_keep_with_bot";
 
@@ -381,6 +384,7 @@ public static partial class AutopilotSettingsFile
     private const string StartOnlyLinesHelp = "; start_only_lines: none | buff line names joined by commas (Coordination Self, ...): lines cast only at a buff pass's start and not kept up in a fight.\r\n";
     private const string LoyaltyHelp = "; loyalty_from_level = none or the first level to spend up to 2% of lifetime XP on Loyalty.\r\n";
     private const string MeleeDefenseHelp = "; melee_defense_from_level = none or the first level to train Melee Defense. Bank XP from the level set for downgrade-alchemy until then.\r\n";
+    private const string LockpickHelp = "; lockpick_from_level = none or the first level to train Lockpick. Wait for enough credits. This spends no XP and starts no quest.\r\n";
     private const string TaperHelp = "; taper_keep_with_bot, taper_keep_self_buffed: the Prismatic Tapers she keeps while she works with the buff bot and once she buffs herself; taper_trip_under: she goes to town for tapers when she holds fewer.\r\n";
     private const string ScarabHelp = "; scarab_keep, platinum_scarab_keep: the scarabs she tops up to at any seller, over scarab_town_stop_under only from spare money; scarab_town_stop_under: the stock she needs, and she stops in another town on her way out when she holds fewer; scarab_trip_under: she goes home from the field when she holds fewer (1 = only when out); scarab_early_visit_percent: until she can cast with a Gold, Pyreal or Platinum Scarab, a visit buys at most this share of a count; diamond_scarab_keep: how many Diamond Scarabs she aims to hold (no shop sells them, so 0 for none).\r\n";
     private const string LeaveWithoutManaHelp = "; leave_without_mana: off | report | on. When she is attacked and no heal can be paid, whether she leaves on low health whatever her mana (the recall costs more mana than the old mana line allowed). off = she leaves only with her mana under the ladder's leave line too; report = that acts, and a line names both answers where they differ.\r\n";
@@ -484,6 +488,7 @@ public static partial class AutopilotSettingsFile
         StartOnlyLinesHelp +
         LoyaltyHelp +
         MeleeDefenseHelp +
+        LockpickHelp +
         TaperHelp +
         ScarabHelp +
         LeaveWithoutManaHelp +
@@ -627,6 +632,7 @@ public static partial class AutopilotSettingsFile
         new(StartOnlyLinesKey, LineNames(s => s.StartOnlyLines), StartOnlyLinesHelp),
         new(LoyaltyFromLevelKey, CountOrNone(1, MaxStopLevel, "a level", s => s.LoyaltyFromLevel, (s, v) => s.LoyaltyFromLevel = v), LoyaltyHelp),
         new(MeleeDefenseFromLevelKey, CountOrNone(1, MaxStopLevel, "a level", s => s.MeleeDefenseFromLevel, (s, v) => s.MeleeDefenseFromLevel = v), MeleeDefenseHelp),
+        new(LockpickFromLevelKey, CountOrNone(1, MaxStopLevel, "a level", s => s.LockpickFromLevel, (s, v) => s.LockpickFromLevel = v), LockpickHelp),
         new(TaperKeepWithBotKey, Tapers(s => s.TaperKeepWithBot, (s, v) => s.TaperKeepWithBot = v), TaperHelp),
         new(TaperKeepSelfBuffedKey, Tapers(s => s.TaperKeepSelfBuffed, (s, v) => s.TaperKeepSelfBuffed = v), TaperHelp),
         new(TaperTripUnderKey, Tapers(s => s.TaperTripUnder, (s, v) => s.TaperTripUnder = v), TaperHelp),

@@ -11,7 +11,7 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
 {
     private const string File = "Autopilot-Alternate.ini";
     private const string Legacy = "[Settings]\nplays_as = climber\ncheat_free = on\nbanks_with_buff_bot = on\nopener_tries = 4\n";
-    private const string Collection = "salvage = on\nsalvage_from_level = 40\nmelee_defense_from_level = 80\n[Salvage]\nsteel = 8, 16\nperidot = off\n";
+    private const string Collection = "salvage = on\nsalvage_from_level = 40\nmelee_defense_from_level = 80\nlockpick_from_level = 100\n[Salvage]\nsteel = 8, 16\nperidot = off\n";
 
     private static AutopilotSettingsLive Open(string initial, Func<string?> read)
     {
@@ -53,6 +53,7 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
         Assert.Equal(1, live.ReadRevision);
         Assert.Equal(AutopilotState.Fight, scenario.State);
         Assert.Equal(80, state.OwnerFigures.MeleeDefenseFromLevel);
+        Assert.Equal(100, state.OwnerFigures.LockpickFromLevel);
         Assert.Equal(77, state.Policy.LootFloors!.SmallestCoinPile);
         Assert.True(goals.Acting);
         Assert.Equal(new SalvageWant(8, 16), Assert.Single(goals.Wants).Value);
@@ -106,6 +107,7 @@ public sealed class AutopilotReloadTests(ITestOutputHelper output)
     [InlineData("")]
     [InlineData("; a comment = not a setting\n[Settings]\n")]
     [InlineData("[Settings]\nsalvage = on\nmelee_defense_from_level = oops")]
+    [InlineData("[Settings]\nlockpick_from_level = 0")]
     [InlineData("[Settings]\nsalvage = on\nsalvage = off")]
     [InlineData("[Grounds]\nno-such-ground = auto")]
     [InlineData("[Salvage]\nsteel = 8, 16\nperidot = broken")]

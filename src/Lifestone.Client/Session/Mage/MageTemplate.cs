@@ -537,8 +537,8 @@ public static class MageTemplate
     public static IReadOnlyList<uint> ClimberCreditsOnNeed { get; } = [Alchemy];
 
     /// <summary>
-    /// The skills only an ordered quest that names one trains and raises (its <c>needs_skill</c>, at the order's start; docs/autopilot-rules.md, "Lockpick"): Lockpick. The credit order never lists one
-    /// (<see cref="SkillCreditPlan.OrderOf"/>) and the level-up spend never raises one, not even by the every-skill floor (<see cref="SkillFloor.Raises"/>).
+    /// These skills stay outside the default credit and XP plans. An explicit level setting can schedule
+    /// training. Only a quest's <c>needs_skill</c> requests the XP ranks (docs/autopilot-rules.md, "Lockpick").
     /// </summary>
     public static IReadOnlyList<uint> OrderedQuestOnly { get; } = [Lockpick];
 

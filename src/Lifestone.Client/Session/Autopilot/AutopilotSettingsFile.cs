@@ -236,6 +236,9 @@ public sealed class AutopilotSettings
     /// <summary>When to train Melee Defense and release any XP banked since the scheduled Alchemy downgrade.</summary>
     public int? MeleeDefenseFromLevel { get; set; }
 
+    /// <summary>Optional training only. The quest still checks and buys its own required ranks when ordered.</summary>
+    public int? LockpickFromLevel { get; set; }
+
     /// <summary>The <c>taper_keep_with_bot</c> setting: the Prismatic Taper keep while she works with the buff bot.</summary>
     public int TaperKeepWithBot { get; set; } = DefaultTaperKeepWithBot;
 

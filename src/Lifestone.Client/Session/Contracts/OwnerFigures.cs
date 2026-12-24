@@ -69,6 +69,7 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
     /// <summary>The explicit level window for the Alchemy errand and the first level to train Melee Defense.</summary>
     public AutopilotQuestLevels? ForgetAlchemy { get; init; }
     public int? MeleeDefenseFromLevel { get; init; }
+    public int? LockpickFromLevel { get; init; }
 
     public bool BankForMeleeDefense(int level) =>
         MeleeDefenseFromLevel is { } from && level < from && ForgetAlchemy?.Holds(level) == true;
@@ -97,6 +98,7 @@ public sealed record OwnerFigures(bool PressWaitsForBest, IReadOnlyList<string> 
             LoyaltyFromLevel = settings.LoyaltyFromLevel,
             ForgetAlchemy = settings.QuestLevelsOf(AutopilotSettingsFile.AlchemyDowngrade),
             MeleeDefenseFromLevel = settings.MeleeDefenseFromLevel,
+            LockpickFromLevel = settings.LockpickFromLevel,
             Scarabs = new ScarabFigures(settings.ScarabKeep, settings.PlatinumScarabKeep, settings.ScarabTownStopUnder, settings.ScarabTripUnder, settings.ScarabEarlyVisitPercent, settings.DiamondScarabKeep),
         };
     }

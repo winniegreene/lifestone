@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Contracts;
@@ -14,6 +15,26 @@ namespace Lifestone.Client.Tests.Session.Mage;
 public sealed class MageTemplateDatTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     private const uint Aluvian = HeadlessCharacter.Heritage;
+
+    [RequiresDatsFact]
+    public void Lockpick_waits_for_the_level_and_actual_credits_and_never_retrains()
+    {
+        var table = SkillTableData.Load(fixture.Dats);
+        var xp = XpTableData.Load(fixture.Dats);
+        var queue = OwnerFigures.Defaults with { LockpickFromLevel = 100 };
+        Assert.Empty(AutopilotScenario.ScheduledCredits([], OwnerFigures.Defaults, 110, table));
+        Assert.Empty(AutopilotScenario.ScheduledCredits([], queue, 99, table));
+        var order = AutopilotScenario.ScheduledCredits([], queue, 100, table);
+        Assert.Equal(new CreditLine(MageTemplate.Lockpick, 6), Assert.Single(order));
+        Assert.Single(AutopilotScenario.ScheduledCredits(order, queue, 110, table));
+        var at100 = 1 + (int)xp.SkillCreditsThroughLevel(100, 85);
+        Assert.Equal(4, at100);
+        Assert.Equal(CreditStepKind.Wait, SkillCreditPlan.Next(order, at100, _ => false).Kind);
+        Assert.Equal(CreditStepKind.Train, SkillCreditPlan.Next(order, at100 + 2, _ => false).Kind);
+        Assert.Equal(CreditStepKind.Train, SkillCreditPlan.Next(order, 1 + (int)xp.SkillCreditsThroughLevel(110, 85), _ => false).Kind);
+        Assert.Equal(CreditStepKind.Done, SkillCreditPlan.Next(order, 6, _ => true).Kind);
+        Assert.False(SkillFloor.Raises(MageTemplate.Lockpick));
+    }
 
     [RequiresDatsFact]
     public void The_creation_spends_48_of_the_heritage_52_skill_credits_and_all_330_attribute_credits()
