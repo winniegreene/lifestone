@@ -160,6 +160,14 @@ internal static class AceOffline
     public static void Stand(Player player)
     {
         var (mode, stance) = Swings.Wields(player) ? (CombatMode.Melee, player.GetCombatStance()) : (CombatMode.Magic, MotionStance.NonCombat);
+        Stand(player, mode, stance);
+    }
+
+    /// <summary>In peace mode, whatever the hands hold: what /lifestone puts a player in for the whole of its motion (Player_Location.cs HandleActionTeleToLifestone).</summary>
+    public static void StandInPeace(Player player) => Stand(player, CombatMode.NonCombat, MotionStance.NonCombat);
+
+    private static void Stand(Player player, CombatMode mode, MotionStance stance)
+    {
         player.SetProperty(PropertyInt.CombatMode, (int)mode);
         (typeof(Creature).GetProperty(nameof(Creature.CombatMode)) ?? throw new InvalidOperationException("Creature.CombatMode is not in this ACE build")).SetValue(player, mode);
         player.CurrentMotionState = new Motion(stance, MotionCommand.Ready);

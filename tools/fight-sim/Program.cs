@@ -80,6 +80,7 @@ internal static class Program
           --set "Focus=250,War Magic=420,Life Magic.base=300,health=300,level=80"
                               every command: her attributes, skills (ACE's names, spaces allowed), vitals and level set to these, by her ranks in memory (a skill she lacks is trained in memory);
                               a figure is the one ACE reads now, her enchantments in, and Name.base=N the one before them: a what-if sheet for "what could she run with these" (docs/dungeon-fit.md)
+          --peace             every command: as if she stood in peace mode, where ACE counts no shield and none of a weapon's bonuses: what hits her over the way home by command, which puts her in it and holds her there
           --healed            kills, packs: the death figure the spot ranking reads is the share of fights not won with her heals (dead, out of mana or stalled; InFight.cs, the client's own rules), not the bolts-only race;
                               the bolts-only figure is kept beside it, and the file's death_bar is rank's healed bar (1 in 100); for one who swings it changes nothing, and the file says so
           --packs-reuse       packs: keep the rows an existing --packs-file holds and fight only the packs it lacks (dungeon-fit's rounds)
@@ -314,6 +315,9 @@ internal sealed record Options
     /// <summary>dungeon-fit: what stands on the build (<see cref="Lifestone.FightSim.Build.Buffs"/>).</summary>
     public Lifestone.FightSim.Build.Buffs BuildBuffs { get; init; }
 
+    /// <summary>She stands in peace mode (<see cref="AceOffline.StandInPeace"/>).</summary>
+    public bool Peace { get; init; }
+
     /// <summary>Spells to stand on her as enchantments, by name, separated by semicolons: each replaces whatever of its category is on her (<see cref="World.SetEnchantments"/>).</summary>
     public string? Enchant { get; init; }
 
@@ -443,6 +447,7 @@ internal sealed record Options
                 "--wear" => o with { Wear = Next() },
                 "--bars" => o with { Bars = Next() },
                 "--set" => o with { Set = Next() },
+                "--peace" => o with { Peace = true },
                 "--healed" => o with { Healed = true },
                 "--packs-reuse" => o with { PacksReuse = true },
                 "--sheet-file" => o with { SheetFile = Path.GetFullPath(Next()) },

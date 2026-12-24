@@ -41,6 +41,7 @@ pwsh -File tools\fight-sim.ps1 matchup 22593 --explain    # with ACE's working f
 pwsh -File tools\fight-sim.ps1 matchup 1628 --wield "Minor Smoldering Atlan Wand"   # as if she held that caster of her packs
 pwsh -File tools\fight-sim.ps1 matchup 1629 --her "Holtburg Brawler" --wield "wcid:12750;wcid:93"   # his swings with a fresh sword and shield
 pwsh -File tools\fight-sim.ps1 matchup 11540 --wear "wcid:48"   # as if she wore a fresh Studded Leather Coat
+pwsh -File tools\fight-sim.ps1 matchup 22520 --her "Holtburg Brawler" --peace   # what it does to him while /lifestone holds him
 pwsh -File tools\fight-sim.ps1 matchup 11 --at-once 9     # the fight with her heals for nine on her too
 pwsh -File tools\fight-sim.ps1 matchup --pack "11x3,22510x2,236x1"   # a mixed pack on her at once, with her heals
 pwsh -File tools\fight-sim.ps1 matchup 11 --trace         # every cast and vital of the first fight with her heals
@@ -177,6 +178,14 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   - First use (2026-11-18, level 82, a Tusker Slave): her fire line's level VII hits for a mean of 169.2 holding the
     Piercing Sceptre and 381.5 holding the Minor Smoldering Atlan Wand; a kill takes 2.93 casts and 9.9 s against
     1.58 casts and 5.3 s.
+- **`--peace`** (on every command) stands the character in peace mode, as `/lifestone` does for the whole of its motion
+  (`Player_Location.cs` `HandleActionTeleToLifestone`). ACE then counts no shield (`Creature_Combat.cs` `GetShieldMod`)
+  and none of what a weapon adds to the Melee Defense (`WorldObject_Weapon.cs` `GetWeaponMeleeDefenseModifier`). Read
+  "its attacks on him"; the swings and casts of such a run answer nothing.
+  - First use: a swordsman of level 30 on his own buffs, with the Sword of Lost Light and the Superior Shield, against
+    a Tusker Redeemer (22520). One of them takes 3.69 health a second from him in peace and 0.59 in his stance; its
+    largest hit is 64 and not 23. A swordsman of that level lost 113 and 107 health to six of them over two such ways
+    home, and a hit of 64 stands in the log of another.
 - **`--power P`** (for one who swings) tries his swings at the power `P` too, 0 to 1, beside the three always tried ("The
   swing", below).
 - **`--wear "<piece>;<piece>"`** (on every command, after `--wield`) answers "what if she wore that outfit": each piece
