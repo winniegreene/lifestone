@@ -279,6 +279,26 @@ function Get-DoraCopyPlayKeys {
     return @{ Keys = $keys; Lines = @($lines) }
 }
 
+function New-DoraCopySettings {
+    <#
+      The settings file of a character file's character, for the load (tools\dora.ps1) and for a growth of the file (tools\character-file.ps1 grow): the source's own Autopilot-<name>.ini in -Folder, or her template with no
+      buff bot when it has none, through New-CharacterFileSettings (tools\lib\CharacterFile.psm1), with the play keys of Get-DoraCopyPlayKeys. Returns that table with Found and Path, the source's file.
+    #>
+    param([Parameter(Mandatory)] $File, [Parameter(Mandatory)] [string] $Folder, [Parameter(Mandatory)] [string] $Template)
+    $name = [string]$File['source']['name']
+    $path = Join-Path $Folder "Autopilot-$name.ini"
+    $own = Read-AutopilotSettingsFile -Path $path
+    $text = Get-Content -LiteralPath $(if ($own.Found) { $path } else { $Template }) -Raw
+    if (-not $own.Found) { $text = Set-DoraPreferences -Text $text -Section 'Settings' -Values ([ordered]@{ buff_bot = 'off' }) }
+    $made = New-CharacterFileSettings -Text $text -Source $(if ($own.Found) { $name } else { 'her template' })
+    $play = Get-DoraCopyPlayKeys -Template $Template -SourceFile $own -PlaysAs ([string]$File['source']['playsAs']) -Source $name
+    $made.Text = Set-DoraPreferences -Text $made.Text -Section 'Settings' -Values $play.Keys
+    $made.Changes = @($made.Changes) + @($play.Lines)
+    $made.Found = $own.Found
+    $made.Path = $path
+    return $made
+}
+
 function Set-DoraPlayKeys {
     <#
       Her settings file with her play keys (Get-DoraPlayKeys) in it, checked after it is written: a file she has is kept as it is but for those keys, set where they differ and added where they are missing; with none, her template is
@@ -316,4 +336,4 @@ function Set-DoraPlayKeys {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-DoraPlayKeys, Get-DoraCopyPlayKeys, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands
+Export-ModuleMember -Function Get-DoraPlayKeys, Get-DoraCopyPlayKeys, New-DoraCopySettings, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands

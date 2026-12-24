@@ -306,21 +306,15 @@ if ($loading) {
     else { $copyNotes.Add("name: Dora, whom the build replaces (her old copy is deleted and purged once the new one is in the world)") }
     $copyJson = "cache/dora/$Tag/character.json"
     $safeName = ($sourceName -replace '[^A-Za-z0-9]', '-')
-    $sourceIni = Join-Path (Get-ClimbUserDataFolder -RepoRoot $mainRoot) "Autopilot-$sourceName.ini"
-    $fromSource = Test-Path -LiteralPath $sourceIni -PathType Leaf
-    if ($fromSource) { $iniText = Get-Content -LiteralPath $sourceIni -Raw; $iniLabel = $sourceName }
-    else { $iniText = Get-Content -LiteralPath $playTemplate -Raw; $iniLabel = 'her template'; $copyNotes.Add("copy settings: no settings file of $sourceName ($sourceIni): her template tools\templates\Autopilot-Dora.ini is used, with no buff bot") }
-    $copySettings = New-CharacterFileSettings -Text $iniText -Source $iniLabel
-    # She plays as the source does, and is still the test character: the cheat-free guards are off and she never banks with the buff bot, whatever the source's file says.
-    try { $play = Get-DoraCopyPlayKeys -Template $playTemplate -SourceFile $(if ($fromSource) { Read-AutopilotSettingsFile -Path $sourceIni }) -PlaysAs ([string]$copy['source']['playsAs']) -Source $sourceName } catch { Stop-Dora $_.Exception.Message }
-    $copySettings.Text = Set-DoraPreferences -Text $copySettings.Text -Section 'Settings' -Values $play.Keys
-    $copySettings.Changes = @($copySettings.Changes) + @($play.Lines)
-    # The source was created in the buff bot's skill order unless its file turns him off (Get-ClimbCommands, tools\lib\Climb.psm1): the load is created the same way. A source with no file of its own has no bot.
-    $useBot = [bool]($fromSource -and $copySettings.BuffBot)
+    # She plays as the source does, and is still the test character: the cheat-free guards are off and she never banks with the buff bot, whatever the source's file says (New-DoraCopySettings, tools\lib\Dora.psm1).
+    try { $copySettings = New-DoraCopySettings -File $copy -Folder (Get-ClimbUserDataFolder -RepoRoot $mainRoot) -Template $playTemplate } catch { Stop-Dora $_.Exception.Message }
+    if (-not $copySettings.Found) { $copyNotes.Add("copy settings: no settings file of $sourceName ($($copySettings.Path)): her template tools\templates\Autopilot-Dora.ini is used, with no buff bot") }
+    # The source was created in the buff bot's skill order unless its file turns him off (Get-ClimbCommands, tools\lib\Climb.psm1): the load is created the same way.
+    $useBot = [bool]$copySettings.BuffBot
     $copyNotes.Add("copy: created in the $(if ($useBot) { 'buff bot''s' } else { 'no-bot' }) skill order, as $sourceName's file has buff_bot")
     $Settings = "Dora-copy-$safeName"
     $keptLines = @($copySettings.Changes | Where-Object { $_.Contains(' kept (') }).Count
-    $copyNotes.Add("copy settings: Autopilot-$Settings.ini from $iniLabel`: $($copySettings.Changes.Count - $keptLines) line(s) changed, $keptLines buff-bot line(s) kept")
+    $copyNotes.Add("copy settings: Autopilot-$Settings.ini from $($copySettings.Source)`: $($copySettings.Changes.Count - $keptLines) line(s) changed, $keptLines buff-bot line(s) kept")
     foreach ($change in $copySettings.Changes) { $copyNotes.Add("copy settings: $change") }
     # -Plan writes nothing in her user data: the file is read back from a scratch copy, which is then removed.
     $copySettingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$Settings.ini"
