@@ -203,7 +203,8 @@ guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept 
 - **Taken by somebody else, it is waited for.** He buys no other, and looks again a buff cycle (45 minutes) later. Each
   look is a trip to Mire Hill and back. The one on which Qwinnie bought hers took 139 s.
 - **A file that does not name it means it all the same.** With no `villa_house` line, or one that is refused, a
-  swordsman's file reads 1422 (`AutopilotSettingsFile.SwordsmanValues`). Only a written `any` lets him buy another.
+  swordsman's file reads 1422 (`AutopilotSettingsFile.SwordsmanValues`). Only `any`, or another villa's number, written
+  there lets him buy another.
 - **It asks two things of him.** Each stone's fetch is a quest, so his quests must fight with the sword. And no portal
   leads home from Mire Hill or a cave, so he needs another way home: a character without one is refused each of these
   trips (`TownNetworkTrip.Judge`, `no-way-back`).
