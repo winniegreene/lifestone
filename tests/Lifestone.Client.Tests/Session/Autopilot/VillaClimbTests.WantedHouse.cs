@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lifestone.Client.Options;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
@@ -97,6 +98,19 @@ public sealed partial class VillaClimbTests
         return calls;
     }
 
+    /// <summary>A town trip ordered every five minutes of the world's clock, whatever the character's stock lines ask: the villa's steps are weighed at a town trip's end.</summary>
+    private static Action<AutopilotScenario> TripsOrdered(ApWorld w)
+    {
+        var next = w.Now;
+        return autopilot =>
+        {
+            if (w.Now >= next && autopilot.State == AutopilotState.Fight && autopilot.AskOrder(new ScenarioOrder(string.Create(CultureInfo.InvariantCulture, $"trip-{next:0}"), ScenarioOrderKind.Trip)) is null)
+            {
+                next = w.Now + 300;
+            }
+        };
+    }
+
     private static List<string> Told(AutopilotScenario autopilot) => [.. Enumerable.Range(0, autopilot.Story.Count).Select(i => autopilot.Story.Back(i).Text)];
 
     [Fact]
@@ -105,8 +119,13 @@ public sealed partial class VillaClimbTests
         var (w, autopilot, steps) = ClimbingBy(SwordsmanWithVilla(), VillaSchedule.FromLevel);
         VillaRig.PriceHeld(w);
         var calls = PurchaseFindsItOwned(w);
+        var trips = TripsOrdered(w);
         string? said = null;
-        w.Run(autopilot, a => calls.Count >= 2 || a.StopName is not null, 80000, a => said ??= Told(a).Find(t => t.StartsWith("Villa ", StringComparison.Ordinal)));
+        w.Run(autopilot, a => calls.Count >= 2 || a.StopName is not null, 80000, a =>
+        {
+            trips(a);
+            said ??= Told(a).Find(t => t.StartsWith("Villa ", StringComparison.Ordinal));
+        });
 
         Assert.Null(autopilot.StopName);
         Assert.Equal(2, calls.Count);
