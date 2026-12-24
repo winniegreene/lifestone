@@ -70,6 +70,12 @@ public sealed record CharacterItem(uint Guid, uint Wcid, int WeenieType, string 
     public IReadOnlyList<ItemRow> SentRows(uint sourceGuid, uint self) =>
         [.. Rows.Where(r => !NotSent.Contains((r.Kind, r.Id))).Select(r => r.Kind == ItemRowKind.Iid && r.Whole == sourceGuid ? r with { Whole = self } : r)];
 
+    /// <summary>
+    /// True for an item that lies in one of the seven pack slots and takes none of the main pack's item slots: a side pack, and an item with PropertyBool 81 RequiresBackpackSlot, a focus
+    /// (WorldObject.UseBackpackSlot, WorldObject_Properties.cs:2056 @95ef426d).
+    /// </summary>
+    public bool TakesPackSlot => IsPack || Rows.Any(r => r is { Kind: ItemRowKind.Bool, Id: 81, Whole: not 0 });
+
     /// <summary>The item's stack size (1 for an item that does not stack).</summary>
     public int Stack => Math.Max(1, Int(StackSizeInt));
 
@@ -134,6 +140,9 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
     /// <summary>For a grown file, the name of the file its character was saved in; empty for a file as saved.</summary>
     public string SavedFile { get; init; } = string.Empty;
 
+    /// <summary>The kind the file names for its character (<c>source.playsAs</c>, the settings file's word); empty when it names none.</summary>
+    public string PlaysAs { get; init; } = string.Empty;
+
     /// <summary>The repository commit that wrote the file; empty for a sheet read from the read model.</summary>
     public string Commit { get; init; } = string.Empty;
 
@@ -193,6 +202,7 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
             Augmentations = Need(sheet, "augmentations").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt64()),
             Saved = Need(root, "saved").GetString() ?? string.Empty,
             Commit = source.TryGetProperty("commit", out var commit) ? commit.GetString() ?? string.Empty : string.Empty,
+            PlaysAs = source.TryGetProperty(DoraGrow.PlaysAs, out var kind) ? kind.GetString() ?? string.Empty : string.Empty,
             SavedLevel = Need(source, "level").GetInt32(),
             SavedFile = root.TryGetProperty(DoraGrow.Block, out var grown) && grown.TryGetProperty(DoraGrow.SavedFile, out var first) ? first.GetString() ?? string.Empty : string.Empty,
             CreatedWithBuffBot = root.TryGetProperty("load", out var load) && load.TryGetProperty("createdWithBuffBot", out var bot) && bot.GetBoolean(),
@@ -405,17 +415,19 @@ public static class DoraCopy
             throw new ArgumentException($"the copy sheet of {sheet.Name} lacks {string.Join(", ", lacks)}, which her creation buys (a saved sheet holds every skill, the untrained ones too)");
         }
 
+        // The kind decides the creation, so a file that names none may only have been read as the wrong kind's.
+        var unnamed = sheet.PlaysAs.Length > 0 ? string.Empty : $"; the file does not say what kind of character {sheet.Name} is (source.{DoraGrow.PlaysAs}), and it is read as {(role ?? CharacterRole.WarMage).Title}'s";
         foreach (var skill in sheet.Skills)
         {
             var created = creation.ClassOf(skill.Id);
             if (skill.Class == HeadlessCharacter.SpecializedSkill && created != HeadlessCharacter.SpecializedSkill)
             {
-                throw new ArgumentException($"TODO(dora-copy-specialise): {sheet.Name} has {SkillName(skill.Id)} specialised, and her creation does not specialise it (a specialisation is bought only at creation)");
+                throw new ArgumentException($"TODO(dora-copy-specialise): {sheet.Name} has {SkillName(skill.Id)} specialised, and her creation does not specialise it (a specialisation is bought only at creation){unnamed}");
             }
 
             if (created is { } cls && skill.Class < cls)
             {
-                throw new ArgumentException($"her creation {(cls == HeadlessCharacter.SpecializedSkill ? "specialises" : "trains")} {SkillName(skill.Id)}, which {sheet.Name} has {(skill.Class == HeadlessCharacter.TrainedSkill ? "trained" : "untrained")}");
+                throw new ArgumentException($"her creation {(cls == HeadlessCharacter.SpecializedSkill ? "specialises" : "trains")} {SkillName(skill.Id)}, which {sheet.Name} has {(skill.Class == HeadlessCharacter.TrainedSkill ? "trained" : "untrained")}{unnamed}");
             }
         }
 

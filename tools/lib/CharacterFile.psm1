@@ -225,18 +225,21 @@ function Get-CharacterFileNotCarried {
 
 function New-CharacterFile {
     <#
-      The file's object for a sheet: format, version, the UTC time of the save, the source (its name, guid, level and the repository commit that wrote the file), the list of what is not carried, the sheet and the items.
+      The file's object for a sheet: format, version, the UTC time of the save, the source (its name, guid, level, the repository commit that wrote the file and, when -PlaysAs names one, its kind: Get-DoraSourceKind), the
+      list of what is not carried, the sheet and the items.
       The load's own block (the name asked, the order of creation) is not here: the load adds it to its run's copy of the file, and the file itself is never changed.
     #>
-    param([Parameter(Mandatory)] $Sheet, [string] $Commit = '', [datetime] $Saved = [datetime]::UtcNow)
+    param([Parameter(Mandatory)] $Sheet, [string] $Commit = '', [datetime] $Saved = [datetime]::UtcNow, [string] $PlaysAs = '')
     $items = @($Sheet.items)
+    $source = [ordered]@{ name = $Sheet.name; guid = $Sheet.guid; level = $Sheet.level; commit = $Commit }
+    if ($PlaysAs) { $source['playsAs'] = $PlaysAs }
     $sheetOnly = [ordered]@{
         level = $Sheet.level; totalXp = $Sheet.totalXp; availableXp = $Sheet.availableXp; skillCredits = $Sheet.skillCredits
         attributes = @($Sheet.attributes); vitals = @($Sheet.vitals); skills = @($Sheet.skills); spells = @($Sheet.spells); augmentations = $Sheet.augmentations
     }
     return [ordered]@{
         format = $script:FileFormat; version = $script:FileVersion; saved = $Saved.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-        source = [ordered]@{ name = $Sheet.name; guid = $Sheet.guid; level = $Sheet.level; commit = $Commit }
+        source = $source
         notCarried = @(Get-CharacterFileNotCarried -Sheet $Sheet)
         sheet = $sheetOnly
         items = $items

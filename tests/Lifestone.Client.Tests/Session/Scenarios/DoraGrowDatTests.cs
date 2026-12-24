@@ -301,6 +301,46 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         }
     }
 
+    /// <summary>
+    /// <c>grow -Item</c> end to end, over the world's rows of a made-up sword that asks for 250 raw Heavy Weapons: at 40 it is worn in the grown file, and at 30, where the plan with no buff bot has 232, the host refuses it by name and nothing is written.
+    /// </summary>
+    [RequiresDatsFact]
+    public void The_script_puts_an_item_of_the_world_on_the_character_it_grows()
+    {
+        var folder = Directory.CreateTempSubdirectory("lifestone-grow-item-").FullName;
+        try
+        {
+            var (source, grown) = (Path.Combine(folder, "Source.json"), Path.Combine(folder, "Source-40.json"));
+            File.WriteAllText(source, SourceFile(Policies.Swordsman(), CreationSpells, playsAs: "fighter"));
+            var backend = CharacterFileScriptTests.StandInBackend(folder, ("ace_world", """
+                @("char`t0`tthe world", "item`t501`t501`t6`tworn`t0", "int`t501`t9`t1048576", "int`t501`t158`t2", "int`t501`t159`t44", "int`t501`t160`t250", "string`t501`t1`t$(Hex 'Sword')",
+                    "item`t502`t502`t1`tworn`t0", "int`t502`t9`t2097152", "string`t502`t1`t$(Hex 'Shield')")
+                """));
+            (int ExitCode, string Output) Grow(int level) => DoraScriptTests.Pwsh("-Command", backend + $"& '{RepositoryFiles.PathOf("tools", "character-file.ps1")}' grow -File '{source}' -Level {level} -Item '501@0x100000,502@0x200000' -Out '{grown}'; exit $LASTEXITCODE");
+            var refused = Grow(30);
+            output.WriteLine(refused.Output);
+            SkipOnAStaleHost(refused.Output, "REFUSED: ", grown);
+            Assert.Equal(1, refused.ExitCode);
+            Assert.Contains("Source at level 30 cannot hold the file's items: Sword (501), worn at 0x100000: wield: skill 44 base 232 < 250 (", refused.Output, StringComparison.Ordinal);
+            Assert.False(File.Exists(grown));
+
+            var forty = Grow(40);
+            Assert.True(forty.ExitCode == 0, forty.Output);
+            var read = DoraCopySheet.Parse(File.ReadAllText(grown));
+            Assert.Equal((40, 9), (read.Level, read.Items.Count));
+            Assert.Equal([(501u, 0x100000u), (502u, 0x200000u)], read.Items.Where(i => i is { Place: CharacterItemPlace.Worn, Slot: 0x100000 or 0x200000 }).Select(i => (i.Wcid, i.Slot)).Order());
+            Assert.Equal("Round Shield", Assert.Single(read.Items, i => i.Place == CharacterItemPlace.Main).Name);
+            using var after = JsonDocument.Parse(File.ReadAllText(grown));
+            Assert.Equal(
+                ["Sword (501) at 0x100000, as the world has it", "Round Shield (93) at 0x200000 goes to the main pack", "Shield (502) at 0x200000, as the world has it"],
+                after.RootElement.GetProperty(DoraGrow.Block).GetProperty("items").EnumerateArray().Select(i => i.GetString()));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     /// <summary>What a growth is refused for, by name.</summary>
     [RequiresDatsFact]
     public void A_growth_is_refused_by_name()
@@ -314,6 +354,9 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal("level 5 with 10,248 experience cannot be built: every character leaves the Training Academy by its exit, which gives 11,000 experience; the first level above that is 6", Refusal(5, plain));
         Assert.StartsWith("TODO(dora-copy-specialise): Source has Healing specialised", Refusal(40, plain.Replace("\"id\":21,\"class\":2", "\"id\":21,\"class\":3", StringComparison.Ordinal)), StringComparison.Ordinal);
         Assert.Contains("her creation specialises Melee Defense", Assert.Throws<ArgumentException>(() => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(SourceFile(Policies.Climber(), [])), 20)).Message, StringComparison.Ordinal);
+        string AsAMage(string? playsAs) => Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.TestClimber(), 6, copy: DoraCopySheet.Parse(SourceFile(Policies.Swordsman(), CreationSpells, playsAs: playsAs)))).Message;
+        Assert.EndsWith("; the file does not say what kind of character Source is (source.playsAs), and it is read as the war mage's", AsAMage(null), StringComparison.Ordinal);
+        Assert.EndsWith("and her creation does not specialise it (a specialisation is bought only at creation)", AsAMage("fighter"), StringComparison.Ordinal);
         Assert.StartsWith("the character file has a value of another kind than its format has there: ", Assert.Throws<FormatException>(() => DoraCopySheet.Parse(plain.Replace("\"level\":6", "\"level\":\"6\"", StringComparison.Ordinal))).Message, StringComparison.Ordinal);
         Assert.Contains("lacks Max Stamina", Assert.Throws<ArgumentException>(() => DoraGrow.Of(fixture.Dats, Swordsman, Without(s => s with { Vitals = [.. s.Vitals.Where(v => v.Id != MageTemplate.MaxStamina)] }), 20)).Message, StringComparison.Ordinal);
         Assert.Contains("lacks Melee Defense, Heavy Weapons", Assert.Throws<ArgumentException>(() => DoraGrow.Of(fixture.Dats, Swordsman, Without(s => s with { Skills = [] }), 20)).Message, StringComparison.Ordinal);

@@ -162,6 +162,30 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("  [Settings] plays_as = climber (her template's: None names none)\n", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A save writes the kind its character's settings file names into the character file (<c>source.playsAs</c>), so a file taken to another place still says it. A character with no settings file, or of no ladder's kind, has none to write.
+    /// </summary>
+    [Fact]
+    public void A_saved_file_names_the_kind_its_characters_settings_file_names()
+    {
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Sword.ini"), "[Settings]\nplays_as = Fighter ; the sword\n");
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Mage.ini"), "[Settings]\nplays_as = climber\n");
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Neither.ini"), "[Settings]\nplays_as = other\n");
+        var output = Pwsh("-Command", $$"""
+            $ErrorActionPreference = 'Stop'; Set-StrictMode -Version Latest
+            foreach ($m in '{{Module}}', '{{RepositoryFiles.PathOf("tools", "lib", "CharacterFile.psm1")}}') { Import-Module $m -Force -DisableNameChecking }
+            foreach ($name in 'Sword', 'Mage', 'Neither', 'None') {
+                $file = New-CharacterFile -Sheet (ConvertFrom-CharacterFileRows -Rows "char`t100`t$name") -Commit 'abc' -PlaysAs (Get-DoraSourceKind -Name $name -Folder '{{_folder}}')
+                "$name`: $(($file.source.Keys | ForEach-Object { "$_=$($file.source[$_])" }) -join ' ')"
+            }
+            """).Output.ReplaceLineEndings("\n");
+        Assert.Contains("Sword: name=Sword guid=100 level=0 commit=abc playsAs=fighter\n", output, StringComparison.Ordinal);
+        Assert.Contains("Mage: name=Mage guid=100 level=0 commit=abc playsAs=climber\n", output, StringComparison.Ordinal);
+        Assert.Contains("Neither: name=Neither guid=100 level=0 commit=abc\n", output, StringComparison.Ordinal);
+        Assert.Contains("None: name=None guid=100 level=0 commit=abc\n", output, StringComparison.Ordinal);
+        Assert.All(["dora.ps1", "character-file.ps1"], script => Assert.Contains(" -PlaysAs (Get-DoraSourceKind -Name $", File.ReadAllText(RepositoryFiles.PathOf("tools", script)), StringComparison.Ordinal));
+    }
+
     /// <summary>A settings file of hers that names a ladder's kind keeps it, so her build and her play are that kind's (<see cref="DoraOrder"/>); the other play keys are set as ever.</summary>
     [Fact]
     public void A_settings_file_of_hers_that_says_fighter_keeps_its_kind()

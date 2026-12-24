@@ -73,7 +73,7 @@ public sealed class DoraItemCheckDatTests(DatSetFixture fixture) : IClassFixture
         Assert.Contains("(skill 44 is Heavy Weapons)", said, StringComparison.Ordinal);
     }
 
-    /// <summary>The main pack's 102 slots (ItemsCapacity, PropertyInt 6 of weenie 1): a side pack takes none, and a character that wears something needs one of them while its worn pieces are built.</summary>
+    /// <summary>The main pack's 102 slots (ItemsCapacity, PropertyInt 6 of weenie 1): a side pack and a focus take none, and a character that wears something needs one of them while its worn pieces are built.</summary>
     [RequiresDatsTheory]
     [InlineData(102, false, "")]
     [InlineData(103, false, "REFUSED Source at level 40 cannot hold the file's items: the main pack: 103 loose items, and it holds 102")]
@@ -81,6 +81,6 @@ public sealed class DoraItemCheckDatTests(DatSetFixture fixture) : IClassFixture
     [InlineData(102, true, "REFUSED Source at level 40 cannot hold the file's items: the main pack: 102 loose items, and it holds 101 (102 slots, one kept for the pieces to be worn, which are built in the pack)")]
     public void The_main_pack_has_to_hold_the_loose_items(int loose, bool worn, string answer) =>
         Assert.Equal(answer, Answer(Sheet([
-            .. Enumerable.Repeat(Item(CharacterItemPlace.Main, false), loose), .. Enumerable.Repeat(Item(CharacterItemPlace.Main, true), 7), .. Enumerable.Repeat(Item(CharacterItemPlace.Pack, false), 24),
+            .. Enumerable.Repeat(Item(CharacterItemPlace.Main, false), loose), .. Enumerable.Repeat(Item(CharacterItemPlace.Main, true), 3), .. Enumerable.Repeat(Item(CharacterItemPlace.Main, false) with { Rows = [new(ItemRowKind.Bool, 81, 1)] }, 4), .. Enumerable.Repeat(Item(CharacterItemPlace.Pack, false), 24),
             .. Enumerable.Repeat(Item(CharacterItemPlace.Worn, false), worn ? 1 : 0)])));
 }

@@ -275,7 +275,7 @@ if ($loading) {
     if ($CopyOf) {
         # Save: the whole of the source, read only, to the default file (cache\characters, never committed); then load that file.
         try { $sheet = Read-CharacterSheet -Name $CopyOf -Invoke $readShard } catch { Stop-Dora "-CopyOf ${CopyOf}: $($_.Exception.Message)" }
-        $savedFile = New-CharacterFile -Sheet $sheet -Commit ([string](& git -C $repoRoot rev-parse HEAD)).Trim()
+        $savedFile = New-CharacterFile -Sheet $sheet -Commit ([string](& git -C $repoRoot rev-parse HEAD)).Trim() -PlaysAs (Get-DoraSourceKind -Name $CopyOf -Folder (Get-ClimbUserDataFolder -RepoRoot $mainRoot))
         $FromFile = Get-CharacterFileDefaultPath -RepoRoot $repoRoot -Name $CopyOf
         $copyNotes.Add("copy: read $CopyOf from the shard's tables $((Get-CharacterFileTables) -join ', ') (SELECTs only)")
         if ($Plan) { $copy = (ConvertTo-CharacterFileJson -File $savedFile) | ConvertFrom-Json -AsHashtable -Depth 32; $copyNotes.Add("copy: -Plan: would save $CopyOf to $FromFile") }

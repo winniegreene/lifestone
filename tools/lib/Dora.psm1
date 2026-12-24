@@ -279,6 +279,16 @@ function Get-DoraCopyPlayKeys {
     return @{ Keys = $keys; Lines = @($lines) }
 }
 
+function Get-DoraSourceKind {
+    <#
+      The kind a character's own Autopilot-<name>.ini in -Folder names (plays_as), or '' when it has no file, no such line or the word other, which is no ladder's kind. A save writes it into the character file (source.playsAs),
+      so the file still says it where that settings file is not.
+    #>
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [string] $Folder)
+    $word = [string](Read-AutopilotSettingsFile -Path (Join-Path $Folder "Autopilot-$Name.ini")).Settings['plays_as']
+    return $(if ($word -eq 'other') { '' } else { $word })
+}
+
 function New-DoraCopySettings {
     <#
       The settings file of a character file's character, for the load (tools\dora.ps1) and for a growth of the file (tools\character-file.ps1 grow): the source's own Autopilot-<name>.ini in -Folder, or her template with no
@@ -340,4 +350,4 @@ function Set-DoraPlayKeys {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-DoraPlayKeys, Get-DoraCopyPlayKeys, New-DoraCopySettings, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands
+Export-ModuleMember -Function Get-DoraPlayKeys, Get-DoraCopyPlayKeys, Get-DoraSourceKind, New-DoraCopySettings, Set-DoraPlayKeys, Get-DoraPreferencesPath, Get-DoraGraphics, Set-DoraPreferences, Get-DoraStatus, Get-DoraField, Test-DoraStatusLive, Get-DoraGround, Get-DoraBindVerdict, Get-DoraCommands

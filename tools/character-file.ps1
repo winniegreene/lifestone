@@ -83,6 +83,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'lib/Toolchain.psm1') -Force -DisableNameChecking
 Import-Module (Join-Path $PSScriptRoot 'lib/CharacterFile.psm1') -Force -DisableNameChecking
+$mainRoot = Get-LifestoneMainCheckout -RepoRoot $repoRoot # where the characters' settings files are (Get-ClimbUserDataFolder)
+if (-not $mainRoot) { $mainRoot = $repoRoot }
 
 function Stop-CharacterFile([string] $Why) { Write-Host "[character-file] REFUSED: $Why"; exit 1 }
 
@@ -114,11 +116,12 @@ switch ($Action) {
         if (-not $Character) { Stop-CharacterFile 'save needs -Character <name>' }
         if ($File -or $Account -ne 'dora' -or $Name -or $Allow -or $Plan -or $Tag) { Stop-CharacterFile 'save takes -Character and -Out only' }
         $path = Resolve-NewFile $Out (Get-CharacterFileDefaultPath -RepoRoot $repoRoot -Name $Character)
+        foreach ($module in 'AutopilotSettings', 'Climb', 'Dora') { Import-Module (Join-Path $PSScriptRoot "lib/$module.psm1") -Force -DisableNameChecking }
         $readShard = Get-ReadShard
         Write-Host "[character-file] save: reading $Character from the shard's tables $((Get-CharacterFileTables) -join ', ') (SELECTs only)"
         try { $sheet = Read-CharacterSheet -Name $Character -Invoke $readShard } catch { Stop-CharacterFile "save ${Character}: $($_.Exception.Message)" }
         $commit = ([string](& git -C $repoRoot rev-parse HEAD)).Trim()
-        $charFile = New-CharacterFile -Sheet $sheet -Commit $commit
+        $charFile = New-CharacterFile -Sheet $sheet -Commit $commit -PlaysAs (Get-DoraSourceKind -Name $Character -Folder (Get-ClimbUserDataFolder -RepoRoot $mainRoot))
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
         Set-Content -LiteralPath $path -Value (ConvertTo-CharacterFileJson -File $charFile) -Encoding utf8NoBOM
         # Check after: the file reads back as a character file, with the items the save counted.
@@ -159,8 +162,7 @@ switch ($Action) {
             if (-not $grown['grown']) { $grown['grown'] = [ordered]@{ items = @() } } # a file grown before keeps what it says of its save
             $grown['grown']['items'] = @(@($grown['grown']['items']) + $put | Where-Object { $_ })
         }
-        $mainRoot = Get-LifestoneMainCheckout -RepoRoot $repoRoot
-        try { $settings = New-DoraCopySettings -File $grown -Folder (Get-ClimbUserDataFolder -RepoRoot $(if ($mainRoot) { $mainRoot } else { $repoRoot })) -Template (Join-Path $PSScriptRoot 'templates/Autopilot-Dora.ini') } catch { Stop-CharacterFile $_.Exception.Message }
+        try { $settings = New-DoraCopySettings -File $grown -Folder (Get-ClimbUserDataFolder -RepoRoot $mainRoot) -Template (Join-Path $PSScriptRoot 'templates/Autopilot-Dora.ini') } catch { Stop-CharacterFile $_.Exception.Message }
         # The file with its items and the settings stand in a scratch folder; the file keeps its own name there, which the grown one gives as what it was grown from.
         $scratch = Join-Path ([IO.Path]::GetTempPath()) "lifestone-character-grow-$PID"
         New-Item -ItemType Directory -Force -Path $scratch, (Split-Path -Parent $path) | Out-Null

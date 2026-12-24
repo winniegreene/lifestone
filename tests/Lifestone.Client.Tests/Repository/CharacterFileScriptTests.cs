@@ -259,14 +259,42 @@ public sealed class CharacterFileScriptTests : IDisposable
         Assert.Contains("augs=[augmentation int 326: source 1, hers 0]", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A stand-in for the backend's read helper (server/lib/LifestoneServer.psm1, which the scripts load from beside the runtime folder that LIFESTONE_SERVER_RUNTIME names): it answers each database with the rows of
+    /// <paramref name="answers"/>, a PowerShell expression for a line list by database, and fails a read it has none for. Returns the start of a command that points a script at it.
+    /// </summary>
+    internal static string StandInBackend(string folder, params (string Database, string Rows)[] answers)
+    {
+        var runtime = Directory.CreateDirectory(Path.Combine(folder, "server", "runtime")).FullName;
+        File.WriteAllText(
+            Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "server", "lib")).FullName, "LifestoneServer.psm1"),
+            HandMadeSource + "\nfunction Get-LsConfig { @{ AceCnf = 'none' } }\nfunction Invoke-LsSql($Cfg, $Cnf, $Database, $Sql, [switch] $AllowFailure, $TimeoutSec) {\n    $rows = switch ($Database) {\n"
+            + string.Concat(answers.Select(a => $"        '{a.Database}' {{ {a.Rows} }}\n"))
+            + "        default { return @{ ExitCode = 1; StdOut = ''; StdErr = \"no rows for $Database\" } }\n    }\n    @{ ExitCode = 0; StdOut = ($rows -join \"`n\"); StdErr = '' }\n}\nExport-ModuleMember -Function Get-LsConfig, Invoke-LsSql\n");
+        return $"$env:LIFESTONE_SERVER_RUNTIME = '{runtime}'; ";
+    }
+
+    /// <summary><c>tools/character-file.ps1 save</c> end to end over hand-made rows: the shard is the one database it reads, the file holds every item, and a character with no settings file has no kind in it.</summary>
+    [Fact]
+    public void The_script_saves_a_character_from_the_shards_rows()
+    {
+        var path = Path.Combine(_folder, "saved.json");
+        var (exit, output) = DoraScriptTests.Pwsh("-Command", StandInBackend(_folder, ("ace_shard", "Rows 100 7 8 9 10 -name 'Nobody of this checkout'"))
+            + $"& '{RepositoryFiles.PathOf("tools", "character-file.ps1")}' save -Character 'Nobody of this checkout' -Out '{path}'; exit $LASTEXITCODE");
+        Assert.True(exit == 0, output);
+        Assert.Contains("[character-file] saved: " + path, output, StringComparison.Ordinal);
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(4, saved.RootElement.GetProperty("items").GetArrayLength());
+        Assert.Equal(["name", "guid", "level", "commit"], saved.RootElement.GetProperty("source").EnumerateObject().Select(p => p.Name));
+    }
+
     private const string HandMadeWorld = """
-        # The world's rows of made-up weenies: a sword (int 9 is where it is worn), a shield, a two-handed sword, a coat that needs level 90 and a helm with a skill requirement.
+        # The world's rows of made-up weenies: a sword (int 9 is where it is worn), a shield, a two-handed sword and a helm.
         $worldRows = @("char`t0`tthe world",
             "item`t501`t501`t6`tworn`t0", "int`t501`t9`t1048576", "int`t501`t19`t500", "did`t501`t8`t1000", "string`t501`t1`t$(Hex 'Sword')", "ispell`t501`t1590`t2",
             "item`t502`t502`t1`tworn`t0", "int`t502`t9`t2097152", "string`t502`t1`t$(Hex 'Shield')",
             "item`t503`t503`t6`tworn`t0", "int`t503`t9`t33554432", "string`t503`t1`t$(Hex 'Two-Hander')",
-            "item`t504`t504`t2`tworn`t0", "int`t504`t9`t7680", "int`t504`t158`t7", "int`t504`t160`t90", "string`t504`t1`t$(Hex 'Coat')",
-            "item`t505`t505`t2`tworn`t0", "int`t505`t9`t1", "int`t505`t158`t2", "int`t505`t160`t250", "string`t505`t1`t$(Hex 'Helm')")
+            "item`t505`t505`t2`tworn`t0", "int`t505`t9`t1", "string`t505`t1`t$(Hex 'Helm')")
         $world = @{}; foreach ($i in (ConvertFrom-CharacterFileRows -Rows $worldRows).items) { $world[[int]$i.wcid] = $i }
         """;
 

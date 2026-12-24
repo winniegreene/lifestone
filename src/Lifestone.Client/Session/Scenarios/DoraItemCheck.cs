@@ -62,7 +62,7 @@ public static class DoraItemCheck
         }
 
         // The server mod builds a worn piece in the main pack, and she puts it on from there (ItemBuildVerb.cs TryPut): the last ones need a slot the loose items leave.
-        var loose = sheet.Items.Count(i => i.Place == CharacterItemPlace.Main && !i.IsPack);
+        var loose = sheet.Items.Count(i => i.Place == CharacterItemPlace.Main && !i.TakesPackSlot);
         var room = GearKit.PackCapacity - (worn.Count > 0 ? 1 : 0);
         if (loose > room)
         {
