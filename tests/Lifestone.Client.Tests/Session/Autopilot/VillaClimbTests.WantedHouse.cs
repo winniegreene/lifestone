@@ -17,14 +17,14 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 public sealed partial class VillaClimbTests
 {
     /// <summary>
-    /// The level up job as a start runs it by the settings file <paramref name="text"/>: the command line's <paramref name="given"/> options, the switches the file adds to them (<see cref="AutopilotDisplay.Switches"/>) and its rules.
-    /// Its <c>gates</c> are ignored: the scripted world has no creature on a way in, so no approach can be judged open.
+    /// The level up job as a start runs it by the settings file <paramref name="text"/>, of which <paramref name="refused"/> lines are kept out: the command line's <paramref name="given"/> options, the switches the file adds to them
+    /// (<see cref="AutopilotDisplay.Switches"/>) and its rules. Its <c>gates</c> are ignored: the scripted world has no creature on a way in, so no approach can be judged open.
     /// </summary>
-    private static AutopilotOptions By(string text, string[] given)
+    private static AutopilotOptions By(string text, string[] given, int refused)
     {
         const string file = "Autopilot-Test.ini";
         var read = AutopilotSettingsFile.Parse(text);
-        Assert.Empty(read.Problems);
+        Assert.Equal(refused, read.Problems.Count);
         read.Settings.Gates = AutopilotGates.Ignore;
         var (arguments, _) = AutopilotDisplay.Switches(["--autopilot-job=level-up", .. given], read.Settings, file);
         var job = AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(arguments)) with { TripAfterKills = 1, GroundRules = AutopilotGroundRules.Of(file, read.Settings) };
@@ -50,9 +50,9 @@ public sealed partial class VillaClimbTests
     /// The level up job on the ground the character's own ladder has at <paramref name="level"/>, by the settings file <paramref name="text"/> and the command line's <paramref name="given"/> options: the town trips, the stone
     /// fetches and the villa's stations end well, each of the last two with its name in the list.
     /// </summary>
-    private (ApWorld World, AutopilotScenario Autopilot, List<string> Steps) ClimbingBy(string text, int level, params string[] given)
+    private (ApWorld World, AutopilotScenario Autopilot, List<string> Steps) ClimbingBy(string text, int level, string[]? given = null, int refused = 0)
     {
-        var options = By(text, given);
+        var options = By(text, given ?? [], refused);
         var steps = new List<string>();
         var timers = new QuestTimers("Test");
         var w = new ApWorld(LadderLoader.For(options.Role).RungFor(level).GroundKey!, output, atHome: false) { Quests = timers, Spells = QuartersState.Spells() };
@@ -116,6 +116,31 @@ public sealed partial class VillaClimbTests
         Assert.Equal("Villa 1422 belongs to somebody else, and no other is wanted. Looking again in 45 minutes.", said);
         Assert.Null(AutopilotPlain.Jargon(said!));
         Assert.Contains(w.Lines, l => l.StartsWith("villa: step failed: ", StringComparison.Ordinal) && l.Contains("failed:villa:villa-purchase:house-owned", StringComparison.Ordinal) && l.EndsWith("the climb goes on by the recovery's way home", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The swordsman's kept file with the villa switched on, and the villas his purchase goes to. With his line as his first file has it, left out, as in a file older than the key, or refused, it is his one villa. Only <c>any</c>,
+    /// written, opens the others.
+    /// </summary>
+    [Theory]
+    [InlineData("villa_house = 1422", 0, new uint[] { 1422 })]
+    [InlineData(null, 0, new uint[] { 1422 })]
+    [InlineData("villa_house = 1424", 1, new uint[] { 1422 })]
+    [InlineData("villa_house =", 1, new uint[] { 1422 })]
+    [InlineData("villa_house = any", 0, new uint[] { 1423, 1426, 1425 })]
+    public void The_swordsmans_purchase_goes_to_his_one_villa_unless_his_file_asks_for_any(string? line, int refused, uint[] tried)
+    {
+        const string his = "\r\nvilla_house = 1422\r\n";
+        var first = SwordsmanWithVilla();
+        Assert.Contains(his, first, StringComparison.Ordinal);
+        var (w, autopilot, _) = ClimbingBy(first.Replace(his, line is null ? "\r\n" : $"\r\n{line}\r\n", StringComparison.Ordinal), VillaSchedule.FromLevel, refused: refused);
+        VillaRig.PriceHeld(w);
+        var calls = PurchaseFindsItOwned(w);
+        w.Run(autopilot, a => calls.Count >= 1 || a.StopName is not null, 20000);
+
+        Assert.Null(autopilot.StopName);
+        var station = Assert.IsType<VillaPurchaseStation>(VillaStations.Create(Assert.Single(calls).Spec));
+        Assert.Equal(tried, station.Block.Houses.Select(h => h.HouseId));
     }
 
     [Theory]

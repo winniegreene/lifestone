@@ -54,6 +54,55 @@ public sealed class VillaHouseWordTests
         Assert.Equal("1422", AutopilotSettingsFile.SettingText(AutopilotSettingsFile.FirstSwordsman(), "villa_house"));
     }
 
+    /// <summary>
+    /// A swordsman's file wants his one villa whatever becomes of its own line: left out, as in a file older than the key, or refused, and wherever the role's line stands. Only a good line of his asks for another. The same lines in
+    /// the war mage's file, or in one with no role, read as they always did.
+    /// </summary>
+    [Fact]
+    public void A_swordsmans_file_with_no_good_line_wants_his_own_villa_and_no_other()
+    {
+        static AutopilotSettingsRead Lines(params string[] lines) => AutopilotSettingsFile.Parse("[Settings]\n" + string.Join('\n', lines) + "\n");
+
+        Assert.Equal((0, 1422u), (Lines("plays_as = fighter").Problems.Count, Lines("plays_as = fighter").Settings.VillaHouse));
+        Assert.Equal(1422u, Lines("villa = on", "plays_as = fighter").Settings.VillaHouse);
+        foreach (var refused in new[] { "1424", "none", "1 422", "1422.", "" })
+        {
+            foreach (var read in new[] { Lines("plays_as = fighter", $"villa_house = {refused}"), Lines($"villa_house = {refused}", "plays_as = fighter") })
+            {
+                Assert.Equal((1, 1422u), (read.Problems.Count, read.Settings.VillaHouse)); // the line is named as kept out, and nothing it might have meant is guessed
+            }
+        }
+
+        Assert.Null(Lines("plays_as = fighter", "villa_house = any").Settings.VillaHouse);
+        Assert.Null(Lines("villa_house = any", "plays_as = fighter").Settings.VillaHouse);
+        Assert.Equal(1423u, Lines("plays_as = fighter", "villa_house = 1423").Settings.VillaHouse);
+        Assert.All(new[] { "plays_as = climber", "plays_as = other", "; plays_as = fighter", "villa = on" }, role =>
+        {
+            Assert.Null(Lines(role).Settings.VillaHouse);
+            Assert.Null(Lines(role, "villa_house = 1424").Settings.VillaHouse);
+        });
+    }
+
+    /// <summary>What the steer desk writes into a swordsman's file that has no line for his villa: another key's edit puts his villa in it by its number, and his asking for any stands in it.</summary>
+    [Fact]
+    public void An_edit_of_a_swordsmans_file_names_his_villa_or_the_any_he_asks_for()
+    {
+        const string kept = "[Settings]\nplays_as = fighter\nvilla = off\n";
+        static AutopilotSettingsEdit Set(string text, string key, string value) => AutopilotSettingsFile.Edit(text, "Settings", key, value, null);
+
+        var on = Set(kept, "villa", "on").Text!;
+        Assert.Contains("\nvilla_house = 1422\n", on, StringComparison.Ordinal);
+        Assert.Equal((true, 1422u), (AutopilotSettingsFile.Parse(on).Settings.Villa, AutopilotSettingsFile.Parse(on).Settings.VillaHouse));
+
+        foreach (var text in new[] { kept, on })
+        {
+            var any = Set(text, "villa_house", "any").Text!;
+            Assert.Contains("\nvilla_house = any\n", any, StringComparison.Ordinal);
+            Assert.Null(AutopilotSettingsFile.Parse(any).Settings.VillaHouse);
+            Assert.Null(AutopilotSettingsFile.Parse(Set(any, "villa", "on").Text).Settings.VillaHouse); // and the next edit keeps it
+        }
+    }
+
     /// <summary>The key is read in play: a line written while the autopilot runs counts from the next look at the villa.</summary>
     [Fact]
     public void The_key_is_read_in_play_and_not_only_at_the_start() => Assert.False(AutopilotSettingsFile.OptionalRows.Single(r => r.Key == "villa_house").AtStart);

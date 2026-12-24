@@ -395,7 +395,7 @@ public static partial class AutopilotSettingsFile
     private const string LeaveWithoutManaHelp = "; leave_without_mana: off | report | on. When she is attacked and no heal can be paid, whether she leaves on low health whatever her mana (the recall costs more mana than the old mana line allowed). off = she leaves only with her mana under the ladder's leave line too; report = that acts, and a line names both answers where they differ.\r\n";
     private const string VillaFromLevelHelp = "; villa_from_level: a level. While no house is owned, the villa's steps (the Crude Lockpick, the writ stones, the purchase) start at this level; a house she owns keeps its rent and storage at any level.\r\n";
     private const string VillaStoneHoursHelp = "; villa_stone_hours: 1 to 168. The hours she lets pass after a cave's stone before she fetches that cave's next one. Each cave's own timer is one hour, so 1 is the quickest the game allows. Which caves she runs is each stone's line under [Quests].\r\n";
-    private const string VillaHouseHelp = "; villa_house: any | 1422 | 1423 | 1425 | 1426. The villa she buys: 1422 and 1423 stand side by side at Mire Hill, 1425 and 1426 south-west of Holtburg. A number = that villa and no other: while somebody else owns it she buys none and looks again later. any, or no such line = the first free one of 1423, 1426 and 1425.\r\n";
+    private const string VillaHouseHelp = "; villa_house: any | 1422 | 1423 | 1425 | 1426. The villa to buy: 1422 and 1423 stand side by side at Mire Hill, 1425 and 1426 south-west of Holtburg. A number = that villa and no other: while somebody else owns it none is bought, and it is looked at again later. any = the first free one of 1423, 1426 and 1425. No such line = any with plays_as = climber, 1422 with plays_as = fighter.\r\n";
     private const string PackSlotsKeptFreeHelp = "; pack_slots_kept_free: 0 to 10. The main-pack slots loot to sell never takes, so a scroll she can learn, a great-cantrip piece, a quest's wanted item or coin is not left for want of a slot.\r\n";
     private const string SurvivalHoldSecondsHelp = "; survival_hold_seconds: 1 to 60. How long the health floor holds a quest's fight, waiting for her last action to finish, before it gives the hold up and lets the fight go on.\r\n";
     private const string SurvivalAsideSecondsHelp = "; survival_aside_seconds: 5 to 600. How long after a wait that did nothing (her needs already met, or nothing to restore them) the survival layer starts no new wait.\r\n";
@@ -735,7 +735,7 @@ public static partial class AutopilotSettingsFile
         new(GraphicsKey, OneOf(s => s.Graphics, (s, v) => s.Graphics = v), UiScaleAndGraphicsHelp) { AtStart = true },
     ];
 
-    // The [Settings] keys a new file has only their note of: a line is written where the value is not the default, or where the file has one already.
+    // The [Settings] keys a new file has only their note of: a line is written where the value is not the settings' own default or not the role's, or where the file has one already.
     internal static IReadOnlyList<SettingRow> OptionalRows { get; } =
     [
         new(BuffBotWordKey, BotWord(s => s.BuffBotWord, (s, v) => s.BuffBotWord = v), BuffBotWordHelp) { AtStart = true },

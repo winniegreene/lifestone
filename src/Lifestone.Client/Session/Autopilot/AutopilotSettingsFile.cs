@@ -375,7 +375,10 @@ public sealed class AutopilotSettings
     /// <summary>The <c>villa_stone_hours</c> setting: the hours she lets pass after a cave's stone before she fetches that cave's next one. A cave's own pick-up timer is the floor, so 1 is as it was.</summary>
     public int VillaStoneHours { get; set; } = DefaultVillaStoneHours;
 
-    /// <summary>The <c>villa_house</c> setting: the one villa the purchase wants, by its house id; null (<c>any</c>, the default) takes the first free one of <see cref="Housing.VillaFacts.Block1401"/>'s order.</summary>
+    /// <summary>
+    /// The <c>villa_house</c> setting: the one villa the purchase wants, by its house id; null (<c>any</c>, the default) takes the first free one of <see cref="Housing.VillaFacts.Block1401"/>'s order. A swordsman's file with no
+    /// good line has his one villa, not null (<see cref="AutopilotSettingsFile.FirstSwordsman"/>).
+    /// </summary>
     public uint? VillaHouse { get; set; }
 
     /// <summary>The <c>gear_keep</c> setting, <c>--gear-keep</c>'s value at the start; on is the option's default.</summary>
@@ -1206,9 +1209,17 @@ public static partial class AutopilotSettingsFile
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
         settings.Villa = false;
-        settings.VillaHouse = Housing.VillaFacts.House1422.HouseId;
+        SwordsmanValues(settings);
         settings.PcWindow = new AutopilotWindow(800, 600);
         return settings;
+    }
+
+    /// <summary>
+    /// The swordsman's values where they are not the settings' own defaults: in his first file, and for a line his file leaves out or that is refused (<see cref="Parse"/>), so that he never buys another villa than his.
+    /// </summary>
+    private static void SwordsmanValues(AutopilotSettings settings)
+    {
+        settings.VillaHouse = Housing.VillaFacts.House1422.HouseId;
     }
 
     /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
@@ -1604,7 +1615,7 @@ public static partial class AutopilotSettingsFile
     }
 
     /// <summary>
-    /// Reads <paramref name="text"/> (null or empty: every default). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
+    /// Reads <paramref name="text"/> (null or empty: every default; a swordsman's file: <see cref="SwordsmanValues"/> over them). Section names, setting keys, ground names and words are read whatever their case; item names exactly. <c>;</c> and <c>#</c> start a
     /// comment at the start of a line, and after a value or a section. When <paramref name="knownGrounds"/> is given, a ground it does not hold is a problem; when <paramref name="knownQuests"/> is given, a quest it does
     /// not hold is.
     /// </summary>
@@ -1616,6 +1627,11 @@ public static partial class AutopilotSettingsFile
         if (lines.Any(l => l.Header == SalvageSection))
         {
             settings.SalvageWants.Clear(); // the section is in the file: its lines alone are the materials
+        }
+
+        if (lines.Any(l => l is { Good: true, Section: "Settings", Key: PlaysAsKey } && l.Canonical == Word(AutopilotPlaysAs.Fighter)))
+        {
+            SwordsmanValues(settings);
         }
 
         foreach (var line in lines.Where(l => l.Good))
@@ -1689,8 +1705,9 @@ public static partial class AutopilotSettingsFile
         Check(settings);
         var lines = Scan(text ?? Template, null, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
+        var bare = Parse($"[Settings]\n{PlaysAsKey} = {Word(settings.PlaysAs)}\n").Settings; // what a file of this role reads for a key it has no line for
         var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
-            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
+            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || r.Value.Text(settings) != r.Value.Text(bare) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
         var written = new HashSet<(string Section, string Key)>();
         var output = new List<ScannedLine>();
         foreach (var line in lines)
