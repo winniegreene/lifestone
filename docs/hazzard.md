@@ -437,9 +437,9 @@ vitals keeper's, between two states and in the survival layer's wait, which begi
 near and ends at 80% (the ladder's `survival`): it uses a kit or a drink, and with neither, or while the server refuses
 them, it lies him down. ACE gives back three times as much lying as standing (`Creature_Vitals.cs`).
 
-**With an empty pack** he fights on. The guard reads the race with no heal, and only a race that is lost asks for the way
-home: he buys no kit yet, so having none is his usual state and no danger beside a creature that scratches him
-(`RetreatInput.PackHeals`). A mage's hunt stops at a health line for a heal in place. His does not when the rest before a
+**With an empty pack** he fights on, and the trip for more waits for the fight's end ("What he carries"). The guard reads
+the race with no heal, and only a race that is lost asks for the way home: having no kit is no danger beside a creature that
+scratches him (`RetreatInput.PackHeals`). A mage's hunt stops at a health line for a heal in place. His does not when the rest before a
 pull begins at that line or over it: with nothing in sight he lies down where he is (`AutopilotScenario.UpkeepDue`). No line
 of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
 
@@ -520,8 +520,59 @@ the server holds for him, when the name fits. The fight, the guard and the kill 
 blow sends no damage, so it measures nothing. The seconds between two blows are a swing's only on one creature: the way to
 the next is not counted (`KillRate`).
 
-**No count yet.** He buys no kit and no drink, and no trip is made for one (`TODO(fighter-supplies)`): the log says so once
-in a session.
+## What he carries
+
+**His supply lines come from his ground and his role together,** in the one place that makes a character's lines
+(`LogisticsCounters`): the ground's first, then the role's (`CharacterRole.Remedies`, `RemedyLines`), which are healing
+kits, stamina drinks and health drinks. A war mage's role has none, so hers are her ground's alone. Of the ground's lines he
+keeps what the casts he makes burn: the components of his own buffs, from the burn plan (`ComponentNeeds`), and nothing for a
+bolt or for his mana. What the coin is saved for, the stops in other towns, the sale and the drops ask the same lines
+(`SupplyLines`). So the Platinum Scarab is the buff bot's fee to him, from level 60 on and `scarab_town_stop_under` of them.
+
+**Which kit and which drink** (`RemedyPick`). The healer of his ground's home town sells several (`healers.json`). He buys
+the one that gives back the most a second by the rules his fight heals by, its chance counted, at the health he heals at
+(`FightEmergency.LineFor`). A kit's chance falls with the health he misses, so its boost weighs more there than at full
+health: with a Healing of 160 and 171 health the Gifted kit gives 23.6 a second and the Peerless kit 23.3. Only a ware counts
+that the trip's money pays clear of the trip line. While it pays none, he buys the one that costs the least for what it
+gives. In Holtburg that is the Handy kit, and the Adept kit once a trip may spend 204 pyreals. The log says the choice and its
+reason whenever it changes. A kit or a drink out of a corpse counts as much as a bought one, and his fight takes the best
+first, wherever it is from.
+
+**How many.** As many as last to the next trip that is due anyway (`PackBudgetRule.SupplyMinutes`, 75 minutes). Each visit
+measures what the hunt used (`PackRoomMemory`), a kit by its uses. Until then, and however little it measures, his stock
+lasts a model's hour (`TODO(fighter-supply-floor)`): kits for 23 times his full health, stamina drinks for twice his full
+stamina, and behind the kits the health drinks that fill him twice from the line he heals at. The first two are
+`tools\fight-sim.ps1 matchup 1627` at level 12 under the bot's round, with 61 health and 82 stamina. Three Tusker Crimsonbacks
+at a time take 9.0 health in 20.1 seconds and one takes 4.6 stamina of his swings in 6.7, while 0.32 health and 3.23
+stamina come back every 5 seconds. An attack on him takes a point of stamina besides, and his rests give that back. At that
+level it comes to 4 Adept kits, 4 Stamina Tinctures and 2 Potions of Healing. His settings file can name each count
+(`healing_kits_to_carry`, `stamina_drinks_to_carry`, `health_drinks_to_carry`), and 0 is none.
+
+**When he goes for more.** The kits call the trip, with less than half a kit's uses left. The drinks call none, or the
+health drinks do when his file says no kits. With no kit and no health drink left the line is under its stop, as a mage's is
+without tapers, unless his hunts on this ground never asked for a heal. A trip his purse and his loot cannot use is not made
+(`LogisticsCounters.IsHeldBack`). The first audit of a session fills his stock up before he goes out. In a visit all of it is
+bought before a focus and a scroll.
+
+**A sale leaves him the stock of two trips** (`RemedyLines.TripsKept`), since a kit sold today and bought again at the next
+trip costs him both of the healer's rates. Of what is over, the kit that heals him worst goes first, and of two alike the
+emptier. His weapon, his shield, his wand and his foci stay by the rules for his hands and for components
+([pack-rules.md](pack-rules.md)).
+
+**His load** with the gear of his chest ("His first armour") and a full stock, against his capacity:
+
+| Level | Load | Of his capacity under the bot's round | Under his own buffs |
+|---|---|---|---|
+| 5 | 8,662 | 40% of 21,600 | 56% of 15,600 |
+| 10 | 8,712 | 37% of 23,250 | 51% of 17,250 |
+| 20 | 8,842 | 31% of 28,200 | 40% of 22,200 |
+| 40 | 9,072 | 26% of 34,950 | 31% of 28,950 |
+
+Every ground of his ladder sends him home for his load at 150% (`burden_trip_percent`), so the rest is room for loot.
+
+**A school's focus** is bought once the school is trained and the purse pays it (`FociPlan`): the Foci of Verdancy with Life
+Magic, the Foci of Enchantment with Creature Enchantment. The scriveners sell one for 25,000 pyreals (its value of 500 at
+their rate of 50, SELECT of `weenie_properties_int` type 19 and `weenie_properties_float` type 38).
 
 ## What his hands hold
 
