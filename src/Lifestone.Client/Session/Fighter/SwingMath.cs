@@ -211,10 +211,16 @@ public static class SwingMath
     public static double CripplingBlow(uint skill) => Math.Max(1, Math.Max(0, Imbuing(skill) - 40) / 60.0);
 
     /// <summary>The share of an armour one imbued with Armor Rending leaves (<c>GetArmorRendingMod</c>).</summary>
-    public static double ArmourRending(uint skill) => 1 - (Math.Max(0, Imbuing(skill) - 160) / 400.0);
+    public static double ArmourRending(uint skill) => ArmourRending(skill, missile: false);
+
+    /// <summary><see cref="ArmourRending(uint)"/> for a missile weapon too, whose figures are its own.</summary>
+    internal static double ArmourRending(double skill, bool missile) => 1 - (Math.Max(0, Imbuing(skill, missile) - (missile ? 144.0 : 160.0)) / (missile ? 360.0 : 400.0));
 
     /// <summary>What one imbued with the rending of an element multiplies the resistance to it by (<c>GetRendingMod</c>).</summary>
-    public static double Rending(uint skill) => Math.Clamp(Imbuing(skill) / 160.0, 1, 2.5);
+    public static double Rending(uint skill) => Rending(skill, missile: false);
+
+    /// <summary><see cref="Rending(uint)"/> for a missile weapon too, whose figures are its own.</summary>
+    internal static double Rending(double skill, bool missile) => Math.Clamp(Imbuing(skill, missile) / (missile ? 144.0 : 160.0), 1, 2.5);
 
     /// <summary>The imbue that rends the resistance to a DamageType bit (<c>GetRendDamageType</c>), 0 for none.</summary>
     internal static uint RendingOf(uint damageType) => damageType switch
@@ -229,8 +235,8 @@ public static class SwingMath
         _ => 0,
     };
 
-    /// <summary>The skill a melee weapon's imbue reads, 400 at most (<c>GetBaseSkillImbued</c>).</summary>
-    private static int Imbuing(uint skill) => (int)Math.Min(skill, 400);
+    /// <summary>The skill a weapon's imbue reads: 400 at most, 360 for a missile weapon (<c>GetBaseSkillImbued</c>).</summary>
+    private static double Imbuing(double skill, bool missile = false) => Math.Min(skill, missile ? 360.0 : 400.0);
 
     /// <summary>A wait as the server keeps it: it ends on the first world pass at or past it. A thousandth of a pass is a float's error, not another pass.</summary>
     public static double OnPass(double seconds) => Math.Ceiling((seconds * PassesPerSecond) - 1e-3) / PassesPerSecond;
