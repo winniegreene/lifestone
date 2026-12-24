@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Autopilot.Commands;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
@@ -896,6 +897,32 @@ public sealed partial class SteerDeskTests
     {
         var now = rig.View.Clock.Time.GetUtcNow();
         rig.Disk.Drop($"{sequence}-{id}.json", SteerEnvelope.Text(id, SteerKinds.Policy, args, by, "the desk's policy tests", now, 60, VendorRig.Player, boot: null, dryRun), now);
+    }
+
+    /// <summary>An order's reply and its lines go by the gender the server sent, as the panel does. The settings page's kept-out lines too.</summary>
+    [Theory]
+    [InlineData(1, "his", "he")]
+    [InlineData(2, "her", "she")]
+    [InlineData(0, "her", "she")]
+    public void The_replies_go_by_the_gender_the_server_sent(int gender, string whose, string who)
+    {
+        var text = "[Settings]\r\nmana_potions = 3\r\n";
+        var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        AutopilotGroundRules Build(AutopilotSettings s) => AutopilotGroundRules.Of("Autopilot-Test.ini", s);
+        var live = new AutopilotSettingsLive("Autopilot-Test.ini", () => text, t => text = t, catalog, Build, Build(AutopilotSettingsFile.Parse(text, catalog).Settings));
+        var rig = AsPlayer(new DeskRig(output, observeOnly: true, orders: true, book: new OrderBookBinding(new MemoryCheckpointStore(), ErrandCharacter, 1), settings: live));
+        rig.View.State.Self.Qualities.Ints[PlayerQualities.GenderProperty] = gender;
+        var ring = rig.World.Trip.Own("Test Ring", 9_001, 0x8, 10);
+        rig.World.Trip.Vendor.Tick();
+        rig.Orders.Tick();
+
+        PolicySend(rig, "p1", new JsonObject { ["set"] = "pin", ["value"] = $"0x{ring:X8}" }, CommandRunner.OwnerBy, 1);
+        rig.Turn();
+        Assert.EndsWith($"in force at {whose} next safe point", rig.Report("p1").GetProperty("detail").GetString(), StringComparison.Ordinal);
+
+        using var sheet = JsonDocument.Parse(SteerPicture.SettingsSheet(live, gender));
+        var kept = Assert.Single(sheet.RootElement.GetProperty("problems").EnumerateArray());
+        Assert.EndsWith($"potions_to_carry is the count {who} carries: 'mana_potions = 3'", kept.GetProperty("text").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

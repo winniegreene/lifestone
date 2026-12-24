@@ -237,7 +237,7 @@ public sealed class SprintHistory(string sprint, long boot, string build, Action
             Emit("configuration", new
             {
                 build, self.Name, target = SteerRun.Of(logic)?.StopLevel,
-                settings = new SprintRecord.Embedded(SteerPicture.SettingsSheet(settings)),
+                settings = new SprintRecord.Embedded(SteerPicture.SettingsSheet(settings, q.Gender)),
                 overlay = overlay is null ? null : new SprintRecord.Embedded(overlay.ToJson()),
             });
         }

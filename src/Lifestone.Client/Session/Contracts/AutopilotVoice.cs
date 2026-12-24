@@ -90,7 +90,7 @@ public static class AutopilotVoice
         var copied = 0;
         for (var i = 0; i < sentence.Length; i++)
         {
-            if (sentence[i] == '"' && sentence.IndexOf('"', i + 1) is >= 0 and var close)
+            if (QuoteEnd(sentence, i) is { } close)
             {
                 i = close;
                 continue;
@@ -112,6 +112,30 @@ public static class AutopilotVoice
         }
 
         return turned is null ? sentence : turned.Append(sentence, copied, sentence.Length - copied).ToString();
+    }
+
+    /// <summary>Where the quote that opens at <paramref name="at"/> closes, or null when none does. A name or someone's own words in quotes stay as they are. An apostrophe in a word opens and closes nothing.</summary>
+    private static int? QuoteEnd(string sentence, int at)
+    {
+        if (sentence[at] == '"')
+        {
+            return sentence.IndexOf('"', at + 1) is >= 0 and var close ? close : null;
+        }
+
+        if (sentence[at] != '\'' || (at > 0 && char.IsAsciiLetterOrDigit(sentence[at - 1])))
+        {
+            return null;
+        }
+
+        for (var i = at + 1; i < sentence.Length; i++)
+        {
+            if (sentence[i] == '\'' && (i + 1 == sentence.Length || !char.IsAsciiLetterOrDigit(sentence[i + 1])))
+            {
+                return i;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>A man's word for the word at <paramref name="start"/>, or null when it stays.</summary>

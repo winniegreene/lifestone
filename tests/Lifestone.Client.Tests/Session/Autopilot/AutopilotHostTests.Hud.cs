@@ -39,6 +39,11 @@ public sealed partial class AutopilotHostTests
         Assert.Contains(view.Story, l => l.EndsWith($"Left {place}: {who} reached the town trip goal of 2 kills.", StringComparison.Ordinal));
         Assert.Equal($"2 creatures are attacking {(who == "he" ? "him" : "her")}.", view.NowLines[^1]);
         Assert.Contains(Enumerable.Range(0, rig.Host.Story.Count).Select(i => rig.Host.Story.Back(i).Text), l => l == $"Left {place}: she reached the town trip goal of 2 kills."); // as it is written
+
+        using var status = JsonDocument.Parse(SteerPicture.Status(new SteerStatusInput(rig.View, rig.Host, DateTimeOffset.UnixEpoch, 1, "run-1", "test-build", true, 300, 0, null, null, Desk: new SteerDeskPicture(0, null, default, [], 0, []))));
+        var dial = status.RootElement.GetProperty("dial");
+        Assert.All([("decision", rig.Host.Status.LastDecision), ("next_trigger", rig.Host.Status.NextTrigger)], ((string Name, string Said) line) =>
+            Assert.Equal(who == "he" ? HisWords.Of(line.Said) : line.Said, dial.GetProperty(line.Name).GetString()));
     }
 
     [Fact]

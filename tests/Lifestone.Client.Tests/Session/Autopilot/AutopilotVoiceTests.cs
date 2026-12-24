@@ -53,6 +53,8 @@ public sealed partial class AutopilotVoiceTests(ITestOutputHelper output)
     [InlineData("Uses her \"Fire Arrow\" on the key her-locket.", "Uses his \"Fire Arrow\" on the key her-locket.")]
     [InlineData("Her Foci of Strife is not in her pack.", "His Foci of Strife is not in his pack.")]
     [InlineData("Topping up her She Who Lost Her Names.", "Topping up his She Who Lost Her Names.")]
+    [InlineData("pin 0x80000001 'the Warden's gift for her': pinned; in force at her next safe point", "pin 0x80000001 'the Warden's gift for her': pinned; in force at his next safe point")]
+    [InlineData("The bandits' key is in her pack, not the guards' or hers.", "The bandits' key is in his pack, not the guards' or his.")]
     public void The_words_go_by_what_follows_them(string sentence, string his)
     {
         Assert.Equal(his, AutopilotVoice.ForAMan(sentence, out var unsure));

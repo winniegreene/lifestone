@@ -1166,7 +1166,7 @@ public sealed partial class OrderDesk
 
     /// <summary>One section's sheet, built fresh: a probe's with its <c>since</c>, <c>limit</c>, <c>guid</c> and <c>pieces</c>, a save's with none (the newest rows of <c>chat</c> and <c>actions</c>).</summary>
     private string BuildSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc, long? since = null, int? limit = null, uint? guid = null, IReadOnlyList<Lifestone.Client.Session.Mage.WornPiece>? away = null) =>
-        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid, away));
+        section == SteerPicture.RecentSection ? logic.History.Json(utc) : section == SteerPicture.SettingsSection ? SteerPicture.SettingsSheet(logic.Options.SettingsLive, session.State.Self.Qualities.Gender) : SteerPicture.Sheet(section, session, _timers(), new SteerSheetArgs(_orders, since, limit, SteerRun.Of(logic), _log, _dollUi, guid, away));
 
     private void SaveSheet(string section, IGameSessionView session, AutopilotHostLogic logic, DateTimeOffset utc) =>
         _spool.Post(new SteerWrite(SteerWriteKind.Replace, SheetPath(section), BuildSheet(section, session, logic, utc)));
