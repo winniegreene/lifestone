@@ -314,7 +314,7 @@ public sealed partial class DeathScenario
             }
 
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: the buff bot before the rebuff: {BuffBotRule.CountWith(reads, 1)} of {reads.Count} lines of '{profile.Key}' are up, the least {least:0} s left (under {BuffBotRule.RenewUnderSeconds:0})"));
-            _botRun = BotVisit(session, journey);
+            _botRun = BotVisit(session, journey.Facts).Start(journey);
         }
 
         var status = _botRun.Step(session, session.Clock.Now);
@@ -331,7 +331,7 @@ public sealed partial class DeathScenario
         {
             // M6 audit (fix 1, the owner's decision of 2026-11-19): she asks the bot again before her own pass takes its place
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: the buff bot's stop failed ({_botRun.VerdictFields()}): try {_botTry + 1} of {session.State.OwnerFigures.TriesBeforeMovingOn} now (m6-audit-bot-retry)"));
-            _botRun = BotVisit(session, again);
+            _botRun = BotVisit(session, again.Facts).Start(again);
             return true;
         }
         else
@@ -347,15 +347,15 @@ public sealed partial class DeathScenario
     }
 
     /// <summary>The visit at the bot after a death. A wait for a turn there (<see cref="BuffBotTurn"/>) may outlast the corpse, so it ends in time for the trip that fetches it.</summary>
-    private IStationRun BotVisit(IGameSessionView session, JourneyContext journey)
+    internal BuffBotStation BotVisit(IGameSessionView session, JourneyFacts facts)
     {
-        if (journey.Facts.BuffBotTurn is null || _handler?.FetchBy(session) is not { } by)
+        if (facts.BuffBotTurn is null || _handler?.FetchBy(session) is not { } by)
         {
-            return new BuffBotStation().Start(journey);
+            return new BuffBotStation();
         }
 
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"death: a wait for the turn at the buff bot ends in {Math.Max(0, by - session.Clock.Now):0} s at the latest: the corpse is fetched before it rots"));
-        return new BuffBotStation(turnBy: by).Start(journey);
+        return new BuffBotStation(turnBy: by);
     }
 
     internal bool FightManaWaiting(IGameSessionView session)
