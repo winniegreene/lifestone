@@ -378,6 +378,7 @@ public sealed class GameCombatPanel : UiElement
     private UiElement? _heights;
     private IDisposable? _modeSubscription;
     private IDisposable? _qualitySubscription;
+    private IDisposable? _attackSubscription;
     private PowerBarNotices? _notices;
     private AttackTick? _tick;
 
@@ -466,6 +467,7 @@ public sealed class GameCombatPanel : UiElement
         LabelBoxes();
         _modeSubscription = context.Session.Events.Subscribe<CombatModeChanged>(OnCombatModeChanged);
         _qualitySubscription = context.Session.Events.Subscribe<QualitiesChanged>(OnQualitiesChanged);
+        _attackSubscription = context.Session.Events.Subscribe<AttackRequested>(OnAttackRequested);
         _notices = new PowerBarNotices(this);
         _tick = new AttackTick(this);
         Attacks = new AttackPowerDriver(
@@ -589,7 +591,8 @@ public sealed class GameCombatPanel : UiElement
     {
         _modeSubscription?.Dispose();
         _qualitySubscription?.Dispose();
-        _modeSubscription = _qualitySubscription = null;
+        _attackSubscription?.Dispose();
+        _modeSubscription = _qualitySubscription = _attackSubscription = null;
         if (_options is not null)
         {
             _options.Changed -= OnOptionChanged;
@@ -608,6 +611,20 @@ public sealed class GameCombatPanel : UiElement
     private static uint HeightButtonId(int height) => height switch { 1 => HighButtonId, 3 => LowButtonId, _ => MediumButtonId };
 
     private void OnCombatModeChanged(in CombatModeChanged change) => SetCombatMode(change.Mode);
+
+    // An attack the automation asks for turns the window's own controls, as the attack keys do for a person (CombatMapKeys): else they would show a height and a power that no swing has.
+    private void OnAttackRequested(in AttackRequested e)
+    {
+        if (e.Source == ActionSource.Ui)
+        {
+            return; // the person's own controls asked for it
+        }
+
+        RequestedHeight = (int)e.Height;
+        AttackHeightChanged(RequestedHeight);
+        (_slider as UiScrollbar)?.SetScrollbarPosition(e.Power); // the window reads the requested power from the slider's message
+        DesiredAttackPowerChanged(e.Power);
+    }
 
     private bool ReadAdvancedOption() => _options is not null
         ? _options.Get(PlayerOptionTable.AdvancedCombatUI)
