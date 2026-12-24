@@ -238,6 +238,15 @@ internal sealed class ScriptedCaster
     /// <summary>The combat modes asked for, in order (GameAction 0x0053), each answered at once.</summary>
     public List<int> ModesSent { get; } = [];
 
+    /// <summary>False: another part of the test's server answers the combat modes, by what the hands hold (<see cref="HandsServer"/>).</summary>
+    public bool AnswerModes { get; set; } = true;
+
+    /// <summary>The items an armour line may be aimed at, by guid: such a cast lands on that item alone, at the base mana (Creature_Magic.cs 14-55: the surcharge a piece is for a player target; WorldObject_Magic.cs 2108-2121 @95ef426d).</summary>
+    public Dictionary<uint, string> ItemTargets { get; } = [];
+
+    /// <summary>The casts that landed on one of <see cref="ItemTargets"/>.</summary>
+    public List<(uint Spell, uint Item)> OnItems { get; } = [];
+
     /// <summary>The armour pieces' guids in <see cref="PieceNames"/> order.</summary>
     public IReadOnlyList<uint> PieceGuids { get; } = [.. Enumerable.Range(0, PieceNames.Length).Select(i => FirstPieceGuid + (uint)i)];
 
@@ -323,7 +332,11 @@ internal sealed class ScriptedCaster
                 case FakeSendKind.ChangeCombatMode:
                     // ACE changes the mode after the stance animation and tells it with the private int update 0x02CD (Player_Combat.cs HandleActionChangeCombatMode).
                     ModesSent.Add((int)send.Amount);
-                    _rig.CombatModeIs((int)send.Amount);
+                    if (AnswerModes)
+                    {
+                        _rig.CombatModeIs((int)send.Amount);
+                    }
+
                     break;
             }
         }
@@ -643,7 +656,8 @@ internal sealed class ScriptedCaster
         }
 
         Answered.Add((spellId, now, false));
-        var worn = PieceNames.Length + MorePieces.Count;
+        var aimed = ItemTargets.GetValueOrDefault(target);
+        var worn = aimed is null ? PieceNames.Length + MorePieces.Count : 0;
         var ceiling = GearCasts.ManaCeiling(info, worn); // ACE: the base mana plus the ManaMod of each worn clothing piece for the armour lines (Creature_Magic.cs 14-60)
         var cost = CeilingCost ? ceiling : CalculateManaUsage(info, ceiling);
         if (Mana < cost)
@@ -657,6 +671,10 @@ internal sealed class ScriptedCaster
         SendVital(MageTemplate.MaxMana, Mana);
         switch (info.MetaSpellType)
         {
+            case SpellType.Enchantment when aimed is not null:
+                OnItems.Add((spellId, target));
+                Chat("You cast " + info.Name + " on " + aimed);
+                break;
             case SpellType.Enchantment when info.School == MagicSchool.ItemEnchantment && (info.Flags & SpellFlags.SelfTargeted) == 0:
                 Assert.Equal(WorldActionRig.Player, target); // the armour lines are cast at the caster (D23)
                 foreach (var piece in PieceNames.Concat(MorePieces))
