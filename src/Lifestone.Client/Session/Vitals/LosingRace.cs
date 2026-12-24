@@ -154,6 +154,12 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     public double WayOutAlone => WayOutBinds ? RemedyTimes.Lifestone : RecallWayOut.Seconds;
 
     /// <summary>
+    /// What his health lost in the last seconds was the work of attackers that are dead, with none left alive on him: it goes on no longer, and a way out that binds the hands takes him from the rest that heals him. A loss with no
+    /// attacker's hit in it (a floor that burns) is still a loss.
+    /// </summary>
+    public bool LossIsOver => WayOutBinds && Attackers == 0 && !(IncomingPerSecond > 0) && IncomingAllPerSecond > 0;
+
+    /// <summary>
     /// The seconds her hands stay on a cast in flight before the recall can be cast (<see cref="Actions.ActionApi.CastHandsNow"/>), already in <see cref="WayOutSeconds"/>; 0 with none. ACE gives a non-PK player no way to cancel a cast
     /// once sent (<c>Player.DoCastSpell_Inner</c>, Player_Magic.cs @95ef426d).
     /// </summary>
@@ -239,9 +245,13 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     public bool NotYet { get; init; }
 
     /// <summary>
-    /// The race is lost and the way out is no answer: /lifestone binds the hands for the whole of its motion (<see cref="LosingRaceInput.WayOutBinds"/>), and the loss over it takes more than the health left. Fighting on is the better chance.
+    /// The race is lost and the way out is no answer: /lifestone binds the hands for the whole of its motion (<see cref="LosingRaceInput.WayOutBinds"/>), and the loss over it takes more than the health left, or the kills are made
+    /// sooner (<see cref="KillsBeforeWayOut"/>). Fighting on is the better chance.
     /// </summary>
     public bool NoWayOut { get; init; }
+
+    /// <summary>The kills are made before a way out that binds the hands would be over, and the health outlasts them by a largest hit: to leave would only give the same attackers more time.</summary>
+    public bool KillsBeforeWayOut { get; init; }
 
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
@@ -288,7 +298,7 @@ public static class LosingRace
             return a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst };
         }
 
-        return a.Lost && i.WayOutBinds && (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need ? a with { Lost = false, NoWayOut = true } : a;
+        return a.Lost && i.WayOutBinds && (a.KillsBeforeWayOut || (double.IsNaN(a.LandingHealth) ? i.Health : a.LandingHealth) <= a.Need) ? a with { Lost = false, NoWayOut = true } : a;
     }
 
     /// <summary>
@@ -417,7 +427,9 @@ public static class LosingRace
     /// the modelled incoming, for the heal that holds, the net loss and the way out's need alike. Live 2026-12-10 08:38:38 UTC (Dora, the Olthoi Brood Hive): 154 of 264 falling 21 a second, read as held on a modelled 11.6 a second against a heal of 11.9;
     /// dead 3.2 s later.
     /// </summary>
-    public static double MeasuredLoss(in LosingRaceInput i) => MeasuredLoss(i.TrendPerSecond);
+    public static double MeasuredLoss(in LosingRaceInput i) => MeasuredLoss(TrendNow(in i));
+
+    private static double? TrendNow(in LosingRaceInput i) => i.LossIsOver ? null : i.TrendPerSecond;
 
     /// <summary>The loss a second a health trend measures, or 0 when it does not fall or is not measured.</summary>
     /// <param name="trendPerSecond">Her health's change a second (<see cref="HealthTrend"/>), or null.</param>
@@ -432,7 +444,7 @@ public static class LosingRace
     {
         var measured = MeasuredLoss(in i);
         var his = i.Attackers > 0 ? i.Stamina : null;
-        var incoming = Loss(his is { Now: <= 0 } spent ? Math.Max(i.IncomingPerSecond, spent.OnHim.Incoming) : i.IncomingPerSecond, i.TrendPerSecond);
+        var incoming = Loss(his is { Now: <= 0 } spent ? Math.Max(i.IncomingPerSecond, spent.OnHim.Incoming) : i.IncomingPerSecond, TrendNow(in i));
         var biggest = Math.Max(0, i.BiggestHit);
         var wayOut = Math.Max(0, i.WayOutSeconds);
         var next = Math.Max(0, i.NextCastSeconds);
@@ -448,7 +460,7 @@ public static class LosingRace
         var heal = i.HealPaid ? Math.Max(0, i.HealPerSecond) : 0; // M6 the race against the kills: a heal her mana cannot pay sustains nothing
         var healed = heal > 0 ? his?.Walk(i.Health, incoming, biggest, wayOut, heal, i.Attackers, kill) : bare;
         var holds = heal >= incoming && healed?.GoneAt is null or double.PositiveInfinity;
-        var falling = i.TrendPerSecond is { } trend ? trend <= -HealthTrend.LeastChangePerSecond : !holds; // level (under one point over the trend's window) is not falling
+        var falling = TrendNow(in i) is { } trend ? trend <= -HealthTrend.LeastChangePerSecond : !holds; // level (under one point over the trend's window) is not falling
         var losing = falling && !holds;
         var above = Math.Max(0, i.Health - need); // her health over the line: the way out's need, its largest hit the way out's margin
         var live = bare?.LiveSeconds ?? (above / incoming);
@@ -468,13 +480,16 @@ public static class LosingRace
         var outOfTime = i.Health <= line && (!holds || i.Health >= incoming * wayOut);
         var held = losing && !killsFirst && outlasts && !outOfTime;
         var boltFits = !double.IsNaN(i.BoltSeconds) && live >= Math.Max(0, i.BoltSeconds) + next;
+        var killed = bare?.KillSeconds ?? kill;
+        var sooner = i.WayOutBinds && killed <= wayOut && (his?.Walk(i.Health, incoming, biggest, 0, 0, i.Attackers, kill).LiveSeconds ?? left) >= killed;
         return new LosingRaceAnswer(losing, (losing || (falling && outOfTime)) && !killsFirst && !held, left, needed, need)
         {
             OutOfTime = outOfTime,
             LeaveLine = line,
             Falling = falling,
             HealHolds = holds,
-            KillSeconds = bare?.KillSeconds ?? kill,
+            KillSeconds = killed,
+            KillsBeforeWayOut = sooner,
             LiveSeconds = live,
             StaminaSeconds = healed?.GoneAt ?? double.PositiveInfinity,
             KillsFirst = killsFirst,

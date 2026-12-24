@@ -104,12 +104,9 @@ internal sealed partial class AutopilotVitalsGuard
         return FieldHealAhead(session, clock, health, max, in read);
     }
 
-    // Over his line, what it gives once he is down to it: a kit gives a whole man nothing (Healer.cs DoHealing), and he uses none before
-    private (double PerSecond, double Seconds, bool Payable) FieldHealAhead(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read)
-    {
-        var line = _emergency.LineFor(read.PerSecond, max, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)));
-        return _fieldHeal!.Aside(clock) ? (0, 0, false) : Priced(_fieldHeal.Look(session, Math.Min(health, (uint)line), max, in read));
-    }
+    // Over the least of his lines, what it gives once he is down to it: a kit gives a whole man nothing (Healer.cs DoHealing), and he uses none before
+    private (double PerSecond, double Seconds, bool Payable) FieldHealAhead(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read) =>
+        _fieldHeal!.Aside(clock) ? (0, 0, false) : Priced(_fieldHeal.Look(session, Math.Min(health, max * (uint)_emergency.FloorPercent / 100), max, in read));
 
     private static (double PerSecond, double Seconds, bool Payable) Priced(in FieldHealPick pick)
     {

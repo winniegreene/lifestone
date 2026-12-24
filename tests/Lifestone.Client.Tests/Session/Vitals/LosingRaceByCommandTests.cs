@@ -36,6 +36,51 @@ public sealed class LosingRaceByCommandTests
         Assert.Equal((true, false), (late.Lost, late.NoWayOut));
     }
 
+    /// <summary>One creature that falls before the motion would be over is fought to its end, since it would have longer at him while he leaves; not when it falls later, and not when his stamina ends first and leaves him undefended.</summary>
+    [Theory]
+    [InlineData(RemedyTimes.Lifestone - 0.1, 50, false)]
+    [InlineData(RemedyTimes.Lifestone + 0.1, 50, true)]
+    [InlineData(RemedyTimes.Lifestone - 0.1, 5, true)]
+    public void He_does_not_leave_a_fight_that_is_over_sooner(double killSeconds, double stamina, bool leaves)
+    {
+        var input = At(23, CharacterRole.Fighter) with
+        {
+            IncomingPerSecond = 1.2,
+            BiggestHit = 3,
+            HealPerSecond = 0,
+            HealPaid = false,
+            AttackersHealth = 10 * killSeconds,
+            Stamina = new RaceStamina(stamina, 90, 0, new StaminaCost(Kills: 10, PerSecond: 0.3, Incoming: 5, KillSeconds: 2 * killSeconds)),
+        };
+        var answer = LosingRace.Decide(in input);
+        Assert.Equal((leaves, !leaves), (answer.Lost, answer.NoWayOut));
+        Assert.True(LosingRace.Forecast(in input).Lost); // before a fight it still counts as one too many
+    }
+
+    /// <summary>What his health still shows falling after the last attacker's death is over, and he rests where he is. With no attacker's hit in it the loss goes on, and he leaves.</summary>
+    [Theory]
+    [InlineData(0.3, false)]
+    [InlineData(0, true)]
+    public void The_hits_of_the_dead_send_him_nowhere(double withTheDead, bool leaves)
+    {
+        var input = At(12, CharacterRole.Fighter) with
+        {
+            IncomingPerSecond = 0,
+            IncomingAllPerSecond = withTheDead,
+            TrendPerSecond = -0.5,
+            BiggestHit = 3,
+            HealPerSecond = 0,
+            HealPaid = false,
+            NoHealWhy = "his pack is empty",
+            Attackers = 0,
+            AttackersHealth = null,
+            KillPerSecond = null,
+        };
+        var answer = LosingRace.Decide(in input);
+        Assert.Equal(leaves, answer.Lost);
+        Assert.Equal(leaves, LosingRace.Words(in input, in answer).Contains("measured loss", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(true, RemedyTimes.Lifestone)]
     [InlineData(false, RecallWayOut.Seconds)]
