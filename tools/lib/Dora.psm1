@@ -76,7 +76,7 @@ function Get-DoraBindVerdict {
       After the build's log off: why her bind is not saved in the shard, or '' when it is. -Verdict is the build's verdict line (bound=, tied=, bound_at=<the landblock she bound in>); -Rows are the
       character's saved lifestone rows, each '<position type> <cell, hex>' (ace_shard.biota_properties_position). ACE's Sanctuary is position type 4 (a lifestone's use; where a death sends her) and
       its LinkedLifestone is 15 (Lifestone Tie; what Lifestone Recall reads): ACE.Entity/Enum/Properties/PositionType.cs, WorldObject_Magic.cs 972 and 1089. bound=yes needs row 4 in that landblock;
-      tied=yes needs row 15 there too; with -Hop the tie is needed, since the recall home is her one way back from inside a ground. tied=on-foot is a role that casts nothing in the field and walks home (DoraBuild.TiedOnFoot).
+      tied=yes needs row 15 there too; with -Hop the tie is needed, since the recall home is her one way back from inside a ground. tied=on-foot is a role that casts nothing in the field and goes home by /lifestone or on foot (DoraBuild.TiedOnFoot).
     #>
     param([string] $Verdict, [string[]] $Rows = @(), [switch] $Hop)
     $read = @{}

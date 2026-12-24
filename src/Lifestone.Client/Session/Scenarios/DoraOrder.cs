@@ -49,7 +49,7 @@ public sealed record DoraOrder(CharacterPolicy Policy, MageTemplate.ClimberCreat
         }
 
         var ladder = LadderFor(role, level);
-        if (hop is not null && DoraBuild.HopFault(hop, role, level, copy is not null) is { } stranded)
+        if (hop is not null && DoraBuild.HopFault(hop, role, copy is not null) is { } stranded)
         {
             throw new ArgumentException(stranded);
         }

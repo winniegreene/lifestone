@@ -514,7 +514,7 @@ public static class AutopilotQuestRule
     }
 
     /// <summary>The input of the way home from inside <paramref name="ground"/> for a character with no recall to cast.</summary>
-    internal static RungRouteInput HomeWithoutRecall(HuntingGround ground, string place, int level)
+    private static RungRouteInput HomeWithoutRecall(HuntingGround ground, string place, int level)
     {
         return new RungRouteInput(ground, RungDirection.Home, RungWhere.AtGround, place, level, false, false, false, PortalTie.Unknown, false);
     }

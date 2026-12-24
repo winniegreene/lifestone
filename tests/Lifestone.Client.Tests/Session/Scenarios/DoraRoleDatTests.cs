@@ -98,7 +98,8 @@ public sealed class DoraRoleDatTests(DatSetFixture fixture, ITestOutputHelper ou
 
         var mage = new DoraCopySheet("A mage", 0x50000001, 40, 0, 0, 0);
         Assert.StartsWith("TODO(dora-copy-tie)", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.TestClimber(), 40, copy: mage, hop: barracks)).Message, StringComparison.Ordinal);
-        Assert.Contains("is left by recall", Assert.Throws<ArgumentException>(() => DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 40, hop: GroundCatalog.Get("tusker-temple-fort-tethana"))).Message, StringComparison.Ordinal);
+        var temple = GroundCatalog.Get("tusker-temple-fort-tethana"); // no way home on foot is known from it
+        Assert.Same(temple, DoraOrder.Of(fixture.Dats, Policies.Swordsman(), 40, hop: temple).Ground);
     }
 
     /// <summary>The play keys her launcher puts in a swordsman's settings file (<c>Set-DoraPlayKeys</c>, tools/lib/Dora.psm1) leave him his own creation; a mage's file gets her template's.</summary>

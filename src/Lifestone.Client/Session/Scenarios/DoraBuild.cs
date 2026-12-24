@@ -1118,30 +1118,23 @@ public static class DoraBuild
             ? $"tie: {tie.Why}; the hop to '{hop}' is refused: she would stand there with no Lifestone Recall home"
             : null;
 
-    /// <summary>The verdict's word for the Lifestone Tie of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>): none is cast, and its way home is on foot. The launcher's check of her bind reads it.</summary>
+    /// <summary>The verdict's word for the Lifestone Tie of a role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>): none is cast, and its way home is /lifestone or on foot. The launcher's check of her bind reads it.</summary>
     public const string TiedOnFoot = "on-foot";
 
     /// <summary>
     /// Why a hop cannot be made, before anything is sent, or null. A hop leaves the character inside a ground, so a way home must stand there. Lifestone Recall needs the tie the build casts at the end of its buff pass, and a
-    /// character from a file gets no pass. A role that casts nothing in the field takes the way its play takes with no recall in the book (<see cref="RungRoute"/>).
+    /// character from a file gets no pass. /lifestone needs the bind alone (<see cref="CharacterRole.HomeByCommand"/>), and the launcher reads that in the shard before it starts her play.
     /// </summary>
     /// <param name="hop">The hop's ground.</param>
     /// <param name="role">The character's role.</param>
-    /// <param name="level">The character's level, which the portals of the way home admit or refuse.</param>
     /// <param name="fromFile">The character is a file's (<see cref="DoraBuildPlan.Copy"/>).</param>
-    public static string? HopFault(HuntingGround hop, CharacterRole role, int level, bool fromFile)
+    public static string? HopFault(HuntingGround hop, CharacterRole role, bool fromFile)
     {
         ArgumentNullException.ThrowIfNull(hop);
         ArgumentNullException.ThrowIfNull(role);
-        if (role.CastsInTheField)
-        {
-            return fromFile
-                ? $"TODO(dora-copy-tie): the hop to '{hop.Key}' is refused: a character from a file gets no buff pass, and the build casts Lifestone Tie at its end, so she would stand there with no Lifestone Recall home"
-                : null;
-        }
-
-        var home = RungRoute.Decide(AutopilotQuestRule.HomeWithoutRecall(hop, hop.Key, level), TravelRoutes.Default);
-        return home.Stop is { } stop ? $"the hop to '{hop.Key}' is refused: {role.Title} casts no recall, and no way home on foot is known: {stop}" : null;
+        return fromFile && !role.HomeByCommand
+            ? $"TODO(dora-copy-tie): the hop to '{hop.Key}' is refused: a character from a file gets no buff pass, and the build casts Lifestone Tie at its end, so she would stand there with no Lifestone Recall home"
+            : null;
     }
 
     /// <summary>How long the portal object is looked for after the place beside it, in seconds (the build's first tie's own wait, <see cref="PortalTieLeg.FindSeconds"/>).</summary>

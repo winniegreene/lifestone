@@ -251,7 +251,7 @@ public sealed class DoraScriptTests : IDisposable
     [InlineData("bound=yes bound_at=0xA9B4 tied=yes hop=x", "4 A9B40019", true, "bind: the shard holds no LinkedLifestone (position type 15)")] // the tie was said and not saved
     [InlineData("bound=yes bound_at=0xA9B4 tied=yes hop=x", "15 A9B40019", true, "bind: the shard holds no Sanctuary (position type 4)")]
     [InlineData("bound=yes bound_at=0xA9B4 tied=yes hop=x", "4 A9B40019;15 7D640013", true, "bind: her saved LinkedLifestone (position type 15) is in landblock 0x7D64, not 0xA9B4")] // an older tie elsewhere
-    [InlineData("bound=yes bound_at=0xA9B4 tied=on-foot hop=x", "4 A9B40019", true, "")] // a role that casts nothing in the field walks home (DoraBuild.TiedOnFoot)
+    [InlineData("bound=yes bound_at=0xA9B4 tied=on-foot hop=x", "4 A9B40019", true, "")] // a role that casts nothing in the field needs no tie to go home (DoraBuild.TiedOnFoot)
     [InlineData("bound=yes bound_at=0xA9B4 tied=on-foot hop=x", "", true, "bind: the shard holds no Sanctuary (position type 4)")]
     [InlineData("bound=yes bound_at=0xA9B4 tied=skipped hop=x", "4 A9B40019", true, "bind: the build hopped her on tied='skipped'")] // her book held no tie
     [InlineData("bound=no bound_at=0x0000 tied=no hop=none", "4 A9B40019", false, "bind: the build's verdict does not say bound=yes")]
