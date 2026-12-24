@@ -195,10 +195,11 @@ public sealed partial class JourneyTravel : IJourneyTravel
     /// <param name="log">The log.</param>
     /// <param name="homeLandblock">The lifestone's landblock (or the tied portal destination's).</param>
     /// <param name="spellId">The recall spell.</param>
-    public static RecallHome? RecallFor(IGameSessionView session, string? character, ILogSink log, uint homeLandblock = RecallHome.HoltburgLandblock, uint spellId = RecallHome.LifestoneRecallSpell)
+    /// <param name="notNow">Why /lifestone cannot be sent now, or null when it can (<see cref="RecallHome.HealthShort"/>).</param>
+    public static RecallHome? RecallFor(IGameSessionView session, string? character, ILogSink log, uint homeLandblock = RecallHome.HoltburgLandblock, uint spellId = RecallHome.LifestoneRecallSpell, Func<string?>? notNow = null)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (RecallHome.ForCharacter(session, character, log, homeLandblock, spellId) is { } named)
+        if (RecallHome.ForCharacter(session, character, log, homeLandblock, spellId, notNow) is { } named)
         {
             return named;
         }
@@ -337,7 +338,7 @@ public sealed partial class JourneyTravel : IJourneyTravel
                 }
 
                 _log.Info(LogCategory, $"journey travel: home by Lifestone Recall ({destination.Name})");
-                return new RecallLeg(this, RecallFor(session, _character, _log, homeLandblock), home: true, ground: null);
+                return new RecallLeg(this, RecallFor(session, _character, _log, homeLandblock, notNow: () => _facts.WayHomeShort?.Invoke(session)), home: true, ground: null);
 
             case TravelPurpose.Ground:
                 if (request.ObjectGuid == 0 && AlreadyThere(session, destination))

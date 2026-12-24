@@ -441,6 +441,43 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.False(rig.Logged("nothing has started"), "a heal is something started" + rig.Tail(60));
     }
 
+    /// <summary>Health under the line on a leg of the tour, with nothing in sight: the leg is dropped for what the pack holds, and the tour goes on after it. With an empty pack he walks the leg out.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void An_emergency_on_a_leg_of_the_tour_drops_it_for_a_kit_or_a_drink(bool kits, bool drinks)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            if (!kits)
+            {
+                r.LosesHisKits();
+            }
+
+            if (!drinks)
+            {
+                r.LosesHisHealthDrinks();
+            }
+        });
+        rig.Walk.TourMetres = 30;
+        Assert.True(rig.RunUntil(() => rig.Walk.Walking, 30), rig.Tail(60));
+        rig.Run(1);
+        var legs = rig.Walk.Legs.Count;
+        rig.HitsHim("Tusker Slave", 120);
+
+        Assert.Equal(kits || drinks, rig.RunUntil(() => !rig.Walk.Walking, 2));
+        Assert.Equal((kits || drinks, legs), (rig.Logged("emergency: the walk is dropped for the "), rig.Walk.Legs.Count));
+        if (kits || drinks)
+        {
+            Assert.True(rig.RunUntil(() => rig.Walk.Legs.Count > legs, 120), rig.Tail(60));
+            Assert.Equal((kits, !kits), (rig.KitsUsed > 0, rig.Drinks > 0));
+            Assert.False(rig.Logged(": not used: "), rig.Tail(60));
+        }
+
+        Clean(rig);
+    }
+
     /// <summary>A swing of the script takes 2 points, and nothing gives one back.</summary>
     [Fact]
     public void A_drink_in_the_middle_restores_his_stamina_when_the_next_swing_would_leave_none_and_not_before()

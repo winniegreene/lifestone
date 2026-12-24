@@ -96,7 +96,7 @@ public sealed partial class AutopilotScenario
     /// <summary>False while his way home is /lifestone and his health does not last its motion under what hits him.</summary>
     private bool WayHomeLasts(IGameSessionView session) => !session.State.Policy.Role.HomeByCommand || CommandLeavesNow(session);
 
-    /// <summary>Why his health does not last /lifestone now, for a travel leg's own retreat; null when it does, and for a way home that is a spell.</summary>
+    /// <summary>Why his health does not last /lifestone now, for whatever is about to send it (<see cref="Scenarios.Journey.JourneyFacts.WayHomeShort"/>); null when it does, and for a way home that is a spell.</summary>
     private string? WayHomeShort(IGameSessionView session) =>
         session.State.Policy.Role.HomeByCommand && !_context.Facts.NoLifestoneBind && LifestoneCovered(session) is { Payable: false, Why: var why } ? why : null;
 

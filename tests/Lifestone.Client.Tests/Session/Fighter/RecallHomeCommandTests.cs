@@ -25,8 +25,10 @@ public sealed class RecallHomeCommandTests
         {
             _answers = new Queue<uint>(answers);
             Him = new FieldHealRig(30, 60).Enter();
-            Recall = RecallHome.ForCharacter(Him.Session, "Tester", Him.R.H.Log)!;
+            Recall = RecallHome.ForCharacter(Him.Session, "Tester", Him.R.H.Log, notNow: () => NotNow?.Invoke())!;
         }
+
+        public Func<string?>? NotNow { get; set; }
 
         public FieldHealRig Him { get; }
 
@@ -117,6 +119,25 @@ public sealed class RecallHomeCommandTests
             Assert.Equal("recall:cast", rig.Recall.Failure);
             Assert.Contains(named, rig.Recall.Detail, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// Whether his health lasts the command is asked right before each send, the one sent again after a refusal included. A no ends the recall with nothing sent and no refusal of the server's, and the next one asks afresh.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void A_command_his_health_does_not_last_is_not_sent(bool afterABusyAnswer, int sentBefore)
+    {
+        var rig = afterABusyAnswer ? new Rig(Busy) : new Rig();
+        rig.NotNow = () => rig.Sent == sentBefore ? "/lifestone costs 40 health and 10 is left" : null;
+        Assert.Equal(RecallStatus.Failed, rig.Run());
+        Assert.Equal((sentBefore, true, "recall:health", 0u), (rig.Sent, rig.Recall.HealthShort, rig.Recall.Failure, rig.Recall.Refusal));
+        Assert.Contains("10 is left", rig.Recall.Detail, StringComparison.Ordinal);
+
+        rig.NotNow = () => null;
+        Assert.Equal(RecallStatus.Done, rig.Run());
+        Assert.Equal((sentBefore + 1, false), (rig.Sent, rig.Recall.HealthShort));
     }
 
     [Fact]

@@ -36,6 +36,9 @@ public sealed class AutopilotPlainStayingAliveTests
             (AutopilotPlain.RestsFor("health", lying: true, him), "Low on health with nothing to restore it: lying down to rest, only until he has enough to go on."),
             (AutopilotPlain.RestsFor("mana", lying: false), "Low on mana with nothing to restore it: resting on her feet, only until she has enough to go on."),
             (AutopilotPlain.FightsOnForNow(RemedyTimes.Lifestone, him), "Too dangerous to stay, but the lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting on."),
+            (AutopilotPlain.FightsBeforeHome("Armored Tusker", RemedyTimes.Lifestone, him), "Attacked by an Armored Tusker on the way home. The lifestone command would hold him still for 15 seconds, longer than his health lasts: fighting back first."),
+            (AutopilotPlain.GoesHomeAnyway(fought: false, him), "Nothing in reach to fight: taking the lifestone command, though his health may not last it."),
+            (AutopilotPlain.GoesHomeAnyway(fought: true, him), "Fighting back did not help: taking the lifestone command, though his health may not last it."),
         ];
 
         Assert.All(moves, m => Assert.Equal(m.Wanted, m.Said));

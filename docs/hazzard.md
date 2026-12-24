@@ -377,6 +377,8 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
   large share of a small health (`HitsInFront`).
+- **A leg of the hunt's tour** is dropped for the kit or the drink he would use now, as a mage's is for a drain in reach
+  (`EmergencyDropsWalk`). With an empty pack he walks on.
 
 What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
 in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
@@ -427,6 +429,11 @@ keeper or the survival layer (`AutopilotScenario.WayHomeLasts`). Under that he f
 panel say so. A travel leg that must turn back then walks back to where it began (`TravelLeg.Retreat`). The guard reads the
 race over his heal line too, because the command can need more health than that line leaves: under 2.2 health a second it
 needs 35, and his line at 60 health is 36 (`LosingRace`, `RecallWayOut`). A trip waits for its lull as a mage's does.
+
+The question is asked once more where the command is sent (`RecallHome`), so the way home after a failed station and the
+one at the end of a run have it too. With a no nothing is sent: he fights back where he stands, then goes
+(`TravelLeg.RunHome`). He sends it whatever his health is when no attacker was in reach for the command's own 15.06 seconds,
+and after a fight-back that killed nothing. The log and the panel say which.
 
 **After a death** he heals with what he kept and goes to the buff bot before any fight, when the bot's stop is on. Without
 the bot he goes on as a mage does.

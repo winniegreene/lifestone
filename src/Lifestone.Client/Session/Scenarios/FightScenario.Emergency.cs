@@ -274,13 +274,16 @@ public sealed partial class FightScenario
             return stamina.Use(session, clock);
         }
 
-        if (EmergencyWanted(session, clock, out _, out _, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock))) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
+        if (HealthCalls(session, clock, in read, out _, out _) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
         {
             return true;
         }
 
         return stamina.Wanted(session, clock, _target, SwingNow) && (EmergencyPreempts(session, clock) || stamina.Use(session, clock));
     }
+
+    private bool HealthCalls(IGameSessionView session, double clock, in IncomingRead read, out uint health, out uint healthMax) =>
+        EmergencyWanted(session, clock, out health, out healthMax, Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock)));
 
     /// <summary>What his pack restores his health and his stamina with. Each call asks the server for one more thing it has not described yet, so a rest and a choice of target read the pack before a fight needs it.</summary>
     private (FieldHeal Health, FieldStamina Stamina) Remedies(IGameSessionView session, double clock)
@@ -685,6 +688,11 @@ public sealed partial class FightScenario
     /// <summary>A walk is on and the emergency holds with a tusker in reach: the walk is dropped and the fight chooses again (the emergency drain outranks the walk). True when it dropped.</summary>
     private bool EmergencyDropsWalk(IGameSessionView session, double clock)
     {
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return RemedyDropsWalk(session, clock);
+        }
+
         if (!EmergencyWanted(session, clock, out _, out _) || EmergencyLevelIndex() < 0 || session.State.Self.Position is not { } here || !session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
         {
             return false;
@@ -697,6 +705,24 @@ public sealed partial class FightScenario
 
         _walk?.Abandon();
         _log.Info(LogCategory, "emergency: the walk is dropped; a tusker is in reach with a clear line");
+        _phase = Phase.Choose;
+        return true;
+    }
+
+    /// <summary>The same for a role that casts nothing in the field, whose heal needs no creature: the walk is dropped for the kit or the drink he would use now. With none he walks on.</summary>
+    private bool RemedyDropsWalk(IGameSessionView session, double clock)
+    {
+        var (heal, stamina) = Remedies(session, clock);
+        var read = Picker.Rates.Read(clock);
+        var use = HealthCalls(session, clock, in read, out var now, out var max) && !heal.Aside(clock) ? heal.Look(session, now, max, in read).Use : null;
+        use ??= stamina.Wanted(session, clock, _target, SwingNow) ? stamina.Choice(session, clock) : null;
+        if (use is not { } remedy)
+        {
+            return false;
+        }
+
+        _walk?.Abandon();
+        _log.Info(LogCategory, $"emergency: the walk is dropped for the {remedy.Name}");
         _phase = Phase.Choose;
         return true;
     }

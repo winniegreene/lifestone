@@ -2,6 +2,10 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Vitals;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
 
 namespace Lifestone.Client.Tests.Session.Mage;
@@ -97,6 +101,40 @@ public sealed class SwordsmanPullRestTests
         Assert.Equal(1, Lines(r, "ended: the vitals are back"));
         Assert.Equal((1, 0, 0), (scenario.PullRests, scenario.PullRestsCut, scenario.PullRestsRefused));
         Assert.Empty(r.Caster.Answered); // no press and no heal of the mage's: he casts nothing
+    }
+
+    /// <summary>The lines of a rest name his posture: the first two the one he goes to, the last the one he was in, with ACE's rate for it (<c>Creature_Vitals.cs</c> <c>GetStanceMod</c>: lying down three times standing).</summary>
+    [Theory]
+    [InlineData(true, "lying down in peace", "ACE 1.8 ")]
+    [InlineData(false, "standing in peace", "ACE 0.6 ")] // no body to take the lie-down key: he stays on his feet
+    public void The_lines_of_a_rest_name_his_posture(bool body, string was, string rate)
+    {
+        var r = Rig(Fighter, At(MageTemplate.MaxStamina, 30) - 1, At(MageTemplate.MaxHealth, 50));
+        if (body)
+        {
+            ushort movement = 100;
+            var h = r.R.H.R;
+            r.R.Api.Move.Bind(
+                new C2VitalsRig.PostureSpy
+                {
+                    Echo = command => h.Reducer.OnUpdateMotion(
+                        h.Context,
+                        new UpdateMotionMsg(WorldActionRig.Player, 1, ++movement, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003D, Forward = command == VitalsKeeper.LieCommand ? (ushort)(command & 0xFFFF) : null })),
+                },
+                false);
+        }
+
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        r.Run(scenario, 5, 0.1);
+        r.Caster.StaminaRegenPerSecond = 1000;
+        r.Caster.SetHealth(At(MageTemplate.MaxHealth, 75));
+        r.Run(scenario, 10, 0.1, () => Lines(r, "ended: the vitals are back") > 0);
+
+        string Line(string start) => Assert.Single(r.Log.Lines, l => l.Contains(start, StringComparison.Ordinal));
+        Assert.Contains("lying down in peace, at ", Line("rest: begins before the next pull: "), StringComparison.Ordinal);
+        Assert.Contains("ACE lying down in peace: 1.8 stamina and 0.18 health a second", Line("rest: waiting lying down where nothing is in sight in peace: "), StringComparison.Ordinal);
+        Assert.Contains(rate + "before Rejuvenation", Line("rest: stretch: " + was), StringComparison.Ordinal);
     }
 
     [Fact]

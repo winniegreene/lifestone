@@ -103,6 +103,9 @@ internal sealed partial class HuntScriptRig
     /// <summary>His pack holds no stamina drink.</summary>
     public void LosesHisStaminaDrinks() => _potionStacks.Keys.Where(IsStaminaPotion).ToList().ForEach(drink => ConsumeIfSpent(drink, 0));
 
+    /// <summary>His pack holds no health drink.</summary>
+    public void LosesHisHealthDrinks() => _potionStacks.Keys.Where(drink => !IsStaminaPotion(drink)).ToList().ForEach(drink => ConsumeIfSpent(drink, 0));
+
     private int Drunk(uint wcid) => Fighter.Items.Where(i => i.Kind.Wcid == wcid).Sum(i => i.Stack - PotionsLeft(i.Guid));
 
     public double MetresTo(uint guid) => Session.State.Objects.TryGet(guid, out var o) && o.Position is { } at ? at.ToGlobal().DistanceTo(Here.ToGlobal()) : double.NaN;
@@ -233,6 +236,12 @@ internal sealed partial class HuntScriptRig
         /// <summary>The places he was sent to, in order.</summary>
         public List<CellFrame> Legs { get; } = [];
 
+        /// <summary>The length of a leg of the tour.</summary>
+        public float TourMetres { get; set; } = 2;
+
+        /// <summary>A leg is under way.</summary>
+        public bool Walking => _goal is not null;
+
         /// <summary>The frames he walked while the server held a target of his.</summary>
         public int UnderHold { get; private set; }
 
@@ -259,7 +268,7 @@ internal sealed partial class HuntScriptRig
         {
             // a tour of two places
             var here = Rig.Here;
-            return BeginLegTo(session, now, here with { Frame = here.Frame with { Origin = here.Frame.Origin + new Vector3(0, Legs.Count % 2 == 0 ? 2 : -2, 0) } }, out description);
+            return BeginLegTo(session, now, here with { Frame = here.Frame with { Origin = here.Frame.Origin + new Vector3(0, Legs.Count % 2 == 0 ? TourMetres : -TourMetres, 0) } }, out description);
         }
 
         public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description)

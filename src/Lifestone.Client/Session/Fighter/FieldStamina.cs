@@ -53,6 +53,13 @@ internal sealed class FieldStamina(ILogSink log, string category)
         return StaminaNeed.Decide(in input) != StaminaCall.Enough;
     }
 
+    /// <summary>The kit or the drink he would use now, or null with none. Nothing is sent.</summary>
+    public Remedy? Choice(IGameSessionView session, double clock)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return !_pack.Aside(clock) && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax) ? _pack.Look(session, stamina, staminaMax, default).Use : null;
+    }
+
     /// <summary>Uses it, and reads what it did. True while it is in his hands.</summary>
     public bool Use(IGameSessionView session, double clock) => _pack.Step(session, clock, default, "stamina");
 
