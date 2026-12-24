@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Lifestone.Client.Tests.Repository;
 
 /// <summary>
@@ -18,6 +20,14 @@ internal static class CSharpText
     /// <summary>The source with every comment, string literal and character literal blanked: code tokens only.</summary>
     public static string CodeOnly(string source) => Blank(source, blankStrings: true);
 
+    /// <summary>The text of every string literal outside the comments, each interpolation hole replaced by <paramref name="hole"/>; a literal inside a hole comes before the one around it.</summary>
+    public static IReadOnlyList<string> Literals(string source, string hole)
+    {
+        var scanner = new Scanner(source, blankStrings: true) { HoleText = hole };
+        scanner.Code(stopAtUnmatchedBrace: false);
+        return scanner.Literals;
+    }
+
     private static string Blank(string source, bool blankStrings)
     {
         var scanner = new Scanner(source, blankStrings);
@@ -30,6 +40,10 @@ internal static class CSharpText
         private int _i;
 
         public char[] Output { get; } = s.ToCharArray();
+
+        public List<string> Literals { get; } = [];
+
+        public string HoleText { get; init; } = string.Empty;
 
         /// <summary>Scans code up to the end, or up to the unmatched <c>}</c> that closes an interpolation hole.</summary>
         public void Code(bool stopAtUnmatchedBrace)
@@ -163,6 +177,7 @@ internal static class CSharpText
         private void QuotedString(int contentStart, bool verbatim, bool interpolated)
         {
             var j = contentStart;
+            var (text, from) = (new StringBuilder(), contentStart);
             while (j < s.Length)
             {
                 var c = s[j];
@@ -176,6 +191,8 @@ internal static class CSharpText
                 }
                 else if (c == '"')
                 {
+                    text.Append(s, from, j - from).Replace(verbatim ? "\"\"" : "\\\"", "\"").Replace("\\n", "\n");
+                    Literals.Add((interpolated ? text.Replace("{{", "{").Replace("}}", "}") : text).ToString());
                     BlankTo(j + 1, isComment: false);
                     return;
                 }
@@ -190,7 +207,8 @@ internal static class CSharpText
                 }
                 else if (interpolated && c == '{')
                 {
-                    j = Hole(j + 1, 1);
+                    text.Append(s, from, j - from).Append(HoleText);
+                    from = j = Hole(j + 1, 1);
                 }
                 else
                 {
@@ -204,6 +222,7 @@ internal static class CSharpText
         private void RawString(int contentStart, int quotes, int dollars)
         {
             var j = contentStart;
+            var (text, from) = (new StringBuilder(), contentStart);
             while (j < s.Length)
             {
                 if (s[j] == '"')
@@ -216,6 +235,7 @@ internal static class CSharpText
 
                     if (run >= quotes)
                     {
+                        Literals.Add(text.Append(s, from, j + run - quotes - from).ToString());
                         BlankTo(j + run, isComment: false);
                         return;
                     }
@@ -230,7 +250,14 @@ internal static class CSharpText
                         run++;
                     }
 
-                    j = run >= dollars ? Hole(j + run, dollars) : j + run;
+                    if (run < dollars)
+                    {
+                        j += run;
+                        continue;
+                    }
+
+                    text.Append(s, from, j + run - dollars - from).Append(HoleText);
+                    from = j = Hole(j + run, dollars);
                 }
                 else
                 {
