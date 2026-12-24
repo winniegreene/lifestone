@@ -298,15 +298,18 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
   stands over the largest hit of the creatures near him and what lands while a heal is on its way, since one hit can be a
   large share of a small health (`HitsInFront`).
 
-What the creatures of his first grounds do to him, by the simulator's `matchup` with his plate, the bot's round, the
-Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
+What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
+in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
 
 | Level, health | Creature | Its largest hit | Health a second | The same at no stamina | His line |
 |---|---|---|---|---|---|
-| 5, 33 | the Redoubt's drudges (7, 192, 940) | 1 | under 0.01 | 0.01 to 0.04 | 19.8 |
+| 5, 33 | the Redoubt's drudges (7, 192, 940) | 1 | 0.00 | 0.01 to 0.04 | 19.8 |
 | 10, 51 | Male Tusker (11) | 4 | 0.08 | 0.55 | 30.6 |
 | 12, 61 | Tusker Crimsonback (1627) | 8 | 0.22 | 1.03 | 36.6 |
 | 20, 104 | Tusker Redeemer (22520) | 4 | 0.10 | 0.67 | 62.4 |
+
+Before his first experience is spent he has 5 health, half his Endurance. His line is then 4.25, its top of 85%, and a
+drudge's hit is still 1.
 
 **On the road** the guard uses the same line and the same pick (`AutopilotVitalsGuard`). With nothing held it holds no
 state up. Between two states the vitals keeper uses a kit or a drink, and with neither it lies him down: ACE gives

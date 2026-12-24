@@ -1022,8 +1022,7 @@ public sealed partial class VitalsKeeper
             return State;
         }
 
-        _actions += _fieldHeal.Step(_session, now, in nothing, "vitals") ? 1 : 0;
-        return State = VitalsKeeperState.Working;
+        return UseFromPack(_fieldHeal, now);
     }
 
     // And its stamina: null with nothing to restore it, for the rest
@@ -1042,7 +1041,15 @@ public sealed partial class VitalsKeeper
             return State;
         }
 
-        _actions += _fieldStamina.Step(_session, now, in nothing, "vitals") ? 1 : 0;
+        return UseFromPack(_fieldStamina, now);
+    }
+
+    // Each use counts toward the pass's cap, so one refused over and over ends the pass by name
+    private VitalsKeeperState UseFromPack(FieldHeal pack, double now)
+    {
+        var before = pack.Sent;
+        _ = pack.Step(_session, now, default, "vitals");
+        _actions += pack.Sent - before;
         return State = VitalsKeeperState.Working;
     }
 

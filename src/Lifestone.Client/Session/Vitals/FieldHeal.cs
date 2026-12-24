@@ -96,6 +96,9 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// </summary>
     public (double Wanted, double Floor) KitChance { get; init; }
 
+    /// <summary>The uses asked of the server, refused ones included.</summary>
+    public int Sent { get; private set; }
+
     /// <summary>The kits' uses that healed him and the drinks that did.</summary>
     public int Heals { get; private set; }
 
@@ -288,6 +291,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     {
         var sent = use.IsKit ? session.Actions.UseWithTarget(use.Guid, session.State.Self.Guid, ActionSource.Automation) : session.Actions.Drink(use.Guid, ActionSource.Automation);
         (_action, _used, _sentAt, _healthThen) = (sent, use, clock, health);
+        Sent++;
         _waitUntil = clock + RemedyTimes.Wait(use.IsKit, session.State.Self.Qualities.CombatMode);
         if (sent.IsCompleted)
         {

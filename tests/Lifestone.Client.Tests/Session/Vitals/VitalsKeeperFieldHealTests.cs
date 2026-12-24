@@ -42,6 +42,18 @@ public sealed class VitalsKeeperFieldHealTests
         Assert.Equal([used], rig.Used);
     }
 
+    /// <summary>A kit the server never takes ends the pass by name at its cap of actions: two refusals, ten seconds aside, and so on.</summary>
+    [Fact]
+    public void A_use_refused_over_and_over_ends_the_pass_by_name()
+    {
+        var rig = new FieldHealRig(15, 60, mode: CombatModes.NonCombat) { Refusal = 0x1D }.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 9).Enter();
+        var keeper = Keeper(rig);
+        Assert.False(keeper.NeedsFor(new VitalsNeeds()));
+        rig.Run(400, () => keeper.Step(rig.Now), 0.25);
+        Assert.Equal((VitalsKeeperState.Blocked, VitalsKeeper.MaxActionsPerPass), (keeper.State, rig.R.H.Net.Of(FakeSendKind.UseWithTarget).Count));
+        Assert.StartsWith("actions-cap", keeper.Why, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void With_nothing_to_use_he_lies_down_until_the_line_a_recovery_starts_at()
     {
