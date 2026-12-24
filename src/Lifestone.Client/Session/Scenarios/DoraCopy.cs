@@ -70,7 +70,11 @@ public sealed record CharacterItem(uint Guid, uint Wcid, int WeenieType, string 
         [.. Rows.Where(r => !NotSent.Contains((r.Kind, r.Id))).Select(r => r.Kind == ItemRowKind.Iid && r.Whole == sourceGuid ? r with { Whole = self } : r)];
 
     /// <summary>The item's stack size (1 for an item that does not stack).</summary>
-    public int Stack => Rows.FirstOrDefault(r => r.Kind == ItemRowKind.Int && r.Id == StackSizeInt) is { Whole: > 0 } row ? (int)row.Whole : 1;
+    public int Stack => Math.Max(1, Int(StackSizeInt));
+
+    /// <summary>The value of the item's PropertyInt row <paramref name="id"/>, 0 when it has none.</summary>
+    /// <param name="id">The property.</param>
+    public int Int(ushort id) => (int)Rows.FirstOrDefault(r => r.Kind == ItemRowKind.Int && r.Id == id).Whole;
 }
 
 /// <summary>

@@ -199,19 +199,26 @@ public static class BuildGrowth
         IReadOnlyList<SkillPush> pushes;
         if (split.OwnBuffs is { } own)
         {
-            q.IsKnown = true; // a skill of a sheet that is not known reads as nothing (SkillRules.TryBase), its ranks too: a mage's push below is made on such a sheet, and her recorded builds rest on it
-            q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
-            q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
-            pushes = own.Asked(table, q, role.Buffs, ladder.PlanBuffChance, knows, bot, prices);
+            pushes = own.Asked(table, Known(q), role.Buffs, ladder.PlanBuffChance, knows, bot, prices);
             plan = pushes.Count == 0 ? plan : Plan(null, [.. pushes.Select(p => OwnBuffRanks.TargetOf(q, p))]);
         }
         else
         {
-            pushes = BuffReach.Push(q, ladder.PlanBuffChance, knows);
+            pushes = BuffReach.Push(q, ladder.PlanBuffChance, knows); // on a sheet that is not known, where a skill reads as nothing: her recorded builds rest on it
             plan = pushes.Count == 0 ? plan : Plan(pushes, []);
         }
 
         return new GrownBuild(level, total, plan, credits, trained, untrained, health, floor, pushes);
+    }
+
+    /// <summary><see cref="Qualities"/> as the server's description gives them: a skill of a sheet that is not known reads as nothing (<see cref="SkillRules.TryBase"/>), its ranks too.</summary>
+    /// <param name="q">The sheet, which is changed.</param>
+    internal static PlayerQualities Known(PlayerQualities q)
+    {
+        q.IsKnown = true;
+        q.Ints[SkillRules.JackOfAllTradesProperty] = 1; // an Aluvian is born with it (PlayerFactory.SetInnateAugmentations, PlayerFactory.cs:543-548 @95ef426d)
+        q.Vitals.TryAdd(MageTemplate.MaxMana, new VitalDesc(MageTemplate.MaxMana, 0, 0, 0, 0)); // raised by no share of a swordsman's: his Self alone, over a start of 0 (SELECT weenie_properties_attribute_2nd, weenie 1 type 5)
+        return q;
     }
 
     /// <summary>
