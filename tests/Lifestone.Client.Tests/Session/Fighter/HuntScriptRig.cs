@@ -863,6 +863,7 @@ internal sealed partial class HuntScriptRig : IDisposable
     /// <summary>A target within the sticky distance is struck at once; a farther one is walked to (the player's MoveToObject, then its positions every 200 ms) and struck on arrival; past 15 m from where the walk began ACE cancels it with YouChargedTooFar (MoveToManager.cs 489).</summary>
     private void Approach(int serial, bool first)
     {
+        GoOff(_attackTarget);
         if (Interrupted || !TryReach(_attackTarget, out var centre))
         {
             Finish();

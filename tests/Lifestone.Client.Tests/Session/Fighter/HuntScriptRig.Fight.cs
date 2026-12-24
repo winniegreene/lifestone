@@ -28,7 +28,7 @@ internal sealed partial class HuntScriptRig
 
     public const uint TuskerSlave = 1628;
 
-    private const float BodyRadius = 0.4f;
+    public const float BodyRadius = 0.4f;
 
     private InTheField _field = null!;
 
@@ -115,6 +115,17 @@ internal sealed partial class HuntScriptRig
         {
             var to = at.Frame.Origin + by;
             Moved(guid, o.Stamps, new CellFrame(CellAt(to) is not 0 and var cell ? cell : at.CellId, at.Frame with { Origin = to }));
+        }
+    }
+
+    /// <summary>The creatures that go off as he comes: how many metres from him each keeps from the server's take of his attack until it lets go.</summary>
+    public Dictionary<uint, double> KeepOff { get; } = [];
+
+    private void GoOff(uint guid)
+    {
+        if (KeepOff.TryGetValue(guid, out var metres) && metres - MetresTo(guid) is > 0 and var by && Session.State.Objects.TryGet(guid, out var o) && o.Position is { } at)
+        {
+            MoveCreature(guid, Vector3.Normalize((at.Frame.Origin - Here.Frame.Origin) with { Z = 0 }) * (float)by);
         }
     }
 

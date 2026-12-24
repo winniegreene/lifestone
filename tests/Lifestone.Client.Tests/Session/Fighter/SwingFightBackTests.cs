@@ -11,8 +11,11 @@ using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Client.World;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Tests;
 using Lifestone.Data.World;
 using Lifestone.Net.Messages;
+using Lifestone.Tests.Shared;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
@@ -20,7 +23,7 @@ namespace Lifestone.Client.Tests.Session.Fighter;
 /// <summary>
 /// The fight-back of a character of the swinging role on the road (<see cref="Skirmish"/>, <c>Skirmish.Swing.cs</c>), through each of its hosts, against the scripted melee of <see cref="HuntScriptRig"/>.
 /// </summary>
-public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDisposable
+public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputHelper output) : IClassFixture<DatSetFixture>, IDisposable
 {
     private const uint First = 0x80001001, Second = 0x80001002;
 
@@ -89,6 +92,9 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
 
     [GeneratedRegex(@"fight-back: swung at .*?: (\d+) swing\(s\), (\d+) hit\(s\) for .*? evaded; (\w+):")]
     private static partial Regex RunLine();
+
+    /// <summary>A walk up to an attacker out of his reach.</summary>
+    private static bool WalksUp(TravelRequest walk) => walk.Destination.Location.Name == "a spot with a line";
 
     /// <summary>What the host last told the player, or null.</summary>
     private static string? Told(HuntScriptRig rig) => (rig.Station as IStationSays)?.Said?.Text;
@@ -186,7 +192,136 @@ public sealed partial class SwingFightBackTests(ITestOutputHelper output) : IDis
         Plays(rig, host);
 
         Assert.Equal(1, rig.Kills);
-        Assert.Contains(rig.Road.Requests, r => r.Destination.Location.Name == "a spot with a line");
+        Assert.Contains(rig.Road.Requests, WalksUp);
+    }
+
+    /// <summary>It goes off, slower than he runs. He does not stop at the edge of his reach, where it is gone again before he stands, and the place he walks to keeps up with it.</summary>
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void An_attacker_that_goes_off_while_he_walks_up_to_it_is_caught_on_the_way(Host host)
+    {
+        const float MetresAFrame = 0.125f;
+        const int Frames = 400;
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 0, east: Off(host));
+            r.AttacksPlayer(First);
+            r.Follows(First, "the far end");
+        });
+        var (moves, astray) = (0, 0.0);
+        rig.Road.OnWalk = (walk, _) =>
+        {
+            if (WalksUp(walk))
+            {
+                var it = rig.Session.State.Objects.TryGet(First, out var o) ? o.Position!.Value.Frame.Origin : default;
+                astray = Math.Max(astray, Vector3.Distance(walk.Destination.Location.Position.Local, it) - Math.Max(SwingHand.MovedMetres, rig.MetresTo(First) / 4));
+            }
+        };
+
+        Assert.True(rig.RunUntil(() =>
+        {
+            if (rig.Road.Requests.Exists(WalksUp) && moves++ < Frames)
+            {
+                rig.MoveCreature(First, new Vector3(MetresAFrame, 0, 0));
+            }
+
+            return rig.Swings > 0;
+        }, 30), rig.Tail(60));
+
+        Clean(rig);
+        Assert.True(moves < Frames, "he came to it only when it stood" + rig.Tail(60));
+        Assert.True(astray < SwingReach.StandMetres + (2 * HuntScriptRig.BodyRadius) + 0.5, $"he walked to a place {astray:0.0} m from it" + rig.Tail(60));
+        Assert.InRange(rig.Road.Requests.Count(WalksUp), 1, 10);
+    }
+
+    /// <summary>Far off, the way to its old place is the way to its new one but for the last of it.</summary>
+    [Fact]
+    public void The_way_to_an_attacker_far_off_that_moves_is_not_planned_again_at_every_metre()
+    {
+        using var rig = On(Host.Quest, r =>
+        {
+            Slave(r, First, 0, east: 14); // a quest answers a blow from within QuestStepLeg.CastRange, 15 m
+            r.AttacksPlayer(First);
+            r.Follows(First, "the far end");
+        });
+
+        // it walks 2 m a second to the side, and he runs 4
+        Assert.True(rig.RunUntil(() =>
+        {
+            if (rig.Road.Requests.Exists(WalksUp))
+            {
+                rig.MoveCreature(First, new Vector3(0, 0.1f, 0));
+            }
+
+            return rig.Attacks.Count > 0;
+        }, 30), rig.Tail(60));
+
+        Clean(rig);
+        Assert.InRange(rig.Road.Requests.Count(WalksUp), 1, 4); // planned at every metre, it is walked to 5 times
+    }
+
+    /// <summary>It keeps ahead of him, and the server cuts his charge off at 15 m each time.</summary>
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void One_that_two_attacks_in_a_row_bring_no_swing_at_is_left(Host host)
+    {
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 0, east: 3.5);
+            r.AttacksPlayer(First);
+            r.Follows(First, "the far end");
+            r.KeepOff[First] = 5.5; // the server swings with no charge at one within 4 m of touching
+        });
+
+        Plays(rig, host);
+
+        Assert.Equal(0, rig.Swings);
+        Assert.Equal([First, First], rig.Attacks.Select(a => a.Target));
+        Assert.True(rig.Logged("it is fought again only if it attacks her from where he can swing at it"), rig.Tail(60));
+    }
+
+    [RequiresDatsTheory]
+    [MemberData(nameof(Hosts))]
+    public void The_weapon_is_appraised_before_the_first_swing(Host host)
+    {
+        using var rig = On(host, r =>
+        {
+            r.Session.UseSpellsFrom(dats.Dats);
+            r.Session.UseStatTables(null, SkillTableData.Load(dats.Dats));
+            r.WeaponShows = SwingRig.Profile(22, 30, 1.05); // the Sword of Lost Light's (weenie_properties_int 44 and 49, _float 62)
+            r.WeaponWeighs(1600);
+            Slave(r, First, 1.5);
+            r.AttacksPlayer(First);
+        });
+
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 60), rig.Tail(60));
+
+        Assert.Single(rig.Identified, rig.InHisHand);
+        var choice = new SwingChoice(dats.Dats, new RecordingLogSink(), Policies.Swordsman().Swings.Margin).At(rig.Session.State, rig.Session.SkillTable, HuntScriptRig.TuskerSlave).Choice!;
+        Assert.Equal((First, (uint)choice.Height, (float)choice.Power), rig.Attacks[0]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public void Without_stamina_he_swings_on_with_an_empty_bar(Host host)
+    {
+        using var rig = On(host, r =>
+        {
+            Slave(r, First, 1.5, health: 60);
+            Slave(r, Second, 1.5, east: 1.5, health: 60);
+            r.AttacksPlayer(First);
+            r.AttacksPlayer(Second);
+            r.LosesHisStaminaDrinks();
+            r.HasStamina(3);
+        });
+
+        Plays(rig, host);
+
+        Assert.Equal(2, rig.Kills);
+        Assert.True(rig.Attacks[0].Power > 0, rig.Tail(60));
+        Assert.Equal(0, rig.Attacks[^1].Power);
     }
 
     [Theory]

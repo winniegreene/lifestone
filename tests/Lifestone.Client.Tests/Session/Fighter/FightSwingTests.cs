@@ -309,6 +309,25 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         r.AttacksPlayer(First);
     }
 
+    /// <summary>It keeps ahead of him, and the server cuts his charge off at 15 m each time.</summary>
+    [Fact]
+    public void One_that_two_attacks_in_a_row_bring_no_swing_at_is_set_aside_and_the_next_one_is_fought()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 3.5);
+            Slave(r, Second, 0, east: 12);
+            r.KeepOff[First] = 5.5; // the server swings with no charge at one within 4 m of touching
+        });
+
+        rig.Run(120);
+
+        Clean(rig);
+        Assert.True(rig.Status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal([First, First, Second], rig.Attacks.Select(a => a.Target));
+        Assert.True(rig.LineCount("swing: Tusker Slave 0x80001001 is set aside: ") == 1, rig.Tail(60));
+    }
+
     [Fact]
     public void One_the_server_refuses_twice_is_set_aside_by_name_and_the_next_one_is_fought()
     {
