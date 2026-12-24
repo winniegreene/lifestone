@@ -1697,7 +1697,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _refill.Note(staminaHeld); // M5 7 F5: stamina_min=
         }
 
-        if (session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var healthHeld, out _))
+        if (OwnHealthSpent.TryByOthers(session, out var healthHeld, out _))
         {
             _drain.Note(healthHeld); // M5 7 F7: health_min=
         }

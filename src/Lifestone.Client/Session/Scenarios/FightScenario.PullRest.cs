@@ -333,7 +333,14 @@ public sealed partial class FightScenario
                 return ScenarioStatus.Running;
 
             case PullRestStage.Wind:
-                return SecondWind.Of(session.State).Step(session, clock) ? ScenarioStatus.Running : PullRestToMagic(session, q);
+                if (SecondWind.Of(session.State).Step(session, clock))
+                {
+                    return ScenarioStatus.Running;
+                }
+
+                var (did, _, _, ended) = SecondWind.Of(session.State).Last;
+                _pullRestCut = (did.Casts > 0 ? "he turned health into stamina" : "he turned no health into stamina") + (ended.Length > 0 ? ": " + ended : string.Empty);
+                return PullRestToMagic(session, q);
 
             case PullRestStage.ToMagic:
                 if (_pullRestPending is not { Outcome: { } magic })
@@ -614,11 +621,11 @@ public sealed partial class FightScenario
         return ScenarioStatus.Running;
     }
 
-    /// <summary>The rest's stamina by the spell instead, once nothing is near (<see cref="SecondWind"/>): true when the move began, or while he gets up for it.</summary>
+    /// <summary>The rest's stamina by the spell instead, once nothing is near (<see cref="SecondWind"/>): true when the move began, or while he gets up for it. A rest that his health alone called for spends no health: his stamina is back before it.</summary>
     private bool PullRestWindBegins(IGameSessionView session, double clock)
     {
         _pullRestWindSoon = false;
-        if (_pullRestStanding || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) || stamina >= _pullRestPlan.StaminaTarget)
+        if (_pullRestStanding || !_pullRestPlan.StaminaShort || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) || stamina >= _pullRestPlan.StaminaTarget)
         {
             return false;
         }
@@ -634,7 +641,6 @@ public sealed partial class FightScenario
         if (!PullRestPose.StandFirst(session.Actions, clock))
         {
             _pullRestStage = PullRestStage.Wind;
-            _pullRestCut = "he turned health into stamina";
             session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var healthMax);
             wind.Begin(session, clock, in pick, new WindGoal(_pullRestPlan.StaminaTarget, Math.Max(_pullRestPlan.HealthTarget, (uint)Math.Ceiling(healthMax * _emergency.SafePercent / 100.0)), "rest"));
         }

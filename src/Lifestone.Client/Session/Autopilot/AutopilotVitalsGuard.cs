@@ -268,7 +268,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         ArgumentNullException.ThrowIfNull(session);
         (healPerSecond, payable) = (0, true);
-        if (!OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0)
+        if (!OwnHealthSpent.TryLeft(session, out var health, out var max) || max == 0)
         {
             return false;
         }
@@ -304,7 +304,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         ArgumentNullException.ThrowIfNull(session);
         (input, answer) = (default, default);
-        if (!OwnHealthSpent.TryLevels(session, out var health, out var max) || max == 0 || health == 0)
+        if (!OwnHealthSpent.TryLeft(session, out var health, out var max) || max == 0 || health == 0)
         {
             return false;
         }

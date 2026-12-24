@@ -67,6 +67,9 @@ public sealed class SecondWind
     /// <summary>The seconds his hands take there and back until he measured them: the longest <c>swap_s=</c> of his own buff passes.</summary>
     private const double SeedHandSeconds = 1.9;
 
+    /// <summary>The share of a new swap in <see cref="HandSeconds"/>, so that one slow answer of the server does not price the spell out. Lifestone's own, as the emergency's <see cref="FightEmergency.CastWeight"/>.</summary>
+    private const double HandWeight = 0.2;
+
     /// <summary>The seconds that a call of the race stands: while he loses health it is read again every quarter of a second.</summary>
     private const double CallSeconds = 2;
 
@@ -76,6 +79,7 @@ public sealed class SecondWind
     private readonly List<uint> _scratch = [];
     private readonly List<Remedy> _held = [];
     private readonly HashSet<(uint Wcid, string Name)> _kinds = [];
+    private readonly Dictionary<(uint Wcid, string Name), double> _blows = []; // the largest of each kind on him as he fights
     private readonly uint[] _spell = new uint[1];
     private LiveFightLine? _line;
     private uint _landblock;
@@ -95,8 +99,6 @@ public sealed class SecondWind
     private double _foughtAt = double.NegativeInfinity;
     private double _calledAt = double.NegativeInfinity;
     private StaminaSpell _inFight;
-    private double _handSeconds = SeedHandSeconds;
-
     private Stage _stage;
     private WindGoal _goal;
     private WindPick _pick;
@@ -111,6 +113,7 @@ public sealed class SecondWind
     private long _healed;
     private string _end = string.Empty;
     private string? _cut;
+    private bool _disturbed;
 
     private enum Stage
     {
@@ -145,15 +148,18 @@ public sealed class SecondWind
     /// <summary>What it did so far this session.</summary>
     public WindTotals Totals { get; private set; }
 
-    /// <summary>What the last move did, for the panel; its casts are 0 when none succeeded.</summary>
-    public (WindTotals Did, bool Healed, bool InFight) Last { get; private set; }
+    /// <summary>What the last move did, for the panel; its casts are 0 when none succeeded. <c>Why</c> is what ended it early, or empty.</summary>
+    public (WindTotals Did, bool Healed, bool InFight, string Why) Last { get; private set; }
+
+    /// <summary>The seconds his hands take there and back: the seed, and a share of each whole swap since.</summary>
+    internal double HandSeconds { get; private set; } = SeedHandSeconds;
 
     /// <summary>How many moves are over.</summary>
     public int Moves { get; private set; }
 
     /// <summary>
     /// The largest blow he may take here as he fights, since his shield is back before a creature from outside <see cref="VitalsKeeper.QuietMetres"/> reaches him: of the kinds seen in this landblock, and until it shows him one, of
-    /// those he saw last. 0 when he has seen none.
+    /// those he saw last. 0 when he has seen none. While a move has his shield in the pack a kind keeps the blow it had before.
     /// </summary>
     public double LargestBlow(IGameSessionView session, double now)
     {
@@ -178,9 +184,14 @@ public sealed class SecondWind
 
         _line ??= new LiveFightLine { Times = CreatureAttackTimes.For(session.Dats) };
         var largest = 0.0;
-        foreach (var (wcid, name) in _kinds)
+        foreach (var kind in _kinds)
         {
-            largest = CreatureFacts.All.Find(wcid) is { } fact ? Math.Max(largest, _line.DerivedOn(state, wcid, name, fact, now).LargestHit) : largest;
+            if ((_stage == Stage.None || !_blows.ContainsKey(kind)) && CreatureFacts.All.Find(kind.Wcid) is { } fact)
+            {
+                _blows[kind] = _line.DerivedOn(state, kind.Wcid, kind.Name, fact, now).LargestHit;
+            }
+
+            largest = Math.Max(largest, _blows.GetValueOrDefault(kind));
         }
 
         return largest;
@@ -249,7 +260,7 @@ public sealed class SecondWind
             (_spells, _log, _foughtAt) = (spells, log, now);
             var (state, q) = (session.State, session.State.Self.Qualities);
             _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var most)
-                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now)) / pick.Mana)), pick.Seconds, KitPerSecond(state, health - pick.Takes, most, pick.Gives, CombatModes.Melee)) : default;
+                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now)) / pick.Mana)), pick.Seconds, BestKit(state, health - pick.Takes, most, pick.Gives, CombatModes.Melee).PerSecond) : default;
         }
 
         return _inFight;
@@ -279,7 +290,7 @@ public sealed class SecondWind
         ArgumentNullException.ThrowIfNull(session);
         var state = session.State;
         var q = state.Self.Qualities;
-        (_goal, _pick, _healing, _began, _steppedAt, _watchAt, _tries, _at, _end, _cut) = (goal, pick, false, now, now, now + WatchSeconds, 0, Totals, string.Empty, null);
+        (_goal, _pick, _healing, _began, _steppedAt, _watchAt, _tries, _at, _end, _cut, _disturbed) = (goal, pick, false, now, now, now + WatchSeconds, 0, Totals, string.Empty, null, false);
         (_mode, _healed, _spell[0]) = (q.CombatMode, _kits?.Restored ?? 0, pick.Level.Info.Id);
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out _healthFrom, out var healthMax);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out _staminaFrom, out var staminaMax);
@@ -316,7 +327,7 @@ public sealed class SecondWind
             case Stage.HandsIn:
                 if (Disturbed(session, now) is { } early && _end.Length == 0)
                 {
-                    _end = early;
+                    (_end, _disturbed) = (early, true);
                     _ = _swap!.TurnBack();
                 }
 
@@ -365,8 +376,11 @@ public sealed class SecondWind
                 {
                     Fail(now, $"his hands were not filled again ({_swap.Failure}: {_swap.Detail})");
                 }
+                else if (_swap.Swapped)
+                {
+                    HandSeconds += HandWeight * (_swap.Seconds - HandSeconds);
+                }
 
-                _handSeconds = _swap.Seconds > 0 ? _swap.Seconds : _handSeconds;
                 _tries = 0;
                 _stage = Stage.Kits;
                 return true;
@@ -514,7 +528,7 @@ public sealed class SecondWind
 
         if (Disturbed(session, now) is { } why)
         {
-            _end = why;
+            (_end, _disturbed) = (why, true);
             return false;
         }
 
@@ -537,14 +551,20 @@ public sealed class SecondWind
         return true;
     }
 
+    // The kits that give the health back, also after a cast or a swap that failed at the end
     private bool Heals(IGameSessionView session, double now)
     {
         _kits ??= new FieldHeal(_log, LogCategory);
         if (!_kits.Pending)
         {
-            if (_goal.InFight || _cut is not null || _end.Length > 0 || _tries++ >= MostTries)
+            if (_goal.InFight || _cut is not null || _disturbed || _tries++ >= MostTries || Uses(session.State, inFight: false).Free == 0)
             {
                 return false;
+            }
+
+            if (Totals.Casts == _at.Casts && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _) && health >= _healthFrom)
+            {
+                return false; // nothing was taken
             }
 
             if (ThreatBoard.For(session).LastAttackAt > _began)
@@ -566,6 +586,7 @@ public sealed class SecondWind
     private void Over(IGameSessionView session, double now)
     {
         (_stage, _stance, _lookedAt) = (Stage.None, null, double.NegativeInfinity);
+        Own(session).Over();
         Totals = Totals with { Seconds = Totals.Seconds + (now - _began) };
         Moves++;
         var did = Totals.Since(in _at);
@@ -573,8 +594,9 @@ public sealed class SecondWind
         _ = q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
         _ = q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
         _ = q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
-        Last = (did, health >= Math.Min(_healthFrom, _goal.Health), _goal.InFight);
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: turned {did.Took} health into {did.Gave} stamina in {did.Casts} cast(s), {did.Fizzles} fizzled; stamina {_staminaFrom} -> {stamina}, health {_healthFrom} -> {health} ({(_kits?.Restored ?? 0) - _healed} by kits), mana {_manaFrom} -> {mana}, {did.Seconds:0.0} s, hands {_handSeconds:0.0} s{(_end.Length > 0 ? "; ended: " + _end : string.Empty)}"));
+        Last = (did, health >= Math.Min(_healthFrom, _goal.Health), _goal.InFight, _end);
+        var uses = Uses(session.State, inFight: false);
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{_goal.Place}: turned {did.Took} health into {did.Gave} stamina in {did.Casts} cast(s), {did.Fizzles} fizzled; stamina {_staminaFrom} -> {stamina}, health {_healthFrom} -> {health} ({(_kits?.Restored ?? 0) - _healed} by kits, {uses.Left} uses left, {uses.Left - uses.Free} of them kept for his fights), mana {_manaFrom} -> {mana}, {did.Seconds:0.0} s, hands {_swap?.Seconds ?? 0:0.0} s, {HandSeconds:0.0} s on average{(_end.Length > 0 ? "; ended: " + _end : string.Empty)}"));
     }
 
     // The level he would cast now
@@ -619,12 +641,24 @@ public sealed class SecondWind
         var owed = passes.ManaOwed(now);
         var multipliers = VitalsPolicy.RegenMultipliers(q);
         var lying = PullRestRule.HealthStance(RestPosture.Lie);
-        var (healSeconds, healStamina) = HealCost(state, health, healthMax, staminaMax, mana - owed, VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health));
-        var input = new WindInput(health, stamina, staminaMax, mana - owed, blow, VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : _handSeconds) { InFight = inFight };
+        var uses = Uses(state, inFight);
+        var (healSeconds, healStamina, repays) = HealCost(state, health, healthMax, staminaMax, mana - owed, uses.Free);
+        var taken = inHand ? Math.Max(0, (double)_healthFrom - health) : 0; // by the casts of this move, and not healed yet
+        var input = new WindInput(health, stamina, staminaMax, mana - owed, blow, VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, lying, multipliers.Stamina), healSeconds, healStamina, inHand ? 0 : HandSeconds)
+        {
+            InFight = inFight,
+            Repays = Math.Max(0, repays - taken),
+            LyingSeconds = 1 / VitalsPolicy.Regen(VitalsPolicy.HealthAtOne, lying, multipliers.Health),
+        };
         var pick = StaminaWays.Pick(_levels, in input, out why);
         if (pick is null && owed > 0 && StaminaWays.Pick(_levels, input with { Mana = mana }, out _) is not null)
         {
             why = string.Create(CultureInfo.InvariantCulture, $"the lines of his own that are due need {owed:0} of his {mana} mana");
+        }
+        else if (pick is null && uses.Free < uses.Left && HealCost(state, health, healthMax, staminaMax, mana - owed, uses.Left) is var all
+            && StaminaWays.Pick(_levels, input with { HealSeconds = all.Seconds, HealStamina = all.Stamina, Repays = Math.Max(0, all.Most - taken) }, out _) is not null)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"{uses.Left - uses.Free} of the {uses.Left} uses left of his kits are kept for his fights: {why}");
         }
 
         _spell[0] = pick?.Level.Info.Id ?? 0;
@@ -645,53 +679,60 @@ public sealed class SecondWind
         }
     }
 
-    // What a point of health costs him to heal: with the best kit he holds, else with Heal Self while the mana pays, else lying down
-    private (double Seconds, double Stamina) HealCost(GameState state, uint health, uint healthMax, uint staminaMax, double mana, double regen)
+    // The uses his kits have left, and those the spell may spend: in a fight all of them. Between fights what is over half of a full kit, so that he never goes without a heal in a fight for the sake of his stamina
+    private (int Left, int Free) Uses(GameState state, bool inFight)
     {
-        if (KitPerSecond(state, health / 2, healthMax, staminaMax) is > 0 and var kit)
-        {
-            return (1 / kit, FieldHeal.StaminaShare);
-        }
-
-        return BestHealSelf(state, healthMax - (health / 2), mana - _levels[0].Info.BaseMana) is { PerSecond: > 0 } heal ? (1 / heal.PerSecond, 0) : (regen > 0 ? 1 / regen : double.PositiveInfinity, 0);
+        var (left, full) = Remedies.KitUses(state, _scratch, _held);
+        return (left, inFight ? left : Math.Max(0, left - ((full + 1) / 2)));
     }
 
-    private double KitPerSecond(GameState state, uint health, uint healthMax, uint stamina, int mode = CombatModes.NonCombat)
+    // What a point of health costs him to heal, and how much he can heal so: with the best kit he holds, else with Heal Self while the mana pays. What is over that comes back lying down
+    private (double Seconds, double Stamina, double Most) HealCost(GameState state, uint health, uint healthMax, uint staminaMax, double mana, int uses)
+    {
+        var kit = uses > 0 ? BestKit(state, health / 2, healthMax, staminaMax) : default;
+        var after = mana - _levels[0].Info.BaseMana;
+        var self = BestHealSelf(state, healthMax - (health / 2), after);
+        var most = (uses * kit.PerUse) + (self is { } heal ? Math.Floor(after / heal.Info.BaseMana) * heal.PerCast : 0);
+        return kit.PerSecond > 0 ? (1 / kit.PerSecond, FieldHeal.StaminaShare, most) : self is { PerSecond: > 0 } spell ? (1 / spell.PerSecond, 0, most) : default;
+    }
+
+    // The health a second and a use of the best kit he holds
+    private (double PerSecond, double PerUse) BestKit(GameState state, uint health, uint healthMax, uint stamina, int mode = CombatModes.NonCombat)
     {
         Remedies.Held(state, _scratch, Remedies.Health, _held, out _);
         _ = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out var healing, out var specialised);
         var input = new FieldHealInput(health, healthMax, stamina, healing, specialised, mode, default);
-        var best = 0.0;
+        var best = (PerSecond: 0.0, PerUse: 0.0);
         foreach (var one in _held)
         {
-            if (one.IsKit)
+            if (one.IsKit && FieldHeal.Kit(in one, in input) is var candidate && HealPick.Sustained(in candidate) is var perSecond && perSecond > best.PerSecond)
             {
-                var candidate = FieldHeal.Kit(in one, in input);
-                best = Math.Max(best, HealPick.Sustained(in candidate));
+                best = (perSecond, candidate.Chance * candidate.Heal);
             }
         }
 
         return best;
     }
 
-    private (SpellInfo Info, double PerSecond)? BestHealSelf(GameState state, double missing, double mana)
+    private (SpellInfo Info, double PerSecond, double PerCast)? BestHealSelf(GameState state, double missing, double mana)
     {
-        (SpellInfo Info, double PerSecond)? best = null;
+        (SpellInfo Info, double PerSecond, double PerCast)? best = null;
         var ids = VitalsMeans.HealSelf;
         for (var i = 0; i < ids.Count; i++)
         {
             if (state.Self.Spellbook.Knows(ids[i]) && _spells.TryGetValue(ids[i], out var info) && info.BaseMana <= mana && BuffStatMods.HealOf(ids[i]) is { } row
                 && GearCasts.TryCurrentSkill(state.Self.Qualities, GearCasts.SkillOf(info.School), out var skill, out _) && BuffPasses.For(state).HasComponents(state, info))
             {
-                var perSecond = Math.Min(missing, row.Boost + (row.Variance / 2.0)) * GearCasts.Chance(skill, info.Power) / MeasuredHeals.SelfSecondsSeedOf(i + 1);
-                best = best is { } other && other.PerSecond >= perSecond ? best : (info, perSecond);
+                var perCast = Math.Min(missing, row.Boost + (row.Variance / 2.0)) * GearCasts.Chance(skill, info.Power);
+                var perSecond = perCast / MeasuredHeals.SelfSecondsSeedOf(i + 1);
+                best = best is { } other && other.PerSecond >= perSecond ? best : (info, perSecond, perCast);
             }
         }
 
         return best;
     }
 
-    /// <summary>Heal Self with the caster in his hand anyway: where it heals more a second than his best kit, the stamina that kit takes counted, and his mana pays for it and for the next cast of the spell.</summary>
+    /// <summary>Heal Self with the caster in his hand anyway: where it heals more a second than his best kit, the stamina that kit takes counted, and his mana pays for it and for the next cast of the spell. With no use of a kit to spend the health goes before that cast.</summary>
     private SpellInfo? HealSelf(IGameSessionView session, double now)
     {
         var state = session.State;
@@ -702,9 +743,9 @@ public sealed class SecondWind
         }
 
         var rest = VitalsPolicy.Regen(VitalsPolicy.StaminaAtOne, PullRestRule.HealthStance(RestPosture.Lie), VitalsPolicy.RegenMultipliers(q).Stamina);
-        var kit = KitPerSecond(state, health, max, stamina);
+        var kit = Uses(state, inFight: false).Free > 0 ? BestKit(state, health, max, stamina).PerSecond : 0;
         var withKit = kit > 0 ? (1 / kit) + (FieldHeal.StaminaShare / rest) : double.PositiveInfinity;
-        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now) - _pick.Level.Info.BaseMana) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
+        return BestHealSelf(state, max - health, mana - BuffPasses.For(state).ManaOwed(now) - (kit > 0 ? _pick.Level.Info.BaseMana : 0)) is { PerSecond: > 0 } heal && 1 / heal.PerSecond < withKit ? heal.Info : null;
     }
 
     /// <summary>Reads ACE's line of a transfer on oneself: "You cast X on yourself and lose N points of health and also gain M points of stamina".</summary>

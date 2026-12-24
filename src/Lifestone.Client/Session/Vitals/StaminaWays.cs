@@ -42,6 +42,12 @@ public readonly record struct WindInput(uint Health, uint Stamina, uint StaminaM
 {
     /// <summary>True with creatures on him: there is no rest to spare then, and the fight heals him.</summary>
     public bool InFight { get; init; }
+
+    /// <summary>The health he can heal at <see cref="HealSeconds"/> a point: his kits' uses and his mana give no more. What a cast takes over it comes back at <see cref="LyingSeconds"/>.</summary>
+    public double Repays { get; init; } = double.PositiveInfinity;
+
+    /// <summary>The seconds a point of health takes to come back while he lies.</summary>
+    public double LyingSeconds { get; init; }
 }
 
 /// <summary>A level chosen, with what the next cast of it does when it succeeds.</summary>
@@ -103,8 +109,9 @@ public static class StaminaWays
             }
 
             var mana = level.Info.BaseMana + (((1 / level.Chance) - 1) * ManaConversionModel.FizzleMana);
-            var seconds = i.HandSeconds + (level.Seconds / level.Chance) + (i.InFight ? 0 : takes * i.HealSeconds);
-            var rested = i.RestPerSecond > 0 ? (gives - (takes * i.HealStamina)) / i.RestPerSecond : double.PositiveInfinity;
+            var healed = Math.Min(takes, i.Repays);
+            var seconds = i.HandSeconds + (level.Seconds / level.Chance) + (i.InFight ? 0 : (healed * i.HealSeconds) + (healed < takes ? (takes - healed) * i.LyingSeconds : 0));
+            var rested = i.RestPerSecond > 0 ? (gives - (healed * i.HealStamina)) / i.RestPerSecond : double.PositiveInfinity;
             var pick = new WindPick(level, takes, gives, mana, seconds, i.InFight ? gives / seconds : rested - seconds);
             if (pick.Saves <= 0)
             {
