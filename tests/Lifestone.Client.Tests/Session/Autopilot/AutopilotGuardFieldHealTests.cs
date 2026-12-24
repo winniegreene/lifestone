@@ -78,6 +78,30 @@ public sealed class AutopilotGuardFieldHealTests
         Assert.DoesNotContain(rig.Lines(AutopilotScenario.LogCategory), x => x.Contains("her mana pays no heal", StringComparison.Ordinal) || x.Contains("Lifestone Recall's cast", StringComparison.Ordinal));
     }
 
+    /// <summary>The race over the line counts the heal he will have at the line: a kit heals no more than what is missing, and at full health that is nothing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void At_full_health_the_race_counts_the_heal_he_will_have_at_his_line(bool holds)
+    {
+        LosingRaceInput At(uint health)
+        {
+            var rig = new FieldHealRig(health, 60);
+            var (_, guard) = Make(holds ? rig.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 20) : rig);
+            rig.Run(3, () => guard.Step(rig.Session, rig.Now, "travel")); // the server says what the kit gives back
+            Assert.True(guard.Race(rig.Session, rig.Now, out var input, out _));
+            Assert.Empty(rig.Used);
+            return input;
+        }
+
+        var options = new AutopilotOptions();
+        var line = (uint)Math.Ceiling(FightEmergency.Line(0, FightEmergency.SeedCastSeconds, 60, options.EmergencyFloorPercent, options.EmergencyMarginPercent, options.EmergencySafePercent));
+        var (whole, there) = (At(60), At(line));
+        Assert.Equal((holds, holds), (whole.HealPaid, there.HealPaid));
+        Assert.Equal((there.HealPerSecond, there.NextCastSeconds), (whole.HealPerSecond, whole.NextCastSeconds));
+        Assert.Equal(holds, whole.HealPerSecond > 1);
+    }
+
     [Fact]
     public void Over_the_line_it_uses_nothing()
     {
