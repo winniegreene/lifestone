@@ -221,6 +221,15 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 .workshop progress { width: 60px; accent-color: var(--accent); vertical-align: middle; margin-right: 8px; }
 .workshop p { margin: 0 0 12px; }
 .workshop .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#profile { padding: 12px 16px; }
+#profile .sectionhead, #profile .actions { margin: 0; }
+#profile h2 { font-size: 19px; }
+#profile button { min-height: 38px; padding-inline: 14px; }
+#profile .apply { color: var(--panel); background: var(--accent); border-color: var(--accent); }
+#profile button:disabled { opacity: .55; cursor: wait; }
+#profileoutput { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15rem; overflow: auto; }
+#profileoutput:not(:empty) { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+#tinkerbody { padding-block: 16px; }
 .tinker-history { border-top: 1px solid var(--line); padding-top: 14px; }
 .tinker-history .stats-table { max-height: 360px; overflow: auto; }
 .tinker-history th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
@@ -246,6 +255,12 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   h2 { font-size: 20px; }
   .crest { width: 26px; }
   .tabs { width: 100%; }
+  @media (max-width: 480px) {
+    .tabs svg { display: none; }
+    .tabs button { font-size: 14px; }
+    #profile .actions { width: 100%; }
+    #profile button { flex: 1; min-height: 44px; }
+  }
   .tabs button { min-height: 44px; flex: 1; padding-inline: 4px; gap: 4px; }
   #wrenview th, #wrenview td { padding: 6px 4px; font-size: 13px; }
   #wrenfind { flex-basis: 100%; }
@@ -320,8 +335,11 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
       <button role="tab" id="tabstats" aria-controls="statsview" aria-selected="false" tabindex="-1">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M4 17V10M10 17V3M16 17V7"/></svg>Stats
       </button>
+      <button role="tab" id="tabtinker" aria-controls="tinkerview" aria-selected="false" tabindex="-1">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 17L12 8M6 3L10 1L18 9L14 13Z M2 16L4 18"/></svg>Tinkering
+      </button>
       <button role="tab" id="tabwren" aria-controls="wrenview" aria-selected="false" tabindex="-1">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 17L12 8M6 3L10 1L18 9L14 13Z M2 16L4 18"/></svg>Wren
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="6" r="4"/><path d="M2 18a8 6 0 0 1 16 0"/></svg>Wren
       </button>
     </nav>
   </div>
@@ -329,11 +347,18 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 <div id="banners" role="status"></div>
 <main>
  <div id="gearview" role="tabpanel" aria-labelledby="tabgear">
+  <section id="profile" class="workshop" aria-labelledby="profiletitle" hidden>
+   <div class="sectionhead">
+    <div><h2 id="profiletitle">Autopilot</h2><div class="muted" id="profilefile"></div></div>
+    <div class="actions"><button id="profilecheck">Check changes</button><button id="profilereload" class="apply">Reload</button></div>
+   </div>
+   <div id="profileoutput" role="status"></div>
+  </section>
   <div id="packsummary" class="summarycard" hidden></div>
   <div class="sectionhead"><h2>Active cantrips</h2><a href="#pieces">Browse pieces ↓</a></div>
   <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
   <details id="gearworkshop" class="workshop hidden">
-    <summary>Salvage &amp; Wren<span></span></summary><div></div>
+    <summary>Salvage<span></span></summary><div></div>
   </details>
   <div class="dollview">
     <section>
@@ -397,9 +422,13 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
   </section>
   <div id="currentstats" hidden></div>
   <details id="statsworkshop" class="workshop hidden">
-    <summary>Salvage &amp; Wren<span></span></summary><div></div>
+    <summary>Salvage<span></span></summary><div></div>
   </details>
   <div id="stats"></div>
+ </div>
+ <div id="tinkerview" class="hidden" role="tabpanel" aria-labelledby="tabtinker" tabindex="0">
+  <h2>Tinkering</h2>
+  <div class="workshop" id="tinkerbody">Reading workshop…</div>
  </div>
  <div id="wrenview" class="hidden" role="tabpanel" aria-labelledby="tabwren" tabindex="0">
   <div id="wrensummary"></div>
@@ -555,7 +584,7 @@ function frame(w, h, owner) {
 }
 
 function fitFrames() {
-  if (statsShown() || wrenShown()) return;
+  if (!gearShown()) return;
   for (const f of document.querySelectorAll(".frame")) {
     const w = Number(f.dataset.w), h = Number(f.dataset.h);
     const room = f.parentElement ? f.parentElement.clientWidth : w;
@@ -579,7 +608,7 @@ function rect(r) {
 }
 
 async function refreshDoll() {
-  if (statsShown() || wrenShown() || dollBusy || Date.now() - dollAt < DOLL_MS) return;
+  if (!gearShown() || dollBusy || Date.now() - dollAt < DOLL_MS) return;
   dollBusy = true;
   try {
     const r = await fetch("/api/doll", { cache: "no-store" });
@@ -654,7 +683,7 @@ function renderDollView() {
 
 // A new picture of her when what she wears differs from the one shown, at most once a minute.
 async function askForPicture() {
-  if (state?.offline || statsShown() || wrenShown()) return;
+  if (state?.offline || !gearShown()) return;
   const sheet = doll && doll.sheet;
   if (!sheet || sheet.missing || typeof sheet.gear !== "string" || !sheet.gear) return;
   const pic = doll.picture;
@@ -1081,6 +1110,7 @@ function render() {
   banners(notes);
   renderOverview();
   renderWorkshop();
+  renderProfile();
   if (!canOrder() && document.getElementById("dlg").open) document.getElementById("dlg").close();
   // A tick can outlive a filter or a move between the pack and storage. Confirm its current location.
   if (picked.size) {
@@ -1090,7 +1120,7 @@ function render() {
       else picked.delete(k);
     }
   }
-  if (!statsShown() && !wrenShown()) renderGear();
+  if (gearShown()) renderGear();
 }
 
 function renderGear() {
@@ -1309,6 +1339,86 @@ function plainWield(why) {
 }
 
 function canOrder() { return !!state && !state.offline && !state.status_missing && state.orders !== false; }
+
+const profileBox = document.getElementById("profile");
+const profileOutput = document.getElementById("profileoutput");
+const profileCheck = document.getElementById("profilecheck");
+const profileReload = document.getElementById("profilereload");
+let profileBusy = false, profileSession = "", queuedRevision = null;
+function renderProfile() {
+  const info = state?.autopilot_reload;
+  const session = info ? state.character?.guid + "/" + info.boot : "";
+  if (session !== profileSession) {
+    profileSession = session;
+    profileOutput.textContent = "";
+    queuedRevision = null;
+  }
+  profileBox.hidden = !(canOrder() && state.orders === true && info?.boot && state.character?.guid);
+  if (profileBox.hidden) return;
+  profileCheck.disabled = profileReload.disabled = profileBusy;
+  const pending = info.pending ? " · Revision " + info.revision + " queued" : "";
+  document.getElementById("profilefile").textContent = info.file + " · Active revision " + info.read_revision + pending +
+    " · Settings, grounds and paths";
+  if (queuedRevision !== null && info.revision >= queuedRevision) {
+    if (info.read_revision === queuedRevision || info.revision > queuedRevision || !info.pending) {
+      const applied = info.read_revision === queuedRevision;
+      profileOutput.className = applied ? "good" : "bad";
+      profileOutput.textContent = "Revision " + queuedRevision + (applied ? " applied." :
+        info.revision > queuedRevision ? " was superseded. Check changes again." : " was cancelled. Check changes again.");
+      queuedRevision = null;
+    }
+  }
+}
+
+async function requestProfile(preview) {
+  if (profileBusy || profileBox.hidden || !canOrder()) return;
+  const session = profileSession;
+  const body = { guid: state.character.guid, boot: state.autopilot_reload.boot };
+  profileBusy = true;
+  queuedRevision = null;
+  profileOutput.className = "";
+  profileOutput.textContent = preview ? "Checking saved files…" : "Requesting reload…";
+  renderProfile();
+  try {
+    const r = await fetch(preview ? "/api/autopilot/check" : "/api/autopilot/reload", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Gear-Token": TOKEN }, body: JSON.stringify(body)
+    });
+    const response = await r.json();
+    if (session !== profileSession) return;
+    if (!response.ok) {
+      profileOutput.className = "bad";
+      profileOutput.textContent = plainRefusal(response.refused).text;
+      return;
+    }
+    const answer = response.answer;
+    const lines = answer.evidence?.lines;
+    profileOutput.className = ["refused", "failed", "expired"].includes(answer.state) ? "bad" : "";
+    profileOutput.textContent = Array.isArray(lines) ? lines.join("\n") : answer.detail || plainState(answer.state);
+    profileOutput.scrollTop = 0;
+    if (answer.name === "queued") queuedRevision = answer.evidence.revision;
+    if (answer.state === "sent" && answer.id) {
+      const wait = await fetch("/api/wait?id=" + encodeURIComponent(answer.id), { cache: "no-store" });
+      const result = await wait.json();
+      if (session !== profileSession) return;
+      const item = result.answer?.items?.[0];
+      if (result.answer?.matched) {
+        profileOutput.className = ["checked", "done"].includes(item?.state) ? "" : "bad";
+        profileOutput.textContent = item?.name === "queued" ? "Reload queued. Watch the active revision above." :
+          "Game response — " + (item?.name || "unknown") + ". Check changes again for details.";
+      }
+    }
+  } catch {
+    if (session === profileSession) {
+      profileOutput.className = "bad";
+      profileOutput.textContent = "Could not confirm the request. Check the active revision before retrying.";
+    }
+  } finally {
+    profileBusy = false;
+    renderProfile();
+  }
+}
+profileCheck.addEventListener("click", () => requestProfile(true));
+profileReload.addEventListener("click", () => requestProfile(false));
 // Koji receives his own bank orders, independently of the climber's command switch.
 function canDiscard(kind) { return canOrder() || (kind === "koji" && !state.offline && !state.status_missing); }
 
@@ -1757,7 +1867,8 @@ let statsAt = 0;
 let statsBusy = false;
 let stats = null;
 
-const tabs = ["gear", "stats", "wren"];
+const tabs = ["gear", "stats", "tinker", "wren"];
+function gearShown() { return !document.getElementById("gearview").classList.contains("hidden"); }
 function wrenShown() { return !document.getElementById("wrenview").classList.contains("hidden"); }
 function showTab(which) {
   for (const key of tabs) {
@@ -1773,7 +1884,7 @@ function showTab(which) {
   else {
     setLivePaused(true);
     if (which === "wren") renderWren();
-    else if (state) { renderGear(); fitFrames(); refreshDoll(); }
+    else if (which === "gear" && state) { renderGear(); fitFrames(); refreshDoll(); }
   }
   syncLive();
 }
@@ -1884,6 +1995,7 @@ function tinkerHistory(attempts) {
 // This is a live reading. Career totals have a separate history and may span many sessions.
 function renderWorkshop() {
   const w = state.workshop;
+  renderTinkering(w);
   for (const id of ["gearworkshop", "statsworkshop"]) {
     const panel = document.getElementById(id);
     panel.classList.toggle("hidden", !w);
@@ -1902,8 +2014,6 @@ function renderWorkshop() {
     panel.querySelector("summary span").textContent = info.join(" · ");
     const contents = panel.querySelector("div");
     const scroll = contents.querySelector(".stats-table")?.scrollLeft || 0;
-    const oldHistory = contents.querySelector(".tinker-history .stats-table");
-    const historyScroll = oldHistory && [oldHistory.scrollLeft, oldHistory.scrollTop];
     const note = text => el("p", { class: "muted" }, text);
     const body = [];
     if (w.inventory_only) {
@@ -1929,26 +2039,43 @@ function renderWorkshop() {
     body.push(table(heads.map((t, i) => ({ t, n: i > 0 })), rows, w.inventory_only ? "No salvage bags reported." : "No material goals set."));
     if (materials.length) body.push(note("Carried and " + (w.paired ? "Wren" : "stored") + " count full bags. Loose units are in her partial bags." +
       (w.paired ? "" : " Storage includes Koji and known villa chests.") + " A dash means unavailable."));
-    if (person) {
-      const job = person.job === "fire" ? "Tinkering a fire caster" : person.job === "spare" ? "Tinkering spare armor"
-        : person.job === "bludgeon" ? "Tinkering a bludgeon caster"
-        : person.job === "green" || person.job === "green-worn" ? "Applying Green Garnet"
-        : person.job === "return" ? "Returning a caster" : person.job === "armor-return" ? "Returning armor"
-        : person.job ? "Tinkering worn armor" : person.stage === "workshop" ? "At the workshop" : person.stage || "Standing by";
-      body.push(el("p", {}, el("strong", {}, who), " · ", job, " · ", when(person.at_utc)),
-        el("div", { class: "facts" }, fact("Leadership", count(person.leadership)),
-          fact("Casters held", count(person.casters)), fact("Work armor held", count(person.work_armor))),
-        el("p", {}, el("strong", {}, "Tinkering"), " · Armor " + count(person.armor_tinkering) +
-          " · Weapon " + count(person.weapon_tinkering) + " · Item " + count(person.item_tinkering) +
-          " · Magic item " + count(person.magic_item_tinkering)));
-    } else if (!w.inventory_only) {
-      body.push(note(w.paired ? "Wren is paired. Waiting for a current report from her workshop." : "Wren is not paired with this character."));
-    }
-    if (w.paired && "tinkers" in w) body.push(tinkerHistory(w.tinkers));
     contents.replaceChildren(...body);
-    if (historyScroll) contents.querySelector(".tinker-history .stats-table")?.scrollTo(...historyScroll);
     if (scroll) contents.querySelector(".stats-table")?.scrollTo(scroll, 0);
   }
+}
+
+function renderTinkering(w) {
+  const contents = document.getElementById("tinkerbody");
+  const history = contents.querySelector(".tinker-history .stats-table");
+  const scroll = history && [history.scrollLeft, history.scrollTop];
+  const note = text => el("p", { class: "muted" }, text);
+  if (!w?.paired) {
+    contents.replaceChildren(note(w?.paired === false ? "Wren is not paired with this character." : "Waiting for a workshop report."));
+    return;
+  }
+  const body = [];
+  const person = w.wren;
+  const count = displayNumber;
+  if (state.offline) body.push(note("Last saved workshop report"));
+  if (person) {
+    const who = (person.name || "Wren") + (person.level ? " · Level " + num(person.level) : "");
+    const job = person.job === "fire" ? "Tinkering a fire caster" : person.job === "spare" ? "Tinkering spare armor"
+      : person.job === "bludgeon" ? "Tinkering a bludgeon caster"
+      : person.job === "green" || person.job === "green-worn" ? "Applying Green Garnet"
+      : person.job === "return" ? "Returning a caster" : person.job === "armor-return" ? "Returning armor"
+      : person.job ? "Tinkering worn armor" : person.stage === "workshop" ? "At the workshop" : person.stage || "Standing by";
+    body.push(el("p", {}, el("strong", {}, who), " · ", job, " · ", when(person.at_utc)),
+      el("div", { class: "facts" }, fact("Leadership", count(person.leadership)),
+        fact("Casters held", count(person.casters)), fact("Work armor held", count(person.work_armor))),
+      el("p", {}, el("strong", {}, "Tinkering"), " · Armor " + count(person.armor_tinkering) +
+        " · Weapon " + count(person.weapon_tinkering) + " · Item " + count(person.item_tinkering) +
+        " · Magic item " + count(person.magic_item_tinkering)));
+  } else {
+    body.push(note("Waiting for Wren’s current activity."));
+  }
+  body.push(tinkerHistory(w.tinkers));
+  contents.replaceChildren(...body);
+  if (scroll) contents.querySelector(".tinker-history .stats-table")?.scrollTo(...scroll);
 }
 
 // This tab uses only the paired character's read-only data. Her guids never enter the order form.

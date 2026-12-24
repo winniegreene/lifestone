@@ -15,7 +15,7 @@ namespace Lifestone.Client.Session.Quartermaster;
 /// </summary>
 public static class NoteMasks
 {
-    private static readonly Lazy<Dictionary<uint, uint>> Listed = new(Build);
+    private static readonly GroundLibrary.Index<Dictionary<uint, uint>> Listed = new(Build);
 
     /// <summary>The mask a ground profile lists for the vendor's weenie class (the first non-zero one, in the catalog's order), or null: not known before the trip. Allocation-free once built.</summary>
     /// <param name="vendorWcid">The vendor's weenie class.</param>
@@ -33,10 +33,10 @@ public static class NoteMasks
     public static IReadOnlyList<(string Ground, string Name, uint Wcid, uint Mask)> Lacking =>
         [.. GroundCatalog.All.SelectMany(g => g.Vendors.Where(v => (v.BuysItemTypes & VendorStock.PromissoryNoteType) == 0).Select(v => (g.Key, v.Name, v.Wcid, v.BuysItemTypes)))];
 
-    private static Dictionary<uint, uint> Build()
+    private static Dictionary<uint, uint> Build(GroundLibrary.Snapshot snapshot)
     {
         var masks = new Dictionary<uint, uint>();
-        foreach (var ground in GroundCatalog.All)
+        foreach (var ground in snapshot.Grounds)
         {
             foreach (var vendor in ground.Vendors)
             {

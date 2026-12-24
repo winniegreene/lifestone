@@ -108,6 +108,16 @@ public static partial class SteerPicture
             w.WriteBoolean("observe_only", observeOnly);
             w.WriteBoolean("orders", ordersOn); // M7 slice S3: the run takes command orders and instructions (--autopilot-steer-orders=on)
             WriteNullable(w, "boot", desk?.Boot);
+            if (desk is { Boot: > 0 } && logic.Options.SettingsLive is { } settings)
+            {
+                w.WriteStartObject("autopilot_reload");
+                w.WriteString("file", settings.File);
+                w.WriteString("boot", desk.Boot.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                w.WriteNumber("revision", settings.Revision);
+                w.WriteNumber("read_revision", settings.ReadRevision);
+                w.WriteBoolean("pending", settings.HasPending);
+                w.WriteEndObject();
+            }
 
             w.WriteStartObject("character");
             w.WriteString("name", self.Name);
@@ -312,10 +322,10 @@ public static partial class SteerPicture
         _ => place.ToString().ToLowerInvariant(),
     };
 
-    private static readonly Lazy<Dictionary<ushort, HuntingGround>> GroundsByLandblock = new(() =>
+    private static readonly GroundLibrary.Index<Dictionary<ushort, HuntingGround>> GroundsByLandblock = new(snapshot =>
     {
         var table = new Dictionary<ushort, HuntingGround>();
-        foreach (var ground in GroundCatalog.All)
+        foreach (var ground in snapshot.Grounds)
         {
             foreach (var landblock in ground.Landblocks)
             {

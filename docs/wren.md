@@ -50,7 +50,7 @@ Only a spare selected by GearKeep may receive ordinary peridot. A worn piece nee
 
 ### Attempt history
 
-Open **Salvage & Wren** in Gear or Stats to see this climb's attempts, newest first. The history belongs to the paired climb and survives a resume. It records the item and material, both workmanship readings, time, skill after preparation, unrounded estimated chance and outcome. Foolproof Peridot has guaranteed odds. The displayed percentage is rounded for reading. An asterisk identifies an older entry whose skill was inferred from server odds.
+Open the **Tinkering** tab on the Gear page to see this climb's attempts, newest first. The history belongs to the paired climb and survives a resume. It records the item and material, both workmanship readings, time, skill after preparation, unrounded estimated chance and outcome. Foolproof Peridot has guaranteed odds. The displayed percentage is rounded for reading. An asterisk identifies an older entry whose skill was inferred from server odds.
 
 Wren records a row before sending a recipe. A deferred job or a return without a recipe adds no row. A matching appraisal with the intended imbue confirms success. A verified crafting failure with both objects gone confirms destruction. An interrupted attempt stays unconfirmed until verified and is excluded from the success rate. The separate attempt marker continues to prevent a replay.
 

@@ -138,10 +138,13 @@ public sealed class AutopilotSettingsLive
     }
 
     /// <summary>Checks a saved file without writing it. Only an explicit reload queues the validated snapshot.</summary>
-    public IReadOnlyList<string> Reload(bool preview, string? activeGround = null)
+    public IReadOnlyList<string> Reload(bool preview, string? activeGround = null) => ReloadProfile(preview, activeGround, out _);
+
+    internal IReadOnlyList<string> ReloadProfile(bool preview, string? activeGround, out bool accepted)
     {
         lock (_gate)
         {
+            accepted = false;
             try
             {
                 var text = _read();
@@ -226,6 +229,7 @@ public sealed class AutopilotSettingsLive
                     status = $"Revision {revision} queued for the next safe point{(grounds is null ? string.Empty : " at home")}.";
                 }
 
+                accepted = true;
                 lines.Insert(0, $"Lifestone: {File}. {status}");
                 return lines;
             }
