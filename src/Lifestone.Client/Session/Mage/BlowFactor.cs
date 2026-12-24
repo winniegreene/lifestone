@@ -17,8 +17,8 @@ namespace Lifestone.Client.Session.Mage;
 /// </remarks>
 internal sealed class BlowFactor
 {
-    /// <summary>What stands on <paramref name="piece"/> of the lines that change <paramref name="key"/> (<see cref="ArmourSpellRow.Key"/>): what they add, 0 for none.</summary>
-    public delegate double OnPiece(uint piece, uint key);
+    /// <summary>What the spells on <paramref name="piece"/> add to <paramref name="key"/> (<see cref="ArmourSpellRow.Key"/>), its own among them, with a line of <paramref name="value"/> cast on it; 0 casts none.</summary>
+    public delegate double OnPiece(uint piece, uint key, double value);
 
     private const uint ShieldPart = 1; // the shield is no part of the body: its one piece covers a part of its own
 
@@ -40,7 +40,7 @@ internal sealed class BlowFactor
     /// <param name="shield">The shield, on the arm or in the pack, or 0.</param>
     /// <param name="damageTypes">The DamageType bits the creatures deal; with none a piece protects against, every type counts alike.</param>
     /// <param name="registry">The enchantments that stand on him.</param>
-    /// <param name="now">What stands on the pieces.</param>
+    /// <param name="now">What the spells on the pieces add.</param>
     public BlowFactor(GameState state, uint shield, uint damageTypes, ImmutableArray<EnchantmentDesc> registry, OnPiece now)
     {
         (_now, _registry) = (now, registry);
@@ -136,9 +136,9 @@ internal sealed class BlowFactor
 
     private ArmorPiece With(Piece piece, int type, uint key, double value)
     {
-        var own = piece.ByType[type];
-        return own with { OwnImpenetrability = (int)Math.Max(own.OwnImpenetrability, Now(ArmourSpellRows.ArmorLevelKey)), BludgeonMod = own.BludgeonMod + Now(ArmourSpellRows.KeyOf(_types[type])) };
+        var bare = piece.ByType[type];
+        return bare with { OwnImpenetrability = (int)Now(ArmourSpellRows.ArmorLevelKey), BludgeonMod = bare.BludgeonMod + Now(ArmourSpellRows.KeyOf(_types[type])) };
 
-        double Now(uint of) => Math.Max(_now(piece.Guid, of), of == key ? value : 0);
+        double Now(uint of) => _now(piece.Guid, of, of == key ? value : 0);
     }
 }

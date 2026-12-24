@@ -33,7 +33,7 @@ public sealed class BlowFactorTests
             t.Tick();
         }
 
-        return new BlowFactor(t.State, t.Shield, types, registry ?? [], stands ?? ((_, _) => 0));
+        return new BlowFactor(t.State, t.Shield, types, registry ?? [], stands ?? ((_, _, value) => value));
     }
 
     /// <summary>The worth of a line is the difference of the two products, the mean over the damage types the ground's creatures deal; on the shield it changes the shield's factor alone.</summary>
@@ -69,7 +69,7 @@ public sealed class BlowFactorTests
     {
         var t = new SwordsmanPassRig(Sheet(), worn: [Suit]);
 
-        var worth = Blow(t, Bludgeon, (_, key) => key == ArmourSpellRows.ArmorLevelKey ? stands : 0).OnPieces(ImpenetrabilityII, onShield: false);
+        var worth = Blow(t, Bludgeon, (_, key, value) => Math.Max(value, key == ArmourSpellRows.ArmorLevelKey ? stands : 0)).OnPieces(ImpenetrabilityII, onShield: false);
 
         Assert.Equal((Mod(120 + stands) - Mod(120 + stands + more)) * Mod((20 + stands) * 1.2), worth!.Value, 1e-6);
     }
@@ -115,7 +115,7 @@ public sealed class BlowFactorTests
     {
         var t = new SwordsmanPassRig(Sheet(), worn: [Suit]);
 
-        var blow = new BlowFactor(t.State, t.Shield, Bludgeon, [], (_, _) => 0);
+        var blow = new BlowFactor(t.State, t.Shield, Bludgeon, [], (_, _, value) => value);
 
         Assert.Equal(["Suit", "Round Shield"], blow.Unread);
         Assert.Null(blow.OnPieces(ImpenetrabilityII, onShield: false));

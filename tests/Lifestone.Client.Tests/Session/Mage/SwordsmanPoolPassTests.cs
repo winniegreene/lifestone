@@ -136,30 +136,42 @@ public sealed class SwordsmanPoolPassTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A line is due on himself while a piece he wears would gain by it: not on plate that carries the level or a higher one itself, but on his clothes under it, for a level above the plate's, and once the plate has no mana for its own spell.
-    /// The shield is asked for itself.
+    /// A line is due on himself while a piece he wears would gain by it: not on plate that carries the level or a higher one itself, but on his clothes under it, for a level above the plate's, and on a piece whose own spell is off, because
+    /// it has no mana, asks more Arcane Lore than he has, or ran out of mana and was not worn again since it was filled. The shield is asked for itself, and a cantrip on it stands beside a line (spell 4667, of another family).
     /// </summary>
     [Theory]
-    [InlineData("plate", false, 2, "shield")]
-    [InlineData("plate", false, 3, "shield, himself")]
-    [InlineData("plate over clothes", false, 2, "shield, himself")]
-    [InlineData("plate without mana", false, 2, "shield, himself")]
-    [InlineData("plate", true, 2, "")]
-    [InlineData("plate", true, 3, "himself")]
-    [InlineData("plate", true, 5, "himself, shield")]
-    public void A_piece_that_carries_the_line_itself_asks_for_no_cast_of_it(string wears, bool strongShield, int level, string at)
+    [InlineData("plate", "round", 2, "shield")]
+    [InlineData("plate", "round", 3, "shield, himself")]
+    [InlineData("plate over clothes", "round", 2, "shield, himself")]
+    [InlineData("plate without mana", "round", 2, "shield, himself")]
+    [InlineData("plate beyond his lore", "round", 2, "shield, himself")]
+    [InlineData("plate whose helm ran out", "round", 2, "shield, himself")]
+    [InlineData("plate", "superior", 2, "")]
+    [InlineData("plate", "superior", 3, "himself")]
+    [InlineData("plate", "superior", 5, "himself, shield")]
+    [InlineData("plate", "round with a cantrip", 2, "shield")]
+    public void A_piece_that_carries_the_line_itself_asks_for_no_cast_of_it(string wears, string shield, int level, string at)
     {
-        IReadOnlyList<HandItem> worn = wears switch
+        static IReadOnlyList<HandItem> With(uint property, int value) => [.. Plate.Select(p => p with { Ints = new Dictionary<uint, int>(p.Ints) { [property] = value } })];
+        var worn = wears switch
         {
             "plate over clothes" => SwordsmanSheet.Worn,
-            "plate without mana" => [.. Plate.Select(p => p with { Ints = new Dictionary<uint, int> { [107] = 0, [108] = 1000 } })],
+            "plate without mana" => With(107, 0),
+            "plate beyond his lore" => With(109, 400),
             _ => Plate,
         };
-        var t = Rig(mana: 200, max: 200, [(Impenetrability, level)], worn, strongShield ? StrongShield : null);
+        using var marks = CasterSpellsDropped.Isolate();
+        if (wears == "plate whose helm ran out")
+        {
+            Assert.True(new WornManaWatch(new WorldActionRig().H.Log, "test").OnChat("Your Pathwarden Helm is out of Mana.", 0));
+        }
+
+        var t = Rig(mana: 200, max: 200, [(Impenetrability, level)], worn, shield switch { "superior" => StrongShield, "round" => null, _ => SwordsmanSheet.Shield with { Spells = [4667] } });
         var hands = t.Hands.Hands;
 
         t.Run(t.Pass());
 
+        Dump(t);
         Assert.Equal(at, string.Join(", ", Casts(t).Select(c => c.Mana == 10 * level ? "shield" : "himself")));
         Assert.Equal((at.Length == 0 ? 0 : 8, hands), (t.Moves.Count, t.Hands.Hands));
         Assert.False(Due(t));

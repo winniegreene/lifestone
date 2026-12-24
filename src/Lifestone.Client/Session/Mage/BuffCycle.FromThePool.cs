@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
@@ -80,7 +81,7 @@ public sealed partial class BuffCycle
     /// <summary>A blow as it meets what stands on him, his pieces and his shield past the margin.</summary>
     private BlowFactor Blow(double now, double margin)
     {
-        var blow = new BlowFactor(_state, _shield, GroundDamageTypes ?? 0, GearBuffs.Active(_state.Self.Qualities, now + margin), (piece, key) => OnPiece(piece, key, now + margin));
+        var blow = new BlowFactor(_state, _shield, GroundDamageTypes ?? 0, GearBuffs.Active(_state.Self.Qualities, now + margin), (piece, key, value) => OnPiece(piece, key, value, now + margin));
         foreach (var name in blow.Unread)
         {
             if (_unreadNoted.Add(name))
@@ -92,10 +93,13 @@ public sealed partial class BuffCycle
         return blow;
     }
 
-    /// <summary>What stands on a piece, past <paramref name="until"/>, of the lines that change <paramref name="key"/>: its own spell's, or the strongest cast on it.</summary>
-    private double OnPiece(uint piece, uint key, double until)
+    /// <summary>
+    /// What the spells on a piece add to <paramref name="key"/> past <paramref name="until"/>, with <paramref name="value"/> cast on it. Of one family the server counts the strongest, cast or the piece's own
+    /// (<c>GetEnchantmentsTopLayer</c>, PropertiesEnchantmentRegistryExtensions.cs 141-163 @95ef426d), and it adds the families up (<c>GetAdditiveMod</c>, EnchantmentManager.cs 814-848): a cantrip counts beside a line.
+    /// </summary>
+    private double OnPiece(uint piece, uint key, double value, double until)
     {
-        var most = 0.0;
+        var family = 0u;
         foreach (var w in _order)
         {
             if (w.OnShield || !ArmourSpellRows.ById.TryGetValue(w.Ids[0], out var row) || row.Key != key)
@@ -103,46 +107,48 @@ public sealed partial class BuffCycle
                 continue;
             }
 
-            most = Math.Max(most, OwnValue(piece, row.Category));
+            family = row.Category;
             if (_ledger.TryGet(piece, w.Line.Name, out var entry) && entry.ExpiresAt > until && ArmourSpellRows.ById.TryGetValue(entry.SpellId, out var cast))
             {
-                most = Math.Max(most, cast.Value);
+                value = Math.Max(value, cast.Value);
             }
         }
 
-        return most;
+        var beside = 0.0;
+        foreach (var id in OwnSpells(piece))
+        {
+            if (ArmourSpellRows.ById.TryGetValue(id, out var own) && own.Key == key)
+            {
+                (value, beside) = own.Category == family ? (Math.Max(value, own.Value), beside) : (value, beside + own.Value);
+            }
+        }
+
+        return value + beside;
     }
 
     /// <summary>
-    /// What the piece's own spells add in the family <paramref name="category"/>, 0 for none. The server casts them on the piece when it is put on, without an end, while it has mana and the wearer meets what they ask
-    /// (<c>TryActivateSpells</c>, Player_Inventory.cs 324-370 @95ef426d). Of one family only the strongest counts (<c>GetEnchantmentsTopLayer</c>, PropertiesEnchantmentRegistryExtensions.cs 141-163), so a cast of that level or a lower one
-    /// adds nothing.
+    /// The piece's own spells while they are on it. The server casts them when it is put on, without an end, while it has mana and the wearer meets what they ask (<c>TryActivateSpells</c>, Player_Inventory.cs 324-370 @95ef426d). At no
+    /// mana it takes them off, and a refill brings none back until the piece is worn again (<c>HandleManaDepleted</c>, Player_Tick.cs 681-699).
     /// </summary>
-    private double OwnValue(uint piece, uint category)
-    {
-        if (!_state.Appraisals.TryGet(piece, out var a) || a.IsNotFound || GearScore.OutOfMana(a) || SelfEquipJudge.ActivationUnmet(a, new QualitiesSkills(_state.Self.Qualities)) is not null)
-        {
-            return 0;
-        }
-
-        var most = 0.0;
-        foreach (var id in a.Spells)
-        {
-            most = ArmourSpellRows.ById.TryGetValue(id, out var row) && row.Category == category ? Math.Max(most, row.Value) : most;
-        }
-
-        return most;
-    }
+    private ImmutableArray<uint> OwnSpells(uint piece) =>
+        _state.Appraisals.TryGet(piece, out var a) && !a.IsNotFound && !GearScore.OutOfMana(a) && SelfEquipJudge.ActivationUnmet(a, new QualitiesSkills(_state.Self.Qualities)) is null
+        && !(_state.Objects.TryGet(piece, out var o) && CasterSpellsDropped.Shared.IsDropped(piece, o.Name)) ? a.Spells : [];
 
     /// <summary>The highest level of an armour line that adds no more than the piece's own spell of the family, or -1.</summary>
     private int OwnLevel(WantedLine w, uint piece)
     {
-        if (!FromThePool || !ArmourSpellRows.ById.TryGetValue(w.Ids[0], out var family) || OwnValue(piece, family.Category) is not (> 0 and var own))
+        if (!FromThePool || !ArmourSpellRows.ById.TryGetValue(w.Ids[0], out var family))
         {
             return -1;
         }
 
-        var level = w.Ids.Length - 1; // no lambda: every caller's reads of a frame come through here, and a closure would be made for each
+        var own = 0.0;
+        foreach (var id in OwnSpells(piece))
+        {
+            own = ArmourSpellRows.ById.TryGetValue(id, out var row) && row.Category == family.Category ? Math.Max(own, row.Value) : own;
+        }
+
+        var level = own > 0 ? w.Ids.Length - 1 : -1; // no lambda: every caller's reads of a frame come through here, and a closure would be made for each
         while (level >= 0 && !(ArmourSpellRows.ById.TryGetValue(w.Ids[level], out var row) && row.Value <= own))
         {
             level--;
