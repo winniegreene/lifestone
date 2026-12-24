@@ -26,6 +26,11 @@ public sealed class SwordsmanPullRestTests
         r.Caster.SetHealth(health);
         r.Caster.ManaRegenPerSecond = 0;
         r.Caster.StaminaRegenPerSecond = 0;
+        if (r.R.H.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            EmptyHands(r);
+        }
+
         return r;
     }
 
@@ -78,7 +83,6 @@ public sealed class SwordsmanPullRestTests
         Assert.True(scenario.PullRestWaiting);
         Assert.Equal((int)CombatMode.NonCombat, r.Caster.ModesSent[^1]);
 
-        EmptyHands(r);
         r.Caster.StaminaRegenPerSecond = 1000; // the stamina is full at once: the health still holds the rest
         r.Run(scenario, 5, 0.1);
         Assert.True(scenario.PullRestWaiting);
@@ -103,7 +107,6 @@ public sealed class SwordsmanPullRestTests
         var scenario = r.Scenario();
         r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
         Assert.True(scenario.PullRestWaiting);
-        EmptyHands(r);
 
         r.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Tusker Slave"));
         r.Run(scenario, 2, 0.1, () => Lines(r, "ended: an attack came") > 0);
@@ -111,7 +114,7 @@ public sealed class SwordsmanPullRestTests
         Assert.Equal((int)CombatMode.Melee, r.Caster.ModesSent[^1]);
     }
 
-    /// <summary>The rig's kit is a mage's: with the wand in his hands ACE refuses the melee stance.</summary>
+    /// <summary>The rig's kit is a mage's: with the wand in his hands ACE refuses the melee stance, and his fight begins in it.</summary>
     private static void EmptyHands(FightManaTests.Rig r)
     {
         var wand = r.R.H.State.Objects.All.Single(o => o.Name == "Test Wand").Guid;

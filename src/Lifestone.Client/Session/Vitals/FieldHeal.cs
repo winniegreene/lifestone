@@ -213,29 +213,11 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         return Choose(_held, in input);
     }
 
-    /// <summary>What the kit or the drink he would use now gives back whole, whatever is missing, and the seconds until it does; 0 with nothing to use.</summary>
-    /// <param name="session">The session.</param>
-    /// <param name="now">The vital now.</param>
-    /// <param name="max">Its maximum.</param>
-    /// <param name="seconds">The seconds until it is given.</param>
-    public double Gift(IGameSessionView session, uint now, uint max, out double seconds)
+    /// <summary>The seconds until the kit or the drink he would use now gives something back; 0 with nothing to use.</summary>
+    public double SecondsToGive(IGameSessionView session, uint now, uint max)
     {
-        seconds = 0;
-        Remedies.Held(session.State, _scratch, vital, _held, out _);
-        if (_held.Count == 0)
-        {
-            return 0;
-        }
-
-        var input = Read(session, now, max, default);
-        if (Choose(_held, in input).Use is not { } use)
-        {
-            return 0;
-        }
-
-        seconds = use.IsKit ? RemedyTimes.Kit(input.Mode) : RemedyTimes.Drink(input.Mode).Effect;
-        var empty = input with { Health = 0 };
-        return use.IsKit ? Kit(in use, in empty).Heal : use.Boost;
+        var mode = session.State.Self.Qualities.CombatMode;
+        return Look(session, now, max, default).Use is { } use ? use.IsKit ? RemedyTimes.Kit(mode) : RemedyTimes.Drink(mode).Effect : 0;
     }
 
     /// <summary>Uses the kit or the drink <see cref="Choose"/> names, and reads what it did. True while it is in his hands.</summary>

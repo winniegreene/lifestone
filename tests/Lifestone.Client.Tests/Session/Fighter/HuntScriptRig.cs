@@ -11,6 +11,7 @@ using Lifestone.Client.Session.Hosting;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.State;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.CharacterCreation;
@@ -56,7 +57,7 @@ internal sealed partial class HuntScriptRig : IDisposable
     private const double Step = 0.05;
     private const double SwingSeconds = 1.9, BlowSeconds = 0.6, CorpseSeconds = 0.54, ApproachSpeed = 4.0, ApproachStepSeconds = 0.2, StickyMetres = 4.0, StopMetres = 0.6, FailMetres = 15.0;
     private const double ContentsLag = 0.016, PickupSeconds = 1.35;
-    private const double HealMotionSeconds = 1.47, HealReadyLag = 0.03, DrinkEffectSeconds = 0.73, DrinkDoneSeconds = 1.47;
+    private const double HealReadyLag = 0.03;
     private const uint CommandSlashMed = 0x1000005C, SkillHealSelf = 0x1000010E, DrinkMotion = 0x4000001B;
     private const int PlaceholderHealingSkill = 190, KitBoost = 50, PotionBoost = 25;
     private const uint YoureTooBusy = 0x001D, ActionCancelled = 0x0036, YouChargedTooFar = 0x003D, NotTrainedInHealing = 0x04FC, IsAtFullHealth = 0x04FF;
@@ -157,7 +158,7 @@ internal sealed partial class HuntScriptRig : IDisposable
                     _kitUses[kit.Guid] = 20;
                 }
 
-                foreach (var potion in Fighter.Items.Where(i => i.Kind.Wcid == FighterKit.PotionWcid))
+                foreach (var potion in Fighter.Items.Where(i => i.Kind.Wcid is FighterKit.PotionWcid or FighterKit.StaminaPotionWcid))
                 {
                     _potionStacks[potion.Guid] = potion.Stack;
                 }
@@ -1114,6 +1115,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
         if (_potionStacks.ContainsKey(guid) && !_removed.Contains(guid))
         {
+            StaminaDrinksAsked += IsStaminaPotion(guid) ? 1 : 0;
             At(0.05, () => Drink(guid));
             return true;
         }
@@ -1242,6 +1244,8 @@ internal sealed partial class HuntScriptRig : IDisposable
     /// <summary>The kit's uses left (the rig's own count).</summary>
     public int KitUses(uint kit) => _kitUses.GetValueOrDefault(kit);
 
+    private bool IsStaminaPotion(uint guid) => Fighter.Items.Any(i => i.Guid == guid && i.Kind.Wcid == FighterKit.StaminaPotionWcid);
+
     /// <summary>The potions left in the stack.</summary>
     public int PotionsLeft(uint stack) => _removed.Contains(stack) ? 0 : _potionStacks.GetValueOrDefault(stack);
 
@@ -1288,10 +1292,11 @@ internal sealed partial class HuntScriptRig : IDisposable
         }
 
         var missing = max - health;
-        _busyUntil = Now + 0.05 + HealMotionSeconds + HealReadyLag;
+        var motion = RemedyTimes.Kit(Session.State.Self.Qualities.CombatMode);
+        _busyUntil = Now + 0.05 + motion + HealReadyLag;
         At(0.05, () => StanceMotion(StanceNow(), MotionCommands.Ready, SkillHealSelf));
-        At(0.05 + HealMotionSeconds, () => DoHealing(kit, missing));
-        At(0.05 + HealMotionSeconds + HealReadyLag, () => StanceMotion(StanceNow(), MotionCommands.Ready));
+        At(0.05 + motion, () => DoHealing(kit, missing));
+        At(0.05 + motion + HealReadyLag, () => StanceMotion(StanceNow(), MotionCommands.Ready));
     }
 
     private void DoHealing(uint kit, uint missing)
@@ -1361,12 +1366,14 @@ internal sealed partial class HuntScriptRig : IDisposable
             return;
         }
 
-        _busyUntil = Now + DrinkDoneSeconds;
+        var (effect, whole) = RemedyTimes.Drink(Session.State.Self.Qualities.CombatMode);
+        _busyUntil = Now + whole;
         StanceMotion(StanceNow(), DrinkMotion);
-        At(DrinkEffectSeconds, () =>
+        At(effect, () =>
         {
-            var change = VitalDelta(Health, PotionBoost);
-            Line($"The Potion of Healing restores {Math.Max(change, 0)} points of your Health.");
+            var stamina = IsStaminaPotion(potion);
+            var change = VitalDelta(stamina ? Stamina : Health, PotionBoost);
+            Line($"The {(stamina ? "Stamina Potion" : "Potion of Healing")} restores {Math.Max(change, 0)} points of your {(stamina ? "Stamina" : "Health")}.");
             var left = _potionStacks[potion] - 1;
             _potionStacks[potion] = left;
             if (left > 0)
@@ -1381,7 +1388,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
             At(0.02, () => StanceMotion(StanceNow(), MotionCommands.Ready));
         });
-        At(DrinkDoneSeconds, () => UseDone());
+        At(whole, () => UseDone());
     }
 
     public void Dispose() => Runner.Dispose();

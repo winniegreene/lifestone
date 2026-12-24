@@ -13,24 +13,23 @@ public sealed class StaminaNeedTests
 {
     private const string Category = "stamina-test";
 
-    /// <summary>A swing of 5 points and 2 s, a drink of 25 points that takes 1 s. An attack each second takes one more.</summary>
+    /// <summary>A swing of 5 points and 2 s, and a drink that takes 1 s. An attack each second takes one more. That the rest does not finish the creature is no reason to drink: he swings on until the next swing leaves none.</summary>
     [Theory]
     [InlineData("nothing is missing", 100u, 30, 1, StaminaCall.Enough)]
     [InlineData("the kill takes 20 and one point is left over", 21u, 4, 0, StaminaCall.Enough)]
-    [InlineData("the kill takes all of it", 20u, 4, 0, StaminaCall.Short)]
-    [InlineData("the attacks on him take the rest", 28u, 4, 1, StaminaCall.Short)]
+    [InlineData("the kill takes all of it, and more than a swing is left", 20u, 4, 0, StaminaCall.Enough)]
+    [InlineData("the attacks on him take the rest of it", 28u, 4, 1, StaminaCall.Enough)]
     [InlineData("the attacks leave one point", 29u, 4, 1, StaminaCall.Enough)]
-    [InlineData("the drink fits whole", 75u, 30, 0, StaminaCall.Short)]
-    [InlineData("one point of the drink would be wasted", 76u, 30, 0, StaminaCall.Enough)]
+    [InlineData("a drink would fit whole", 75u, 30, 0, StaminaCall.Enough)]
     [InlineData("the next swing leaves none and does not finish it", 5u, 2, 0, StaminaCall.Spent)]
     [InlineData("the next swing finishes it", 6u, 1, 0, StaminaCall.Enough)]
     [InlineData("nothing is known of the kill, and a swing is left", 6u, double.NaN, 0, StaminaCall.Enough)]
     [InlineData("nothing is known of the kill, and the last of it goes", 5u, double.NaN, 0, StaminaCall.Spent)]
     [InlineData("the swing, and the attacks until the drink is down", 8u, double.NaN, 1, StaminaCall.Spent)]
     [InlineData("it is gone", 0u, 1, 0, StaminaCall.Spent)]
-    public void It_is_restored_before_it_is_gone_and_where_it_does_not_last_the_kill(string what, uint stamina, double swings, double attacksPerSecond, StaminaCall call)
+    public void It_is_restored_before_it_is_gone(string what, uint stamina, double swings, double attacksPerSecond, StaminaCall call)
     {
-        var input = new StaminaNeedInput(stamina, 100, 5, 2, swings, attacksPerSecond, 25, 1);
+        var input = new StaminaNeedInput(stamina, 100, 5, 2, swings, attacksPerSecond, 1);
         Assert.True(call == StaminaNeed.Decide(in input), what);
     }
 
@@ -75,7 +74,12 @@ public sealed class StaminaNeedTests
         h.Reducer.OnUpdatePosition(h.Context, ReducerHarness.Move(ActionHarness.Amy, 1, 2, 2, 1, cell: FightManaTests.Den, x: FightManaTests.PlayerX));
         r.AddTusker(y: 48);
         var scenario = r.Scenario();
-        var wand = pack.R.H.State.Objects.All.Single(o => o.Name == "Test Wand").Guid;
+        if (fighter)
+        {
+            var wand = pack.R.H.State.Objects.All.Single(o => o.Name == "Test Wand").Guid;
+            pack.R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, wand, p, 0, 0)); // the scripted kit is a mage's: with the wand in hand his stance is refused, and his fight begins in it
+        }
+
         var next = r.Now + 3;
         pack.Run(12, () =>
         {
@@ -83,7 +87,6 @@ public sealed class StaminaNeedTests
             if (attacked && r.Now >= next)
             {
                 next = r.Now + 2;
-                pack.R.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, wand, p, 0, 0)); // the scripted kit is a mage's: with the wand in hand his stance is refused
                 pack.R.Server((p, s) => AceM3Writers.EvasionDefenderNotification(p, s, "Tusker Slave"));
             }
 

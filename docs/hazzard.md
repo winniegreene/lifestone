@@ -289,7 +289,9 @@ mage's rules, with his reach and his kill time in them.
 - **He swings** with the swing chosen for that creature, chosen anew at each start of a run. He keeps a target while he can
   hit it. A change of target first stops the run and waits for its end. So does every end of the fight.
 - **The emergency is read each frame,** also in the middle of a run: a heal, a drink, a way out and a death come before the
-  next swing. While the server holds a target nothing else attacks, begins a walk or changes his hands.
+  next swing. A kit or a drink is sent at once, since the server takes it beside a swing (`Healer.cs` 46-171). The swing under
+  way still lands, and the next one ends the run ("A run of swings"). Then he swings again at the same creature. While the server
+  holds a target nothing else attacks, begins a walk or changes his hands.
 
 Each end of a run has one answer:
 
@@ -389,8 +391,8 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
   under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
   her mana, and he has no mana half.
-- **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, or when the swings his
-  stamina pays for do not finish the creature and the drink fits whole (`StaminaNeed`).
+- **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
+  the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
 
 **The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:

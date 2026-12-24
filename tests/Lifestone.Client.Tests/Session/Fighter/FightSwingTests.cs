@@ -1,6 +1,7 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
@@ -300,13 +301,22 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
         Assert.Equal(power, (float)choice.Power, 2);
         Assert.All(rig.Attacks, a => Assert.Equal((First, (uint)choice.Height, (float)choice.Power), a));
-        Assert.Single(rig.Identified);
+        Assert.Single(rig.Identified, rig.InHisHand);
     }
 
-    [Fact]
-    public void A_heal_in_the_middle_comes_first_and_he_swings_again_when_it_is_over()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // with no kit in the pack a drink goes
+    public void A_heal_in_the_middle_comes_first_and_he_swings_again_when_it_is_over(bool kits)
     {
-        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 3, health: 300));
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 3, health: 300);
+            if (!kits)
+            {
+                r.LosesHisKits();
+            }
+        });
         Assert.True(rig.RunUntil(() => rig.Swings > 1, 30), rig.Tail(60));
         rig.HitsHim("Tusker Slave", 120);
         var before = rig.Attacks.Count;
@@ -315,9 +325,38 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
 
         Clean(rig);
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
-        Assert.True(rig.Drinks > 0, "he drank" + rig.Tail(60));
+        Assert.Equal(kits, rig.KitsUsed > 0);
+        Assert.Equal(!kits, rig.Drinks > 0);
         Assert.True(rig.Attacks.Count > before, "he asked for swings again" + rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(First, a.Target));
         Assert.True(rig.LineAt("over, Interrupted") > 0, rig.Tail(60));
+        Assert.False(rig.Logged(": not used: "), "the server refused none of them" + rig.Tail(60));
+        Assert.False(rig.Logged("nothing has started"), "a heal is something started" + rig.Tail(60));
+    }
+
+    /// <summary>A swing of the script takes 2 points, and nothing gives one back.</summary>
+    [Fact]
+    public void A_drink_in_the_middle_restores_his_stamina_when_the_next_swing_would_leave_none_and_not_before()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            Slave(r, First, 3, health: 400); // 14 blows at the mean
+            r.HasStamina(12);
+        });
+        var left = 0u;
+        Assert.True(rig.RunUntil(() => rig.StaminaDrinksAsked > 0 || !Read(rig, out left), 120), rig.Tail(60));
+        Assert.True(rig.ServerHolds, "in the middle of a run" + rig.Tail(60));
+        Assert.InRange(left, 0u, 2u);
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.True(rig.StaminaDrinks > 0, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(First, a.Target));
+        Assert.All(rig.Attacks, a => Assert.True(a.Power > 0, "his bar was never empty" + rig.Tail(60)));
+
+        static bool Read(HuntScriptRig r, out uint stamina) => r.Session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out stamina, out _);
     }
 
     [Fact]
@@ -340,6 +379,7 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         {
             Slave(r, First, 3, health: 60);
             Slave(r, Second, 3, east: 3, health: 60);
+            r.LosesHisStaminaDrinks();
             r.HasStamina(3);
         });
 

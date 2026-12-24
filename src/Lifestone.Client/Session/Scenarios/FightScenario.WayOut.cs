@@ -49,7 +49,7 @@ public sealed partial class FightScenario
     {
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax);
-        var moved = _phase != _stillPhase || _manaPhase != _stillManaPhase || mana < _stillMana || _potionsDrunk != _stillPotions || SwingsMade != _stillSwings || ClosesIn;
+        var moved = _phase != _stillPhase || _manaPhase != _stillManaPhase || mana < _stillMana || _potionsDrunk != _stillPotions || SwingsMade != _stillSwings || ClosesIn || RemedyInHand;
         (_stillPhase, _stillManaPhase, _stillMana, _stillPotions, _stillSwings) = (_phase, _manaPhase, mana, _potionsDrunk, SwingsMade);
         if (moved || double.IsNaN(_stillSince) || !AttackerOn(session, clock))
         {

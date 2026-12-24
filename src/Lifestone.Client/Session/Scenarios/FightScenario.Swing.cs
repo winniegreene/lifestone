@@ -103,8 +103,8 @@ public sealed partial class FightScenario
     private int _approachVainPlans;
     private int _approachVainArrivals;
 
-    /// <summary>What <see cref="SwingChoice"/> answered for the creature he swings at, or null while he swings at none: then only the last of his stamina calls for a drink, as nothing says how many swings are left.</summary>
-    internal SwingAnswer? SwingNow { get; set; }
+    /// <summary>What <see cref="SwingChoice"/> answered at the last choice for the creature he swings at, or null while he swings at none: then nothing says how many swings are left, and what a swing takes is the least.</summary>
+    internal SwingAnswer? SwingNow { get; private set; }
 
     private static bool Swings(IGameSessionView session) => session.State.Policy.Role.Attack == RoleAttack.Swing;
 
@@ -268,7 +268,7 @@ public sealed partial class FightScenario
         if (!InFightStance(session))
         {
             AskFightStance(session, clock, "a swing needs it");
-            return LeaveTarget(keep: true);
+            return LeaveTarget();
         }
 
         var wcid = it.Weenie.WeenieClassId;
@@ -379,7 +379,7 @@ public sealed partial class FightScenario
                 return ScenarioStatus.Running;
 
             default:
-                return LeaveTarget(keep: run.End != SwingEnd.TargetGone);
+                return LeaveTarget();
         }
     }
 
@@ -407,18 +407,14 @@ public sealed partial class FightScenario
 
         _swingFree = null;
         AskFightStance(session, clock, "after peace, which ended the attack the server did not answer");
-        return LeaveTarget(keep: true);
+        return LeaveTarget();
     }
 
-    /// <summary>Back to the choice of a target. <paramref name="keep"/>: the target still stands, and the choice may take it again.</summary>
-    private ScenarioStatus LeaveTarget(bool keep = false)
+    /// <summary>Back to the choice of a target, which may take the same one again.</summary>
+    private ScenarioStatus LeaveTarget()
     {
         DropApproach("the choice of a target comes next");
-        if (!keep)
-        {
-            SwingNow = null;
-        }
-
+        SwingNow = null;
         _phase = Phase.Choose;
         return ScenarioStatus.Running;
     }

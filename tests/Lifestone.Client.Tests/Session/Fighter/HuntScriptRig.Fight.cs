@@ -87,7 +87,23 @@ internal sealed partial class HuntScriptRig
     /// <summary>The attacks sent, in order.</summary>
     public IReadOnlyList<(uint Target, uint Height, float Power)> Attacks => [.. Sends.Where(s => s.Type == GameActionTypes.TargetedMeleeAttack).Select(s => (s.First, s.Second, BitConverter.UInt32BitsToSingle(s.Third)))];
 
-    public int Drinks => Fighter.Items.Where(i => i.Kind.Wcid == FighterKit.PotionWcid).Sum(i => i.Stack - PotionsLeft(i.Guid));
+    public int Drinks => Drunk(FighterKit.PotionWcid);
+
+    public int StaminaDrinks => Drunk(FighterKit.StaminaPotionWcid);
+
+    /// <summary>The uses of a stamina drink that reached the server.</summary>
+    public int StaminaDrinksAsked { get; private set; }
+
+    /// <summary>The uses his kits lost.</summary>
+    public int KitsUsed => _kitUses.Values.Sum(left => 20 - left);
+
+    /// <summary>His pack holds no healing kit.</summary>
+    public void LosesHisKits() => _kitUses.Keys.ToList().ForEach(kit => ConsumeIfSpent(kit, 0));
+
+    /// <summary>His pack holds no stamina drink.</summary>
+    public void LosesHisStaminaDrinks() => _potionStacks.Keys.Where(IsStaminaPotion).ToList().ForEach(drink => ConsumeIfSpent(drink, 0));
+
+    private int Drunk(uint wcid) => Fighter.Items.Where(i => i.Kind.Wcid == wcid).Sum(i => i.Stack - PotionsLeft(i.Guid));
 
     public double MetresTo(uint guid) => Session.State.Objects.TryGet(guid, out var o) && o.Position is { } at ? at.ToGlobal().DistanceTo(Here.ToGlobal()) : double.NaN;
 
@@ -108,6 +124,8 @@ internal sealed partial class HuntScriptRig
         var weapon = Fighter.At(EquipMask.MeleeWeapon).Single().Guid;
         Sink.OnPublicUpdatePropertyInt(Ctx, new PublicUpdatePropertyIntMsg(Next(0x30000 + weapon, 5), weapon, 5, burden));
     }
+
+    public bool InHisHand(uint guid) => Fighter.At(EquipMask.MeleeWeapon).Any(i => i.Guid == guid);
 
     /// <summary>A blow of <paramref name="name"/> on him: the server's notice and his health after it.</summary>
     public void HitsHim(string name, uint damage)
