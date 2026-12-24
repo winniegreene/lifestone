@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
@@ -207,6 +208,34 @@ public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
         Assert.Equal((0, false), (guard.Casts, guard.Holding));
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind == FakeSendKind.ChangeCombatMode);
         Assert.Single(rig.Log.Lines, l => l.Contains("guard: travel: health ", StringComparison.Ordinal) && l.Contains("the swordsman casts nothing in the field", StringComparison.Ordinal));
+    }
+
+    /// <summary>The panel and the chat call every character she. That is said by its name, once a run, when the server says the character is a man, whichever way he plays.</summary>
+    /// <param name="gender">The server's gender (ACE's Gender.cs: 1 a man, 2 a woman), or null while it has not said.</param>
+    /// <param name="mage">The war mage's role in place of his.</param>
+    /// <param name="warnings">How often the run says it.</param>
+    [Theory]
+    [InlineData(1, false, 1)]
+    [InlineData(1, true, 1)]
+    [InlineData(2, false, 0)]
+    [InlineData(null, false, 0)]
+    public void That_the_sentences_call_a_man_she_is_warned_of_once_a_run(int? gender, bool mage, int warnings)
+    {
+        var (w, hands) = Swordsman(Den, atHome: false);
+        DirkAndShieldInHand(hands);
+        if (mage)
+        {
+            w.Trip.Vendor.State.Policy = Policies.Climber();
+        }
+
+        if (gender is { } said)
+        {
+            w.Trip.Vendor.State.Self.Qualities.Ints[StatHeaderRules.GenderProperty] = said;
+        }
+
+        w.Run(w.Autopilot(new AutopilotOptions()), _ => w.Factory.Made.Any(m => m.Kind == StationKinds.DenFight), 6000, _ => hands.Pump());
+
+        Assert.Equal(warnings, w.Lines.Count(l => l.StartsWith("TODO(hud-pronouns): ", StringComparison.Ordinal)));
     }
 
     private static void PassedOver(ApWorld w, HandsServer hands)
