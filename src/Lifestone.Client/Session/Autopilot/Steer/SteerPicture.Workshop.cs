@@ -25,6 +25,11 @@ public static partial class SteerPicture
         w.WriteNumber("missed", missed);
         w.WriteNumber("retained", retained);
         w.WriteNumber("queued", queued);
+        if (paired && state.Self.Guid != 0)
+        {
+            w.WritePropertyName("tinkers");
+            WrenHistory.WriteStatus(w, state.Self.Guid);
+        }
 
         if (wren is null)
         {

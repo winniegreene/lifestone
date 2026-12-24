@@ -302,7 +302,10 @@ public sealed partial class ResupplyRun
         }
 
         var memory = GearKeepMemory.For(S.State);
-        var plan = GearKeep.Build(outfit, owned, worn, context, GearHolds(S.State), memory.Jobs?.Invoke(), mode == GearJudgeMode.Report, SpareTerms(S, context));
+        var spares = SpareTerms(S, context);
+        if (spares is not null && WrenOffice.Paired(S.State))
+            spares = spares with { ProjectPeridot = true };
+        var plan = GearKeep.Build(outfit, owned, worn, context, GearHolds(S.State), memory.Jobs?.Invoke(), mode == GearJudgeMode.Report, spares);
         if (plan is null)
         {
             Log(memory.Plan is null

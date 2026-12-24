@@ -13,7 +13,7 @@ internal sealed class WrenOfficeFiles(string folder, string? run) : IWrenOfficeS
     public bool HasRun => !string.IsNullOrEmpty(run);
 
     private string Resolve(string key) => Path.Combine(folder,
-        key is "ready" or "stop" or "caster-pack" or "fire-next" or "workshop-status" ? $"{key}-{run}" : key);
+        key is "ready" or "stop" or "caster-pack" or "fire-next" or "offer" or "workshop-status" ? $"{key}-{run}" : key);
 
     public bool Exists(string key) => File.Exists(Resolve(key));
 

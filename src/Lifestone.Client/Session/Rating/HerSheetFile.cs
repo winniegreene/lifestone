@@ -92,6 +92,7 @@ public static class HerSheetFile
                     Defence("MissileDefense", MissileDefenseSkill, QualitiesSkills.Formula(MissileDefenseSkill)?.Formula),
                     Defence("MagicDefense", MageTemplate.MagicDefense, GroundDraft.MagicDefenseFormula)),
                 MeleeDefenceMod = defenceMod,
+                MeleeDefenceImbues = save?.MeleeImbues ?? 0,
                 HealthMax = vitals.GetValueOrDefault("health"),
                 StaminaMax = vitals.GetValueOrDefault("stamina"),
                 ManaMax = vitals.GetValueOrDefault("mana"),
@@ -202,6 +203,7 @@ public static class HerSheetFile
     {
         private readonly Dictionary<uint, (int Init, int Ranks)> _skills = [];
         private readonly List<Item> _wielded = [];
+        public int MeleeImbues => _wielded.Count(i => WornPiece.HasPeridot(i.Ints));
         private readonly Dictionary<uint, int> _herInts = [];
         private readonly Dictionary<uint, int> _held = [];
 

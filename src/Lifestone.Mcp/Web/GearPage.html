@@ -210,6 +210,11 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
 .workshop progress { width: 60px; accent-color: var(--accent); vertical-align: middle; margin-right: 8px; }
 .workshop p { margin: 0 0 12px; }
 .workshop .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tinker-history { border-top: 1px solid var(--line); padding-top: 14px; }
+.tinker-history .stats-table { max-height: 360px; overflow: auto; }
+.tinker-history th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.tinker-history td, .tinker-history th { white-space: nowrap; }
+.tinker-history .muted { font-weight: 400; }
 .heat td, .heat th { text-align: right; font-variant-numeric: tabular-nums; }
 .heat td:first-child, .heat th:first-child { text-align: left; }
 @media (max-width: 760px) {
@@ -1583,6 +1588,41 @@ function table(heads, rows, empty) {
     rows.map(r => el("tr", {}, r.map((c, i) => el("td", { class: heads[i].n ? "n" : null }, c))))));
 }
 
+function tinkerHistory(attempts) {
+  const section = el("section", { class: "tinker-history", "aria-label": "Wren’s tinkering history" });
+  section.append(el("p", {}, el("strong", {}, "Tinkering history"), " · This climb"));
+  if (!Array.isArray(attempts) || !attempts.length) {
+    section.append(el("p", { class: "muted" }, attempts ? "No attempts recorded yet." : "History unavailable."));
+    return section;
+  }
+  const wins = attempts.filter(r => r.outcome === "success").length;
+  const losses = attempts.filter(r => r.outcome === "destroyed").length;
+  const known = wins + losses;
+  const percent = n => Number.isFinite(n) ? (100 * n).toFixed(2) + "%" : "—";
+  const decimal = n => Number.isFinite(n) ? n.toFixed(2) : "—";
+  const small = text => el("div", { class: "muted" }, text);
+  section.append(el("div", { class: "facts" },
+    fact("Attempts", num(attempts.length), small(num(attempts.length - known) + " unconfirmed")),
+    fact("Successful", num(wins), small(num(losses) + " destroyed")),
+    fact("Success rate", known ? percent(wins / known) : "—", small("Confirmed results only"))));
+  const rows = [...attempts].reverse().map(r => {
+    const fire = r.material === "Red Garnet";
+    const result = r.outcome === "success" ? el("strong", { class: "good" }, "Success")
+      : r.outcome === "destroyed" ? el("strong", { class: "bad" }, "Destroyed") : el("span", { class: "muted" }, "Unconfirmed");
+    const id = Number.isInteger(r.target) ? "0x" + r.target.toString(16).toUpperCase().padStart(8, "0") : "";
+    return [el("div", {}, r.item, small(when(r.at_utc) + (id ? " · " + id : ""))),
+      el("div", {}, fire ? "Fire Rending" : "Melee Defense", small(r.material)),
+      num(r.item_work), decimal(r.bag_work),
+      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(fire ? "Weapon" : "Armor")),
+      percent(r.chance), result];
+  });
+  const heads = ["Item", "Imbue", "Item work", "Bag work", "Skill", "Odds", "Result"];
+  section.append(table(heads.map((t, i) => ({ t, n: i >= 2 && i <= 5 })), rows));
+  section.append(el("p", { class: "muted" }, "Work is workmanship. Odds use skill at the attempt and exclude augmentation bonuses." +
+    (attempts.some(r => r.reconstructed) ? " * Earlier skills were reconstructed from the server’s recorded odds." : "")));
+  return section;
+}
+
 // This is a live reading. Career totals have a separate history and may span many sessions.
 function renderWorkshop() {
   const w = state.workshop;
@@ -1604,6 +1644,8 @@ function renderWorkshop() {
     panel.querySelector("summary span").textContent = info.join(" · ");
     const contents = panel.querySelector("div");
     const scroll = contents.querySelector(".stats-table")?.scrollLeft || 0;
+    const oldHistory = contents.querySelector(".tinker-history .stats-table");
+    const historyScroll = oldHistory && [oldHistory.scrollLeft, oldHistory.scrollTop];
     const note = text => el("p", { class: "muted" }, text);
     const body = [];
     if (w.inventory_only) {
@@ -1642,7 +1684,9 @@ function renderWorkshop() {
     } else if (!w.inventory_only) {
       body.push(note(w.paired ? "Wren is paired. Waiting for a current report from her workshop." : "Wren is not paired with this character."));
     }
+    if (w.paired && "tinkers" in w) body.push(tinkerHistory(w.tinkers));
     contents.replaceChildren(...body);
+    if (historyScroll) contents.querySelector(".tinker-history .stats-table")?.scrollTo(...historyScroll);
     if (scroll) contents.querySelector(".stats-table")?.scrollTo(scroll, 0);
   }
 }

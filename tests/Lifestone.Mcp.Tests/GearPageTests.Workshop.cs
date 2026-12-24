@@ -49,6 +49,7 @@ public sealed partial class GearPageTests
         File.WriteAllText(Path.Combine(folder, "status.json"), """
             {"v":1,"at_utc":"2020-01-01T00:00:00Z","character":{"name":"Test Mage","guid":"0x50000A12"},
              "workshop":{"paired":true,"salvaged":9,"wren":{"level":42,"armor_tinkering":310},
+                         "tinkers":[{"item":"Helm","skill":314,"chance":0.27,"outcome":"destroyed"}],
                          "materials":[{"name":"Steel","wren":4,"held":2,"partial":8,"target":9}]}}
             """);
         using var run = new RunFolder(folder);
@@ -58,6 +59,8 @@ public sealed partial class GearPageTests
         var report = state["workshop"]!;
         Assert.Equal(9, report["salvaged"]!.GetValue<int>());
         Assert.Equal(310, report["wren"]!["armor_tinkering"]!.GetValue<int>());
+        Assert.Equal("destroyed", report["tinkers"]![0]!["outcome"]!.GetValue<string>());
+        Assert.Equal(0.27, report["tinkers"]![0]!["chance"]!.GetValue<double>());
         Assert.Equal(4, report["materials"]![0]!["wren"]!.GetValue<int>());
     }
 }

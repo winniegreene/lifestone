@@ -1765,13 +1765,18 @@ the caster in her hands. For a ring or bracelet the single-piece judge tries eac
 | Contribution | Points |
 |---|---|
 | Useful cantrip | 100 per tier from Minor (1) through Legendary (4) for an attribute or a useful trained, specialised or planned skill |
+| Melee defense imbue | 20 per piece, the same points per skill point as Minor Invulnerability (ACE spell 2550 gives +5). Each stacks independently of mana and Arcane Lore. |
 | Other defensive cantrip | 30 per tier for armour, wards, vitals and regeneration |
 | Base armour | Up to 10 per covered part, multiplied by `level / (level + ArmorReport.ArmorMod)` using the item's own armour level |
 | Resistances | Base armour points times one quarter of the sum of the mean protection across damage types and the mean on the ground, each protection limited to 0–2 |
 | Workmanship | `2 / sqrt(workmanship)` per armoured part with known positive workmanship. Lower is easier to tinker. |
 | Ordinary beneficial spell | `0.5 × (1 + power / (100 + power))` per built-in line. Even the strongest is worth less than a point because the mage casts her own buffs. |
 
-Only active lines count. An already lit piece keeps its magic. Otherwise the item needs current mana above one and
+The live and projected sheets also add one Melee Defense per imbued piece after the weapon modifier, following
+ACE `Creature.GetEffectiveDefenseSkill` and `GetDefenseImbues`. The [Peridot selection rule](wren.md#choosing-a-peridot-target)
+uses the same scoring for a simulated success as for the returned item.
+
+Only active spell lines count. An already lit piece keeps its magic. Otherwise the item needs current mana above one and
 must meet the activation requirements at the lore being evaluated. The strongest tier of each cantrip line and the
 strongest ordinary buff of each category count once. Item enchantments that act on individual pieces count separately.
 Temporary casts on gear supply no built-in spell points. The armour and resistance terms use the same underlying

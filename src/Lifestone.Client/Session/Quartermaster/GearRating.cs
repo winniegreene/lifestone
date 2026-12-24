@@ -12,10 +12,11 @@ namespace Lifestone.Client.Session.Quartermaster;
 /// <summary>Preference points, separate from the combat simulation's XP and survival estimates.</summary>
 internal readonly record struct GearValue(double Cantrips, double Armour, double Resistance, double Workmanship, double Spells)
 {
-    public double Total => Cantrips + Armour + Resistance + Workmanship + Spells;
+    internal double Imbues { get; init; }
+    public double Total => Cantrips + Armour + Resistance + Workmanship + Spells + Imbues;
 
     public override string ToString() => string.Create(CultureInfo.InvariantCulture,
-        $"gear={Total:0.###} (cantrips {Cantrips:0.###}, armour {Armour:0.###}, resistance {Resistance:0.###}, workmanship {Workmanship:0.###}, built-in spells {Spells:0.###})");
+        $"gear={Total:0.###} (cantrips {Cantrips:0.###}, armour {Armour:0.###}, resistance {Resistance:0.###}, workmanship {Workmanship:0.###}, built-in spells {Spells:0.###}, imbues {Imbues:0.###})");
 }
 
 /// <summary>Scores the outfit actually left after a swap, including any lines already supplied by the held caster.</summary>
@@ -23,6 +24,8 @@ internal sealed class GearRating(IGearSkills skills, Func<uint, bool>? litBy, IR
 {
     // Policy weights, not game statistics. See docs/rating.md, "Equipment points".
     private const double UsefulLine = 100, OtherLine = 30, ArmourPerPart = 10, CraftPerPart = 2, RegularLine = 0.5;
+    // Value one stackable point at its share of Minor Invulnerability (ACE spell 2550).
+    private static readonly double MeleePoint = UsefulLine / AceCantripStatMods.Of(2550)!.Value.Value;
     private static readonly HashSet<uint> WardKeys = [.. Enumerable.Range(0, RatingElements.Count).Select(i => FightLines.ResistanceKey(RatingElements.BitOf(i)))];
     private readonly CantripJudge _judge = new(id => (uint)Math.Max(0, skills.AdvancementClass(id)));
     private readonly record struct Line(uint Type, uint Key, double Points, uint Target = 0);
@@ -40,7 +43,7 @@ internal sealed class GearRating(IGearSkills skills, Func<uint, bool>? litBy, IR
     public GearValue Of(IReadOnlyList<WornPiece> outfit, int? lore)
     {
         var tops = new Dictionary<(uint Type, uint Key, uint Target), double>();
-        double armour = 0, resistance = 0, craft = 0, cantrips = 0, regular = 0;
+        double armour = 0, resistance = 0, craft = 0, cantrips = 0, regular = 0, imbues = 0;
         foreach (var worn in outfit)
         {
             if (worn.Appraisal is not { IsNotFound: false } a)
@@ -55,6 +58,8 @@ internal sealed class GearRating(IGearSkills skills, Func<uint, bool>? litBy, IR
             }
 
             armour += piece.Armour;
+            // Outside the cache so previewing a gain cannot affect the actual item.
+            if (worn.MeleeImbued) imbues += MeleePoint;
             resistance += piece.Resistance;
             craft += piece.Craft;
             foreach (var line in piece.Lines)
@@ -78,7 +83,7 @@ internal sealed class GearRating(IGearSkills skills, Func<uint, bool>? litBy, IR
             }
         }
 
-        return new(cantrips, armour, resistance, craft, regular);
+        return new(cantrips, armour, resistance, craft, regular) { Imbues = imbues };
     }
 
     private Piece Read(WornPiece worn, Appraisal a, int? lore)

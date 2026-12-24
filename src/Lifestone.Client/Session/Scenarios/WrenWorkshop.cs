@@ -20,6 +20,7 @@ internal sealed class WrenWorkshop(ILogSink log)
     private static readonly SalvageMaterial Peridot = SalvageMaterials.ByName("peridot")!;
     private string? _bags;
     private uint _crafting;
+    private uint _craftOwner;
     private double _until, _returnAfter;
     private IdentifyHandle? _inspection;
     private ActionHandle? _recipe;
@@ -98,8 +99,8 @@ internal sealed class WrenWorkshop(ILogSink log)
         }
         var foolproof = inv.Carried.FirstOrDefault(e => state.Objects.TryGet(e.Guid, out var o) &&
             o.Weenie.WeenieClassId == FoolproofPeridot).Guid;
-        var peridot = stock.Where(b => b.Material == Peridot).OrderByDescending(b => b.Workmanship)
-            .ThenBy(b => b.Guid).FirstOrDefault().Guid;
+        var peridot = stock.Where(b => b.Material == Peridot && b.Workmanship is >= 1 and <= 10).OrderByDescending(b => b.Workmanship)
+            .ThenBy(b => b.Guid).FirstOrDefault();
         var red = stock.Where(b => b.Material == WrenCasters.Red && b.Workmanship > 0)
             .OrderByDescending(b => b.Workmanship).ThenBy(b => b.Guid).FirstOrDefault();
         var bags = Manifest(stock);
@@ -108,7 +109,9 @@ internal sealed class WrenWorkshop(ILogSink log)
             WrenOffice.Publish("bags", bags);
             _bags = bags;
         }
-        var offer = !WrenBuffs.InReach(state) ? "none" : foolproof != 0 ? "safe" : peridot != 0 ? "spare" : "none";
+        var offer = !WrenBuffs.InReach(state) ? "none" : foolproof != 0 ? "safe" :
+            peridot.Guid != 0 && WrenOffice.Skill(session, WrenScenario.Armor) is > 0 and var skill
+                ? FormattableString.Invariant($"spare {skill} {peridot.Workmanship:R}") : "none";
         if (_offer != offer)
         {
             WrenOffice.Publish("offer", offer);
@@ -128,6 +131,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 _activeJob != null && WrenOffice.Read("job") == _activeJob)
             {
                 log.Info("wren", $"tinkering consumed {_material:X8} and destroyed {_crafting:X8}");
+                WrenHistory.Resolve(_craftOwner, _crafting, destroyed: true);
                 WrenOffice.Publish("lost", _activeJob);
                 _recipe = null;
                 _until = 0;
@@ -172,6 +176,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             _activeJob = job;
             _jobStarted = now;
             _crafting = item;
+            _craftOwner = qwinnie;
             _fireJob = risk == "fire";
             _checked = false;
             _triedArmor.Clear();
@@ -207,7 +212,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 : Eligible(face));
             if (_recipe == null && valid && WrenOffice.Read(key) == null)
             {
-                var tool = _fireJob ? red.Guid : risk == "spare" ? peridot : foolproof;
+                var tool = _fireJob ? red.Guid : risk == "spare" ? peridot.Guid : foolproof;
                 if (tool != 0 && state.Objects.TryGet(tool, out var source) &&
                     (_fireJob ? source.Weenie.WeenieClassId == WrenCasters.Red.BagWcid : Allowed(source.Weenie.WeenieClassId, risk == "spare")))
                 {
@@ -239,6 +244,30 @@ internal sealed class WrenWorkshop(ILogSink log)
                             return null;
                         }
                     }
+                    var skillNow = _fireJob ? WrenCasters.Skill(state.Self.Qualities) : WrenOffice.Skill(session, WrenScenario.Armor);
+                    var safe = tool == foolproof;
+                    var work = face!.Workmanship!.Value;
+                    var bagWork = _fireJob ? red.Workmanship : peridot.Workmanship;
+                    var odds = safe ? 1.0 : WrenCasters.Chance(skillNow ?? 0, work, bagWork);
+                    if (!safe && (skillNow is not > 0 || !(odds > 0)))
+                    {
+                        log.Warn("wren", "Tinkering chance unread, returning the spare unchanged");
+                        _checked = true;
+                        return null;
+                    }
+                    var material = _fireJob ? "Red Garnet" : safe ? "Foolproof Peridot" : "Peridot";
+                    var name = state.Objects.TryGet(item, out var equipment) ? equipment.Name : null;
+                    if (equipment?.MaterialType is > 0 and var type && session.MaterialName(type) is { Length: > 0 } prefix &&
+                        name?.Contains(prefix, StringComparison.OrdinalIgnoreCase) == false) name = $"{prefix} {name}";
+                    var roll = new WrenHistory.Roll(session.Clock.Time.GetUtcNow(), item, name ?? $"0x{item:X8}",
+                        work, material, safe ? null : bagWork, skillNow, odds, "unconfirmed");
+                    if (!WrenHistory.Begin(qwinnie, roll))
+                    {
+                        log.Warn("wren", "Cannot record a new attempt, returning the item without another roll");
+                        _checked = true;
+                        return null;
+                    }
+                    log.Info("wren", FormattableString.Invariant($"{material} on {item:X8} after buffs: {odds:P2} at skill {skillNow}, item {work}, bag {roll.BagWork:R}"));
                     _chatMark = state.Chat.Total;
                     _material = tool;
                     WrenOffice.Publish(key, "started");
@@ -250,6 +279,8 @@ internal sealed class WrenWorkshop(ILogSink log)
             }
             _checked = true;
             _recipe = null;
+            if (WrenOffice.Read(key) is not null)
+                WrenHistory.Resolve(qwinnie, item, destroyed: false, face);
             log.Info("wren", $"returning item {item:X8}, imbue={face?.Int(179)}");
         }
         if (now < _returnAfter || !state.Objects.TryGet(qwinnie, out var receiver) || receiver.Name != "Qwinnie") return null;
@@ -331,6 +362,23 @@ internal sealed class WrenWorkshop(ILogSink log)
         foreach (var action in Service(session, wren, allowFire: true, note)) yield return action;
     }
 
+    internal static uint BestSpare(IEnumerable<GearKeepPiece> pieces, string? offer,
+        Func<GearKeepPiece, bool> available, Action<string>? note)
+    {
+        if (offer?.Split(' ') is not ["spare", var skillText, var bagText] ||
+            !int.TryParse(skillText, CultureInfo.InvariantCulture, out var skill) || skill <= 0 ||
+            !float.TryParse(bagText, NumberStyles.Float, CultureInfo.InvariantCulture, out var bag)) return 0;
+
+        var best = pieces.Where(p => p.Held && p.IsSpare && p.Peridot is { Gain: > 0 } && available(p))
+            .Select(p => (Piece: p, Chance: WrenCasters.Chance(skill, p.Peridot!.Work, bag)))
+            .Where(x => x.Chance > 0)
+            .OrderByDescending(x => x.Chance * x.Piece.Peridot!.Gain)
+            .ThenByDescending(x => x.Chance).ThenBy(x => x.Piece.Guid).FirstOrDefault();
+        if (best.Piece?.Peridot is not { } gain) return 0;
+        note?.Invoke(FormattableString.Invariant($"Peridot on {best.Piece.Piece}: {gain.Profile} +{gain.Gain:0.###} equipment points if worn, {best.Chance:P2} at Armor Tinkering {skill} with bag {bag:R}, expected +{best.Chance * gain.Gain:0.###}."));
+        return best.Piece.Guid;
+    }
+
     internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowFire, Action<string>? note = null)
     {
         var state = session.State;
@@ -366,13 +414,13 @@ internal sealed class WrenWorkshop(ILogSink log)
                     break;
                 }
             }
-            else if (offer == "spare" && GearKeepMemory.For(state).Plan is { Report: false } plan)
+            else if (GearKeepMemory.For(state) is { Plan: { Report: false } plan } keep)
             {
-                item = plan.Pieces.Where(p => p.Reason == GearKeepReason.Spare && p.Held &&
+                item = BestSpare(plan.Pieces, offer, p => !keep.Released.Contains(p.Guid) &&
                     inv.Contains(p.Guid) && !inv.TryGetEquipped(p.Guid, out _) && !wardrobe.IsPinned(p.Guid) &&
                     state.Objects.TryGet(p.Guid, out var piece) && !WrenArmor.Held(state, piece) &&
-                    session.TryGetAppraisal(p.Guid, out var a) && Eligible(a))
-                    .OrderByDescending(p => p.Worth).Select(p => p.Guid).FirstOrDefault();
+                    session.TryGetAppraisal(p.Guid, out var a) && Eligible(a) && a.Workmanship == p.Peridot!.Work &&
+                    WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, p.Guid)) == null, note);
             }
             if (item == 0 || WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, item)) != null) yield break;
             var mode = slot == 0 ? "spare" : slot.ToString(CultureInfo.InvariantCulture);
@@ -422,6 +470,9 @@ internal sealed class WrenWorkshop(ILogSink log)
             WrenCasters.Remove(item);
             WrenArmor.Remove(item);
             yield return session.Actions.Identify(item);
+            if (slot == 0 && session.TryGetAppraisal(item, out var returned) && WornPiece.HasPeridot(returned.Ints) &&
+                state.Objects.TryGet(item, out var upgraded) && OutfitScoreDesk.For(state).FieldMode == GearJudgeMode.On)
+                OutfitField.For(state).Mark(item, upgraded.Name ?? "imbued armor");
             if (slot != 0 && !inv.TryGetEquipped(item, out _))
                 foreach (var action in Wardrobe.PutOn(session, new WieldRequest(item) { Location = slot }, new WieldResult()))
                     yield return action;

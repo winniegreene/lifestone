@@ -38,6 +38,20 @@ Wren checks the server’s crafting message for her own failed roll and verifies
 
 Only a spare selected by GearKeep may receive ordinary peridot. A worn piece needs foolproof peridot in Wren's inventory. Ordinary steel stays in storage. ACE's RecipeManager.GetTinkerChance uses SkillCheck.GetSkillChance and ShowDialog rounds the percentage. A rounded display cannot guarantee success. The allowlist comes from RecipeManager.foolproofTinkers and the world weenie for rare foolproof peridot (30101). World recipes 4435 and 8016 have zero difficulty, so RecipeManager.HandleRecipe bypasses Proficiency.OnSuccessUse.
 
+### Attempt history
+
+Open **Salvage & Wren** in Gear or Stats to see this climb's attempts, newest first. The history belongs to the paired climb and survives a resume. It records the item and material, both workmanship readings, time, skill after preparation, unrounded estimated chance and outcome. Foolproof Peridot has guaranteed odds. The displayed percentage is rounded for reading. An asterisk identifies an older entry whose skill was inferred from server odds.
+
+Wren records a row before sending a recipe. A deferred job or a return without a recipe adds no row. A matching appraisal with the intended imbue confirms success. A verified crafting failure with both objects gone confirms destruction. An interrupted attempt stays unconfirmed until verified and is excluded from the success rate. The separate attempt marker continues to prevent a replay.
+
+### Choosing a Peridot target
+
+At a paired town review, Qwinnie tries a copy of each held armor spare with a successful melee defense imbue in each planned outfit. The trial uses that profile's Arcane Lore and fast combat score. It removes overlapping pieces together, keeps pinned pieces and rejects gaps in body coverage. A trial must survive and beat the chosen outfit by more than the normal swap margin. Being kept only for a spare report gives an item no advantage. No qualifying upgrade means no ordinary Peridot attempt.
+
+At handoff, Wren offers her current Armor Tinkering and the workmanship of her best full Peridot bag. Qwinnie ranks available spares by their best qualifying equipment gain times their unrounded success probability. Ties favor higher probability, then lower item ID. This values a failure as zero improvement to the planned outfit. Worn, pinned, previously attempted, released and reserved workshop pieces stay out. Wren rechecks the target and logs the chance after Koji's buffs and her work clothes. A returned imbued spare triggers the normal field review when enabled.
+
+ACE `RecipeManager.GetTinkerChance` and `GetMaterialMod` use the same material modifier for Peridot and Red Garnet. Both imbues divide the skill chance by three. Estimates use untouched items and omit augmentation bonuses. The 25% stock planning assumption below is not a minimum for armor. Fire Rending retains its own 25% minimum.
+
 ## Tinkering armor
 
 On a paired climb Qwinnie saves useful armor and clothing with armor coverage from her first qualifying drop. The level 20 cutoff applies only to casters. Her own gear review has first choice. An equipped piece, a pin, a planned outfit or an unreviewed upgrade stays with Qwinnie. The ordinary restrictions on bound, retained, rare and defense-gated gear still apply. Jewelry is outside this reserve.
