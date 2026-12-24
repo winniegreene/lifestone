@@ -25,7 +25,7 @@ public readonly record struct RemedyUseAnHour(double KitUses, double StaminaPoin
 /// <param name="Held">What the pack holds of the kind, in this ware: a kit counts from half its uses on.</param>
 /// <param name="Keep">How many a visit buys it to.</param>
 /// <param name="TripUnder">Under it a trip is due; 0 calls none.</param>
-/// <param name="Paid">True when the budget pays it clear of its trip line.</param>
+/// <param name="Paid">True when the budget pays it clear of its trip line, and one at least while any is wanted.</param>
 /// <param name="Use">What one use gives him where he heals.</param>
 public readonly record struct RemedyChoice(RemedyWare Ware, int Price, int Held, int Keep, int TripUnder, bool Paid, HealCandidate Use);
 
@@ -119,7 +119,7 @@ public static class RemedyPick
                 var keep = count ?? KeepOf(ware, in him, in use, role, in measured);
                 var trip = callsTrips ? Math.Min(keep, HealTripUnder) : 0;
                 var held = HeldIn(ware, amount);
-                var paid = (long)sells[s].Price * (LogisticsCounters.ClearCount(keep, trip) - held) <= budget;
+                var paid = held >= keep || (long)sells[s].Price * Math.Max(1, LogisticsCounters.ClearCount(keep, trip) - held) <= budget;
                 var next = new RemedyChoice(ware, sells[s].Price, held, keep, trip, paid, use);
                 if (best is not { } b || Beats(in next, in b))
                 {

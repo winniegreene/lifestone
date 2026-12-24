@@ -18,6 +18,7 @@ public sealed class SwordsmanVisitTests : IDisposable
     private const uint Handy = 628;
     private const uint Adept = 629;
     private const uint Ruby = 2413;
+    private const uint Writable = 0x2000;
     private const string Lodge = "tusker-lodge";
     private const string Cave = "tusker-cave";
     private const string Redoubt = "holtburg-redoubt";
@@ -29,16 +30,17 @@ public sealed class SwordsmanVisitTests : IDisposable
     public void Dispose() => ComponentNeeds.Shared.StatePlan(_before);
 
     /// <summary>
-    /// A trip on the Lodge may spend 60 percent of the purse, and one on the Cave all of it. On arrival the coin pays no Adept kit or a few, and the sale brings more, for the kits he keeps and for his drinks behind them.
+    /// A trip on the Lodge may spend 60 percent of the purse, and one on the Cave all of it. On arrival the coin pays no Adept kit or a few, and the sale brings more, for the kits he keeps and for his drinks behind them. The two scrolls he
+    /// would learn, at 50 each, take what none of these costs.
     /// </summary>
     [Theory]
-    [InlineData(Cave, 30, 10_000)]
-    [InlineData(Cave, 0, 10_000)]
-    [InlineData(Cave, 150, 1_000)]
-    [InlineData(Lodge, 150, 1_000)]
-    [InlineData(Lodge, 200, 800)]
-    [InlineData(Lodge, 0, 10_000)]
-    public void The_sale_pays_for_his_kits_and_then_his_drinks_whatever_he_came_with(string ground, int coins, uint loot)
+    [InlineData(Cave, 30, 10_000, 2)]
+    [InlineData(Cave, 0, 10_000, 2)]
+    [InlineData(Cave, 150, 1_000, 0)]
+    [InlineData(Lodge, 150, 1_000, 0)]
+    [InlineData(Lodge, 200, 800, 2)] // the 108 left after 4 kits and 4 stamina drinks pay no health drink
+    [InlineData(Lodge, 0, 10_000, 2)]
+    public void The_sale_pays_for_his_kits_and_then_his_drinks_whatever_he_came_with(string ground, int coins, uint loot, int scrolls)
     {
         var visit = Visit.Of(ground, coins, loot: loot);
 
@@ -46,6 +48,7 @@ public sealed class SwordsmanVisitTests : IDisposable
         Assert.Equal((4, 0), (visit.Held(Adept), visit.Held(Handy)));
         Assert.True(loot < 10_000 || new[] { RemedyKind.Stamina, RemedyKind.Health }.All(k => visit.Counters.RemedyLines!.Choice(k) is { } c && c.Held >= c.Keep));
         Assert.False(visit.After.IsTrip, visit.After.Reason);
+        Assert.Equal(scrolls, visit.Lines.Count(l => l.Contains("resupply: bought 1 ", StringComparison.Ordinal) && l.Contains(" at Apprentice Scrivener ", StringComparison.Ordinal)));
         Assert.DoesNotContain(visit.Lines, l => l.Contains("walked to more than once", StringComparison.Ordinal));
     }
 
@@ -121,6 +124,13 @@ public sealed class SwordsmanVisitTests : IDisposable
             foreach (var vendor in refused ? trip.Ground.Vendors : [])
             {
                 trip.Shops.Get(vendor.Guid).Unsellable.Add(Ruby);
+            }
+
+            foreach (var scrivener in trip.Ground.Scriveners)
+            {
+                trip.Vendor.PlaceAt(scrivener.Guid, scrivener.Name, scrivener.Cell, scrivener.Point, 3f, scrivener.Wcid);
+                var shop = trip.Shops.Add(scrivener.Guid, scrivener.BuysItemTypes);
+                shop.Rows.AddRange(scrivener.Sells.Select(w => (-1, trip.Vendor.NextGuid(), w.Name, w.Wcid, Writable, w.Price)));
             }
 
             var counters = TripDesk.For(state).On(trip.Ground);

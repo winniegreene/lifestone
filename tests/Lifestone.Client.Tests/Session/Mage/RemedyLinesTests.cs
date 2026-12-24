@@ -17,6 +17,7 @@ public sealed class RemedyLinesTests
 {
     private const uint Handy = 628, Adept = 629, Gifted = 630, Peerless = 632, Treated = 9229, Tincture = 27326, PotionOfHealing = 377;
     private const string Cave = "tusker-cave"; // home Holtburg, whose healer sells the first two kits
+    private const string Lodge = "tusker-lodge"; // home Holtburg too, and a trip may spend 60 percent of the purse
     private const string Temple = "tusker-temple-fort-tethana"; // whose healer sells five
 
     // his Healing and health at level 6 on his own buffs, at 40 with a Healing of 160, and at 60 under the buff bot's round (tools/fight-sim.ps1 her)
@@ -152,6 +153,66 @@ public sealed class RemedyLinesTests
         Assert.Equal(3 * kit, poor.Counters.HeldBackCoin(poor.Counters.LineCount - RemedyLines.Kinds.Count));
     }
 
+    /// <summary>
+    /// Three Handy kits cost 42. With a health drink left the Lodge's trip may spend 60 percent, so it goes from 70 pyreals, and with nothing left from 42. A gem in his pack counts by what the jeweler pays, which is nine tenths of its value.
+    /// </summary>
+    [Theory]
+    [InlineData(69, 0, 1, false)]
+    [InlineData(70, 0, 1, true)]
+    [InlineData(10, 66, 1, false)]
+    [InlineData(10, 67, 1, true)]
+    [InlineData(41, 0, 0, false)]
+    [InlineData(42, 0, 0, true)]
+    [InlineData(0, 46, 0, false)]
+    [InlineData(0, 47, 0, true)]
+    public void The_loot_he_carries_pays_too_and_with_nothing_left_all_of_it(int coins, int gem, int healthDrinks, bool trip)
+    {
+        var him = new Him(coins, ground: Lodge);
+        him.Drinks(PotionOfHealing, healthDrinks);
+        him.Gem(gem);
+
+        Assert.Equal((trip, trip && healthDrinks == 0), (him.Check().IsTrip, him.Check().IsUnderStop));
+    }
+
+    /// <summary>What he would learn takes none of the coin of his kits and drinks. The focus is paid from the whole purse and costs 25,000.</summary>
+    [Fact]
+    public void No_scroll_and_no_focus_comes_before_what_heals_him()
+    {
+        var focus = ScrivenerCatalog.Default.Foci[0].Wcid;
+        foreach (var coins in new[] { 42, 60, 120, 300, 900, 1_200, 2_000, 25_600, 100_000 })
+        {
+            var him = new Him(coins, ground: Lodge);
+            him.Check();
+            ResupplyBuy[] learns =
+            [
+                .. him.Ground.Scriveners.SelectMany(v => v.Sells.Where(w => w.Price is > 0 and <= 300 || w.Wcid == focus).Select(w => new ResupplyBuy(new StockLine(w.Wcid, w.Name, 1, 1, 1), v, 0, 1))).DistinctBy(b => b.Line.Wcid),
+            ];
+            var beside = ResupplyPlanner.BuyList(him.Ground, him.Counters, coins, learns, []);
+            var heals = beside.Where(b => b.Remedy is not null).Select(b => (b.Line.Name, b.Count)).ToList();
+
+            Assert.Equal(ResupplyPlanner.BuyList(him.Ground, him.Counters, coins).Where(b => b.Remedy is not null).Select(b => (b.Line.Name, b.Count)), heals);
+            Assert.True(heals.Count > 0 && ResupplyPlanner.Price(beside) <= coins, $"{coins}: {string.Join(", ", heals)}");
+            Assert.True(coins < 2_000 || beside.Any(b => b.Remedy is null && b.Line.Wcid != focus));
+            Assert.Equal(coins == 100_000, beside.Any(b => b.Line.Wcid == focus));
+        }
+    }
+
+    /// <summary>He has three Handy kits of the five he keeps. No session starts with a trip for the other two when the purse does not pay one.</summary>
+    [Theory]
+    [InlineData(13, null)]
+    [InlineData(14, "Handy Healing Kit 3<5 (its keep: no measure of her use)")]
+    public void A_session_starts_with_a_trip_only_when_it_can_buy_a_kit(int coins, string? shortOf)
+    {
+        var him = new Him(coins);
+        for (var kit = 0; kit < 3; kit++)
+        {
+            him.Kit(Handy, 20);
+        }
+
+        Assert.Equal(LogisticsKind.None, him.Check().Kind);
+        Assert.Equal(shortOf, SupplyTopUp.Read(him.Counters, PackRoomMemory.For(him.State), Cave).Short.SingleOrDefault()?.Text);
+    }
+
     [Fact]
     public void A_visit_buys_the_kits_first_then_what_he_drinks()
     {
@@ -279,6 +340,8 @@ public sealed class RemedyLinesTests
         }
 
         public uint Drinks(uint wcid, int count) => count == 0 ? 0 : Give(wcid, count);
+
+        public uint Gem(int value) => value == 0 ? 0 : _hands.Give(new HandItem("Ruby", 2413, 0x800, 0, 5) { Value = (uint)value });
 
         private uint Give(uint wcid, int count)
         {

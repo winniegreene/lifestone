@@ -108,6 +108,22 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         Assert.Equal((0, 0), (hour.Swallowed, hour.TooBusy));
     }
 
+    /// <summary>
+    /// He starts a session with two Handy kits and 60 pyreals. The opening trip is for kits, so kits are what it buys, although scrolls he could learn cost 50. The three it bought make a hundred uses, which is what four Adept kits hold,
+    /// and that is the ware his money would buy next: the check after the trip counts them so.
+    /// </summary>
+    [RequiresDatsFact]
+    public void A_session_that_starts_short_of_kits_buys_kits()
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output, 60, [20, 20], Policies.Swordsman()) { HealerWares = true };
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight, 900);
+
+        Assert.Contains(hour.Log, l => l.Text.Contains("short of the session's start target: Handy Healing Kit 2<5", StringComparison.Ordinal));
+        Assert.Equal(["bought 3 Handy Healing Kit"], hour.Log.Where(l => l.Text.Contains("resupply: bought ", StringComparison.Ordinal)).Select(l => l.Text[l.Text.IndexOf("bought ", StringComparison.Ordinal)..l.Text.IndexOf(" at ", StringComparison.Ordinal)]));
+        Assert.Contains(hour.Log, l => l.Text.Contains("check after the top-up's trip: Handy Healing Kit 2 -> Adept Healing Kit 4 (target 4)", StringComparison.Ordinal));
+    }
+
     [RequiresDatsTheory]
     [InlineData(new[] { 20, 20, 2 }, 1)]
     [InlineData(new[] { 2 }, 0)] // what this server's shops sell him heals nothing, so his pack is empty for most of it
