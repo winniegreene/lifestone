@@ -8408,6 +8408,8 @@ credit, the bot absent, its round failing):
   ground sells the short one (`SelfBuffRule.SoldOn`: a home vendor's ware or a town stock line).
 - **A read in doubt** (her qualities, book or pack not read, an item not settled, the spell table short of a bot spell, no table) keeps the
   last answer and is named once. It is read every 15 s (`BotTripReadSeconds`).
+- **A role that casts nothing in the field has no pass of its own,** so no line counts as covered for it, here or in the
+  cut-over below (`CharacterRole.NoOwnPass`): the bot is not given up for a pass that never runs.
 
 While it holds, `BuffBotApplies` is false, so every reader of the stop stands down as for a run with the option off: no stop at home
 (`buff bot: she casts every spell the bot does: her own pass alone, wherever she is`), no trip for the bot's lines, no hour held for them,

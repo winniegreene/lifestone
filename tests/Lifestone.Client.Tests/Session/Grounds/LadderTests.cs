@@ -95,7 +95,7 @@ public sealed class LadderTests
         var ladder = LadderLoader.For(Lifestone.Client.Session.Mage.CharacterRole.Fighter);
         Assert.Equal(LadderLoader.FighterKey, ladder.Key);
         Assert.Equal(
-            [("academy-and-chest", 1), ("outskirts", 5), ("lodge", 10), ("cave", 12), ("abode", 20), ("habitat", 30), ("quarters", 35), ("barracks", 40), ("armory", 60)],
+            [("academy-and-chest", 1), ("outskirts", 5), ("lodge", 10), ("cave", 12), ("abode", 20), ("barracks", 40)],
             ladder.Rungs.Select(r => (r.Key, r.Band.From)));
         Assert.Empty(ladder.Gates); // a gate asks for a caster's lines
         Assert.Empty(ladder.FirstScrolls);
