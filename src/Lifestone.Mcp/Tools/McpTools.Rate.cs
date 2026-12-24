@@ -130,18 +130,26 @@ public sealed partial class McpTools
             var pack = members.ToArray();
             RatedSpotHer.ForFight(sheet, pack, _rateTables.Value.Times, _rateTables.Value.Paces);
             var fight = GroupRating.Of(sheet, pack, FightStart.Full(sheet, RatedSpotHer.RetreatShare), GroundPickRule.DeathBar);
+            var about = new JsonObject
+            {
+                ["character"] = sheet.Name,
+                ["level"] = sheet.Level,
+                ["war_magic"] = sheet.WarMagic,
+                ["life_magic"] = sheet.LifeMagic,
+                ["health"] = sheet.HealthMax,
+                ["mana"] = sheet.ManaMax,
+                ["source"] = sheetSource,
+            };
+            if (sheet.Swing?.Sheet is { } swing)
+            {
+                about["weapon"] = swing.Weapon.Name;
+                about["attack_skill"] = swing.Attack;
+                about["stamina"] = sheet.StaminaMax;
+            }
+
             var body = new JsonObject
             {
-                ["sheet"] = new JsonObject
-                {
-                    ["character"] = sheet.Name,
-                    ["level"] = sheet.Level,
-                    ["war_magic"] = sheet.WarMagic,
-                    ["life_magic"] = sheet.LifeMagic,
-                    ["health"] = sheet.HealthMax,
-                    ["mana"] = sheet.ManaMax,
-                    ["source"] = sheetSource,
-                },
+                ["sheet"] = about,
                 ["kinds"] = new JsonArray([.. pack.Select(m => (JsonNode)KindRow(m))]),
                 ["fight"] = new JsonObject
                 {
@@ -166,6 +174,29 @@ public sealed partial class McpTools
     }
 
     private static JsonObject KindRow(GroupMember m)
+    {
+        var row = BoltRow(m);
+        if (m.Rating is { Rated: true, Best: { StaminaPerKill: > 0 } best })
+        {
+            row.Remove("her_bolt");
+            row["his_swing"] = new JsonObject
+            {
+                ["weapon"] = best.Bolt.Name,
+                ["land_chance"] = Round(best.LandChance, 4),
+                ["mean_hit"] = Round(best.MeanHit),
+                ["strikes_to_kill"] = Round(best.CastsToKill, 2),
+                ["seconds_per_kill"] = Round(best.SecondsPerKill, 2),
+                ["stamina_per_kill"] = Round(best.StaminaPerKill),
+                ["xp_per_kill"] = Round(best.XpPerKill, 0),
+                ["xp_per_second_of_killing"] = Round(best.XpPerSecond),
+                ["source"] = "GroupMember.Of: the swing his fight would send at it, to the end of the last swing and its power bar (docs/rating.md, \"A swing\")",
+            };
+        }
+
+        return row;
+    }
+
+    private static JsonObject BoltRow(GroupMember m)
     {
         var best = m.Rating.Best;
         return new JsonObject
@@ -250,7 +281,7 @@ public sealed partial class McpTools
         try
         {
             var age = _clock.GetUtcNow() - File.GetLastWriteTimeUtc(live);
-            return (HerSheetJson.Read(File.ReadAllText(live)), string.Create(CultureInfo.InvariantCulture, $"her live sheet as the game wrote it at her last rated buff cycle, {Math.Max(0, age.TotalMinutes):0} minutes ago ({RatingPlay.SheetFileName}; HerSheetLive.FromState)"), null);
+            return (HerSheetJson.Read(File.ReadAllText(live), HerTables.FromDats(dats, string.Empty)), string.Create(CultureInfo.InvariantCulture, $"her live sheet as the game wrote it at her last rated buff cycle, {Math.Max(0, age.TotalMinutes):0} minutes ago ({RatingPlay.SheetFileName}; HerSheetLive.FromState)"), null);
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException)
         {

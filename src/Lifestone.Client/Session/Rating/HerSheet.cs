@@ -395,7 +395,11 @@ public sealed record HerSheet
         ArgumentNullException.ThrowIfNull(tables);
         var todos = ImmutableArray.CreateBuilder<string>();
         todos.AddRange(r.Todos.IsDefault ? [] : r.Todos);
-        todos.Add(DrainHealsTodo);
+        if (r.Swing is null)
+        {
+            todos.Add(DrainHealsTodo);
+        }
+
         todos.Add(LoopSecondsTodo);
         var timed = true;
         double Seconds(uint spell, double fallback)
