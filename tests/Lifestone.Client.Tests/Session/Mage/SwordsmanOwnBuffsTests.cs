@@ -54,6 +54,37 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal(0, again.Result!.Cast);
     }
 
+    /// <summary>A line at the shield ends its duration after its own cast, though the shield went from the pack to the arm since: it is not due a second before, it is due a second after, and the next pass casts it again once.</summary>
+    [Fact]
+    public void The_shields_lines_run_out_on_their_own_time_and_each_is_cast_again_once()
+    {
+        var t = new SwordsmanPassRig();
+        var pass = t.Pass();
+        const double Margin = 0.5; // a line whose time is over has 0 s left, and due is under the margin
+        t.Caster.CastSeconds = 1; // the first line at the shield and the last end seconds apart
+        var ends = new List<(string Line, double At)>();
+        t.Run(pass, each: () =>
+        {
+            foreach (var (spell, _) in t.Caster.OnItems.Skip(ends.Count).ToList())
+            {
+                ends.Add((SwordsmanPassRig.LineOf(spell)!.Name + " on the shield", t.Now + t.Caster.Table[spell].Duration));
+            }
+        });
+
+        Assert.Equal(ArmourLines.Count(), ends.Count);
+        foreach (var (line, at) in new[] { ends[0], ends[^1] })
+        {
+            t.Tick(at - 1 - t.Now);
+            Assert.DoesNotContain(line, pass.RebuffDue(t.Now, Margin));
+            t.Tick(2);
+            Assert.Contains(line, pass.RebuffDue(t.Now, Margin));
+        }
+
+        t.Run(t.Pass());
+        Assert.Equal(ArmourLines.Concat(ArmourLines).Order(), t.ShieldLines.Order());
+        Assert.Equal(Armed, t.Hands.Hands);
+    }
+
     /// <summary>The server refuses one step: the pass ends by that step's name, no other is tried, and the hands are filled again as far as the server lets them be.</summary>
     [Theory]
     [InlineData("pack", "Round Shield", "swap:unwield-shield", Armed, 0)]
