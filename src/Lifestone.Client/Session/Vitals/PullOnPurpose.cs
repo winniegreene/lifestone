@@ -80,7 +80,7 @@ public static class PullOnPurpose
                 return new PullAnswer(PullCall.Unread, fits, count, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8}: its race is not read ({m.Why}): no number to stand on, so no pull ({fits} of {count} read before it)"), added);
             }
 
-            var next = AsTheyCome.With(in race, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, not yet awake"), incoming, m.LargestHit, health, kill);
+            var next = AsTheyCome.With(in race, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, not yet awake"), incoming, m.LargestHit, health, kill, m.Stamina);
             var answer = LosingRace.Forecast(in next);
             if (answer.Lost)
             {
@@ -127,6 +127,7 @@ public static class PullOnPurpose
             BusyWhy = null,
             HealInFlight = 0,
             WayOutSeconds = live.WayOutAlone,
+            Stamina = live.Stamina is { } his ? his with { Now = his.Most, OnHim = default } : null,
         };
         foreach (var m in members)
         {
@@ -135,9 +136,9 @@ public static class PullOnPurpose
                 continue;
             }
 
-            var alone = AsTheyCome.With(in bare, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, alone on her"), incoming, m.LargestHit, health, kill);
+            var alone = AsTheyCome.With(in bare, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} {incoming:0.#}/s derived, alone on her"), incoming, m.LargestHit, health, kill, m.Stamina);
             var answer = LosingRace.Forecast(in alone);
-            var line = RecallWayOut.LeaveLine(alone.IncomingPerSecond, alone.BiggestHit, alone.NextCastSeconds, alone.WayOutSeconds, healKeepsUp: false); // one hit of its, not yet healed back
+            var line = RecallWayOut.LeaveLine(alone.IncomingPerSecond, alone.BiggestHit, alone.NextCastSeconds, alone.WayOutSeconds, healKeepsUp: false, alone.Stamina); // one hit of its, not yet healed back
             if (alone.Health <= line && !answer.Lost)
             {
                 return new PullAnswer(PullCall.Deadly, 0, members.Count, string.Create(c, $"'{m.Name}' 0x{m.Guid:X8} is one she cannot beat: alone on her from a full bar of {alone.Health} the race reads a death risk: its largest hit {m.LargestHit:0} leaves her {answer.SecondsLeft:0.0} s at its {incoming:0.#}/s, under the {answer.SecondsNeeded:0.0} s the next heal and the way out need ({LosingRace.Words(in alone, in answer)})"), alone);

@@ -1,0 +1,96 @@
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Autopilot;
+using Lifestone.Client.Tests.Session.Mage;
+
+namespace Lifestone.Client.Tests.Session.Vitals;
+
+/// <summary>The stamina side of the losing race by hand-worked figures; with the live ones it is held against the simulator in <see cref="Fighter.SwingPackTests"/>.</summary>
+public sealed class RaceStaminaTests
+{
+    private const double Lasts = double.PositiveInfinity;
+
+    private static LosingRaceInput One(double incoming, double kill, double heal = 0) => new(100, incoming, 20, heal, 0, 5)
+    {
+        Attackers = 1,
+        AttackersHealth = kill * 10,
+        KillPerSecond = 10,
+        HealPaid = heal > 0,
+    };
+
+    [Theory] // the damage a second, the seconds of the kill, the health a second he can heal
+    [InlineData(5, 10, 0)]
+    [InlineData(5, 30, 0)]
+    [InlineData(5, 30, 2)]
+    [InlineData(5, 30, 6)]
+    [InlineData(40, 3, 0)]
+    public void With_stamina_to_spare_one_creature_is_the_race_as_it_is_without_it(double incoming, double kill, double heal)
+    {
+        var input = One(incoming, kill, heal);
+        var (without, with) = (LosingRace.Forecast(input), LosingRace.Forecast(input with { Stamina = new RaceStamina(1000, 1000, 1, new StaminaCost(kill, 0.5, 9, kill * 2)) }));
+
+        Assert.Equal((without.Losing, without.Lost, without.KillsFirst, without.KillSeconds, without.Need), (with.Losing, with.Lost, with.KillsFirst, with.KillSeconds, with.Need));
+        Assert.True(double.IsInfinity(with.StaminaSeconds) && (double.IsInfinity(with.LiveSeconds) ? without.LiveSeconds >= kill : Math.Abs(without.LiveSeconds - with.LiveSeconds) < 1e-9), $"{without.LiveSeconds} and {with.LiveSeconds}");
+    }
+
+    [Theory] // his stamina, what the kill takes, what comes back a second; when it is gone, when the last falls, how long he lives
+    [InlineData(30, 20, 0, Lasts, 20, Lasts)] // more than the kill takes
+    [InlineData(10, 20, 0, 10, 30, 17.5)] // half way: the other half takes twice as long, at 4 health a second and not 1
+    [InlineData(10, 20, 0.5, Lasts, 20, Lasts)] // what comes back closes it
+    [InlineData(0, 20, 5, 0, 40, 10)] // none to begin with: nothing that comes back counts, for a swing takes it at once
+    public void At_none_the_kill_takes_longer_and_every_attack_hits(double now, double kills, double back, double gone, double killed, double lives)
+    {
+        var walk = new RaceStamina(now, 100, back, new StaminaCost(kills, 0, 4, 40)).Walk(50, 1, 10, 0, 0, 1, 20);
+
+        Assert.Equal((gone, killed, lives), (walk.GoneAt, walk.KillSeconds, walk.LiveSeconds));
+    }
+
+    [Fact]
+    public void A_role_that_casts_its_attack_has_no_stamina_in_its_race()
+    {
+        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true);
+        AutopilotF30Tests.Settle(rig);
+        using var watch = new HostileWatch(rig.View, rig.Fight.GroundProfile, 20);
+        var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log);
+
+        Assert.True(guard.Race(rig.View, rig.Now, out var race, out _));
+        Assert.Null(race.Stamina);
+    }
+
+    [Fact]
+    public void The_attacks_of_those_that_have_fallen_take_nothing_more()
+    {
+        // two of 10 s each, 1 stamina a second from each: 20 in the first ten seconds, 10 in the second
+        var his = new RaceStamina(30, 100, 0, new StaminaCost(0, 2, 0, 20));
+
+        Assert.True(double.IsInfinity(his.Walk(100, 0, 0, 0, 0, 2, 20).GoneAt));
+        Assert.Equal(19, (his with { Now = 29 }).Walk(100, 0, 0, 0, 0, 2, 20).GoneAt);
+    }
+
+    [Fact]
+    public void A_kits_heal_takes_a_fifth_of_it_in_stamina_and_none_heals_at_none()
+    {
+        // 10 health a second dealt and healed for 10 s: 2 stamina a second, gone after 5 s, and from there nothing heals
+        var walk = new RaceStamina(10, 100, 0, new StaminaCost(0, 0, 10, 10)).Walk(40, 10, 0, 0, 10, 1, 10);
+
+        Assert.Equal((5, 9), (walk.GoneAt, walk.LiveSeconds));
+    }
+
+    [Fact]
+    public void The_way_out_is_priced_with_the_stamina_that_is_left_for_it()
+    {
+        var his = new RaceStamina(6, 100, 1, new StaminaCost(0, 3, 9, 0)); // 2 a second net: 3 s of defence in a way out of 15 s
+
+        Assert.Equal((3 * 2) + (12 * 9), his.WayOutLoss(2, 15));
+        Assert.Equal(15 * 2, (his with { Now = 100 }).WayOutLoss(2, 15));
+        Assert.Equal((15 * 9) + 20, RecallWayOut.Need(2, 20, 15, his with { Now = 0 }));
+    }
+
+    [Fact]
+    public void After_the_kills_about_to_land_he_has_spent_what_they_took()
+    {
+        var after = new RaceStamina(50, 100, 1, new StaminaCost(20, 3, 8, 40)).After(5, 0.5, 0.25); // half of their health and three of four gone in 5 s
+
+        Assert.Equal(new RaceStamina(30, 100, 1, new StaminaCost(10, 0.75, 2, 20)), after);
+    }
+}

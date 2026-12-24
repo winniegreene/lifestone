@@ -151,7 +151,7 @@ public sealed record HerSheet
     /// </summary>
     public uint ManaConversion { get; init; }
 
-    /// <summary>Her three defences, buffs in (<see cref="DefenceRead.Of"/>).</summary>
+    /// <summary>Her three defences, buffs in (<see cref="DefenceRead.Of(PlayerQualities)"/>).</summary>
     public DefenceRead Defence { get; init; }
 
     /// <summary>

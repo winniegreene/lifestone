@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -17,6 +18,10 @@ internal sealed partial class AutopilotVitalsGuard
 
     private static string SideWords(IGameSessionView session) => Swings(session) ? "his swings" : "her bolts";
 
+    private static string RollWords(IGameSessionView session, double chance, uint war, uint defence) => Swings(session)
+        ? string.Create(CultureInfo.InvariantCulture, $"ACE's {chance:0.##} against its evade")
+        : string.Create(CultureInfo.InvariantCulture, $"ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}");
+
     // His swing at a kind, or at bare skin for 0; null for a role that casts its attack
     private SwingAnswer? Swing(IGameSessionView session, uint wcid) =>
         Swings(session) ? SwingSide?.At(session, wcid, session.Clock.Now) ?? new SwingAnswer(null, null, null, string.Empty, []) : null;
@@ -27,6 +32,39 @@ internal sealed partial class AutopilotVitalsGuard
         measured = _kills.TryBolt(session.Clock.Now, out _, out var seconds, out _, out _);
         return measured ? seconds : swing.Choice?.Clock.Seconds ?? CastCycleMeter.BoltSecondsOf(session.State, _isWar, out _);
     }
+
+    // His pace against a kind; null for a role that casts its attack
+    private SwingPace? Pace(IGameSessionView session, uint wcid) => Swings(session) ? SwingSide?.Pace(session, wcid, session.Clock.Now) : null;
+
+    // The damage a second on a kind: the measured one once there is one, else the derived one in words
+    private bool AgainstKind(IGameSessionView session, double clock, uint wcid, string kind, double chance, out double perSecond, out string derived)
+    {
+        derived = string.Empty;
+        if (_kills.TryAgainst(clock, kind, chance, out perSecond))
+        {
+            return true;
+        }
+
+        if (!DerivedAgainst(session, wcid, kind, chance, clock, out perSecond, out derived))
+        {
+            return false;
+        }
+
+        derived = "; " + derived;
+        return true;
+    }
+
+    // What the attacks of a creature take of his stamina and do to him once it is gone; nothing for a role that casts its attack
+    private static StaminaCost CostOf(in KindOnHer onHim) => new(0, onHim.StaminaPerSecond, onHim.AtNone, 0);
+
+    // What the swings of a kill of so many seconds take of his stamina, and the seconds it takes without any; nothing for a role that casts its attack
+    private StaminaCost KillCost(IGameSessionView session, uint wcid, double seconds) => Pace(session, wcid) is not { } pace ? new StaminaCost(0, 0, 0, Swings(session) ? seconds : 0)
+        : double.IsFinite(seconds) && pace.SpentPerSecond > 0 ? new StaminaCost(seconds * pace.StaminaPerSecond, 0, 0, seconds * pace.PerSecond / pace.SpentPerSecond)
+        : new StaminaCost(double.IsFinite(seconds) ? seconds * pace.StaminaPerSecond : 0, 0, 0, double.PositiveInfinity);
+
+    // The race's stamina side; null for a role that casts its attack, and while his is not read
+    private static RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
+        Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back) ? new RaceStamina(now, most, back, onHim) : null;
 
     // The chance that a bolt of hers or a strike of his lands on a kind: ACE's resist roll, or its evade roll
     private double LandsOn(IGameSessionView session, uint wcid, uint war, uint defence) => Swing(session, wcid) is { } swing ? swing.Choice?.Blow.Lands ?? 1 : KillRate.LandChance(war, defence);

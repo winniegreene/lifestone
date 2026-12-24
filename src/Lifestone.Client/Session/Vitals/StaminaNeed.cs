@@ -3,11 +3,8 @@ namespace Lifestone.Client.Session.Vitals;
 /// <summary>Whether a fighter's stamina lasts (<see cref="StaminaNeed.Decide"/>).</summary>
 public enum StaminaCall
 {
-    /// <summary>It lasts until the creature falls, or nothing is missing, or what is held would be half wasted.</summary>
+    /// <summary>It pays for the next swing and has some left, or it lasts until the creature falls, or nothing of it is missing.</summary>
     Enough,
-
-    /// <summary>The swings it pays for do not finish the creature, and what is held fits whole.</summary>
-    Short,
 
     /// <summary>The next swing leaves none.</summary>
     Spent,
@@ -20,9 +17,8 @@ public enum StaminaCall
 /// <param name="SwingSeconds">The seconds of a swing.</param>
 /// <param name="Swings">The mean swings until the creature falls, or NaN when that is not known.</param>
 /// <param name="AttacksPerSecond">The attacks on him a second, hits and evades: each takes one point.</param>
-/// <param name="Gift">What the drink or the kit he would use gives back.</param>
-/// <param name="GiftSeconds">The seconds until it does.</param>
-public readonly record struct StaminaNeedInput(uint Stamina, uint StaminaMax, double SwingCost, double SwingSeconds, double Swings, double AttacksPerSecond, double Gift, double GiftSeconds);
+/// <param name="GiftSeconds">The seconds until the drink or the kit he would use gives some back.</param>
+public readonly record struct StaminaNeedInput(uint Stamina, uint StaminaMax, double SwingCost, double SwingSeconds, double Swings, double AttacksPerSecond, double GiftSeconds);
 
 /// <summary>
 /// When a fighter restores his stamina in a fight. Without stamina ACE reads his power bar and his melee defence as 0 (<c>Player.PowerLevel</c>, <c>Creature.GetEffectiveDefenseSkill</c> @95ef426d), so
@@ -40,16 +36,6 @@ public static class StaminaNeed
         }
 
         var finishes = i.Stamina > i.Swings * (i.SwingCost + (i.AttacksPerSecond * i.SwingSeconds)); // false while the swings are not known
-        if (finishes)
-        {
-            return StaminaCall.Enough;
-        }
-
-        if (i.Stamina <= i.SwingCost + (i.AttacksPerSecond * (i.SwingSeconds + i.GiftSeconds)))
-        {
-            return StaminaCall.Spent;
-        }
-
-        return !double.IsNaN(i.Swings) && i.StaminaMax - i.Stamina >= i.Gift ? StaminaCall.Short : StaminaCall.Enough;
+        return !finishes && i.Stamina <= i.SwingCost + (i.AttacksPerSecond * (i.SwingSeconds + i.GiftSeconds)) ? StaminaCall.Spent : StaminaCall.Enough;
     }
 }

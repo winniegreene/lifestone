@@ -297,7 +297,10 @@ public sealed partial class FightScenario
     private readonly AttacksOnHim _attacksOnHim = new();
     private FieldHeal? _fieldStamina;
 
-    /// <summary>The stamina of a role that casts nothing in the field: a stamina kit or a stamina drink of the pack before it is gone, and where it does not last until the creature falls (<see cref="StaminaNeed"/>).</summary>
+    /// <summary>True while a kit or a drink is in his hands.</summary>
+    private bool RemedyInHand => _fieldHeal is { Pending: true } || _fieldStamina is { Pending: true };
+
+    /// <summary>The stamina of a role that casts nothing in the field: a stamina kit or a stamina drink of the pack before it is gone (<see cref="StaminaNeed"/>).</summary>
     private bool FieldStaminaStep(IGameSessionView session, double clock, FieldHeal pack)
     {
         var attacks = _attacksOnHim.PerSecond(clock, _tally.HitsTaken + _tally.Evades);
@@ -307,9 +310,9 @@ public sealed partial class FightScenario
             return false;
         }
 
-        var gift = pack.Gift(session, stamina, staminaMax, out var seconds);
+        var seconds = pack.SecondsToGive(session, stamina, staminaMax);
         var left = _target != 0 && session.State.Objects.TryGet(_target, out var it) && it.Health is { } share ? Math.Clamp(share, 0, 1) : 1;
-        var input = new StaminaNeedInput(stamina, staminaMax, SwingNow?.Choice?.Stamina ?? LeastSwingCost, SwingNow?.Choice?.Clock.Seconds ?? 0, SwingNow?.Kill is { } kill ? kill.Swings * left : double.NaN, attacks, gift, seconds);
+        var input = new StaminaNeedInput(stamina, staminaMax, SwingNow?.Choice?.Stamina ?? LeastSwingCost, SwingNow?.Choice?.Clock.Seconds ?? 0, SwingNow?.Kill is { } kill ? kill.Swings * left : double.NaN, attacks, seconds);
         return StaminaNeed.Decide(in input) != StaminaCall.Enough && (EmergencyPreempts(session, clock) || pack.Step(session, clock, default, StaminaPlace));
     }
 

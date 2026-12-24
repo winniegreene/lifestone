@@ -381,8 +381,9 @@ internal sealed partial class AutopilotVitalsGuard
             Attackers = attackers,
             AttackersHealth = killUnknown is null ? remaining : null,
             KillPerSecond = killUnknown is null && killSeconds > 0 && !double.IsPositiveInfinity(killSeconds) ? remaining / killSeconds : null,
-            KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? "her bolts land on none of them" : null),
+            KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? SideWords(session) + " land on none of them" : null),
             KillDetail = detail,
+            Stamina = StaminaNow(session, in _onHim),
             HealPaid = healPaid, // a heal her mana cannot pay sustains nothing
             NoHealWhy = session.State.Policy.Role.CastsInTheField ? null : "the pack holds nothing to heal with now",
             BoltSeconds = BoltSecondsNow(session, out _),
@@ -441,7 +442,7 @@ internal sealed partial class AutopilotVitalsGuard
         (perSecond, words) = (0, string.Empty);
         if (Swing(session, wcid) is { } swing)
         {
-            perSecond = swing.DamagePerSecond ?? 0;
+            perSecond = swing.IsCeiling ? 0 : Pace(session, wcid)?.PerSecond ?? 0;
             words = "derived: his swing: " + SwingChoice.Line(swing);
             return perSecond > 0;
         }
@@ -465,6 +466,7 @@ internal sealed partial class AutopilotVitalsGuard
     private readonly Dictionary<string, int> _kindCaps = new(StringComparer.Ordinal);
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;
+    private StaminaCost _onHim; // what the attackers of the last AttackersOnHer cost his stamina
     private readonly LiveFightLine _line = new();
     private readonly System.Text.StringBuilder _detail = new();
 
@@ -821,7 +823,7 @@ internal sealed partial class AutopilotVitalsGuard
     private int AttackersOnHer(IGameSessionView session, double clock, out double remaining, out double killSeconds, out string? unknown, out string detail)
     {
         (remaining, killSeconds, unknown, detail) = (0, 0, null, string.Empty);
-        _eachCount = 0;
+        (_eachCount, _onHim) = (0, default);
         var state = session.State;
         if (state.Self.Position is not { } at)
         {
@@ -849,6 +851,11 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             count++;
+            if (Swings(session) && CreatureFacts.All.Find(o.Weenie.WeenieClassId) is { } fact)
+            {
+                _onHim = _onHim.Plus(CostOf(_line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? "creature", fact, clock)));
+            }
+
             var listed = Listed(o.Weenie.WeenieClassId);
             var known = walk is not null && walk.Guid == o.Guid ? walk : Track(o, listed, state);
             if (known is null)
@@ -861,24 +868,20 @@ internal sealed partial class AutopilotVitalsGuard
             remaining += health;
             var defence = (uint)Math.Max(0, known.MagicDefence);
             var chance = LandsOn(session, o.Weenie.WeenieClassId, war, defence);
-            var derived = string.Empty;
-            if (!_kills.TryAgainst(clock, known.Name, chance, out var dps))
+            if (!AgainstKind(session, clock, o.Weenie.WeenieClassId, known.Name, chance, out var dps, out var derived))
             {
-                // M6 the race against the kills (docs/session.md section 140): her bolts not measured yet, her expected damage a second on the kind as the fight derives it; none castable is no kill she can count on
-                if (!DerivedAgainst(session, o.Weenie.WeenieClassId, known.Name, chance, clock, out dps, out derived))
-                {
-                    unknown ??= _kills.Unmeasured(clock) + (Swings(session) ? "; no swing of his is derived on it" : "; no bolt line of her book is derived on it");
-                    continue;
-                }
-
-                derived = "; " + derived;
+                // M6 the race against the kills (docs/session.md section 140): her bolts not measured yet and none castable is no kill she can count on
+                unknown ??= _kills.Unmeasured(clock) + (Swings(session) ? "; no swing of his is derived on it" : "; no bolt line of her book is derived on it");
+                continue;
             }
 
-            killSeconds += dps > 0 ? health / dps : double.PositiveInfinity;
+            var seconds = dps > 0 ? health / dps : double.PositiveInfinity;
+            killSeconds += seconds;
+            _onHim = _onHim.Plus(KillCost(session, o.Weenie.WeenieClassId, seconds));
             AddEach(new RaceAttacker(o.Guid, known.Name, health, _flight.DamageOn(o.Guid, p.ToGlobal(), clock, ProjectilesInFlight.DefaultModel), dps * BoltSecondsNow(session, out _),
                 o.Name is { } kind && _kindRates.TryGetValue(kind, out var share) ? share.Rate / share.OnHer : 0));
             var (landed, resisted) = _kills.Of(known.Name);
-            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
+            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} ({RollWords(session, chance, war, defence)}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
         }
 
         detail = _detail.ToString();

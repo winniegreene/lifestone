@@ -505,6 +505,7 @@ public static partial class AutopilotSettingsFile
         StopHelp +
         LootAndBuffBotHelp +
         BuffBotWordHelp +
+        SwingHelp +
         PullRestHelp +
         OwnBuffsHelp +
         PickHelp +

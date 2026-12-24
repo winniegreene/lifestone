@@ -15,8 +15,13 @@ using static Lifestone.Client.Tests.Session.Autopilot.AutopilotRig;
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>The level up job for a swordsman (<see cref="CharacterRole.Fighter"/>) over the scripted ACE of <see cref="AutopilotRig"/>, his hands answered by <see cref="HandsServer"/>'s rules.</summary>
-public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output)
+[Collection(SharedComponentNeedsCollection.Name)]
+public sealed partial class AutopilotSwordsmanTests(ITestOutputHelper output) : IDisposable
 {
+    private readonly BurnPlan _before = ComponentNeeds.Shared.Plan;
+
+    public void Dispose() => ComponentNeeds.Shared.StatePlan(_before);
+
     private const string Outskirts = "holtburg-outskirts";
 
     [Theory]

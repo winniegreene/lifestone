@@ -215,9 +215,10 @@ internal static class BestiaryTables
         Col.Rule("spell_level", "the highest level of the spells of its book, 0 with none (WorldObject.GetMaxSpellLevel, WorldObject_Magic.cs:1950-1958; a level is the dats' spell formula's)", Arms.SpellLevel),
         Col.Int("resist_magic", "ResistMagic", 36).Ace("a weapon is enchantable under 9999: WorldObject.IsEnchantable; its wielder's auras reach an enchantable weapon, ../Entity/BaseDamageMod.cs:54-61"),
         Col.Float("offence", "WeaponOffense", 62, absent: 1).Ace("ACE's 1: WorldObject_Weapon.cs:224; a melee weapon's multiplies its wielder's attack skill, Creature_Combat.cs:464-475"),
+        Col.Float("ignore_shield", "IgnoreShield", 151, absent: 0).Ace("WorldObject_Weapon.cs:804-810; the share of a shield's level its hits pass, Creature_Combat.cs:710-713"),
     ];
 
-    /// <summary>creature-arms.json, <c>ratings</c>: one row a creature weenie that states a rating or an armour cleaving of its own, which ACE's damage reads of the attacker.</summary>
+    /// <summary>creature-arms.json, <c>ratings</c>: one row a creature weenie that states a rating, an armour cleaving or a passing of shields of its own, which ACE's damage reads of the attacker.</summary>
     public static readonly IReadOnlyList<Column> Ratings =
     [
         Col.Key("wcid"),
@@ -226,6 +227,7 @@ internal static class BestiaryTables
         Col.Int("crit_damage_rating", "CritDamageRating", 314, absent: 0).Ace("Creature_Rating.cs:320"),
         Col.Float("ignore_armor", "IgnoreArmor", 155).Ace("no armour cleaving: WorldObject_Weapon.cs:786-789"),
         Col.Rule("spell_level", "the highest level of the spells of its book, 0 with none (WorldObject.GetMaxSpellLevel)", Arms.SpellLevel),
+        Col.Float("ignore_shield", "IgnoreShield", 151, absent: 0).Ace("WorldObject_Weapon.cs:804-810; ACE reads the larger of its own and its weapon's"),
     ];
 
     /// <summary>
@@ -315,7 +317,7 @@ internal static class BestiaryTables
     ];
 
     /// <summary>The date the arms table was last written from the world database (UTC); a lead moves it at each refresh.</summary>
-    public const string ArmsRead = "2026-11-30";
+    public const string ArmsRead = "2026-12-24";
 
     /// <summary>creature-arms.json's <c>sources</c> header.</summary>
     public static readonly string ArmsSources = BestiaryWriter.Sources(
@@ -330,7 +332,7 @@ internal static class BestiaryTables
         ("weapons",
             "every weapon and ammunition of an outcome, by weenie class: " + string.Join(". ", ArmsWeapons.Select(c => c.Describe())) + "."),
         ("ratings",
-            "every creature weenie that states a DamageRating, a CritRating, a CritDamageRating or an IgnoreArmor of its own: ACE multiplies its hits and its spells by (100 + DamageRating) / 100 "
+            "every creature weenie that states a DamageRating, a CritRating, a CritDamageRating, an IgnoreArmor or an IgnoreShield of its own: ACE multiplies its hits and its spells by (100 + DamageRating) / 100 "
             + "(DamageEvent.cs:231, SpellProjectile.cs:738-739), adds CritRating / 100 to its chance of a critical (WorldObject_Weapon.cs:307-308) and CritDamageRating to the rating of a critical "
             + "(DamageEvent.cs:277-280). " + string.Join(". ", Ratings.Select(c => c.Describe())) + "."),
         ("spell_facts",

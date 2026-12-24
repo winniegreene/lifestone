@@ -537,6 +537,11 @@ internal sealed partial class HuntScriptRig
         var ints = known ? empty.Add(19, (int)(item?.Weenie.Value ?? 0)) : empty; // PropertyInt 19: Value
         var weapon = Fighter.At(EquipMask.MeleeWeapon).Any(i => i.Guid == guid) ? WeaponShows : null;
         ints = weapon is null ? ints : ints.Add(47, 6); // AttackType: Thrust and Slash, as a sword's
+        if (_kitUses.ContainsKey(guid) || _potionStacks.ContainsKey(guid))
+        {
+            ints = ints.Add(89, (int)(IsStaminaPotion(guid) ? Stamina : Health)).Add(90, _kitUses.ContainsKey(guid) ? KitBoost : PotionBoost); // BoosterEnum and BoostValue
+        }
+
         Sink.OnIdentifyResponse(Ctx, Header(0x00C9), new IdentifyResponseMsg(
             guid,
             (known ? IdentifyResponseFlags.IntStatsTable : IdentifyResponseFlags.None) | (weapon is null ? 0 : IdentifyResponseFlags.WeaponProfile),

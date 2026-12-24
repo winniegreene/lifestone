@@ -1,34 +1,90 @@
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session;
+using Lifestone.Client.Session.Actions;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.World;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Dat;
+using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
 /// <summary>
-/// How many of a kind the group rule (<see cref="PullOnPurpose"/>) lets him take on at once on his own kill time (<see cref="SwingChoice"/>), against what the simulator has such a pack do to him with no heal:
-/// <c>tools/fight-sim.ps1 packs</c> for him at the level with the bot's round, as <see cref="SwingSimulatorTests"/> builds him. The creature's blows are the ones <c>matchup</c> prints ("ITS ATTACKS ON HIM"). The rule counts no
-/// stamina, so the packs that outlast his are not here (docs/hazzard.md, "How a hunt goes").
+/// How many of a kind the group rule (<see cref="PullOnPurpose"/>) lets him take on at once, against what the simulator has such a pack do to him with no heal: <c>tools/fight-sim.ps1 packs</c> for him at the level with the
+/// bot's round, as <see cref="SwingRig.IsWhole"/> builds him. Every figure of the race is the vitals guard's own read of the live state: his kill, what a creature's blows take of his health and his stamina, what comes back
+/// (docs/hazzard.md, "How a hunt goes").
 /// </summary>
 public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
-    [RequiresDatsTheory] // level, creature, health its blows take a second, the most one takes, his health; how many the rule lets him take on
-    [InlineData(12, 1627, 0.22, 8, 61, 6)] // he dies in 0.8 % of such packs, in 77.1 % of 8
-    [InlineData(12, 235, 0.39, 8, 61, 4)] // 0.7 %, 14.1 % of 5
-    [InlineData(35, 24306, 0.50, 5, 159, 4)] // 0.0 %, 9.6 % of 5
-    [InlineData(35, 22520, 0.01, 4, 159, 10)] // 0.0 %
-    public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, double perSecond, double largest, uint health, int count)
+    private const uint First = 0x80001000;
+
+    /// <summary>He in the live state of the rig, and the guard that reads it.</summary>
+    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level)
     {
-        var unknown = new List<string>();
-        var it = SwingTarget.Of(wcid, SkillTableData.Load(fixture.Dats), unknown);
-        Assert.Empty(unknown);
-        var kill = SwingChoice.Of(SwingSimulatorTests.Him(level, "bot"), it, SwingMotions.For(fixture.Dats)!).Kill!;
-        var pack = Enumerable.Range(1, 10).Select(i => new ComingCreature((uint)i, it.Name, 5, false, perSecond, largest, it.Health, kill.Seconds, "matchup")).ToArray();
+        var rig = new SwingRig(fixture.Dats);
+        rig.IsWhole(level);
+        var view = new View(rig, fixture.Dats);
+        var ground = GroundCatalog.Get("holtburg-redoubt");
+        return (rig, view, new AutopilotVitalsGuard(new Dictionary<uint, SpellInfo>(), ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), NullLogSink.Instance)
+        {
+            SwingSide = new SwingSide(fixture.Dats, NullLogSink.Instance),
+            Times = CreatureAttackTimes.For(fixture.Dats),
+        });
+    }
 
-        var rule = PullOnPurpose.Decide(new LosingRaceInput(health, 0, 0, HealPerSecond: 0, NextCastSeconds: 0, RecallWayOut.Seconds) { KillUnknown = "no attacker on him" }, pack, health);
+    [RequiresDatsTheory] // level, creature; how many the rule lets him take on, of ten
+    [InlineData(12, 11, 9)] // he dies in 0.0 % of such packs, in 4.3 % of 10
+    [InlineData(12, 1627, 6)] // 0.8 %, 8.4 % of 7
+    [InlineData(12, 235, 4)] // 0.7 %, 14.1 % of 5
+    [InlineData(35, 24306, 4)] // 0.0 %, 9.6 % of 5
+    [InlineData(35, 1629, 8)] // 0.0 %, 6.9 % of 9; his stamina ends before the last falls
+    [InlineData(35, 11540, 2)] // 0.0 %, 47.4 % of 3, whose kills take more stamina than he has
+    [InlineData(35, 22520, 10)] // 0.0 %
+    public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count)
+    {
+        var (rig, view, guard) = Him(level);
+        var name = Bestiary.Find(wcid)!.Identity.Name;
+        var pack = new List<ComingCreature>();
+        for (var i = 0u; i < 10; i++)
+        {
+            rig.Meets(First + i, wcid, name, 5);
+            pack.Add(guard.Coming(view, 0, First + i, 5, heard: false, "it stands there")!.Value);
+        }
 
-        output.WriteLine($"level {level}, {it.Name}: a kill in {kill.Seconds:0.0} s; {rule.Why}");
+        Assert.True(guard.Race(view, 0, out var race, out _));
+        Assert.True(view.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out _, out var health));
+
+        var rule = PullOnPurpose.Decide(race, pack, health);
+
+        output.WriteLine($"level {level}, {name}: {pack[0].Why}; {pack[0].Stamina}; {rule.Why}");
         Assert.Equal(count, rule.Fits);
+    }
+
+    private sealed class View(SwingRig rig, DatSet dats) : IGameSessionView
+    {
+        public GameState State => rig.State;
+
+        public IEventBus Events => rig.Events;
+
+        public IActionApi Actions { get; } = new PortalSpace.FakeActions();
+
+        public PlayerTools Tools => throw new NotSupportedException();
+
+        public SessionClock Clock => rig.Clock;
+
+        public ActionLog ActionLog { get; } = new();
+
+        public Lifestone.Net.Diagnostics.LinkStats Link => default;
+
+        public DatSet? Dats => dats;
+
+        public SkillTableData? SkillTable { get; } = SkillTableData.Load(dats);
     }
 }

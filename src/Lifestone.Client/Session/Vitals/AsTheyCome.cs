@@ -13,7 +13,11 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Health">Its known remaining health, or null when not known.</param>
 /// <param name="KillSeconds">Her seconds to kill it (her measured, else derived, damage a second on its kind; infinity when her bolts land on none), or null when not read.</param>
 /// <param name="Why">Its read in words (its pace against hers, its chase, the numbers and their sources).</param>
-public readonly record struct ComingCreature(uint Guid, string Name, double Metres, bool Heard, double? IncomingPerSecond, double LargestHit, double? Health, double? KillSeconds, string Why);
+public readonly record struct ComingCreature(uint Guid, string Name, double Metres, bool Heard, double? IncomingPerSecond, double LargestHit, double? Health, double? KillSeconds, string Why)
+{
+    /// <summary>What it costs his stamina, for a role that swings.</summary>
+    public StaminaCost Stamina { get; init; }
+}
 
 /// <summary>What <see cref="AsTheyCome.Decide"/> answers.</summary>
 /// <param name="Stand">The guids she stands and fights as they come, nearest first: every heard one and the first <see cref="Added"/> not heard; empty: she runs on, as before.</param>
@@ -76,7 +80,7 @@ public static class AsTheyCome
                 break;
             }
 
-            var next = With(in race, string.Create(c, $"'{x.Name}' 0x{x.Guid:X8} {incoming:0.#}/s derived, not yet on her"), incoming, x.LargestHit, health, kill);
+            var next = With(in race, string.Create(c, $"'{x.Name}' 0x{x.Guid:X8} {incoming:0.#}/s derived, not yet on her"), incoming, x.LargestHit, health, kill, x.Stamina);
             var answer = LosingRace.Forecast(in next); // one more on her: can she win that? (the leave itself is the live race's)
             if (answer.Lost)
             {
@@ -110,7 +114,8 @@ public static class AsTheyCome
     /// <param name="largest">Its largest hit on her.</param>
     /// <param name="health">Its health.</param>
     /// <param name="kill">Her seconds to kill it.</param>
-    public static LosingRaceInput With(in LosingRaceInput race, string who, double incoming, double largest, double health, double kill)
+    /// <param name="stamina">What it costs his stamina; added only to a race that counts it (<see cref="LosingRaceInput.Stamina"/>).</param>
+    public static LosingRaceInput With(in LosingRaceInput race, string who, double incoming, double largest, double health, double kill, StaminaCost stamina = default)
     {
         var attackers = Math.Max(0, race.Attackers);
         double? seconds = attackers == 0 ? 0 : race.AttackersHealth is { } h && race.KillPerSecond is { } r and > 0 ? h / r : null; // the kill side so far; null: not read, and no kill can be counted on
@@ -129,6 +134,7 @@ public static class AsTheyCome
             KillPerSecond = readable ? total / killSeconds : null,
             KillUnknown = readable ? null : race.KillUnknown is { } unknown && attackers > 0 ? unknown : "her bolts land on none of them",
             KillDetail = null,
+            Stamina = race.Stamina is { } his ? his with { OnHim = his.OnHim.Plus(in stamina) } : null,
         };
     }
 }
