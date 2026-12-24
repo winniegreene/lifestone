@@ -645,6 +645,8 @@ internal sealed partial class HuntScriptRig : IDisposable
             case GameActionTypes.ChangeCombatMode:
                 At(0.05, () => Private(PrivateUpdateKind.PropertyInt, CombatModes.Property, first));
                 break;
+            case GameActionTypes.TargetedMeleeAttack when Deaf:
+                break;
             case GameActionTypes.TargetedMeleeAttack:
                 At(0.05, () => BeginAttack(AttackKind.Melee, first, second));
                 break;

@@ -1,12 +1,16 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.CharacterCreation;
+using Lifestone.Data.Tests;
+using Lifestone.Tests.Shared;
 using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
 /// <summary>The level up job's fight played by a character of the swinging role (<see cref="FightScenario"/>, <c>FightScenario.Swing.cs</c>), against the scripted melee of <see cref="HuntScriptRig"/>.</summary>
-public sealed class FightSwingTests(ITestOutputHelper output)
+public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
     private const uint First = 0x80001001, Second = 0x80001002;
 
@@ -38,6 +42,8 @@ public sealed class FightSwingTests(ITestOutputHelper output)
         Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
         Assert.Equal(1, rig.Kills);
         Assert.All(rig.Attacks, a => Assert.Equal(First, a.Target));
+        Assert.True(rig.Logged("stage mode-melee"), rig.Tail(60));
+        Assert.True(rig.LineCount("role: the bolt and its pick, ") == 1, "what only a caster does is named once" + rig.Tail(60));
         Assert.True(rig.Held(273, out _), "the coins of the corpse are in his pack" + rig.Tail(60));
     }
 
@@ -212,6 +218,85 @@ public sealed class FightSwingTests(ITestOutputHelper output)
         r.CellAt = at => at.Y > border ? HuntScriptRig.ForbiddenCell : HuntScriptRig.FloorCell;
         Slave(r, First, north, cell: HuntScriptRig.ForbiddenCell, name: "Tusker Guard"); // named apart: its blows are its own
         r.AttacksPlayer(First);
+    }
+
+    [Fact]
+    public void One_the_server_refuses_twice_is_set_aside_by_name_and_the_next_one_is_fought()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.PlaceCreature(First, "Tusker Guard", 2, 100, HuntScriptRig.TuskerSlave, refuses: true);
+            Slave(r, Second, 3.5);
+        });
+
+        var status = rig.Run(120);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.Equal([First, First, Second], rig.Attacks.Select(a => a.Target));
+        Assert.True(rig.LineCount("swing: Tusker Guard 0x80001001 is set aside: ") == 1, rig.Tail(60));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_server_that_does_not_answer_gets_peace_and_the_stance_again_once_and_then_the_fight_ends_by_name(bool thatHelps)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.Deaf = true;
+            Slave(r, First, 3);
+        });
+        Assert.True(rig.RunUntil(() => rig.Logged("recovery: peace, then the stance again"), 60), rig.Tail(60));
+        Assert.True(rig.RunUntil(() => rig.Session.State.Self.Qualities.CombatMode == CombatModes.NonCombat, 5), rig.Tail(60));
+        rig.Deaf = !thatHelps;
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == (thatHelps ? ScenarioStatus.Succeeded : ScenarioStatus.Failed), rig.Tail(60));
+        Assert.Equal(thatHelps, rig.Fight.Failure is null);
+        Assert.Equal(!thatHelps, rig.Fight.Failure?.StartsWith(FightScenario.SwingStalled, StringComparison.Ordinal) ?? false);
+        Assert.Equal(1, rig.LineCount("recovery: peace"));
+    }
+
+    [Fact]
+    public void He_walks_to_no_creature_farther_off_than_his_settings_say()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), Policies.Of("plays_as = fighter", "swing_search_metres = 12"), r => Slave(r, First, 30));
+
+        _ = rig.RunUntil(() => rig.Walk.Legs.Count >= 5, 60);
+        Assert.False(rig.Logged("target 0x80001001"), "it stands at 26 m at the nearest" + rig.Tail(60));
+        Slave(rig, Second, 9);
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal(Second, a.Target));
+    }
+
+    [RequiresDatsTheory]
+    [InlineData(null)]
+    [InlineData(0)] // no margin: the swing of the most damage, whatever it costs
+    public void The_weapon_is_appraised_before_the_first_swing_and_the_swing_is_the_choice_s_with_his_settings_margin(int? cheaper)
+    {
+        var policy = cheaper is { } percent ? Policies.Of("plays_as = fighter", FormattableString.Invariant($"cheaper_swing_percent = {percent}")) : Policies.Swordsman();
+        using var rig = HuntScriptRig.InAFight(Hunt(), policy, r =>
+        {
+            r.Session.UseSpellsFrom(dats.Dats);
+            r.Session.UseStatTables(null, SkillTableData.Load(dats.Dats));
+            r.WeaponShows = SwingRig.Profile(22, 30, 1.05); // the Sword of Lost Light's (weenie_properties_int 44 and 49, _float 62)
+            Slave(r, First, 3);
+        });
+        Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 30), rig.Tail(60));
+        var choice = new SwingChoice(dats.Dats, new RecordingLogSink(), policy.Swings.Margin).At(rig.Session.State, rig.Session.SkillTable, HuntScriptRig.TuskerSlave).Choice!;
+
+        var status = rig.Run(60);
+
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
+        Assert.All(rig.Attacks, a => Assert.Equal((First, (uint)choice.Height, (float)choice.Power), a));
+        Assert.Single(rig.Identified);
     }
 
     [Fact]

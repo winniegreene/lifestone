@@ -38,6 +38,12 @@ internal sealed partial class HuntScriptRig
     /// <summary>A kit or a drink in use refuses an attack, and ends a run of swings at its next one (Player_Melee.cs 68, 262 @95ef426d).</summary>
     public bool BusyCounts { get; set; }
 
+    /// <summary>The server answers no attack.</summary>
+    public bool Deaf { get; set; }
+
+    /// <summary>What an appraisal of the weapon in his hand shows, or null when it shows no weapon's figures.</summary>
+    public AppraisalWeaponProfile? WeaponShows { get; set; }
+
     public FightScenario Fight => _field.Fight;
 
     public ScriptWalk Walk => _field.Walk;
