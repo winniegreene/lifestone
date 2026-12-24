@@ -735,7 +735,7 @@ public sealed partial class AutopilotHost : Node
             return [$"Lifestone: {path}", $"Active revision {live.ReadRevision}, requested revision {live.Revision}. Save your edits, then type /auto check or /auto reload."];
         }
 
-        var lines = live.Reload(preview: action == "check");
+        var lines = live.Reload(preview: action == "check", activeGround: _logic.Scenario?.Ground.Key);
         Log.Info(LogCategory, $"autopilot: /auto {action} — {lines[0]}");
         return lines;
     }

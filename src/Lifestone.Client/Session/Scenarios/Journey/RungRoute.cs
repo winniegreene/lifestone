@@ -91,7 +91,7 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
     /// <summary>How near two records of a portal stand, in metres: the same object named twice (an edge, a route's run target, a profile's entry). Not retail: Lifestone's own.</summary>
     private const float SamePortalMetres = 0.5f;
 
-    private static readonly Lazy<KeptPortal[]> Known = new(KnownPortals);
+    private static readonly GroundLibrary.Index<KeptPortal[]> Known = new(KnownPortals);
     private static readonly Lazy<WorldPortal?> CactusAcres = new(() => WorldPortals.All.FirstOrDefault(p => p.Guid == 0x7977E00Bu));
 
     /// <summary>Every portal the travel data knows: the travel file's edges and its routes' run targets, the ground profiles' entries, portals and exit portals, and every portal placed in the world (<see cref="WorldPortals"/>, M6 14 m6-14-plaza), each once.</summary>
@@ -143,16 +143,16 @@ public sealed record RungPortal(string Key, string Name, uint Wcid, uint Guid, u
         return new KeptPortal(name, at.Global, origin.Z, (cell & 0xFFFF) < 0x100);
     }
 
-    private static KeptPortal[] KnownPortals()
+    private static KeptPortal[] KnownPortals(GroundLibrary.Snapshot snapshot)
     {
-        var routes = TravelRoutes.Default;
+        var routes = snapshot.Routes;
         var all = new List<KeptPortal>(routes.Edges.Where(e => !e.Walk && e.UseSpell is null).Select(e => Kept(e.Name, e.Cell, e.Origin)));
         foreach (var key in routes.GroundKeys)
         {
             all.AddRange(routes.RoutesFor(key).Where(r => r.Run is not null).Select(r => Kept(r.Run!.EntryName, r.Run.EntryCell, r.Run.EntryOrigin)));
         }
 
-        foreach (var g in GroundCatalog.All)
+        foreach (var g in snapshot.Grounds)
         {
             if (g.Entry is { } entry)
             {

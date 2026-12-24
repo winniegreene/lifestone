@@ -18,6 +18,7 @@ namespace Lifestone.Game.Sessions;
 public static class GeneratedGroundsHost
 {
     private const string LogCategory = "autopilot";
+    internal static Func<IReadOnlyList<GeneratedGroundFiles>>? Read { get; private set; }
 
     /// <summary>Loads explicitly supplied folders or the character’s ready grounds on disk.</summary>
     /// <param name="arguments">The game's user arguments.</param>
@@ -28,8 +29,9 @@ public static class GeneratedGroundsHost
         var character = parsed.LastOrDefault(a => a.Name == "--autopilot-climber").Value?.Trim() ?? AutopilotOptions.LadderCharacter;
         var local = Godot.ProjectSettings.GlobalizePath("user://grounds");
         var ready = Path.GetFullPath(Path.Combine(Godot.ProjectSettings.GlobalizePath("res://"), "..", "..", "cache", "auto-ground", "ready"));
-        var files = GeneratedGrounds.Discover(given, character, [local, ready], Directory.Exists,
+        Read = () => GeneratedGrounds.Discover(given, character, [local, ready], Directory.Exists,
             Directory.EnumerateDirectories, path => File.Exists(path) ? File.ReadAllText(path) : null);
+        var files = Read();
         if (files.Count == 0 && string.IsNullOrWhiteSpace(given))
         {
             return;

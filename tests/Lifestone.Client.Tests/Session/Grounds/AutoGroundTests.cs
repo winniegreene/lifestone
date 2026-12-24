@@ -1696,7 +1696,8 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
         var pointer = AutoGroundHost.Pointer((ushort)(arrival >> 16));
         var folder = File.Exists(pointer) ? File.ReadAllText(pointer).Trim() : throw new InvalidOperationException($"no generated ground of landblock 0x{arrival >> 16:X4} under cache/auto-ground: run AutoGroundRunTests first");
         var file = Path.Combine(folder, Path.GetFileName(folder) + ".json");
-        var profile = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        var profileText = File.ReadAllText(file);
+        var profile = JsonNode.Parse(profileText)!.AsObject();
         var closed = new List<string>();
         var lines = new List<string>();
         var failed = 0;
@@ -1726,7 +1727,8 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
         {
             profile["sources"]!["no_go"] = profile["sources"]!["no_go"]!.GetValue<string>() + $"; closed by the walk proof (AutoGroundWalkTests: a body on the dats' collision is stopped there on a way the room graph plans, TODO(maps-way-physics)): {string.Join(", ", closed)}";
             profile["sources"]!["tour"] = profile["sources"]!["tour"]!.GetValue<string>().Replace("no leg is walked by a body until the ground's own layout test runs (TODO(auto-ground-body-run))", $"every leg is run by a body on the dats (AutoGroundWalkTests, Run {RunSkill}; the legs in the .walk.txt beside the profile)", StringComparison.Ordinal);
-            File.WriteAllText(file, profile.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            profileText = profile.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+            File.WriteAllText(file, profileText);
         }
 
         // The way in, leg by leg, and then the proof: what the generation refused, and whether each walk arrived.
@@ -1744,8 +1746,9 @@ public sealed class AutoGroundWalkTests(DatSetFixture dats, MapWorldFixture sql,
             lines.Add($"way in: the body plans round {_closed.Count} closed disc(s) of the creatures near the way in, each a wall of its radius and {WalkAwareness.WallMarginMetres} m as the generator's search plans (WayInWalls), and its path is judged against the discs themselves ({Path.GetFileName(Path.ChangeExtension(file, null) + CreaturesExtension)}, WayInCreatures)");
         }
 
-        var wayIn = failed == 0 ? WayInWalks(key, GroundCatalog.Parse(key + ".json", profile.ToJsonString()), File.ReadAllText(Path.ChangeExtension(file, ".travel.json")), level, lines) : (bool?)null;
-        File.WriteAllText(proofPath, GeneratedGrounds.ProofJson(key, File.ReadAllText(file), standing, failed == 0, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)), AutoGroundHost.MadeBy, _crossed, _recallOnly));
+        var travel = File.ReadAllText(Path.ChangeExtension(file, ".travel.json"));
+        var wayIn = failed == 0 ? WayInWalks(key, GroundCatalog.Parse(key + ".json", profileText), travel, level, lines) : (bool?)null;
+        File.WriteAllText(proofPath, GeneratedGrounds.ProofJson(key, profileText, standing, failed == 0, wayIn, parts, lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)), AutoGroundHost.MadeBy, _crossed, _recallOnly, travelJson: travel));
 
         File.WriteAllLines(Path.ChangeExtension(file, ".walk.txt"), lines);
         foreach (var line in lines.Where(l => !l.StartsWith("tour leg", StringComparison.Ordinal) || !l.Contains(" Arrived ", StringComparison.Ordinal)))

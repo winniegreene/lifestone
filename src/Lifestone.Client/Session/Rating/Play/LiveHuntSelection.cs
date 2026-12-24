@@ -14,6 +14,7 @@ public sealed class LiveHuntSelection
     public RatingPlay.Report? LatestReport => _rating.LatestReport;
     private readonly RatedSwitch _switch;
     private readonly bool _automatic;
+    private AutopilotGroundRules? _rules;
     private string? _ratingOwn;
     private string _lastHunt = string.Empty;
 
@@ -27,7 +28,8 @@ public sealed class LiveHuntSelection
         _logic = logic ?? throw new ArgumentNullException(nameof(logic));
         _automatic = Automatic(job);
         var mode = _automatic ? RatingPlayMode.On : diagnosticMode;
-        var ignored = job.GroundRules?.GatesIgnored == true;
+        _rules = job.GroundRules;
+        var ignored = _rules?.GatesIgnored == true;
         _rating = new RatingPlay(mode, desk, reports, log, clock)
         {
             Experience = job.GroundExperience,
@@ -52,6 +54,15 @@ public sealed class LiveHuntSelection
         if (_logic.Scenario is not { } scenario)
         {
             return;
+        }
+
+        // Withhold picks from the previous rules or catalog, including a pass still on the worker.
+        if (!ReferenceEquals(_rules, _job.GroundRules))
+        {
+            _rules = _job.GroundRules;
+            _rating.GeneratedGiven = GeneratedGrounds.Available;
+            _switch.GatesIgnored = _rating.GatesIgnored = _rules?.GatesIgnored == true;
+            _rating.RateAgain();
         }
 
         // Under her own switch the sums are weighed against the ground her own rung choice names, so the margin is re-based when her level opens a new rung.

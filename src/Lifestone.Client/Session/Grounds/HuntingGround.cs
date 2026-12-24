@@ -105,7 +105,10 @@ public sealed record HuntingGround(
     });
 
     // A quest and the ordinary hunt share a ground key but can have different reachable rooms.
-    internal (string Key, bool Descent, int? Depth) WalkKey => (Key, Jumps.Any(j => j.Drop), HuntDepth);
+    internal (string Key, bool Descent, int? Depth) WalkKey => (ProfileVersion ?? Key, Jumps.Any(j => j.Drop), HuntDepth);
+
+    // A new generated profile gets new room graphs and tours, even when the folder name stays the same.
+    internal string? ProfileVersion { get; init; }
 
     internal int? HuntDepth { get; private init; }
 

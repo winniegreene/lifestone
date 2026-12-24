@@ -60,10 +60,10 @@ public static partial class GeneratedGrounds
             {
                 var key = Path.GetFileName(dir);
                 string? Text(string extension) => read(Path.Combine(dir, key + extension));
-                var (profile, travel) = (Text(".json"), Text(".travel.json"));
-                if ((profile is not null || travel is not null) && (!automatic || keys.Add(key)))
+                var (profile, travel, proof) = (Text(".json"), Text(".travel.json"), Text(".proof.json"));
+                if ((profile is not null || travel is not null || proof is not null) && (!automatic || keys.Add(key)))
                 {
-                    files.Add(new GeneratedGroundFiles(key, profile, Text(".proof.json"), travel));
+                    files.Add(new GeneratedGroundFiles(key, profile, proof, travel));
                 }
             }
         }
@@ -85,7 +85,7 @@ public static partial class GeneratedGrounds
     public const string Option = "--autopilot-grounds-dir";
 
     private static IReadOnlyList<GeneratedGroundFiles>? _supplied;
-    private static readonly Lazy<Read> Loaded = new(() =>
+    private static readonly Lazy<GroundLibrary> Loaded = new(() =>
     {
         // A read before the host's Supply would leave the generated grounds out for the whole run, silently: it fails here instead, and every later read with it.
         if (LateRead(Environment.GetCommandLineArgs(), _supplied is not null) is { } problem)
@@ -93,7 +93,7 @@ public static partial class GeneratedGrounds
             throw new InvalidOperationException(problem);
         }
 
-        return ReadFiles(_supplied ?? [], GroundCatalog.EmbeddedKeys(), TravelRoutes.ResourceText());
+        return new GroundLibrary(_supplied ?? []);
     });
 
     /// <summary>The named problem of a first read of the grounds on a command line that asks for generated grounds when none were supplied yet, or null.</summary>
@@ -111,7 +111,7 @@ public static partial class GeneratedGrounds
     /// <param name="Places">The quest places taken, in the order merged: travel only, never a ground.</param>
     internal sealed record Read(IReadOnlyList<HuntingGround> Grounds, string? TravelJson, IReadOnlyDictionary<string, string> Refused, IReadOnlyList<string> Places);
 
-    /// <summary>Hands over the generated grounds' files. Called once by the host, before the grounds or the travel routes are first read: both are read once, so a later call throws.</summary>
+    /// <summary>Seeds the catalog once before its first read. Live changes use the session's validated reload.</summary>
     /// <param name="files">One entry a ground's folder.</param>
     public static void Supply(IReadOnlyList<GeneratedGroundFiles> files)
     {
@@ -125,15 +125,16 @@ public static partial class GeneratedGrounds
     }
 
     /// <summary>The generated grounds that are not usable, each with the named reason. A hunt order for one is refused with it.</summary>
-    public static IReadOnlyDictionary<string, string> Refused => Loaded.Value.Refused;
+    public static IReadOnlyDictionary<string, string> Refused => Current.Refused;
 
     /// <summary>Whether the host discovered any generated hunting grounds with valid proofs.</summary>
-    public static bool Available => Loaded.Value.Grounds.Count > 0;
+    public static bool Available => Current.Grounds.Count > 0;
 
-    internal static Read Current => Loaded.Value;
+    internal static GroundLibrary Library => Loaded.Value;
+    internal static Read Current => Library.Active.Generated;
 
     /// <summary>The quest places taken (docs/session.md section 217.8): their places and edges are in the travel routes, and no ground is made of them.</summary>
-    public static IReadOnlyList<string> Places => Loaded.Value.Places;
+    public static IReadOnlyList<string> Places => Current.Places;
 
     /// <summary>A quest place's proof: the overlay it is for, the refusals standing, and whether every leg of its way arrived.</summary>
     /// <param name="key">The place's key.</param>
@@ -297,7 +298,8 @@ public static partial class GeneratedGrounds
     /// <param name="madeBy">The command that made the ground, for a stale proof's refusal (<see cref="WalkCodeRefusal(JsonNode, string, bool)"/>); null: not known.</param>
     /// <param name="plateCrossings">The priced plates the dungeon's walk crossed (<c>--plate-crossing=priced</c>), or null for none: the proof then names them, and a run without that option refuses the ground.</param>
     /// <param name="recallOnly">The plates whose wall alone stops the walk back from the hold spot to the arrival, or null for none: the proof then names them, and a run without <c>--leave-by-recall=on</c> refuses the ground (<see cref="LeaveByRecall"/>).</param>
-    public static string ProofJson(string key, string profileJson, IEnumerable<string> refusals, bool? walkPassed, bool? wayInPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines, string? madeBy = null, IReadOnlyCollection<string>? plateCrossings = null, IReadOnlyCollection<string>? recallOnly = null)
+    /// <param name="travelJson">The exact overlay used for the way-in walk. Required for live replacement.</param>
+    public static string ProofJson(string key, string profileJson, IEnumerable<string> refusals, bool? walkPassed, bool? wayInPassed, IReadOnlyDictionary<string, string> cacheKey, IEnumerable<string> lines, string? madeBy = null, IReadOnlyCollection<string>? plateCrossings = null, IReadOnlyCollection<string>? recallOnly = null, string? travelJson = null)
     {
         var all = refusals.ToList();
         if (walkPassed != true)
@@ -322,6 +324,11 @@ public static partial class GeneratedGrounds
             ["cache_key"] = new JsonObject(cacheKey.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value))),
             ["lines"] = new JsonArray([.. lines.Select(l => (JsonNode)l)]),
         };
+        if (travelJson is not null)
+        {
+            proof["travel_sha256"] = Sha256(travelJson);
+        }
+
         if (plateCrossings is { Count: > 0 })
         {
             proof[PlateCrossingPrice.ProofField] = new JsonObject { ["option"] = $"{PlateCrossingPrice.Option}={PlateCrossingPrice.Priced}", ["plates"] = new JsonArray([.. plateCrossings.Order(StringComparer.Ordinal).Select(p => (JsonNode)p)]) };
@@ -439,7 +446,7 @@ public static partial class GeneratedGrounds
 
         try
         {
-            ground = GroundCatalog.Parse(key + ".json", profileJson) with { Generated = true, ProofPlateCrossings = ProofPlates(proof, PlateCrossingPrice.ProofField), ProofRecallPlates = ProofPlates(proof, LeaveByRecall.ProofField) };
+            ground = GroundCatalog.Parse(key + ".json", profileJson) with { Generated = true, ProfileVersion = Sha256(profileJson), ProofPlateCrossings = ProofPlates(proof, PlateCrossingPrice.ProofField), ProofRecallPlates = ProofPlates(proof, LeaveByRecall.ProofField) };
             return null;
         }
         catch (GroundProfileException e)
@@ -468,6 +475,11 @@ public static partial class GeneratedGrounds
             }
 
             var why = Check(f.Key, f.Profile!, f.Proof, out var ground);
+            if (why is null && JsonNode.Parse(f.Proof!)?["travel_sha256"] is { } hash &&
+                (f.Travel is null || hash is not JsonValue value || !value.TryGetValue<string>(out var digest) || digest != Sha256(f.Travel)))
+            {
+                why = "the travel overlay differs from the one used for the walk proof";
+            }
             string? withOverlay = null;
             if (why is null && merged is not null)
             {

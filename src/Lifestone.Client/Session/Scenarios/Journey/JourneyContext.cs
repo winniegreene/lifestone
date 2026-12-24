@@ -800,7 +800,7 @@ public sealed class JourneyContext
     private readonly IJourneyTravel _travel = null!;
 
     /// <summary>M6 4 F1 (4-R3): the grounds the travel reads to find the ground whose landblocks hold the body (<see cref="RungRoute.BodyGroundOf"/>); the catalog's by default, a test's own otherwise.</summary>
-    public IReadOnlyList<HuntingGround> Grounds { get; init; } = GroundCatalog.All;
+    public IReadOnlyList<HuntingGround> Grounds { get => field ?? GroundCatalog.All; init; }
 
     /// <summary>
     /// M6 4 F1 (4-R1): this context with <paramref name="ground"/> as its <see cref="Dungeon"/>, every other member the same (the same facts, travel and routes): the rung change out to a ground the journey's travel enters that is not the
@@ -872,7 +872,7 @@ public sealed class JourneyContext
     public HuntingGround Dungeon { get; init; } = GroundCatalog.Get(FightOptions.DefaultGround);
 
     /// <summary>The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own.</summary>
-    public TravelRoutes Routes { get; init; } = TravelRoutes.Default;
+    public TravelRoutes Routes { get => field ?? TravelRoutes.Default; init; }
 
     /// <summary>M6 5 Q2: the character's quest timers (<see cref="QuestTimers"/>), loaded once from <see cref="QuestStore"/> by <see cref="JourneyScenario.NewContext"/>; null when the host keeps none (then <see cref="CompleteQuest"/> keeps them in memory).</summary>
     public QuestTimers? Quests { get; init; }
