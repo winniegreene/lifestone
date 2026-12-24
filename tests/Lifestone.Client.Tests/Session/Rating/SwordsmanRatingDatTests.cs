@@ -1,11 +1,18 @@
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Vitals;
+using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Data.Dat;
+using Lifestone.Data.Magic;
 using Lifestone.Data.Tests;
+using Lifestone.Net.Messages;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Rating;
@@ -269,7 +276,41 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     [InlineData(60, 22506u, 22747u, "the hunt's group carries a 37.3 % chance of death even with healing")] // two Iron Spined Chitticks and a Reaper
     public void An_early_daily_is_judged_by_his_swing(int level, uint target, uint companion, string? refused)
     {
-        Assert.Equal(refused, Client.Session.Autopilot.DailyHuntReadiness.SwingRefusal(Him(level), Kind(target), companion == 0 ? null : Kind(companion), RatingTables.FromDats(fixture.Dats, string.Empty)));
+        Assert.Equal(refused, DailyHuntReadiness.SwingRefusal(Him(level), Kind(target), companion == 0 ? null : Kind(companion), RatingTables.FromDats(fixture.Dats, string.Empty)));
+    }
+
+    /// <summary>The whole question, as the pass at home asks it: no protection is asked of him by name, and what stands on him lasts the hunt, the bot's round and his own line on his armour alike.</summary>
+    [RequiresDatsFact]
+    public void An_early_daily_takes_him_while_what_stands_on_him_lasts_it()
+    {
+        var rig = new SwingRig(fixture.Dats);
+        rig.IsWhole(35);
+        var (state, spells, ledger) = (rig.State, SpellTableData.Load(fixture.Dats).Spells, new ArmourBuffLedger());
+        var desk = new RatingDesk(fixture.Dats, null, string.Empty, NullLogSink.Instance, (_, _) => throw new InvalidOperationException("no search here"), TimeProvider.System, (_, work) => { work(); return Task.CompletedTask; });
+        desk.MakeTables();
+        OutfitScoreDesk.For(state).Rating = desk;
+        var impenetrability = BuffProfiles.Swordsman.LineNamed("Impenetrability")!;
+        var cast = impenetrability.Spells[2].Id; // his plate holds II of itself, with no end
+        state.Self.Spellbook.IsKnown = true;
+        state.Self.Spellbook.Learn(cast);
+        state.Self.Qualities.Skills[MageTemplate.ItemEnchantment] = new SkillDesc(MageTemplate.ItemEnchantment, 100, 1, SkillRules.TrainedClass, 0, 0, 0, 0);
+        var cycle = new BuffCycle(new WorldActionRig().Api, state, spells, new BuffOptions(), NullLogSink.Instance, ledger, null, BuffProfiles.Swordsman);
+        var hunt = QuestCatalog.Get("massein-mosswart-kill-task").Level!.EarlyHunt! with { Health = 150 };
+        string? Refusal(double now) => DailyHuntReadiness.Refusal(hunt, state, cycle, now, spells, 0.9, DrudgeSkulker);
+        void OnHisArmour(double left)
+        {
+            foreach (var piece in state.Self.Inventory.Equipped.Where(e => e.Guid is not SwingRig.Sword))
+            {
+                ledger.RecordRemaining(piece.Guid, impenetrability.Name, cast, left, 0);
+            }
+        }
+
+        Assert.Null(Refusal(0));
+        Assert.Equal("he needs Strength Self to last another 22 minutes", Refusal(3600 - 1319));
+        OnHisArmour(1319);
+        Assert.Equal("he needs Impenetrability to last another 22 minutes", Refusal(0));
+        OnHisArmour(1320);
+        Assert.Null(Refusal(0));
     }
 
     /// <summary>An outfit's fast score rests one who swings by his stamina, which comes back twice as fast in peace (<c>GetStanceMod</c>), and by his kit for the health the fight left missing.</summary>

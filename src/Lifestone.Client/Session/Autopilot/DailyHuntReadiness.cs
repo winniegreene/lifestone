@@ -13,8 +13,8 @@ using Lifestone.Data.Magic;
 namespace Lifestone.Client.Session.Autopilot;
 
 /// <summary>
-/// Checks the character after spending and buffing, before accepting an early daily. One who casts needs the hunt's bolt and Heal Self; one who swings needs what the rating says of the swing in hand against the hunt's own
-/// creatures (docs/rating.md, "A swing").
+/// Checks the character after spending and buffing, before accepting an early daily. One who casts needs the hunt's bolt, Heal Self and its protections at the hunt's spell level. One who swings needs what the rating says of the
+/// swing in hand against the hunt's own creatures, with what stands on him lasting the hunt (docs/rating.md, "A swing").
 /// </summary>
 internal static class DailyHuntReadiness
 {
@@ -94,7 +94,7 @@ internal static class DailyHuntReadiness
             }
 
             // An unchecked early hunt reaches NotReady only after its timer, band and route pass.
-            if (call != DailyCall.NotReady || task.Quest.Level?.EarlyHunt is not { } hunt) continue;
+            if (call != DailyCall.NotReady || task.Quest.Level?.EarlyHunt is not { } hunt || Swings(state)) continue;
             if (hunt.CompanionWcid is not null && opens > level + 1) continue;
             foreach (var line in Missing(hunt, state, spells, ladder.RequiredCastChance()))
             {
@@ -159,9 +159,9 @@ internal static class DailyHuntReadiness
             return $"{who} needs a reliable {name} {ScrivenerLearnPlan.Numeral(hunt.SpellLevel)} or higher";
         }
 
-        return ProtectionRefusal(hunt, cycle, now, who) ??
-            (Swings(state) ? SwingRefusal(state, now, target, hunt.CompanionWcid)
-                : hunt.CompanionWcid is { } companion ? MixedRefusal(state, now, target, companion) : null);
+        return Swings(state)
+            ? LastingRefusal(hunt, state, cycle, now, spells) ?? SwingRefusal(state, now, target, hunt.CompanionWcid)
+            : ProtectionRefusal(hunt, cycle, now, who) ?? (hunt.CompanionWcid is { } companion ? MixedRefusal(state, now, target, companion) : null);
     }
 
     private static string? SwingRefusal(GameState state, double now, uint? target, uint? companion) =>
@@ -232,12 +232,42 @@ internal static class DailyHuntReadiness
                 return $"{who} needs {name} {ScrivenerLearnPlan.Numeral(hunt.SpellLevel)} or higher in effect";
             }
 
-            if (double.IsNaN(line.Remaining) || line.Remaining < hunt.ProtectionSeconds)
+            if (EndsEarly(hunt, line.Remaining))
             {
-                return string.Create(CultureInfo.InvariantCulture, $"{who} needs {name} to last another {Math.Ceiling(hunt.ProtectionSeconds / 60.0)} minutes");
+                return Lasting(hunt, name, who);
             }
         }
 
         return null;
     }
+
+    /// <summary>One who swings is asked for no protection by name: his own pass casts only what takes something off a blow, and the rating counts what stands on him, his own lines and the buff bot's alike. All of it must last.</summary>
+    private static string? LastingRefusal(EarlyHunt hunt, GameState state, BuffCycle cycle, double now, IReadOnlyDictionary<uint, SpellInfo> spells)
+    {
+        var lines = new List<BuffCycle.LineState>();
+        cycle.ReadLines(now, lines); // the lines he knows, those on his armour among them
+        var who = state.Policy.Role.Pronoun;
+        foreach (var line in lines)
+        {
+            if (line.Active && EndsEarly(hunt, line.Remaining))
+            {
+                return Lasting(hunt, line.Line.Name, who);
+            }
+        }
+
+        foreach (var line in state.Policy.Role.Buffs.Lines)
+        {
+            if (spells.TryGetValue(line.Spells[0].Id, out var spell) && EffectRules.TryInEffectOf(state.Self.Qualities, spell.Category, now, out var on) && EndsEarly(hunt, on.RemainingSeconds(now)))
+            {
+                return Lasting(hunt, line.Name, who);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool EndsEarly(EarlyHunt hunt, double left) => double.IsNaN(left) || left < hunt.ProtectionSeconds;
+
+    private static string Lasting(EarlyHunt hunt, string line, string who) =>
+        string.Create(CultureInfo.InvariantCulture, $"{who} needs {line} to last another {Math.Ceiling(hunt.ProtectionSeconds / 60.0)} minutes");
 }

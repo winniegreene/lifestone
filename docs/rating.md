@@ -2382,6 +2382,11 @@ His is read again whenever his buffs or what is in his hands change, since both 
 buff bot's round a Goldenback Tusker (235) is no wall to him at 12, and without a buff it is one. While his hands hold no
 weapon the server has shown, no kind is read and what was read before stands.
 
+**An early daily** asks him for the health and the full set of read armour it asks of a mage, and for no spell by name. His
+own pass casts only what takes something off a blow, so it never has all of a mage's protections up. The rating of the
+hunt's group decides, and everything it counts on him has to last the hunt, his own lines and the buff bot's. No scroll is
+bought for it. Massein's Mosswart Townsfolk (35389) may hold armour, so it has no figure and the answer is no.
+
 | TODO | What is missing |
 |---|---|
 | `rating-swing-gear` | The armour, the shield or the item for its Melee Defense that a build of the kind may hold. |
