@@ -94,7 +94,7 @@ public sealed class BlowFactorTests
         Assert.Equal(before - (Mod(120 + 50) * Mod(24)), blow.OnHim(Row("Armor Self", 2))!.Value, 1e-6);
         Assert.Equal(before - (before * 0.8), blow.OnHim(Row("Bludgeon Protection Self", 2))!.Value, 1e-6);
         Assert.Equal(0, blow.OnHim(Row("Cold Protection Self", 2)));
-        Assert.Null(blow.OnHim(Row("Mana Renewal Self", 2)));
+        Assert.Null(blow.OnHim(Row("Regeneration Self", 2)));
 
         EnchantmentDesc Row(string line, int level)
         {

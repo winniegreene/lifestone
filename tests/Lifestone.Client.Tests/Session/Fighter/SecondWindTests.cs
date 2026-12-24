@@ -81,6 +81,32 @@ public sealed class SecondWindTests
         }
     }
 
+    /// <summary>A walk that halts the keeper in the middle: the cast in flight finishes, his hands come back, and no kit is used for it. One whose hunt is gone altogether is over, and the watch over his hands gives them back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_move_its_caller_ends_leaves_no_hand_open(bool hunt)
+    {
+        var rig = new WindRig(hunt, [WindRig.First]);
+        Assert.True(rig.Run(() => rig.Casts.Count > 0));
+        if (hunt)
+        {
+            rig.Instead = static _ => { };
+            Assert.True(rig.Run(() => rig.Wind.Dropped(rig.P.Now), 5) && !rig.Wind.Holds(rig.P.Now));
+            rig.Wind.Stop(rig.P.View, rig.P.Now, "its caller is gone");
+            Assert.True(HandsAside.Of(rig.P.State).Left);
+        }
+        else
+        {
+            _ = rig.Keeper!.Halt(rig.P.Now, "a creature came");
+            Assert.True(rig.Run(() => rig.Wind.Moves > 0, 20));
+            Assert.True(rig.HandsFull && !rig.Keeper.Busy);
+        }
+
+        Assert.Equal((1, 0), (rig.Wind.Moves, rig.KitsUsed));
+        Assert.True(OwnHealthSpent.TryLevels(rig.P.View, out var read, out _) && read == WindRig.Health);
+    }
+
     /// <summary>A sword or a shield that the server does not let go of: nothing is cast, his hands are as they were, he rests, and the next try waits.</summary>
     [Theory]
     [InlineData(true, true)]

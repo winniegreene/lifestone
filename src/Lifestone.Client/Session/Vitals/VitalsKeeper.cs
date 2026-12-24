@@ -1044,7 +1044,7 @@ public sealed partial class VitalsKeeper
     // Its stamina by the one rule for the ways he has (StaminaWays); null with nothing but the rest
     private VitalsKeeperState? FieldStaminaWay(double now, uint s, uint sMax, uint until, uint hMax, bool mayRest, string at)
     {
-        if (!_session.State.Policy.StaminaFromHealth)
+        if (!SecondWind.On(_session.State.Policy))
         {
             return FieldStaminaStep(now, s, sMax);
         }

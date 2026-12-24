@@ -1,9 +1,10 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
 
-/// <summary>The settings file's <c>stamina_from_health</c>: a role that casts nothing in the field turns health into stamina until its file says off (<see cref="CharacterPolicy.StaminaFromHealth"/>).</summary>
+/// <summary>The settings file's <c>stamina_from_health</c>: a role that casts nothing in the field turns health into stamina until its file says off (<see cref="SecondWind.On"/>).</summary>
 public sealed class StaminaFromHealthKeyTests
 {
     private const string Without = "[Settings]\nplays_as = fighter\n";
@@ -20,7 +21,7 @@ public sealed class StaminaFromHealthKeyTests
         var read = AutopilotSettingsFile.Parse($"[Settings]\nplays_as = {playsAs}\n{(word is null ? string.Empty : $"stamina_from_health = {word}\n")}");
 
         Assert.Empty(read.Problems);
-        Assert.Equal(does, CharacterPolicy.Of(read.Settings).StaminaFromHealth);
+        Assert.Equal(does, SecondWind.On(CharacterPolicy.Of(read.Settings)));
     }
 
     [Fact]

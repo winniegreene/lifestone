@@ -60,7 +60,7 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>fight_group_rule</c> key: <c>on</c> or <c>off</c>, whether a role that swings asks the group rule before it goes to a creature (<see cref="Fighter.SwingFigures.AsksGroupRule"/>).</summary>
     public const string FightGroupRuleKey = "fight_group_rule";
 
-    /// <summary>The <c>stamina_from_health</c> key: <c>on</c> or <c>off</c>, whether a role that casts nothing in the field turns health into stamina and heals itself (<see cref="Mage.CharacterPolicy.StaminaFromHealth"/>).</summary>
+    /// <summary>The <c>stamina_from_health</c> key: <c>on</c> or <c>off</c>, whether a role that casts nothing in the field turns health into stamina and heals itself (<see cref="Fighter.SwingFigures.StaminaFromHealth"/>).</summary>
     public const string StaminaFromHealthKey = "stamina_from_health";
 
     /// <summary>The word for the role's own round, and its own figure.</summary>

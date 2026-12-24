@@ -129,6 +129,13 @@ public sealed class SecondWind
         return PerSession.GetValue(state, static _ => new SecondWind());
     }
 
+    /// <summary>True for a role that casts nothing in the field, until its file's <c>stamina_from_health</c> says off.</summary>
+    public static bool On(CharacterPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        return !policy.Role.CastsInTheField && policy.Swings.StaminaFromHealth;
+    }
+
     /// <summary>True while a caller steps the move: his hands are its own until it ends.</summary>
     public bool Holds(double now) => _stage != Stage.None && now - _steppedAt < LeftSeconds;
 
@@ -187,7 +194,7 @@ public sealed class SecondWind
     public WindRead Look(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (!session.State.Policy.StaminaFromHealth)
+        if (!On(session.State.Policy))
         {
             return default;
         }
@@ -226,7 +233,7 @@ public sealed class SecondWind
     public StaminaSpell InFight(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, double now)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (!session.State.Policy.StaminaFromHealth)
+        if (!On(session.State.Policy))
         {
             return default;
         }
@@ -277,7 +284,9 @@ public sealed class SecondWind
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out _healthFrom, out var healthMax);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out _staminaFrom, out var staminaMax);
         q.TryGetVitalLevels(MageTemplate.MaxMana, out _manaFrom, out _);
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{goal.Place}: the spell at stamina {_staminaFrom} of {staminaMax}, health {_healthFrom} of {healthMax}, mana {_manaFrom}: {pick.Level.Info.Name} takes {pick.Takes} health and gives {pick.Gives} stamina, chance {pick.Level.Chance:0.00}, {pick.Mana:0.#} mana, {pick.Seconds:0.0} s with its heal, {pick.Saves:0.0} s less than a rest; on to stamina {goal.Stamina}, health {goal.Health}"));
+        var worth = goal.InFight ? string.Create(CultureInfo.InvariantCulture, $"{pick.Seconds:0.0} s without his shield, {pick.Saves:0.0} stamina for each")
+            : string.Create(CultureInfo.InvariantCulture, $"{pick.Seconds:0.0} s with its heal, {pick.Saves:0.0} s less than a rest; on to stamina {goal.Stamina}, health {goal.Health}");
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{goal.Place}: the spell at stamina {_staminaFrom} of {staminaMax}, health {_healthFrom} of {healthMax}, mana {_manaFrom}: {pick.Level.Info.Name} takes {pick.Takes} health and gives {pick.Gives} stamina, chance {pick.Level.Chance:0.00}, {pick.Mana:0.#} mana, {worth}"));
         _cast ??= new CastAttempt(session.Actions, state, _log, _spells);
         _swap ??= CasterSwap.For(session.Actions, state, null, _log);
         if (_swap is null)
@@ -405,7 +414,8 @@ public sealed class SecondWind
         if (_cast is { IsRunning: true })
         {
             _cast.Stop(why, now);
-            Own(session).Ends(0, 0);
+            _ = session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
+            Own(session).Leaves(health);
         }
 
         HandsAside.Of(session.State).Left |= HandsAside.Open(session.State);

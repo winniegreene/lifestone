@@ -73,5 +73,8 @@ public sealed class OwnHealthSpent
         }
     }
 
+    /// <summary>The cast in flight is followed no more: what his health fell since it began is what it took.</summary>
+    internal void Leaves(uint health) => Ends(InFlight(health), health);
+
     private uint InFlight(uint health) => _takes == 0 || health >= _from ? 0 : Math.Min(_from - health, _takes);
 }
