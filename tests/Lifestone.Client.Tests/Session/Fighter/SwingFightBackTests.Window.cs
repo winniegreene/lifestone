@@ -93,24 +93,51 @@ public sealed partial class SwingFightBackTests
 
     /// <summary>It goes off, slower than he runs: each metre nearer is worth another try, however long the way.</summary>
     [Theory]
-    [InlineData(Host.Trip)]
-    [InlineData(Host.Quest)]
-    public void One_he_comes_nearer_to_is_not_run_past(Host host)
+    [InlineData(Host.Trip, false)]
+    [InlineData(Host.Quest, false)]
+    [InlineData(Host.Trip, true)] // he had walked up to it once and swung at it: the way after it begins anew
+    [InlineData(Host.Quest, true)]
+    public void One_he_comes_nearer_to_is_not_run_past(Host host, bool again)
     {
         const float MetresAFrame = 0.165f; // 3.3 m a second, and he runs 4
-        using var rig = StoppedBy(host);
+        using var rig = !again ? StoppedBy(host) : On(host, r =>
+        {
+            Slave(r, First, 0, east: Off(host), health: 200);
+            r.AttacksPlayer(First);
+            r.Follows(First, "the far end");
+        });
+        Until(rig, () => rig.Swings == (again ? 1 : 0));
+        Assert.Equal(again, rig.Logged("step for a line: to swing at 'Tusker Slave'"));
         StandsAt(rig, First, FarOff);
-        var began = rig.Now;
+        var (began, asked) = (rig.Now, rig.Attacks.Count);
         Until(rig, () =>
         {
             rig.MoveCreature(First, new Vector3(0, MetresAFrame, 0));
-            return rig.Attacks.Count > 0 || rig.Logged("runs past");
+            return rig.Attacks.Count > asked || rig.Logged("runs past");
         });
 
         Assert.False(rig.Logged("runs past"), rig.Tail(60));
         Assert.True(rig.Now - began > Skirmish.FightBackDecisionSeconds, $"he was there after {rig.Now - began:0.0} s");
         Plays(rig, host);
         Assert.Equal(1, rig.Kills);
+    }
+
+    /// <summary>Something in the way to one that stands holds him: he runs past it when the window is over, and not only at the bound of a step for a line.</summary>
+    [Theory]
+    [InlineData(Host.Trip)]
+    [InlineData(Host.Quest)]
+    public void One_on_the_way_to_which_he_is_stuck_has_ten_seconds_too(Host host)
+    {
+        using var rig = StoppedBy(host);
+        StandsAt(rig, First, FarOff);
+        rig.Road.Stuck = true;
+        var began = rig.Now;
+
+        Until(rig, () => rig.Logged("runs past"));
+
+        Assert.InRange(rig.Now - began, Skirmish.FightBackDecisionSeconds, Skirmish.LineStepSeconds);
+        rig.Road.Stuck = false;
+        Plays(rig, host);
     }
 
     /// <summary>The survival layer holds the station for heals that take longer than the window, and longer than a step for a line may, and tells it so.</summary>
@@ -136,18 +163,15 @@ public sealed partial class SwingFightBackTests
 
     /// <summary>The server never answers his use of a thing, so he is busy for longer than the window (<c>ActionPolicy.UseSeconds</c>). One in his reach is not run past for that.</summary>
     [Theory]
-    [InlineData(Host.Trip, false)]
-    [InlineData(Host.Trip, true)] // he had swung at it before
-    [InlineData(Host.Quest, true)]
-    [InlineData(Host.Station, true)]
-    public void The_seconds_he_is_busy_with_one_in_his_reach_are_no_part_of_the_window(Host host, bool swungAt)
+    [MemberData(nameof(Hosts))]
+    public void The_seconds_he_is_busy_with_one_in_his_reach_are_no_part_of_the_window(Host host)
     {
-        using var rig = StoppedBy(host, health: 200);
-        Until(rig, () => !swungAt || rig.Swings == 1);
+        using var rig = StoppedBy(host);
         rig.Server.UseHook = static _ => true;
         _ = rig.Session.Actions.Use(rig.Fighter.Items.First(i => i.Kind.Wcid == FighterKit.PotionWcid).Guid, ActionSource.Host);
         rig.Run(1.5 * Skirmish.FightBackDecisionSeconds);
         Assert.NotNull(rig.Session.Actions.BusyReason);
+        Assert.Empty(rig.Attacks);
 
         Plays(rig, host);
 

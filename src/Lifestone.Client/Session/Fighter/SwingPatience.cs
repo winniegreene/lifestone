@@ -1,7 +1,7 @@
 namespace Lifestone.Client.Session.Fighter;
 
 /// <summary>
-/// How long a fight has gone after each creature in vain: the seconds in which he was turned to one out of his reach and came no nearer to it, since the server last took a swing at it up. docs/hazzard.md, "How he fights".
+/// How long a fight has gone after each creature in vain: the seconds in which he was turned to one out of his reach and came no nearer to it, since the server last took up a swing at it. docs/hazzard.md, "How he fights".
 /// </summary>
 internal sealed class SwingPatience
 {

@@ -232,7 +232,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     /// </summary>
     private void ReleaseSwingable()
     {
-        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        if (_left.Count > 0 && S.State.Policy.Role.Attack == RoleAttack.Swing)
         {
             ReleaseLeft();
         }
