@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -28,14 +27,8 @@ internal sealed record WrenGreen(uint Owner, uint Wren, uint Target, uint Wcid, 
 
     // ACE RecipeManager.GetNewRecipe (5202), GetMaterialMod, TinkeringDifficulty and
     // GetTinkerChance. Ordinary improvements use the full skill chance, without the imbue divisor.
-    internal static double Chance(int skill, int work, float bag, int slot)
-    {
-        if (skill <= 0 || work is < 1 or > 10 || bag is not (>= 1 and <= 10) || slot is not (2 or 3)) return 0;
-        const float modifier = 12;
-        var difficulty = (int)Math.Floor((modifier * 5 + work * modifier * 2 - bag * (bag >= work ? 2 : 1) * modifier / 5)
-            * (slot == 2 ? 1.1f : 1.3f));
-        return ManaConversionModel.SkillChance(skill, difficulty);
-    }
+    internal static double Chance(int skill, int work, float bag, int slot) =>
+        slot is 2 or 3 ? WrenFollowups.Chance(skill, work, bag, slot, Material) : 0;
 
     internal uint Bag(int slot) => slot switch { 2 => FirstBag, 3 => SecondBag, _ => 0 };
 

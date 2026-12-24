@@ -38,6 +38,120 @@ public sealed class WrenWorkshopTests : IDisposable
     public void Dispose() => WrenOffice.Supply(null);
 
     private static readonly WrenGreen Order = new(1, 2, 101, 31823, 6, 4, 201, 202, 0.99899, 0.99737);
+    private static WrenStorage.Bag Bag(uint id, string name, float work = 8) =>
+        new(id, SalvageMaterials.ByName(name)!, work);
+
+    [Theory]
+    [InlineData(1, 9)]
+    [InlineData(3, 5)]
+    [InlineData(5, 3)]
+    [InlineData(6, 2)]
+    [InlineData(8, 1)]
+    [InlineData(10, 0)]
+    public void Auto_depth_counts_the_imbue_and_compares_every_remaining_slot(int work, int depth)
+    {
+        var bags = Enumerable.Range(1, 12).Select(i => Bag((uint)i, "Green Garnet"));
+        var plan = WrenFollowups.Choose(bags, 411, work, 1, 1, null, 4, 7, null);
+        Assert.Equal(depth, plan?.Count ?? 0);
+        if (plan != null) Assert.True(plan.Survival >= 0.99 && plan.Expected > 1);
+    }
+
+    [Fact]
+    public void Auto_uses_real_bags_and_the_whole_series_risk_even_after_returning_to_the_planner()
+    {
+        var first = Bag(201, "Green Garnet", 170f / 21);
+        var second = Bag(202, "Green Garnet", 8.25f);
+        var plan = WrenFollowups.Choose([second, first, first, Bag(203, "Steel"), Bag(204, "Green Garnet", 7.99f)],
+            411, 6, 1, 1, null, 4, 7, null)!;
+        Assert.Equal(2, plan.Count);
+        Assert.Equal(first, plan.First);
+        var last = WrenFollowups.Choose([second], 411, 6, 2, plan.Chance, null, 5, 7, null)!;
+        Assert.Equal(1, last.Count);
+        Assert.Equal(plan.Survival, last.Survival, 10);
+        Assert.Null(WrenFollowups.Choose([second], 411, 6, 2, 0.991, null, 5, 7, null));
+        Assert.Null(WrenFollowups.Choose([second], 411, 6, 1, 1, null, null, 7, null));
+        Assert.Null(WrenFollowups.Choose([second], 411, 6, 10, 1, null, 4, 7, null));
+        // The risk cap alone is insufficient when the marginal gain is small.
+        Assert.Null(WrenFollowups.Choose([first], 335, 6, 1, 1, null, 8, 7, null));
+    }
+
+    [Fact]
+    public void An_outstanding_explicit_order_reserves_its_bags_and_one_opal_is_enough_per_caster()
+    {
+        WrenStorage.Bag[] bags = [Bag(201, "Green Garnet"), Bag(202, "Green Garnet"), Bag(203, "Green Garnet"), Bag(204, "Opal")];
+        var opal = new WrenHistory.Roll(DateTimeOffset.UnixEpoch, 102, "Staff", 4, "Opal", 8, 411, 0.999, "success", Slot: 2);
+        var last = opal with { Target = Order.Target, Material = "Green Garnet", Slot = 3 };
+        Assert.Equal(203u, Assert.Single(WrenFollowups.Available(bags, Order, [opal], 102)).Guid);
+        Assert.Equal(2, WrenFollowups.Available(bags, Order, [opal], 103).Count());
+        Assert.Equal(3, WrenFollowups.Available(bags, Order, [opal, last], 102).Count());
+    }
+
+    [Fact]
+    public void Only_one_opal_is_valued_and_only_with_real_cast_savings()
+    {
+        var spell = new WrenFollowups.Casting(1, 101, 250, 30, 250, 1.4, 0.05);
+        WrenStorage.Bag[] bags = [Bag(1, "Opal"), Bag(2, "Opal"), Bag(3, "Steel")];
+        Assert.True(spell.OpalFactor(7) > 1);
+        Assert.Null(WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, null));
+        Assert.Null(WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, spell with { Skill = 0 }));
+        var plan = WrenFollowups.Choose(bags, 500, 4, 1, 1, null, null, 7, spell)!;
+        Assert.Equal(1, plan.Count);
+        Assert.Equal("Opal", plan.First.Material.Name);
+        Assert.Equal(2, WrenFollowups.Choose([.. bags, Bag(4, "Green Garnet")], 500, 4, 1, 1, null, 4, 7, spell)?.Count);
+        Assert.Equal("Steel", WrenFollowups.Choose(bags, 500, 4, 1, 1, 200, null, 0, null)?.First.Material.Name);
+    }
+
+    [Fact]
+    public void Steel_requires_enchantable_armor_and_proof_of_the_intrinsic_level_change()
+    {
+        static Appraisal Armor(int level, int count, int resist = 0) => SelfEquipTests.Appraised(101,
+            new() { [28] = level, [105] = 5, [171] = count, [179] = 1024, [36] = resist });
+        Assert.True(WrenFollowups.SteelTarget(2, 0, Armor(200, 1)));
+        Assert.True(WrenFollowups.SteelTarget(4, 0x20, Armor(200, 1)));
+        Assert.False(WrenFollowups.SteelTarget(4, 0x21, Armor(200, 1)));
+        Assert.False(WrenFollowups.SteelTarget(2, 0, Armor(200, 1, 9999)));
+        var imbue = new WrenHistory.Roll(DateTimeOffset.UnixEpoch, 101, "Sleeves", 5, "Peridot", 7, 401,
+            0.31, "unconfirmed", AutoWcid: 42);
+        var steel = imbue with { Material = "Steel", BagWork = 8, Slot = 2, ExpectedArmor = 220, Chance = 0.995 };
+        Assert.True(WrenHistory.Begin(1, imbue));
+        Assert.False(WrenHistory.Begin(1, steel));
+        WrenHistory.Resolve(1, 101, false, Armor(200, 1));
+        Assert.False(WrenHistory.Begin(1, steel with { AutoWcid = 43 }));
+        Assert.False(WrenHistory.Begin(1, steel with { Material = "Green Garnet", ExpectedFire = 5 }));
+        Assert.True(WrenHistory.Begin(1, steel));
+        WrenHistory.Resolve(1, 101, false, Armor(200, 2));
+        Assert.Equal("unconfirmed", WrenHistory.Read(1)![1].Outcome);
+        WrenHistory.Resolve(1, 101, false, Armor(220, 2));
+        Assert.Equal("success", WrenHistory.Read(1)![1].Outcome);
+        Assert.False(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.994 }));
+        Assert.True(WrenHistory.Begin(1, steel with { Slot = 3, ExpectedArmor = 240, Chance = 0.999 }));
+        WrenHistory.Resolve(1, 101, true);
+        Assert.False(WrenHistory.Begin(1, steel with { Slot = 4, ExpectedArmor = 260, Chance = 0.999 }));
+    }
+
+    [Fact]
+    public void Mixed_caster_history_is_replay_safe_and_legacy_and_worn_jobs_are_excluded()
+    {
+        var original = new WrenHistory.Roll(DateTimeOffset.UnixEpoch, 101, "Baton", 6, "Red Garnet", 7, 449,
+            0.33, "success", AutoWcid: 31823);
+        Assert.Equal(1, WrenHistory.Survival([original], 31823, 6, 1, true));
+        Assert.Equal(0, WrenHistory.Survival([original with { AutoWcid = 0 }], 31823, 6, 1, true));
+        Assert.Equal(0, WrenHistory.Survival([original with { Material = "Foolproof Peridot" }], 31823, 6, 1, false));
+        Assert.True(WrenHistory.Begin(1, original));
+        var opal = original with { Material = "Opal", Outcome = "unconfirmed", Slot = 2, ExpectedMana = 8, Chance = 0.998 };
+        Assert.True(WrenHistory.Begin(1, opal));
+        WrenHistory.Resolve(1, 101, false, Baton(2, 1.04));
+        Assert.Equal("unconfirmed", WrenHistory.Read(1)![1].Outcome);
+        WrenHistory.Resolve(1, 101, false, SelfEquipTests.Appraised(101,
+            new() { [105] = 6, [171] = 2, [179] = 512 }, new() { [144] = 0.08 }));
+        Assert.Equal("success", WrenHistory.Read(1)![1].Outcome);
+        Assert.False(WrenHistory.Begin(1, opal with { Slot = 3, ExpectedMana = 9 }));
+        var green = opal with { Slot = 3, Material = "Green Garnet", ExpectedFire = 5, ExpectedMana = null };
+        Assert.True(WrenHistory.Begin(1, green));
+        WrenHistory.Resolve(1, 101, false, Baton(3, 1.05));
+        Assert.False(WrenHistory.Begin(1, green));
+        Assert.True(WrenHistory.Begin(1, green with { Slot = 4, ExpectedFire = 6 }));
+    }
     private static Appraisal Baton(int count, double bonus, int effect = 512) =>
         SelfEquipTests.Appraised(101, new() { [45] = 16, [105] = 6, [171] = count, [179] = effect },
             new() { [AppraisalIds.ElementalDamageMod] = bonus });

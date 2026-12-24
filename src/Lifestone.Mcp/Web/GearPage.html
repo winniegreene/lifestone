@@ -1608,14 +1608,17 @@ function tinkerHistory(attempts) {
   const rows = [...attempts].reverse().map(r => {
     const fire = r.material === "Red Garnet";
     const green = r.material === "Green Garnet";
+    const opal = r.material === "Opal";
+    const improvement = green ? "+1% fire damage" : opal ? "+1% mana conversion" : r.material === "Steel" ? "+20 armor level" : null;
     const result = r.outcome === "success" ? el("strong", { class: "good" }, "Success")
       : r.outcome === "destroyed" ? el("strong", { class: "bad" }, "Destroyed") : el("span", { class: "muted" }, "Unconfirmed");
     const id = Number.isInteger(r.target) ? "0x" + r.target.toString(16).toUpperCase().padStart(8, "0") : "";
     return [el("div", {}, r.item, small(when(r.at_utc) + (id ? " · " + id : ""))),
-      el("div", {}, green ? "+1% fire damage · #" + r.slot : fire ? "Fire Rending" : "Melee Defense", small(r.material)),
+      el("div", {}, improvement ? improvement + " · #" + r.slot : fire ? "Fire Rending" : "Melee Defense", small(r.material)),
       num(r.item_work), decimal(r.bag_work),
-      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(green ? "Magic Item" : fire ? "Weapon" : "Armor")),
-      percent(r.chance), result];
+      el("div", {}, num(r.skill) + (r.reconstructed ? "*" : ""), small(green || opal ? "Magic Item" : fire ? "Weapon" : "Armor")),
+      r.planned_through ? el("div", {}, percent(r.chance), small(percent(r.series_survival) + " survival through #" + r.planned_through))
+        : percent(r.chance), result];
   });
   const heads = ["Item", "Tinker", "Item work", "Bag work", "Skill", "Odds", "Result"];
   section.append(table(heads.map((t, i) => ({ t, n: i >= 2 && i <= 5 })), rows));

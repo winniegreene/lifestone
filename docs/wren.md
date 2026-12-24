@@ -36,7 +36,7 @@ At Koji's stop, Qwinnie gives Wren full bags. She keeps overflow and partial bag
 
 Wren checks the server’s crafting message for her own failed roll and verifies that both the salvage and the target have left her inventory. Qwinnie closes that exact job on the next check. If an outcome is unclear, she keeps the request open for a late return. Only the visit that began the transfer waits for it. Later visits check the result and continue to Koji immediately.
 
-Only a spare selected by GearKeep may receive ordinary peridot. A worn piece needs foolproof peridot in Wren's inventory. Ordinary steel stays in storage. ACE's RecipeManager.GetTinkerChance uses SkillCheck.GetSkillChance and ShowDialog rounds the percentage. A rounded display cannot guarantee success. The allowlist comes from RecipeManager.foolproofTinkers and the world weenie for rare foolproof peridot (30101). World recipes 4435 and 8016 have zero difficulty, so RecipeManager.HandleRecipe bypasses Proficiency.OnSuccessUse.
+Only a spare selected by GearKeep may receive ordinary peridot. A worn piece needs foolproof peridot in Wren's inventory and goes back without any risky follow-ups. ACE's RecipeManager.GetTinkerChance uses SkillCheck.GetSkillChance and ShowDialog rounds the percentage. A rounded display cannot guarantee success. The allowlist comes from RecipeManager.foolproofTinkers and the world weenie for rare foolproof peridot (30101). World recipes 4435 and 8016 have zero difficulty, so RecipeManager.HandleRecipe bypasses Proficiency.OnSuccessUse.
 
 ### Attempt history
 
@@ -87,7 +87,23 @@ Wren needs a full Red Garnet bag, a verified spare and all three buffs. Qwinnie 
 
 Fire Rending applies to fire spells even on a plain caster. The resistance multiplier is base War Magic divided by 144, bounded between 1 and 2.5. The highest of rending, fixed cleaving and target vulnerability wins. The target-independent gear score assumes no existing vulnerability. At 288 base War Magic a +3% Fire Sceptre with Fire Rending therefore gives 2.06 times a plain caster's fire damage against an otherwise identical unvulned target.
 
-## Green Garnet follow-ups
+## Automatic follow-ups
+
+After a new spare wins Fire Rending or Melee Defense, Wren checks the result before giving it back. She compares stopping now with using as many of the remaining nine slots as her stock allows. She only uses full bags with workmanship at least 8. The workshop sets a **1% maximum combined risk of losing the imbued item** across all follow-ups. The original imbue is already won and is excluded from this risk. Earlier successful follow-ups still count against the limit after a reconnect.
+
+| Newly imbued spare | Improvements Wren considers | How she estimates the benefit |
+| --- | --- | --- |
+| Fire caster | Green Garnet for +1 percentage point of fire damage per bag | Relative change in its fire multiplier, including Qwinnie's known Spirit Drinker |
+| Fire Rending caster, including a neutral base | Up to one Opal for +1 percentage point of Mana Conversion | Extra casts per mana bar from Qwinnie's fire bolt, Mana Conversion skill and Hermetic Link, using ManaConversionModel.ExpectedCost |
+| Armor with Melee Defense | Steel for +20 armor level per bag | Ratio of damage factors before and after, using ArmorReport.FactorOf on the piece's own armor level at neutral protection |
+
+Armor gain is local to the covered part. It estimates the value of improving a piece already selected by Qwinnie's outfit review. For a caster the two factors multiply to give relative fire damage per mana bar. If the bolt or skill is unknown Wren skips Opal. She tries each possible placement of the Opal among the Green Garnets. For each depth she takes the strongest available bags of the same material and saves the highest workmanship for later slots. She chooses the largest benefit factor times the probability of surviving the proposed rolls. Stopping scores 1 and a destruction scores 0.
+
+Wren changes her work clothes for the relevant skill, checks her live odds and logs the selected depth. Each roll requires a fresh appraisal showing the correct imbue, tinker count and increased intrinsic stat before she plans again. An unresolved result stops the sequence. Wren's page shows each roll's chance and the estimated survival through the planned slot at that moment. Old items, explicit orders and worn armor do not enter this process. Bags named in an outstanding explicit order stay reserved.
+
+ACE `RecipeManager.GetTinkerChance`, `GetMaterialMod` and `TinkeringDifficulty` give ten slots and material modifiers 12 for Steel and Green Garnet, 11 for Opal. Mutations 0x38000011, 0x3800004B and 0x3800002E give the respective increments. `RecipeManager_New.GetNewRecipe` and `WorldObject.IsEnchantable` restrict Steel to enchantable armor and single-extremity clothing with an armor level. The risk budget, bag threshold and one-Opal allowance are workshop policy.
+
+## Explicit Green Garnet follow-ups
 
 A paired climb can request two ordinary improvements to a fire caster that Wren successfully imbued. Place a JSON record named `green-<Qwinnie GUID in decimal>` in the pairing directory before a paired resume. Both clients need the follow-up build. The fields are case sensitive.
 
