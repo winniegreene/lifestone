@@ -23,10 +23,9 @@ internal sealed partial class Skirmish
     private readonly SwingHand _hand = new(host.Context.Log, FightScenario.LogCategory);
     private readonly FieldStamina _stamina = new(host.Context.Log, FightScenario.LogCategory);
     private SwingSide? _swingSide;
+    private SwingPatience _patience = new();
     private (uint Guid, string Name)? _fell;
-    private (uint Guid, double At) _swungAt;
     private uint _told; // the attacker the player was told of last
-    private bool _askedAfresh; // the server did not answer a run, and peace ended it: the next one is a new try
 
     /// <summary>The run of a session's last fight-back, for <see cref="Drop"/>.</summary>
     private static readonly ConditionalWeakTable<IGameSessionView, SwingRun> LastRun = [];
@@ -58,7 +57,7 @@ internal sealed partial class Skirmish
 
         _swingSide ??= new SwingSide(S.Dats, Context.Log);
         _stamina.BeginFight();
-        (_fell, _swungAt, _askedAfresh, _told) = (null, default, false, 0);
+        (_patience, _fell, _told) = (new SwingPatience(), null, 0);
         Drop(S);
         var run = new SwingRun(S, Context.Log);
         LastRun.AddOrUpdate(S, run);
@@ -82,6 +81,10 @@ internal sealed partial class Skirmish
         _fell = null;
         return fell;
     }
+
+    /// <summary>True when he has gone after <paramref name="guid"/>, to which he is turned, in vain for <see cref="FightBackDecisionSeconds"/>. What he gives another attacker or a heal is not counted.</summary>
+    private bool InVain(uint guid) =>
+        _patience.Look(guid, SwingReachOf(guid).InReach ? double.NaN : PlanarMetres(guid, double.NaN), S.Clock.Now - host.HeldSeconds) > FightBackDecisionSeconds;
 
     /// <summary>Whether the server would swing at <paramref name="guid"/> from where he stands, and the swing would not carry him where the walk may not go.</summary>
     private SwingReading SwingReachOf(uint guid) => SwingHand.Reach(S, guid, host.MayNotEnter);
@@ -110,11 +113,16 @@ internal sealed partial class Skirmish
     /// <param name="name">Its name.</param>
     /// <param name="leg">The host's word in a failure's name.</param>
     /// <param name="retreating">True on the walk back: he walks to no attacker.</param>
-    /// <param name="since">When this fight-back first looked at it.</param>
     /// <param name="ends">What ends the fight or leaves the attacker now, or null.</param>
     /// <param name="accepted">Told once when the server took the run up.</param>
-    private IEnumerable<ActionHandle?> SwingAt(SwingRun run, uint guid, string name, string leg, bool retreating, double since, Func<uint, string, string?> ends, Action<uint> accepted)
+    private IEnumerable<ActionHandle?> SwingAt(SwingRun run, uint guid, string name, string leg, bool retreating, Func<uint, string, string?> ends, Action accepted)
     {
+        if (InVain(guid))
+        {
+            RunPastOutOfReach(guid, name, SwingReach.StickyMetres, string.Create(CultureInfo.InvariantCulture, $"no swing at it in {FightBackDecisionSeconds:0} s of this fight-back ({SwingReachOf(guid).Why})"));
+            yield break;
+        }
+
         var move = S.Actions.Move;
         if (S.Actions.BusyReason is not null || _stamina.Step(S, S.Clock.Now, guid, null))
         {
@@ -153,7 +161,7 @@ internal sealed partial class Skirmish
         if (SwingReachOf(guid) is { InReach: false } reach)
         {
             _ = _hand.ReadsWeapon(S, S.Clock.Now);
-            foreach (var h in WalkUpTo(guid, name, retreating, since, reach, () => ends(guid, name)))
+            foreach (var h in WalkUpTo(guid, name, retreating, reach, () => ends(guid, name)))
             {
                 yield return h;
             }
@@ -182,11 +190,6 @@ internal sealed partial class Skirmish
         }
 
         var report = run.Report;
-        if (report.Swings > 0)
-        {
-            _swungAt = (guid, S.Clock.Now);
-        }
-
         Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: swung at '{name}' 0x{guid:X8}: {report.Swings} swing(s), {report.Hits} hit(s) for {report.Damage}, {report.Evades} evaded; {report.End}: {report.Why}; health {VitalWord(MageTemplate.MaxHealth)}, stamina {VitalWord(MageTemplate.MaxStamina)}"));
         switch (_hand.After(guid, in report))
         {
@@ -206,7 +209,6 @@ internal sealed partial class Skirmish
                     yield return h;
                 }
 
-                _askedAfresh = true;
                 break;
 
             case SwingNext.Fail:
@@ -217,7 +219,8 @@ internal sealed partial class Skirmish
         void Accepted(uint target)
         {
             Tell(target, name, walksUp: false);
-            accepted(target);
+            _patience.BeginAgain(target);
+            accepted();
         }
     }
 
@@ -255,15 +258,13 @@ internal sealed partial class Skirmish
     }
 
     /// <summary>
-    /// The way to an attacker out of his reach: to a place from where the server swings at it (<see cref="SwingReach.StandFor"/>). It ends when he can swing, when another attacker comes into his reach, when the target went elsewhere, and
-    /// at what ends the fight. An attacker he can not get to is run past.
+    /// The way to an attacker out of his reach: to a place from where the server swings at it (<see cref="SwingReach.StandFor"/>). It ends when he can swing, when another attacker comes into his reach, when the target went elsewhere, when
+    /// he has gone after it in vain for long enough (<see cref="InVain"/>), and at what ends the fight. An attacker he can not get to is run past.
     /// </summary>
-    private IEnumerable<ActionHandle?> WalkUpTo(uint guid, string name, bool retreating, double since, SwingReading reach, Func<string?> ends)
+    private IEnumerable<ActionHandle?> WalkUpTo(uint guid, string name, bool retreating, SwingReading reach, Func<string?> ends)
     {
-        var from = _swungAt.Guid == guid ? Math.Max(since, _swungAt.At) : since;
         var spot = SwingReach.Read(S, guid).InReach ? null : SwingReach.StandFor(S, guid);
         var none = retreating ? $"he walks to no attacker on the way back ({reach.Why})"
-            : S.Clock.Now - from > FightBackDecisionSeconds ? string.Create(CultureInfo.InvariantCulture, $"he did not get to it in {FightBackDecisionSeconds:0} s ({reach.Why})")
             : spot is not { } place ? $"no floor beside it has a clear line to it ({reach.Why})"
             : host.MayNotEnter(place.CellId) ? $"the floor beside it is in the cell 0x{place.CellId:X8}, where the walk may not go"
             : null;
@@ -277,7 +278,7 @@ internal sealed partial class Skirmish
                 yield return h;
             }
 
-            none = result.Failure is { } failure ? "no way to it: " + failure : null;
+            none = result.Failure is { } failure && S.Clock.Now - began < LineStepSeconds ? "no way to it: " + failure : null; // at the step's bound the next turn plans the way again, or runs past it
 
             bool Arrived()
             {
@@ -298,7 +299,7 @@ internal sealed partial class Skirmish
                 {
                     lookAt = now + SwingLookSeconds;
                     GatherThreats(_attackers);
-                    stop = _attackers.Exists(a => a.Guid != guid && SwingReachOf(a.Guid).InReach) || ends() is not null;
+                    stop = InVain(guid) || _attackers.Exists(a => a.Guid != guid && SwingReachOf(a.Guid).InReach) || ends() is not null;
                 }
 
                 return stop || SwingHand.PlansAgain(in there, moved, PlanarMetres(guid, 0), now - began);

@@ -188,6 +188,9 @@ internal sealed partial class HuntScriptRig
         /// <summary>Called on each frame of a walk, with the metres it went before.</summary>
         public Action<TravelRequest, double>? OnWalk { get; set; }
 
+        /// <summary>True while something in the way holds him: the walk goes on and he does not move.</summary>
+        public bool Stuck { get; set; }
+
         public bool Busy => false;
 
         public ITravelLeg GoTo(IGameSessionView session, TravelRequest request, double now)
@@ -227,7 +230,7 @@ internal sealed partial class HuntScriptRig
                 var here = rig.Here;
                 var way = goal - here.Frame.Origin;
                 var left = way.Length() - (request.ObjectGuid != 0 ? (float)Math.Max(request.Range, 1) : 0);
-                var step = Math.Min((float)(MetresASecond * HuntScriptRig.Step), left);
+                var step = road.Stuck ? 0 : Math.Min((float)(MetresASecond * HuntScriptRig.Step), left);
                 if (step > 0)
                 {
                     _gone += step;

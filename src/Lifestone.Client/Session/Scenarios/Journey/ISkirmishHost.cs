@@ -41,6 +41,9 @@ internal interface ISkirmishHost
     /// <param name="text">The line.</param>
     void Log(string text);
 
+    /// <summary>The seconds so far in which the host was held and not stepped (<see cref="IStationHeld"/>). They are no attacker's.</summary>
+    double HeldSeconds => 0;
+
     // ------------------------------------------------------------------ the host's hands
 
     /// <summary>Waits until <paramref name="done"/> holds or <paramref name="max"/> seconds passed (the host's clock, held seconds excluded).</summary>

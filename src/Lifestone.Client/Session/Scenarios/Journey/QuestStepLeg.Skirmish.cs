@@ -68,6 +68,8 @@ public abstract partial class QuestStepLeg : ISkirmishHost
 
     void ISkirmishHost.Log(string text) => Log(text);
 
+    double ISkirmishHost.HeldSeconds => HeldSeconds;
+
     IEnumerable<ActionHandle?> ISkirmishHost.Until(Func<bool> done, double max) => Until(done, max);
 
     uint ISkirmishHost.RefusalSince(int mark) => ChatRefusalSince(mark);
@@ -223,6 +225,18 @@ public abstract partial class QuestStepLeg : ISkirmishHost
             Skirmish.MetresToLeft,
             (guid, left) => Log(string.Create(CultureInfo.InvariantCulture, $"kill: '{left.Name}' 0x{guid:X8} was left {S.Clock.Now - left.At:0.0} s ago ({left.Why}) but attacked her again from within {left.Reach:0.#} m: it is no longer left (M6 14 caught on the run)")),
             new SharedRelease<LeftByFight>(left => left.Name, guid => S.State.Objects.TryGet(guid, out var o) && HostileReach.Names(o.Motion, S.State.Self.Guid)));
+
+    /// <summary>
+    /// <see cref="ReleaseLeft"/> for a role that swings, wherever a step looks for its attacker: one he ran past that comes into his reach and hits him stops his walk, as on a trip. For a caster only a fight-back asks it
+    /// (<see cref="NextToFight"/>).
+    /// </summary>
+    private void ReleaseSwingable()
+    {
+        if (_left.Count > 0 && S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            ReleaseLeft();
+        }
+    }
 
     /// <summary>The step's failure for a way out the skirmish set due (see the class).</summary>
     private static string KillFailure(string why) => why switch

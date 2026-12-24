@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>Beyond the bolt's range</b>: Life Magic when a Harm Other reaches it (<see cref="LifeStrikeAt"/>, no projectile); else she runs past it at once (<see cref="RunPastOutOfReach"/>): it is left with her reach, the walk
 /// goes on with a logged reason, and it is fought again only when it attacks her from within that reach (the host's <see cref="ISkirmishHost.Leave"/>), never for attacking from beyond it.</item>
 /// <item><b>The decision window</b> (<see cref="FightBackDecisionSeconds"/>): one target of a fight-back that has had no cast at it for that long (the dance under fire's seconds not counted) is run past the same way, so a fight-back
-/// with no cast never runs to the 180 s timeout.</item>
+/// with no cast never runs to the 180 s timeout. For a role that swings <see cref="InVain"/> counts it.</item>
 /// </list>
 /// The line before each bolt is <c>Skirmish.Line.cs</c>'s.
 /// </summary>
@@ -96,6 +96,7 @@ internal sealed partial class Skirmish
     private void RunPastOutOfReach(uint guid, string name, double reach, string why)
     {
         host.Leave(guid, name, forRange: true, why, reach);
+        _patience.BeginAgain(guid); // when it is taken up again
         var again = Swings ? "from where he can swing at it" : string.Create(CultureInfo.InvariantCulture, $"from within {reach:0.#} m");
         Log($"fight-back: '{name}' 0x{guid:X8}: {why}: she runs past it and the walk goes on; it is fought again only if it attacks her {again} (M6 14 run past, D137; {host.LastAttackWord()})");
     }
