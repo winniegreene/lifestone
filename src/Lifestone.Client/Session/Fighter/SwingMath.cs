@@ -134,7 +134,7 @@ public sealed record SwingKill(double Swings, double Seconds)
     /// <summary>The chance that he is out of stamina before it falls.</summary>
     public double Tires { get; init; }
 
-    /// <summary>The swings he is spared because it regains nothing while it has all its health; they are out of its swings already.</summary>
+    /// <summary>The swings he is spared because it regains nothing while it has all its health.</summary>
     internal double Spared { get; init; }
 }
 
@@ -321,7 +321,7 @@ public static class SwingMath
         ArgumentNullException.ThrowIfNull(him);
         ArgumentNullException.ThrowIfNull(it);
         ArgumentNullException.ThrowIfNull(swing);
-        if (Kill(it, swing.Blow, swing.Clock) is not { } fresh)
+        if (Rested(it, swing.Blow, swing.Clock) is not { } fresh)
         {
             return null;
         }
@@ -356,7 +356,7 @@ public static class SwingMath
         // what a strike does by his stamina when its swing starts and when it lands
         var type = (Swing: swing.Motion.AttackType, Spent: spent.Motion.AttackType);
         var after = Mixed([(swing.Blow, worn.Shares[0]), (Blow(him, it, type.Swing, swing.Height, 0), worn.Shares[1]), (Blow(him, it, type.Spent, swing.Height, swing.Power), worn.Shares[2]), (spent.Blow, worn.Shares[3])]);
-        if (Kill(it, after, new SwingClock([worn.StrikeSeconds], worn.StrikeSeconds)) is not { } tired)
+        if (Rested(it, after, new SwingClock([worn.StrikeSeconds], worn.StrikeSeconds)) is not { } tired)
         {
             return null;
         }
@@ -376,6 +376,10 @@ public static class SwingMath
             Tires = tires,
         };
     }
+
+    /// <summary>His mean kill with stamina to spare, the swings he is spared taken off.</summary>
+    private static SwingKill? Rested(SwingTarget it, SwingBlow blow, SwingClock clock) =>
+        Kill(it, blow, clock) is { } kill ? kill with { Swings = kill.Swings - kill.Spared, Seconds = kill.Seconds - (kill.Spared * clock.Seconds) } : null;
 
     /// <summary>A chance no one of the simulator's 4,000 fights of a kill would show.</summary>
     private const double Never = 1 / 4000.0;
@@ -460,8 +464,8 @@ public static class SwingMath
     }
 
     /// <summary>
-    /// His mean kill from its full health with stamina to spare, one swing after another, counted as tools/fight-sim counts it. What it regains between his strikes is counted at its mean: that many more swings are its cost. Null
-    /// when he takes no more than it regains.
+    /// His mean kill from its full health with stamina to spare, one swing after another, counted as tools/fight-sim counts it. What it regains between his strikes is counted at its mean, as if it always missed some health: that
+    /// many more swings are its cost, less <see cref="SwingKill.Spared"/>. Null when he takes no more than it regains.
     /// </summary>
     public static SwingKill? Kill(SwingTarget it, SwingBlow blow, SwingClock clock)
     {
@@ -522,7 +526,7 @@ public static class SwingMath
         var (swingsLeft, secondsLeft) = (after[0][reach].Swings + more, after[0][reach].Seconds + (more * clock.Seconds));
         var slower = 1 / (1 - (regained / taken));
         var spared = Unregained(blow, regained / strikes, (1 + swingsLeft) * taken) / (taken - regained);
-        return new SwingKill(1 + (swingsLeft * slower) - spared, clock.Strikes[0] + (secondsLeft * slower) - (spared * clock.Seconds)) { Spared = spared };
+        return new SwingKill(1 + (swingsLeft * slower), clock.Strikes[0] + (secondsLeft * slower)) { Spared = spared };
     }
 
     /// <summary>

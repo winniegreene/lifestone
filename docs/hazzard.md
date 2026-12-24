@@ -158,7 +158,8 @@ What the server does with a swing, which every choice below follows:
 | Armored Tusker (11540) | 0.42 | 1.0 |
 | Drudges of the Holtburg Redoubt (7, 192, 193, 940, 1468) | 0.86 | 0.75 |
 
-So a tusker is thrust at and a drudge is slashed.
+So a weapon that deals both kinds thrusts at a tusker and slashes a drudge. The Atlan sword deals fire either way, so it
+slashes both: the fuller bar does more.
 
 **How a swing is chosen** (`Session/Fighter/SwingChoice.cs`). Nine swings are worked out for the creature: high, middle
 and low, each at 0.32, 0.65 and 1.00 of the bar. Those are the tops of ACE's three stamina ranges (`Player_Melee.cs`
@@ -170,23 +171,30 @@ and low, each at 0.32, 0.65 and 1.00 of the bar. Those are the tops of ACE's thr
 - its stamina: by the power's range and the burden in his hands (`SwingMath.Stamina`).
 
 He takes the swing with the most damage a second. A swing that costs less stamina is taken in its place while the best
-does under 12 percent more (`SwingChoice.Margin`). Over his four sheets below and twelve creatures of his ladder that is
-40 of 96 choices, each for 1 stamina and not 2. They give up 7.3 percent of the damage a second on average, 9.9 at most;
-by the simulator's rows a kill takes 0.4 seconds longer and 2.8 stamina in place of 4.7. The full bar would drain him by
-0.21 to 0.67 stamina a second, net of what comes back in a fight; the cheaper swing takes 0.28 at most, and at some
-sheets he gains.
+does under 12 percent more (`SwingChoice.Margin`). Over his four sheets below and twelve creatures (ten of his ladder, the
+Silver Tusker and the Olthoi Swarm Worker) that is 40 of 96 choices, each for 1 stamina and not 2. They give up 7.3
+percent of the damage a second on average, 9.9 at most. By the simulator's rows of the 36 where he does at least 1 health a
+second, a kill takes 0.4 seconds longer and 2.8 stamina in place of 4.7. The full bar would drain him by 0.21 to 0.67
+stamina a second, net of what comes back in a fight; the cheaper swing takes 0.28 at most, and at some sheets he gains.
 
-The answer is the swing, the runner-up, his mean kill in swings and seconds, and one plain sentence of why. The kill is
-counted with stamina to spare, so whoever plans with it holds its stamina (`SwingAnswer.KillStamina`) against his own.
+The answer is the swing, the runner-up, his mean kill in swings, seconds and stamina, what the swing takes of his stamina a
+second (`SwingAnswer.Drain`), and one plain sentence of why. The kill starts with the stamina he has. Out of it, ACE reads
+his bar as empty when a swing starts and when it strikes, and the bar does not refill: he does a weak thrust, and a
+heartbeat pays for a better swing or two (`SwingMath.Kill`). At no stamina the choice is made between those weak swings.
+What attacks on him cost him, 1 stamina each, is not in the figures.
 
 **What it reads.** The creature is the bestiary's ([fight-sim.md](fight-sim.md), "The bestiary"). His side is the live
 state's and nothing else's (`SwingSheetLive`): his skill, his attributes, what is on him and what is in his hands. ACE
 shows a weapon in his hand with the auras he had at that moment folded in, so those are taken out and the ones he has
 now put in. What is not known is a named `TODO` in the log and in the answer, never a figure:
 
-- a weapon that has not been appraised in his hand gives no swing;
+- a weapon that has not been appraised, in his pack or in his hand, gives no swing;
+- a weapon's time that his speed aura hid at the only appraisal is taken at the most it may be, and one shown as 0 with no
+  aura on him as the 40 of a weapon that states none. `SwingAnswer.Reading` says whether another appraisal would tell;
 - a creature the bestiary does not hold is swung at as bare skin;
-- one whose build may hold armour, a shield or an item for its Melee Defense gets a swing, and no kill figure.
+- one whose build may hold armour, a shield or an item for its Melee Defense gets a swing and no kill figure, and what the
+  swing does a second is the most it may be (`SwingAnswer.IsCeiling`). At level 60 with the round it says 157.6 for a
+  Revenant (619), and the simulator, which counts its shield, 84.3.
 
 **One example.** Him at level 35 with the Sword of Lost Light, the Superior Shield and the buff bot's round, before a
 Tusker Guard (1629):
@@ -204,7 +212,8 @@ starts at 198.9, but the guard resists half of it and the swing takes two thirds
 a kill in 8.4 swings, 8.9 seconds and 8.4 stamina.
 
 The simulator prints 77.9%, 45.73 a second, 8.3 swings and 8.8 seconds for the same thrust. `SwingSimulatorTests` holds
-such rows for four sheets (levels 6, 12, 35 and 60, with the round and without it), each with the command that made it.
+such rows for four sheets (levels 6, 12, 35 and 60, with the round and without it), each with the command that made it, and
+kills in which his stamina runs out.
 
 ## Where he climbs
 

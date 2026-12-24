@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Tests;
+using Lifestone.Tests.Shared;
 
 namespace Lifestone.Client.Tests.Session.Fighter;
 
@@ -111,18 +112,15 @@ public sealed class SwingSheetLiveTests(DatSetFixture fixture) : IClassFixture<D
         rig.Has(SwingRig.Sword, "Sword of Lost Light", 450);
         rig.Shows(SwingRig.Sword, SwingRig.Profile(22, 30, 1.05), string.Empty, (AttackType, 0x6));
         rig.Wields(SwingRig.Sword, EquipMask.MeleeWeapon);
-        Lacks("swing-weapon-unread", Skills); // shown in his pack, where ACE leaves his auras out: nothing says whether they are in
+        Assert.Empty(Read(rig).Unknown); // shown in his pack, where ACE leaves his auras out (WeaponProfile asks for a wielder)
         rig.Shows(SwingRig.Sword, SwingRig.Profile(44, 0, 1.22), string.Empty, (AttackType, 0x6));
         Lacks("swing-skill-unread", null);
         Assert.Equal(CombatStances.SwordCombat, Read(rig).Sheet!.Stance);
 
         Is(rig, SwingRig.SwordOwn);
-        Lacks("swing-weapon-time", Skills); // 0 is all ACE shows of a time an aura takes under it, and a weaker aura is on him now
+        Assert.Empty(Read(rig).Unknown); // 0 is all ACE shows of a time an aura takes under it, and what it showed in his pack still tells it
         Is(rig, SwingRig.RoundAuras);
         Assert.NotNull(Read(rig).Sheet);
-        Is(rig, []);
-        rig.Shows(SwingRig.Sword, SwingRig.Profile(22, 0, 1.05), string.Empty, (AttackType, 0x6));
-        Lacks("swing-weapon-time", Skills); // and it shows 0 for a weapon that states none, which it swings at 40
 
         rig.Has(SwingRig.Helm, "a wand", 50);
         rig.Wields(SwingRig.Helm, EquipMask.Held);
@@ -189,5 +187,78 @@ public sealed class SwingSheetLiveTests(DatSetFixture fixture) : IClassFixture<D
 
         Assert.Equal((261u, 261u), (Attack(44), Attack(11)));
         Assert.InRange(Attack(45), 1u, 260u);
+    }
+
+    [RequiresDatsFact]
+    public void A_sword_read_in_his_pack_is_swung_in_his_hand_and_after_a_death_has_taken_his_auras()
+    {
+        var rig = new SwingRig(fixture.Dats);
+        Is(rig, SwingRig.RoundAuras);
+        rig.Has(SwingRig.Sword, "Sword of Lost Light", 450);
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(22, 30, 1.05), string.Empty, (AttackType, 0x6));
+        rig.Wields(SwingRig.Sword, EquipMask.MeleeWeapon);
+        void Swings(double top, uint time, double offence)
+        {
+            var read = Read(rig);
+            Assert.Empty(read.Unknown);
+            Assert.Equal((WeaponReading.Enough, top, SwingMath.AnimationSpeed(90, time), SwingMath.AttackSkill(261, offence)), (read.Reading, read.Sheet!.Weapon.Top, read.Sheet.AnimationSpeed, read.Sheet.Attack));
+            Assert.NotNull(new SwingChoice(fixture.Dats, new RecordingLogSink()).At(rig.State, Skills, 1629).Choice);
+        }
+
+        Swings(44, 0, 1.22);
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(44, 0, 1.22), string.Empty, (AttackType, 0x6)); // read again in his hand, where the aura hides its time of 30
+        Swings(44, 0, 1.22);
+        Is(rig, []); // a death purges every enchantment (Player_Death.cs)
+        Swings(22, 30, 1.05);
+    }
+
+    [RequiresDatsFact]
+    public void A_time_an_aura_hid_is_taken_at_the_most_it_may_be_until_an_appraisal_tells_it()
+    {
+        var rig = Level35(SwingRig.RoundAuras);
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(44, 0, 1.22), string.Empty, (AttackType, 0x6));
+        Assert.Equal((WeaponReading.Enough, 0), (Read(rig).Reading, Read(rig).Unknown.Count));
+        Is(rig, []);
+        var read = Read(rig);
+        Assert.StartsWith("TODO(swing-weapon-time): ", Assert.Single(read.Unknown), StringComparison.Ordinal);
+        Assert.Equal((WeaponReading.Better, 22.0, SwingMath.AnimationSpeed(90, 70)), (read.Reading, read.Sheet!.Weapon.Top, read.Sheet.AnimationSpeed)); // the round's aura takes 70
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(22, 30, 1.05), string.Empty, (AttackType, 0x6));
+        read = Read(rig);
+        Assert.Empty(read.Unknown);
+        Assert.Equal((WeaponReading.Enough, SwingMath.AnimationSpeed(90, 30)), (read.Reading, read.Sheet!.AnimationSpeed));
+    }
+
+    [RequiresDatsFact]
+    public void A_sword_shown_with_no_time_and_no_aura_is_swung_as_one_that_states_none_and_not_asked_about_again()
+    {
+        // WeaponProfile.GetWeaponSpeed shows 0 for both; WorldObject_Weapon.defaultSpeed is 40
+        var rig = Level35();
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(22, 0, 1.05), string.Empty, (AttackType, 0x6));
+        var read = Read(rig);
+        Assert.StartsWith("TODO(swing-weapon-no-time): ", Assert.Single(read.Unknown), StringComparison.Ordinal);
+        Assert.Equal((WeaponReading.Enough, SwingMath.AnimationSpeed(90, 40)), (read.Reading, read.Sheet!.AnimationSpeed));
+        Is(rig, SwingRig.RoundAuras);
+        read = Read(rig);
+        Assert.Empty(read.Unknown); // less 70 it is 0 either way
+        Assert.Equal(SwingMath.AnimationSpeed(90, 0), read.Sheet!.AnimationSpeed);
+    }
+
+    [RequiresDatsFact]
+    public void A_cast_on_a_strike_a_piece_not_described_and_a_stamina_not_sent_are_named()
+    {
+        var rig = Level35();
+        (rig.Casts, rig.SendsStamina) = (2, false);
+        Is(rig, []);
+        rig.Wields(SwingRig.Helm, EquipMask.HeadWear);
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(22, 30, 1.05), string.Empty, (AttackType, 0x6));
+        var read = Read(rig);
+        Assert.NotNull(read.Sheet);
+        Assert.Null(read.Stamina);
+        Assert.Equal(["TODO(swing-cast-on-strike)", "TODO(swing-worn-undescribed)", "TODO(swing-stamina-unread)"], read.Unknown.Select(u => u.Split(':')[0]));
+        Assert.Contains("at HeadWear", read.Unknown[1], StringComparison.Ordinal);
+
+        (rig.SendsStamina, rig.Stamina) = (true, 40);
+        Is(rig, []);
+        Assert.Equal(new SwingStamina(40, 95, 1.5), Read(rig).Stamina); // the most is his Endurance; 1.5 is what fight-sim's her prints for every 5 s
     }
 }

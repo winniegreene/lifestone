@@ -128,6 +128,8 @@ public sealed class SwingSimulatorTests(DatSetFixture fixture, ITestOutputHelper
         { 60, "bot", 1628, AttackHeight.Medium, 1.00f, [99.1, 251.5, 636.2, 1.833, 156.86, 2.0, 2.0] },
         { 60, "self", 1629, AttackHeight.Low, 0.65f, [56.0, 172.1, 438.6, 1.900, 58.48, 4.7, 7.4] },
         { 60, "self", 7184, AttackHeight.High, 0.32f, [63.2, 68.0, 173.4, 1.533, 32.43, 9.0, 12.7] },
+        { 12, "self", 235, AttackHeight.Low, 0.32f, [87.5, 9.0, 24.0, 1.733, 5.30, 14.9, 24.6] },
+        { 35, "bot", 235, AttackHeight.Low, 0.32f, [100.0, 33.3, 89.0, 1.167, 40.71, 3.4, 3.1] },
     };
 
     [RequiresDatsTheory]
@@ -143,6 +145,31 @@ public sealed class SwingSimulatorTests(DatSetFixture fixture, ITestOutputHelper
         double[] digit = [0.1, 0.1, 0.1, 0.001, 0.01, 0.1, 0.1]; // the last one it prints
         output.WriteLine($"mine {string.Join(", ", mine.Select(m => Math.Round(m, 3)))}; the simulator's {string.Join(", ", printed)}");
         Assert.All(mine.Zip(printed, digit), f => Assert.Equal(f.Second, f.First, (0.01 * f.Second) + (f.Third / 2)));
+    }
+
+    [RequiresDatsFact]
+    public void He_takes_the_swing_the_simulator_marks_at_the_Goldenback_Tusker_of_his_roads()
+    {
+        // matchup 235 on the eight sheets, in the order of the rows above
+        (int, string)[] sheets = [(6, "bot"), (6, "self"), (12, "bot"), (12, "self"), (35, "bot"), (35, "self"), (60, "bot"), (60, "self")];
+        var taken = sheets.Select(s => SwingChoice.Of(Him(s.Item1, s.Item2), It(235), Motions).Choice!).Select(c => $"{c.Height.ToString()[0]}{(int)(c.Power * 10)}");
+        Assert.Equal("L3 L3 L3 L3 L3 L3 H6 H6", string.Join(' ', taken));
+    }
+
+    [RequiresDatsTheory] // the most stamina he has and what 5 s give back, as her prints them; then a kill as matchup prints it: swings, seconds, stamina. In each he runs out of it in some of the fights or in all
+    [InlineData(6, "bot", 22520, AttackHeight.Low, 1.00f, 56, 3.23, 121.3, 277.2, 227.3)]
+    [InlineData(6, "self", 235, AttackHeight.Low, 1.00f, 31, 1.5, 18.4, 46.2, 36.5)]
+    [InlineData(12, "self", 22520, AttackHeight.Medium, 0.32f, 46, 1.5, 1934.3, 3131.8, 984.9)]
+    [InlineData(35, "self", 1629, AttackHeight.High, 1.00f, 110, 1.5, 63.5, 126.6, 121.1)]
+    public void A_kill_he_runs_out_of_stamina_in_is_the_simulator_s_within_one_percent(int level, string buffs, uint wcid, AttackHeight height, float power, int stamina, double back, double swings, double seconds, double paid)
+    {
+        output.WriteLine(Command(level, buffs, $"matchup {wcid}"));
+        var (him, it) = (Him(level, buffs), It(wcid));
+        var swing = SwingChoice.Options(him, it, Motions).Single(s => s.Height == height && s.Power == power);
+        var kill = SwingMath.Kill(him, it, swing, SwingChoice.Options(him, it, Motions, spent: true).Single(s => s.Height == height), new SwingStamina(stamina, stamina, back))!;
+        output.WriteLine($"mine {kill}");
+        Assert.InRange(kill.Tires, 0.01, 1);
+        Assert.All(new[] { (kill.Swings, swings), (kill.Seconds, seconds), (kill.Stamina, paid) }, f => Assert.Equal(f.Item2, f.Item1, (0.01 * f.Item2) + 0.05));
     }
 
     private SwingMotions Motions => SwingMotions.For(fixture.Dats)!;

@@ -89,6 +89,8 @@ public sealed class SwingChoiceTests(DatSetFixture fixture) : IClassFixture<DatS
         Assert.Null(AutopilotPlain.Jargon(first.Why));
         Assert.Equal((SwingChoice.Line(first), first.Why, string.Join('|', first.Unknown)), (SwingChoice.Line(again), again.Why, string.Join('|', again.Unknown)));
         Assert.Equal(todo is null, first.Kill is not null);
+        Assert.Equal((todo is not null, todo is null ? first.Choice.DamagePerSecond : null), (first.IsCeiling, first.DamagePerSecond));
+        Assert.Equal(todo is not null, SwingChoice.Line(first).StartsWith("at most ", StringComparison.Ordinal));
         Assert.Equal(todo is null ? [] : new[] { todo }, first.Unknown.Select(u => u.Split(':')[0]));
         Assert.Equal(first.Unknown, log.Entries.Where(e => e.Severity == LogSeverity.Warning).Select(e => e.Message));
         Assert.Equal($"class {wcid}: {SwingChoice.Line(first)}: {first.Why}", Assert.Single(log.Entries, e => e.Severity == LogSeverity.Info).Message);
@@ -127,5 +129,56 @@ public sealed class SwingChoiceTests(DatSetFixture fixture) : IClassFixture<DatS
         var slash = swings.At(rig.State, Skills, Crimsonback);
         Assert.NotEqual(Swing(light.Choice), Swing(slash.Choice));
         Assert.Equal([light.Why, slash.Why], log.Entries.Select(e => e.Message[(e.Message.IndexOf(": A ", StringComparison.Ordinal) + 2)..]));
+    }
+
+    [RequiresDatsFact]
+    public void Out_of_stamina_he_swings_as_the_server_reads_an_empty_bar()
+    {
+        // fight-sim matchup 7 at level 6 without the round: at 0 stamina its best is ThrustLow for Pierce, 83.9 % land, 1.450 s a swing with no refill, 5.79 damage a second. Rested it is 11.03 with the full bar, for 2 of his 31
+        // stamina, of which 1.5 come back every 5 s
+        var (him, it) = (SwingSimulatorTests.Him(6, "self"), SwingTarget.Of(Skulker, Skills, new List<string>()));
+        SwingAnswer With(int stamina) => SwingChoice.Of(him, it, Motions, his: new SwingStamina(stamina, 31, 1.5));
+        var (rested, tired) = (With(31), With(0));
+        Assert.Equal(("Low 1.00", "Low 0.00"), (Swing(rested.Choice), Swing(tired.Choice)));
+        Assert.Equal((0.839, 1.45), (Math.Round(tired.Choice!.Blow.Lands, 3), Math.Round(tired.Choice.Clock.Seconds, 3)));
+        Assert.InRange(tired.DamagePerSecond!.Value, 5.79 * 0.99, 5.79 * 1.01);
+        Assert.StartsWith("A weak thrust aimed low takes the most from the Drudge Skulker: ", tired.Why, StringComparison.Ordinal);
+        Assert.EndsWith(" He has no stamina for a harder one.", tired.Why, StringComparison.Ordinal);
+        Assert.Null(AutopilotPlain.Jargon(tired.Why));
+        Assert.Equal((2 / rested.Choice!.Clock.Seconds) - 0.3, rested.Drain!.Value, 9);
+        Assert.True(tired.Kill!.Seconds > rested.Kill!.Seconds);
+        Assert.Equal((1.0, 0.0), (tired.Kill.Tires, rested.Kill.Tires));
+
+        // a kill longer than his stamina says so
+        var slow = SwingChoice.Of(SwingSimulatorTests.Him(12, "self"), SwingTarget.Of(Redeemer, Skills, new List<string>()), Motions, his: new SwingStamina(46, 46, 1.5));
+        Assert.InRange(slow.Kill!.Tires, 0.99, 1);
+        Assert.EndsWith(" He runs out of stamina before it falls.", slow.Why, StringComparison.Ordinal);
+        Assert.Null(AutopilotPlain.Jargon(slow.Why));
+    }
+
+    [RequiresDatsFact]
+    public void A_creature_that_regains_nearly_what_he_does_to_it_has_a_kill_that_ends()
+    {
+        // the Tusker Slave (1628) at level 6 with the round: his full bar takes little more than its 0.8 every 5 s
+        var (him, it) = (SwingSimulatorTests.Him(6, "bot"), SwingTarget.Of(1628, Skills, new List<string>()));
+        var spent = SwingChoice.Options(him, it, Motions, spent: true);
+        var kills = SwingChoice.Options(him, it, Motions).Select(o => SwingMath.Kill(him, it, o, spent.Single(s => s.Height == o.Height), new SwingStamina(56, 56, 3.23))).ToList();
+        Assert.All(kills, k => Assert.True(k is null || k.Swings is >= 1 and < 1e6, $"{k}"));
+        Assert.Contains(kills, k => k is { Swings: > 1000 });
+    }
+
+    [RequiresDatsFact]
+    public void The_answer_says_whether_to_appraise_the_weapon()
+    {
+        var rig = new SwingRig(fixture.Dats);
+        rig.Is(185, 183, 90, 95, 256, SwingRig.RoundAuras);
+        rig.Has(SwingRig.Sword, "Sword of Lost Light", 450);
+        rig.Wields(SwingRig.Sword, EquipMask.MeleeWeapon);
+        WeaponReading Reading() => new SwingChoice(fixture.Dats, new RecordingLogSink()).At(rig.State, Skills, TuskerGuard).Reading;
+        Assert.Equal(WeaponReading.Needed, Reading());
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(44, 0, 1.22), string.Empty, (47, 0x6));
+        Assert.Equal(WeaponReading.Enough, Reading());
+        rig.Is(185, 183, 90, 95, 256, []);
+        Assert.Equal(WeaponReading.Better, Reading());
     }
 }
