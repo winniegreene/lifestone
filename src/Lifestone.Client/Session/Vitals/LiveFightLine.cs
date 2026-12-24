@@ -28,6 +28,12 @@ public readonly record struct ArmedOutcome(ArmedAttack Attack, AttackTiming Timi
 /// <param name="Outcomes">Each outcome's read.</param>
 public sealed record ArmedOnHer(double PerSecond, double LargestHit, IReadOnlyList<ArmedOutcome> Outcomes)
 {
+    /// <summary>See <see cref="KindOnHer.AtNone"/>.</summary>
+    public double AtNone { get; init; }
+
+    /// <summary>See <see cref="KindOnHer.StaminaPerSecond"/>.</summary>
+    public double StaminaPerSecond { get; init; }
+
     /// <summary>The read in words: each outcome's chance, what it holds, its hit, factor and timing.</summary>
     public string Words()
     {
@@ -47,6 +53,12 @@ public sealed record ArmedOnHer(double PerSecond, double LargestHit, IReadOnlyLi
 /// <param name="Armed">Its read over its arms, or null.</param>
 public readonly record struct KindOnHer(double PerSecond, double LargestHit, AttackTiming? Timing, double Factor, ArmedOnHer? Armed)
 {
+    /// <summary>Its damage a second on one who swings while he has no stamina, whom every attack hits; 0 for a role that casts its attack.</summary>
+    public double AtNone { get; init; }
+
+    /// <summary>What its attacks take of the stamina of one who swings a second (<c>Player.TakeDamage</c>, <c>OnEvade</c>); 0 for a role that casts its attack.</summary>
+    public double StaminaPerSecond { get; init; }
+
     /// <summary>How it was read, in words.</summary>
     public string Words() => Armed is { } armed
         ? armed.Words()
@@ -129,6 +141,12 @@ public sealed class LiveFightLine
 
     private const string BludgeonBaneLine = "Bludgeon Bane";
 
+    /// <summary>The level of creature from which some blows pass a shield (<c>WorldObject_Weapon.GetIgnoreShieldMod</c>, SELECT weenie_properties_float type 151): 80 for one that holds such a weapon, 95 for one whose own blows do.</summary>
+    private const int ShieldPassedFrom = 80;
+
+    /// <summary>The named TODO of a creature whose blows are read as if he held no shield.</summary>
+    public const string ShieldTodo = "TODO(swing-shield-passed): the creature tables do not say which creature's blows pass a shield, and from level 80 some do: his shield is not counted against one of that level or of none known";
+
     private static readonly uint[] TypeBits = [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40];
 
     private HuntingGround? _ground;
@@ -183,7 +201,7 @@ public sealed class LiveFightLine
 
         Registry(q.Enchantments);
         var passes = PassesOf(_hitter.Wcid);
-        var type = Worst(state, now, _types, out var armour, out var resistance, passes.Armour, passes.Life);
+        var type = Worst(state, now, _types, out var armour, out var resistance, passes.Armour, passes.Life, Shielded(state, _hitter.Wcid));
         var timing = Times.Of(_hitter.Wcid, _hitter.Name);
         var input = new FightLineInput(ground.Key, healthMax, _hitter, _pack, armour.Factor, resistance, incoming.PerSecond, incoming.BiggestHit, ground.FightRetreatHealthPercent)
         {
@@ -225,14 +243,14 @@ public sealed class LiveFightLine
         var healthMax = q.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max) ? max : 0u;
         Registry(q.Enchantments);
         var reads = new AttackerRead[present.Count];
-        var her = DefenceRead.Of(q); // M6 14 the derived incoming: ACE's evade and resist rolls on her defences
+        var her = DefenceRead.Of(state); // M6 14 the derived incoming: ACE's evade and resist rolls on her defences
         for (var i = 0; i < present.Count; i++)
         {
             var p = present[i];
             if (facts.Find(p.Wcid) is { } fact)
             {
                 var passes = PassesOf(p.Wcid);
-                var type = Worst(state, now, fact.DamageTypes, out var armour, out var resistance, passes.Armour, passes.Life);
+                var type = Worst(state, now, fact.DamageTypes, out var armour, out var resistance, passes.Armour, passes.Life, Shielded(state, p.Wcid));
                 var timing = Times.Of(p.Wcid, p.Name);
                 reads[i] = new AttackerRead(p.Guid, p.Wcid, p.Name, fact, type, double.IsNaN(armour.Factor) ? 1.0 : armour.Factor, resistance)
                 {
@@ -289,8 +307,15 @@ public sealed class LiveFightLine
         ArgumentNullException.ThrowIfNull(state);
         Registry(state.Self.Qualities.Enchantments);
         var passes = PassesOf(wcid);
-        type = Worst(state, now, damageTypes, out var armour, out var resistance, passes.Armour, passes.Life);
+        type = Worst(state, now, damageTypes, out var armour, out var resistance, passes.Armour, passes.Life, Shielded(state, wcid));
         return (double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance;
+    }
+
+    /// <summary>Whether a shield stands between a creature of weenie <paramref name="wcid"/> and who plays: he swings, holds one, and it is of a level whose blows a shield stops (<see cref="ShieldTodo"/>).</summary>
+    public static bool Shielded(GameState state, uint wcid)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Policy.Role.Attack == RoleAttack.Swing && Bestiary.Find(wcid) is { Identity.Level: > 0 and < ShieldPassedFrom };
     }
 
     /// <summary>
@@ -318,9 +343,10 @@ public sealed class LiveFightLine
         }
 
         Registry(state.Self.Qualities.Enchantments);
-        var her = DefenceRead.Of(state.Self.Qualities);
+        var her = DefenceRead.Of(state);
         var outcomes = new ArmedOutcome[armed.Length];
         var (perSecond, largest) = (0.0, 0.0);
+        var (swings, shielded, atNone, stamina) = (state.Policy.Role.Attack == RoleAttack.Swing, Shielded(state, wcid), 0.0, 0.0);
         var passes = PassesOf(wcid);
         for (var i = 0; i < armed.Length; i++)
         {
@@ -330,17 +356,26 @@ public sealed class LiveFightLine
             {
                 var passLife = passes.Life || attack.Weapon?.IgnoresMagicResist == true;
                 var passArmour = passes.Armour || attack.Weapon?.IgnoresMagicArmour == true;
-                Worst(state, now, a.DamageType, out var armour, out var resistance, passArmour, passLife);
+                Worst(state, now, a.DamageType, out var armour, out var resistance, passArmour, passLife, shielded);
                 (factor, hit, critical) = ((double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance, FightLines.MeanHit(a.Hitter), FightLines.CriticalHit(a.Hitter));
             }
 
             var rate = timing.PerSecondOn(hit, factor, _spellResistance, her, _standing);
             outcomes[i] = new ArmedOutcome(attack, timing, factor, rate);
             perSecond += attack.Chance * rate;
+            atNone += swings ? attack.Chance * timing.PerSecondOn(hit, factor, _spellResistance, her.Spent, _standing) : 0;
+            stamina += swings ? attack.Chance * StaminaTaken(timing, in her, state.Self.Qualities) : 0;
             largest = attack.Chance > 0 ? Math.Max(largest, Math.Max(critical * factor, timing.LargestSpellHit(_spellResistance, _standing))) : largest;
         }
 
-        return new ArmedOnHer(perSecond, largest, outcomes);
+        return new ArmedOnHer(perSecond, largest, outcomes) { AtNone = atNone, StaminaPerSecond = stamina };
+    }
+
+    /// <summary>The stamina a creature's attacks take of him a second: each strike that hits, and each he evades that his Endurance does not spare. A spell takes none (<c>SpellProjectile.DamageTarget</c>).</summary>
+    private static double StaminaTaken(AttackTiming timing, in DefenceRead his, PlayerQualities q)
+    {
+        var lands = timing.StrikesLand(timing.Ranged ? his.Missile : his.Melee);
+        return timing.HitsPerSecond * (lands + ((1 - lands) * (1 - SwingDefence.Spared(q, timing.Ranged))));
     }
 
     /// <summary>
@@ -358,13 +393,20 @@ public sealed class LiveFightLine
         ArgumentNullException.ThrowIfNull(fact);
         if (ArmedOn(state, wcid, now) is { } armed)
         {
-            return new KindOnHer(armed.PerSecond, armed.LargestHit, null, double.NaN, armed);
+            return new KindOnHer(armed.PerSecond, armed.LargestHit, null, double.NaN, armed) { AtNone = armed.AtNone, StaminaPerSecond = armed.StaminaPerSecond };
         }
 
         var timing = Times.Of(wcid, name);
         var factor = FactorFor(state, wcid, fact.DamageTypes, now, out _);
-        var perSecond = timing.PerSecondOn(FightLines.MeanHit(fact.Hitter), factor, _spellResistance, DefenceRead.Of(state.Self.Qualities), _standing); // ACE's evade and resist rolls on her defences
-        return new KindOnHer(perSecond, Math.Max(FightLines.CriticalHit(fact.Hitter) * factor, timing.LargestSpellHit(_spellResistance, _standing)), timing, factor, null);
+        var her = DefenceRead.Of(state);
+        var mean = FightLines.MeanHit(fact.Hitter);
+        var swings = state.Policy.Role.Attack == RoleAttack.Swing;
+        var perSecond = timing.PerSecondOn(mean, factor, _spellResistance, her, _standing); // ACE's evade and resist rolls on her defences
+        return new KindOnHer(perSecond, Math.Max(FightLines.CriticalHit(fact.Hitter) * factor, timing.LargestSpellHit(_spellResistance, _standing)), timing, factor, null)
+        {
+            AtNone = swings ? timing.PerSecondOn(mean, factor, _spellResistance, her.Spent, _standing) : 0,
+            StaminaPerSecond = swings ? StaminaTaken(timing, in her, state.Self.Qualities) : 0,
+        };
     }
 
     /// <summary>
@@ -424,9 +466,9 @@ public sealed class LiveFightLine
     /// <summary>
     /// The bit of <paramref name="types"/> (0: the seven) whose hit reaches her most: its armour (read each <see cref="ArmourReadSeconds"/>) times her resistance to it. A hit that passes her armour's magic
     /// (<paramref name="passArmour"/>) meets her pieces with no Impenetrability and no bane; one that passes her life magic (<paramref name="passLife"/>) meets no body armour and none of her resistance
-    /// (Monster_Melee.cs:427-439 and 501-516, Creature.GetResistanceMod, Creature_Properties.cs:100-107 @95ef426d).
+    /// (Monster_Melee.cs:427-439 and 501-516, Creature.GetResistanceMod, Creature_Properties.cs:100-107 @95ef426d). With <paramref name="shielded"/> the armour's factor has his shield's in it.
     /// </summary>
-    private uint Worst(GameState state, double now, uint types, out ArmourRead armour, out double resistance, bool passArmour = false, bool passLife = false)
+    private uint Worst(GameState state, double now, uint types, out ArmourRead armour, out double resistance, bool passArmour = false, bool passLife = false, bool shielded = false)
     {
         var mask = types == 0 ? 0x7Fu : types;
         var (best, bestFactor) = (0u, -1.0);
@@ -447,11 +489,13 @@ public sealed class LiveFightLine
                 _armour[at] = ReadArmour(state, now, passLife ? 0 : _body, bit, passArmour);
             }
 
+            var read = _armour[at];
+            read = shielded ? read with { Factor = (double.IsNaN(read.Factor) ? 1.0 : read.Factor) * read.Shield } : read;
             var res = passLife ? 1.0 : FightLines.ResistanceMod(_enchantments, FightLines.ResistanceKey(bit));
-            var factor = (double.IsNaN(_armour[at].Factor) ? 1.0 : _armour[at].Factor) * res;
+            var factor = (double.IsNaN(read.Factor) ? 1.0 : read.Factor) * res;
             if (factor > bestFactor)
             {
-                (best, bestFactor, armour, resistance) = (bit, factor, _armour[at], res);
+                (best, bestFactor, armour, resistance) = (bit, factor, read, res);
             }
         }
 
@@ -496,7 +540,10 @@ public sealed class LiveFightLine
         }
 
         (impen, bane) = any && !bare ? (impen, bane) : (0, 0);
-        return new ArmourRead(ArmorReport.ArmourFactor(pieces, body, impen, bane), pieces.Count, unread, impen, bane, null);
+        return new ArmourRead(ArmorReport.ArmourFactor(pieces, body, impen, bane), pieces.Count, unread, impen, bane, null)
+        {
+            Shield = state.Policy.Role.Attack == RoleAttack.Swing ? SwingDefence.ShieldFactor(state, type, now, bare) : 1,
+        };
     }
 
     /// <summary>The Impenetrability and the bane of <paramref name="type"/> the ledger holds on one piece now: the armour level each adds and what each adds to the protection, 0 for a line it holds none of or that ended.</summary>
@@ -537,5 +584,9 @@ public sealed class LiveFightLine
         return level > 0 ? ArmorReport.BaneAt(level) : 0;
     }
 
-    private readonly record struct ArmourRead(double Factor, int Pieces, int Unread, double Impenetrability, double Bane, string? Note);
+    private readonly record struct ArmourRead(double Factor, int Pieces, int Unread, double Impenetrability, double Bane, string? Note)
+    {
+        /// <summary>What his shield lets through (<see cref="SwingDefence.ShieldFactor"/>); 1 for a role that casts its attack.</summary>
+        public double Shield { get; init; } = 1;
+    }
 }

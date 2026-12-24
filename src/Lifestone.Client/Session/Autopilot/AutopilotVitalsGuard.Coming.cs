@@ -35,11 +35,12 @@ internal sealed partial class AutopilotVitalsGuard
         var wcid = o.Weenie.WeenieClassId;
         double? incoming = null;
         var largest = 0.0;
+        StaminaCost stamina = default;
         string incomingWords;
         if (CreatureFacts.All.Find(wcid) is { } fact)
         {
             var one = _line.DerivedOn(state, wcid, name, fact, clock);
-            (incoming, largest) = (one.PerSecond, one.LargestHit);
+            (incoming, largest, stamina) = (one.PerSecond, one.LargestHit, CostOf(session, wcid, name, in one));
             incomingWords = string.Create(c, $"its derived {incoming:0.##}/s on her ({one.Words()}), largest hit {largest:0.#}");
         }
         else
@@ -61,22 +62,17 @@ internal sealed partial class AutopilotVitalsGuard
             var war = GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var current, out _) ? current : 0u;
             var defence = (uint)Math.Max(0, known.MagicDefence);
             var chance = LandsOn(session, wcid, war, defence);
-            var derived = string.Empty;
-            if (!_kills.TryAgainst(clock, known.Name, chance, out var dps))
+            if (!AgainstKind(session, clock, wcid, known.Name, chance, out var dps, out var derived))
             {
-                if (!DerivedAgainst(session, wcid, known.Name, chance, clock, out dps, out derived))
-                {
-                    killWords = string.Create(c, $"{left} health left, but {_kills.Unmeasured(clock)}; {(Swings(session) ? "no swing of his" : "no bolt line of her book")} is derived on it");
-                    return new ComingCreature(guid, name, metres, heard, incoming, largest, health, null, $"{chase}; {incomingWords}; {killWords}");
-                }
-
-                derived = "; " + derived;
+                killWords = string.Create(c, $"{left} health left, but {_kills.Unmeasured(clock)}; {(Swings(session) ? "no swing of his" : "no bolt line of her book")} is derived on it");
+                return new ComingCreature(guid, name, metres, heard, incoming, largest, health, null, $"{chase}; {incomingWords}; {killWords}") { Stamina = stamina };
             }
 
             kill = dps > 0 ? left / dps : double.PositiveInfinity;
+            stamina = stamina.Plus(KillCost(session, wcid, kill.Value));
             killWords = string.Create(c, $"{left} health left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}{derived}): {(dps > 0 ? kill.Value.ToString("0.0", c) + " s" : "never")} to kill");
         }
 
-        return new ComingCreature(guid, name, metres, heard, incoming, largest, health, kill, $"{chase}; {incomingWords}; {killWords}");
+        return new ComingCreature(guid, name, metres, heard, incoming, largest, health, kill, $"{chase}; {incomingWords}; {killWords}") { Stamina = stamina };
     }
 }

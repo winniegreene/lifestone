@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Client.Session.Mage;
 
@@ -235,24 +236,30 @@ public static class ArmorReport
                 continue;
             }
 
-            var own = 0.0;
-            if (!GearScore.OutOfMana(a))
-            {
-                foreach (var id in a.Spells)
-                {
-                    if (GearScore.StatOf(id) is { Type: 0x9004, Key: 28 } row)
-                    {
-                        own = Math.Max(own, row.Value);
-                    }
-                }
-            }
-
             // the piece's own protection and level (ArmourBase): the appraisal holds the bane and the Impenetrability on it, which the factor adds from her lines or the ledger
             var protection = GearScore.ModVs(a, damageType, out _);
-            list.Add(new ArmorPiece(w.Name, coverage, ArmourBase.Level(a), protection, (int)own));
+            list.Add(new ArmorPiece(w.Name, coverage, ArmourBase.Level(a), protection, OwnImpenetrability(a)));
         }
 
         return list;
+    }
+
+    /// <summary>The Impenetrability a piece casts on itself while it has mana, as armour level; 0 for none.</summary>
+    internal static int OwnImpenetrability(Appraisal a)
+    {
+        var own = 0.0;
+        if (!GearScore.OutOfMana(a))
+        {
+            foreach (var id in a.Spells)
+            {
+                if (GearScore.StatOf(id) is { Type: 0x9004, Key: 28 } row)
+                {
+                    own = Math.Max(own, row.Value);
+                }
+            }
+        }
+
+        return (int)own;
     }
 
     /// <summary>The line: <c>armor_buffs=self:p:i:b damage_factor=f</c> (on the Pathwarden Robe alone).</summary>

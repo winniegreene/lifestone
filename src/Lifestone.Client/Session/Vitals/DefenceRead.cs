@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Vitals;
 /// (<c>TryResistSpell</c>, WorldObject_Magic.cs:119-168). Each is her <c>CreatureSkill.Current</c> from the read model (<see cref="SkillRules.TryCurrent"/>: her attributes, ranks and skill enchantments), usable untrained as the SkillTable's
 /// min level 1 makes them; null when not read (every strike or spell then lands: the safe side).
 /// <para>Not counted, a named TODO (<see cref="ModsTodo"/>): ACE's effective defence also multiplies her weapon's defence modifier, her burden's and her stance's, and adds defence imbues (<c>GetEffectiveDefenseSkill</c>,
-/// Creature_Combat.cs:481-500; <c>GetEffectiveMagicDefense</c>, Creature_Magic.cs:172).</para>
+/// Creature_Combat.cs:481-500; <c>GetEffectiveMagicDefense</c>, Creature_Magic.cs:172). A role that swings has its weapon's modifier counted (<see cref="Of(GameState)"/>).</para>
 /// </summary>
 /// <param name="Melee">Her Melee Defense, or null.</param>
 /// <param name="Missile">Her Missile Defense, or null.</param>
@@ -29,6 +29,26 @@ public readonly record struct DefenceRead(double? Melee, double? Missile, double
         ArgumentNullException.ThrowIfNull(q);
         return Over(q, q.Enchantments);
     }
+
+    /// <summary>
+    /// The three of who plays in <paramref name="state"/>. For a role that swings: Melee Defense with what the weapon in hand makes of it in a fight (<see cref="SwingDefence.WeaponFactor"/>), and neither that nor Missile Defense
+    /// while he has no stamina (<c>Creature.GetEffectiveDefenseSkill</c>).
+    /// </summary>
+    public static DefenceRead Of(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var q = state.Self.Qualities;
+        var read = Of(q);
+        if (state.Policy.Role.Attack != RoleAttack.Swing)
+        {
+            return read;
+        }
+
+        return q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _) && stamina == 0 ? read.Spent : read with { Melee = read.Melee is { } melee ? Math.Round(melee * SwingDefence.WeaponFactor(state)) : null };
+    }
+
+    /// <summary>These with no stamina: only Magic Defense is left.</summary>
+    public DefenceRead Spent => this with { Melee = 0, Missile = 0 };
 
     /// <summary>Her three defences over <paramref name="enchantments"/> in place of her registry (<see cref="SkillRules.TryCurrentOver"/>): an outfit's sheet reads the registry it would leave on her.</summary>
     /// <param name="q">Her qualities.</param>
