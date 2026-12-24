@@ -5,6 +5,9 @@ fights: what her bolts do to a creature, what it does to her, and how a fight ag
 `src/Lifestone.Client/Session/Rating/`. It has no engine in it, and rating a kind or a group allocates nothing, so the
 game, the walk and the fight can ask it many times a second and the dungeon ranking can run it over every kind.
 
+Sections 1 to 15 speak of a war mage. One who swings a weapon is rated by the same records and the same sums. Section 16
+says what differs.
+
 It reads three things only: her sheet, the bestiary (`Session/Bestiary`, the one reader of a creature's facts) and the
 dats (the attack animations and the cast gestures). It never runs the simulator and reads no table made for it
 (m6-plan.md D146, ruling 7). The simulator stays the measure: section 8 holds the accuracy table.
@@ -384,8 +387,9 @@ hit than the hardest typed one. Obsidian Chittick (22507), which throws a weapon
 - **A life projectile** (Martyr's Hecatomb; 50 creature weenies) carries its DrainPercentage of the caster's health
   times its DamageRatio (WorldObject_Magic.cs:1822, SpellProjectile.cs:465-488), through her health-drain resistance;
   the caster's full health is read, the most a cast carries, and ACE's critical adds half.
-- **A finding, not resolved:** ACE's own cast of a creature's health drain takes nothing from her offline
-  (`fight-sim matchup 38144`: Drain Health Other VI lands 0 %). The rating prices it by ACE's source.
+- **A drain takes no more than its caster lacks** (WorldObject_Magic.cs:735-747). The simulator samples a creature's
+  attacks with nobody hurting it, so there its health drain takes nothing (`fight-sim matchup 38144`: Drain Health Other
+  VI lands 0 %). In a fight the creature she hits is hurt. The rating reads the most a cast takes: the safe side.
 
 **Its own magic** (`TargetMagic.Of`, from the rates of `AttackTiming`). ACE casts a spell the dats mark SelfTargeted on
 the creature itself (`Creature.CastSpell`, Monster_Magic.cs:277-286), and nothing resists it there.
@@ -432,6 +436,8 @@ or not by a chance: a strike by the evade roll, a spell by the resist roll.
 Monster_Melee.cs:36-39), so over T seconds it makes `T / m + (1 + c) / 2` tries, m the mean seconds between two: the
 renewal count of a stream begun with an arrival. A fight's loss holds `(1 + c) / 2` tries at a try's mean for each
 creature beyond its damage a second times the fight's seconds. The simulator's fights begin the same way.
+`TODO(rating-first-hit)`: that counts the first hit as landing when its attack starts. ACE deals it at a frame of the
+animation (`AttackTiming.HitDelaySeconds`), and an attack of several strikes deals them all. Only section 16 reads both.
 
 **Its pace** is `CreaturePace.Speed` on its Run skill, its motion table's run and its scale. **Its wake reach** is its
 own range (`Bestiary.OwnAwarenessMetres`).
@@ -445,7 +451,7 @@ Not read, each a cause the accuracy check names beside a case (section 8):
 - its mana running out, a buff of its own attack and what a drain of her gives it ("Its own magic");
 - a dual wield's off hand and ACE's 1.2 dual-wield speed (`m6-attack-timing-approximate`);
 - which body part a bare-handed swing uses (`Monster_Melee.GetAttackPart`): the rating reads the hardest;
-- her shield and her missile defence modifiers.
+- her missile defence modifiers, and a shield in the hand of one who casts.
 
 ## 4. A group
 
@@ -608,6 +614,8 @@ changed.
 | her health back a second and its mana a point | her Heal Self (`HerSheet.Heal`) |
 | her mana back a second at rest | her regeneration and her stamina dance less her upkeep (`HerSheet.RestManaPerSecond`, section 1) |
 | a kind's death animation | the dats: its motion table's Ready to Dead (`RatedSpotHer.DeathAnimations`) |
+
+For one who swings the same rows hold his walk to a creature and his stamina ("On a ground", section 16).
 
 `RatedBody` is who she is beside her fight numbers: her name and level, her Run and Jump, her War Magic's start level
 plus ranks and her portal quests. `RatedBody.FromSheetJson` reads them from a `sheet.json`.
@@ -1312,7 +1320,7 @@ the idle a place leaves her (section 6).
 7. *Closed: the eight bestiary rows that were not ACE's.* The spells of a creature's items are read (section 3).
 8. **`HerSheetLive` is not proved against a live state:** no test builds one.
 9. **Dungeon-fit's own drift:** a run's `kills.json` and `sheet.json` can be two saves of a character playing live.
-10. **A creature's health drain** takes nothing from her in the simulator and is priced in the rating (section 3).
+10. *Closed: a creature's health drain* takes nothing in the simulator, where nobody hurts the creature (section 3).
 11. *Closed: the spread of her kill seconds* is in a fight's loss (section 4).
 12. **A pack's own spawns** are read as a variance of the loss, not pack by pack (section 3).
 13. *Closed: the simulator's creatures had no weapon's spell* (687 creature weenies get a damage aura and 717 a speed

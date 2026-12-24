@@ -757,7 +757,6 @@ public static class AttackTimings
         return length;
     }
 
-    /// <summary>A monster's strikes in one swing: its attack frames, or ACE's one default strike when there are none.</summary>
     /// <summary>ACE's <c>MotionTable.GetAttackFrames</c>: the attack hooks over every frame of the motion's animations, each as the share of the frames before it.</summary>
     internal static IReadOnlyList<double> AttackFrameTimes(MotionTableData mt, Dats dats, uint stance, uint motion)
     {
