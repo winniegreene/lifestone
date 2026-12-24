@@ -276,6 +276,40 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.Equal(AutopilotState.Trip, autopilot.State);
     }
 
+    /// <summary>The health a character gave for stamina calls for no hold and no way home, while the cast is on its way and after it. The same health calls when nothing says where it went.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Health_given_for_stamina_calls_for_no_hold(bool given)
+    {
+        var run = new CountingRun("logistics");
+        var w = Climber(run, out var bars, out var autopilot);
+        ToTheStation(w, autopilot, run);
+        var own = OwnHealthSpent.Of(w.Trip.Vendor.State);
+        void Runs(double seconds)
+        {
+            var until = w.Now + seconds;
+            w.Run(autopilot, _ => w.Now >= until);
+        }
+
+        if (given)
+        {
+            own.Begins(100, 60, w.Now);
+        }
+
+        bars.Health(40);
+        Runs(3);
+        if (given)
+        {
+            own.Ends(60, 40);
+        }
+
+        Runs(10);
+        var (steps, state) = (run.Steps, autopilot.State);
+        Runs(3);
+        Assert.Equal(given, autopilot.SurvivalHolds == 0 && state == AutopilotState.Trip && run.Steps > steps);
+    }
+
     [Theory]
     [InlineData("logistics")]
     [InlineData("a-station-kind-added-later")] // the layer reads no station's name or kind
