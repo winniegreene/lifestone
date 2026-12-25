@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Rating;
@@ -64,6 +66,30 @@ public sealed class SwordsmanWallsDatTests(DatSetFixture fixture) : IClassFixtur
     public void A_kind_that_never_wears_him_down_is_no_wall_for_want_of_a_kill_figure()
     {
         Assert.False(new Walk(fixture).Walled(Bandit));
+    }
+
+    /// <summary>
+    /// With the buff bot's round on him nothing he goes to a ground of his ladder for is a wall, at the first level of that ground: a way in with one beside it has a plan. A Tusker Guard of the Barracks (1629) is one.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(20)]
+    [InlineData(40)]
+    public void What_he_hunts_on_his_ladder_is_no_wall_to_him(int level)
+    {
+        var him = SwordsmanSheet.Plain(level, fixture.Dats);
+        var tables = RatingTables.FromDats(fixture.Dats, string.Empty);
+        var targets = GroundCatalog.Get(LadderLoader.For(CharacterRole.Fighter).RungFor(level).GroundKey!).Targets;
+
+        Assert.NotEmpty(targets);
+        Assert.Equal(level == 40, targets.Any(t => t.Wcid == 1629));
+        Assert.All(targets, t =>
+        {
+            Span<GroupMember> alone = [GroupMember.Of(him, Bestiary.Find(t.Wcid)!, tables.Times, tables.Paces)];
+            Assert.InRange(RatedSpotHer.Unbeatable(him, alone, tables.Times, tables.Paces).DeathTailHealed, 0, GroundPickRule.DeathBar);
+        });
     }
 
     private sealed class Walk
