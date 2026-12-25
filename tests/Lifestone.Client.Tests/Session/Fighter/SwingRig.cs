@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Motion;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -87,6 +88,9 @@ internal sealed class SwingRig
 
     public bool SendsStamina { get; set; } = true;
 
+    /// <summary>What he carries, in percent of what he can; null while the server has not said it.</summary>
+    public int? Load { get; set; }
+
     /// <summary>The spell the next appraisals say the item casts on a strike.</summary>
     public uint? Casts { get; set; }
 
@@ -100,12 +104,13 @@ internal sealed class SwingRig
             Attributes = [.. attributes.Select((value, i) => new AttributeDesc((uint)i + 1, 0, (uint)value, 0))],
             Vitals = [.. _more.Health > 0 ? [new VitalDesc(1, _more.Ranks, 0, 0, _more.Health)] : Array.Empty<VitalDesc>(), .. SendsStamina ? [new VitalDesc(3, _more.StaminaRanks, 0, 0, Stamina ?? (uint)endurance)] : Array.Empty<VitalDesc>()],
             Skills = [new SkillDesc(44, (ushort)(points - 10), 0, 3, 0, 10, 0, 0), .. _more.Skills.Select(s => new SkillDesc(s.Id, (ushort)(s.Base - Part(s.Id)), 0, s.Class, 0, 0, 0, 0))],
-            IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).ToImmutableDictionary(i => i.Id, i => i.Value),
+            IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).Concat(Burden()).ToImmutableDictionary(i => i.Id, i => i.Value),
             Enchantments = [.. on.Select(Standing)],
             EnchantmentMask = (uint)(EnchantmentBucket.Additive | EnchantmentBucket.Multiplicative),
             Equipped = [.. State.Self.Inventory.Equipped.Select(e => new EquippedDesc(e.Guid, e.Location, e.Priority))],
         });
 
+        IEnumerable<(uint Id, int Value)> Burden() => Load is { } load ? [(AppraisalIds.Burden, EncumbranceSystem.EncumbranceCapacity((int)EnchantmentRules.EnchantAttribute([.. on.Select(Standing)], FighterTemplate.Strength, (uint)strength), 0) * load / 100)] : [];
         int Part(uint skill) => _skills.TryGetSkill(skill, out var entry) && entry.Formula.TryCalculate((uint)attributes[(int)entry.Formula.Attribute1 - 1], (uint)attributes[(int)entry.Formula.Attribute2 - 1], out var part) ? (int)part : 0;
     }
 

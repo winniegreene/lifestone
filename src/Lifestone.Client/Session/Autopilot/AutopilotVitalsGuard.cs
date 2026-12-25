@@ -370,6 +370,7 @@ internal sealed partial class AutopilotVitalsGuard
     /// <summary>The race's inputs with the heal already read: its health a second, its seconds, and whether it can be had now.</summary>
     private LosingRaceInput RaceInput(IGameSessionView session, double clock, uint health, double healPerSecond, double healSeconds, bool healPaid)
     {
+        SayUnreadLoad(session);
         var read = _watch.Read(clock);
         var biggest = Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock));
         var incoming = IncomingNow(session, clock, out var why);

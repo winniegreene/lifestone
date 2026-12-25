@@ -25,13 +25,13 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     private const uint First = 0x80001000;
 
     /// <summary>He in the live state of the rig, and the guard that reads it.</summary>
-    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks)
+    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks, int? load = null, ILogSink? log = null)
     {
-        var rig = new SwingRig(fixture.Dats);
+        var rig = new SwingRig(fixture.Dats) { Load = load };
         rig.IsWhole(level, staminaRanks: staminaRanks);
         var view = new View(rig, fixture.Dats);
         var ground = GroundCatalog.Get("holtburg-redoubt");
-        return (rig, view, new AutopilotVitalsGuard(new Dictionary<uint, SpellInfo>(), ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), NullLogSink.Instance)
+        return (rig, view, new AutopilotVitalsGuard(new Dictionary<uint, SpellInfo>(), ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), log ?? NullLogSink.Instance)
         {
             SwingSide = new SwingSide(fixture.Dats, NullLogSink.Instance),
             Times = CreatureAttackTimes.For(fixture.Dats),
@@ -59,9 +59,19 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 22520, 10)] // 0.0 %
     public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: false);
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10)
+    /// <summary>The same with a quarter more on him than he can carry: the packs were fought with the Melee Defense that leaves him (<c>--set "Melee Defense=141"</c> at level 12, 221 at 35).</summary>
+    [RequiresDatsTheory] // level, creature, his load in percent; how many, of fourteen
+    [InlineData(12, 1627, 100, 6)]
+    [InlineData(12, 1627, 125, 3)] // he dies in 0.0 % of such packs, in 3.3 % of 4
+    [InlineData(12, 235, 100, 4)]
+    [InlineData(12, 235, 125, 2)] // 0.0 %, 2.1 % of 3
+    [InlineData(35, 1629, 100, 9)]
+    [InlineData(35, 1629, 125, 5)] // 0.0 %, 0.9 % of 6
+    public void Overloaded_he_takes_on_fewer(int level, uint wcid, int load, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14, load);
+
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, int? load = null)
     {
-        var (rig, view, guard) = Him(level, staminaRanks);
+        var (rig, view, guard) = Him(level, staminaRanks, load);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
         for (var i = 0u; i < offered; i++)
@@ -187,6 +197,21 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         rig.Struck(name, 4); // the server names the kind alone: the race takes the nearest for the one that struck, and only the other runner is added to it
         var struck = Read();
         Assert.Equal((1, 2), (struck.OnHim, struck.Coming));
+    }
+
+    /// <summary>The server has not said what he carries: his defences are read whole, and the guard says so once by name.</summary>
+    [RequiresDatsTheory]
+    [InlineData(null, 1)]
+    [InlineData(80, 0)]
+    public void A_load_that_is_not_read_is_said_once(int? load, int lines)
+    {
+        var log = new RecordingLogSink();
+        var (_, view, guard) = Him(12, staminaRanks: true, load, log);
+
+        Assert.True(guard.Race(view, 0, out _, out _));
+        Assert.True(guard.Race(view, 1, out _, out _));
+
+        Assert.Equal(lines, log.Lines.Count(l => l.Contains("TODO(defence-load-unread)", StringComparison.Ordinal)));
     }
 
     /// <summary>In his own pass of buffs he holds a wand on purpose: the guard's question for his swing is answered in plain words, once, and no figure of it is missing.</summary>
