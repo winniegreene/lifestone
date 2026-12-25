@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
@@ -42,7 +43,8 @@ public static class OutfitSheet
 
     /// <summary>
     /// The registry the outfit leaves on her: hers, less the rows cast by a piece coming off, plus a row for each counted cantrip of a piece going on, with the extract's type, key and value (<see cref="AceCantripStatMods"/>) and the
-    /// SpellTable's category and power. ACE's duel then keeps one layer of a line (<c>GetEnchantments_TopLayer</c>, EnchantmentManager.cs:123-129 @95ef426d), as every reader of the registry does.
+    /// SpellTable's category and power. For one who swings an ordinary spell of the piece counts too (<see cref="SwingItemSpells"/>). ACE's duel then keeps one layer of a line (<c>GetEnchantments_TopLayer</c>,
+    /// EnchantmentManager.cs:123-129 @95ef426d), as every reader of the registry does.
     /// A Creature or Life spell goes on her; an Item spell goes on the piece (<c>Creature.CreateItemSpell</c>, Creature_Magic.cs:98-134), where the armour read finds it in the appraisal.
     /// </summary>
     internal static ImmutableArray<EnchantmentDesc> Registry(HerFrame frame, HerTables tables, IReadOnlyList<WornPiece> outfit, int? loreAt, out List<string> todos)
@@ -83,13 +85,13 @@ public static class OutfitSheet
                     continue;
                 }
 
-                if (AceCantripStatMods.Of(id) is not { } mod)
+                if (RowOf(frame, id) is not var (type, key, value))
                 {
                     Once(todos, ItemSpellTodo);
                     continue;
                 }
 
-                var row = new EnchantmentDesc((ushort)id, 1, (ushort)spell.Category, 0, spell.Power, 0, -1, piece.Guid, 0, 0, 0, mod.Type, mod.Key, (float)mod.Value, 0, default);
+                var row = new EnchantmentDesc((ushort)id, 1, (ushort)spell.Category, 0, spell.Power, 0, -1, piece.Guid, 0, 0, 0, type, key, (float)value, 0, default);
                 if (EnchantmentRules.TryClassify(in row, out var bucket))
                 {
                     rows.Add(row with { Bucket = bucket });
@@ -97,8 +99,14 @@ public static class OutfitSheet
             }
         }
 
-        return rows.ToImmutable();
+        return frame.Regrow?.Invoke(rows) ?? rows.ToImmutable();
     }
+
+    /// <summary>What a spell of a worn piece changes on the character: a cantrip's row, and for one who swings an ordinary spell's too. Null for one that is not known.</summary>
+    private static (uint Type, uint Key, double Value)? RowOf(HerFrame frame, uint spell) =>
+        AceCantripStatMods.Of(spell) is { } cantrip ? (cantrip.Type, cantrip.Key, cantrip.Value)
+        : frame.Hands is not null && SwingItemSpells.Of(spell) is { } own ? (own.Type, own.Key, own.Value)
+        : null;
 
     private static void Once(List<string> todos, string todo)
     {

@@ -49,6 +49,9 @@ public sealed record OutfitPack(string Ground, IReadOnlyList<(CreatureCapabiliti
     /// <summary>The seconds a kill the spot leaves her idle, after which the spot ranking judged its packs (<see cref="MapSpot.IdleSeconds"/>); 0: at the pull's lines.</summary>
     public double IdleSeconds { get; init; }
 
+    /// <summary>True for a lone creature in place of a spot's pack (<see cref="OutfitScore.Lone"/>): the ground has no exact score then.</summary>
+    public bool IsLone { get; init; }
+
     /// <summary>The pack's members rated on <paramref name="her"/>.</summary>
     /// <param name="her">Her sheet in the outfit.</param>
     /// <param name="times">The dats' attack times.</param>
@@ -303,7 +306,7 @@ public static class OutfitScore
 
     /// <summary>
     /// A ground's reference pack: the kinds and counts of the pack the ranking judges where she stands at its best ranked spot on <paramref name="her"/> (<see cref="SpotRanking.StandingPack"/>: the ones that notice her and reach her; the spot's hits, one of each, when none does), worked out once a ground a visit.
-    /// Null when the ranking scores no spot.
+    /// Where the ranking scores no spot: <see cref="Lone"/>.
     /// </summary>
     /// <param name="her">Her sheet as she stands.</param>
     /// <param name="body">Her name, level, legs and range skill.</param>
@@ -316,12 +319,39 @@ public static class OutfitScore
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(tables);
-        if (map.Map is null)
+        return (map.Map is null ? null : Pack(SpotHerOn(her, body, map.Map, tables), ground.Key, map.Map)) ?? Lone(her, ground, tables.Times, tables.Paces);
+    }
+
+    /// <summary>
+    /// The pack that judges the gear of one who swings where the ranking scores no spot for him: one creature alone, the one he does best against of the ground's own targets, or of every ground's when he survives none of those.
+    /// Null for one who casts, and for one who survives none at all.
+    /// </summary>
+    internal static OutfitPack? Lone(HerSheet her, HuntingGround ground, CreatureAttackTimes times, CreaturePaces paces)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        ArgumentNullException.ThrowIfNull(ground);
+        if (her.Swing is null)
         {
             return null;
         }
 
-        return Pack(SpotHerOn(her, body, map.Map, tables), ground.Key, map.Map);
+        (OutfitPack Pack, OutfitVerdict Verdict)? best = null;
+        foreach (var targets in (IEnumerable<uint>[])[ground.TargetWcids(), GroundCatalog.All.SelectMany(g => g.TargetWcids())])
+        {
+            foreach (var kind in targets.Distinct().Order().Select(Bestiary.Find).OfType<CreatureCapabilities>())
+            {
+                var pack = new OutfitPack(ground.Key, [(kind, 1)], $"{ground.Key} has no spot he survives: one {kind.Identity.Name} alone, the creature he does best against") { IsLone = true };
+                var verdict = Fast(her, pack, times, paces);
+                best = verdict.Survives && (best is not { } b || Compare(verdict, b.Verdict) > 0) ? (pack, verdict) : best;
+            }
+
+            if (best is not null)
+            {
+                break;
+            }
+        }
+
+        return best?.Pack;
     }
 
     /// <summary>The reference pack of <paramref name="ground"/>'s map as ranked for <paramref name="spotHer"/>.</summary>
@@ -391,6 +421,9 @@ public sealed record OutfitTerms(GearJudgeMode Mode, string Ground, Func<IReadOn
     public object? FastKey { get; init; }
 
     internal GearRating? Gear { get; init; }
+
+    /// <summary>True when the fast score stands on a lone creature, so no exact score follows it (<see cref="OutfitPack.IsLone"/>).</summary>
+    internal bool Lone { get; init; }
 
     internal OutfitHealthTie? HealthTie { get; init; }
 

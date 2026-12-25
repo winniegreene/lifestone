@@ -44,6 +44,13 @@ internal static class SwordsmanSheet
     /// <summary>The shield of his starter pack with its protections (weenie 93; the same tables).</summary>
     public static readonly HandItem Shield = HandItem.RoundShield with { Protections = [1f, 0.8f, 1.2f, 0.6f, 0.6f, 1f, 1f, 0.6f] };
 
+    /// <summary>The dirk his Academy made, with what a swing reads of it (weenie 12750; types 33, 46, 47, 51 and 353, and floats 22, 29 and 62, of the same tables).</summary>
+    public static readonly HandItem Dirk = HandItem.AcademyDirk with
+    {
+        Ints = new Dictionary<uint, int> { [33] = 1, [46] = 2, [47] = 6, [51] = 1, [353] = 6 },
+        Floats = new Dictionary<uint, double> { [22] = 0.5, [29] = 1.03, [62] = 1.03 },
+    };
+
     /// <summary>His description at <paramref name="level"/>, with nothing raised, nothing held and <paramref name="coins"/> pyreals.</summary>
     public static PlayerDescriptionMsg Description(int level = 1, long experience = 0, int coins = 0)
     {
@@ -70,6 +77,54 @@ internal static class SwordsmanSheet
         Vitals = [new(1, 25, 0, 0, 61), new(3, 11, 0, 0, 82), new(5, 0, 0, 0, 60)],
         Skills = [.. Description().Skills.Select(s => s.Id == FighterTemplate.Healing ? s with { Ranks = 53 } : s)],
     };
+
+    /// <summary>
+    /// His own sheet at a level the simulator grows him to, with nothing cast on him: the base figures of <c>tools/fight-sim.ps1 her --her Hazzard --build &lt;build file&gt; --build-level &lt;level&gt; --build-buffs bot</c>.
+    /// </summary>
+    public static PlayerDescriptionMsg At(int level)
+    {
+        // Strength, Endurance, Coordination, Quickness, Focus, Self; the ranks of his health and his stamina; Heavy Weapons, Melee Defense, Shield, Healing, Item Enchantment, Life Magic, Creature Enchantment, Arcane Lore,
+        // Magic Defense and Run
+        var (a, v, s) = level switch
+        {
+            10 => ((uint[])[115, 25, 114, 22, 107, 17], (uint[])[19, 7], (uint[])[135, 103, 121, 83, 42, 42, 0, 41, 23, 27]),
+            20 => ([148, 58, 146, 53, 127, 37], [55, 29], [195, 163, 171, 125, 80, 80, 0, 61, 42, 72]),
+            30 => ([175, 85, 173, 81, 153, 63], [83, 55], [238, 206, 222, 170, 120, 120, 112, 92, 72, 122]),
+            40 => ([193, 103, 191, 99, 173, 83], [100, 75], [273, 242, 261, 202, 150, 150, 142, 120, 99, 161]),
+            60 => ([217, 127, 215, 123, 199, 109], [124, 101], [323, 291, 313, 246, 189, 189, 182, 157, 135, 214]),
+            _ => throw new ArgumentOutOfRangeException(nameof(level), level, "no sheet of him at this level"),
+        };
+        var (strength, coordination, quickness, focus, self) = (a[0], a[2], a[3], a[4], a[5]);
+        uint Of(uint sum, uint by) => (uint)Math.Round(sum / (double)by, MidpointRounding.AwayFromZero);
+        (uint Skill, uint Own, uint Total)[] skills =
+        [
+            (FighterTemplate.HeavyWeapons, Of(strength + coordination, 3), s[0]),
+            (FighterTemplate.MeleeDefense, Of(coordination + quickness, 3), s[1]),
+            (FighterTemplate.Shield, Of(strength + coordination, 2), s[2]),
+            (FighterTemplate.Healing, Of(focus + coordination, 3), s[3]),
+            (MageTemplate.ItemEnchantment, Of(focus + self, 4), s[4]),
+            (MageTemplate.LifeMagic, Of(focus + self, 4), s[5]),
+            (MageTemplate.CreatureEnchantment, Of(focus + self, 4), s[6]),
+            (MageTemplate.ArcaneLore, Of(focus, 3), s[7]),
+            (MageTemplate.MagicDefense, Of(focus + self, 7), s[8]),
+            (MageTemplate.Run, quickness, s[9]),
+        ];
+        var described = Description(level);
+        return described with
+        {
+            Attributes = [.. a.Select((start, i) => new AttributeDesc((uint)(new[] { 1, 2, 4, 3, 5, 6 })[i], 0, start, 0))],
+            Vitals = [new(1, v[0], 0, 0, v[0] + Of(a[1], 2)), new(3, v[1], 0, 0, v[1] + a[1]), new(5, 0, 0, 0, self)],
+            Skills =
+            [
+                .. described.Skills.Where(d => skills.All(k => k.Skill != d.Id)),
+                .. skills.Where(k => k.Total > 0).Select(k =>
+                {
+                    var specialised = CharacterRole.Fighter.SpecializedAtCreation.Contains(k.Skill);
+                    return new SkillDesc(k.Skill, (ushort)(k.Total - k.Own - (specialised ? 10 : 5)), 1, specialised ? SkillRules.SpecializedClass : SkillRules.TrainedClass, 0, specialised ? 10u : 5u, 0, 0);
+                }),
+            ],
+        };
+    }
 
     /// <summary><paramref name="sheet"/> with <paramref name="max"/> Self, and so with as much mana at most, of which <paramref name="now"/> are left (null: all).</summary>
     public static PlayerDescriptionMsg WithMana(PlayerDescriptionMsg sheet, uint max, uint? now = null) => sheet with
