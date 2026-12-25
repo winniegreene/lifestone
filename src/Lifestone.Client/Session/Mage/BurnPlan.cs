@@ -3,6 +3,7 @@ using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -71,6 +72,15 @@ public sealed record BurnPlanInput(IBuffProfile Her, IReadOnlyDictionary<uint, S
     /// twice, at what he wears and at the shield in the pack (<see cref="BuffCycle"/>). None of them calls a trip.
     /// </summary>
     public bool OwnBuffsOnly { get; init; }
+
+    /// <summary>
+    /// The mana of <see cref="CycleMinutes"/>, for <see cref="OwnBuffsOnly"/>: the maximum and what comes back. The lines that turn health into stamina and give it back (<see cref="ProfileRole.HealthTransfer"/>,
+    /// <see cref="ProfileRole.HealSelf"/>) have no set count of casts: what the buffs leave of this mana is the bound on them.
+    /// </summary>
+    public double CycleMana { get; init; }
+
+    /// <summary>The worn pieces an armour line cast at himself is charged for (<see cref="ArmourBuffLedger.PiecesCharged"/>), for <see cref="CycleMana"/>.</summary>
+    public int ArmourPieces { get; init; }
 }
 
 /// <summary>
@@ -148,6 +158,7 @@ public sealed class BurnPlan
         ArgumentNullException.ThrowIfNull(input);
         var lines = new Dictionary<uint, List<BurnLine>>();
         string? unknown = null;
+        var buffMana = 0.0;
         foreach (var line in input.Her.BuffOrder)
         {
             if (!line.IsBuff || input.HoldsFocus(line.School) != input.OwnBuffsOnly || input.Skill(line.School) is not { } skill || Cast(line, input, skill) is not { } info)
@@ -157,7 +168,9 @@ public sealed class BurnPlan
 
             if (input.OwnBuffsOnly)
             {
-                Add(lines, info, line.Name, CastsPerCycle(info.Duration, input.RebuffMarginSeconds, input.CycleMinutes) * (line.Role == ProfileRole.ItemBuffArmor ? 2 : 1), BurnUse.Skippable, string.Empty, holdsFocus: true);
+                var (times, armour) = (CastsPerCycle(info.Duration, input.RebuffMarginSeconds, input.CycleMinutes), line.Role == ProfileRole.ItemBuffArmor);
+                Add(lines, info, line.Name, times * (armour ? 2 : 1), BurnUse.Skippable, string.Empty, holdsFocus: true);
+                buffMana += times * (armour ? (double)GearCasts.ManaCeiling(info, input.ArmourPieces) + info.BaseMana : info.BaseMana);
                 continue;
             }
 
@@ -170,6 +183,11 @@ public sealed class BurnPlan
             var use = input.GateLines.Contains(line.Name) || ArenaProfile.RefreshGroupOf(line) is RefreshGroup.Protection or RefreshGroup.Regeneration ? BurnUse.Needed : BurnUse.Skippable;
             var casts = CastsPerCycle(info.Duration, input.RebuffMarginSeconds, input.CycleMinutes);
             Add(lines, info, line.Name, casts, use, input.AccountName);
+        }
+
+        if (input.OwnBuffsOnly)
+        {
+            AddLife(lines, input, input.CycleMana - buffMana);
         }
 
         foreach (var id in input.FightSpells)
@@ -189,6 +207,25 @@ public sealed class BurnPlan
         }
 
         return new BurnPlan(components, unknown);
+    }
+
+    /// <summary>The lines that turn health into stamina and give it back, each as often as <paramref name="mana"/> pays for one cast of all of them: two lines of one level burn alike, so the sum holds whichever is cast more.</summary>
+    private static void AddLife(Dictionary<uint, List<BurnLine>> lines, BurnPlanInput input, double mana)
+    {
+        var life = new List<(string Name, SpellInfo Info)>();
+        foreach (var line in input.Her.Lines)
+        {
+            if (line.Role is ProfileRole.HealthTransfer or ProfileRole.HealSelf && input.HoldsFocus(line.School) && input.Skill(line.School) is { } skill && Cast(line, input, skill) is { } info)
+            {
+                life.Add((line.Name, info));
+            }
+        }
+
+        var casts = life.Count == 0 ? 0 : (int)Math.Max(0, mana / life.Sum(l => (double)l.Info.BaseMana));
+        foreach (var (name, info) in casts == 0 ? [] : life)
+        {
+            Add(lines, info, name, casts, BurnUse.Skippable, string.Empty, holdsFocus: true);
+        }
     }
 
     /// <summary>The level of <paramref name="line"/> a pass casts: the highest her book holds whose chance on <paramref name="skill"/> reaches the bar (<c>BuffCycle.Choose</c>'s rule), or null.</summary>
@@ -314,6 +351,11 @@ public sealed class BurnPlan
             ladder.PlanBuffChance,
             GateLinesOf(ladder, her, q.Level),
             FightSpellsOf(her, spells),
-            rebuffMarginSeconds) { OwnBuffsOnly = ownBuffsOnly });
+            rebuffMarginSeconds)
+        {
+            OwnBuffsOnly = ownBuffsOnly,
+            CycleMana = (q.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var maximum) ? maximum : 0) + (VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(q).Mana) * PackBudgetRule.SupplyMinutes * 60.0),
+            ArmourPieces = ArmourBuffLedger.For(state).PiecesCharged(state),
+        });
     }
 }

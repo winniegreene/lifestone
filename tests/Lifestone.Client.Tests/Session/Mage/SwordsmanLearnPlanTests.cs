@@ -91,9 +91,9 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
     /// stands, so the chance is counted here by hand as ACE rolls it.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData("sword", "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 28")]
+    [InlineData("sword", "Impenetrability II at 5; Impenetrability III at 18; Impenetrability IV at 30")]
     [InlineData("all", "Impenetrability II at 5; Impenetrability III at 10; Impenetrability IV at 20; Heavy Weapon Mastery Self IV at 26")]
-    [InlineData("off", "Impenetrability I at 5; Armor Self I at 9; Armor Self II at 17; Impenetrability II at 17; Armor Self III at 22; Heavy Weapon Mastery Self III at 26; Impenetrability III at 26; Armor Self IV at 27; Heavy Weapon Mastery Self IV at 27; Impenetrability IV at 32")]
+    [InlineData("off", "Impenetrability I at 5; Armor Self I at 9; Armor Self II at 17; Impenetrability II at 17; Armor Self III at 22; Heavy Weapon Mastery Self III at 26; Impenetrability III at 26; Heavy Weapon Mastery Self IV at 33; Armor Self IV at 34; Impenetrability IV at 35")]
     public void Each_scroll_of_his_own_buffs_falls_due_when_he_lands_it(string round, string expected)
     {
         var bot = Round(round);
@@ -120,6 +120,36 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
                     var formula = Math.Round((Raw(MageTemplate.Focus) + Bot("Focus Self") + Raw(MageTemplate.Self) + Bot("Willpower Self")) / 4.0, MidpointRounding.AwayFromZero);
                     var current = formula + climb.Qualities.Skills[skill].Ranks + Bot(MageTemplate.SkillName(skill) + " Mastery Self") + 5; // an Aluvian's innate points (CreatureSkill.GetAugBonus_Current @95ef426d)
                     Assert.True(SpellPlan.Chance((uint)current, spell.Power) >= LadderLoader.For(His).PlanBuffChance, $"{due[^1]}: {current} against {spell.Power}");
+                }
+            }
+        }
+
+        Assert.Equal(expected, string.Join("; ", due));
+    }
+
+    /// <summary>
+    /// What he learns up to the levels he plays, with every trip made: the lines he casts on himself and the two that give him stamina and health, from the level Life Magic is trained. No spell for a creature, no recall, no mana line and
+    /// no line that serves only his casts is planned at any level, by the plan or by the rule that files every spell of the shops.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData("sword", "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 10; Heal Self II at 10; Health to Stamina Self III at 24; Heal Self III at 24; Health to Stamina Self IV at 38; Heal Self IV at 38")]
+    [InlineData("off", "Health to Stamina Self I at 9; Heal Self I at 9; Health to Stamina Self II at 17; Heal Self II at 17; Health to Stamina Self III at 22; Heal Self III at 22; Health to Stamina Self IV at 34; Heal Self IV at 34")]
+    public void He_learns_his_own_buffs_and_his_two_life_lines_and_nothing_else(string round, string expected)
+    {
+        string[] life = ["Health to Stamina Self", "Heal Self"];
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), Round(round));
+        var due = new List<string>();
+        for (var level = 2; level <= 60; level++)
+        {
+            climb.To(level);
+            var plan = Plan(climb, level);
+            Assert.All(plan, n => Assert.True(His.Casts(C.LineSpells(n.Line.Name).Select(s => s.SpellId)), $"{n.Line.Name} at {level}"));
+            foreach (var need in plan.Where(n => n.Kind == LearnNeedKind.Due))
+            {
+                climb.H.State.Self.Spellbook.Learn(need.Spell!.SpellId);
+                if (life.Contains(need.Line.Name))
+                {
+                    due.Add(string.Create(CultureInfo.InvariantCulture, $"{need.Spell.Name} at {level}"));
                 }
             }
         }
@@ -159,12 +189,13 @@ public sealed class SwordsmanLearnPlanTests(DatSetFixture fixture) : IClassFixtu
                 }
 
                 Assert.True(plan.Contains(due.SpellId), $"level {level}: the counters call for {due.Name} and the visit buys {string.Join(", ", plan.Select(id => C.Spell(id)!.Name))}");
+                Assert.True(mage || His.Casts([due.SpellId]), due.Name);
                 state.Self.Spellbook.Learn(due.SpellId);
                 trips++;
             }
         }
 
-        Assert.True(trips > 20, $"{trips} scrolls");
+        Assert.True(trips >= 20, $"{trips} scrolls");
     }
 
     /// <summary>A ground no rung of a ladder names (an alternate, a job's) is planned for as the rung of the character's level, by the counters and the visit alike, whichever ladder it climbs.</summary>

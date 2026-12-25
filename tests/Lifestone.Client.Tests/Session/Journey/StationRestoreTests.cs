@@ -3,6 +3,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Vitals;
 using Lifestone.Net.Types;
 using Xunit;
@@ -113,6 +114,26 @@ public sealed class StationRestoreTests
         Assert.Equal(0, lowProbe.Steps);
         Assert.Equal("precondition:health:under-attack", lowRun.Failure);
         Assert.Contains(lowLog.Entries, e => e.Message.EndsWith(", at or under the emergency line 131: the fight does not start; the survival layer decides", StringComparison.Ordinal));
+    }
+
+    /// <summary>The line of a fight station reads what others left of her health: with 50 of it given for stamina and on its way back the fight starts, and with that move over it does not.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_fight_station_does_not_count_the_health_that_a_move_gives_back(bool over)
+    {
+        var (rig, _, run, probe) = Make(new C2Character { HealingClass = 1, Spells = HealSelfToIII, Health = 120, MaxHealth = 219, Mana = 190 }, fight: true);
+        GolemAt(rig, 5);
+        var own = OwnHealthSpent.Of(rig.Session.State);
+        own.Begins(170, 50, rig.Now);
+        own.Ends(50, 120);
+        if (over)
+        {
+            own.Over();
+        }
+
+        Assert.Equal(over ? ScenarioStatus.Failed : ScenarioStatus.Succeeded, RunToEnd(rig, run));
+        Assert.Equal(over ? 0 : 1, probe.Steps);
     }
 
     [Fact]

@@ -23,14 +23,14 @@ picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to e
 | Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
 | Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
 | Starter foci | War, Life | Item |
-| Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
+| Buffs of his or her own | the climber's lines | the same, without the wand's and those that serve only casts, and Heavy Weapon Mastery for War Magic Mastery |
 | Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
 | Wands held | two, one of them in the hand | one, in the pack |
 | First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
-| Casts in the field | yes | no: his own buffs alone, with sword and shield put away ("His own buffs") |
+| Casts in the field | yes | no: his own buffs and the spell for his stamina alone, with sword and shield put away ("His own buffs", "His stamina") |
 | Heals in the field | Heal Self, drains and health drinks | healing kits and drinks ("How he stays alive") |
 | Way home | Lifestone Recall | the /lifestone command |
-| Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75% |
+| Rest before a pull | by her ground and her mana | under 30% stamina or 50% health, up to 75%; the spell shortens it ("His stamina") |
 | Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
 
 Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
@@ -117,8 +117,9 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
   Enchantment always asks. The `sword` round casts the other two lines; `all` and `tusker` cast Armor Self only. One
   failed stop at the bot does not change that: a rank is never taken back, so the round counts until a whole buff cycle
   (45 minutes) has passed without it (`BuffBotCover.CountedOn`).
-- **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own where it
-  does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs` 543-548).
+- **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own Focus and
+  Willpower where it does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs`
+  543-548).
 - **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
   the dear one: the server charges it by the clothing and armour he wears (`Creature.CalculateManaUsage`,
   `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With seven pieces on,
@@ -132,19 +133,28 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 
 | The bot's round | II | III | IV |
 |---|---|---|---|
-| `sword` | Item at 5 | Item at 18 | Item at 30, or at 26 with his own Item Enchantment Mastery up |
+| `sword` | Item at 5 | Item at 18 | Item at 30 |
 | `all`, `tusker` | from creation | Item at 10 | Item at 20, Creature at 26 |
-| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
+| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 33 and 34 with his own Focus and Willpower up, and Item at 35 |
 
 With no round of the bot the rule reads his whole mana as his bare Self, 14 at level 9 and 27 at 17. That holds neither
 Impenetrability II (36 on four pieces) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log
 names each level that waits for mana (`xp: push: ... waits`). The helm of his first armour adds 15 (Willpower Self II), and
 the rule does not count what a worn piece casts on him (`BuffReach.TryStandingMaximum`).
 
-**The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile,
-each level when he lands it three times in four on the skill the round leaves him. Under the `sword` round that is
-Impenetrability II at 5, III at 18 and IV at 28, and his own school masteries from 26. Heavy Weapon Mastery Self stands
-in the scrivener catalog as a line only his role learns (`role_lines`).
+**The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile
+and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a
+recall or a mana line is never planned, whichever rule files the shop's scrolls (`CharacterRole.Casts`,
+`EverySpellVerdict.NotCast`). Each level is due when he lands it three times in four on the skill the round leaves him.
+Under the `sword` round that is Impenetrability II at 5, III at 18 and IV at 30, and the two life lines I at 9, II at 10,
+III at 24 and IV at 38 (`SwordsmanLearnPlanTests`). Heavy Weapon Mastery Self and Health to Stamina Self stand in the
+scrivener catalog as lines only his role learns (`role_lines`).
+
+**The lines that serve only his casts are not his:** the three magic masteries, Mana Mastery and Mana Renewal
+(`BuffProfiles.Swordsman`). Each asks for the wand in his hand and changes no blow. Without them an hour at level 32 under
+the `sword` round has 8 passes for 11 and 34 s for 50 ("His own buffs"). Item Enchantment Mastery would bring Impenetrability
+IV two levels sooner: at 28 its chance is 0.83 with the mastery and 0.26 without, where III has 0.92. No armour line falls
+under 0.75 as a whole, and a blow over the hour is the same within 0.1 of a point.
 
 **What waits for a figure.**
 
@@ -154,10 +164,6 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
 - **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
   sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
   (`TODO(fighter-spend-worth)`).
-- **His own lines that change no blow.** Mana Renewal and his three magic masteries are cast last, and at level 32 under the
-  `sword` round they still take 8 of 17 casts: the pool waits for them too, so Bludgeon Bane at the shield stands for half of
-  the hour. Without them the hour has 6 passes for 11 and 40 s for 50, and a blow keeps 1.3% of its damage for 1.2% ("His
-  own buffs"). Whether his profile keeps them is open.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -450,15 +456,99 @@ not (`Player.TakeDamage`, `Player.OnEvade`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
-  under the other two. It is rest alone: a kit goes before it, by the fight's own line. A mage's rest follows her ground and
-  her mana, and he has no mana half. What ends it early, a hit or a creature in sight, holds until he is on his feet. A
-  creature that he leaves alone ("How many at once", above) ends none: he rests beside it on his feet. For one that is only
-  too much for now he rests from anywhere under the third line, until he would outlast it or both are back there.
+  under the other two. A mage's rest follows her ground and her mana, and he has no mana half. What ends it early, a hit or a
+  creature in sight, holds until he is on his feet. A creature that he leaves alone ("How many at once", above) ends none: he
+  rests beside it on his feet. For one that is only too much for now he rests from anywhere under the third line, until he
+  would outlast it or both are back there.
+- **With nothing on him the spell goes first,** then the rest, and a drink only where he may not lie down
+  (`StaminaWays.Choose`). The rest before a pull and the vitals keeper of every walk, trip and quest ask the same rule. Below.
 - **In a fight** he takes a stamina drink or a stamina kit when the next swing would leave him none, the attacks on him until
-  the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none.
+  the drink is down counted (`StaminaNeed`). A creature that falls before that asks for none. With nothing left to drink the
+  spell goes where the race calls for it. Below.
 - **Whether he can win** counts it, for a group before he goes to it and for the creatures on him now ("How many at once",
   above). The stamina drinks in his pack count too, each with its seconds, in which he neither swings nor heals
-  (`RaceStamina.Drinks`). The way home is priced with the stamina that is left for it.
+  (`RaceStamina.Drinks`), and the spell where it decides (`RaceStamina.Spell`). The way home is priced with the stamina that
+  is left for it.
+
+**He turns health into stamina, heals himself and fights on** (`SecondWind`; `stamina_from_health` in the settings file, on
+unless it says off). Health to Stamina Self takes half his health, up to the level's cap, and gives it back as stamina
+(`WorldObject_Magic.cs` `HandleCastSpell_Transfer`; the rows of `ace_world.spell` are in `BuffStatMods.HealthToStamina`).
+
+- **The move between fights:** the wand in his hand, the spell, again while it still pays, sword and shield back, then healing
+  kits until his health is at 85%, or at the vitals keeper's own line on a walk. With the wand still in his hand Heal Self
+  goes in place of a kit where it heals more a second, the stamina a kit costs counted, and the mana pays the next cast too.
+- **What it costs in kits.** Health that nothing gives back at once comes back lying down, at 0.18 a second against 1.8 of
+  stamina before his attributes and enchantments (`VitalsPolicy.Regen`), so a cast is worth its time only with a heal behind
+  it (`WindInput.Repays`). Half the uses of a full kit are kept for his fights, ten of a Handy Healing Kit's twenty: between
+  fights the spell spends what he holds over that, and with no use free only as much health as Heal Self repays. In a fight
+  for his life it may spend them all (`SecondWind.Uses`).
+- **When.** Where his own buffs may be cast: nothing that can attack him within 24 m and no attack heard for 10 s
+  (`SwapQuiet`). A rest that begins sooner waits for that on his feet, and one that begins for his health alone asks for no
+  spell. An attack or a creature that comes within the 24 m ends the move: the cast in flight finishes, and sword and shield
+  come back.
+- **Which level.** The one that spares the most seconds of rest for each point of mana, its chance and what a fizzle costs
+  counted (`StaminaWays.Pick`). Mana is what runs out over an hour, so the first level, with 4.5 stamina for a point of
+  mana, goes until half his health is well over its cap of 50. None is cast that would leave him no more health than the
+  largest blow of the creatures he saw here, or saw last, as he fights with his shield (`SecondWind.LargestBlow`). Before he
+  has seen any he casts none. A change of hands is priced at a running average of those he has made, so one slow answer of
+  the server does not price the spell out.
+- **Mana.** The lines of his own go first (`BuffPasses.ManaOwed`), and the log says when they stop the spell. Between fights
+  that is what the due ones need and what those that stand will need as they come due, less what comes back until then: each
+  finds the mana it would have found without the spell. In a fight for his life only the due ones go first.
+- **Before a kit** on a walk, where his stamina is under a fifth of the health he misses: a kit takes that much of it, and at
+  none it heals nothing.
+- **What it takes is no hit.** `OwnHealthSpent` keeps the count, and the health trend adds it back. Its readers want three
+  things. The lines that break off what he does (the emergency line, the guard, the retreat, the survival layer, a trip's
+  fight, a fight station) read the health he had before, but only while the move runs, since it heals him itself. Once it is
+  over, healed or cut short, they read what he has. What weighs a fight (the race, how many he takes on, a heal in a fight)
+  reads what he has at all times; a cast on its way the race counts itself. What counts how low others brought him (the
+  comfort of a ground, `health_min`, `vitals_min`) reads the health from before until it is healed or something attacks him.
+- **Without** the spell, the wand, the components, the mana or the room in the pack he rests as described above. After a swap
+  or a cast that failed the next try waits 60 s.
+
+With his own buffs, a full bar of health and mana, none of stamina and a Handy Healing Kit (the simulator's `her` and
+`matchup`; the largest blow is Tusker Crimsonback's at 12, Tusker Redeemer's at 20 and 30, Tusker Guard's at 40 and 60):
+
+| Level | Health | Largest blow | Cast | Takes, gives | Seconds with hands and heal | A rest for the same |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12 | 48 | 43 | none: it would leave him 24 | | | |
+| 20 | 92 | 29 | I | 46, 41 | 5.0 | 17.7 s |
+| 30 | 132 | 23 | I | 50, 45 | 4.6 | 19.4 s |
+| 40 | 158 | 24 | I | 50, 45 | 4.4 | 19.4 s |
+| 60 | 194 | 19 | II | 97, 97 | 5.6 | 43.1 s |
+
+Two hours of hunting by this code under his own buffs, with the 0.97 stamina a second that a live hunt at level 30 took
+(`SwordsmanStaminaHourTests` prints them):
+
+| Level | He fights, with the rest alone | With the spell | Casts an hour | Uses of a kit an hour |
+| --- | --- | --- | --- | --- |
+| 20 | 64.0% of the time | 68.9% | 37 | 37 |
+| 30 | 64.0% | 67.9% | 19 | 19 |
+| 40 | 64.1% | 67.8% | 15.5 | 11.5 |
+
+His lines stand as long either way: Impenetrability on what he wears for 92%, 89% and 86% of the time. The kits there never
+run out. The ten free uses of one Handy Healing Kit last 16 minutes at level 20, 32 at 30 and 52 at 40.
+
+**In a fight the race decides.** With his bar empty his defense counts as 0 and no kit heals him. The cast costs him the
+seconds without his shield, half his health, and leaves him the kits again. `RaceStamina.Walk` walks the fight without the
+spell; only where he falls that way and lives to the last kill with it does the guard call for it (`SecondWind.Call`), in a
+hunt and on a walk alike, and it counts as few casts as do that. `FieldStamina` then begins it as his stamina is spent: one
+cast, of the level that gives the most stamina for each second of open hands, no kit in the move. Where he lives through the
+last kills on an empty bar he swings on, which is quicker and safer.
+
+A model of 3,000 fights a cell, stamina at 1 and nothing to drink, against the creatures of the table above with the
+simulator's rates; the percentage he dies in when he swings on, casts, or goes home by /lifestone:
+
+| His own buffs, full health | One on him | Two | Three |
+| --- | --- | --- | --- |
+| 12 | 97, never castable, 83 | 99 and more in every way | 99 and more |
+| 20 | 97, **45**, 58 | lost in every way | lost |
+| 30 | **0.8**, 2.4, 5.1 | 73, **24**, 33 | 100, 76, **67** |
+| 40 | **1.9**, 4.0, 32.6 | 97, **47**, 84 | 100, 99, 98.5 |
+| 60 | **0**, 0.2, 1.3 | **0**, 3.5, 13.7 | **1.9**, 19, 37 |
+
+Under the buff bot's round, from full health, he dies in at most 1.6% of them by swinging on, at every level and count of
+the table. A cast wins there only at level 12 against three, from 85% of his health or less: 2.3% against 5.3%.
 
 **The way home is the /lifestone command** (`CharacterRole.HomeByCommand`, `RecallHome`), for a retreat, a trip and the end
 of a hunt alike. By `Player_Location.cs` `HandleActionTeleToLifestone`:
@@ -636,10 +726,11 @@ and he goes on with the dirk he has. A mage's oil is used on her first town trip
 The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
 Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
 
-**One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs"). Nothing else of his is
-a cast (`CharacterRole.CastsInTheField`), so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for
-another reason buys the scrolls, and the tapers and scarabs his own buffs burn until the next planned one (`BurnPlan`). The
-Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
+**One wand stays in the pack** (`CharacterRole.CastersWanted`), for his own buffs ("His own buffs") and for the spell that
+turns his health into stamina ("His stamina"). He casts nothing as he stands in the field (`CharacterRole.CastsInTheField`),
+so no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason buys the scrolls, and the
+tapers and scarabs his own casts burn until the next planned one (`BurnPlan`). The Platinum Scarab the bot asks for from
+level 60 is stocked as a mage's is.
 
 One more thing asks for a caster in the hand and fails by name for him: lighting a piece of gear (`GearActivation`). He
 learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home. So a quest with a recall
@@ -672,10 +763,12 @@ ledger counts it by the shield's own id (`ArmourBuffLedger`).
 
 **When a pass begins.** Every caller asks one question first (`PassPays`): at home after the bot's round, on a trip, in the
 hunt between two fights, after a death. A wand is held and his packs have room for what comes off, a line is due, and the
-mana pays for every due line or is full. With no wand or no room he goes on without the lines, and the log and the panel say
-why. A pass casts what the mana at hand pays for and ends. It turns no stamina into mana, drinks nothing and rests for
-nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait until the pool is full again.
-It fills while he fights, and his weapon is not put away while it does.
+mana pays for every due line or is full. A line that stood this session and has run out waits for its own price alone: he
+fights without it until it is cast. With no wand or no room he goes on without the lines, and the log and the panel say
+why. A pass casts what the mana at hand pays for, what has run out first, and ends: when the 40 mana of a line on what he
+wears are not there, the 20 of one at the shield may be. It turns no stamina into mana, drinks nothing and rests for
+nothing: his stamina is for the fight ("What his experience buys"). The lines left over wait. The pool fills while he
+fights, and his weapon is not put away for a line that still stands or was never cast while it does.
 
 **What is due.** A line is due while a piece it lands on would gain by it: the piece carries less than the level he would
 cast, or loses it within 300 s. What it carries is the stronger of an earlier cast and its own spell, for of one family the
@@ -690,8 +783,8 @@ spell counts while the server has it on the piece: it goes with the last of the 
 the mean over the damage types they deal. The blow meets the armour of the pieces, the shield, and his resistance. Of the
 shield the server counts no more than his Shield skill, and half of it while the skill is only trained
 (`Creature_Combat.cs` `GetShieldMod`). A line that takes nothing off a blow is not due: a bane against damage nothing on his
-ground deals, or more armour on a shield that is over that cap. The lines that change no blow at all come last: his magic
-masteries and Mana Renewal. The log names the due lines as a pass begins, each with its price and its worth.
+ground deals, or more armour on a shield that is over that cap. The lines that change no blow at all come last: with no
+round, his attributes and his regenerations. The log names the due lines as a pass begins, each with its price and its worth.
 
 **Where it runs.** Only where nothing can reach him: no creature that can attack within 24 m, no attack heard for 10 s, and
 no target held by the server (`SwapQuiet`). A mage's fight refreshes her lines between two kills. His stops for the pass once
@@ -717,7 +810,7 @@ back as long. A fizzle holds nothing back, nor do a wand or room he lacks: his l
 Round Shield, in the ground of his level, whose creatures bludgeon (`SwordsmanOwnBuffsTests` prints it). The armour casts
 its own spells on him, 15 points on each of his six attributes ("His first armour"); under the round its stronger ones
 count instead. Each cast takes the server's own seconds and none fizzles. Mana comes back at its base rate of 1 in 5 s,
-whatever his stance (`Creature_Vitals.cs` `GetStanceMod`), times his own Mana Renewal. A blow is the share of its damage
+whatever his stance (`Creature_Vitals.cs` `GetStanceMod`). A blow is the share of its damage
 that armour, shield and resistance let through (`BlowFactor`), as he stands before the first pass and as the mean over the
 hour.
 
@@ -725,10 +818,10 @@ hour.
 |---|---|---|---|---|---|---|---|
 | 5 | 9 | 9 | 30 | 5 | 3.7%, 2.1% | Impenetrability II 91%, Bludgeon Bane II 97% | Impenetrability II 100% |
 | 5, with no round | 0 | 0 | 0 | | 20.7% | none | none |
-| 18 | 9 | 12 | 39 | 7 | 3.7%, 1.5% | Impenetrability III 85%, Bludgeon Bane III 93%, Mana Renewal II 100% | Impenetrability III 100% |
-| 18, with no round | 6 | 9 | 25 | 7 | 20.7%, 12.1% | Mana Renewal II 97% | Impenetrability II 100%, Bludgeon Bane II 100% |
-| 32 | 11 | 17 | 50 | 8 | 3.7%, 1.2% | Impenetrability III, later IV, 86%, Bludgeon Bane III, later IV, 99%, Mana Renewal IV 63%, the three masteries III 63 to 71% | Impenetrability III, later IV, 100%, Bludgeon Bane III 50% |
-| 32, with no round | 12 | 19 | 54 | 8 | 18.4%, 5.6% | Impenetrability III 81%, Bludgeon Bane III 91%, Mana Renewal III 60%, the three masteries III 60 to 71% | Impenetrability III 100%, Bludgeon Bane III 100% |
+| 18 | 9 | 9 | 34 | 6 | 3.7%, 1.5% | Impenetrability III 86%, Bludgeon Bane III 96% | Impenetrability III 100% |
+| 18, with no round | 3 | 6 | 18 | 7 | 20.7%, 12.1% | none | Impenetrability II 100%, Bludgeon Bane II 100% |
+| 32 | 8 | 8 | 34 | 6 | 3.7%, 1.1% | Impenetrability IV 83%, Bludgeon Bane IV 94% | Impenetrability IV 100% |
+| 32, with no round | 8 | 11 | 39 | 8 | 18.4%, 5.6% | Impenetrability III 83%, Bludgeon Bane III 91% | Impenetrability III 100%, Bludgeon Bane III 100% |
 
 - **He keeps all of his stamina:** 55, 112 and 189 at the three levels under the round, at the end of the hour as at its
   beginning, with none coming back.

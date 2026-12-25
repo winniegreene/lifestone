@@ -216,6 +216,17 @@ public static partial class AutopilotPlain
         _ => null,
     };
 
+    /// <summary>The panel's words once a role that swings turned health into stamina.</summary>
+    /// <param name="health">The health it took.</param>
+    /// <param name="stamina">The stamina it gave.</param>
+    /// <param name="healed">True when that health is healed again.</param>
+    /// <param name="inFight">True when it was done with creatures on her.</param>
+    public static PlainNow TurnedHealth(long health, long stamina, bool healed, bool inFight = false)
+    {
+        var did = string.Create(CultureInfo.InvariantCulture, $"Turned {health} health into {stamina} stamina{(healed ? ", then healed" : string.Empty)}.");
+        return new PlainNow(did, inFight ? "Her stamina was gone, and with more of it she can win this fight." : "Her stamina was low, and this was quicker than a rest.", did);
+    }
+
     /// <summary>The why of a hunt that goes on without the buffs a role that swings casts itself, for want of what the casting needs.</summary>
     /// <param name="noCaster">True when no wand is held, false when the packs have no room for the weapon and the shield.</param>
     public static string NoPassWhy(bool noCaster) => noCaster

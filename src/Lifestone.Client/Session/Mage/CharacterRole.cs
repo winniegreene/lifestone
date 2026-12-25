@@ -229,9 +229,12 @@ public sealed record CharacterRole
     /// </summary>
     public bool PlansCountInnate => Split.OwnBuffs is not null;
 
-    /// <summary>True when <see cref="Buffs"/> holds one of <paramref name="spells"/>. Asked by the spells, since a few lines have another name in the shops ("Mana Conversion Mastery Self" for the profile's "Mana Mastery Self").</summary>
+    /// <summary>
+    /// True when <see cref="Buffs"/> holds one of <paramref name="spells"/> and the role casts it. Every profile holds the two mana lines, and the pass of a role that casts nothing in the field uses neither. Asked by the spells, since a
+    /// few lines have another name in the shops ("Mana Conversion Mastery Self" for the profile's "Mana Mastery Self").
+    /// </summary>
     /// <param name="spells">The levels of a line, by spell id.</param>
-    public bool Casts(IEnumerable<uint> spells) => spells.Any(id => Buffs.Spell(id) is not null);
+    public bool Casts(IEnumerable<uint> spells) => spells.Any(id => Buffs.Spell(id) is not null && (CastsInTheField || !Buffs.Lines.Any(l => l.IsManaLine && l.Spells.Any(s => s.Id == id))));
 
     /// <summary><see cref="StarterFoci"/> as <see cref="AccountFormula.FociHeld"/>'s bits.</summary>
     internal int StarterFociMask => StarterFoci.Aggregate(0, static (mask, school) => mask | AccountFormula.Bit(school));

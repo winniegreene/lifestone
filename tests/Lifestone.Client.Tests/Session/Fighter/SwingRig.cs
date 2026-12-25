@@ -87,6 +87,9 @@ internal sealed class SwingRig
 
     public bool SendsStamina { get; set; } = true;
 
+    /// <summary>His Life Magic, his Healing, his mana and the spells of his book, for the next <see cref="Is"/>; nothing of it unless a test says so.</summary>
+    public (int LifeMagic, int Healing, uint Mana, uint[] Spells) Magic { get; set; } = (0, 0, 0, []);
+
     /// <summary>The spell the next appraisals say the item casts on a strike.</summary>
     public uint? Casts { get; set; }
 
@@ -98,8 +101,9 @@ internal sealed class SwingRig
         _h.Reducer.OnPlayerDescription(_h.Context, Header(GameEventTypes.PlayerDescription), new PlayerDescriptionMsg
         {
             Attributes = [.. attributes.Select((value, i) => new AttributeDesc((uint)i + 1, 0, (uint)value, 0))],
-            Vitals = [.. _more.Health > 0 ? [new VitalDesc(1, _more.Ranks, 0, 0, _more.Health)] : Array.Empty<VitalDesc>(), .. SendsStamina ? [new VitalDesc(3, _more.StaminaRanks, 0, 0, Stamina ?? (uint)endurance)] : Array.Empty<VitalDesc>()],
-            Skills = [new SkillDesc(44, (ushort)(points - 10), 0, 3, 0, 10, 0, 0), .. _more.Skills.Select(s => new SkillDesc(s.Id, (ushort)(s.Base - Part(s.Id)), 0, s.Class, 0, 0, 0, 0))],
+            Vitals = [.. Magic.Mana > 0 ? [new VitalDesc(5, Magic.Mana - (uint)_more.Self, 0, 0, Magic.Mana)] : Array.Empty<VitalDesc>(), .. _more.Health > 0 ? [new VitalDesc(1, _more.Ranks, 0, 0, _more.Health)] : Array.Empty<VitalDesc>(), .. SendsStamina ? [new VitalDesc(3, _more.StaminaRanks, 0, 0, Stamina ?? (uint)endurance)] : Array.Empty<VitalDesc>()],
+            Spells = Magic.Spells.ToImmutableDictionary(id => id, _ => 2f),
+            Skills = [.. new[] { (Id: 33u, Value: Magic.LifeMagic), (Id: 21u, Value: Magic.Healing) }.Where(s => s.Value > 0).Select(s => new SkillDesc(s.Id, (ushort)(s.Value - Part(s.Id)), 0, 2, 0, 0, 0, 0)), new SkillDesc(44, (ushort)(points - 10), 0, 3, 0, 10, 0, 0), .. _more.Skills.Select(s => new SkillDesc(s.Id, (ushort)(s.Base - Part(s.Id)), 0, s.Class, 0, 0, 0, 0))],
             IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).ToImmutableDictionary(i => i.Id, i => i.Value),
             Enchantments = [.. on.Select(Standing)],
             EnchantmentMask = (uint)(EnchantmentBucket.Additive | EnchantmentBucket.Multiplicative),
@@ -206,6 +210,27 @@ internal sealed class SwingRig
         _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = weenie }, isUpdate: false);
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.PutObjInContainer(ReducerHarness.PlayerGuid, ++_sequence, guid, ReducerHarness.PlayerGuid, 0, 0), _h.Reducer).Outcome);
         Shows(guid, null, string.Empty, (89, Remedies.Stamina), (90, gives)); // BoosterEnum, BoostValue
+    }
+
+    /// <summary>The server says what health he has now.</summary>
+    public void HealthIs(uint value) =>
+        Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceWireWriters.PrivateUpdateAttribute2ndLevel((byte)++_sequence, MageTemplate.MaxHealth + 1, value), _h.Reducer).Outcome);
+
+    /// <summary>A Handy Healing Kit in his pack: SELECT type, value FROM weenie_properties_int WHERE object_Id = 628 AND type IN (89, 90, 91).</summary>
+    public void HoldsAKit(uint guid)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Handy Healing Kit");
+        _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = ReducerHarness.PlayerGuid, ObjectDescriptionFlags = Remedies.HealerFlag } }, isUpdate: false);
+        Leaves(guid);
+        Shows(guid, null, string.Empty, (89, Remedies.Health), (90, 50), (91, 20), (92, 20));
+    }
+
+    /// <summary>A wand in his pack.</summary>
+    public void HoldsAWand(uint guid)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Training Wand", itemType: 0x8000);
+        _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = basis.Weenie with { Header = basis.Weenie.Header | WeenieHeaderFlags.Container | WeenieHeaderFlags.ValidLocations, ContainerId = ReducerHarness.PlayerGuid, ValidLocations = (uint)EquipMask.Held } }, isUpdate: false);
+        Leaves(guid);
     }
 
     /// <summary>An item goes from his hands or his body into his pack.</summary>

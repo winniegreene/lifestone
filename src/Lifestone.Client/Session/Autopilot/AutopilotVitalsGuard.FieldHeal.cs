@@ -72,6 +72,12 @@ internal sealed partial class AutopilotVitalsGuard
             return Holding = false;
         }
 
+        if (Fighter.SecondWind.Of(session.State).Holds(clock))
+        {
+            _ = RaceHandedOver(clock, health, max, RaceInput(session, clock, health, healPerSecond, healSeconds, true));
+            return Holding = false; // his hands are the spell's until it is over, and a kit goes then
+        }
+
         if (WaitsForAction(session, health, max))
         {
             return true;

@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Mage;
@@ -44,6 +45,39 @@ public sealed class RaceStaminaTests
         var walk = new RaceStamina(now, 100, back, new StaminaCost(kills, 0, 4, 40)).Walk(50, 1, 10, 0, 0, 1, 20);
 
         Assert.Equal((gone, killed, lives), (walk.GoneAt, walk.KillSeconds, walk.LiveSeconds));
+    }
+
+    [Theory] // no stamina and 20 a second at none, or 10; his health, the seconds of the kill at none, the casts his mana pays for; the casts that count, when the last falls
+    [InlineData(130, 40, 2, 1, 23)] // he would fall after 11 s: 3 s with the caster at 10 a second, 50 health for 50 stamina, and 20 s of swings at 1 a second
+    [InlineData(130, 5, 2, 0, 5)] // he kills it first, his bar empty
+    [InlineData(60, 40, 2, 0, 40)] // the cast would leave him 15, and a hit takes up to 20
+    [InlineData(130, 40, 0, 0, 40)] // no mana
+    [InlineData(130, Lasts, 2, 0, Lasts)] // no kill to count on
+    public void The_spell_counts_only_where_he_falls_without_it_and_lives_with_it(double health, double atNone, int casts, int counted, double killed)
+    {
+        var cost = new StaminaCost(40, 0, 10, atNone) { InPeace = new BlowsInPeace(4, 10, 30), WithStamina = 1 };
+        var his = new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, casts, 3, 0) };
+        var walk = his.Walk(health, 10, 20, 0, 0, 1, double.IsFinite(atNone) ? 20 : Lasts); // 10 a second: read with his bar empty
+
+        Assert.Equal((counted, killed), (walk.Casts, Math.Round(walk.KillSeconds, 9)));
+        Assert.Equal(counted > 0 || atNone < 10, double.IsPositiveInfinity(walk.FallsAt));
+        if (counted > 0)
+        {
+            // the same with the way out by the command: with the spell he stays, without it he goes home
+            var fight = new LosingRaceInput((uint)health, 10, 20, 0, 0, 5) { Attackers = 1, AttackersHealth = 200, KillPerSecond = 10, WayOutBinds = true, HealPaid = false, Stamina = his };
+            Assert.True(LosingRace.Decide(in fight) is { Lost: false, LivesToTheEnd: true, StaminaCasts: > 0 });
+            Assert.True(LosingRace.Decide(fight with { Stamina = his with { Spell = default } }) is { LivesToTheEnd: false, StaminaCasts: 0 });
+        }
+    }
+
+    /// <summary>One cast and 20 s of swings leave him 5.5 s with an empty bar, which he lives through at 10 a second from 80 health. A second cast in their place would leave him 25, and a largest hit takes 20.</summary>
+    [Fact]
+    public void It_counts_no_more_casts_than_he_needs()
+    {
+        var cost = new StaminaCost(127.5, 0, 10, 25.5) { InPeace = new BlowsInPeace(4, 10, 30), WithStamina = 1 };
+        var walk = (new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, 7, 3, 0) }).Walk(230, 10, 20, 0, 0, 1, 25.5);
+
+        Assert.Equal((1, 28.5, Lasts), (walk.Casts, Math.Round(walk.KillSeconds, 9), walk.FallsAt));
     }
 
     [Theory] // one of 20 s, with stamina for the half: his drinks, what one gives, what the attacks take a second; when he has none left, when it falls, how long he lives

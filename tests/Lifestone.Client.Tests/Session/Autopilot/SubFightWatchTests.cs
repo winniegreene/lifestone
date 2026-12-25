@@ -483,6 +483,33 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         Assert.DoesNotContain(x.W.Lines, l => l.StartsWith("retreat: taken from ", StringComparison.Ordinal) || l.StartsWith("ladder: calibration miss:", StringComparison.Ordinal)); // no ground is set aside: she was not on the rung's ground
     }
 
+    /// <summary>Health given for stamina holds no sub-fight for the keeper while the move that gives it back runs. Once that is over, what is left does.</summary>
+    [Fact]
+    public void Health_that_a_move_gives_back_holds_no_sub_fight()
+    {
+        var x = Climber(OnALine(50), keeper: true);
+        x.AnswersIdentify = true;
+        ToTheFight(x);
+        var from = x.W.Lines.Count();
+        TuskerHealth(x, 1f);
+        x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip, 60, _ => Pump(x)); // nothing hits her
+
+        var own = OwnHealthSpent.Of(x.W.Trip.View.State);
+        own.Begins(170, 110, x.W.Now);
+        x.Rig.Caster.SetHealth(60);
+        own.Ends(110, 60);
+        x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip || a.SubFightFloorHolds > 0, 100, _ => Pump(x));
+        Assert.True(x.Autopilot.State == AutopilotState.Trip && x.Autopilot.SubFightFloorHolds == 0, $"state {x.Autopilot.State}: {Tail(x, from)}");
+
+        own.Over();
+        x.W.Run(x.Autopilot, a => a.State != AutopilotState.Trip || a.SubFightFloorHolds > 0, 200, _ =>
+        {
+            x.Rig.Caster.SetHealth(60);
+            Pump(x);
+        });
+        Assert.True(x.Autopilot.SubFightFloorHolds == 1, $"state {x.Autopilot.State}: {Tail(x, from)}");
+    }
+
     [Fact]
     public void The_health_floor_holds_a_sub_fight_for_the_keepers_heal_only_with_no_hostile_in_reach()
     {

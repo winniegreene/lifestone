@@ -109,7 +109,7 @@ public sealed partial class FightScenario
     private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax, double biggestHit = 0)
     {
         health = healthMax = 0;
-        if (!_emergency.Enabled || _options.ArenaHere || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out health, out healthMax))
+        if (!_emergency.Enabled || _options.ArenaHere || !OwnHealthSpent.TryLevels(session, out health, out healthMax))
         {
             return false;
         }
@@ -271,7 +271,7 @@ public sealed partial class FightScenario
 
         if (stamina.Pending)
         {
-            return stamina.Use(session, clock);
+            return stamina.Use(session, clock, _swing);
         }
 
         if (HealthCalls(session, clock, in read, out _, out _) && (EmergencyPreempts(session, clock) || heal.Step(session, clock, in read, "emergency")))
@@ -279,7 +279,7 @@ public sealed partial class FightScenario
             return true;
         }
 
-        return stamina.Wanted(session, clock, _target, SwingNow) && (EmergencyPreempts(session, clock) || stamina.Use(session, clock));
+        return stamina.Wanted(session, clock, _target, SwingNow) && (EmergencyPreempts(session, clock) || stamina.Use(session, clock, _swing));
     }
 
     // A creature whose one hit takes most of his health lifts the line over the share the heals go on to. While hits land there, the swing that ends them comes before a heal, or every scratch would hold his weapon.
@@ -717,14 +717,15 @@ public sealed partial class FightScenario
         var (heal, stamina) = Remedies(session, clock);
         var read = Picker.Rates.Read(clock);
         var use = HealthCalls(session, clock, in read, out var now, out var max) && !heal.Aside(clock) ? heal.Look(session, now, max, in read).Use : null;
-        use ??= stamina.Wanted(session, clock, _target, SwingNow) ? stamina.Choice(session, clock) : null;
-        if (use is not { } remedy)
+        var spent = use is null && stamina.Wanted(session, clock, _target, SwingNow);
+        use ??= spent ? stamina.Choice(session, clock) : null;
+        if ((use?.Name ?? (spent && SecondWind.Of(session.State).Called(clock) ? "spell that turns his health into stamina" : null)) is not { } name)
         {
             return false;
         }
 
         _walk?.Abandon();
-        _log.Info(LogCategory, $"emergency: the walk is dropped for the {remedy.Name}");
+        _log.Info(LogCategory, $"emergency: the walk is dropped for the {name}");
         _phase = Phase.Choose;
         return true;
     }

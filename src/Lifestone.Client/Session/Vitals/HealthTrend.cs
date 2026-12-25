@@ -48,7 +48,7 @@ public sealed class HealthTrend
             return;
         }
 
-        Note(now, health);
+        Note(now, health + (double)OwnHealthSpent.Of(state).Given(health));
     }
 
     /// <summary>Notes one health reading (the sampling throttle applies).</summary>

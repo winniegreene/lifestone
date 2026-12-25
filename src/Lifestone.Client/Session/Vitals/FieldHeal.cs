@@ -58,6 +58,9 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <summary>The uses in a row that the server refused, after which the pack is set aside for <see cref="AsideSeconds"/>. A kit's lost roll is no refusal.</summary>
     public const int MaxRefusals = 2;
 
+    /// <summary>The share of what a healing kit gives that it takes of his stamina (<c>Healer.GetHealAmount</c>).</summary>
+    public const double StaminaShare = 1 / 5.0;
+
     /// <summary>The seconds the pack is set aside.</summary>
     public const double AsideSeconds = 10;
 
@@ -230,6 +233,29 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         return Look(session, now, max, default).Use is { } use ? use.IsKit ? RemedyTimes.Kit(mode) : RemedyTimes.Drink(mode).Effect : 0;
     }
 
+    /// <summary>One kit after another until his health is at <paramref name="upTo"/>, with nothing on him; no drink goes for that. True while it goes on.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="clock">The session clock.</param>
+    /// <param name="upTo">The health to reach.</param>
+    /// <param name="place">Who asks, for the log.</param>
+    public bool KitsUpTo(IGameSessionView session, double clock, uint upTo, string place)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (Pending)
+        {
+            _ = Runs(session, clock);
+            return true;
+        }
+
+        if (Aside(clock) || !session.State.Self.Qualities.TryGetVitalLevels(_max, out var health, out var most) || health >= Math.Min(upTo, most) || Look(session, health, most, default) is not { Use: { IsKit: true } kit } pick)
+        {
+            return false;
+        }
+
+        Take(session, in kit, clock, health, most, default, pick.Words, place);
+        return true;
+    }
+
     /// <summary>Uses the kit or the drink <see cref="Choose"/> names, and reads what it did. True while it is in his hands.</summary>
     /// <param name="session">The session.</param>
     /// <param name="clock">The session clock.</param>
@@ -237,15 +263,9 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <param name="place">Who asks, for the log.</param>
     public bool Step(IGameSessionView session, double clock, in IncomingRead read, string place)
     {
-        if (_action is { } running)
+        if (Pending)
         {
-            if (clock < _waitUntil)
-            {
-                return true;
-            }
-
-            Settle(running, session);
-            return false;
+            return Runs(session, clock);
         }
 
         Learn(session, clock);
@@ -267,10 +287,27 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             return false;
         }
 
-        _nothingSaid = false;
-        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at {_word} {health} of {healthMax}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {pick.Words}"));
-        Send(session, use, clock, health, healthMax);
+        Take(session, in use, clock, health, healthMax, in read, pick.Words, place);
         return Pending;
+    }
+
+    // True while the one in his hands is on its way; one that got no answer in its time is over
+    private bool Runs(IGameSessionView session, double clock)
+    {
+        if (clock < _waitUntil)
+        {
+            return true;
+        }
+
+        Settle(_action!, session);
+        return false;
+    }
+
+    private void Take(IGameSessionView session, in Remedy use, double clock, uint health, uint healthMax, in IncomingRead read, string why, string place)
+    {
+        _nothingSaid = false;
+        log.Info(category, string.Create(CultureInfo.InvariantCulture, $"{place}: {use.Name} 0x{use.Guid:X8} ({use.Left} left) at {_word} {health} of {healthMax}, incoming {read.PerSecond:0.0} a second, biggest hit {read.BiggestHit:0}: {why}"));
+        Send(session, in use, clock, health, healthMax);
     }
 
     /// <summary>What <see cref="Choose"/> reads, from the live state.</summary>

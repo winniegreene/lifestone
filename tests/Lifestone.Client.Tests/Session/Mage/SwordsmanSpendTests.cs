@@ -105,11 +105,11 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     /// </summary>
     [RequiresDatsTheory]
     [InlineData("sword", false, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 88 at 30")]
-    [InlineData("sword", true, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 78 at 26")]
+    [InlineData("sword", true, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 88 at 30")]
     [InlineData("all", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
     [InlineData("tusker", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
     [InlineData("off", false, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 63 at 26; Heavy Weapon Mastery Self IV: 100 at 37; Armor Self IV: 100 at 38")]
-    [InlineData("off", true, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 41 at 26; Heavy Weapon Mastery Self IV: 82 at 27; Armor Self IV: 82 at 40")]
+    [InlineData("off", true, "Armor Self III: 68 at 22; Impenetrability III: 58 at 26; Heavy Weapon Mastery Self III: 56 at 26; Heavy Weapon Mastery Self IV: 94 at 33; Armor Self IV: 92 at 34; Impenetrability IV: 90 at 35")]
     public void The_ranks_his_own_buffs_need_are_bought_before_the_shares(string round, bool book, string expected)
     {
         var spells = SpellTableData.Load(fixture.Dats).Spells;
@@ -138,7 +138,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
                 var name = said.Split(" brings ")[1].Split(" under the bar")[0];
                 var (line, numeral) = (His.Buffs.LineNamed(name[..name.LastIndexOf(' ')])!, name[(name.LastIndexOf(' ') + 1)..]);
                 Assert.False(Casts(bot, line.Name), said);
-                if (named.Add(name))
+                if (named.Add(name) || open.RemoveAll(a => a.Name == name) > 0) // the last ask holds: Focus and Self bought meanwhile lower it
                 {
                     open.Add((name, line, Enumerable.Range(2, BuffReach.PushTop - 1).Single(l => ScrivenerLearnPlan.Numeral(l) == numeral), int.Parse(said.Split("(ranks ")[1].TrimEnd(')'), CultureInfo.InvariantCulture)));
                 }

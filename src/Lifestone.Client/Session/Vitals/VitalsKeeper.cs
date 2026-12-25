@@ -306,7 +306,7 @@ public sealed partial class VitalsKeeper
     public ManaOrderOptions ManaOptions => _options.Mana;
 
     /// <summary>True while one of the keeper's actions is in flight.</summary>
-    public bool Busy => _pending != Pending.None || _swapPhase != SwapPhase.None;
+    public bool Busy => _pending != Pending.None || _swapPhase != SwapPhase.None || _windRuns;
 
     /// <summary>Caster swaps the keeper began (In halves).</summary>
     public int Swaps { get; private set; }
@@ -481,6 +481,12 @@ public sealed partial class VitalsKeeper
             return State;
         }
 
+        if (_windRuns)
+        {
+            _windRuns = SecondWind.Of(_session.State).Step(_session, now);
+            return State;
+        }
+
         if (State is not (VitalsKeeperState.Working or VitalsKeeperState.Resting) || now < _busyUntil)
         {
             return State;
@@ -547,7 +553,7 @@ public sealed partial class VitalsKeeper
         {
             _staminaActive = true;
             var at = string.Create(CultureInfo.InvariantCulture, $"stamina {staminaPct:0}% ({stamina.Words})");
-            if ((_session.State.Policy.Role.CastsInTheField ? VitalPotionStep(false, s, at) : FieldStaminaStep(now, s, sMax)) is { } staminaPotion)
+            if ((_session.State.Policy.Role.CastsInTheField ? VitalPotionStep(false, s, at) : FieldStaminaWay(now, s, sMax, stamina.Until, hMax, stamina.MayRest, at)) is { } staminaPotion)
             {
                 return staminaPotion;
             }
@@ -815,6 +821,11 @@ public sealed partial class VitalsKeeper
         EndRest(now);
         _halted = true;
         _enteredMagic = false;
+        if (_windRuns)
+        {
+            SecondWind.Of(_session.State).Cut(why);
+        }
+
         _log.Info(LogCategory, $"vitals: pass halted: {why}; {Shares()}; posture {(PostureDown ? "down, she stands" : "standing")}{(_pending == Pending.None ? string.Empty : "; the action in flight ends first")}");
         if (PostureDown && _pending == Pending.None && !_session.Actions.KillSwitch)
         {
@@ -1000,6 +1011,11 @@ public sealed partial class VitalsKeeper
         }
 
         _healActive = true;
+        if (_session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var s, out var sMax) && s < (hMax - h) * FieldHeal.StaminaShare && StaminaLine(sMax).Until is var until && s < until && SpellNow(now) is { } pick)
+        {
+            return TurnsHealth(now, in pick, until, hMax); // a kit would heal little for want of stamina, and the spell's own move heals him
+        }
+
         var at = string.Create(CultureInfo.InvariantCulture, $"health {pct:0}% ({hMax - h} missing; below {_recovery.BelowPercent}%, until {_recovery.UntilPercent}%)");
         if (_fieldHeal.Aside(now) || _fieldHeal.Look(_session, h, hMax, in nothing).Use is null)
         {
@@ -1025,7 +1041,49 @@ public sealed partial class VitalsKeeper
         return UseFromPack(_fieldHeal, now);
     }
 
-    // And its stamina: null with nothing to restore it, for the rest
+    // Its stamina by the one rule for the ways he has (StaminaWays); null with nothing but the rest
+    private VitalsKeeperState? FieldStaminaWay(double now, uint s, uint sMax, uint until, uint hMax, bool mayRest, string at)
+    {
+        if (!SecondWind.On(_session.State.Policy))
+        {
+            return FieldStaminaStep(now, s, sMax);
+        }
+
+        var spell = SpellNow(now);
+        switch (StaminaWays.Choose(onHim: false, spell: spell is not null, rest: mayRest && !CreatureAwakeNear(), drink: true))
+        {
+            case StaminaWay.Spell when spell is { } pick:
+                return TurnsHealth(now, in pick, until, hMax);
+            case StaminaWay.Rest:
+                return RestFor(Rest.Stamina, now, at);
+            default:
+                return FieldStaminaStep(now, s, sMax);
+        }
+    }
+
+    // The level he would cast now, or null. While only the last attack on him is too fresh for it he stays on his feet
+    private WindPick? SpellNow(double now)
+    {
+        var read = SecondWind.Of(_session.State).Look(_session, _spells, _log, now);
+        _standUntil = read.Soon ? now + 1 : _standUntil;
+        return read.Pick;
+    }
+
+    private VitalsKeeperState TurnsHealth(double now, in WindPick pick, uint until, uint hMax)
+    {
+        if (!StandFirst())
+        {
+            EndRest(now);
+            _windRuns = true;
+            SecondWind.Of(_session.State).Begin(_session, now, in pick, new WindGoal(until, (uint)Math.Ceiling(hMax * _recovery.UntilPercent / 100.0), "vitals"));
+        }
+
+        return State = VitalsKeeperState.Working;
+    }
+
+    private bool _windRuns; // the move is this pass's own
+
+    // And with a kit or a drink of the pack: null with nothing to restore it, for the rest
     private VitalsKeeperState? FieldStaminaStep(double now, uint s, uint sMax)
     {
         _fieldStamina ??= new FieldHeal(_log, LogCategory, Remedies.Stamina) { KitChance = (_recovery.Chance, _recovery.FloorChance) };
@@ -1959,7 +2017,7 @@ public sealed partial class VitalsKeeper
 
     private void Note(uint h, uint hMax, uint s, uint sMax, uint m, uint mMax)
     {
-        NoteHealth(100.0 * h / hMax);
+        NoteHealth(100.0 * (OwnHealthSpent.TryByOthers(_session, out var low, out _) ? low : h) / hMax);
         NoteStamina(100.0 * s / sMax);
         if (mMax != 0)
         {

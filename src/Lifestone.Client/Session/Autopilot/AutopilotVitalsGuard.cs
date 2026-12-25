@@ -268,7 +268,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         ArgumentNullException.ThrowIfNull(session);
         (healPerSecond, payable) = (0, true);
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0)
+        if (!OwnHealthSpent.TryLeft(session, out var health, out var max) || max == 0)
         {
             return false;
         }
@@ -304,7 +304,7 @@ internal sealed partial class AutopilotVitalsGuard
     {
         ArgumentNullException.ThrowIfNull(session);
         (input, answer) = (default, default);
-        if (!session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || max == 0 || health == 0)
+        if (!OwnHealthSpent.TryLeft(session, out var health, out var max) || max == 0 || health == 0)
         {
             return false;
         }
@@ -322,7 +322,7 @@ internal sealed partial class AutopilotVitalsGuard
                 _counted.Clear();
             }
 
-            answer = LosingRace.Decide(in input);
+            answer = Decide(in input, clock);
             return true;
         }
 
@@ -981,7 +981,7 @@ internal sealed partial class AutopilotVitalsGuard
             CastEnded(session, end, clock);
         }
 
-        if (!_emergency.Enabled || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) || health == 0 || max == 0)
+        if (!_emergency.Enabled || !OwnHealthSpent.TryLevels(session, out var health, out var max) || health == 0 || max == 0)
         {
             return Release(null);
         }
@@ -1189,7 +1189,7 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     private bool RaceHandedOver(double clock, uint health, uint max, LosingRaceInput input)
     {
-        var answer = LosingRace.Decide(in input);
+        var answer = Decide(in input, clock);
         if (!(input.IncomingAllPerSecond > 0))
         {
             _raceLogged = string.Empty;

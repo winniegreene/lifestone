@@ -126,6 +126,9 @@ its figures are [hazzard.md](hazzard.md).
   drinks, and they are bought before a focus and a scroll.
 - **A sale leaves him two trips' worth of both.** The kit that heals him worst goes first, and of two alike the emptier
   ([pack-rules.md](pack-rules.md)).
+- **He turns health into stamina, heals himself and fights on** (the owner), once he has Healing and Life Magic.
+  Between fights the spell goes before a rest, and a rest before a drink. In a fight it goes only where he would fall without
+  it and wins with it ("His stamina").
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 
 ## Staying alive

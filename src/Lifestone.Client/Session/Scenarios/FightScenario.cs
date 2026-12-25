@@ -1697,7 +1697,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             _refill.Note(staminaHeld); // M5 7 F5: stamina_min=
         }
 
-        if (session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var healthHeld, out _))
+        if (OwnHealthSpent.TryByOthers(session, out var healthHeld, out _))
         {
             _drain.Note(healthHeld); // M5 7 F7: health_min=
         }
@@ -3936,6 +3936,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         SubscribeDefence(session); // M5 7 F4: self-defence hears the attacks on the player
         SubscribeHeals(session); // M5 7 F19 (D92): the measured heals hear ACE's chat lines
         _view = session;
+        _windFrom = SecondWind.Of(session.State).Totals;
         HealthShadowReady()?.UseLedger(this); // the one health picture names her war lines' creatures by this fight's casts in flight
     }
 

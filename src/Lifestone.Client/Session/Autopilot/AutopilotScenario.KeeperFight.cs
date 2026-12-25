@@ -77,7 +77,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>True when the health is under the ground's retreat line: in the heal in place the retreat rule decides there (M6 6 F2: home, or the heal that outheals what comes in).</summary>
     private bool UnderRetreatLine(IGameSessionView session) =>
-        session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) && max > 0 && health * 100.0 / max < RetreatLineNow(session, out _);
+        Vitals.OwnHealthSpent.TryLevels(session, out var health, out var max) && max > 0 && health * 100.0 / max < RetreatLineNow(session, out _);
 
     /// <summary>The rule in the keeper's phases: a frame of <see cref="RunPhase.Vitals"/> or <see cref="RunPhase.Peace"/>. Null: nothing stands against the phase, it goes on.</summary>
     private ScenarioStatus? KeeperStands(IGameSessionView session, double now)

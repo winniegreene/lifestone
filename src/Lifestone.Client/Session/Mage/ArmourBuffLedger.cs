@@ -69,6 +69,9 @@ public sealed class ArmourBuffLedger
     /// <summary>Holds one line back until <paramref name="until"/> (session clock seconds). Each line has a time of its own, so a line another pass holds later does not lengthen its wait.</summary>
     public void Hold(string name, double until) => _held[name] = until;
 
+    /// <summary>The lines seen standing this session, on him or on his pieces, by the names a pass from the pool gives them (<see cref="BuffCycle"/>): one of these that stands no more has run out, where another was never cast.</summary>
+    internal HashSet<string> Stood { get; } = new(StringComparer.Ordinal);
+
     private readonly Dictionary<uint, Dictionary<string, ArmourEntry>> _pieces = [];
     private readonly List<uint> _scratch = [];
 

@@ -390,7 +390,7 @@ internal sealed class ScriptedCaster
                 var armour = line.Role == ProfileRole.ItemBuffArmor;
                 var meta = line.Role switch
                 {
-                    ProfileRole.ManaTransfer or ProfileRole.LifeDrain => SpellType.Transfer,
+                    ProfileRole.ManaTransfer or ProfileRole.LifeDrain or ProfileRole.HealthTransfer => SpellType.Transfer,
                     ProfileRole.StaminaRestore or ProfileRole.HealSelf => SpellType.Boost,
                     ProfileRole.WarBolt or ProfileRole.WarOption => SpellType.Projectile,
                     _ => SpellType.Enchantment,
@@ -718,6 +718,17 @@ internal sealed class ScriptedCaster
                 }
 
                 var row = BuffStatMods.TransferOf(info.Id)!.Value;
+                if (row.Source == BuffStatMods.Health)
+                {
+                    _rig.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out _, out var staminaMost);
+                    BuffStatMods.Transfer(row, Health, staminaMost - Stamina, out var bled, out var gave);
+                    (Health, Stamina) = (Health - bled, Stamina + gave);
+                    SendVital(MageTemplate.MaxHealth, Health);
+                    SendVital(MageTemplate.MaxStamina, Stamina);
+                    Chat($"You cast {info.Name} on yourself and lose {bled} points of health and also gain {gave} points of stamina");
+                    break;
+                }
+
                 _rig.H.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var maxMana);
                 BuffStatMods.Transfer(row, Stamina, maxMana - Mana, out var drained, out var given);
                 Stamina -= drained;

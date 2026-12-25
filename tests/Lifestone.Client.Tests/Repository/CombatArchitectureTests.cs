@@ -222,6 +222,7 @@ public sealed class CombatArchitectureTests
         Owners(typeof(HealthDrinks), nameof(HealthDrinks.Emergency), typeof(EmergencyDrinks));
         Owners(typeof(HealthDrinks), nameof(HealthDrinks.Reserve), typeof(HealthDrinks), typeof(FieldHeal)); // one rule keeps the drinks back, behind a cast and behind a kit
         Owners(typeof(FieldHeal), nameof(FieldHeal.Step), Hunt, Guard, typeof(VitalsKeeper), typeof(DeathHandler), typeof(FieldStamina)); // the last for his stamina, in a hunt and in a fight-back
+        Owners(typeof(FieldHeal), nameof(FieldHeal.KitsUpTo), typeof(SecondWind)); // between fights, for the health he turned into stamina
         Owners(typeof(FieldHeal), nameof(FieldHeal.Choose), typeof(FieldHeal));
         Owners(typeof(EmergencyHealing), nameof(EmergencyHealing.Choose), Hunt, Guard);
         Owners(typeof(FightEmergency), nameof(FightEmergency.SourcePick), typeof(FightEmergency), Hunt, Guard);

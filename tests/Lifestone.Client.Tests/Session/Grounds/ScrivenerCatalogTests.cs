@@ -93,29 +93,36 @@ public sealed class ScrivenerCatalogTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Contains(C.ScrivenerOf(20220)!.Places, p => p.Town == "Stonehold");
     }
 
-    [RequiresDatsFact]
-    public void The_role_lines_stand_beside_the_catalogs_own_and_are_sold_and_real_like_them()
+    /// <summary>The scrolls and the create-list rows of a role line, I to VI: at the Apprentice Scriveners (two), the Journeyman, the Scrivener (the Viamont one and the ACE-added left out), the Master and the Grand Master of its school.</summary>
+    public static TheoryData<string, ScrivenerLineKind, uint?, uint[], (uint Vendor, int Row)[][]> RoleLineRows => new()
+    {
+        {
+            "Heavy Weapon Mastery Self", ScrivenerLineKind.SelfBuff, 44, [1743, 3523, 3524, 3525, 3526, 3527],
+            [[(20205, 77040), (30021, 79655)], [(20206, 77176), (30022, 79785)], [(20209, 77584), (30025, 80180)], [(20210, 77720)], [(20207, 77312), (30023, 79916)], [(20208, 77448), (30024, 80049)]]
+        },
+        {
+            "Health to Stamina Self", ScrivenerLineKind.Sustain, null, [1864, 9635, 9636, 9637, 9638, 9639],
+            [[(20217, 33617), (30011, 79149)], [(20218, 33677), (30012, 79209)], [(20221, 33857), (30015, 79380)], [(20222, 33917)], [(20219, 33737), (30013, 79266)], [(20220, 33797), (30014, 79323)]]
+        },
+    };
+
+    [RequiresDatsTheory]
+    [MemberData(nameof(RoleLineRows))]
+    public void The_role_lines_stand_beside_the_catalogs_own_and_are_sold_and_real_like_them(string name, ScrivenerLineKind kind, uint? needs, uint[] scrolls, (uint Vendor, int Row)[][] sellers)
     {
         // SELECT object_Id FROM weenie_properties_d_i_d WHERE type=28 AND value=<spell>; weenie_properties_int type 19; weenie_properties_create_list WHERE destination_Type=4 (scriveners.json sources.spells).
-        var line = Assert.Single(C.RoleLines);
-        Assert.Equal(("Heavy Weapon Mastery Self", ScrivenerLineKind.SelfBuff, MagicSchool.CreatureEnchantment, (uint?)44), (line.Name, line.Kind, line.School, line.NeedsSkill));
+        Assert.Equal(RoleLineRows.Count, C.RoleLines.Count);
+        var line = C.RoleLines.Single(l => l.Name == name);
+        var his = Lifestone.Client.Session.Mage.BuffProfiles.Swordsman.LineNamed(name)!;
+        Assert.Equal((kind, his.School, needs), (line.Kind, line.School, line.NeedsSkill));
         Assert.Same(line, C.Line(line.Name));
         Assert.DoesNotContain(line, C.Lines);
         var spells = C.LineSpells(line.Name);
-        Assert.Equal(C.RoleSpells, spells);
-        Assert.Equal(Lifestone.Client.Session.Mage.BuffProfiles.Swordsman.LineNamed(line.Name)!.Spells.Take(6).Select(s => s.Id), spells.Select(s => s.SpellId)); // the ids his buff cycle casts
-        Assert.Equal([1743u, 3523u, 3524u, 3525u, 3526u, 3527u], spells.Select(s => s.ScrollWcid));
+        Assert.Equal(C.RoleSpells.Where(s => s.Line == name), spells);
+        Assert.Equal(his.Spells.Take(6).Select(s => s.Id), spells.Select(s => s.SpellId)); // the ids he casts
+        Assert.Equal(scrolls, spells.Select(s => s.ScrollWcid));
         Assert.Equal([1, 5, 20, 100, 200, 1000], spells.Select(s => s.ScrollValue));
-        Assert.Equal(
-            [
-                [new ScrivenerSale(20205, 77040), new ScrivenerSale(30021, 79655)], // the Apprentice Scriveners of Creature Magic
-                [new ScrivenerSale(20206, 77176), new ScrivenerSale(30022, 79785)],
-                [new ScrivenerSale(20209, 77584), new ScrivenerSale(30025, 80180)], // the Journeyman
-                [new ScrivenerSale(20210, 77720)], // the Scrivener of Creature Magic (the Viamont 30026 and the ACE-added 49598 left out)
-                [new ScrivenerSale(20207, 77312), new ScrivenerSale(30023, 79916)], // the Master
-                [new ScrivenerSale(20208, 77448), new ScrivenerSale(30024, 80049)], // the Grand Master
-            ],
-            spells.Select(s => s.Sellers.ToArray()));
+        Assert.Equal(sellers.Select(level => level.Select(s => new ScrivenerSale(s.Vendor, s.Row)).ToArray()), spells.Select(s => s.Sellers.ToArray()));
         var table = SpellTableData.Load(fixture.Dats).Spells;
         Assert.All(spells, s => Assert.Equal((s.Name, line.School, s.Power), (table[s.SpellId].Name, table[s.SpellId].School, table[s.SpellId].Power)));
         Assert.All(spells, s => Assert.Equal((s.ScrollWcid, s.ScrollValue), (C.Stock.Spell(s.SpellId)!.ScrollWcid, C.Stock.Spell(s.SpellId)!.ScrollValue))); // the shop's own rows

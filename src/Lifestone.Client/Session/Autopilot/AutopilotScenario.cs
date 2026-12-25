@@ -3327,7 +3327,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     {
         var healthFloor = HealthFloorNow(session); // M5 7 F16 (D91): the ground's profile may say the fight never retreats for the health (0); M6 14 holding safety: the derived line where the place gives the facts
         var rests = session.State.Policy.PullRest is { } own && own.HealthPercent >= healthFloor; // the role's rest before a pull is its heal in place
-        if (healthFloor > 0 && !rests && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var max) && max > 0 && health * 100.0 / max < healthFloor)
+        if (healthFloor > 0 && !rests && Vitals.OwnHealthSpent.TryLevels(session, out var health, out var max) && max > 0 && health * 100.0 / max < healthFloor)
         {
             if (WayOutOn() && _hostiles is { } onHer && onHer.InReach(_clock, out var hostile))
             {

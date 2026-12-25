@@ -630,7 +630,7 @@ internal abstract partial class TravelLeg
 
     /// <summary>True when the health is read and under <paramref name="line"/> percent (a line of 0 never retreats).</summary>
     private bool HealthUnder(double line) =>
-        line > 0 && S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var cur, out var max) && max > 0 && cur * 100.0 < line * max;
+        line > 0 && Vitals.OwnHealthSpent.TryLevels(S, out var cur, out var max) && max > 0 && cur * 100.0 < line * max;
 
     // ------------------------------------------------------------------------------------------------ M6 14 retreat attackers: the retreat's own price (rule 4)
 

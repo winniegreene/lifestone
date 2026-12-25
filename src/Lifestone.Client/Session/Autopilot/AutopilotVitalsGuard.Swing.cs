@@ -58,7 +58,7 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     // What the attacks of a creature take of his stamina and do to him once it is gone; nothing for a role that casts its attack
-    private static StaminaCost CostOf(in KindOnHer onHim) => new(0, onHim.StaminaPerSecond, onHim.AtNone, 0) { InPeace = onHim.InPeace };
+    private static StaminaCost CostOf(in KindOnHer onHim) => new(0, onHim.StaminaPerSecond, onHim.AtNone, 0) { InPeace = onHim.InPeace, WithStamina = onHim.PerSecond };
 
     // What the swings of a kill of so many seconds take of his stamina, and the seconds it takes without any; nothing for a role that casts its attack
     private StaminaCost KillCost(IGameSessionView session, uint wcid, double seconds) => Pace(session, wcid) is not { } pace ? new StaminaCost(0, 0, 0, Swings(session) ? seconds : 0)
@@ -68,7 +68,26 @@ internal sealed partial class AutopilotVitalsGuard
     // The race's stamina side; null for a role that casts its attack, and while his is not read
     private RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
         Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back)
-            ? new RaceStamina(now, most, back, onHim) { Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld) } : null;
+            ? new RaceStamina(now, most, back, onHim)
+            {
+                Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld),
+                Spell = (_wind = Fighter.SecondWind.Of(session.State)).InFight(session, _spells, _log, session.Clock.Now),
+            }
+            : null;
+
+    private Fighter.SecondWind? _wind;
+
+    // The one answer of the race, for a hunt and for a walk; where only the spell lets him live, it is called for
+    private LosingRaceAnswer Decide(in LosingRaceInput input, double clock)
+    {
+        var answer = LosingRace.Decide(in input);
+        if (answer.StaminaCasts > 0)
+        {
+            _wind?.Call(clock);
+        }
+
+        return answer;
+    }
 
     private readonly List<uint> _packScratch = [];
     private readonly List<Remedy> _drinksHeld = [];

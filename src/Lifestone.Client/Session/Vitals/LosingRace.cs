@@ -298,6 +298,9 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// <summary>The seconds until his stamina is gone (<see cref="LosingRaceInput.Stamina"/>); infinity when it lasts to the last kill or is not counted.</summary>
     public double StaminaSeconds { get; init; } = double.PositiveInfinity;
 
+    /// <summary>The casts of the spell that gives him stamina without which he would not live to the last kill (<see cref="StaminaWalk.Casts"/>); 0 where it does not decide.</summary>
+    public int StaminaCasts { get; init; }
+
     /// <summary>Her health when the heal in flight lands, the health this answer was read at (<see cref="LosingRaceInput.HealInFlight"/>); NaN when it was read now.</summary>
     public double LandingHealth { get; init; } = double.NaN;
 }
@@ -556,6 +559,7 @@ public static class LosingRace
             GoesHomeAt = goes,
             LiveSeconds = live,
             StaminaSeconds = healed?.GoneAt ?? double.PositiveInfinity,
+            StaminaCasts = healed?.Casts ?? 0,
             KillsFirst = killsFirst,
             NetLossPerSecond = net,
             NetSeconds = lasts,
@@ -617,7 +621,7 @@ public static class LosingRace
 
     /// <summary>His stamina's clause (empty when it is not counted).</summary>
     private static string StaminaWords(in LosingRaceInput i, in LosingRaceAnswer a) => i.Stamina is { } his && i.Attackers > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"; his {his.Now:0} stamina{(his.Drinks.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" with {his.Drinks.Count} drink(s) of {his.Drinks.Gift:0.#}") : string.Empty)} {(double.IsPositiveInfinity(a.StaminaSeconds) ? "lasts" : string.Create(CultureInfo.InvariantCulture, $"is gone after {a.StaminaSeconds:0.0} s, and from there no kit heals him and all of them would deal {his.OnHim.Incoming:0.##}/s"))}: the swings take {his.OnHim.Kills:0.#}, the attacks on him {his.OnHim.PerSecond:0.##}/s, and {his.BackPerSecond:0.##}/s comes back")
+        ? string.Create(CultureInfo.InvariantCulture, $"; his {his.Now:0} stamina{(his.Drinks.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" with {his.Drinks.Count} drink(s) of {his.Drinks.Gift:0.#}") : string.Empty)} {(double.IsPositiveInfinity(a.StaminaSeconds) ? "lasts" : string.Create(CultureInfo.InvariantCulture, $"is gone after {a.StaminaSeconds:0.0} s, and from there no kit heals him and all of them would deal {his.OnHim.Incoming:0.##}/s"))}{(a.StaminaCasts > 0 ? string.Create(CultureInfo.InvariantCulture, $" with {a.StaminaCasts} cast(s) that turn his health into it, {his.Spell.Seconds:0.0} s each without his shield, and he falls without them") : string.Empty)}: the swings take {his.OnHim.Kills:0.#}, the attacks on him {his.OnHim.PerSecond:0.##}/s, and {his.BackPerSecond:0.##}/s comes back")
         : string.Empty;
 
     /// <summary>The cast in flight's clause of the way out (empty with none).</summary>

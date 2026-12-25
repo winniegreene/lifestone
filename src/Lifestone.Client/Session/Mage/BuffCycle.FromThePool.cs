@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.Magic;
 
 namespace Lifestone.Client.Session.Mage;
@@ -12,13 +13,14 @@ namespace Lifestone.Client.Session.Mage;
 /// </summary>
 public sealed partial class BuffCycle
 {
-    /// <summary>A line that is due: the level a pass casts now, its price, what it takes off a blow (<see cref="BlowFactor"/>), and whether it stands past the margin at a lower level.</summary>
-    private readonly record struct DueLine(WantedLine Line, int Index, uint Price, double Worth, bool Stands);
+    /// <summary>A line that is due: the level a pass casts now, its price, what it takes off a blow (<see cref="BlowFactor"/>), whether it stands past the margin at a lower level, and whether it stood this session and has run out.</summary>
+    private readonly record struct DueLine(WantedLine Line, int Index, uint Price, double Worth, bool Stands, bool RunOut);
 
     /// <summary>The seconds an answer of <see cref="NextPoolPassIn"/> stands: it weighs every line, and the panel asks each frame. Lifestone's own.</summary>
     private const double NextReadSeconds = 1;
 
     private readonly List<DueLine> _dueLines = [];
+    private readonly List<(double Until, uint Price)> _later = []; // the lines that come due before a spent pool is full again
     private readonly HashSet<int> _passTried = [];
     private readonly HashSet<string> _unreadNoted = [];
     private readonly HashSet<string> _passUncast = []; // the lines of this pass the server answered without enchanting anything
@@ -42,17 +44,23 @@ public sealed partial class BuffCycle
 
     /// <summary>
     /// The one question before such a pass, whoever would begin it: his hands can hold a caster, a line is due, and the mana pays for every due line or is full. So the lines a pass could not pay for wait until the mana is back, and the
-    /// weapon is not put away again while it fills. <see cref="_dueLines"/> holds the due lines after it.
+    /// weapon is not put away again while it fills. A line that has run out waits for its own price alone: he fights without it until it is cast. <see cref="_dueLines"/> holds the due lines after it.
     /// </summary>
     private bool PassPays(double now, double margin, out uint mana)
     {
         ReadDueLines(now, margin);
-        return _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out mana, out var max) && HandsLack() is null && _dueLines.Count > 0 && mana >= Math.Min(max, _dueLines.Sum(d => (long)d.Price));
+        if (!_state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out mana, out var max) || HandsLack() is not null || _dueLines.Count == 0)
+        {
+            return false;
+        }
+
+        var have = mana;
+        return have >= Math.Min(max, _dueLines.Sum(d => (long)d.Price)) || _dueLines.Exists(d => d.RunOut && d.Price <= have);
     }
 
     /// <summary>
     /// The lines a pass has to cast now, the most useful first: wanted, not held back by a failed pass, a level of it can be cast, a piece it lands on carries less than that level or loses it within the margin, and it takes something off a
-    /// blow of his ground's creatures. The lines that change no blow (an attribute, a mastery), and those on a piece not examined, come last in the profile's order.
+    /// blow of his ground's creatures. What has run out goes before what still stands. The lines that change no blow (an attribute, a mastery), and those on a piece not examined, come last in the profile's order.
     /// </summary>
     private void ReadDueLines(double now, double margin)
     {
@@ -71,6 +79,12 @@ public sealed partial class BuffCycle
                 continue;
             }
 
+            var active = ActiveState(w, now, out var level, out var left) && left > 0;
+            if (active)
+            {
+                _ledger.Stood.Add(w.Name);
+            }
+
             var index = Choose(w, out var why);
             if (index < 0 || w.Infos[index] is not { } info)
             {
@@ -78,7 +92,7 @@ public sealed partial class BuffCycle
                 continue;
             }
 
-            var stands = ActiveState(w, now, out var level, out var left) && left > margin;
+            var stands = active && left > margin;
             if (stands && level >= index)
             {
                 NoteNotDue(w, null);
@@ -89,7 +103,7 @@ public sealed partial class BuffCycle
             if (worth > 0)
             {
                 NoteNotDue(w, null);
-                _dueLines.Add(new DueLine(w, index, PriceOf(w, index, max, out _), worth, stands));
+                _dueLines.Add(new DueLine(w, index, PriceOf(w, index, max, out _), worth, stands, RunOut: !active && KeptUp(w) && _ledger.Stood.Contains(w.Name)));
             }
             else
             {
@@ -97,7 +111,7 @@ public sealed partial class BuffCycle
             }
         }
 
-        _dueLines.Sort(static (a, b) => b.Worth.CompareTo(a.Worth) is not 0 and var by ? by : a.Line.Index.CompareTo(b.Line.Index));
+        _dueLines.Sort(static (a, b) => b.RunOut.CompareTo(a.RunOut) is not 0 and var first ? first : b.Worth.CompareTo(a.Worth) is not 0 and var by ? by : a.Line.Index.CompareTo(b.Line.Index));
     }
 
     /// <summary>Logs why a line is not cast, when the reason is another than the log last gave; null when there is none.</summary>
@@ -221,6 +235,49 @@ public sealed partial class BuffCycle
         return into.Count;
     }
 
+    /// <summary>
+    /// The mana no other spell of his takes now: what the lines that a pass has to cast need, whether or not the mana pays for them yet. With <paramref name="ahead"/> also what those that stand need as they come due, less what comes back
+    /// until then, so that each finds the mana it would have found without that spell.
+    /// </summary>
+    internal double ManaOwed(double now, bool ahead)
+    {
+        if (!FromThePool || _state.Policy.NoOwnBuffs is not null || HandsLack() is not null)
+        {
+            return 0;
+        }
+
+        ReadDueLines(now, _options.RebuffMarginSeconds);
+        var owed = _dueLines.Where(d => KeptUp(d.Line)).Sum(d => (double)d.Price);
+        return ahead && _state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out _, out var max) ? owed + OwedLater(now, max) : owed;
+    }
+
+    // What he has to hold now for the lines that stand, counted back from the last that comes due before a spent pool is full again. No pass waits for more than a full pool
+    private double OwedLater(double now, uint max)
+    {
+        var back = VitalsPolicy.Regen(VitalsPolicy.ManaAtOne, 1.0, VitalsPolicy.RegenMultipliers(_state.Self.Qualities).Mana);
+        _later.Clear();
+        foreach (var w in _order)
+        {
+            if (HasPieces(w) && Wants(w) && KeptUp(w) && ActiveState(w, now, out _, out var left) && left - _options.RebuffMarginSeconds is > 0 and var until && until * back < max && !_dueLines.Exists(d => d.Line == w)
+                && Choose(w, out _) is >= 0 and var index && w.Infos[index] is { } info && (Worth(Blow(now, left), w, index, info) ?? double.Epsilon) > 0)
+            {
+                _later.Add((until, PriceOf(w, index, max, out _)));
+            }
+        }
+
+        _later.Sort(static (a, b) => b.Until.CompareTo(a.Until));
+        var (owed, at) = (0.0, double.PositiveInfinity);
+        foreach (var (until, price) in _later)
+        {
+            (owed, at) = (Math.Min(max, price + Math.Max(0, owed - (back * (at - until)))), until);
+        }
+
+        return Math.Max(0, owed - (back * at));
+    }
+
+    /// <summary>True when the pack holds what a cast of <paramref name="info"/> needs (<see cref="LevelFloor"/>).</summary>
+    internal bool HasComponents(SpellInfo info) => LevelFloor.HeldForAccount(_state, info.School, _options.AccountName) is not { } held || !LevelFloor.ShortOf(held, info, out _, _options.AccountName);
+
     /// <summary>The due lines when a pass would begin now, for <see cref="RebuffDue"/>.</summary>
     private List<string> PoolDue(double now, double margin) => PassPays(now, margin, out _) ? [.. _dueLines.Where(d => KeptUp(d.Line)).Select(d => d.Line.Name)] : [];
 
@@ -297,7 +354,7 @@ public sealed partial class BuffCycle
         if (left > 0)
         {
             HandsAside.Of(_state).ManaSpent = true;
-            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: mana {mana} pays for none of the {left} lines left: he goes on with what stands, and the next pass begins once the mana pays for all of them or is full"));
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"buff: pass: mana {mana} pays for none of the {left} lines left: he goes on with what stands, and the next pass begins once the mana pays for one that has run out, pays for all of them or is full"));
         }
 
         return Finish(now);

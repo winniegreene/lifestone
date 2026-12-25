@@ -46,6 +46,26 @@ public static class Remedies
         return left > 0 && (kit || boost > 0) ? new Remedy(o.Guid, o.Name ?? (kit ? "healing kit" : "drink"), kit, a.BoostedVital.Value, boost, kit ? a.Float(HealkitMod) ?? 1 : 1, left) : null;
     }
 
+    /// <summary>The uses his kits of health have left, and those of a full one: the largest of them, where he holds more than one kind.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="scratch">A reusable list.</param>
+    /// <param name="held">Another; the health kits and drinks he holds after it.</param>
+    public static (int Left, int Full) KitUses(GameState state, List<uint> scratch, List<Remedy> held)
+    {
+        Held(state, scratch, Health, held, out _);
+        var (left, full) = (0, 0);
+        foreach (var it in held)
+        {
+            if (it.IsKit)
+            {
+                var most = state.Objects.TryGet(it.Guid, out var o) && o.Weenie.MaxStructure is { } uses ? uses : state.Appraisals.TryGet(it.Guid, out var a) ? a.MaxUses ?? it.Left : it.Left;
+                (left, full) = (left + it.Left, Math.Max(full, most));
+            }
+        }
+
+        return (left, full);
+    }
+
     /// <summary>The stamina drinks he holds, for a race that counts on them (<see cref="RaceStamina"/>): a kit is none of them, as it can fail.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="scratch">A reusable list.</param>

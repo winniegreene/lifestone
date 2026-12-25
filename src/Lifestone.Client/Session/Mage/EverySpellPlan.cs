@@ -158,7 +158,7 @@ public sealed record EverySpellInput
     /// </summary>
     public Func<string, bool> Covered { get; init; } = static _ => false;
 
-    /// <summary>The character's role: a buff line its profile does not cast (<see cref="CharacterRole.Casts"/>) is in the last tier, not among its buffs.</summary>
+    /// <summary>The character's role: a buff line its profile does not cast (<see cref="CharacterRole.Casts"/>) is in the last tier, not among its buffs. A role that casts nothing in the field buys no line its profile does not cast.</summary>
     public CharacterRole Role { get; init; } = CharacterRole.WarMage;
 
     /// <summary>
@@ -683,6 +683,11 @@ public static class EverySpellPlan
         if (input.PlanLines.TryGetValue(line, out var plan) && plan.Kind is not (LearnNeedKind.BotCovers or LearnNeedKind.NoGain) && !(plan.Kind == LearnNeedKind.Known && plan.LineKind is not (ScrivenerLineKind.Dance or ScrivenerLineKind.Revitalize or ScrivenerLineKind.Sustain))) // M6 audit (finding 7, the owner 2026-11-19): a known sustain line keeps the plan's level (0.95), never the buff bar's 0.75: the fight casts a heal only at 0.95 (VitalsMeans.Pick)
         {
             return Say(EverySpellVerdict.PlanLine, string.Create(c, $"the spell plan's line ({ResupplyRun.LearnNeedToken(plan.Kind)}, target {ScrivenerLearnPlan.Numeral(plan.Target)}): its rule decides"));
+        }
+
+        if (input.Role is { CastsInTheField: false } role && !role.Casts(levels.Select(s => s.SpellId)))
+        {
+            return Say(EverySpellVerdict.NotCast, "not one of the lines this character casts on itself, and it casts nothing in a fight; not bought", levels.LastOrDefault());
         }
 
         var usable = levels.Where(s => s.Level <= BuffReach.BookTop).ToList();

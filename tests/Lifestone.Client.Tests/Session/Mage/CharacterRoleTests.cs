@@ -71,10 +71,12 @@ public sealed class CharacterRoleTests(DatSetFixture fixture) : IClassFixture<Da
     {
         var hers = BuffProfiles.Climber.BuffOrder.Select(l => l.Name).ToList();
         var his = BuffProfiles.Swordsman.BuffOrder.Select(l => l.Name).ToList();
-        var expected = hers.Where(n => BuffProfiles.Climber.LineNamed(n)!.Role != ProfileRole.ItemBuffWand && n != "Mana Mastery Self")
+        string[] forCasts = ["Creature Enchantment Mastery Self", "Life Magic Mastery Self", "Item Enchantment Mastery Self", "Mana Mastery Self", "Mana Renewal Self"];
+        var expected = hers.Where(n => BuffProfiles.Climber.LineNamed(n)!.Role != ProfileRole.ItemBuffWand && !forCasts.Contains(n))
             .Select(n => n == "War Magic Mastery Self" ? FighterProfile.HeavyMasteryLineName : n);
         Assert.Equal(expected, his);
         Assert.Contains(FighterProfile.HeavyMasteryLineName, his);
+        Assert.Empty(forCasts.Except(hers));
         Assert.DoesNotContain(BuffProfiles.Swordsman.Lines, l => l.Role is ProfileRole.WarBolt or ProfileRole.WarOption or ProfileRole.ItemBuffWand);
         Assert.All(BuffProfiles.Swordsman.BuffOrder, l => Assert.True(l.ByPlay, l.Name)); // he learns them from scrolls: none is taught
         Assert.Empty(BuffProfiles.Swordsman.SpellsToLearn);

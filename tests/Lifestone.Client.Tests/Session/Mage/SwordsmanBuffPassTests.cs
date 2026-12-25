@@ -172,17 +172,17 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
 
     /// <summary>
     /// His passes at his levels from six tenths of his mana. Impenetrability at ACE's price is its base mana and the spell's surcharge for each piece (Creature_Magic.cs, CalculateManaUsage @95ef426d): by five pieces 40 at II and 60 at III,
-    /// by eight 78 at III and 104 at IV. So IV waits from a maximum of 103 at 30 to one of 106 at 31, whatever his skill lands. At 40 the mana of 1,800 s, how long the shortest line lasts, does not pay for the armour lines after the first.
+    /// by eight 78 at III and 104 at IV. So IV waits from a maximum of 103 at 30 to one of 106 at 31, whatever his skill lands. At 40 the mana of 1,800 s, how long the shortest line lasts, does not pay for the armour lines after the third.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(5, 5, 1, "Impen:II,BludB:II")]
     [InlineData(8, 5, 1, "Impen:II,BludB:II")]
-    [InlineData(10, 5, 3, "ManaR:II,Impen:II,BludB:II")]
-    [InlineData(18, 5, 7, "ManaR:II,Impen:III,BludB:III")] // priced by everything worn III would be 102 of 72
-    [InlineData(26, 5, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:III,BludB:III")]
-    [InlineData(30, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:III,BludB:III")]
-    [InlineData(31, 8, 7, "CreM:III,LifeM:III,ItemM:III,ManaR:IV,Impen:IV,BludB:IV")]
-    [InlineData(40, 8, 7, "CreM:IV,LifeM:IV,ItemM:IV,ManaR:IV,Impen:IV,BludB:-,PierceB:-,BladeB:-,LightB:-,FlameB:-,FrostB:-,AcidB:-")]
+    [InlineData(10, 5, 3, "Impen:II,BludB:II")]
+    [InlineData(18, 5, 7, "Impen:III,BludB:III")] // priced by everything worn III would be 102 of 72
+    [InlineData(26, 5, 7, "Impen:III,BludB:III")]
+    [InlineData(30, 8, 7, "Impen:III,BludB:III")]
+    [InlineData(31, 8, 7, "Impen:IV,BludB:IV")]
+    [InlineData(40, 8, 7, "Impen:IV,BludB:IV,PierceB:IV,BladeB:-,LightB:-,FlameB:-,FrostB:-,AcidB:-")]
     public void His_pass_ends_done_with_the_levels_his_mana_pays_for(int level, int armour, int others, string expected)
     {
         var pass = Begin(level, armour, others, percent: 60);
@@ -199,12 +199,11 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
     [RequiresDatsFact]
     public void A_line_the_falling_maximum_no_longer_pays_for_is_passed_over_and_the_pass_goes_on()
     {
-        const uint ManaRenewal = 214; // Mana Renewal Self III, the last line before Impenetrability
         var pass = Begin(level: 26, armour: 5, others: 7, percent: 40, waits: true);
         var ended = false;
         var status = pass.Run(p =>
         {
-            if (!ended && p.Caster.Landed.Contains(ManaRenewal) && p.Caster.ModesSent.LastOrDefault() == CombatModes.NonCombat)
+            if (!ended && p.Caster.ModesSent.LastOrDefault() == CombatModes.NonCombat)
             {
                 p.Rig.Server((player, sequence) => AceM3Writers.MagicRemoveEnchantment(player, sequence, 2090, 1));
                 ended = true;
@@ -212,7 +211,7 @@ public sealed class SwordsmanBuffPassTests(DatSetFixture fixture, ITestOutputHel
         });
         Print(pass, status);
         Assert.True(ended, "the pass never waited in peace");
-        Assert.Equal((BuffStatus.Done, "CreM:III,LifeM:III,ItemM:III,ManaR:III,Impen:-,BludB:II"), (status, pass.Cycle.Result!.Levels));
+        Assert.Equal((BuffStatus.Done, "Impen:-,BludB:II"), (status, pass.Cycle.Result!.Levels));
         Assert.Contains(pass.Cycle.Result.MissDetails, m => m.Contains("Impenetrability III costs up to 60 mana and the maximum is 53", StringComparison.Ordinal));
     }
 }

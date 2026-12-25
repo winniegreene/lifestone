@@ -25,13 +25,14 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     private const uint First = 0x80001000;
 
     /// <summary>He in the live state of the rig, and the guard that reads it.</summary>
-    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks)
+    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks, uint? stamina = null, (int LifeMagic, int Healing, uint Mana, uint[] Spells)? magic = null)
     {
         var rig = new SwingRig(fixture.Dats);
-        rig.IsWhole(level, staminaRanks: staminaRanks);
+        rig.Magic = magic ?? rig.Magic;
+        rig.IsWhole(level, stamina, staminaRanks);
         var view = new View(rig, fixture.Dats);
         var ground = GroundCatalog.Get("holtburg-redoubt");
-        return (rig, view, new AutopilotVitalsGuard(new Dictionary<uint, SpellInfo>(), ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), NullLogSink.Instance)
+        return (rig, view, new AutopilotVitalsGuard(magic is null ? new Dictionary<uint, SpellInfo>() : SpellTableData.Load(fixture.Dats).Spells, ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), NullLogSink.Instance)
         {
             SwingSide = new SwingSide(fixture.Dats, NullLogSink.Instance),
             Times = CreatureAttackTimes.For(fixture.Dats),
@@ -59,9 +60,41 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 22520, 10)] // 0.0 %
     public void The_group_rule_takes_on_as_many_as_the_simulator_has_him_live_through(int level, uint wcid, int count) => TakesOn(level, wcid, count, staminaRanks: false);
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10)
+    /// <summary>Half his health given for stamina is gone for what he takes on, as after a hit, whether or not the move that gives it back still runs. A cast on its way is the race's own to count, so what it took already stays in.</summary>
+    [RequiresDatsTheory]
+    [InlineData(12, 1627, "hit", 4)]
+    [InlineData(12, 1627, "given", 4)]
+    [InlineData(12, 1627, "given, and the move is over", 4)]
+    [InlineData(12, 1627, "a cast is on its way", 6)]
+    [InlineData(35, 24306, "hit", 2)]
+    [InlineData(35, 24306, "given", 2)]
+    [InlineData(35, 24306, "given, and the move is over", 2)]
+    [InlineData(35, 24306, "a cast is on its way", 4)]
+    public void What_he_gave_of_his_health_is_gone_for_the_group_rule(int level, uint wcid, string how, int count) => TakesOn(level, wcid, count, staminaRanks: true, before: rig =>
+    {
+        Assert.True(rig.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out var health, out _));
+        var (own, takes) = (OwnHealthSpent.Of(rig.State), health / 2);
+        if (how != "hit")
+        {
+            own.Begins(health, takes, 0);
+        }
+
+        rig.HealthIs(health - takes);
+        if (how.StartsWith("given", StringComparison.Ordinal))
+        {
+            own.Ends(takes, health - takes);
+        }
+
+        if (how.EndsWith("over", StringComparison.Ordinal))
+        {
+            own.Over();
+        }
+    });
+
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, Action<SwingRig>? before = null)
     {
         var (rig, view, guard) = Him(level, staminaRanks);
+        before?.Invoke(rig);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
         for (var i = 0u; i < offered; i++)
@@ -110,6 +143,41 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         Assert.Equal(default, without.Stamina!.Value.Drinks);
         Assert.Equal(new StaminaDrinks(8, 25, RemedyTimes.Drink(rig.State.Self.Qualities.CombatMode).Whole), with.Stamina!.Value.Drinks);
         Assert.Equal(without.Stamina.Value.Now, with.Stamina.Value.Now);
+    }
+
+    /// <summary>
+    /// With an empty bar and a kit, which heals nothing then: with the bot's round on him he kills what is there all the same. Without it one creature would kill him, and the spell lets him live to its end; two are too many with it as
+    /// well. The guard calls for the spell in the second case alone, and only while his mana pays for a cast.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(12, false, 11, 1, 72u, true)]
+    [InlineData(12, false, 11, 1, 9u, false)] // a cast takes 10
+    [InlineData(12, false, 11, 2, 72u, false)]
+    [InlineData(35, false, 22520, 1, 72u, true)]
+    [InlineData(35, false, 22520, 2, 72u, false)]
+    [InlineData(35, true, 22520, 1, 72u, false)]
+    [InlineData(35, true, 22520, 5, 72u, false)]
+    public void The_spell_is_in_the_race_where_he_falls_without_it(int level, bool round, uint wcid, int count, uint mana, bool called)
+    {
+        var (rig, view, guard) = Him(level, staminaRanks: true, stamina: 0, magic: (level == 12 ? 80 : 160, level == 12 ? 104 : 200, mana, level == 12 ? [1272] : [1272, 1273, 1274]));
+        if (!round)
+        {
+            var (strength, coordination, quickness, endurance, heavy) = level == 12 ? (121, 119, 28, 31, 148) : (185, 183, 90, 95, 255);
+            rig.Is(strength, coordination, quickness, endurance, heavy, []);
+        }
+
+        rig.HoldsAWand(First - 1);
+        rig.HoldsAKit(First - 2);
+        for (var i = 0u; i < count; i++)
+        {
+            rig.Meets(First + i, wcid, "Creature", 1);
+        }
+
+        rig.Struck("Creature", 1);
+        Assert.True(guard.Race(view, view.Clock.Now, out var race, out var answer));
+        Assert.True(called == answer.StaminaCasts > 0 && (!called || answer is { LivesToTheEnd: true, Lost: false }), LosingRace.Words(in race, in answer));
+        Assert.Equal(mana >= 10, race.Stamina!.Value.Spell is { Count: > 0, Seconds: > 0, HealPerSecond: > 0 });
+        Assert.Equal(called, SecondWind.Of(rig.State).Called(view.Clock.Now));
     }
 
     /// <summary>
