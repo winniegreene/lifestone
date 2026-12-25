@@ -18,7 +18,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <item><b>Beyond the bolt's range</b>: Life Magic when a Harm Other reaches it (<see cref="LifeStrikeAt"/>, no projectile); else she runs past it at once (<see cref="RunPastOutOfReach"/>): it is left with her reach, the walk
 /// goes on with a logged reason, and it is fought again only when it attacks her from within that reach (the host's <see cref="ISkirmishHost.Leave"/>), never for attacking from beyond it.</item>
 /// <item><b>The decision window</b> (<see cref="FightBackDecisionSeconds"/>): one target of a fight-back that has had no cast at it for that long (the dance under fire's seconds not counted) is run past the same way, so a fight-back
-/// with no cast never runs to the 180 s timeout.</item>
+/// with no cast never runs to the 180 s timeout. For a role that swings <see cref="InVain"/> counts it.</item>
 /// </list>
 /// The line before each bolt is <c>Skirmish.Line.cs</c>'s.
 /// </summary>
@@ -36,13 +36,19 @@ internal sealed partial class Skirmish
     }
 
     /// <summary>
-    /// How far the bolt this fight-back would open on a creature of weenie class <paramref name="wcid"/> with reaches (the pick's own bolt, <see cref="Bolt"/>, at ACE's range, <see cref="SpellReach"/>),
-    /// 0 when no bolt is castable; the bolt and its reach in <paramref name="why"/>. Reads only: no cast, no refusal noted.
+    /// How far this fight-back opens on a creature of weenie class <paramref name="wcid"/>: the reach of its bolt (the pick's own, <see cref="Bolt"/>, at ACE's range, <see cref="SpellReach"/>), 0 when none is castable; for a role that
+    /// swings, how near it must stand (<see cref="Fighter.SwingReach.StickyMetres"/>). In words in <paramref name="why"/>. Reads only: no cast, no refusal noted.
     /// </summary>
     /// <param name="wcid">The creature's weenie class.</param>
-    /// <param name="why">The bolt and its reach in words.</param>
+    /// <param name="why">The bolt, or the swing, and its reach in words.</param>
     internal float OpeningReach(uint wcid, out string why)
     {
+        if (Swings)
+        {
+            why = string.Create(CultureInfo.InvariantCulture, $"a swing reaches {Fighter.SwingReach.StickyMetres:0.#} m");
+            return Fighter.SwingReach.StickyMetres;
+        }
+
         if (Bolt(wcid, out var pick, out _) is not { } spell)
         {
             why = "no bolt castable: " + pick;
@@ -90,6 +96,8 @@ internal sealed partial class Skirmish
     private void RunPastOutOfReach(uint guid, string name, double reach, string why)
     {
         host.Leave(guid, name, forRange: true, why, reach);
-        Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: '{name}' 0x{guid:X8}: {why}: she runs past it and the walk goes on; it is fought again only if it attacks her from within {reach:0.#} m (M6 14 run past, D137; {host.LastAttackWord()})"));
+        _patience.BeginAgain(guid); // when it is taken up again
+        var again = Swings ? "from where he can swing at it" : string.Create(CultureInfo.InvariantCulture, $"from within {reach:0.#} m");
+        Log($"fight-back: '{name}' 0x{guid:X8}: {why}: she runs past it and the walk goes on; it is fought again only if it attacks her {again} (M6 14 run past, D137; {host.LastAttackWord()})");
     }
 }

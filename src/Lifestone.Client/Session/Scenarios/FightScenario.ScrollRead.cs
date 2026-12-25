@@ -131,7 +131,7 @@ public sealed partial class FightScenario
         if (session.State.Self.Spellbook.Knows(_readSpell))
         {
             session.Actions.PlaceOnBar(_readSpell, "on its learning (m6-learn-to-bar)"); // M6 sprint: a spell she learns goes on her bar at once, as a player puts it there
-            AskMagicStance(session, clock, "the read put her in peace: ACE's Scroll.ActOnUse sets NonCombat before the read"); // M6 sprint (run 6): the fight's stance back at once
+            AskFightStance(session, clock, "the read put her in peace: ACE's Scroll.ActOnUse sets NonCombat before the read"); // M6 sprint (run 6): the fight's stance back at once
             ScrollsRead++;
             var ended = use.IsCompleted;
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"read: learned {_readName} ({_readSpell}): the spellbook holds it ({clock - _readSince:0.0} s after the use); scrolls read on the spot in this fight {ScrollsRead}{(ended ? string.Empty : "; the fight waits for the Use's answer, ACE's end of the read (m6-walk-after-action)")} (m6-read-looted-scroll)"));
@@ -167,7 +167,7 @@ public sealed partial class FightScenario
 
         _readRefused.Add(_readSpell);
         _readUse = null;
-        AskMagicStance(session, clock, "after a refused read: ACE's Scroll.ActOnUse may have set NonCombat"); // M6 sprint (run 6)
+        AskFightStance(session, clock, "after a refused read: ACE's Scroll.ActOnUse may have set NonCombat"); // M6 sprint (run 6)
         _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"read: {_readName} ({_readSpell}) was not learned: {refused}; not tried again in this fight (the trip's read is the backstop) (m6-read-looted-scroll)"));
         return null;
     }

@@ -188,6 +188,16 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <param name="rules">The cast's retry rules.</param>
     protected IEnumerable<ActionHandle?> CastWith(uint spell, uint target, CastResult result, CastRules rules)
     {
+        if (ByCommand(spell))
+        {
+            foreach (var h in SendHome(result))
+            {
+                yield return h;
+            }
+
+            yield break;
+        }
+
         _attempt ??= new CastAttempt(S.Actions, S.State, context.Log, context.Spells);
         _castIds[0] = spell;
         var tries = 0;
@@ -231,6 +241,105 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         }
     }
 
+    // The way home of a role that takes /lifestone is no cast: it asks for no mode, no mana and no component
+    private bool ByCommand(uint spell) => spell == RecallHome.LifestoneRecallSpell && S.State.Policy.Role.HomeByCommand;
+
+    // /lifestone by RecallHome, to its arrival or its refusal; the caller's own waits then find the teleport begun. Two others send it themselves: a quest's way out (QuestRun.ExitRecall) and the last resort (AutopilotScenario.LastResort).
+    private IEnumerable<ActionHandle?> SendHome(CastResult result)
+    {
+        result.Mark = ChatMark;
+        result.TravelMark = TravelMark;
+        using var recall = new RecallHome(S, null, context.Log, HomeLifestone.Cell >> 16, byCommand: true, notNow: HomeNotNow);
+        foreach (var h in RunHome(recall))
+        {
+            yield return h;
+        }
+
+        result.Refused = recall.Refusal;
+        result.Handle = recall.Sent ?? throw new InvalidOperationException($"/lifestone was not sent: {recall.Failure} ({recall.Detail})");
+    }
+
+    private bool _homeAnyway;
+
+    /// <summary>Why /lifestone is not sent now (<see cref="JourneyFacts.WayHomeShort"/>, <see cref="JourneyFacts.FightsFirst"/>), or null when it is or nothing better is left (<see cref="RunHome"/>).</summary>
+    protected string? HomeNotNow() => _homeAnyway ? null : Context.Facts.WayHomeShort?.Invoke(S) ?? Context.Facts.FightsFirst?.Invoke(S);
+
+    // Nothing keeps him from the way home any more: none is left on him, or he would not live through the rest of the fight and his health lasts the command
+    private string? BreaksOff() => HomeNotNow() is null ? "/lifestone can be sent now" : null;
+
+    /// <summary>
+    /// A recall to its arrival, its refusal or its failure. While his health does not last /lifestone's motion, or he lives through the fight with what is on him or runs at him, he fights back where he stands, until the command
+    /// can be sent; the recall is then begun again. With no attacker in reach yet the vitals guard heals him meanwhile, for as long as the motion takes at most: by then the wait has cost what the motion costs. After that, and
+    /// where fighting back does not help, the command is sent whatever his health is.
+    /// </summary>
+    protected IEnumerable<ActionHandle?> RunHome(RecallHome recall)
+    {
+        _homeAnyway = false;
+        var brokenOff = false;
+        if (ByCommand(recall.SpellId))
+        {
+            HearAttackers();
+        }
+
+        while (true)
+        {
+            Require(recall.Begin(S.Clock.Now), $"{Name}: a recall was already running");
+            while (recall.Step(S.Clock.Now) == RecallStatus.Running)
+            {
+                yield return null;
+            }
+
+            if (!recall.HealthShort)
+            {
+                yield break;
+            }
+
+            var (since, mark, fought) = (S.Clock.Now, TravelMark, false);
+            string? cannot = null;
+            while (!AttackerOnHer(out _, out _, out _) && HomeNotNow() is not null && cannot is null)
+            {
+                cannot = S.Clock.Now - since >= Vitals.RemedyTimes.Lifestone ? "no attacker stood in reach" : null;
+                yield return null;
+            }
+
+            if (AttackerOnHer(out _, out var name, out var metres))
+            {
+                fought = true;
+                Log(string.Create(CultureInfo.InvariantCulture, $"{Name}: {name} stands {metres:0.#} m off: he fights back first, then goes home ({recall.Detail})"));
+                HomeWaits(Autopilot.AutopilotPlain.FightsBeforeHome(name, Vitals.RemedyTimes.Lifestone, S.State.Policy.Role));
+                var kills = FightBackKills;
+                foreach (var h in Catching(FightBackStanding(Name, "the way home", start: null, leaving: true, BreaksOff), f => cannot = f))
+                {
+                    HomeWaits(null); // the fight-back has bounds of its own
+                    yield return h;
+                }
+
+                Require(cannot is null || !TeleportSince(mark), cannot ?? string.Empty); // a death in the fight-back is the leg's own end
+                if (cannot is null && FightBackKills == kills)
+                {
+                    cannot = brokenOff || BreaksOff() is null ? "the fight-back killed nothing" : null;
+                    brokenOff = true;
+                }
+            }
+
+            if (cannot is not null)
+            {
+                _homeAnyway = true;
+                var lasts = Context.Facts.WayHomeShort?.Invoke(S) is null;
+                Log($"{Name}: /lifestone is sent {(lasts ? "now, and his health lasts it" : "whatever his health is")}: {cannot}");
+                HomeWaits(lasts ? null : Autopilot.AutopilotPlain.GoesHomeAnyway(fought, S.State.Policy.Role));
+            }
+        }
+    }
+
+    /// <summary>A sign that a way home is at work where it stands (<see cref="IStationWorking"/>), with the move's sentence for the HUD's story when there is a new one (<see cref="IStationSays"/>).</summary>
+    protected virtual void HomeWaits(string? sentence)
+    {
+    }
+
+    /// <summary>The stance Lifestone Recall is cast in; none for a role that goes home by command.</summary>
+    protected IEnumerable<ActionHandle?> RecallStance() => ByCommand(RecallHome.LifestoneRecallSpell) ? [] : MagicNow();
+
     /// <summary>M6 7 BC: false when <see cref="RestForSpell"/> ended with the mana still under the spell's cost.</summary>
     protected bool SpellManaMet { get; private set; } = true;
 
@@ -247,7 +356,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     protected IEnumerable<ActionHandle?> RestForSpell(uint spell, double seconds = Vitals.ManaWayOut.SpellManaSeconds)
     {
         SpellManaMet = true;
-        if (!Context.Spells.TryGetValue(spell, out var info))
+        if (ByCommand(spell) || !Context.Spells.TryGetValue(spell, out var info))
         {
             yield break;
         }
@@ -308,6 +417,13 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
 
     /// <summary>Goes to the magic mode (the mage wields its wand already).</summary>
     protected IEnumerable<ActionHandle?> MagicNow() => Mode(CombatMode.Magic, CombatModes.Magic);
+
+    /// <summary>Goes to the stance the character's role fights in (<see cref="RoleHands.FightMode"/>).</summary>
+    protected IEnumerable<ActionHandle?> FightStance()
+    {
+        var stance = RoleHands.FightMode(S.State.Policy.Role);
+        return Mode(stance, (int)stance);
+    }
 
     /// <summary>Goes to peace.</summary>
     protected IEnumerable<ActionHandle?> PeaceNow() => Mode(CombatMode.NonCombat, CombatModes.NonCombat);
@@ -624,6 +740,11 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     /// <summary>The cast's refusal, if any: the chat's WeenieError since the cast, else the handle's server error code.</summary>
     protected static uint Refusal(TravelLeg leg, CastResult cast)
     {
+        if (cast.Refused != 0)
+        {
+            return cast.Refused;
+        }
+
         var chat = leg.RefusalSince(cast.Mark);
         return chat != 0 ? chat : cast.Handle?.Outcome is { Kind: ActionOutcomeKind.ServerError, Code: var code } ? code : 0;
     }
@@ -638,6 +759,9 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
 
         /// <summary>The travel mark before the last attempt.</summary>
         public int TravelMark { get; set; }
+
+        /// <summary>What refused the /lifestone command (<see cref="RecallHome.Refusal"/>), or 0: a cast's refusal is read from the chat and its handle.</summary>
+        public uint Refused { get; set; }
     }
 }
 
@@ -775,9 +899,9 @@ public sealed class BindStation : IStation
 
             Stage = "tie";
             CasterSwap? swap = null;
-            if (FighterTemplate.ForName(Context.Character) is { HasMagic: true })
+            if (FighterTemplate.ForName(Context.Character) is { HasMagic: true } fighter)
             {
-                swap = CasterSwap.ForCharacter(Context.Character, S.Actions, S.State, Context.Log);
+                swap = CasterSwap.InTheField(S.Actions, S.State, fighter, Context.Log);
                 Require(swap is not null, "bind: no caster swap for " + Context.Character);
                 foreach (var h in RunSwap(swap!, SwapDirection.In, "swap-in"))
                 {
@@ -1130,10 +1254,19 @@ public sealed class RecallHomeStation : IStation
         return new Run(context);
     }
 
-    private sealed class Run(JourneyContext context) : TravelLeg(StationName, context)
+    private sealed class Run(JourneyContext context) : TravelLeg(StationName, context), IStationWorking, IStationSays
     {
         private RecallHome? _recall;
         private bool _walked;
+
+        /// <inheritdoc />
+        public double? WorkedAt { get; private set; }
+
+        /// <inheritdoc />
+        public (double At, string Text)? Said { get; private set; }
+
+        /// <inheritdoc />
+        protected override void HomeWaits(string? sentence) => (WorkedAt, Said) = (S.Clock.Now, sentence is null ? Said : (S.Clock.Now, sentence));
 
         public override string VerdictFields() =>
             (_recall?.Fields ?? "recalls=0 recall_s=0.0") + " stepped_off=" + (SteppedOff ? "yes" : "no") + (_walked ? string.Create(CultureInfo.InvariantCulture, $" home=walk walk_s={WalkedSeconds:0.0}") : string.Empty) + (Failure is null ? string.Empty : " why=" + Failure.Replace(' ', '_'));
@@ -1141,7 +1274,7 @@ public sealed class RecallHomeStation : IStation
         protected override IEnumerable<ActionHandle?> Body()
         {
             // M6 item 0 a6: a character whose spellbook is read and lacks Lifestone Recall (Winnie early in the climb) walks home from an outdoor ground the profile says is reachable on foot; any other case without the recall is a loud stop by name.
-            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes);
+            var way = WayHomeRule.Choose(Context.Dungeon, S.State.Self.Spellbook, Context.Routes, role: S.State.Policy.Role);
             if (way.Kind != WayHomeKind.Recall)
             {
                 Log($"way home: {way.Kind.ToString().ToLowerInvariant()}: {way.Why}");
@@ -1191,17 +1324,16 @@ public sealed class RecallHomeStation : IStation
 
             Stage = "recall";
             // The recall lands at the lifestone the bind station tied her at, the ground's home (Fort Tethana's 0x2780 for the Tusker Temple), never Holtburg by default.
-            _recall = JourneyTravel.RecallFor(S, Context.Character, Context.Log, HomeLifestone.Cell >> 16); // M6 7 K: a character with the recall in its book, named or not
+            _recall = JourneyTravel.RecallFor(S, Context.Character, Context.Log, HomeLifestone.Cell >> 16, notNow: HomeNotNow); // M6 7 K: a character with the recall in its book, named or not
             Require(_recall is not null, $"recall-home: {Context.Character} has no way home (its spellbook holds no Lifestone Recall)");
             try
             {
-                Require(_recall!.Begin(S.Clock.Now), "recall-home: a recall was already running");
-                while (_recall.Step(S.Clock.Now) == RecallStatus.Running)
+                foreach (var h in RunHome(_recall!))
                 {
-                    yield return null;
+                    yield return h;
                 }
 
-                if (_recall.Status == RecallStatus.Done)
+                if (_recall!.Status == RecallStatus.Done)
                 {
                     Context.Facts.Recalls += _recall.Recalls;
                     Context.Facts.LifestoneTied = true;

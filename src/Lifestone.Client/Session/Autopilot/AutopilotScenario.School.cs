@@ -47,7 +47,7 @@ public sealed partial class AutopilotScenario
             return null;
         }
 
-        IReadOnlyList<LearnNeed> needs = ScrivenerLearnPlan.RungOf(LadderLoader.WarMage, _ground.Key, state) is { } rung ? EverySpellKeep.TripNeeds(state, _ground, rung, _context.Facts) : [];
+        IReadOnlyList<LearnNeed> needs = ScrivenerLearnPlan.RungOf(_options.RoleLadder, _ground.Key, state) is { } rung ? EverySpellKeep.TripNeeds(state, _ground, rung, _context.Facts) : [];
         var input = SaleDesk.For(state).EverySpellInputOn(_ground, _context.Spells, needs) with { Purse = StartupAudit.FloorPurse(state) };
         var far = TownScrollChoice.SchoolFar(ScrivenerCatalog.Default, TownNetworkTrip.InputOf(state, _context, fromBody: false, homeLifestoneCell: _ground.Home.LifestoneCell), _context.Routes, LeverDoors.Default);
         return SchoolLearnPlan.Plan(input, ask.School, power => ResupplyRun.CanRead(q, ask.School, power, out var why) == LearnReason.None ? null : why, far);

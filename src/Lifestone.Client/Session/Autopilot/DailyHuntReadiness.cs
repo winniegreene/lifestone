@@ -95,7 +95,7 @@ internal static class DailyHuntReadiness
             // shop about the same lines by their scroll names. It checks cover and usable upgrades.
             foreach (var name in ProtectionLines(hunt))
             {
-                var line = RungGateRule.LineOf(BuffProfiles.Climber, name);
+                var line = RungGateRule.LineOf(state.Policy.Role.Buffs, name);
                 if (!state.Self.Spellbook.Knows(line.Spells[hunt.SpellLevel - 1].Id))
                 {
                     needs.Add(new DailySpell(task.Key, line.DatRoot, hunt.SpellLevel, opens));

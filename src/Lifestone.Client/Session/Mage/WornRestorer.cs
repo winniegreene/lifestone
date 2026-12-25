@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Data.Magic;
@@ -27,10 +28,15 @@ public sealed class WornMemory
     /// <summary>The set as the checkpoint keeps it.</summary>
     public List<WornEntry> Entries() => [.. _set.Select(p => new WornEntry(p.Key, p.Value))];
 
-    /// <summary>Replaces the set with what <paramref name="state"/> wears now (the casters left out).</summary>
+    /// <summary>Replaces the set with what <paramref name="state"/> wears now (the casters left out). Nothing is taken while the hands are swapped for a cast, so a swap that was cut is never remembered as the character's gear.</summary>
     public void Snapshot(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (HandsAside.Open(state) || !RoleHands.Settled(state))
+        {
+            return;
+        }
+
         _set.Clear();
         foreach (var e in state.Self.Inventory.Equipped)
         {
@@ -62,7 +68,8 @@ public sealed class WornMemory
 /// <summary>
 /// M5 7 S2d: puts the mage's set back on, one action at a time (a frame-stepped machine for the death's take-back and the start-up audit). In order: (1) each piece of the remembered worn set (<see cref="WornMemory"/>) held and not worn, at
 /// its location; (2) any clothing or armour held whose coverage no worn piece overlaps (ACE's rule, Creature_Equipment.cs:50-58 and 93-101), the best armour level first, then the lightest (the shirt and breeches of a login with no memory);
-/// (3) the wearables with a useful cantrip in a free slot (<see cref="SelfEquipJudge"/>); (4) the one best caster held, the review and kit packs included (<see cref="SelfEquipJudge.BestCaster"/>), the wielded one to the kit pack first.
+/// (3) the wearables with a useful cantrip in a free slot (<see cref="SelfEquipJudge"/>); (4) the one best caster held, the review and kit packs included (<see cref="SelfEquipJudge.BestCaster"/>), the wielded one to the kit pack first;
+/// for a role that swings its weapon and shield (<see cref="HandsRun"/>).
 /// Each wear and each refusal is logged with its reason; every item is tried once. Every send is <see cref="ActionSource.Automation"/>.
 /// </summary>
 public sealed class WornRestorer
@@ -79,6 +86,7 @@ public sealed class WornRestorer
     private string _line = string.Empty;
     private uint _expect;
     private bool _casterDone;
+    private HandsRun? _hands;
     private bool _done;
     private bool _identifying;
     private readonly bool _memoryOnly;
@@ -188,6 +196,9 @@ public sealed class WornRestorer
     /// <summary>The wears refused (by the server, or named before a send).</summary>
     public int Refused { get; private set; }
 
+    /// <summary>For a role that swings: what its hands hold after the restore, or why they do not (<see cref="HandsRun.Why"/>). Null for a war mage and before its turn.</summary>
+    public string? HandsWhy { get; private set; }
+
     /// <summary>One frame: true while an action is in flight or due, false once the set is back.</summary>
     /// <param name="session">The session.</param>
     /// <param name="skills">The character's numbers (null: read from the session's qualities).</param>
@@ -197,6 +208,20 @@ public sealed class WornRestorer
         if (_done)
         {
             return false;
+        }
+
+        if (_hands is { } hands)
+        {
+            var status = hands.Step(session, session.Clock.Now);
+            if (status == HandsStatus.Running)
+            {
+                return true;
+            }
+
+            _hands = null;
+            HandsWhy = hands.Why;
+            Restored += hands.PutOnCount;
+            _log.Info(_category, $"gear: restore: hands: {hands.Why}{(hands.Gap is { } gap ? "; missing: " + gap : string.Empty)}");
         }
 
         if (_pending is { Outcome: null })
@@ -283,6 +308,11 @@ public sealed class WornRestorer
             Plan(state, skills ?? new QualitiesSkills(state.Self.Qualities));
         }
 
+        if (_hands is not null)
+        {
+            return true;
+        }
+
         if (_queue.Count == 0)
         {
             _done = true;
@@ -329,6 +359,11 @@ public sealed class WornRestorer
             if (!place.Held || place.Kind == InventoryPlaceKind.Equipped || !_tried.Add(guid) || !state.Objects.TryGet(guid, out var o))
             {
                 continue;
+            }
+
+            if (!_memoryOnly && state.Policy.Role.Attack == RoleAttack.Swing && (location & RoleHands.BothHands) != 0)
+            {
+                continue; // (4) fills the hands, and empties them of a caster first
             }
 
             var candidate = SelfEquipJudge.CandidateOf(state, o);
@@ -384,13 +419,19 @@ public sealed class WornRestorer
             return;
         }
 
-        // (4) the one best caster
+        // (4) the one best caster, or the weapon and the shield
         if (_casterDone)
         {
             return;
         }
 
         _casterDone = true;
+        if (state.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            _hands = new HandsRun();
+            return;
+        }
+
         var casters = new List<GearCandidate>();
         foreach (var item in PackLayout.Items(state))
         {

@@ -39,8 +39,8 @@
 
 .PARAMETER FullScreen
     With -Run: Godot's --fullscreen: the window fills the screen and draws at the screen's own size in pixels
-    (on macOS too: the project keeps Godot's HiDPI default). The game takes the window as given and does not
-    apply its Config tab's display preferences.
+    (on macOS too: the project keeps Godot's HiDPI default). The game takes the window as given at the start, whatever
+    its Config tab saved, as with -Resolution.
 
 .PARAMETER DatDir
     Folder holding the retail dats (client_portal.dat, client_cell_1.dat). Passed as LIFESTONE_DAT_DIR.

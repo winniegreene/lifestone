@@ -78,6 +78,9 @@ public interface IGameSessionView
     /// <summary>The SkillTable (dat 0x0E000004: the skills, their names, formulae, credit costs and icons), or null until the host gave the session its dats (<c>GameSession.UseSpellsFrom</c>).</summary>
     Lifestone.Data.CharacterCreation.SkillTableData? SkillTable => null;
 
+    /// <summary>The user's dats, or null until the host gave the session them (<c>GameSession.UseSpellsFrom</c>).</summary>
+    Lifestone.Data.Dat.DatSet? Dats => null;
+
     /// <summary>
     /// The ContractTable (dat 0x0E00001D: every contract's name, notes, giver, hand-in and places), or null until the host gave the session its dats (<c>GameSession.UseStatTablesFrom</c>; quest page e1).
     /// The quest page's Contracts tab names and describes the player's trackers (<see cref="GameState.Contracts"/>) by it, as <c>gmContractsUI</c> reads <c>DBObj::GetByEnum(23, 2, 0x10000010)</c>.

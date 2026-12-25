@@ -43,6 +43,11 @@ public sealed partial class AutopilotScenario
     private bool RetreatLeavesNow(IGameSessionView session, IStoppableFight? fight)
     {
         var state = session.State;
+        if (state.Policy.Role.HomeByCommand)
+        {
+            return CommandLeavesNow(session);
+        }
+
         if (!state.Self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell) || !RecallNeeds(session, out var cost, out _) || RecallShortOfTapers(session, out _) || !state.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || mana >= cost)
         {
             _retreatUnpaidNoted = null;
@@ -79,6 +84,50 @@ public sealed partial class AutopilotScenario
 
         _retreatUnpaidNoted = why;
         return false;
+    }
+
+    /// <summary>
+    /// <see cref="RetreatDue"/>, and the way home can be taken now: the one question of every leave outside a hunt (a walk, the guard's, the keeper's heal in place), as <see cref="RetreatLeavesNow"/> is a hunt's. Only a way home that
+    /// binds the hands asks more than the rule (<see cref="WayHomeLasts"/>); a spell's payment is judged where it is cast.
+    /// </summary>
+    private bool RetreatGoes(IGameSessionView session, string where, bool nothingPaid = false, bool raceLost = false, (int Percent, string Why)? walk = null) =>
+        RetreatDue(session, where, nothingPaid, raceLost, walk: walk) && WayHomeLasts(session);
+
+    /// <summary>False while his way home is /lifestone and his health does not last its motion under what hits him.</summary>
+    private bool WayHomeLasts(IGameSessionView session) => !session.State.Policy.Role.HomeByCommand || CommandLeavesNow(session);
+
+    /// <summary>Why his health does not last /lifestone now, for whatever is about to send it (<see cref="Scenarios.Journey.JourneyFacts.WayHomeShort"/>); null when it does, and for a way home that is a spell.</summary>
+    private string? WayHomeShort(IGameSessionView session) =>
+        session.State.Policy.Role.HomeByCommand && !_context.Facts.NoLifestoneBind && LifestoneCovered(session) is { Payable: false, Why: var why } ? why : null;
+
+    /// <summary>
+    /// Why he fights first what is on him or runs at him, for a way home that binds his hands (<see cref="Scenarios.Journey.JourneyFacts.FightsFirst"/>): he lives through that fight, and the motion would cost him more than the fight does.
+    /// Null when nothing is there, for a way home that is a spell, and on a retreat: that one leaves a fight he was not winning.
+    /// </summary>
+    private string? FightsFirst(IGameSessionView session) =>
+        session.State.Policy.Role.HomeByCommand && !_retreating && !_context.Facts.NoLifestoneBind && _guard is { } guard && guard.RaceWithRunners(session, _clock, out var input, out var race)
+            && input.Engaged && race.LivesThrough
+            ? string.Create(CultureInfo.InvariantCulture, $"he lives through the fight with the {input.Attackers} on him or running at him ({input.IncomingWhy}), and /lifestone would hold him still under them for {input.WayOutSeconds:0.#} s in peace mode, which cost {race.WayOutTakes:0} of his {input.Health} health")
+            : null;
+
+    // /lifestone binds the hands for its whole motion: with a creature on him he leaves only when his health lasts it, and fights on until it does. With no lifestone to go to the command itself names its refusal.
+    private bool CommandLeavesNow(IGameSessionView session)
+    {
+        var (covered, why) = _context.Facts.NoLifestoneBind ? (true, string.Empty) : LifestoneCovered(session);
+        if (!covered && _retreatUnpaidNoted is null)
+        {
+            var role = session.State.Policy.Role;
+            _log.Warn(LogCategory, $"retreat: the way out cannot be made now: {why}: {role.Title} fights on and leaves when the health lasts it");
+            _story.Add(_clock, AutopilotPlain.FightsOnForNow(RecallWayOut.SecondsOf(role), role));
+        }
+
+        if (!covered)
+        {
+            _guard?.LeaveRefused();
+        }
+
+        _retreatUnpaidNoted = covered ? null : why;
+        return covered;
     }
 
     /// <summary>

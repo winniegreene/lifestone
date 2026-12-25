@@ -22,12 +22,15 @@ public static class ManaPotionRule
     /// <param name="figures">The settings.</param>
     public static bool Carries(int level, PotionFigures figures) => level <= figures.MaxLevel;
 
-    /// <summary>True when she carries Mana Potions now: by her level and the settings, or because her kit holds them at any level (a fighter's, <see cref="GameState.KitHoldsManaPotions"/>).</summary>
+    /// <summary>
+    /// True when she carries Mana Potions now: by her level and the settings, or because her kit holds them at any level (a fighter's, <see cref="GameState.KitHoldsManaPotions"/>). A role that casts nothing in the field
+    /// carries none (<see cref="Mage.CharacterRole.CastsInTheField"/>).
+    /// </summary>
     /// <param name="state">The read model.</param>
     public static bool Carries(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return state.KitHoldsManaPotions || Carries(state.Self.Qualities.Level, state.OwnerFigures.Potions);
+        return state.KitHoldsManaPotions || (state.Policy.Role.CastsInTheField && Carries(state.Self.Qualities.Level, state.OwnerFigures.Potions));
     }
 
     /// <summary>The count she carries now: <c>potions_to_carry</c> while she carries, else 0.</summary>

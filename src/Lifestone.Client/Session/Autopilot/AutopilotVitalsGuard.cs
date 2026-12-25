@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
@@ -164,6 +165,9 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     public Func<KnownTargetHealth?>? WalkTarget { get; set; }
 
+    /// <summary>True when none of the creatures that struck at him in the fight under way is alive; null with no such fight, and then the server's motions tell whether one is after him (<see cref="Race"/>).</summary>
+    public Func<IGameSessionView, double, bool?>? NobodyOnHim { get; set; }
+
     internal Func<IncomingRead, double, double, bool>? FinishAvailable { get; init; }
 
     /// <summary>
@@ -189,8 +193,16 @@ internal sealed partial class AutopilotVitalsGuard
         _holdOffUntil = Math.Max(_holdOffUntil, HoldOffEnd(clock));
     }
 
+    /// <summary>The leave the race asked for is not taken: the flag and the hold off are down, so he heals again at once.</summary>
+    public void LeaveRefused() => (RaceLost, _holdOffUntil, _holdOffLogged) = (false, double.NegativeInfinity, false);
+
     /// <summary>The hold off's end from <paramref name="clock"/>: <see cref="HoldOffSeconds"/> after her hands are free of the cast in flight the last race read (<see cref="HandsBusy"/>), as the recall cannot be cast before.</summary>
-    private double HoldOffEnd(double clock) => Math.Max(clock, _handsFreeAt) + HoldOffSeconds;
+    private double HoldOffEnd(double clock) => Math.Max(clock, _handsFreeAt) + HoldOffNow;
+
+    /// <summary>The hold off's seconds for the way home of his role (<see cref="RecallWayOut.SecondsOf"/>).</summary>
+    public double HoldOffNow => _wayOutSeconds + RetrySeconds;
+
+    private double _wayOutSeconds = RecallWayOut.Seconds;
 
     private double _handsFreeAt = double.NegativeInfinity;
     private uint _handsSpell; // the spell of the cast in flight the last HandsBusy read, 0 with none
@@ -263,6 +275,12 @@ internal sealed partial class AutopilotVitalsGuard
 
         ReadChat(session.State.Chat);
         Sample(session, session.Clock.Now);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            (healPerSecond, _, payable) = FieldHealNow(session, session.Clock.Now, health, max);
+            return true;
+        }
+
         var choice = Assess(session, session.Clock.Now, health, max);
         if (choice == NotRead)
         {
@@ -293,6 +311,21 @@ internal sealed partial class AutopilotVitalsGuard
 
         ReadChat(session.State.Chat);
         Sample(session, clock);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            var (healPerSecond, healSeconds, held) = FieldHealNow(session, clock, health, max);
+            input = RaceInput(session, clock, health, healPerSecond, healSeconds, held);
+            if (input.Attackers > 0 && !_watch.AttackedSinceKill(clock) && (NobodyOnHim?.Invoke(session, clock) ?? !AnyAfterHim(session.State)))
+            {
+                // For some seconds after a win every creature of the dead one's name in reach is read as an attacker, one that sleeps too, and what the dead one took as its work
+                input = PullOnPurpose.NobodyOnHer(in input) with { IncomingAllPerSecond = input.IncomingPerSecond };
+                _counted.Clear();
+            }
+
+            answer = LosingRace.Decide(in input);
+            return true;
+        }
+
         var choice = Assess(session, clock, health, max);
         if (choice == NotRead)
         {
@@ -312,8 +345,6 @@ internal sealed partial class AutopilotVitalsGuard
     /// </summary>
     private LosingRaceInput RaceInput(IGameSessionView session, double clock, uint health, int choice)
     {
-        var read = _watch.Read(clock);
-        var biggest = Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock));
         var selfSeconds = _heals.Seconds(_aSelf.Name, _aSelf.CastSeconds); // Heal Self's measured seconds where it has landed, else ACE's for its level (MeasuredHeals.SelfSecondsSeed), as the pick reads them
         _aBestSustained = 0.0;
         if (_aCanSelf)
@@ -333,14 +364,24 @@ internal sealed partial class AutopilotVitalsGuard
         var heal = choice == HealPick.HealSelf ? HealPick.Sustained(_raceSelf with { Chance = _heals.LandShare(_raceSelf.Name, null, _raceSelf.Chance), CastSeconds = selfSeconds }, FightRates.SeedSecondsPerMana)
             : choice >= 0 ? HealPick.Sustained(_raceCandidates[choice] with { Chance = _heals.LandShare(_raceCandidates[choice].Name, _aName, _raceCandidates[choice].Chance) }, FightRates.SeedSecondsPerMana) : 0;
         var next = choice == HealPick.HealSelf ? selfSeconds : choice >= 0 ? _healing.Candidates[choice].CastSeconds : 0;
+        return RaceInput(session, clock, health, Math.Max(heal, _aBestSustained), next, HealPaidNow(choice));
+    }
+
+    /// <summary>The race's inputs with the heal already read: its health a second, its seconds, and whether it can be had now.</summary>
+    private LosingRaceInput RaceInput(IGameSessionView session, double clock, uint health, double healPerSecond, double healSeconds, bool healPaid)
+    {
+        SayUnreadLoad(session);
+        var read = _watch.Read(clock);
+        var biggest = Math.Max(read.BiggestHit, _watch.LargestOfAttack(clock));
         var incoming = IncomingNow(session, clock, out var why);
         var attackers = AttackersOnHer(session, clock, out var remaining, out var killSeconds, out var unknown, out var detail);
         ShadowAttackers(session, clock, attackers); // M6 16 E2b: the threat board is asked the same beside it (report-only)
         double? trend = _trend.TryRead(clock, out var slope, out _) ? slope : null;
         var killUnknown = attackers == 0 ? "no attacker read on her" : unknown;
         var busy = HandsBusy(session, clock, out var busyWhy);
-        return new LosingRaceInput(health, incoming, biggest, Math.Max(heal, _aBestSustained), next, RecallWayOut.Seconds + busy)
+        return new LosingRaceInput(health, incoming, biggest, healPerSecond, healSeconds, RecallWayOut.SecondsOf(session.State.Policy.Role) + busy)
         {
+            WayOutBinds = session.State.Policy.Role.HomeByCommand,
             BusySeconds = busy,
             BusyWhy = busyWhy,
             HealInFlight = busy > 0 ? HealOfCast(session, _handsSpell, health) : 0,
@@ -351,9 +392,11 @@ internal sealed partial class AutopilotVitalsGuard
             Attackers = attackers,
             AttackersHealth = killUnknown is null ? remaining : null,
             KillPerSecond = killUnknown is null && killSeconds > 0 && !double.IsPositiveInfinity(killSeconds) ? remaining / killSeconds : null,
-            KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? "her bolts land on none of them" : null),
+            KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? SideWords(session) + " land on none of them" : null),
             KillDetail = detail,
-            HealPaid = HealPaidNow(choice), // a heal her mana cannot pay sustains nothing
+            Stamina = StaminaNow(session, health, in _onHim),
+            HealPaid = healPaid, // a heal her mana cannot pay sustains nothing
+            NoHealWhy = session.State.Policy.Role.CastsInTheField ? null : "the pack holds nothing to heal with now",
             BoltSeconds = BoltSecondsNow(session, out _),
             Each = _eachCount > 0 ? _each.AsSpan(0, _eachCount).ToArray() : default, // the kills about to land (the owner's ruling of 2026-11-24)
         };
@@ -395,7 +438,7 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     /// <summary>M6 the race against the kills: one bolt's seconds, the cast cycle meter's for her War Magic (<see cref="CastCycleMeter.BoltSecondsOf"/>: measured once measured, else its seed).</summary>
-    private double BoltSecondsNow(IGameSessionView session, out bool measured) => CastCycleMeter.BoltSecondsOf(session.State, _isWar, out measured);
+    private double BoltSecondsNow(IGameSessionView session, out bool measured) => Swing(session, 0) is { } swing ? SwingSecondsNow(session, swing, out measured) : CastCycleMeter.BoltSecondsOf(session.State, _isWar, out measured);
 
     private readonly Func<uint, bool> _isWar;
 
@@ -408,6 +451,13 @@ internal sealed partial class AutopilotVitalsGuard
     private bool DerivedAgainst(IGameSessionView session, uint wcid, string kind, double chance, double clock, out double perSecond, out string words)
     {
         (perSecond, words) = (0, string.Empty);
+        if (Swing(session, wcid) is { } swing)
+        {
+            perSecond = swing.IsCeiling ? 0 : Pace(session, wcid)?.PerSecond ?? 0;
+            words = "derived: his swing: " + SwingChoice.Line(swing);
+            return perSecond > 0;
+        }
+
         if (CombatTargets.BestBolt(session.State, wcid, _spellOf) is not { Expected: > 0 } pick)
         {
             return false;
@@ -427,6 +477,8 @@ internal sealed partial class AutopilotVitalsGuard
     private readonly Dictionary<string, int> _kindCaps = new(StringComparer.Ordinal);
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;
+    private readonly List<uint> _counted = []; // all that the race counts as on her, those of unknown health too
+    private StaminaCost _onHim; // what the attackers of the last AttackersOnHer cost his stamina
     private readonly LiveFightLine _line = new();
     private readonly System.Text.StringBuilder _detail = new();
 
@@ -468,7 +520,7 @@ internal sealed partial class AutopilotVitalsGuard
         _detail.Clear();
         _kindRates.Clear();
         _kindCaps.Clear();
-        foreach (var name in _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds))
+        foreach (var name in AttackingNow(session, clock))
         {
             if (!_watch.KindRead(name, clock, out var damage, out var hits, out var since, out var living, out var everHeld))
             {
@@ -606,8 +658,8 @@ internal sealed partial class AutopilotVitalsGuard
         ArgumentNullException.ThrowIfNull(session);
         _trend.Sample(session.State, clock);
         PictureOf(session); // M6 16 E2d, Q5: the session's one health picture hears from the guard's first sample
-        _kills.Read(session.ActionLog, session.State.Chat, _drainOwns);
-        _kills.CycleSeconds = BoltSecondsNow(session, out _); // her damage a second on a kind is over the meter's bolt seconds
+        _kills.Read(session.ActionLog, session.State.Chat, _drainOwns, BlowLog.Of(session.State));
+        _kills.CycleSeconds = Swings(session) ? double.NaN : BoltSecondsNow(session, out _); // her damage a second on a kind is over the meter's bolt seconds
         ReadFlight(session);
         ReadKills(session, clock);
         _lastWalk = WalkTarget?.Invoke();
@@ -728,6 +780,12 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
+            if (Swings(session))
+            {
+                _log.Info(AutopilotScenario.LogCategory, $"guard: {StateWord}: killing blow \"{text}\": the server tells no damage of it, so it measures nothing");
+                continue;
+            }
+
             if (!_kills.TryKillingBolt(at, out var spell, out var target) || target == 0)
             {
                 _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {StateWord}: killing blow \"{text}\": not counted as a bolt: her latest cast before it was not a War Magic cast at a target (M6 14 the losing race, the kill side)"));
@@ -743,7 +801,7 @@ internal sealed partial class AutopilotVitalsGuard
 
             var walk = WalkTarget?.Invoke() is { } w && w.Guid == target ? w : _lastWalk is { } l && l.Guid == target ? l : null;
             var casts = _kills.CastsAt(at, target);
-            var known = walk ?? Track(o, Listed(o.Weenie.WeenieClassId), state.Chat.Total);
+            var known = walk ?? Track(o, Listed(o.Weenie.WeenieClassId), state);
             HealthRead read = default;
             var before = known is null ? 0u : HealthOf(session, known, clock, out read); // M6 16 Q5: the one picture (its health just before its death)
             if (walk is null && known is not null && casts > 1 && !(read.Known && PictureOf(session).HearingSince <= _kills.FirstCastAt(at, target)))
@@ -777,7 +835,8 @@ internal sealed partial class AutopilotVitalsGuard
     private int AttackersOnHer(IGameSessionView session, double clock, out double remaining, out double killSeconds, out string? unknown, out string detail)
     {
         (remaining, killSeconds, unknown, detail) = (0, 0, null, string.Empty);
-        _eachCount = 0;
+        (_eachCount, _onHim) = (0, default);
+        _counted.Clear();
         var state = session.State;
         if (state.Self.Position is not { } at)
         {
@@ -787,7 +846,7 @@ internal sealed partial class AutopilotVitalsGuard
         var war = GearCasts.TryCurrentSkill(state.Self.Qualities, MageTemplate.WarMagic, out var current, out _) ? current : 0u;
         var self = at.ToGlobal();
         var live = session.Live;
-        var heard = _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds);
+        var heard = AttackingNow(session, clock);
         var walk = WalkTarget?.Invoke();
         var count = 0;
         _detail.Clear();
@@ -805,8 +864,14 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             count++;
+            _counted.Add(o.Guid);
+            if (Swings(session) && CreatureFacts.All.Find(o.Weenie.WeenieClassId) is { } fact)
+            {
+                _onHim = _onHim.Plus(CostOf(_line.DerivedOn(state, o.Weenie.WeenieClassId, o.Name ?? "creature", fact, clock)));
+            }
+
             var listed = Listed(o.Weenie.WeenieClassId);
-            var known = walk is not null && walk.Guid == o.Guid ? walk : Track(o, listed, state.Chat.Total);
+            var known = walk is not null && walk.Guid == o.Guid ? walk : Track(o, listed, state);
             if (known is null)
             {
                 unknown ??= $"'{o.Name}' 0x{o.Guid:X8}'s maximum health is known nowhere";
@@ -816,25 +881,21 @@ internal sealed partial class AutopilotVitalsGuard
             var health = HealthOf(session, known, clock, out _); // M6 16 Q5: the one picture
             remaining += health;
             var defence = (uint)Math.Max(0, known.MagicDefence);
-            var chance = KillRate.LandChance(war, defence);
-            var derived = string.Empty;
-            if (!_kills.TryAgainst(clock, known.Name, chance, out var dps))
+            var chance = LandsOn(session, o.Weenie.WeenieClassId, war, defence);
+            if (!AgainstKind(session, clock, o.Weenie.WeenieClassId, known.Name, chance, out var dps, out var derived))
             {
-                // M6 the race against the kills (docs/session.md section 140): her bolts not measured yet, her expected damage a second on the kind as the fight derives it; none castable is no kill she can count on
-                if (!DerivedAgainst(session, o.Weenie.WeenieClassId, known.Name, chance, clock, out dps, out derived))
-                {
-                    unknown ??= _kills.Unmeasured(clock) + "; no bolt line of her book is derived on it";
-                    continue;
-                }
-
-                derived = "; " + derived;
+                // M6 the race against the kills (docs/session.md section 140): her bolts not measured yet and none castable is no kill she can count on
+                unknown ??= _kills.Unmeasured(clock) + (Swings(session) ? "; no swing of his is derived on it" : "; no bolt line of her book is derived on it");
+                continue;
             }
 
-            killSeconds += dps > 0 ? health / dps : double.PositiveInfinity;
+            var seconds = dps > 0 ? health / dps : double.PositiveInfinity;
+            killSeconds += seconds;
+            _onHim = _onHim.Plus(KillCost(session, o.Weenie.WeenieClassId, seconds));
             AddEach(new RaceAttacker(o.Guid, known.Name, health, _flight.DamageOn(o.Guid, p.ToGlobal(), clock, ProjectilesInFlight.DefaultModel), dps * BoltSecondsNow(session, out _),
                 o.Name is { } kind && _kindRates.TryGetValue(kind, out var share) ? share.Rate / share.OnHer : 0));
             var (landed, resisted) = _kills.Of(known.Name);
-            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, her bolts land {_kills.LandShare(known.Name, chance):0.##} (ACE's {chance:0.##} at War Magic {war} against Magic Defense {defence}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
+            _detail.Append(_detail.Length == 0 ? string.Empty : ", ").Append(string.Create(CultureInfo.InvariantCulture, $"'{known.Name}' 0x{o.Guid:X8} {health} left, {SideWords(session)} land {_kills.LandShare(known.Name, chance):0.##} ({RollWords(session, chance, war, defence)}, {landed} landed and {resisted} resisted measured{derived}): {(dps > 0 ? (health / dps).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "never")}"));
         }
 
         detail = _detail.ToString();
@@ -907,6 +968,7 @@ internal sealed partial class AutopilotVitalsGuard
     public bool Step(IGameSessionView session, double clock, string state)
     {
         _state = state;
+        _wayOutSeconds = RecallWayOut.SecondsOf(session.State.Policy.Role);
         ReadChat(session.State.Chat); // M6 14 the losing race: the heals ACE gave and the takes of her drains, measured
         Sample(session, clock);
         if (_drain.Cast is { IsRunning: true } running)
@@ -964,11 +1026,16 @@ internal sealed partial class AutopilotVitalsGuard
             if (RaceLost)
             {
                 RaceLost = false; // nobody took the leave it asked for: the guard is back
-                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {state}: the losing race's leave was not taken within {HoldOffSeconds:0.##} s (health {health}/{max}): the guard heals again"));
+                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {state}: the losing race's leave was not taken within {HoldOffNow:0.##} s (health {health}/{max}): the guard heals again"));
             }
         }
 
         var read = _watch.Read(clock);
+        if (!session.State.Policy.Role.CastsInTheField)
+        {
+            return FieldHealStep(session, clock, health, max, in read);
+        }
+
         if (_drinks.Pending && _drinks.Step(session, clock, health, max, in read))
         {
             return true;
@@ -980,19 +1047,11 @@ internal sealed partial class AutopilotVitalsGuard
             return Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
         }
 
-        if (session.Actions is ActionApi api && (api.QueuedCount > 0 || api.InFlightCount > 0))
+        if (WaitsForAction(session, health, max))
         {
-            if (!_waitLogged)
-            {
-                _waitLogged = true;
-                _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {state}: health {health}/{max} under the line {_emergency.LineHealth:0}: the state's action in flight ends first (the busy rules), then the heal pick"));
-            }
-
-            Holding = true;
             return true;
         }
 
-        _waitLogged = false;
         Holding = true;
         FillSpells(session);
         if (_drinks.Step(session, clock, health, max, in read))
@@ -1014,6 +1073,25 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         return Pick(session, clock, health, max);
+    }
+
+    /// <summary>True while an action of the state is still in flight: it ends first, and the heal waits for it (the busy rules).</summary>
+    private bool WaitsForAction(IGameSessionView session, uint health, uint max)
+    {
+        if (session.Actions is ActionApi api && (api.QueuedCount > 0 || api.InFlightCount > 0))
+        {
+            if (!_waitLogged)
+            {
+                _waitLogged = true;
+                _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}: the state's action in flight ends first (the busy rules), then the heal pick"));
+            }
+
+            Holding = true;
+            return true;
+        }
+
+        _waitLogged = false;
+        return false;
     }
 
     private bool Pick(IGameSessionView session, double clock, uint health, uint max)
@@ -1065,7 +1143,7 @@ internal sealed partial class AutopilotVitalsGuard
 
         _nothingLogged = false;
         NothingPaid = false;
-        if (RaceHandedOver(session, clock, health, max, choice))
+        if (RaceHandedOver(clock, health, max, RaceInput(session, clock, health, choice)))
         {
             return false; // M6 14 the losing race: the leave is asked, or she kills first and the fight goes on: the hold is released
         }
@@ -1110,9 +1188,8 @@ internal sealed partial class AutopilotVitalsGuard
     /// leave; the bolts go on as above while the next bolt fits (<see cref="LosingRaceAnswer.BoltFits"/>), else the heal goes first. Lost, with a leave open (<see cref="LeaveRoad"/>): the hold is released,
     /// <see cref="RaceLost"/> is up for the autopilot, no heal starts for <see cref="HoldOffSeconds"/>, and true. Lost with no leave open: said once for each reason, and the heal goes (it slows the loss).
     /// </summary>
-    private bool RaceHandedOver(IGameSessionView session, double clock, uint health, uint max, int choice)
+    private bool RaceHandedOver(double clock, uint health, uint max, LosingRaceInput input)
     {
-        var input = RaceInput(session, clock, health, choice);
         var answer = LosingRace.Decide(in input);
         if (!(input.IncomingAllPerSecond > 0))
         {
@@ -1129,6 +1206,8 @@ internal sealed partial class AutopilotVitalsGuard
                 ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : answer.NotYet ? $"not judged yet at this health and the next bolt fits: she stays and fights, the hold released for {FightOnSeconds:0.#} s" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
                 : answer.NotYet && answer.Held ? "not judged yet at this health: she stays and fights, the heal first"
                 : answer.Held ? "the race is held, she outlasts the kills: the heal goes first, and the bolts after it (M5 D88); no leave"
+                : answer.NoWayOut ? "the way out takes more health than is left: no leave, the fight goes on"
+                : !input.HealPaid ? "the state goes on"
                 : answer.Losing ? "one more heal still leaves the way out paid, so it goes" : "the heal goes";
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: race at health {health}/{max}: {words}: {then} (M6 14 the losing race)"));
         }
@@ -1151,7 +1230,7 @@ internal sealed partial class AutopilotVitalsGuard
             if (!string.Equals(_raceLogged, road, StringComparison.Ordinal))
             {
                 _raceLogged = road;
-                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: the race is lost at health {health}/{max}: {words}; but no leave from here ({road}): she heals on, which only slows the loss (M6 14 the losing race)"));
+                _log.Warn(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: the race is lost at health {health}/{max}: {words}; but no leave from here ({road}): {(input.HealPaid ? "she heals on, which only slows the loss" : "the state goes on")} (M6 14 the losing race)"));
             }
 
             return false;
@@ -1234,7 +1313,7 @@ internal sealed partial class AutopilotVitalsGuard
 
         _raceReadInWait = _retryAt;
         var choice = Assess(session, clock, health, max);
-        return choice != NotRead && choice != HealPick.Nothing && RaceHandedOver(session, clock, health, max, choice);
+        return choice != NotRead && choice != HealPick.Nothing && RaceHandedOver(clock, health, max, RaceInput(session, clock, health, choice));
     }
 
     private double _raceReadInWait = double.NaN;
@@ -1361,7 +1440,7 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
-            if ((isWalk ? walk : Track(o, listed, state.Chat.Total)) is not { } known)
+            if ((isWalk ? walk : Track(o, listed, state)) is not { } known)
             {
                 continue;
             }
@@ -1421,7 +1500,7 @@ internal sealed partial class AutopilotVitalsGuard
     }
 
     /// <summary>The guard's tracking of <paramref name="o"/> (made on first sight from its facts: the ground's target's, else the profiles' and the world database's table), or null when its maximum health is known nowhere (named once).</summary>
-    private KnownTargetHealth? Track(WorldObject o, GroundTarget? listed, long chatTotal)
+    private KnownTargetHealth? Track(WorldObject o, GroundTarget? listed, GameState state)
     {
         if (_known.TryGetValue(o.Guid, out var known))
         {
@@ -1450,7 +1529,7 @@ internal sealed partial class AutopilotVitalsGuard
         }
 
         var defence = listed is { MagicDefence: > 0 } ? listed.MagicDefence : Bestiary.Find(wcid)?.Defence.MagicDefence ?? 0; // M6 16 E1b: a row that gives no magic_defence (the den's avoided kinds) is read on in the bestiary, as the fight's read does (FightScenario.TargetStatsOf)
-        known = new KnownTargetHealth(o.Guid, wcid, o.Name ?? "creature", max, defence, string.Create(CultureInfo.InvariantCulture, $"weenie {wcid}, {source}, Magic Defense {defence}; the guard's tracking"), chatTotal) { CountsLines = false };
+        known = new KnownTargetHealth(o.Guid, wcid, o.Name ?? "creature", max, defence, string.Create(CultureInfo.InvariantCulture, $"weenie {wcid}, {source}, Magic Defense {defence}; the guard's tracking"), state.Chat.Total, BlowLog.Of(state)?.Total ?? 0) { CountsLines = false };
         _known[o.Guid] = known;
         return known;
     }

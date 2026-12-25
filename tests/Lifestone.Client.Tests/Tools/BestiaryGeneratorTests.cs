@@ -38,6 +38,8 @@ public sealed class BestiaryGeneratorTests
         return string.Join(",", names.Select(n => BestiaryWriter.Text(Bestiary.Value(columns.Single(c => c.Name == n), entry))));
     }
 
+    private static string[] Rows(RowSet rows, WorldFacts world) => [.. rows.Rows(world).Select(row => string.Join(",", row.Select(BestiaryWriter.Text)))];
+
     public static TheoryData<string> Files() => [.. BestiaryTables.Files.Select(f => f.FileName)];
 
     [Fact]
@@ -52,6 +54,8 @@ public sealed class BestiaryGeneratorTests
         Assert.Equal(Names(resists.RootElement.GetProperty("columns")), BestiaryTables.Resists.Select(c => c.Name));
         using var behaviour = JsonDocument.Parse(Tracked("creature-behaviour.json"));
         Assert.Equal(Names(behaviour.RootElement.GetProperty("columns")), BestiaryTables.Behaviour.Select(c => c.Name));
+        using var armour = JsonDocument.Parse(Tracked("creature-armour.json"));
+        Assert.Equal(Names(armour.RootElement.GetProperty("columns")), BestiaryTables.ArmourOf.Select(c => c.Name));
     }
 
     [Theory]
@@ -186,6 +190,41 @@ public sealed class BestiaryGeneratorTests
 
         Assert.Equal("12,0.5,1024,1043", Row(BestiaryTables.Creatures, world, 7, "part_dval", "part_dvar", "part_dtype", "damage_types"));
         Assert.Equal("-1,-1,-1,0", Row(BestiaryTables.Creatures, world, 8, "part_dval", "part_dvar", "part_dtype", "damage_types"));
+    }
+
+    [Fact]
+    public void A_body_and_a_set_of_armour_by_type_are_written_once_and_their_creatures_name_them_by_number()
+    {
+        var world = World(7, 8, 9, 10);
+        IReadOnlyList<float> alike = [0.4f, 0, 0.1f, 0.4f, 0, 0.1f, 0.4f, 0, 0.1f, 0.4f, 0, 0.1f];
+        IReadOnlyList<float> apart = [0.4f, 0, 0.1f, 0.4f, 0, 0.1f, 0.4f, 0, 0.2f, 0.4f, 0, 0.1f];
+        world.BodyParts[7] = [new(5, 0, 0, 0) { BaseArmour = 80, Weights = apart }, new(0, 0, 0, 0) { BaseArmour = -10, Weights = alike }];
+        world.BodyParts[8] = [new(0, 4, 9, 0.5f) { BaseArmour = -10, Weights = alike }, new(5, 0, 0, 0) { BaseArmour = 80, Weights = apart }]; // what a part strikes with is no part of the body a strike meets
+        world.BodyParts[9] = [new(0, 0, 0, 0) { BaseArmour = -10, Weights = alike }];
+        world.Floats[(8, 14)] = 0.5;
+        world.Floats[(9, 14)] = 0.5;
+        (world.Ranked[(Source.Skill, 9, 6)], world.Numbers[(Source.Int, 9, 308)]) = (new Ranked(210, 3, 3), 7);
+
+        Assert.Equal(["0,[[0,-10,0.4,0,0.1],[5,80,0.4,0,0.1,0.4,0,0.1,0.4,0,0.2,0.4,0,0.1]]", "1,[[0,-10,0.4,0,0.1]]"], Rows(new BodyRows(BestiaryTables.Bodies), world));
+        Assert.Equal(["0,1,1,1,1,1,1,1", "1,1,0.5,1,1,1,1,1"], Rows(new VersusRows(BestiaryTables.Versus), world));
+        Assert.Equal(["7,0,0,0,0,1,0,0,0,0", "8,0,1,0,0,1,0,0,0,0", "9,1,1,210,3,3,7,0,0,0", "10,-1,0,0,0,1,0,0,0,0"], Rows(new WeenieRows(Scope.Creatures, BestiaryTables.ArmourOf), world));
+    }
+
+    [Fact]
+    public void A_creature_names_what_its_build_may_hold_that_a_strike_on_it_reads_beside_its_body()
+    {
+        var world = World(7, 8, 9, 10, 11);
+        (world.WeenieTypes[301], world.Numbers[(Source.Int, 301, AceIds.ArmorLevel)]) = (AceIds.Clothing, 40);
+        world.WeenieTypes[302] = AceIds.Clothing; // a shirt without armour
+        world.Numbers[(Source.Int, 303, AceIds.CombatUse)] = AceIds.Shield;
+        (world.Floats[(304, AceIds.WeaponDefense)], world.Floats[(305, AceIds.WeaponDefense)]) = (1.1, 1);
+        world.CreateLists[7] = [new(1, AceIds.Wield, 301), new(2, AceIds.Wield, 303)];
+        world.CreateLists[8] = [new(3, AceIds.Wield, 304)];
+        world.CreateLists[9] = [new(4, AceIds.Wield, 302), new(5, AceIds.Wield, 305), new(6, 1, 303)]; // a shield in its loot is not held
+        (world.ItemSpells[306], world.CreateLists[10]) = ([33], [new(7, AceIds.Wield, 306)]);
+        world.SpellsOnWielder.Add(33);
+
+        Assert.Equal(["3", "4", "0", "8", "0"], world.Creatures.Select(wcid => Row(BestiaryTables.ArmourOf, world, wcid, "gear")));
     }
 
     [Fact]

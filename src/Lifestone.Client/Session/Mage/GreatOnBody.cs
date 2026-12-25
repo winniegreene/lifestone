@@ -103,7 +103,7 @@ public readonly record struct GreatOnBody(GreatOnBodyKind Kind, string Why)
     /// <param name="lit">True when her registry holds a spell cast by the piece (<see cref="GearContext.LitBy"/>).</param>
     /// <param name="appraisal">The piece's appraisal, or null.</param>
     /// <param name="skills">Her numbers.</param>
-    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/> (the keeper question's own default).</param>
+    /// <param name="plan">The skills her plan trains; null: <see cref="CantripPlan.Mage"/>.</param>
     public static GreatOnBody Of(bool keeper, bool lit, Appraisal? appraisal, IGearSkills skills, CantripPlan? plan = null)
     {
         ArgumentNullException.ThrowIfNull(skills);

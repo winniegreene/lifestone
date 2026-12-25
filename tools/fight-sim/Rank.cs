@@ -51,6 +51,12 @@ internal sealed record Verdict(
     /// <summary>dungeon-fit (kills --healed): the share of those fights she stood out of mana with some alive, one to six on her (null: not played).</summary>
     public double[]? HealedOutOfMana { get; init; }
 
+    /// <summary>A swordsman's best swing at it (docs/fight-sim.md, "The swing"), in the figures a bolt has none of; null for a caster. <see cref="Spell"/> is then empty and the bolt's figures NaN.</summary>
+    public SwingFigures? Swing { get; init; }
+
+    /// <summary>The seconds from one kill's first try to the next one's, with nothing between them: a swordsman waits out his last swing.</summary>
+    public double SecondsEach => SecondsPerKill + (Swing?.Recovery ?? 0);
+
     /// <summary>Her chance of dying with one on her.</summary>
     public double Death1 => Death[0];
 
@@ -63,9 +69,18 @@ internal sealed record Verdict(
         return Death[low - 1] + ((Death[high - 1] - Death[low - 1]) * (size - low));
     }
 
-    /// <summary>Experience a second of casting at it.</summary>
-    public double XpPerSecond => SecondsPerKill > 0 && !double.IsInfinity(SecondsPerKill) ? Xp / SecondsPerKill : 0;
+    /// <summary>Experience a second of fighting it.</summary>
+    public double XpPerSecond => SecondsEach > 0 && !double.IsInfinity(SecondsEach) ? Xp / SecondsEach : 0;
 }
+
+/// <summary>His best swing at a creature.</summary>
+/// <param name="Name">Its height, power and animation, or "none" when no swing of his hurts it.</param>
+/// <param name="Lands">The chance a strike of it lands; NaN when there is none.</param>
+/// <param name="MeleeDefense">The creature's Melee Defense as ACE reads it (Creature_Combat.cs GetEffectiveDefenseSkill).</param>
+/// <param name="PerKill">The mean swings a kill.</param>
+/// <param name="StaminaPerKill">The mean stamina they cost.</param>
+/// <param name="Recovery">The mean seconds from the strike that kills to his next swing's start: the rest of the animation and the power bar; NaN when he does not kill it.</param>
+internal sealed record SwingFigures(string Name, double Lands, uint MeleeDefense, double PerKill, double StaminaPerKill, double Recovery);
 
 /// <summary>Every placed creature ranked for her.</summary>
 internal static partial class Ranking
@@ -219,11 +234,33 @@ internal static partial class Ranking
         };
     }
 
+    /// <summary>A swordsman against <paramref name="monster"/> (docs/fight-sim.md, "The swing"): his best swing, a kill with it and nothing attacking him, and the race of one to six on him with no heals.</summary>
+    /// <param name="him">The player, a melee weapon in his hand.</param>
+    /// <param name="monster">The creature.</param>
+    /// <param name="options">The command's options.</param>
+    /// <param name="xpModifier">His experience modifier times the server's.</param>
+    /// <param name="fighter">His side of a fight.</param>
+    public static Verdict EvaluateSwing(Player him, Creature monster, Options options, double xpModifier, SwingFighter fighter)
+    {
+        using var on = new SwingsOn(him, monster, options, options.Casts, fighter);
+        var best = on.Best;
+        var kill = best?.Kill ?? SwingVerdict.Never;
+        var races = Enumerable.Range(1, 6).Select(n => best is null ? SwingVerdict.Never : SwingFights.Race([.. Enumerable.Repeat(new SwingFoe(on, best), n)])).ToList();
+        var blows = on.ItsBlows(on.With, false).Race;
+        return new Verdict(
+            monster.WeenieClassId, monster.Name, monster.Level ?? 0, on.Health, monster.GetEffectiveMagicDefense(), (monster.XpOverride ?? 0) * xpModifier, string.Empty, double.NaN, double.NaN, kill.Seconds, double.NaN,
+            blows.DamagePerSecond, races[0].Loss, blows.Blows.Select(b => b.Damage).DefaultIfEmpty(0).Max(), monster.Biota.PropertiesSpellBook is { Count: > 0 }, [.. races.Select(r => r.Dies)], blows.Notes)
+        {
+            Swing = new SwingFigures(best?.Name ?? "none", best?.Hits(false, false).Lands ?? double.NaN, monster.GetEffectiveDefenseSkill(CombatType.Melee), kill.Swings, kill.Stamina, kill.Recovery),
+        };
+    }
+
     /// <summary>The rank command.</summary>
     public static int Run(Options options)
     {
         var her = World.RestoreHer(options);
-        if (Strikes.LineTops(her).Count == 0)
+        var fighter = Swings.Wields(her) ? SwingFighter.Of(her) : null;
+        if (fighter is null && Strikes.LineTops(her).Count == 0)
         {
             throw new ArgumentException($"{her.Name} knows no level of a bolt line the client casts on her War Magic (the client's cap, WarCap): nothing to rank");
         }
@@ -237,7 +274,7 @@ internal static partial class Ranking
         var failed = 0;
         var wcids = slots.Select(s => s.Wcid).Distinct().ToList();
         var bySlots = slots.GroupBy(s => s.Wcid).ToDictionary(g => g.Key, g => (Count: g.Sum(s => s.Count), Blocks: g.Select(s => s.Landblock).Distinct().Count(), Company: g.Sum(s => s.Count * s.Company) / g.Sum(s => s.Count)));
-        var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts); // with her heals (InFight.cs): her spells and figures, read once
+        var herFight = fighter is null ? HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts) : null; // with her heals (InFight.cs): her spells and figures, read once
         Console.Error.WriteLine(Line($"census: {slots.Count} creature slots groups, {wcids.Count} creature classes placed, {slots.Select(s => s.Landblock).Distinct().Count()} landblocks"));
         var done = 0;
         var herState = HerState(her);
@@ -258,14 +295,16 @@ internal static partial class Ranking
                     continue;
                 }
 
-                verdicts[wcid] = Evaluate(her, monster, Strikes.ClientBolts(her, options.With, null, monster, options.InHand, options.Distance), options, xpModifier, herFight, bySlots.GetValueOrDefault(wcid).Company);
+                verdicts[wcid] = fighter is null
+                    ? Evaluate(her, monster, Strikes.ClientBolts(her, options.With, null, monster, options.InHand, options.Distance), options, xpModifier, herFight, bySlots.GetValueOrDefault(wcid).Company)
+                    : EvaluateSwing(her, monster, options, xpModifier, fighter);
                 monster.Destroy(false);
 
                 // Every creature is fought by the one restored her: a change to her that outlives a creature's fights is said, loudly, with the creature that made it (the creatures after it met the changed her).
                 var now = HerState(her);
                 if (now != herState)
                 {
-                    notes.Insert(0, Line($"TODO(fight-sim-rank-her-drift): her own state changed while weenie {wcid} ({monster.Name}) was fought offline: maximum health {herState.Health} -> {now.Health}, stamina {herState.Stamina} -> {now.Stamina}, mana {herState.Mana} -> {now.Mana}, enchantments {herState.Enchantments} -> {now.Enchantments}; every creature after it in this run met the changed her"));
+                    notes.Insert(0, Line($"TODO(fight-sim-rank-her-drift): her own state changed while weenie {wcid} ({monster.Name}) was fought offline: {Changed(herState, now)}; every creature after it in this run met the changed her"));
                     herState = now;
                 }
             }
@@ -278,27 +317,43 @@ internal static partial class Ranking
 
         var text = new StringBuilder();
         text.AppendLine(Line($"{her.Name.ToUpperInvariant()} (level {her.Level}), every placed creature of level {options.MinLevel} to {(options.MaxLevel == int.MaxValue ? "any" : options.MaxLevel.ToString(CultureInfo.InvariantCulture))}: {verdicts.Count} classes fought offline through ACE's own code"));
-        text.AppendLine("xp/s is experience for a second of casting at it; 'loss a kill' is her health lost over one kill with ONE of them on her (its debuffs staying on her). Walking, looting, recovery and waits are not in these numbers.");
+        var fighting = fighter is null ? "casting" : "swinging";
+        text.AppendLine(Line($"xp/s is experience for a second of {fighting} at it{(fighter is null ? string.Empty : ", the wait after a kill for the next swing counted")}; 'loss a kill' is her health lost over one kill with ONE of them on her (its debuffs staying on her). Walking, looting, recovery and waits are not in these numbers."));
         text.AppendLine(Line($"'dies 1' is her chance of dying with one on her from full health ({her.Health.MaxValue}) if she never heals: how hard it hits against how fast she kills it. 'pack' is how many come when one is woken, by the server's alert rule"));
         text.AppendLine("and the placements (Census.cs), the mean over where it stands; 'dies pack' is her chance of dying against that many at once.");
         if (options.InHand is { } inHand)
         {
             text.AppendLine(Line($"'best spell' is of the lines the client's fight casts at each, a tie between lines going to the {inHand} line in hand (--in-hand)."));
         }
-        text.AppendLine(Line($"'dies pack healed' and 'oom pack' are the same pack with her heals in the fight (InFight.cs: the client's own rules choose each cast, {options.HealedFights ?? DefaultHealedFights} fights at each of the two whole sizes around the pack,"));
-        text.AppendLine(Line($"taken in proportion, at most {MaxHealedPack} at once, not capped at six): her chance of dying, and of standing out of mana with some of them alive. {InFight.Gaps}."));
+        if (fighter is null)
+        {
+            text.AppendLine(Line($"'dies pack healed' and 'oom pack' are the same pack with her heals in the fight (InFight.cs: the client's own rules choose each cast, {options.HealedFights ?? DefaultHealedFights} fights at each of the two whole sizes around the pack,"));
+            text.AppendLine(Line($"taken in proportion, at most {MaxHealedPack} at once, not capped at six): her chance of dying, and of standing out of mana with some of them alive. {InFight.Gaps}."));
+        }
+        else
+        {
+            text.AppendLine(Line($"MD is its Melee Defense; swings and stam are the swings and the stamina of a kill, his stamina of {fighter.Stamina} counted in every fight (docs/fight-sim.md, \"The swing\")."));
+            SwingReport.AppendGaps(text, her, options);
+            if (verdicts.Values.Any(v => v.Notes.Contains(SwingReport.Debuffed)))
+            {
+                text.AppendLine("  " + SwingReport.Debuffed);
+            }
+        }
+
         text.AppendLine();
-        text.AppendLine("CREATURES, by experience for her casting time");
-        text.AppendLine(Line($"  {"creature",-34} {"wcid",6} {"lvl",4} {"health",6} {"MD",4} {"xp a kill",10} {"best spell",-20} {"lands",6} {"casts",6} {"s",6} {"mana",6} {"xp/s",7} {"hp/s in",8} {"loss a kill",11} {"biggest",7} {"dies 1",7} {"pack",5} {"dies pack",9} {"slots",6} {"blocks",6} {"dies pack healed",16} {"oom pack",8}"));
+        text.AppendLine(Line($"CREATURES, by experience for her {fighting} time"));
+        var (how, tries, cost) = fighter is null ? ("best spell", "casts", "mana") : ("best swing", "swings", "stam");
+        text.AppendLine(Line($"  {"creature",-34} {"wcid",6} {"lvl",4} {"health",6} {"MD",4} {"xp a kill",10} {how,-20} {"lands",6} {tries,6} {"s",6} {cost,6} {"xp/s",7} {"hp/s in",8} {"loss a kill",11} {"biggest",7} {"dies 1",7} {"pack",5} {"dies pack",9} {"slots",6} {"blocks",6} {"dies pack healed",16} {"oom pack",8}"));
         foreach (var v in verdicts.Values.OrderByDescending(v => v.XpPerSecond).Take(options.Top))
         {
             var where = bySlots.GetValueOrDefault(v.Wcid);
-            text.AppendLine(Line($"  {Clip(v.Name + (v.Caster ? " (casts)" : string.Empty), 34),-34} {v.Wcid,6} {v.Level,4} {v.Health,6} {v.MagicDefense,4} {v.Xp,10:N0} {Clip(v.Spell, 20),-20} {v.Land,6:P0} {v.CastsPerKill,6:0.0} {v.SecondsPerKill,6:0.0} {v.ManaPerKill,6:0} {v.XpPerSecond,7:N0} {v.Incoming,8:0.00} {v.LossPerKill,11:0.0} {v.BiggestHit,7} {v.Death1,7:P1} {where.Company,5:0.0} {v.DeathAt(where.Company),9:P1} {where.Count,6:0.#} {where.Blocks,6} {Share(v.DiesPackHealed),16} {Share(v.OutOfManaPack),8}"));
+            var (best, defence, lands, count, spent) = v.Swing is { } swing ? (swing.Name, swing.MeleeDefense, swing.Lands, swing.PerKill, swing.StaminaPerKill) : (v.Spell, v.MagicDefense, v.Land, v.CastsPerKill, v.ManaPerKill);
+            text.AppendLine(Line($"  {Clip(v.Name + (v.Caster ? " (casts)" : string.Empty), 34),-34} {v.Wcid,6} {v.Level,4} {v.Health,6} {defence,4} {v.Xp,10:N0} {Clip(best, 20),-20} {(double.IsNaN(lands) ? "-" : Line($"{lands:P0}")),6} {count,6:0.0} {v.SecondsPerKill,6:0.0} {spent,6:0} {v.XpPerSecond,7:N0} {v.Incoming,8:0.00} {v.LossPerKill,11:0.0} {v.BiggestHit,7} {v.Death1,7:P1} {where.Company,5:0.0} {v.DeathAt(where.Company),9:P1} {where.Count,6:0.#} {where.Blocks,6} {Share(v.DiesPackHealed),16} {Share(v.OutOfManaPack),8}"));
         }
 
         // Grounds: a landblock's whole population, cleared in turn and waited for.
         text.AppendLine();
-        text.AppendLine("GROUNDS, by experience an hour of casting when she clears the whole landblock over and over (the cycle is the longer of her casting time for all of it and its respawn; walking, looting and recovery not counted)");
+        text.AppendLine(Line($"GROUNDS, by experience an hour of {fighting} when she clears the whole landblock over and over (the cycle is the longer of her {fighting} time for all of it and its respawn; walking, looting and recovery not counted)"));
         text.AppendLine("'pack' is the mean number that come at once there; 'dies 1' and 'dies pack' are the slot-weighted chances over the landblock's creatures; 'way in' is the portal the world database places that leads there, with its level limits (outdoor land is walked to).");
         text.AppendLine(GroundsHeader());
         var reach = Reach(her.Level ?? 0);
@@ -313,7 +368,7 @@ internal static partial class Ranking
 
             var count = fought.Sum(s => s.Count);
             var xp = fought.Sum(s => s.Count * verdicts[s.Wcid].Xp);
-            var castTime = fought.Sum(s => s.Count * verdicts[s.Wcid].SecondsPerKill);
+            var castTime = fought.Sum(s => s.Count * verdicts[s.Wcid].SecondsEach);
             var respawns = fought.Where(s => !double.IsNaN(s.Delay)).Select(s => s.Delay + (s.Tick / 2)).ToList();
             var respawn = respawns.Count == 0 ? double.NaN : respawns.Max();
             var cycle = double.IsNaN(respawn) ? castTime : Math.Max(castTime, respawn);
@@ -352,11 +407,18 @@ internal static partial class Ranking
         }
 
         text.AppendLine();
-        text.AppendLine(Line($"GROUNDS OPEN TO HER NOW (level {her.Level}) WHERE ITS PACKS DO NOT KILL HER WITH HER HEALS: as above, with the fight played by her own rules (InFight.cs): no creature that makes up a twentieth of it ended more than 1 fight in 100 against its own pack with her dead or out of mana"));
-        text.AppendLine(GroundsHeader());
-        foreach (var ground in grounds.Where(g => g.Open && g.WorstHealed <= 0.01).OrderByDescending(g => g.Rate).Take(options.Top))
+        if (fighter is null)
         {
-            text.AppendLine(ground.Row);
+            text.AppendLine(Line($"GROUNDS OPEN TO HER NOW (level {her.Level}) WHERE ITS PACKS DO NOT KILL HER WITH HER HEALS: as above, with the fight played by her own rules (InFight.cs): no creature that makes up a twentieth of it ended more than 1 fight in 100 against its own pack with her dead or out of mana"));
+            text.AppendLine(GroundsHeader());
+            foreach (var ground in grounds.Where(g => g.Open && g.WorstHealed <= 0.01).OrderByDescending(g => g.Rate).Take(options.Top))
+            {
+                text.AppendLine(ground.Row);
+            }
+        }
+        else
+        {
+            text.AppendLine("GROUNDS WHERE ITS PACKS DO NOT KILL HER WITH HER HEALS: " + SwingReport.NoHeals);
         }
 
         if (failed > 0 || notes.Count > 0)
@@ -374,11 +436,12 @@ internal static partial class Ranking
         var outFile = options.Out ?? Path.Combine(Checkout.Innermost(), "cache", "fight-sim", Line($"rank-{her.Name}-{options.MinLevel}-{(options.MaxLevel == int.MaxValue ? "any" : options.MaxLevel.ToString(CultureInfo.InvariantCulture))}.txt"));
         Directory.CreateDirectory(Path.GetDirectoryName(outFile)!);
         File.WriteAllText(outFile, report);
-        var table = new StringBuilder("wcid\tname\tlevel\thealth\tmagic_defense\txp\tspell\tland\tcasts\tseconds\tmana\txp_per_s\thp_per_s_in\tloss_a_kill\tbiggest\tdies_1\tdies_2\tdies_3\tdies_4\tdies_5\tdies_6\tpack\tdies_pack\tcaster\tslots\tlandblocks\tdies_pack_healed\tout_of_mana_pack\n");
+        var table = new StringBuilder("wcid\tname\tlevel\thealth\tmagic_defense\txp\tspell\tland\tcasts\tseconds\tmana\txp_per_s\thp_per_s_in\tloss_a_kill\tbiggest\tdies_1\tdies_2\tdies_3\tdies_4\tdies_5\tdies_6\tpack\tdies_pack\tcaster\tslots\tlandblocks\tdies_pack_healed\tout_of_mana_pack");
+        table.Append(fighter is null ? "\n" : "\tswing\tmelee_defense\tswing_lands\tswings\tstamina\tswing_recovery_s\n");
         foreach (var v in verdicts.Values.OrderByDescending(v => v.XpPerSecond))
         {
             var where = bySlots.GetValueOrDefault(v.Wcid);
-            table.AppendLine(Line($"{v.Wcid}\t{v.Name}\t{v.Level}\t{v.Health}\t{v.MagicDefense}\t{v.Xp:0}\t{v.Spell}\t{v.Land:0.000}\t{v.CastsPerKill:0.00}\t{v.SecondsPerKill:0.0}\t{v.ManaPerKill:0.0}\t{v.XpPerSecond:0}\t{v.Incoming:0.00}\t{v.LossPerKill:0.0}\t{v.BiggestHit}\t{string.Join("\t", v.Death.Select(d => d.ToString("0.000", CultureInfo.InvariantCulture)))}\t{where.Company:0.0}\t{v.DeathAt(where.Company):0.000}\t{v.Caster}\t{where.Count:0.#}\t{where.Blocks}\t{v.DiesPackHealed:0.000}\t{v.OutOfManaPack:0.000}"));
+            table.AppendLine(Line($"{v.Wcid}\t{v.Name}\t{v.Level}\t{v.Health}\t{v.MagicDefense}\t{v.Xp:0}\t{v.Spell}\t{v.Land:0.000}\t{v.CastsPerKill:0.00}\t{v.SecondsPerKill:0.0}\t{v.ManaPerKill:0.0}\t{v.XpPerSecond:0}\t{v.Incoming:0.00}\t{v.LossPerKill:0.0}\t{v.BiggestHit}\t{string.Join("\t", v.Death.Select(d => d.ToString("0.000", CultureInfo.InvariantCulture)))}\t{where.Company:0.0}\t{v.DeathAt(where.Company):0.000}\t{v.Caster}\t{where.Count:0.#}\t{where.Blocks}\t{v.DiesPackHealed:0.000}\t{v.OutOfManaPack:0.000}{(v.Swing is { } s ? Line($"\t{s.Name}\t{s.MeleeDefense}\t{s.Lands:0.000}\t{s.PerKill:0.00}\t{s.StaminaPerKill:0.0}\t{s.Recovery:0.00}") : string.Empty)}"));
         }
 
         File.WriteAllText(Path.ChangeExtension(outFile, ".tsv"), table.ToString());
@@ -480,6 +543,10 @@ internal static partial class Ranking
     /// <summary>What a creature's fights must leave of her as they found it: her three maximums and how many enchantments she holds.</summary>
     internal static (uint Health, uint Stamina, uint Mana, int Enchantments) HerState(Player her) =>
         (her.Health.MaxValue, her.Stamina.MaxValue, her.Mana.MaxValue, her.Biota.PropertiesEnchantmentRegistry?.Count ?? 0);
+
+    /// <summary>What <see cref="HerState"/> reads otherwise, in words.</summary>
+    internal static string Changed((uint Health, uint Stamina, uint Mana, int Enchantments) was, (uint Health, uint Stamina, uint Mana, int Enchantments) now) =>
+        Line($"maximum health {was.Health} -> {now.Health}, stamina {was.Stamina} -> {now.Stamina}, mana {was.Mana} -> {now.Mana}, enchantments {was.Enchantments} -> {now.Enchantments}");
 
     /// <summary>A share in percent, or "-" when it was not played.</summary>
     private static string Share(double share) => double.IsNaN(share) ? "-" : share.ToString("P1", CultureInfo.InvariantCulture);

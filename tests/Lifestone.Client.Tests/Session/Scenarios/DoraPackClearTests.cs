@@ -48,7 +48,7 @@ public sealed class DoraPackClearTests
         new(0x80000105, TrainingWand, "Training Wand", Caster, 25, 50),
         new(0x80000106, 259, "Bread", Food, 5, 35),
         new(0x80000107, 20646, "Ust", TinkeringTool, 10, 10),
-        new(0x80000108, ResupplyRun.OilOfRenderingWcid, "Oil of Rendering", Misc, 0, 5, Attuned: true),
+        new(0x80000108, OilCraft.OilWcid, "Oil of Rendering", Misc, 0, 5, Attuned: true),
         new(0x80000109, 30985, "Letter From Home", Writable, 10, 5),
         new(0x8000010A, 5084, "Calling Stone", Gem, 0, 5, Attuned: true),
         new(0x8000010B, 33613, "Pathwarden Token", Misc, 0, 10, Attuned: true),

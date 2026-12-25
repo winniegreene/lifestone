@@ -8,7 +8,7 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 
 /// <summary>
 /// The keys that say who the character is (docs/session.md section 220, "Who she is"): <c>plays_as</c>, <c>cheat_free</c>, <c>banks_with_buff_bot</c>, <c>endurance_for_coordination</c> and <c>look</c>. Each reads, is written back as it was read,
-/// has the default a file without it gives, and refuses a word it does not know by name; together they make the character's policy (<see cref="CharacterPolicy.Of"/>), and the three first files the launchers copy are what the code writes.
+/// has the default a file without it gives, and refuses a word it does not know by name; together they make the character's policy (<see cref="CharacterPolicy.Of"/>), and the first files the launchers copy are what the code writes.
 /// </summary>
 public sealed class AutopilotCharacterKeysTests
 {
@@ -166,6 +166,74 @@ public sealed class AutopilotCharacterKeysTests
         Assert.Null(AutopilotHostLogic.PolicyRefusal(new AutopilotOptions()));
     }
 
+    /// <summary>One line makes a war mage's file a climber's. It does not make one a swordsman's: every line the file leaves out reads as hers, so his refusal names his first file.</summary>
+    [Fact]
+    public void A_file_with_no_role_is_mended_by_one_line_for_a_war_mage_and_by_his_first_file_for_the_swordsman()
+    {
+        static string Refused(string climber) => AutopilotHostLogic.PolicyRefusal(
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = climber }.WithSettings(AutopilotLive(new AutopilotSettings(), AutopilotSettingsFile.FileName(climber))))!;
+
+        Assert.EndsWith("; add plays_as = climber to it (a first file from tools/templates has it)", Refused("Qwinnie"), StringComparison.Ordinal);
+        foreach (var typed in new[] { "Hazzard", "hazzard" })
+        {
+            Assert.EndsWith("; set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values", Refused(typed), StringComparison.Ordinal);
+            Assert.DoesNotContain("add plays_as", Refused(typed), StringComparison.Ordinal);
+        }
+
+        Assert.True(File.Exists(Path.Combine(RepositoryFiles.Root, "tools", "templates", "Autopilot-Hazzard.ini")));
+    }
+
+    /// <summary>A line a swordsman's file leaves out has his value, wherever the role's line stands, and a line it has wins. The same lines left out of the war mage's file, or of a file with no role, keep the settings' own defaults.</summary>
+    [Fact]
+    public void A_line_a_swordsmans_file_leaves_out_has_his_value_and_not_the_war_mages()
+    {
+        static (bool Bank, bool Loot, string Round, bool Every, object Cutover, bool Villa) Values(AutopilotSettings s) => (s.BanksWithBuffBot, s.Loot, CharacterPolicy.Of(s).BuffBotRound.Key, s.EverySpell, s.SelfBuffCutover, s.Villa);
+        static AutopilotSettings Read(params string[] lines) => AutopilotSettingsFile.Parse("[Settings]\n" + string.Join('\n', lines) + "\n").Settings;
+
+        var his = AutopilotSettingsFile.FirstSwordsman();
+        Assert.Equal(Values(his), Values(Read("plays_as = fighter")));
+        Assert.False(his.BanksWithBuffBot);
+        Assert.Equal(Values(his) with { Bank = true, Villa = true }, Values(Read("banks_with_buff_bot = on", "plays_as = fighter", "villa = on")));
+
+        var defaults = Values(new AutopilotSettings());
+        Assert.NotEqual(Values(his), defaults);
+        Assert.Equal(defaults, Values(Read("plays_as = climber")));
+        Assert.Equal(defaults, Values(Read("plays_as = other")));
+        Assert.Equal(defaults, Values(Read("; plays_as = fighter")));
+    }
+
+    /// <summary>
+    /// A climber of the game's table plays its row's role and no other, whichever file its run was given and in whatever case its name was typed. The refusal says the word the file has and the word it must have. A character outside the table plays what
+    /// its file says.
+    /// </summary>
+    [Fact]
+    public void A_climber_of_the_table_is_refused_under_the_other_roles_file()
+    {
+        AutopilotOptions Job(string climber, string word, string file) =>
+            new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = climber }.WithSettings(AutopilotLive(AutopilotSettingsFile.Parse($"[Settings]\nplays_as = {word}\n").Settings, file));
+
+        Assert.Equal(
+            "the level-up job plays the swordsman's ladder for Hazzard, and Autopilot-other.ini says plays_as = climber, which is the war mage's: Hazzard's file must say plays_as = fighter (set it aside and start from tools/templates/Autopilot-Hazzard.ini, which has it and the rest of his values)",
+            AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "climber", "Autopilot-other.ini")));
+        foreach (var her in new[] { "Winnie", "Qwinnie", "qwinnie" })
+        {
+            Assert.Equal(
+                $"the level-up job plays the war mage's ladder for {her}, and Autopilot-Hazzard.ini says plays_as = fighter, which is the swordsman's: {her}'s file must say plays_as = climber (a first file from tools/templates has it)",
+                AutopilotHostLogic.PolicyRefusal(Job(her, "fighter", "Autopilot-Hazzard.ini")));
+            Assert.Null(AutopilotHostLogic.PolicyRefusal(Job(her, "climber", "Autopilot-Qwinnie.ini")));
+        }
+
+        Assert.Null(AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "fighter", "Autopilot-Hazzard.ini")));
+        Assert.Null(AutopilotHostLogic.PolicyRefusal(Job("Dora", "fighter", "Autopilot-Dora.ini")));
+
+        // With no role in the file, and with no file, the word asked for is the row's.
+        Assert.Contains("the swordsman's ladder, and Autopilot-Hazzard.ini does not say plays_as = fighter: ", AutopilotHostLogic.PolicyRefusal(Job("Hazzard", "other", "Autopilot-Hazzard.ini")), StringComparison.Ordinal);
+        var bare = new AutopilotOptions { Job = AutopilotJob.LevelUp, Climber = "Hazzard" };
+        Assert.Contains("no settings file was read for Hazzard (Autopilot-Hazzard.ini)", AutopilotHostLogic.PolicyRefusal(bare), StringComparison.Ordinal);
+        Assert.Contains("plays_as = fighter in that file", AutopilotHostLogic.PolicyRefusal(bare), StringComparison.Ordinal);
+        Assert.Contains("the settings file given says plays_as = climber", AutopilotHostLogic.PolicyRefusal(bare with { CharacterPolicy = Policies.Climber() }), StringComparison.Ordinal); // a host with no store (--settings-file)
+    }
+
     [Fact]
     public void The_rules_of_a_file_carry_its_policy_from_the_start_and_a_line_changed_in_play_does_not_move_it()
     {
@@ -231,8 +299,89 @@ public sealed class AutopilotCharacterKeysTests
     [InlineData("Autopilot-Dora.ini", "test")]
     public void The_first_files_the_launchers_copy_are_what_the_code_writes(string file, string which)
     {
+        var read = Template(file, which == "climber" ? AutopilotSettingsFile.FirstClimberText() : AutopilotSettingsFile.FirstTestClimberText());
+        Assert.Equal(AutopilotPlaysAs.Climber, read.Settings.PlaysAs);
+        var first = AutopilotSettingsFile.First();
+        Assert.Equal(first.Ladder.Select(b => (b.From, b.To, string.Join(",", b.Grounds))), read.Settings.Ladder.Select(b => (b.From, b.To, string.Join(",", b.Grounds)))); // the same ladder and grounds as the first file the game writes: her play is the same
+        Assert.Equal((first.Loot, first.Finish, first.TimerToLevel), (read.Settings.Loot, read.Settings.Finish, read.Settings.TimerToLevel));
+    }
+
+    /// <summary>What the swordsman's file says, key by key, whatever the defaults of a new file become.</summary>
+    private static readonly (string Key, string Word)[] SwordsmansWords =
+    [
+        ("plays_as", "fighter"), ("cheat_free", "on"), ("banks_with_buff_bot", "off"), ("endurance_for_coordination", "off"), ("look", "none"), ("loot", "on"), ("buff_bot", "on"), ("buff_bot_word", "sword"),
+        ("stop_at_level", "none"), ("stop_after_minutes", "none"), ("finish", "none"), ("timer_to_level", "none"), ("loyalty_from_level", "none"), ("koji_portals", "off"), ("daily_quests", "off"), ("villa", "off"),
+        ("every_spell", "off"), ("salvage", "off"), ("self_buff_cutover", "off"), ("pc_window", "1920x1080"),
+    ];
+
+    /// <summary>The swordsman's file is what the code writes over his own ladder: its rungs' grounds at their levels, every other ground and every quest by an order only, and the rest of the first file as every climber's.</summary>
+    [Fact]
+    public void The_swordsmans_first_file_is_what_the_code_writes_over_his_own_ladder()
+    {
+        const string file = "Autopilot-Hazzard.ini";
+        var settings = Template(file, AutopilotSettingsFile.FirstSwordsmanText()).Settings;
+        Assert.Equal(SwordsmansWords, SwordsmansWords.Select(w => (w.Key, AutopilotSettingsFile.SettingText(settings, w.Key))));
+
+        var ladder = LadderLoader.For(CharacterRole.Fighter);
+        Assert.Equal(
+            ladder.Rungs.Where(r => r.Kind == LadderRungKind.Ground).Select(r => (r.Band.From, r.Band.To, string.Join(",", r.Alternates.Where(a => !a.Pending).Select(a => a.GroundKey).Prepend(r.GroundKey)))),
+            settings.Ladder.Select(b => (b.From, b.To, string.Join(",", b.Grounds))));
+        Assert.Equal(GroundCatalog.All.Select(g => g.Key).Order(StringComparer.Ordinal), settings.Grounds.Keys.Order(StringComparer.Ordinal));
+        Assert.All(settings.Grounds.Where(g => settings.RangeOf(g.Key) is null), g => Assert.Equal(AutopilotGroundUse.Command, g.Value));
+
+        var first = AutopilotSettingsFile.First();
+        Assert.Equal(first.LootLines, settings.LootLines);
+        Assert.Equal(first.Items, settings.Items);
+
+        var rules = AutopilotGroundRules.Of(file, settings);
+        Assert.Same(ladder, rules.Ladder);
+        Assert.Empty(rules.LadderHeld);
+        Assert.Empty(rules.Notes);
+    }
+
+    /// <summary>No quest starts by itself for a character that swings, in his own file and in one that names no quest; an order starts any. The war mage's words are what they were.</summary>
+    [Fact]
+    public void A_swordsman_starts_no_quest_without_an_order_whatever_his_file_names()
+    {
+        var bare = AutopilotSettingsFile.Parse("[Settings]\nplays_as = fighter\n").Settings;
+        Assert.Empty(bare.Quests);
+        foreach (var rules in new[] { AutopilotGroundRules.Of("bare", bare), AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman()) })
+        {
+            foreach (var quest in AutopilotSettingsFile.QuestKeys())
+            {
+                Assert.All(new[] { 1, 20, 126 }, level => Assert.NotNull(rules.QuestRefusal(quest, QuestTaker.Self, level)));
+                Assert.Null(rules.QuestRefusal(quest, QuestTaker.Order, 20));
+            }
+        }
+
+        Assert.Equal(AutopilotSettingsFile.QuestDefaults(), AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage));
+        Assert.Contains(AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage), q => q.Value == AutopilotQuestUse.Auto);
+    }
+
+    /// <summary>The start says once, at WARN, why no quest of a character that swings runs by itself, and which quests an order can not finish. One that casts has no such line.</summary>
+    [Fact]
+    public void The_start_of_a_swordsman_says_his_quests_wait_for_an_order_and_names_those_he_can_not_finish()
+    {
+        Assert.Equal(
+            "TODO(swing-quest-offers): no rule says yet which quests are for the swordsman, so every quest starts out as command: none runs by itself unless Autopilot-Hazzard.ini says so, and an order runs any. "
+            + "An order stops at the recall by spell, which he does not learn, in atlan-wand, burun-history, diamond-heart-trade, lady-aerfalle-easy, repaired-shadow-stone",
+            AutopilotGroundRules.Of("Autopilot-Hazzard.ini", AutopilotSettingsFile.FirstSwordsman()).SwingQuestsTodo);
+        Assert.All(new[] { AutopilotSettingsFile.First(), AutopilotSettingsFile.FirstClimber(), AutopilotSettingsFile.Sprint(), AutopilotSettingsFile.FirstTestClimber() }, hers => Assert.Null(AutopilotGroundRules.Of("hers", hers).SwingQuestsTodo));
+
+        var host = System.IO.File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Preferences", "AutopilotSettingsHost.cs"));
+        Assert.Contains("if (rules.SwingQuestsTodo is { } todo)\n        {\n            Log.Warn(\"autopilot\", todo, ", host, StringComparison.Ordinal);
+    }
+
+    /// <summary>A file's quest keys are checked before it has said its role, so every role's ladder leaves the same quests out.</summary>
+    [Fact]
+    public void Every_roles_ladder_leaves_the_same_quests_out_of_the_file() =>
+        Assert.All(new[] { CharacterRole.WarMage, CharacterRole.Fighter }, role => Assert.Equal(AutopilotSettingsFile.QuestKeys(), AutopilotSettingsFile.QuestDefaults(role).Select(q => q.Key).ToHashSet(StringComparer.Ordinal)));
+
+    /// <summary>A launcher's template read with no problem, after its text is held to what the code writes.</summary>
+    private static AutopilotSettingsRead Template(string file, string written)
+    {
         var path = RepositoryFiles.PathOf("tools", "templates", file);
-        var expected = (which == "climber" ? AutopilotSettingsFile.FirstClimberText() : AutopilotSettingsFile.FirstTestClimberText()).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var expected = written.Replace("\r\n", "\n", StringComparison.Ordinal);
         var text = System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal) : string.Empty;
         if (text != expected)
         {
@@ -242,12 +391,8 @@ public sealed class AutopilotCharacterKeysTests
             Assert.Fail($"tools/templates/{file} is not what AutopilotSettingsFile writes; the expected text is in {fresh}: copy it over the template");
         }
 
-        var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
-        var read = AutopilotSettingsFile.Parse(text, catalog);
+        var read = AutopilotSettingsFile.Parse(text, GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal));
         Assert.Empty(read.Problems);
-        Assert.Equal(AutopilotPlaysAs.Climber, read.Settings.PlaysAs);
-        var first = AutopilotSettingsFile.First();
-        Assert.Equal(first.Ladder.Select(b => (b.From, b.To, string.Join(",", b.Grounds))), read.Settings.Ladder.Select(b => (b.From, b.To, string.Join(",", b.Grounds)))); // the same ladder and grounds as the first file the game writes: her play is the same
-        Assert.Equal((first.Loot, first.Finish, first.TimerToLevel), (read.Settings.Loot, read.Settings.Finish, read.Settings.TimerToLevel));
+        return read;
     }
 }

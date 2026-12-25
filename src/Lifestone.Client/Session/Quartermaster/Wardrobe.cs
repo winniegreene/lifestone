@@ -112,22 +112,20 @@ public sealed partial class Wardrobe
     /// <summary>The policy revision <see cref="Pins"/> were stated from; 0 before the first statement.</summary>
     public long PinsRevision { get; private set; }
 
-    /// <summary>True when <paramref name="guid"/> is pinned.</summary>
+    /// <summary>True when <paramref name="guid"/> is pinned, or is a piece of the first armour its role keeps on (<see cref="CharacterRole.KeepsFirstArmour"/>).</summary>
     /// <param name="guid">The piece.</param>
-    public bool IsPinned(uint guid) => Pins.Contains(guid);
+    public bool IsPinned(uint guid) => Pins.Contains(guid) || IsFirstArmour(guid);
+
+    private bool IsFirstArmour(uint guid) =>
+        _state.Policy.Role is { KeepsFirstArmour: true } role && _state.Objects.TryGet(guid, out var o) && o is not null && ArmourSet.FirstOf(role)?.PieceOf(o.Weenie.WeenieClassId) is not null;
 
     /// <summary>The locations her worn pinned pieces hold (<see cref="WieldSlotChoice.Choose"/>'s blocked sides), or 0.</summary>
     public uint PinnedMask()
     {
         var mask = 0u;
-        if (Pins.Count == 0)
-        {
-            return mask;
-        }
-
         foreach (var e in _state.Self.Inventory.Equipped)
         {
-            if (Pins.Contains(e.Guid))
+            if (IsPinned(e.Guid))
             {
                 mask |= e.Location;
             }
@@ -267,7 +265,7 @@ public sealed partial class Wardrobe
     /// and the guard holds only for a piece that does.
     /// </summary>
     private SelfEquipJudge Make(IEnumerable<string> useful, uint element, Func<uint, string?> names, IReadOnlyList<uint>? damage, GearScoreNotes? notes, CasterTerms? terms) =>
-        new SelfEquipJudge(useful, element, names, damage, notes, terms) { LitBy = LitOnHer, HeldBack = HeldBack, UsefulGreat = guid => CantripRoom.IsUsefulGreatPiece(_state, guid, names), GreatJudge = CantripJudge.Of(_state), Pinned = IsPinned };
+        new SelfEquipJudge(useful, element, names, damage, notes, terms) { LitBy = LitOnHer, HeldBack = HeldBack, WearsCasters = _state.Policy.Role.Attack != RoleAttack.Swing, UsefulGreat = guid => CantripRoom.IsUsefulGreatPiece(_state, guid, names), GreatJudge = CantripJudge.Of(_state), Pinned = IsPinned };
 
     private bool LitOnHer(uint guid) => WearScore.LitOn(_state.Self.Qualities, guid);
 }

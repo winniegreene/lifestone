@@ -69,12 +69,13 @@ public sealed partial class AutopilotScenario
     {
         BuffBotRule.Read(BotProfile, session.State.Self.Qualities, session.Clock.Now, _errandBotReads);
         var self = session.State.Self;
-        var split = BuffLapseRule.Of(_errandBotReads, line => BuffLapseRule.BookCasts(self, line));
+        var own = session.State.Policy.Role.Buffs;
+        var split = BuffLapseRule.Of(_errandBotReads, line => BuffLapseRule.BookCasts(self, line, own));
         var up = _errandBotReads.Count(r => r.Up);
         var expected = QuestStation.FightExpectedSeconds;
         var keep = BuffLapseRule.KeepFromStart(_errandBotReads, expected);
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={_questKey}: the errand's fight keeps her lines as every fight does, with no trip for the bot (the owner, 2026-11-17: she relies on her own buffs): check before: {up} of the {_errandBotReads.Count} lines of '{BotProfile.Key}' stand on her; {split.Text} (m6-errand-lapse)"));
-        if (!keep || fight is not IBuffRefreshFight refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
+        if (!keep || KeepsItsLines(session, fight) is not { } refresh || refresh.BuffRefreshAsked || refresh.BuffsKeptAhead)
         {
             return;
         }
@@ -92,7 +93,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void ErrandFightKeepsLines(IGameSessionView session, IStoppableFight fight)
     {
-        if (fight is not IBuffRefreshFight refresh || _clock - _errandUpkeepAt < UpkeepCheckSeconds)
+        if (KeepsItsLines(session, fight) is not { } refresh || _clock - _errandUpkeepAt < UpkeepCheckSeconds)
         {
             return;
         }
@@ -162,6 +163,7 @@ public sealed partial class AutopilotScenario
         var margin = _buffOptions.RebuffMarginSeconds;
         BuffBotRule.Read(BotProfile, session.State.Self.Qualities, session.Clock.Now, _errandBotReads);
         var self = session.State.Self;
+        var own = session.State.Policy.Role.Buffs;
         foreach (var read in _errandBotReads)
         {
             if (!read.Up || read.RemainingSeconds >= margin)
@@ -170,13 +172,13 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            if (BuffLapseRule.BookCasts(self, read.Line.Line) || !_errandUncoveredWarned.Add(read.Line.SpellId))
+            if (BuffLapseRule.BookCasts(self, read.Line.Line, own) || !_errandUncoveredWarned.Add(read.Line.SpellId))
             {
                 continue; // her own line covers it (the refresh's), or it was said for this lapse
             }
 
             ErrandUncoveredWarnings++;
-            var profileLine = BuffProfiles.Climber.LineNamed(read.Line.Line);
+            var profileLine = own.LineNamed(read.Line.Line);
             var why = profileLine is null ? $"{read.Line.Line} is no line of her own profile" : $"her book holds no level of {read.Line.Line} her trained skill can cast";
             _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"autopilot quest: key={_questKey}: the bot's {read.Line.Spell} ({read.Line.Line}) has {read.RemainingSeconds:0} s left in the errand's fight and nothing of hers covers it: {why}; no trip is taken for the bot: the fight goes on and the line lapses ({BuffLapseRule.WarnToken})"));
         }

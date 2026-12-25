@@ -25,7 +25,8 @@ public sealed partial class AutopilotScenario
 
     private readonly List<BuffCycle.LineState> _auditLines = [];
     private RecoveryFixRun? _auditFix; // the caster's wield of the audit in progress (the recovery table's fix)
-    private ActionHandle? _auditAction; // the close of a corpse or the magic mode the audit asked, in flight
+    private HandsRun? _auditHands; // the hands of a role that swings, in the audit in progress
+    private ActionHandle? _auditAction; // the close of a corpse or the fight mode the audit asked, in flight
     private uint _auditCloseGuid;
     private ActionHandle? _auditTradeClose; // the close of an open secure trade the audit asked, in flight
     private uint _auditTradePartner;
@@ -326,6 +327,11 @@ public sealed partial class AutopilotScenario
     private ScenarioStatus? CasterStep(IGameSessionView session, StartupAudit audit)
     {
         var state = session.State;
+        if (state.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            return HandsStep(session, audit);
+        }
+
         if (_auditFix is null)
         {
             var casters = PackCasters(state);
@@ -382,6 +388,57 @@ public sealed partial class AutopilotScenario
         return null;
     }
 
+    private const string NoWeaponNote = "no weapon in the hands";
+
+    /// <summary>
+    /// The caster step of a role that swings: the weapon and the shield in its hands (<see cref="HandsRun"/>, which checks each after). Hands it cannot fight with are a named gap and no stop: a fight without the weapon is refused by name (<see cref="ActionReason.NoWeaponHeld"/>).
+    /// </summary>
+    private ScenarioStatus? HandsStep(IGameSessionView session, StartupAudit audit)
+    {
+        _auditHands ??= new HandsRun();
+        var status = _auditHands.Step(session, _clock);
+        if (status == HandsStatus.Running)
+        {
+            if (audit.BeginWait(StartupAudit.WaitHands, _clock))
+            {
+                _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitHands, $"the hands hold {RoleHands.Names(session.State)}: the weapons and shields held are read and the best put on (checked after)"));
+            }
+
+            return ScenarioStatus.Running;
+        }
+
+        var run = _auditHands;
+        _auditHands = null;
+        audit.EndWait();
+        audit.CasterDone = true;
+        if (status == HandsStatus.Failed)
+        {
+            audit.Hands = "gap";
+            audit.Note(NoWeaponNote);
+            _log.Error(LogCategory, StartupAudit.Line("hands", run.Why, "failed: no stop here: the known state tries the hands again, and a fight without the weapon is refused by name and goes to the recovery table"));
+            return null;
+        }
+
+        audit.Hands = run.Gap is not null ? "gap" : run.Changed ? "set" : "right";
+        var holds = $"{RoleHands.Names(session.State)} in the hands";
+        audit.Renote(NoWeaponNote, holds); // an earlier pass of this audit found none, and that is no longer so
+        if (run.Changed)
+        {
+            audit.Note(holds);
+        }
+
+        if (run.Gap is { } gap)
+        {
+            _log.Warn(LogCategory, StartupAudit.Line("hands", run.Why, "gap: " + gap));
+        }
+        else
+        {
+            _log.Info(LogCategory, StartupAudit.Line("hands", run.Why, run.Changed ? "put on, checked after" : "none"));
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// 5d (M6 2 e, <c>m5-no-caster</c>, the audit's half; moved by M6 6 MF after the kit step): under two casters from the floor level and none can be bought (no profile vendor sells one, or the purse is short): a supply-short
     /// warning by name (<see cref="GearFloor.NoCaster"/>), and the run goes on with what she holds. Under two but buyable is a named line (the kit check made the trip due). 2-R12: before the audit's trip a shortfall only by the purse
@@ -398,7 +455,13 @@ public sealed partial class AutopilotScenario
             audit.Caster = "gap";
             var held = GearFloor.CastersHeld(state);
             var after = audit.TripTried ? " (judged after the audit's trip and its sale, 2-R12)" : string.Empty;
-            _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {GearFloor.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop, she goes on with {held} caster(s){(held == 0 ? "; the first magic action is refused (NoCasterHeld) and the recovery table answers it" : string.Empty)}; the next trip buys the floor when the purse pays"));
+            if (state.Policy.Role.Attack == RoleAttack.Swing)
+            {
+                _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {state.Policy.Role.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop: the fight needs no caster; no spell is cast until the next trip buys one"));
+                return null;
+            }
+
+            _log.Warn(LogCategory, StartupAudit.Line("caster", $"{held} caster(s) held, {state.Policy.Role.CastersWanted} wanted: {floorStop}{after}", $"none: supply-short ({GearFloor.NoCaster}): no stop, she goes on with {held} caster(s){(held == 0 ? "; the first magic action is refused (NoCasterHeld) and the recovery table answers it" : string.Empty)}; the next trip buys the floor when the purse pays"));
             return null;
         }
 
@@ -408,6 +471,20 @@ public sealed partial class AutopilotScenario
         }
 
         return null;
+    }
+
+    /// <summary>The first armour a role keeps on (<see cref="CharacterRole.KeepsFirstArmour"/>), read against what is worn. Says nothing for a role whose judges decide.</summary>
+    private void FirstArmourCheck(GameState state)
+    {
+        if (state.Policy.Role is not { KeepsFirstArmour: true } role || ArmourSet.FirstOf(role) is not { } set)
+        {
+            return;
+        }
+
+        var worn = state.Self.Inventory.Equipped.Select(e => state.Objects.TryGet(e.Guid, out var o) ? o.Weenie.WeenieClassId : 0u).ToHashSet();
+        var off = set.Pieces.Where(p => !worn.Contains(p.Wcid)).Select(p => p.Name).ToList();
+        _log.Warn(LogCategory, StartupAudit.Line("armour", $"{set.Pieces.Count - off.Count} of the {set.Pieces.Count} pieces of its first armour worn{(off.Count == 0 ? string.Empty : $"; not worn: {string.Join(", ", off)}")}",
+            "none: what is worn of it stays on whatever a wear judge answers: TODO(fighter-armour-judge)"));
     }
 
     /// <summary>The kit check's text for the kit lines held under their count (M6 6 MF, <c>m5-audit-kit-restock</c>): the gear floor's lines with its word (<see cref="KitReading.FloorRouted"/>), and the rest no trip buys, named.</summary>
@@ -536,20 +613,24 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>
-    /// 5e (D145): the combat stance. On the ground with a caster held the fight's magic mode is asked and checked after (the mode reads magic, D141); a contrary answer is a named gap (the fight's own mode step asks again and its typed
-    /// failure goes to the recovery table). Elsewhere the next station sets its own mode.
+    /// The combat stance. On the ground, with what it needs in the hands (<see cref="RoleHands.Armed"/>), the role's fight mode is asked and checked after; a contrary answer is a named gap (the fight's own mode step asks
+    /// again and its typed failure goes to the recovery table). Elsewhere the next station sets its own mode.
     /// </summary>
     private ScenarioStatus? StanceStep(IGameSessionView session, StartupAudit audit)
     {
         var state = session.State;
+        var wanted = RoleHands.FightMode(state.Policy.Role);
+        var wantedName = ModeName((int)wanted);
         if (_auditAction is null)
         {
             var mode = state.Self.Qualities.CombatMode;
-            if (audit.Place != "ground" || !HeldCaster.Held(state) || mode == CombatModes.Magic)
+            var swings = state.Policy.Role.Attack == RoleAttack.Swing;
+            if (audit.Place != "ground" || !RoleHands.Armed(state) || mode == (int)wanted)
             {
-                audit.Stance = mode == CombatModes.Magic ? "magic" : "left";
-                var fix = mode == CombatModes.Magic ? "none"
-                    : audit.Place != "ground" ? "none: not on the ground: the next station sets its own mode (the buff and the travels enter magic, a vendor peace)"
+                audit.Stance = mode == (int)wanted ? wantedName : "left";
+                var fix = mode == (int)wanted ? "none"
+                    : audit.Place != "ground" ? "none: not on the ground: the next station sets its own mode " + (swings ? "(the fight melee, a vendor peace)" : "(the buff and the travels enter magic, a vendor peace)")
+                    : swings ? "none: no weapon is in the hands (the hands check names it)"
                     : "none: no caster is held, and the magic mode needs one (the caster check names it)";
                 _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(mode), fix));
                 audit.StanceDone = true;
@@ -557,10 +638,10 @@ public sealed partial class AutopilotScenario
             }
 
             _auditModeBefore = mode;
-            _auditAction = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+            _auditAction = session.Actions.SetCombatMode(wanted, ActionSource.Automation);
             if (audit.BeginWait(StartupAudit.WaitStance, _clock))
             {
-                _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitStance, $"the magic mode is asked (the stance was {ModeName(mode)})"));
+                _log.Info(LogCategory, StartupAudit.WaitLine(StartupAudit.WaitStance, $"the {wantedName} mode is asked (the stance was {ModeName(mode)})"));
             }
 
             return ScenarioStatus.Running;
@@ -574,16 +655,16 @@ public sealed partial class AutopilotScenario
         var after = state.Self.Qualities.CombatMode;
 
         var answer = _auditAction.Outcome is { } o ? o.Kind + (o.Detail is null ? string.Empty : " (" + o.Detail + ")") : string.Create(CultureInfo.InvariantCulture, $"no answer within {StartupAudit.FixActionSeconds:0} s");
-        if (after == CombatModes.Magic)
+        if (after == (int)wanted)
         {
-            audit.Stance = "magic-set";
-            audit.Note("magic stance set");
-            _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the magic mode asked: {answer}; after: magic"));
+            audit.Stance = wantedName + "-set";
+            audit.Note(wantedName + " stance set");
+            _log.Info(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the {wantedName} mode asked: {answer}; after: {wantedName}"));
         }
         else
         {
             audit.Stance = "gap";
-            _log.Warn(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the magic mode asked: {answer}; after: {ModeName(after)}: gap: the fight's own mode step asks again, and its typed failure goes to the recovery table"));
+            _log.Warn(LogCategory, StartupAudit.Line("stance", ModeName(_auditModeBefore), $"the {wantedName} mode asked: {answer}; after: {ModeName(after)}: gap: the fight's own mode step asks again, and its typed failure goes to the recovery table"));
         }
 
         _auditAction = null;
@@ -751,6 +832,24 @@ public sealed partial class AutopilotScenario
         }
 
         _log.Info(LogCategory, HitLine(session.State, text, amount, critical, _clock));
+    }
+
+    /// <summary>One line for each landed blow of a weapon, with the creature it was on and the weapon held.</summary>
+    private void NoteBlow(in CombatEvent e)
+    {
+        if (e.Kind == CombatEventKind.AttackLanded && _session is { } session)
+        {
+            _log.Info(LogCategory, HitLine(session, in e));
+        }
+    }
+
+    /// <summary>The line of a weapon's landed blow: <c>autopilot hit: blow damage=9 critical=no target='Drudge Skulker' target_guid=0x80001234 weapon='Dirk' wcid=12750 guid=0x80005678</c>; the target's guid is 0 when it is not known (<see cref="Fighter.BlowLog.TargetOf"/>).</summary>
+    public static string HitLine(IGameSessionView session, in CombatEvent e)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var weapon = CombatModeGuard.Read(session.State).Other;
+        var held = weapon is null ? "weapon=none wcid=0 guid=0x00000000" : string.Create(CultureInfo.InvariantCulture, $"weapon='{weapon.Name}' wcid={weapon.Weenie.WeenieClassId} guid=0x{weapon.Guid:X8}");
+        return string.Create(CultureInfo.InvariantCulture, $"{HitLinePrefix}blow damage={e.Damage} critical={(e.Critical ? "yes" : "no")} target='{e.Who}' target_guid=0x{Fighter.BlowLog.TargetOf(session, e.Who):X8} {held}");
     }
 
     /// <summary>The per-hit line (see <see cref="NoteHit"/>): <c>autopilot hit: spell='Flame Bolt VI' damage=123 critical=no target='Tusker Guard' caster='Fire Sceptre' wcid=1234 guid=0x80001234 spirit_drinker=up level=4 left_s=1620</c>.</summary>

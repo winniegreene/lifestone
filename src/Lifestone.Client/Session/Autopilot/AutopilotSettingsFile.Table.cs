@@ -42,6 +42,39 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>buff_bot</c> key: <c>on</c> or <c>off</c>; replaces <c>--autopilot-buff-bot</c>, which overrides it for one release.</summary>
     public const string BuffBotKey = "buff_bot";
 
+    /// <summary>The <c>buff_bot_word</c> key: <see cref="OwnWord"/> or a word the buff bot knows (<see cref="BuffBot.BuffBotWire.ProfileOf"/>); <c>--autopilot-buff-bot-word</c> overrides it.</summary>
+    public const string BuffBotWordKey = "buff_bot_word";
+
+    /// <summary>The <c>pull_rest_stamina_percent</c> key: <see cref="OwnWord"/> or a percent; under it a role with rest lines of its own (<see cref="Mage.CharacterRole.PullRest"/>) rests before the next pull.</summary>
+    public const string PullRestStaminaKey = "pull_rest_stamina_percent";
+
+    /// <summary>The <c>pull_rest_health_percent</c> key: as <see cref="PullRestStaminaKey"/>, for the health.</summary>
+    public const string PullRestHealthKey = "pull_rest_health_percent";
+
+    /// <summary>The <c>pull_rest_until_percent</c> key: <see cref="OwnWord"/> or the percent such a rest stops at.</summary>
+    public const string PullRestUntilKey = "pull_rest_until_percent";
+
+    /// <summary>The <c>own_buffs</c> key: <c>on</c> or <c>off</c>, whether the character casts buffs of its own (<see cref="Mage.CharacterPolicy.NoOwnBuffs"/>).</summary>
+    public const string OwnBuffsKey = "own_buffs";
+
+    /// <summary>The <c>fight_group_rule</c> key: <c>on</c> or <c>off</c>, whether a role that swings asks the group rule before it goes to a creature (<see cref="Fighter.SwingFigures.AsksGroupRule"/>).</summary>
+    public const string FightGroupRuleKey = "fight_group_rule";
+
+    /// <summary>The word for the role's own round, and its own figure.</summary>
+    public const string OwnWord = "own";
+
+    /// <summary>The <c>cheaper_swing_percent</c> key: 0 to 100 (<see cref="AutopilotSettings.CheaperSwingPercent"/>).</summary>
+    public const string CheaperSwingKey = "cheaper_swing_percent";
+
+    /// <summary>The <c>swing_search_metres</c> key: <see cref="MinSwingSearchMetres"/> to <see cref="MaxSwingSearchMetres"/> (<see cref="AutopilotSettings.SwingSearchMetres"/>).</summary>
+    public const string SwingSearchKey = "swing_search_metres";
+
+    /// <summary>The least <c>swing_search_metres</c>: a creature this near is swung at without a walk (<see cref="Fighter.SwingReach.StickyMetres"/>).</summary>
+    public const int MinSwingSearchMetres = (int)Fighter.SwingReach.StickyMetres;
+
+    /// <summary>The most <c>swing_search_metres</c>: a landblock's side.</summary>
+    public const int MaxSwingSearchMetres = 192;
+
     /// <summary>The <c>pick</c> key: <c>file</c>, <c>report</c> or <c>rating</c>; replaces <c>--rating-in-play</c>, which overrides it for one release.</summary>
     public const string PickKey = "pick";
 
@@ -365,7 +398,7 @@ public static partial class AutopilotSettingsFile
     public const int MaxStopMinutes = (int)AutopilotOptions.MaxMinutes;
 
     // The keys' notes in Template. Keys that share a line share its note.
-    private const string PlaysAsHelp = "; plays_as: other | climber. climber = she is built and played by the war mage's ladder, the level up job's character: its experience spend, spells, buffs, foci, supplies and mana are hers, and the level up job plays only a file that says so; other = any other character.\r\n";
+    private const string PlaysAsHelp = "; plays_as: other | climber | fighter. climber = she is built and played by the war mage's ladder, the level up job's character: its experience spend, spells, buffs, foci, supplies and mana are hers; fighter = the same for a swordsman with a shield, by the fighter's ladder; the level up job plays only a file that says climber or fighter; other = any other character.\r\n";
     private const string CheatFreeHelp = "; cheat_free: on | off. For a climber. on = the server mod never grants her an item, experience or a place, a failed way home is a loud stop, and she restocks by the town trip; off = for the test character whose build scenario grants her what she needs.\r\n";
     private const string BanksWithBuffBotHelp = "; banks_with_buff_bot: on | off. For a climber. on = she gives the buff bot pieces to hold and asks them back; off = she never does (his reset drops only the climbers' pieces).\r\n";
     private const string EnduranceForCoordinationHelp = "; endurance_for_coordination: on | off. Read when she is created. on = Endurance 100 and Coordination 10, the traditional mage's two swapped; off = the traditional mage's.\r\n";
@@ -374,6 +407,12 @@ public static partial class AutopilotSettingsFile
     private const string RestockHelp = "; restock: trip | grant | stop. grant only for a character whose rules allow cheats.\r\n";
     private const string StopHelp = "; stop_at_level: none | a level: the run stops when she reaches it. stop_after_minutes: none | minutes: the run's own time limit.\r\n";
     private const string LootAndBuffBotHelp = "; loot: on | off: whether she loots her kills. buff_bot: on | off: whether she stops at the buff bot at home.\r\n";
+    private const string BuffBotWordHelp = "; buff_bot_word: own | tusker | all | wasp | sword: the round she asks the buff bot for, by any word he knows. own, or no such line = her role's round (all with plays_as = climber, sword with plays_as = fighter). Read when the game starts.\r\n";
+    private const string SwingHelp = "; cheaper_swing_percent, swing_search_metres: how a character that fights with a weapon fights (plays_as = fighter). It takes a swing that costs less stamina while the best one does less than cheaper_swing_percent more damage a second (0 to 100, 12 with no such line), and it walks to a creature up to swing_search_metres off (4 to 192, 60 with no such line). Read when the game starts.\r\n";
+    private const string PullRestHelp = "; pull_rest_stamina_percent, pull_rest_health_percent, pull_rest_until_percent: own | 1 to 100. A character that fights with a weapon rests before the next fight with its stamina under the first or its health under the second, and stops at the third, which is raised to the higher of the two when under it. own, or no such line = 30, 50 and 75 with plays_as = fighter; with plays_as = climber they do nothing, as her rests follow her ground and her mana. Read when the game starts.\r\n";
+    private const string OwnBuffsHelp = "; own_buffs: on | off. on, or no such line = the character casts its own buffs: the lines the buff bot's round does not hold, and every line without him (a swordsman puts sword and shield away for it and takes them back); off = it casts none, and the bot's round is all it has. Read when the game starts.\r\n";
+
+    private const string FightGroupRuleHelp = "; fight_group_rule: on | off. For a character that fights with a weapon. on, or no such line = it goes to a creature only when it would outlast that one and those its call wakes, with the health and the stamina it has then; what is too much for it now it leaves alone and rests for; off = it goes whatever its health. What attacks it is fought back either way. Read when the game starts.\r\n";
     private const string PickHelp = "; Automatic hunting always rates the allowed grounds. The legacy pick setting is ignored for level-up hunts.\r\n";
     private const string PotionsHelp = "; potions_max_level: the highest level at which she carries Mana Potions (1 to 275); over it she buys, keeps and drinks none and sells those held. potions_to_carry: how many she carries up to that level; running low calls no trip, she tops up at the visits she makes anyway.\r\n";
     private const string RecallDanceHelp = "; recall_dance: off | report | on. When she must leave by Lifestone Recall with her mana under its cost and no mana drink held: on = she leaves and presses Lifestone Recall again, 3 to 4 times a second, until a cast starts; report = the press is only logged.\r\n";
@@ -477,6 +516,11 @@ public static partial class AutopilotSettingsFile
         RestockHelp +
         StopHelp +
         LootAndBuffBotHelp +
+        BuffBotWordHelp +
+        SwingHelp +
+        PullRestHelp +
+        OwnBuffsHelp +
+        FightGroupRuleHelp +
         PickHelp +
         PotionsHelp +
         RecallDanceHelp +
@@ -730,13 +774,28 @@ public static partial class AutopilotSettingsFile
         new(GraphicsKey, OneOf(s => s.Graphics, (s, v) => s.Graphics = v), UiScaleAndGraphicsHelp) { AtStart = true },
     ];
 
-    /// <summary>The <c>[Settings]</c> keys, in the order a new file has them.</summary>
-    public static IReadOnlyList<string> SettingKeys { get; } = [.. SettingRows.Select(r => r.Key)];
+    // The [Settings] keys a new file has only their note of: a line is written where the value is not the default, or where the file has one already.
+    internal static IReadOnlyList<SettingRow> OptionalRows { get; } =
+    [
+        new(BuffBotWordKey, BotWord(s => s.BuffBotWord, (s, v) => s.BuffBotWord = v), BuffBotWordHelp) { AtStart = true },
+        new(CheaperSwingKey, Count(0, 100, "a percent", s => s.CheaperSwingPercent, (s, v) => s.CheaperSwingPercent = v), SwingHelp) { AtStart = true },
+        new(SwingSearchKey, Count(MinSwingSearchMetres, MaxSwingSearchMetres, "metres", s => s.SwingSearchMetres, (s, v) => s.SwingSearchMetres = v), SwingHelp) { AtStart = true },
+        new(PullRestStaminaKey, PercentOrOwn(s => s.PullRestStaminaPercent, (s, v) => s.PullRestStaminaPercent = v), PullRestHelp) { AtStart = true },
+        new(PullRestHealthKey, PercentOrOwn(s => s.PullRestHealthPercent, (s, v) => s.PullRestHealthPercent = v), PullRestHelp) { AtStart = true },
+        new(PullRestUntilKey, PercentOrOwn(s => s.PullRestUntilPercent, (s, v) => s.PullRestUntilPercent = v), PullRestHelp) { AtStart = true },
+        new(OwnBuffsKey, OnOff(s => s.OwnBuffs, (s, v) => s.OwnBuffs = v), OwnBuffsHelp) { AtStart = true },
+        new(FightGroupRuleKey, OnOff(s => s.FightGroupRule, (s, v) => s.FightGroupRule = v), FightGroupRuleHelp) { AtStart = true },
+    ];
+
+    private static readonly AutopilotSettings Defaults = new();
+
+    /// <summary>The <c>[Settings]</c> keys, in the order a new file has them, then those it has only the note of.</summary>
+    public static IReadOnlyList<string> SettingKeys { get; } = [.. SettingRows.Concat(OptionalRows).Select(r => r.Key)];
 
     /// <summary>The <c>[Display]</c> keys, in the order a new file has them.</summary>
     public static IReadOnlyList<string> DisplayKeys { get; } = [.. DisplayRows.Select(r => r.Key)];
 
-    private static readonly Dictionary<string, SettingRow> RowByKey = SettingRows.Concat(DisplayRows).ToDictionary(r => r.Key, StringComparer.Ordinal);
+    private static readonly Dictionary<string, SettingRow> RowByKey = SettingRows.Concat(OptionalRows).Concat(DisplayRows).ToDictionary(r => r.Key, StringComparer.Ordinal);
 
     private static SettingValue OnOff(Func<AutopilotSettings, bool> get, Action<AutopilotSettings, bool> set) => new(
         static (key, value) => value.ToLowerInvariant() is "on" or "off" ? (value.ToLowerInvariant(), default, string.Empty) : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of on | off"),
@@ -758,6 +817,20 @@ public static partial class AutopilotSettingsFile
         },
         s => Scenarios.ClimberLooks.WordOf(get(s)),
         (s, text) => set(s, Scenarios.ClimberLooks.Named(text, out _)));
+
+    // own, or any word the buff bot knows; canonical is the round's key.
+    private static SettingValue BotWord(Func<AutopilotSettings, BuffBot.BuffBotProfile?> get, Action<AutopilotSettings, BuffBot.BuffBotProfile?> set) => new(
+        static (key, value) => string.Equals(value, OwnWord, StringComparison.OrdinalIgnoreCase) ? (OwnWord, default, string.Empty)
+            : BuffBot.BuffBotWire.ProfileOf(value) is { } round ? (round.Key, default, string.Empty)
+            : (null, AutopilotSettingsProblemKind.NotAWord, $"{key} is one of {OwnWord} | {string.Join(" | ", BuffBot.BuffBotWire.Profiles.SelectMany(p => p.Words))}"),
+        s => get(s)?.Key ?? OwnWord,
+        (s, text) => set(s, text == OwnWord ? null : BuffBot.BuffBotWire.ProfileOf(text)));
+
+    // own, or a percent.
+    private static SettingValue PercentOrOwn(Func<AutopilotSettings, int?> get, Action<AutopilotSettings, int?> set) => new(
+        static (key, value) => string.Equals(value, OwnWord, StringComparison.OrdinalIgnoreCase) ? (OwnWord, default, string.Empty) : ReadCount(key, value, 1, 100, false, OwnWord + " or a percent"),
+        s => get(s) is { } n ? n.ToString(CultureInfo.InvariantCulture) : OwnWord,
+        (s, text) => set(s, text == OwnWord ? null : int.Parse(text, CultureInfo.InvariantCulture)));
 
     // A whole number, low to high; `what` names it in the problem's words.
     private static SettingValue Count(int low, int high, string what, Func<AutopilotSettings, int> get, Action<AutopilotSettings, int> set) => new(

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Data.CharacterCreation;
+using Lifestone.Net.Messages;
 using Lifestone.ServerTools;
 
 namespace Lifestone.Client.Session.Scenarios;
@@ -69,8 +70,18 @@ public sealed record CharacterItem(uint Guid, uint Wcid, int WeenieType, string 
     public IReadOnlyList<ItemRow> SentRows(uint sourceGuid, uint self) =>
         [.. Rows.Where(r => !NotSent.Contains((r.Kind, r.Id))).Select(r => r.Kind == ItemRowKind.Iid && r.Whole == sourceGuid ? r with { Whole = self } : r)];
 
+    /// <summary>
+    /// True for an item that lies in one of the seven pack slots and takes none of the main pack's item slots: a side pack, and an item with PropertyBool 81 RequiresBackpackSlot, a focus
+    /// (WorldObject.UseBackpackSlot, WorldObject_Properties.cs:2056 @95ef426d).
+    /// </summary>
+    public bool TakesPackSlot => IsPack || Rows.Any(r => r is { Kind: ItemRowKind.Bool, Id: 81, Whole: not 0 });
+
     /// <summary>The item's stack size (1 for an item that does not stack).</summary>
-    public int Stack => Rows.FirstOrDefault(r => r.Kind == ItemRowKind.Int && r.Id == StackSizeInt) is { Whole: > 0 } row ? (int)row.Whole : 1;
+    public int Stack => Math.Max(1, Int(StackSizeInt));
+
+    /// <summary>The value of the item's PropertyInt row <paramref name="id"/>, 0 when it has none.</summary>
+    /// <param name="id">The property.</param>
+    public int Int(ushort id) => (int)Rows.FirstOrDefault(r => r.Kind == ItemRowKind.Int && r.Id == id).Whole;
 }
 
 /// <summary>
@@ -123,6 +134,15 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
     /// <summary>When the file was saved (UTC, as the file writes it); empty for a sheet read from the read model.</summary>
     public string Saved { get; init; } = string.Empty;
 
+    /// <summary>The level the character was saved at (<c>source.level</c>): the sheet of a grown file is of another. 0 for a sheet read from the read model.</summary>
+    public int SavedLevel { get; init; }
+
+    /// <summary>For a grown file, the name of the file its character was saved in; empty for a file as saved.</summary>
+    public string SavedFile { get; init; } = string.Empty;
+
+    /// <summary>The kind the file names for its character (<c>source.playsAs</c>, the settings file's word); empty when it names none.</summary>
+    public string PlaysAs { get; init; } = string.Empty;
+
     /// <summary>The repository commit that wrote the file; empty for a sheet read from the read model.</summary>
     public string Commit { get; init; } = string.Empty;
 
@@ -136,6 +156,18 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
     /// </summary>
     /// <param name="json">The file's text.</param>
     public static DoraCopySheet Parse(string json)
+    {
+        try
+        {
+            return Read(json);
+        }
+        catch (InvalidOperationException e)
+        {
+            throw new FormatException("the character file has a value of another kind than its format has there: " + e.Message, e);
+        }
+    }
+
+    private static DoraCopySheet Read(string json)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -170,6 +202,9 @@ public sealed record DoraCopySheet(string Name, uint Guid, int Level, long Total
             Augmentations = Need(sheet, "augmentations").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt64()),
             Saved = Need(root, "saved").GetString() ?? string.Empty,
             Commit = source.TryGetProperty("commit", out var commit) ? commit.GetString() ?? string.Empty : string.Empty,
+            PlaysAs = source.TryGetProperty(DoraGrow.PlaysAs, out var kind) ? kind.GetString() ?? string.Empty : string.Empty,
+            SavedLevel = Need(source, "level").GetInt32(),
+            SavedFile = root.TryGetProperty(DoraGrow.Block, out var grown) && grown.TryGetProperty(DoraGrow.SavedFile, out var first) ? first.GetString() ?? string.Empty : string.Empty,
             CreatedWithBuffBot = root.TryGetProperty("load", out var load) && load.TryGetProperty("createdWithBuffBot", out var bot) && bot.GetBoolean(),
         };
 
@@ -305,34 +340,65 @@ public static class DoraCopy
     public static string AttributeName(uint id) =>
         CharacterBuild.AttributeNames.FirstOrDefault(a => a.Id == id).Name ?? string.Create(CultureInfo.InvariantCulture, $"attribute {id}");
 
-    /// <summary>The build file a copy is created with: the source's six innate attributes.</summary>
-    /// <param name="sheet">The source's sheet.</param>
-    public static CharacterBuild BuildOf(DoraCopySheet sheet)
+    /// <summary>The sheet as the rules that read a character take it (<see cref="SkillRules"/>), known and with no enchantment standing.</summary>
+    /// <param name="sheet">The sheet.</param>
+    internal static PlayerQualities QualitiesOf(DoraCopySheet sheet)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        var missing = CharacterBuild.AttributeNames.Where(a => sheet.Attributes.All(s => s.Id != a.Id)).Select(a => a.Name).ToArray();
+        var q = new PlayerQualities();
+        q.Ints[PlayerQualities.LevelProperty] = sheet.Level;
+        q.Int64s[PlayerQualities.TotalExperienceProperty] = sheet.TotalXp;
+        q.Int64s[PlayerQualities.AvailableExperienceProperty] = sheet.AvailableXp;
+        foreach (var a in sheet.Attributes)
+        {
+            q.Attributes[a.Id] = new AttributeDesc(a.Id, (uint)a.Ranks, a.Init, a.Spent);
+        }
+
+        foreach (var v in sheet.Vitals)
+        {
+            q.Vitals[v.Id] = new VitalDesc(v.Id, (uint)v.Ranks, 0, v.Spent, 0);
+        }
+
+        foreach (var s in sheet.Skills)
+        {
+            q.Skills[s.Id] = new SkillDesc(s.Id, (ushort)s.Ranks, 1, s.Class, s.Spent, s.Init, 0, 0);
+        }
+
+        return BuildGrowth.Known(q);
+    }
+
+    private static readonly uint[] Maximums = [MageTemplate.MaxHealth, MageTemplate.MaxStamina, MageTemplate.MaxMana];
+
+    /// <summary>The build file a copy is created with: the source's six innate attributes.</summary>
+    /// <param name="sheet">The source's sheet.</param>
+    /// <param name="role">The source's role, or null for a war mage.</param>
+    public static CharacterBuild BuildOf(DoraCopySheet sheet, CharacterRole? role = null)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        string[] missing = [.. CharacterBuild.AttributeNames.Where(a => sheet.Attributes.All(s => s.Id != a.Id)).Select(a => a.Name), .. Maximums.Where(v => sheet.Vitals.All(s => s.Id != v)).Select(VitalName)];
         if (missing.Length > 0)
         {
             throw new ArgumentException("the copy sheet of " + sheet.Name + " lacks " + string.Join(", ", missing));
         }
 
-        return new CharacterBuild("a copy of " + sheet.Name, sheet.Name, sheet.Attributes.ToDictionary(a => a.Id, a => a.Init));
+        return new CharacterBuild("a copy of " + sheet.Name, sheet.Name, sheet.Attributes.ToDictionary(a => a.Id, a => a.Init)) { Role = role ?? CharacterRole.WarMage };
     }
 
     /// <summary>
     /// The plan of a copy of <paramref name="sheet"/>. Throws by name for a source no build of hers can copy: an attribute ACE would not create, an augmentation or luminance (no verb grants one:
-    /// TODO(dora-copy-augmentations)), or a skill's class her creation cannot match (a specialisation is bought only at creation, and her creation is the climber's).
+    /// TODO(dora-copy-augmentations)), or a skill's class her creation cannot match (a specialisation is bought only at creation, and her creation is the source's role's).
     /// </summary>
     /// <param name="sheet">The source's sheet as last saved.</param>
-    /// <param name="creation">Her creation: the climber's (<see cref="DoraBuild.Intent"/> creates her with it).</param>
+    /// <param name="creation">Her creation: the one of the source's role (<see cref="DoraBuild.Intent"/> creates her with it).</param>
     /// <param name="attributeCredits">The heritage's attribute credits (the CharGen dat's).</param>
     /// <param name="groundKey">The ground of her run: its home town is her bind.</param>
-    public static DoraBuildPlan Plan(DoraCopySheet sheet, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, string groundKey)
+    /// <param name="role">The source's role, or null for a war mage.</param>
+    public static DoraBuildPlan Plan(DoraCopySheet sheet, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, string groundKey, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(creation);
         var c = CultureInfo.InvariantCulture;
-        var build = BuildOf(sheet);
+        var build = BuildOf(sheet, role);
         if (build.Invalid(attributeCredits) is { } why)
         {
             throw new ArgumentException($"{sheet.Name}'s innate attributes are not ones ACE would create: {why}");
@@ -344,17 +410,24 @@ public static class DoraCopy
             throw new ArgumentException($"TODO(dora-copy-augmentations): {sheet.Name} holds {string.Join(", ", augs.Select(a => string.Create(c, $"{a.Key} = {a.Value}")))}, and no verb grants an augmentation or luminance");
         }
 
+        if (creation.Paid.Where(p => sheet.Skills.All(s => s.Id != p.Skill)).Select(p => SkillName(p.Skill)).ToArray() is { Length: > 0 } lacks)
+        {
+            throw new ArgumentException($"the copy sheet of {sheet.Name} lacks {string.Join(", ", lacks)}, which her creation buys (a saved sheet holds every skill, the untrained ones too)");
+        }
+
+        // The kind decides the creation, so a file that names none may only have been read as the wrong kind's.
+        var unnamed = sheet.PlaysAs.Length > 0 ? string.Empty : $"; the file does not say what kind of character {sheet.Name} is (source.{DoraGrow.PlaysAs}), and it is read as {(role ?? CharacterRole.WarMage).Title}'s";
         foreach (var skill in sheet.Skills)
         {
             var created = creation.ClassOf(skill.Id);
             if (skill.Class == HeadlessCharacter.SpecializedSkill && created != HeadlessCharacter.SpecializedSkill)
             {
-                throw new ArgumentException($"TODO(dora-copy-specialise): {sheet.Name} has {SkillName(skill.Id)} specialised, and her creation does not specialise it (a specialisation is bought only at creation)");
+                throw new ArgumentException($"TODO(dora-copy-specialise): {sheet.Name} has {SkillName(skill.Id)} specialised, and her creation does not specialise it (a specialisation is bought only at creation){unnamed}");
             }
 
             if (created is { } cls && skill.Class < cls)
             {
-                throw new ArgumentException($"her creation {(cls == HeadlessCharacter.SpecializedSkill ? "specialises" : "trains")} {SkillName(skill.Id)}, which {sheet.Name} has {(skill.Class == HeadlessCharacter.TrainedSkill ? "trained" : "untrained")}");
+                throw new ArgumentException($"her creation {(cls == HeadlessCharacter.SpecializedSkill ? "specialises" : "trains")} {SkillName(skill.Id)}, which {sheet.Name} has {(skill.Class == HeadlessCharacter.TrainedSkill ? "trained" : "untrained")}{unnamed}");
             }
         }
 

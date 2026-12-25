@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 
 namespace Lifestone.Client.RetailUi.LifestonePanels;
@@ -145,7 +146,7 @@ public static class AutopilotHudModel
             var health = input.TargetHealth is > 0 and <= 1 and var share
                 ? string.Create(CultureInfo.InvariantCulture, $" ({Math.Max(1, Math.Round(share * 100))}%)") : string.Empty;
             var spell = input.SpellName is { Length: > 0 } cast ? " with " + cast : string.Empty;
-            lines.Add($"Fighting {Article(name)}{health}{spell}.");
+            lines.Add(input.ClosesIn ? AutopilotPlain.WalksUpTo(Article(name) + health) : $"Fighting {Article(name)}{health}{spell}.");
         }
 
         if (input.Attackers >= 2)

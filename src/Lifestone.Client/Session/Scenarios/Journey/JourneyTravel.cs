@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Navigation;
+using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
@@ -195,10 +196,11 @@ public sealed partial class JourneyTravel : IJourneyTravel
     /// <param name="log">The log.</param>
     /// <param name="homeLandblock">The lifestone's landblock (or the tied portal destination's).</param>
     /// <param name="spellId">The recall spell.</param>
-    public static RecallHome? RecallFor(IGameSessionView session, string? character, ILogSink log, uint homeLandblock = RecallHome.HoltburgLandblock, uint spellId = RecallHome.LifestoneRecallSpell)
+    /// <param name="notNow">Why /lifestone cannot be sent now, or null when it can (<see cref="RecallHome.HealthShort"/>).</param>
+    public static RecallHome? RecallFor(IGameSessionView session, string? character, ILogSink log, uint homeLandblock = RecallHome.HoltburgLandblock, uint spellId = RecallHome.LifestoneRecallSpell, Func<string?>? notNow = null)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (RecallHome.ForCharacter(session, character, log, homeLandblock, spellId) is { } named)
+        if (RecallHome.ForCharacter(session, character, log, homeLandblock, spellId, notNow) is { } named)
         {
             return named;
         }
@@ -304,7 +306,7 @@ public sealed partial class JourneyTravel : IJourneyTravel
                     return None(request);
                 }
 
-                var wayHome = _dungeon is null ? null : WayHomeRule.Choose(_dungeon, session.State.Self.Spellbook, Routes);
+                var wayHome = _dungeon is null ? null : WayHomeRule.Choose(_dungeon, session.State.Self.Spellbook, Routes, role: session.State.Policy.Role);
                 var near = session.State.Self.Position is { } stands && _dungeon is not null && WayHomeRule.StandsNear(_dungeon, stands.CellId);
                 if (wayHome is { Kind: WayHomeKind.Walk } && near)
                 {
@@ -337,7 +339,7 @@ public sealed partial class JourneyTravel : IJourneyTravel
                 }
 
                 _log.Info(LogCategory, $"journey travel: home by Lifestone Recall ({destination.Name})");
-                return new RecallLeg(this, RecallFor(session, _character, _log, homeLandblock), home: true, ground: null);
+                return new RecallLeg(this, RecallFor(session, _character, _log, homeLandblock, notNow: () => _facts.WayHomeShort?.Invoke(session)), home: true, ground: null);
 
             case TravelPurpose.Ground:
                 if (request.ObjectGuid == 0 && AlreadyThere(session, destination))
@@ -871,6 +873,9 @@ public sealed partial class JourneyTravel : IJourneyTravel
 
     private sealed class RunLeg(JourneyTravel owner, ITravelLeg inner, Func<IGameSessionView, string?>? arrival = null) : Leg
     {
+        private bool _begun;
+        private double _waitsSince = double.NaN;
+
         public override TravelMeans Means => TravelMeans.Run;
 
         public override string Fields => inner.Fields;
@@ -879,6 +884,12 @@ public sealed partial class JourneyTravel : IJourneyTravel
 
         public override TravelStatus Step(IGameSessionView session, double now)
         {
+            if (!_begun && HisSwingHolds(session))
+            {
+                return TravelStatus.Running;
+            }
+
+            _begun = true;
             var status = inner.Step(session, now);
             if (status == TravelStatus.Arrived && Failure is not null)
             {
@@ -910,6 +921,39 @@ public sealed partial class JourneyTravel : IJourneyTravel
         {
             Done = true;
             inner.Dispose();
+        }
+
+        /// <summary>
+        /// True while the server holds a melee target of his: its next swing would pull him back to it (<c>DoSwingMotion</c>, Player_Melee.cs 420-427 @95ef426d). Whoever left the fight has asked for its end, and the server answers when
+        /// the swing under way is over; with no answer the walk begins after the cancel's own bound.
+        /// </summary>
+        private bool HisSwingHolds(IGameSessionView session)
+        {
+            if (session.State.Policy.Role.Attack != RoleAttack.Swing)
+            {
+                return false;
+            }
+
+            var (hold, now) = (SwingHold.Of(session), session.Clock.Now);
+            hold.Settle(now);
+            if (!hold.Held)
+            {
+                return false;
+            }
+
+            if (double.IsNaN(_waitsSince))
+            {
+                _waitsSince = now;
+                owner._log.Info(LogCategory, $"journey travel: the walk waits until the server lets go of 0x{hold.Target:X8}: his last fight's attack is not over yet");
+            }
+
+            if (now - _waitsSince < ActionPolicy.CancelAttackSeconds)
+            {
+                return true;
+            }
+
+            owner._log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"journey travel: the server did not let go of 0x{hold.Target:X8} in {ActionPolicy.CancelAttackSeconds:0} s: the walk begins under it"));
+            return false;
         }
     }
 }

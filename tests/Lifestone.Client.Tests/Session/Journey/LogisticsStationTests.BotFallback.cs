@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Net.Messages;
@@ -169,6 +170,30 @@ public sealed partial class LogisticsStationTests
         Assert.Null(run.Failure);
         Assert.Contains(trip.Lines, l => l.Contains("check after the visit", StringComparison.Ordinal)); // the check after names the failed stop and the lines down
         Assert.Equal(TravelPurpose.Ground, trip.Travel.Requests[^1].Purpose); // the way back to the ground without them
+    }
+
+    /// <summary>A character whose settings turn its own buffs off has no pass to put in the bot's place: none is asked of the owner, and no line of the trip says one ran.</summary>
+    [Fact]
+    public void A_swordsmans_failed_stop_at_the_bot_is_followed_by_no_pass_and_the_trip_goes_on()
+    {
+        var (trip, run, owner) = BotTrip();
+        trip.Vendor.State.Policy = Policies.Swordsman(ownBuffs: false);
+        foreach (var foci in GearKit.MageFociWcids)
+        {
+            trip.Own("Foci", foci, 0x80, 500); // the rig's sheet trains their schools: without them the check after the visit names a focus and not the bot
+        }
+
+        const string None = "no buff pass of its own: the settings file says own_buffs = off (m6-bot-fail-own-pass)";
+
+        Assert.Equal(ScenarioStatus.Succeeded, trip.Run(run));
+
+        Assert.Equal(0, owner.Passes);
+        Assert.Equal((false, false), Assert.Single(owner.Attempts));
+        Assert.Equal("failed:absent", Field(run.VerdictFields(), "bot"));
+        Assert.Single(trip.Lines, l => l.Contains("WARNING: logistics: the buff bot's stop failed (bot=", StringComparison.Ordinal) && l.EndsWith(") after 1 try: the trip goes on: " + None, StringComparison.Ordinal));
+        Assert.Single(trip.Lines, l => l.Contains("check after the visit: ", StringComparison.Ordinal) && l.Contains(", but the buff bot's stop failed (bot=", StringComparison.Ordinal) && l.EndsWith("): " + None, StringComparison.Ordinal));
+        Assert.DoesNotContain(trip.Lines, l => l.Contains("her own pass", StringComparison.Ordinal) || l.Contains("her lines of the bot's", StringComparison.Ordinal));
+        Assert.Equal(TravelPurpose.Ground, trip.Travel.Requests[^1].Purpose);
     }
 
     [Fact]

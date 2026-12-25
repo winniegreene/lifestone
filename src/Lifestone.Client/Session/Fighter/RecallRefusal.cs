@@ -48,6 +48,14 @@ public static class RecallRefusal
     /// <summary>The Action API's unpadded form of the components refusal (<c>(code 0x400)</c>).</summary>
     public const string ComponentsShortText = "0x400)";
 
+    /// <summary>YouHaveMovedTooFar: the player moved more than 8 m during the motion of /lifestone (Player_Location.cs:183-189 @95ef426d).</summary>
+    public const uint MovedTooFar = 0x0498;
+
+    /// <summary>What refused the /lifestone command, as the recall's refusals are kept: the line of a player with no sanctuary has no code and is the missing tie's.</summary>
+    /// <param name="outcome">The command's outcome.</param>
+    internal static uint OfCommand(Contracts.ActionOutcome outcome) =>
+        outcome.Detail?.Contains(Actions.Trackers.RecallTracker.NoSanctuaryLine, StringComparison.Ordinal) == true ? NoLifestoneTie : outcome.Code;
+
     /// <summary>What a code means to a recall.</summary>
     /// <param name="code">The WeenieError code, or 0.</param>
     public static RecallRefusalKind Of(uint code) => code switch
@@ -83,6 +91,8 @@ public static class RecallRefusal
         NoPortalTie => "YouMustLinkToPortalToRecall 0x04A3 (the character is tied to no portal; WorldObject_Magic.cs:1107-1111, WeenieError.cs:683)",
         0x04AD => "YouCannotRecallPortal 0x04AD (the tied portal's destination forbids recall; WorldObject_Magic.cs:1154, WeenieError.cs:730)",
         0x04CC => "YouHaveBeenInPKBattleTooRecently 0x04CC (the PK timer is active; WorldObject_Magic.cs:1054-1058, WeenieError.cs:834)",
+        MovedTooFar => "YouHaveMovedTooFar 0x0498 (over 8 m from where the motion began; Player_Location.cs:183-189)",
+        0x055D => "ExitTrainingAcademyToUseCommand 0x055D (Player_Location.cs:140-144)",
         Components => "YouDontHaveAllTheComponents 0x0400 (Player_Magic.cs:406)",
         0x0401 => "YouDontHaveEnoughManaToCast 0x0401 (Player_Magic.cs:583)",
         0x0402 => "YourSpellFizzled 0x0402 (Player_Magic.cs:918)",

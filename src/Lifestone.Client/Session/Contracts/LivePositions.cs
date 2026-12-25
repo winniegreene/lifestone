@@ -174,6 +174,20 @@ public sealed class LivePositions
         return (o.ItemType & CreatureItemType) != 0 ? At(o) : o.Position;
     }
 
+    /// <summary>The fastest a body runs, in metres a second: the run's 4 m/s at the rate of a Run skill from 800 up (ACE <c>MovementSystem.GetRunRate</c>).</summary>
+    public const float FastestRun = (float)(MovementSystem.SpecialRunRate * MotionInterpreter.RunAnimSpeed);
+
+    /// <summary>
+    /// Where the server has <paramref name="o"/>, for what the server decides by its own record, such as from where it swings: <see cref="At"/>, but its newest word while the body stands farther from that than anything runs in the
+    /// time since. A tusker that ran round the player at 16 m/s was drawn beside him with the server's report, a fifth of a second old, 11 m off (Dora's run d12-e, 2026-12-24 13:25:59Z).
+    /// </summary>
+    /// <param name="o">The object.</param>
+    public CellFrame? OnServer(WorldObject o)
+    {
+        var read = Read(o);
+        return read is { Source: LiveSource.Body, At: { } body, Report: { } word } && PositionFrames.Distance(in body, in word) > FastestRun * (_clock!.Now - o.PositionAt) ? word : read.At;
+    }
+
     /// <summary>
     /// M6 14: how long a place named in a movement order stands as the server's newest word when no position report has come since (Lifestone's own: a creature the server placed five seconds ago has had
     /// time to move a room; after that the body, or the report, answers as before).

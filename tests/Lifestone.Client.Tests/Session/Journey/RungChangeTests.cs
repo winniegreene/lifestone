@@ -2860,6 +2860,9 @@ internal sealed partial class RungRig
     /// <summary>The untargeted recall spells the server answers with a teleport (spell id to the landing).</summary>
     public Dictionary<uint, (uint Cell, Vector3 At)> RecallTo { get; } = [];
 
+    /// <summary>Where the server puts him at the end of /lifestone's motion, or null: it answers none.</summary>
+    public (uint Cell, Vector3 At)? CommandTo { get; set; }
+
     /// <summary>The session view the rig's stations and legs step over.</summary>
     public IGameSessionView Session => new View(R, Live);
 
@@ -2913,9 +2916,12 @@ internal sealed partial class RungRig
     /// <param name="maxSeconds">The bound.</param>
     /// <param name="dt">The step.</param>
     /// <param name="each">M6 14 entry recharge: called after each step (the test's world moves: an attacker arrives).</param>
+    /// <summary>The run <see cref="RunStation"/> steps now, for its <c>each</c>.</summary>
+    public IStationRun? Running { get; private set; }
+
     public (IStationRun Run, ScenarioStatus Status) RunStation(IStation station, JourneyContext context, double maxSeconds = 600, double dt = 0.25, Action? each = null)
     {
-        var run = station.Start(context);
+        var run = Running = station.Start(context);
         var end = Now + maxSeconds;
         var status = ScenarioStatus.Running;
         while (status == ScenarioStatus.Running && Now < end)
@@ -3076,6 +3082,14 @@ internal sealed partial class RungRig
 
                         R.UseDone(NoComponents.Contains(spell) ? 0x0400u : 0u);
                     });
+                    break;
+                case FakeSendKind.TeleToLifestone:
+                    Events.Add("lifestone");
+                    if (CommandTo is { } sanctuary)
+                    {
+                        After(Lifestone.Client.Session.Vitals.RemedyTimes.Lifestone, () => Teleport(sanctuary.Cell, sanctuary.At));
+                    }
+
                     break;
                 case FakeSendKind.Tell:
                     KojiHears(send);

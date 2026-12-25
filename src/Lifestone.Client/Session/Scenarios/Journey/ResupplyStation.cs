@@ -1979,11 +1979,11 @@ public sealed partial class ResupplyRun : ShopLeg
 
     private Func<WorldObject, string?>? _scrollKeep;
 
-    /// <summary>M6 6 MG: the keep reason <see cref="ScrollKeepRule.Hook"/> gives <paramref name="item"/> over the live spellbook and skills for the ground's rung, or null (not a scroll, the book unread, or the rule does not keep it).</summary>
+    /// <summary>The keep reason <see cref="ScrollKeepRule.HookFor"/> gives <paramref name="item"/> on this ground, else the every-spell rule's (what it bought, was refused or wants), else the carried scroll's; null: sell it.</summary>
     internal string? ScrollKeepReason(WorldObject item) =>
-        (_scrollKeep ??= ScrollKeepRule.Hook(LadderLoader.WarMage, Context.Dungeon.Key, Context.Spells, () => S.State.Self.Spellbook, () => S.State.Self.Qualities, () => S.State.Policy.WarLadder, () => S.State.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(S.State).Covering, carry: false))(item)
+        (_scrollKeep ??= ScrollKeepRule.HookFor(() => S.State, Context.Dungeon.Key, Context.Spells, carry: false))(item)
         ?? EverySpellKeepReason(item)
-        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells); // M6 14 (the every-spell rule): its bought, refused and wanted scrolls are kept too
+        ?? CarriedScrolls.KeepReason(item, S.State.Self.Spellbook, S.State.Self.Qualities, Context.Spells);
 
     private string? SpellNameOf(uint id) => Context.Spells.TryGetValue(id, out var info) ? info.Name : null;
 

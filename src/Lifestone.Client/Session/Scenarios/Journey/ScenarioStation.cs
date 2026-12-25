@@ -45,7 +45,7 @@ public static class StationPreconditions
             return "stamina";
         }
 
-        if (Below(q, MageTemplate.MaxMana, needs.MinManaPercent))
+        if (state.Policy.Role.CastsInTheField && Below(q, MageTemplate.MaxMana, needs.MinManaPercent))
         {
             return "mana";
         }

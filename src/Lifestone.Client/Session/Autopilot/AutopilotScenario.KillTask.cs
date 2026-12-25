@@ -262,7 +262,7 @@ public sealed partial class AutopilotScenario
                 continue;
             }
 
-            if (steps == task.ArmSteps && RungOwner.KillTaskRefusal(_ladder ??= LadderLoader.WarMage, task.Ground, session.State.Self.Qualities.Level, out _, _options.GroundRules?.GatesIgnored == true, task.DailyOn && DailyGoAhead(task.Key)) is { } notYet)
+            if (steps == task.ArmSteps && RungOwner.KillTaskRefusal(_ladder ??= _options.RoleLadder, task.Ground, session.State.Self.Qualities.Level, out _, _options.GroundRules?.GatesIgnored == true, task.DailyOn && DailyGoAhead(task.Key)) is { } notYet)
             {
                 // M6 sprint (live 2026-11-18 20:07 UTC: a level 6 climber went to Lin through the Town Network to arm the Tusker Guard task, whose ground she could not enter for decades of levels): the arm waits until the
                 // task's own ground would let her in, by the rule its hunt reads (RungOwner.KillTaskRefusal: the ladder, the profile, the entry portal's level range, the fight's ground rule)

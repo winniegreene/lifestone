@@ -201,23 +201,37 @@ internal static class Blows
         if (wields.Distinct(StringComparer.Ordinal).Count() > 1)
         {
             var held = string.Join(", ", wields.GroupBy(w => w, StringComparer.Ordinal).OrderByDescending(g => g.Count()).Select(g => string.Create(CultureInfo.InvariantCulture, $"{g.Key} x{g.Count()}")));
-            notes.Add(string.Create(CultureInfo.InvariantCulture, $"its attacks are sampled over {spawns} spawns, each wielding what ACE rolled for it ({held}); her bolts, its health and its defences are the first spawn's (it wields {wields[0]})"));
+            var met = Swings.Wields(her) ? "his strikes meet the same spawns, and its health is the first one's" : $"her bolts, its health and its defences are the first spawn's (it wields {wields[0]})";
+            notes.Add(string.Create(CultureInfo.InvariantCulture, $"its attacks are sampled over {spawns} spawns, each wielding what ACE rolled for it ({held}); {met}"));
         }
 
         return new BlowReport(fightSeconds, fights, blows, [.. notes.Distinct(StringComparer.Ordinal)]);
     }
 
-    /// <summary>Fights <paramref name="first"/> to <paramref name="first"/> + <paramref name="fights"/> of the sample, on one spawn; returns the spell attacks dropped for want of mana.</summary>
-    private static int SampleSpawn(Creature monster, Player her, int first, int fights, double fightSeconds, bool applyDebuffs, List<Blow> blows, List<string> notes, ref int explained)
+    /// <summary>The creature in the fight mode it attacks in, in its weapon's stance.</summary>
+    public static void Ready(Creature monster)
     {
         if (monster.CombatTable == null)
         {
             monster.GetCombatTable();
         }
 
+        monster.SetCombatMode(monster.IsRanged ? CombatMode.Missile : CombatMode.Melee);
+    }
+
+    /// <summary>Whether the attacker stands behind her (<c>--behind</c>).</summary>
+    public static bool FromBehind { get; set; }
+
+    /// <summary>Fights <paramref name="first"/> to <paramref name="first"/> + <paramref name="fights"/> of the sample, on one spawn; returns the spell attacks dropped for want of mana.</summary>
+    private static int SampleSpawn(Creature monster, Player her, int first, int fights, double fightSeconds, bool applyDebuffs, List<Blow> blows, List<string> notes, ref int explained)
+    {
+        Ready(monster);
         monster.AttackTarget = her;
-        var ranged = monster.IsRanged;
-        monster.SetCombatMode(ranged ? CombatMode.Missile : CombatMode.Melee);
+        if (her.GetEquippedShield() is not null)
+        {
+            Swings.Face(her, monster, 0, FromBehind); // a shield counts only against an attacker in front of it (Creature_Combat.cs GetShieldMod)
+        }
+
         var stance = monster.CurrentMotionState.Stance;
         var magicDelay = monster.GetProperty(PropertyFloat.AiUseMagicDelay) ?? DefaultMagicDelay;
         var powerup = (float)(monster.PowerupTime ?? DefaultPowerupTime);

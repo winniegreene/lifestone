@@ -36,6 +36,9 @@ internal abstract partial class TravelLeg
         return OnHer(out guid, out name, out metres);
     }
 
+    private Func<string?>? _breaksOff;
+    private string? _brokenOff; // once is for good: on the edge the answer goes to and fro with each swing
+
     /// <summary>
     /// The fight-back of a leg standing still (the class's summary): the life check before, <see cref="FightBack"/>, the death check after a move (a death fails <c>died:&lt;leg&gt;:respawned=...</c>), and the retreat when the fight-back set
     /// it due (<c>retreat:&lt;leg&gt;:recall|walked-back</c>). It ends in peace.
@@ -43,15 +46,18 @@ internal abstract partial class TravelLeg
     /// <param name="leg">The leg's word in a failure's name (<c>enter</c>, <c>top-up</c>).</param>
     /// <param name="label">Where she stands, in words.</param>
     /// <param name="start">Where a retreat on foot walks back to, or null: where she stands.</param>
-    protected IEnumerable<ActionHandle?> FightBackStanding(string leg, string label, CellFrame? start)
+    /// <param name="leaving">The leg is a way out itself, so the fight-back never sets a retreat due.</param>
+    /// <param name="breaksOff">Asked as a way out's fight-back goes on: why it is broken off now, or null.</param>
+    protected IEnumerable<ActionHandle?> FightBackStanding(string leg, string label, CellFrame? start, bool leaving = false, Func<string?>? breaksOff = null)
     {
+        (_breaksOff, _brokenOff) = (breaksOff, null);
         StartAttackWatch();
         var life = ReadLife(leg, $"the fight-back at {label}");
         string? failure = null;
         var mark = TravelMark;
         var lastAlive = S.State.Self.Position;
         _fightOnly = null; // M6 14 run past: standing still, every attacker in reach is fought (M5 D88)
-        foreach (var h in Catching(FightBack(leg, retreating: false), f => failure = f))
+        foreach (var h in Catching(FightBack(leg, retreating: leaving), f => failure = f))
         {
             yield return h;
         }

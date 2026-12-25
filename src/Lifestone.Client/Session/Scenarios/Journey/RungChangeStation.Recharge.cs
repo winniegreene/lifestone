@@ -20,7 +20,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <list type="bullet">
 /// <item><b>The recharge goes by its rule</b> (<see cref="RechargeRule"/>): presses (Stamina to Mana Self, the levels the book holds and the pack pays, priced by the ladder's measured cast seconds and ACE's transfer and cost), the mana
 /// drinks (the pack's pick, under the floor or the ground's potion line), Revitalize Self and Stamina Potions; never a rest (the owner, 2026-11-23: she never sits or lies down to recharge), and a target none of them fills is gone on
-/// from. Its mana target is the ground's fullness bar (M6 7 AN). Its stamina target is the need of the fight behind the door (<c>Run.TargetsNow</c>). Every cast and drink is the Action API's, as automation, so the player's rules (the spell bar, the shortcut bar) hold for
+/// from. Its mana target is the ground's fullness bar (M6 7 AN). Its stamina target is the need of the fight behind the door (<c>Run.TargetsNow</c>). A role that casts nothing in the field lies down for the stamina its own rests stop at. Every cast and drink is the Action API's, as automation, so the player's rules (the spell bar, the shortcut bar) hold for
 /// it as for the fight.</item>
 /// <item><b>An attack is fought back, then the recharge runs again</b> (M5 D88): a creature heard attacking in reach, or the health falling, stops it; she stands, fights back by the walk's own rule
 /// (<see cref="TravelLeg.FightBackStanding"/>: its retreat and its death check included), and recharges again, at most <see cref="Skirmish.FightBackCap"/> times; the next attack fails the entry by name,
@@ -83,6 +83,16 @@ public sealed partial class RungChangeStation
         /// <inheritdoc />
         protected override void SayMove(string sentence) => Say(sentence);
 
+        /// <inheritdoc />
+        protected override void HomeWaits(string? sentence)
+        {
+            WorkedAt = S.Clock.Now;
+            if (sentence is not null)
+            {
+                Say(sentence);
+            }
+        }
+
         private readonly List<uint> _rechargeScratch = [];
         private RestPose? _rechargePoseMade;
 
@@ -126,9 +136,17 @@ public sealed partial class RungChangeStation
         private bool _pressSecondsNoted;
         private CellFrame? _runFrom; // where the last run leg began (a door's retreat on foot walks back there)
 
-        /// <summary>The recharge's targets as the ground's rule stands now (the class's summary), or null: the ground has no bar to fill to.</summary>
+        /// <summary>
+        /// The recharge's targets as the ground's rule stands now (the class's summary), or null: the ground has no bar to fill to. A role with rest lines of its own has them at every door: the stamina its rests stop at, and no mana, which
+        /// buys it nothing in there.
+        /// </summary>
         private (int Mana, int Stamina, int Drink, string Why)? RechargeTargets()
         {
+            if (S.State.Policy.PullRest is { } own)
+            {
+                return (0, own.UntilPercent, 0, string.Create(CultureInfo.InvariantCulture, $"the stamina his own rests stop at, {own.UntilPercent}%"));
+            }
+
             if (Context.Dungeon.PullRest is not { } ground)
             {
                 return null;
@@ -309,6 +327,12 @@ public sealed partial class RungChangeStation
                 var spent = S.Clock.Now - started - fightSeconds - (HeldSeconds - heldAt);
                 if (spent > PullRestRule.CapSeconds)
                 {
+                    if (!S.State.Policy.Role.CastsInTheField)
+                    {
+                        Log(string.Create(c, $"{act}: {now.Why} not met in {PullRestRule.CapSeconds:0} s of rest: stamina {stamina} of {staminaMax} (to {staminaTarget}): {goes}, and rests before a pull by the same lines"));
+                        break;
+                    }
+
                     _enterShort = string.Create(c, $"{now.Why} not met in {PullRestRule.CapSeconds:0} s of {(dance is null ? "recharging" : "dancing")}: mana {mana} of {manaMax} (to {manaTarget}), stamina {stamina} of {staminaMax} (to {staminaTarget})");
                     _rechargeFail = dance is null ? RechargeNotFull : WalkDanceNotFull;
                     break;
@@ -914,6 +938,7 @@ public sealed partial class RungChangeStation
                 RevitalizeCost = revitalize is null ? 0 : ManaConversionModel.ExpectedCost(GearCasts.ManaCeiling(revitalize, 0), revitalize.Power, conversion),
                 StaminaDrinkBoost = staminaDrink,
                 MayRest = RestPolicy.Applies(S.State) && RestPolicy.MayLieDown(S.State),
+                RestsOnly = !S.State.Policy.Role.CastsInTheField,
             };
         }
 

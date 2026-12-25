@@ -200,6 +200,25 @@ public sealed class CasterSwapTests
         Assert.DoesNotContain(t.Ops, o => o.StartsWith("unwield:", StringComparison.Ordinal) || o.StartsWith("wield:", StringComparison.Ordinal));
     }
 
+    /// <summary>ACE stays busy a moment past the UseDone of a scroll (<c>Scroll.cs</c> 118-124 @95ef426d): it answers the shield's take-off "You're too busy!" and refuses it with no reason of its own.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public void A_step_the_server_is_too_busy_for_goes_again_half_a_second_later_five_times_at_most(int answers, bool done)
+    {
+        var t = new C1bSwapRig(FighterTemplate.Melee) { BusyAnswers = answers };
+        var start = t.Now;
+
+        Assert.Equal(done ? SwapStatus.Done : SwapStatus.Failed, t.RunSwap(SwapDirection.In));
+
+        Assert.Equal(Enumerable.Repeat("busy:" + C6Names.BrawlerWeapon, answers), t.Ops.Take(answers));
+        Assert.Equal(done ? null : "swap:unwield-weapon", t.Swap!.Failure);
+        Assert.Equal(done, t.Swap.CasterWielded);
+        Assert.Equal(done ? 0 : (uint)EquipMask.MeleeWeapon, t.LocationOf(C1bSwapRig.WeaponGuid));
+        Assert.InRange(t.Now - start, Math.Min(answers, 5) * 0.5, double.PositiveInfinity);
+    }
+
     /// <summary>Frames of 0.05 s (the clock, the scripted ACE's answers, the Action API) until <paramref name="done"/> holds; false after <paramref name="maxSeconds"/>.</summary>
     private static bool Frames(C1bSwapRig t, Func<bool> done, double maxSeconds)
     {

@@ -2,6 +2,7 @@ using System.Globalization;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Magic;
@@ -17,7 +18,8 @@ namespace Lifestone.Client.Session.Vitals;
 /// <para>M6 14 the losing race, the killing blow (live ladder45 2026-11-16 23:07:43 UTC: four Shock Wave VI casts in 20 s each killed a Zefir outright, so no damage line came and her bolts read "not measured"): the killing blow writes
 /// no damage line, only the death line ACE sends the killer (GameEvent 0x01AD, <c>Creature.GetDeathMessage</c>, <c>Creature_Death.cs:58-80</c> @95ef426d: <c>Strings.GetDeathMessage</c>'s killer form with the victim's name). The
 /// vitals guard ties that line to her latest cast when it was War Magic (<see cref="TryKillingBolt"/>) and names its target, and notes it as a landed bolt of the target's known health before the blow (<see cref="NoteKill"/>): a lower
-/// bound of the bolt's damage, so still the safe side.</para> Engine-free; reading allocates only a kind's first count.
+/// bound of the bolt's damage, so still the safe side.</para>
+/// <para>A character that fights with a weapon is measured the same way: a swing stands where a bolt does (<see cref="BlowLog"/>).</para> Engine-free; reading allocates only a kind's first count.
 /// </summary>
 public sealed class KillRate
 {
@@ -55,6 +57,8 @@ public sealed class KillRate
     private int _hitNext;
     private long _actionsSeen = -1;
     private long _chatSeen = -1;
+    private long _blowsSeen = -1;
+    private Blow _blow = new(0, string.Empty, 0, false, double.NegativeInfinity);
 
     /// <summary>The rate of the spells of <paramref name="spells"/> (their schools say which are War Magic).</summary>
     /// <param name="spells">The SpellTable's spells.</param>
@@ -79,10 +83,12 @@ public sealed class KillRate
     /// <param name="actions">The Action API's log.</param>
     /// <param name="chat">The chat.</param>
     /// <param name="drainOwns">True for a resisting kind's name while the guard's drain at it is in flight, or null.</param>
-    public void Read(ActionLog actions, ChatLog chat, Func<string, bool>? drainOwns = null)
+    /// <param name="blows">The character's weapon blows, or null when the session has heard none (<see cref="ReadBlows"/>).</param>
+    public void Read(ActionLog actions, ChatLog chat, Func<string, bool>? drainOwns = null, BlowLog? blows = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(chat);
+        ReadBlows(blows);
         if (_actionsSeen < 0 || _chatSeen < 0)
         {
             (_actionsSeen, _chatSeen) = (actions.Total, chat.Total);
@@ -133,6 +139,39 @@ public sealed class KillRate
         }
 
         _chatSeen = chat.Total;
+    }
+
+    // A swing counts as a bolt does: each blow is one try, its seconds are the time since the blow before it on the same creature, and one the creature evaded is one it resisted. A pause longer than a try can take is no try's time,
+    // and nor is the way from one creature to the next.
+    private void ReadBlows(BlowLog? blows)
+    {
+        if (blows is null)
+        {
+            return;
+        }
+
+        for (_blowsSeen = _blowsSeen < 0 ? blows.Total : _blowsSeen; _blowsSeen < blows.Total; _blowsSeen++)
+        {
+            if (blows[_blowsSeen] is not { } blow)
+            {
+                continue;
+            }
+
+            if ((blow.Creature, blow.Name) == (_blow.Creature, _blow.Name) && blow.At - _blow.At <= MaxCastSeconds)
+            {
+                NoteCast(blow.At, blow.At - _blow.At);
+            }
+
+            _blow = blow;
+            if (blow.Landed)
+            {
+                NoteHit(blow.At, blow.Damage, blow.Name);
+            }
+            else
+            {
+                NoteResist(blow.Name);
+            }
+        }
     }
 
     /// <summary>One War Magic cast ended at <paramref name="at"/> after <paramref name="seconds"/> (cut to <see cref="MaxCastSeconds"/>).</summary>

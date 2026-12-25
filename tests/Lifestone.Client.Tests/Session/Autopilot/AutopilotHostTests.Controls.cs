@@ -123,6 +123,27 @@ public sealed partial class AutopilotHostTests
         failing.Host.Dispose();
     }
 
+    /// <summary>A failure's own text names stages and classes: the log keeps it, and the chat says the same in a player's words.</summary>
+    [Fact]
+    public void A_run_that_fails_says_why_in_the_chat_in_a_players_words()
+    {
+        const string raw = "scripted: TODO(m6-x) in the buff station";
+        Assert.NotNull(AutopilotPlain.Jargon(raw));
+        var rig = new Rig(output, Den, new AutopilotOptions());
+        rig.World.Factory.FailWith = spec => spec.Kind == StationKinds.Buff ? raw : null;
+        var chat = new List<string>();
+        rig.Host.ChatNotice += chat.Add;
+
+        rig.Host.Toggle(rig.View);
+        Assert.True(rig.RunUntil(() => rig.Host.Mode == AutopilotMode.Done));
+
+        var line = Assert.Single(chat.FindAll(static l => l.StartsWith("Lifestone:", StringComparison.Ordinal)));
+        Assert.Equal($"Lifestone: the autopilot stopped (failed: Autopilot could not recover from an error); the controls are yours. Type /auto to start it again.", line);
+        Assert.Null(AutopilotPlain.Jargon(line));
+        Assert.Contains(rig.World.Lines, l => l.Contains("the run ended by itself (failed: failed:", StringComparison.Ordinal) && l.Contains("TODO(", StringComparison.Ordinal));
+        rig.Host.Dispose();
+    }
+
     [Fact]
     public void M5_7_D145_the_kill_switch_and_a_disposed_dial_never_leave_the_keys_locked()
     {

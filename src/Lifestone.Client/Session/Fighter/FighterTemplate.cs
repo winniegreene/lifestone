@@ -77,7 +77,7 @@ public sealed class FighterTemplate
     /// Skill ids (ACE Skill enum; the 11.6096 SkillTable). Creature Enchantment and Life Magic are the two schools the
     /// Brawler and the Archer train after creation.
     /// </summary>
-    public const uint MeleeDefense = 6, MagicDefense = 15, Jump = 22, Loyalty = 36, Salvaging = 40, Healing = 21, ArcaneLore = 14, HeavyWeapons = 44, MissileWeapons = 47, CreatureEnchantment = 31, ItemEnchantment = 32, LifeMagic = 33, ManaConversion = 16;
+    public const uint MeleeDefense = 6, MagicDefense = 15, Jump = 22, Loyalty = 36, Salvaging = 40, Healing = 21, ArcaneLore = 14, HeavyWeapons = 44, MissileWeapons = 47, CreatureEnchantment = 31, ItemEnchantment = 32, LifeMagic = 33, ManaConversion = 16, Shield = 48;
 
     /// <summary>The Run skill's id (the run rate reads it; <c>MovementSystem.GetRunRate</c>).</summary>
     public const uint Run = 24;
@@ -534,6 +534,7 @@ public sealed class FighterTemplate
         MeleeDefense => "Melee Defense",
         Healing => "Healing",
         HeavyWeapons => "Heavy Weapons",
+        Shield => "Shield",
         MissileWeapons => "Missile Weapons",
         Run => "Run",
         CreatureEnchantment => "Creature Enchantment",

@@ -28,7 +28,7 @@ public sealed record PlateCrossingHer(double MaxHealth, double MagicDefense, Imm
     }
 
     /// <summary>
-    /// Her figures from her live qualities, read as <see cref="HerSheetLive.FromState"/> reads them: her maximum health, <see cref="DefenceRead.Of"/>'s Magic Defense, her protections and vulnerabilities under her natural
+    /// Her figures from her live qualities, read as <see cref="HerSheetLive.FromState"/> reads them: her maximum health, <see cref="DefenceRead.Of(PlayerQualities)"/>'s Magic Defense, her protections and vulnerabilities under her natural
     /// resistance (<see cref="FightLines.ResistanceMod"/>, <see cref="HerSheet.ResistanceOn"/>) and her health regeneration at the running stance (<see cref="VitalsPolicy.Regen"/>).
     /// </summary>
     /// <param name="q">Her qualities.</param>

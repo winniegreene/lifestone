@@ -30,10 +30,15 @@ public sealed partial class AutopilotScenario
     private readonly List<string> _homePassCasts = [];
     private bool _homeManaSkipped;
 
-    /// <summary>The home station's needs after the rule (see the class): <paramref name="needs"/> as they stand, or with no mana need when the pass would cast nothing.</summary>
+    /// <summary>The home station's needs after the rule (see the class): <paramref name="needs"/> as they stand, or with no mana need when the pass would cast nothing. No pass of a role that casts nothing in the field asks mana.</summary>
     private StationNeeds HomePassManaNeed(AutopilotState state, StationSpec spec, StationNeeds needs)
     {
         _homeManaSkipped = false;
+        if (spec.Kind == StationKinds.Buff && _session is { State.Policy.Role.CastsInTheField: false })
+        {
+            return needs with { MinManaPercent = 0 }; // its pass casts what the mana at hand pays for
+        }
+
         if (!HomePassManaSkips || state != AutopilotState.Buff || !ReferenceEquals(spec, BuffSpec) || needs.MinManaPercent <= 0 || _session is not { } session)
         {
             return needs;

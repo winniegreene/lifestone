@@ -56,6 +56,13 @@ public sealed class FightLegVerdictTests
     }
 
     [Fact]
+    public void A_kill_by_a_blow_without_damage_passes_and_changes_no_line()
+    {
+        Assert.True(FightLegVerdict.Compose(null, Good() with { DamageDealt = 0, SwingKills = 1 }).Ok);
+        Assert.Equal(FightLegVerdict.Compose(null, Good()).Line, FightLegVerdict.Compose(null, Good() with { SwingKills = 1 }).Line);
+    }
+
+    [Fact]
     public void Every_other_field_is_report_only()
     {
         var m = Good() with { SpellsCast = 0, Misses = 99, XpGained = 0, DamageTaken = 9_999, HitsTaken = 50, Evades = 0, Projectiles = 0, BsdMinFps = 1, FightSeconds = 9_000 };

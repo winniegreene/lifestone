@@ -30,7 +30,8 @@ public static class FociPlan
     /// <param name="heldOf">How many of a weenie the pack holds, side packs included.</param>
     /// <param name="refused">The foci a vendor refused this session (not tried again).</param>
     /// <param name="why">The decision in words, for the log.</param>
-    public static FocusNeed? Next(HuntingGround ground, ScrivenerCatalog catalog, PlayerQualities q, Func<uint, int> heldOf, IReadOnlySet<uint> refused, out string why)
+    /// <param name="role">What kind of climber the character is: its starter foci are bought back first; null: the war mage.</param>
+    public static FocusNeed? Next(HuntingGround ground, ScrivenerCatalog catalog, PlayerQualities q, Func<uint, int> heldOf, IReadOnlySet<uint> refused, out string why, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -39,7 +40,7 @@ public static class FociPlan
         ArgumentNullException.ThrowIfNull(refused);
         foreach (var focus in catalog.Foci)
         {
-            if (AccountFormula.MaskHolds(AccountFormula.StarterFoci, focus.School) && Buyable(focus, ground, q, heldOf, refused, out _) is { } back)
+            if ((role ?? CharacterRole.WarMage).StarterFoci.Contains(focus.School) && Buyable(focus, ground, q, heldOf, refused, out _) is { } back)
             {
                 why = string.Create(CultureInfo.InvariantCulture, $"{focus.Name} ({focus.Wcid}): a starter focus, not held, {focus.School} trained, sold by {back.Vendor.Name} for {back.Price}: bought back first");
                 return back with { Why = why };

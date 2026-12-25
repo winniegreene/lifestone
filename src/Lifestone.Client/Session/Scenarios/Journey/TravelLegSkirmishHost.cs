@@ -30,11 +30,17 @@ internal abstract partial class TravelLeg : ISkirmishHost
 
     void ISkirmishHost.Log(string text) => Log(text);
 
+    double ISkirmishHost.HeldSeconds => HeldSeconds;
+
     IEnumerable<ActionHandle?> ISkirmishHost.Until(Func<bool> done, double max) => Until(done, max);
 
     uint ISkirmishHost.RefusalSince(int mark) => RefusalSince(mark);
 
     IEnumerable<ActionHandle?> ISkirmishHost.MagicNow() => MagicNow();
+
+    IEnumerable<ActionHandle?> ISkirmishHost.FightStance() => FightStance();
+
+    void ISkirmishHost.Say(string sentence) => SayMove(sentence);
 
     IEnumerable<ActionHandle?> ISkirmishHost.PeaceNow() => PeaceNow();
 
@@ -58,6 +64,8 @@ internal abstract partial class TravelLeg : ISkirmishHost
     void ISkirmishHost.Leave(uint guid, string name, bool forRange, string why, double reach) => Leave(guid, name, forRange, why, reach);
 
     string ISkirmishHost.NewTarget(uint guid, string name) => PublishTarget(guid, name);
+
+    Autopilot.FightCause ISkirmishHost.StopsFor(uint guid) => _wake?.IsPullMember(guid) == true ? Autopilot.FightCause.InTheWay : Autopilot.FightCause.Attacked;
 
     string ISkirmishHost.LastAttackWord() => LastAttackWord();
 
@@ -88,4 +96,6 @@ internal abstract partial class TravelLeg : ISkirmishHost
     string? ISkirmishHost.GivesUp() => CrossingGivenUp();
 
     string? ISkirmishHost.EndsTheFight() => ArrivedInside() ?? PortalEndsFight();
+
+    string? ISkirmishHost.GoesHomeNow() => _brokenOff ??= _breaksOff?.Invoke();
 }

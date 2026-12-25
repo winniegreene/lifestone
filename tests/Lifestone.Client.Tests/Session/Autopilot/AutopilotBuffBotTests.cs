@@ -276,6 +276,27 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.Single(said, l => l.StartsWith("rating-pick: first-departure: waits:", StringComparison.Ordinal));
     }
 
+    /// <summary>A hunt ordered while her first departure waits for the start pick needs no pick: she sets off for its ground at once.</summary>
+    [Fact]
+    public void A_hunt_ordered_while_her_first_departure_waits_goes_at_once()
+    {
+        var w = AtHome(output);
+        _ = new Home(w);
+        var (asked, gate) = (0, new FirstPickGate());
+        gate.Arm(new Said([]), () => asked++);
+        var options = LevelUp with { FirstPick = gate };
+        var run = w.Autopilot(options);
+        w.Run(run, _ => asked > 0, 6000, _ => AnswerWieldsAndModes(w));
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.DenFight);
+
+        options.Leases.Arm(new HuntLease("h1", w.Ground.Key, new HuntUntil(HuntUntilKind.Kills, 10), DateTimeOffset.UnixEpoch));
+        var since = w.Now;
+        Assert.Equal(ScenarioStatus.Running, w.Run(run, _ => run.State != AutopilotState.KnownState, 6000, _ => AnswerWieldsAndModes(w)));
+
+        Assert.InRange(w.Now - since, 0, 1);
+        Assert.True(gate.Holding);
+    }
+
     /// <summary>The home stop's tries are her settings file's <c>tries_before_moving_on</c>, read from the state at each failed stop: 2 asks twice and 5 five times before her own pass runs.</summary>
     [Theory]
     [InlineData(2)]
@@ -778,17 +799,34 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         Assert.True(OptionCatalog.Registry.IsKnown("--autopilot-buff-bot-word"));
     }
 
+    private static JourneyFacts FactsOf(ApWorld w, AutopilotOptions options)
+    {
+        JourneyContext? made = null;
+        w.Prime = c => made = c;
+        _ = w.Autopilot(options);
+        return made!.Facts;
+    }
+
+    [Fact]
+    public void The_runs_facts_and_its_cover_are_the_round_of_the_characters_file_and_the_swordsmans_is_the_sword_round()
+    {
+        Assert.Same(BuffBotWire.All, FactsOf(AtHome(output), LevelUp with { CharacterPolicy = Policies.Climber() }).BuffBotProfile);
+        Assert.Same(BuffBotWire.Sword, FactsOf(AtHome(output), LevelUp with { CharacterPolicy = Policies.Swordsman() }).BuffBotProfile);
+        Assert.Same(BuffBotWire.Tusker, FactsOf(AtHome(output), LevelUpTusker with { CharacterPolicy = Policies.Swordsman() }).BuffBotProfile); // the command line's word over his
+
+        foreach (var (policy, round) in new[] { (Policies.Of("plays_as = climber", "buff_bot_word = tusker"), BuffBotWire.Tusker), (Policies.Swordsman(), BuffBotWire.Sword) })
+        {
+            var w = AtHome(output);
+            _ = new Home(w) { Casts = round };
+            var cover = BuffBotCover.For(w.Trip.Vendor.State);
+            w.Run(w.Autopilot(LevelUp with { CharacterPolicy = policy }), _ => cover.IsSet, 6000, _ => AnswerWieldsAndModes(w));
+            Assert.Equal((true, round), (cover.On, cover.Covering));
+        }
+    }
+
     [Fact]
     public void The_runs_facts_carry_the_options_profile_and_one_line_says_the_word()
     {
-        static JourneyFacts FactsOf(ApWorld w, AutopilotOptions options)
-        {
-            JourneyContext? made = null;
-            w.Prime = c => made = c;
-            _ = w.Autopilot(options);
-            return made!.Facts;
-        }
-
         Assert.Same(BuffBotWire.All, FactsOf(AtHome(output), LevelUp).BuffBotProfile); // what the trip's stop, the death's and the station with no word of its own read
         Assert.Same(BuffBotWire.Tusker, FactsOf(AtHome(output), LevelUpTusker).BuffBotProfile);
 

@@ -27,6 +27,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <param name="ManaFields">The fight's mana and rate fields (<c>FightScenario.ManaFields</c>, M5 1 F1: <c>level= mana_wait_max_s= mana_wait_s= kills_per_hour= kills_per_hour_burst=</c>, the cast tally's fields, <c>mana_presses= dances= dances_landed=</c>; report-only), printed at the end of the line, or null.</param>
 /// <param name="TourFields">The tour's fields (<c>FightScenario.TourFields</c>, M5 item 2 g6, D44: <c>storeys_visited= basement_entries= returns= slots_standing=</c>; report-only), printed after <paramref name="ManaFields"/>, or null.</param>
 /// <param name="LootFields">The loot step's fields (<c>FightScenario.LootFields</c>, M5 item 3 m2 and c2a: <c>loot=on|off looted= kept= loot_value=</c>; report-only), printed after <paramref name="TourFields"/>, or null.</param>
+/// <param name="SwingKills">The kills by a blow of his: the server sends no damage for it, so one is enough where <c>damage_dealt</c> is 0 (<see cref="FightTally.SwingKills"/>).</param>
 public readonly record struct FightLegMeasures(
     int Kills,
     long DamageDealt,
@@ -48,7 +49,8 @@ public readonly record struct FightLegMeasures(
     int WallHits = 0,
     string? ManaFields = null,
     string? TourFields = null,
-    string? LootFields = null);
+    string? LootFields = null,
+    int SwingKills = 0);
 
 /// <summary>
 /// The fight leg's verdict (<c>--login-check=bsd-fight</c>, M3 3.1 s0): composed from the scenario's failure (or null) and the measures, so it is built and tested without Godot. The line is
@@ -86,7 +88,7 @@ public static class FightLegVerdict
             problems.Add(string.Create(CultureInfo.InvariantCulture, $"kills={measures.Kills} (>= 1 expected)"));
         }
 
-        if (measures.DamageDealt <= 0)
+        if (measures.DamageDealt <= 0 && measures.SwingKills < 1)
         {
             problems.Add(string.Create(CultureInfo.InvariantCulture, $"damage_dealt={measures.DamageDealt} (> 0 expected)"));
         }

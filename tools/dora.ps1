@@ -12,10 +12,10 @@
     here visits the buff bot; a load whose source file asks him for buffs does the same, by tells from her own account, and never banks with him (the owner, 2026-12-10).
 
 .PARAMETER Level
-    The level she is built to (1 to the war mage's ladder's top).
+    The level she is built to, up to the top of the ladder of the kind her settings file names (plays_as). The host refuses a level with less experience than the Training Academy's exit gives.
 
 .PARAMETER Build
-    The build file (the dungeon fit's format); default: the model climber's starting attributes.
+    The build file (the dungeon fit's format); default: the starting attributes of the kind her settings file names (plays_as).
 
 .PARAMETER CopyOf
     A character's name: it is saved to a character file (tools\character-file.ps1 save: read-only SELECTs, cache\characters\<name>-<UTC stamp>.json) and that file is loaded as Dora, as -FromFile does (the owner, 2026-12-10;
@@ -26,8 +26,9 @@
     A character file (docs/character-file.md) to load as Dora: her level and experience, innate attributes, the experience on each attribute, vital and skill, her trained and specialised skills, her spellbook and none more, and every
     item of the file built from its property rows by the server mod's item build, in its pack and place, worn in its slot; what the file does not hold is cleared. The build's Done step compares her sheet and what she carries to the
     file field by field, and after the build the launcher reads her back from the shard and compares every item and every row to the file, naming each difference. Her settings file is written from the source's Autopilot-<name>.ini as
-    Autopilot-Dora-copy-<name>.ini (only the window changes, and the buff-bot lines are kept as the source has them, each logged; the game is not given --autopilot-buff-bot=off then, so she asks the bot for buffs as her source does,
-    never his bank; the owner, 2026-12-10), or, when the source has none, from her template (logged), with no buff bot. Implies -Fresh; refused with -Level, -Build, -SkipBuild and -Settings.
+    Autopilot-Dora-copy-<name>.ini (the window changes; its play keys, plays_as the first of them, are the source's but for cheat_free and banks_with_buff_bot, which are hers; and the buff-bot lines are kept as the source has them,
+    each logged; the game is not given --autopilot-buff-bot=off then, so she asks the bot for buffs as her source does, by its own word, never his bank; the owner, 2026-12-10), or, when the source has none, from her template (logged),
+    with no buff bot and the kind the character file names. Implies -Fresh; refused with -Level, -Build, -SkipBuild and -Settings. With -Plan the built headless host prints the whole plan of the file (--dora-plan), with no backend.
 
 .PARAMETER Account
     With -FromFile: the account the character is made on, dora (default) or test-tools. Another account than dora makes a new test character: -NewTestCharacter says that the owner gave the word.
@@ -142,7 +143,8 @@
     headless host or game by name (stale-build) before anything starts (docs/development.md, "The build stamp").
 
 .PARAMETER Plan
-    Prints the command lines and the refusals, and runs nothing.
+    Prints the command lines and the refusals, and starts neither her build nor the game. For a character file the headless host prints the whole plan too, or refuses the file by name (--dora-plan): it reads the file and
+    the dats and connects to nothing.
 
 .EXAMPLE
     pwsh -File tools\dora.ps1 -Level 40 -Hunt tusker-barracks -Plan
@@ -257,7 +259,7 @@ if ($LandGraph) {
 $profilesDir = Join-Path $repoRoot 'src\Lifestone.Client\Session\Grounds\profiles'
 # -CopyOf and -FromFile: one path. -CopyOf saves the source to a character file by read-only SELECTs (the backend's state is only read, never changed) and loads that file; -FromFile loads one already saved.
 $copy = $null   # the character file's object (Read-CharacterFile)
-$playTemplate = Join-Path $PSScriptRoot 'templates/Autopilot-Dora.ini'   # her first file: who she is (plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look); tests\Lifestone.Client.Tests pins it to AutopilotSettingsFile.FirstTestClimberText
+$playTemplate = Join-Path $PSScriptRoot 'templates/Autopilot-Dora.ini'   # her first file: who she is with no source (plays_as, cheat_free, banks_with_buff_bot, endurance_for_coordination, look); tests\Lifestone.Client.Tests pins it to AutopilotSettingsFile.FirstTestClimberText
 $copyNotes = [System.Collections.Generic.List[string]]::new()
 $copyJson = ''
 $finalName = $asName
@@ -265,14 +267,16 @@ $useBot = $false
 $readShard = $null
 if ($loading) {
     Import-Module (Join-Path $PSScriptRoot 'lib/Climb.psm1') -Force -DisableNameChecking
-    $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
-    Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
-    $cfg = Get-LsConfig
-    $readShard = { param($sql) Invoke-LsSql -Cfg $cfg -Cnf $cfg.AceCnf -Database 'ace_shard' -Sql $sql -AllowFailure -TimeoutSec 60 }
+    if ($CopyOf -or -not $isDora -or -not $Plan) { # the plan of a file for Dora reads no database
+        $runtime = Find-LifestoneServerRuntime -RepoRoot $repoRoot
+        Import-Module (Join-Path (Split-Path -Parent $runtime) 'lib/LifestoneServer.psm1') -Force -DisableNameChecking
+        $cfg = Get-LsConfig
+        $readShard = { param($sql) Invoke-LsSql -Cfg $cfg -Cnf $cfg.AceCnf -Database 'ace_shard' -Sql $sql -AllowFailure -TimeoutSec 60 }
+    }
     if ($CopyOf) {
         # Save: the whole of the source, read only, to the default file (cache\characters, never committed); then load that file.
         try { $sheet = Read-CharacterSheet -Name $CopyOf -Invoke $readShard } catch { Stop-Dora "-CopyOf ${CopyOf}: $($_.Exception.Message)" }
-        $savedFile = New-CharacterFile -Sheet $sheet -Commit ([string](& git -C $repoRoot rev-parse HEAD)).Trim()
+        $savedFile = New-CharacterFile -Sheet $sheet -Commit ([string](& git -C $repoRoot rev-parse HEAD)).Trim() -PlaysAs (Get-DoraSourceKind -Name $CopyOf -Folder (Get-ClimbUserDataFolder -RepoRoot $mainRoot))
         $FromFile = Get-CharacterFileDefaultPath -RepoRoot $repoRoot -Name $CopyOf
         $copyNotes.Add("copy: read $CopyOf from the shard's tables $((Get-CharacterFileTables) -join ', ') (SELECTs only)")
         if ($Plan) { $copy = (ConvertTo-CharacterFileJson -File $savedFile) | ConvertFrom-Json -AsHashtable -Depth 32; $copyNotes.Add("copy: -Plan: would save $CopyOf to $FromFile") }
@@ -303,21 +307,15 @@ if ($loading) {
     else { $copyNotes.Add("name: Dora, whom the build replaces (her old copy is deleted and purged once the new one is in the world)") }
     $copyJson = "cache/dora/$Tag/character.json"
     $safeName = ($sourceName -replace '[^A-Za-z0-9]', '-')
-    $sourceIni = Join-Path (Get-ClimbUserDataFolder -RepoRoot $mainRoot) "Autopilot-$sourceName.ini"
-    $fromSource = Test-Path -LiteralPath $sourceIni -PathType Leaf
-    if ($fromSource) { $iniText = Get-Content -LiteralPath $sourceIni -Raw; $iniLabel = $sourceName }
-    else { $iniText = Get-Content -LiteralPath $playTemplate -Raw; $iniLabel = 'her template'; $copyNotes.Add("copy settings: no settings file of $sourceName ($sourceIni): her template tools\templates\Autopilot-Dora.ini is used, with no buff bot") }
-    $copySettings = New-CharacterFileSettings -Text $iniText -Source $iniLabel
-    # She is Dora, not the source: her own play keys (the cheat-free guards off, no bank with the buff bot) replace the source's, whatever its file says.
-    try { $playKeys = Get-DoraPlayKeys -Template $playTemplate } catch { Stop-Dora $_.Exception.Message }
-    $copySettings.Text = Set-DoraPreferences -Text $copySettings.Text -Section 'Settings' -Values $playKeys
-    $copySettings.Changes = @($copySettings.Changes) + @($playKeys.Keys | ForEach-Object { "[Settings] $_ = $($playKeys[$_]) (her play keys, not the source's)" })
-    # The source was created in the buff bot's skill order unless its file turns him off (Get-ClimbCommands, tools\lib\Climb.psm1): the load is created the same way. A source with no file of its own has no bot.
-    $useBot = [bool]($fromSource -and $copySettings.BuffBot)
+    # She plays as the source does, and is still the test character: the cheat-free guards are off and she never banks with the buff bot, whatever the source's file says (New-DoraCopySettings, tools\lib\Dora.psm1).
+    try { $copySettings = New-DoraCopySettings -File $copy -Folder (Get-ClimbUserDataFolder -RepoRoot $mainRoot) -Template $playTemplate } catch { Stop-Dora $_.Exception.Message }
+    if (-not $copySettings.Found) { $copyNotes.Add("copy settings: no settings file of $sourceName ($($copySettings.Path)): her template tools\templates\Autopilot-Dora.ini is used, with no buff bot") }
+    # The source was created in the buff bot's skill order unless its file turns him off (Get-ClimbCommands, tools\lib\Climb.psm1): the load is created the same way.
+    $useBot = [bool]$copySettings.BuffBot
     $copyNotes.Add("copy: created in the $(if ($useBot) { 'buff bot''s' } else { 'no-bot' }) skill order, as $sourceName's file has buff_bot")
     $Settings = "Dora-copy-$safeName"
     $keptLines = @($copySettings.Changes | Where-Object { $_.Contains(' kept (') }).Count
-    $copyNotes.Add("copy settings: Autopilot-$Settings.ini from $iniLabel`: $($copySettings.Changes.Count - $keptLines) line(s) changed, $keptLines buff-bot line(s) kept")
+    $copyNotes.Add("copy settings: Autopilot-$Settings.ini from $($copySettings.Source)`: $($copySettings.Changes.Count - $keptLines) line(s) changed, $keptLines buff-bot line(s) kept")
     foreach ($change in $copySettings.Changes) { $copyNotes.Add("copy settings: $change") }
     # -Plan writes nothing in her user data: the file is read back from a scratch copy, which is then removed.
     $copySettingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$Settings.ini"
@@ -330,7 +328,7 @@ if ($Resolution -and $FullScreen) { Stop-Dora '-FullScreen draws at the screen''
 # Her settings file (docs/session.md section 220) beside her UserPreferences.ini: its [Settings] and [Display] decide where no switch of this launcher was given.
 $settingsPath = Join-Path (Split-Path -Parent (Get-DoraPreferencesPath -RepoRoot $repoRoot)) "Autopilot-$(if ($Settings) { $Settings } else { 'Dora' }).ini"
 if (-not $loading) {
-    # The game plays her by her file, and its level up job stops by name unless the file says plays_as = climber: her play keys are put there before it starts (her template when she has no file).
+    # The game plays her by her file, and its level up job stops by name when the file's plays_as names no ladder's kind: her play keys are put there before it starts (her template when she has no file).
     if ($Settings -and -not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) { Stop-Dora "-Settings $Settings`: no file $settingsPath (the game would write a first file in its place)" }
     try { $play = Set-DoraPlayKeys -Path $settingsPath -Template $playTemplate -PlanOnly:$Plan } catch { Stop-Dora $_.Exception.Message }
     foreach ($line in $play.Lines) { Write-Host "[dora] $line" }
@@ -383,7 +381,36 @@ if ($Record) {
     if ($ffmpegCheck.Problems.Count -gt 0) { Stop-Dora ($ffmpegCheck.Problems -join '; ') }
     Write-Host "[dora] record: on, the game window whose command line holds --autopilot-climber=Dora (looked for at most $recordWindowSeconds s from her first live picture) by ffmpeg gfxcapture into $recordFolder ($recordSegmentSeconds s segments), joined to $(Join-Path $outDir 'video.mp4') at the game's exit"
 }
-if ($Plan) { Write-Host '[dora] -Plan: nothing was started'; exit 0 }
+# The run's copy of a character file: the file itself, and the load's own block (the order of her creation, the names asked and given); the file on disk is never changed.
+function Set-DoraRunCopy([string] $Path) {
+    $runCopy = [ordered]@{}
+    foreach ($key in $copy.Keys) { $runCopy[$key] = $copy[$key] }
+    $runCopy['load'] = [ordered]@{ createdWithBuffBot = $useBot; asked = $asName; name = $finalName; account = $Account; file = $FromFile }
+    Set-Content -LiteralPath $Path -Value ($runCopy | ConvertTo-Json -Depth 32) -Encoding utf8NoBOM
+}
+$hostRead = ''
+if ($Plan -and $loading) {
+    # The whole plan of the file is the host's, which builds it: read from the files and the dats, or refused by name as the build would refuse it. A host that is not this checkout's is not asked.
+    Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
+    $stamp = Test-LifestoneBuildStamp -RepoRoot $repoRoot -Target 'headless'
+    if (-not $stamp.Ok -and -not $AllowStaleBuild) { Write-Host "[dora] host: its plan of the file is not printed: $($stamp.Refusal)" }
+    else {
+        $scratch = Join-Path ([IO.Path]::GetTempPath()) "lifestone-dora-plan-$PID"
+        New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+        Push-Location $repoRoot
+        try {
+            Set-DoraRunCopy -Path (Join-Path $scratch 'character.json')
+            Set-Content -LiteralPath (Join-Path $scratch "Autopilot-$Settings.ini") -Value $copySettings.Text -NoNewline -Encoding utf8NoBOM
+            $ask = @($commands.Build | ForEach-Object { if ($_ -like '--dora-file=*') { "--dora-file=$(Join-Path $scratch 'character.json')" } elseif ($_ -like '--settings-file=*') { "--settings-file=$(Join-Path $scratch "Autopilot-$Settings.ini")" } else { $_ } }) + '--dora-plan'
+            & dotnet @ask 2>&1 | ForEach-Object { Write-Host "[dora] host: $_" }
+            $hostExit = $LASTEXITCODE
+        }
+        finally { Pop-Location; Remove-Item -LiteralPath $scratch -Recurse -Force }
+        if ($hostExit -ne 0) { Stop-Dora "the host refuses the file (exit code $hostExit): its reason is above" }
+        $hostRead = ' but the headless host, which read the file offline and has ended'
+    }
+}
+if ($Plan) { Write-Host "[dora] -Plan: nothing was started$hostRead"; exit 0 }
 
 # Her build runs the headless host with --no-build and her test the game with -NoBuild, so each build in place must be this checkout's (docs/development.md, "The build stamp").
 Import-Module (Join-Path $PSScriptRoot 'lib/BuildStamp.psm1') -Force -DisableNameChecking
@@ -413,11 +440,7 @@ Write-Dora "[dora] start tag=$Tag level=$Level build=$(if ($copy) { "$finalName 
 foreach ($note in $commands.Notes) { Write-Dora "[dora] override: $note" }
 if ($copy) {
     foreach ($note in $copyNotes) { Write-Dora "[dora] $note" }
-    # The run's copy of the file: the file itself, and the load's own block (the order of her creation, the names asked and given); the file on disk is never changed.
-    $runCopy = [ordered]@{}
-    foreach ($key in $copy.Keys) { $runCopy[$key] = $copy[$key] }
-    $runCopy['load'] = [ordered]@{ createdWithBuffBot = $useBot; asked = $asName; name = $finalName; account = $Account; file = $FromFile }
-    Set-Content -LiteralPath (Join-Path $repoRoot $copyJson) -Value ($runCopy | ConvertTo-Json -Depth 32) -Encoding utf8NoBOM
+    Set-DoraRunCopy -Path (Join-Path $repoRoot $copyJson)
     Write-Dora "[dora] copy: the character file of $($copy['source']['name']) is $FromFile, run as $copyJson; the character is $finalName on the account $Account; her settings file is $settingsPath"
 }
 

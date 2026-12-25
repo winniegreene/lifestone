@@ -79,7 +79,7 @@ public sealed partial class FightScenario
             PressShare = PullRestRule.PressStaminaShare,
         };
         var d = PullRestSpells.Decide(in facts);
-        if (d.Why == PullRestSpells.SinglePress && PullRestHostileOwn(session, in here, rule, out _, out _))
+        if (d.Why == PullRestSpells.SinglePress && PullRestHostileOwn(session, in here, rule, out _, out _, out _))
         {
             SayHealShort(acting: false);
             return false;

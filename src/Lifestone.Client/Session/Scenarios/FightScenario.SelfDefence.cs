@@ -360,6 +360,61 @@ public sealed partial class FightScenario
         (swinger.LastAt, swinger.Heard, swinger.SwingAt, swinger.StruckAt, swinger.StruckClose) = (now, HeardSwing, now, now, true);
     }
 
+    /// <summary>
+    /// Makes the creatures the session heard attacking the player before this fight its attackers from the start. The fight hears only from its own start, so one that stands beside the player would be no attacker
+    /// until its next blow, and a fight with no target of its own would end first.
+    /// </summary>
+    private void TakeKnownAttackers(IGameSessionView session, double clock)
+    {
+        if (_options.DefendForgetSeconds <= 0)
+        {
+            return;
+        }
+
+        var board = ThreatBoard.For(session);
+        var known = new List<ThreatStander>();
+        board.Gather(session, new ThreatQuery(double.PositiveInfinity, _options.DefendForgetSeconds, ThreatHeard.Attacks, ThreatStanding.Attackers) { Skip = SetAside }, clock, known);
+        foreach (var it in known)
+        {
+            if (IsAttacker(it.Guid))
+            {
+                continue;
+            }
+
+            var heard = board.FindCreature(it.Guid);
+            var added = new Attacker(it.Guid, it.Name, it.HeardAt, heard?.LastHow ?? string.Empty);
+            if (heard is { SwingAt: var swungAt } && double.IsFinite(swungAt))
+            {
+                (added.SwingAt, added.StruckAt, added.StruckClose) = (swungAt, swungAt, true);
+            }
+
+            _attackers.Add(added);
+            _defenceLogged.Add(it.Guid);
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {it.Name} 0x{it.Guid:X8} attacked {clock - it.HeardAt:0.0} s before this fight began ({added.Heard}); fighting it before the targets"));
+        }
+    }
+
+    private bool _awaitsPlanLogged;
+
+    /// <summary>
+    /// True while the hunt's plan is still being made, for at most <see cref="FightOptions.DefendForgetSeconds"/> of the fight. A creature in reach began a fight with no plan, and while it stands there the next fight would begin at once.
+    /// </summary>
+    private bool AwaitsThePlan(double clock)
+    {
+        if (_options.HuntPlanPending?.Invoke() != true || clock - _fightStart > _options.DefendForgetSeconds)
+        {
+            return false;
+        }
+
+        if (!_awaitsPlanLogged)
+        {
+            _awaitsPlanLogged = true;
+            _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"hunt: the plan for {_ground.Key} is still being made and no creature attacks: the fight stands ready for one, {_options.DefendForgetSeconds:0.#} s at most"));
+        }
+
+        return true;
+    }
+
     /// <summary>The fight's own swing orders, read by <see cref="AttackerResolution.Resolve"/> without a copy.</summary>
     private readonly struct FightSwings(List<Attacker> attackers) : ISwingSource
     {
@@ -609,18 +664,22 @@ public sealed partial class FightScenario
             }
 
             var distance = p.ToGlobal().DistanceTo(origin);
-            if (!announce && ShotDropHoldsAt(a.Guid, clock, in here, in p))
+            if ((!announce || Swings(session)) && ShotDropHoldsAt(a.Guid, clock, in here, in p))
             {
                 continue; // the walk phase's check answers as the pick does: the pick leaves an attacker under a standing shot drop alone, so it drops no walk (DefenceDropsWalk)
             }
 
-            if (distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
+            var inReach = true;
+            if (Swings(session) ? SwingsAt(session, clock, a.Guid, in p, distance, out inReach)
+                : distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
             {
                 a.HoldSince = double.NaN;
                 if (announce)
                 {
                     _castableAttackers.Add((a.Guid, distance));
                 }
+
+                distance += inReach ? 0 : _range; // one he can swing at from where he stands comes before one he must walk to
 
                 if (distance < castDistance)
                 {
@@ -635,6 +694,7 @@ public sealed partial class FightScenario
 
         if (cast is not null)
         {
+            KeepThoseInReach(session, castDistance <= _range);
             guid = cast.Guid;
             return DefenceMove.Cast;
         }
@@ -685,7 +745,7 @@ public sealed partial class FightScenario
                 // M5 7 F15 (7-F5): an attacker the fight cannot cast at and will not walk to (a no-go cell, no line) is held for at most this long; then the profile's targets resume and it is not fought back at again.
                 _attackers.Remove(other);
                 _defenceDropped.Add(other.Guid);
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {other.Name} 0x{other.Guid:X8} could not be cast at for {_options.DefendHoldSeconds:0.#} s (no-go cell 0x{otherCell:X8}, no line); dropped, the targets resume"));
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"self-defence: {other.Name} 0x{other.Guid:X8} could not be {(Swings(session) ? "swung" : "cast")} at for {_options.DefendHoldSeconds:0.#} s (no-go cell 0x{otherCell:X8}, no line); dropped, the targets resume"));
                 guid = 0;
                 return DefenceMove.None;
             }
@@ -737,9 +797,10 @@ public sealed partial class FightScenario
 
         _stepSpots.Sort(static (a, b) => a.Me.CompareTo(b.Me));
         var swept = 0;
+        var near = _view is { } view && Swings(view) ? Fighter.SwingReach.StickyMetres : _range; // where he can fight it from: the server charges him at anything farther off, into its cell
         foreach (var (me, away, i) in _stepSpots)
         {
-            if (away > _range)
+            if (away > near)
             {
                 continue;
             }
@@ -751,7 +812,7 @@ public sealed partial class FightScenario
 
             swept++;
             var s = spots[i];
-            if (_options.IgnoreLine || LineIsClearTo(in s, in attacker))
+            if ((_options.IgnoreLine || LineIsClearTo(in s, in attacker)) && (_view is not { } seen || !Swings(seen) || Fighter.SwingHand.CarriedFrom(seen, in s, who.Guid, NoGoCells) == 0))
             {
                 spot = s;
                 note = string.Create(CultureInfo.InvariantCulture, $"a step to a spot with a line to {who.Name} 0x{who.Guid:X8} in the no-go cell 0x{cell:X8}: 0x{s.CellId:X8} [{s.Origin.X:0.#} {s.Origin.Y:0.#} {s.Origin.Z:0.#}], {me:0.#} m off, {away:0.#} m from it (the cast range {_range:0.#} m; step {who.Steps} of {MaxDefenceSteps})");
@@ -857,7 +918,7 @@ public sealed partial class FightScenario
     private bool DefenceLineSpot(IGameSessionView session, double clock, Attacker who, in CellFrame here, in CellFrame it)
     {
         (_walkToReady, _walkToSearched, _walkToNone) = (0, 0, string.Empty);
-        if (_walk is null || CrossingOwed(session, clock, out _) || who.WalksTo >= MaxDefenceWalksTo)
+        if (_walk is null || OnlyACasterDoes(session, "the step to a place with a line for a bolt") || CrossingOwed(session, clock, out _) || who.WalksTo >= MaxDefenceWalksTo)
         {
             return false; // no walk, the crossing's ground, or the bound spent: the life rule, then StartDefenceWalk names which
         }
@@ -1245,6 +1306,9 @@ public sealed partial class FightScenario
 
         return live;
     }
+
+    /// <summary>True when none of the creatures that attacked her in the fight is alive and heard lately; null while no fight is on.</summary>
+    public bool? NobodyOnHim(IGameSessionView session, double clock) => Stage == "fight" ? AttackersLive(session, clock) == 0 : null;
 
     /// <summary>The kill notice named the target: when the target was an attacker, the kill is a defended one (<c>defended=</c>).</summary>
     private void NoteDefenceKill(uint target)

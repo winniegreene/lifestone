@@ -1,0 +1,156 @@
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Net.Messages;
+
+namespace Lifestone.Client.Tests.Session.Fighter;
+
+/// <summary>The fights of a quest: what it hunts before the way out and on its walks, what a step kills, and what stands in the lane.</summary>
+public sealed partial class SwingFightBackTests
+{
+    private HuntScriptRig On(Func<HuntScriptRig, Quest> quest, Action<HuntScriptRig> ready) =>
+        _rig = HuntScriptRig.OnTheRoad((r, context) => new QuestRun(context, quest(r), JourneyPlans.FromHome, null), ready);
+
+    /// <summary>The walk of a quest whose dungeon is the floor he stands on.</summary>
+    private static Quest Hunts(HuntScriptRig r, int? holdBefore) => WalkQuest(r.Floors(30)) with
+    {
+        Hunt = new QuestHunt(HuntScriptRig.FloorCell >> 16, holdBefore, 60, "test"),
+    };
+
+    /// <summary>The same with a hand-in that falls 45 experience short of the next level: two kills of the rig's 30 each.</summary>
+    private static Quest Holds(HuntScriptRig r)
+    {
+        var q = r.Session.State.Self.Qualities;
+        var next = q.Level + 1;
+        return Hunts(r, holdBefore: 0) with
+        {
+            Ladder = new QuestLadder(q.Level, next, Once: false),
+            Experience = new QuestExperience((long)r.Table.CharacterLevelXpList[next] - q.TotalExperience - 45, QuestExperienceKind.Fixed, null, null, "test"),
+        };
+    }
+
+    [Fact]
+    public void A_hold_before_the_way_out_lasts_until_his_kills_pay_for_the_level()
+    {
+        using var rig = On(Holds, r =>
+        {
+            r.Session.UseStatTables(r.Table, null);
+            Slave(r, First, 1.5);
+            r.AttacksPlayer(First);
+            Slave(r, Second, 0, east: 22); // it does not come to him: the hold goes to it
+        });
+
+        Plays(rig, Host.Quest);
+
+        Assert.Equal(2, rig.Kills);
+        Assert.Equal(1, rig.LineCount("hold: check after: reached"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)] // a step that collects: he turns only to what he sees
+    public void A_walk_in_the_quests_dungeon_stops_for_a_creature_that_never_attacked_him(int? holdBefore)
+    {
+        using var rig = On(r => Hunts(r, holdBefore), r => Slave(r, First, 15, east: 10));
+
+        Plays(rig, Host.Quest);
+
+        Assert.Equal(1, rig.Kills);
+        Assert.True(rig.Logged("hunt: target Tusker Slave (0x80001001"), rig.Tail(60));
+    }
+
+    [Fact]
+    public void A_step_that_takes_a_thing_from_a_creature_kills_it_and_loots_it()
+    {
+        using var rig = On(
+            _ => QuestRig.Quest(
+                "test-take",
+                new QuestDone(null, "never said", null),
+                null,
+                QuestRig.Step(0, QuestStepKind.PickUp, "the bowl", target: new QuestThing(HuntScriptRig.TuskerSlave, "Tusker Slave"), item: new QuestThing(HuntScriptRig.BowlWcid, "Bowl"))),
+            r => Slave(r, First, 12));
+
+        Assert.True(rig.RunUntil(() => rig.Logged("quest_step: n=0 kind=pick-up what=the_bowl ok=yes"), 200), rig.Tail(60));
+        Clean(rig);
+
+        Assert.Equal(1, rig.Kills);
+        Assert.True(rig.Logged("the skirmish swings"), rig.Tail(60));
+        Assert.True(rig.Held(HuntScriptRig.BowlWcid, out _), rig.Tail(60));
+    }
+
+    /// <summary>A quest of one step, which hunts the ground he stands on for a bowl.</summary>
+    private static QuestRun HuntsForABowl(HuntScriptRig r, JourneyContext context, Action<FightScenario>? made = null) => new(
+        context,
+        QuestRig.Quest(
+            "test-hunt",
+            new QuestDone(null, "never said", null),
+            null,
+            QuestRig.Step(0, QuestStepKind.HuntUntil, "a bowl", item: new QuestThing(HuntScriptRig.BowlWcid, "Bowl")) with { Count = 1, Ground = "black-spawn-den-aluvian" }),
+        JourneyPlans.FromHome,
+        (spec, c) => new ScenarioStation(
+            spec.Name,
+            StationNeeds.None,
+            _ =>
+            {
+                var fight = new FightScenario(GearKit.Of([]), c.Spells, new BuffOptions(), JourneyStations.DenFightOptions(spec, new FightOptions(), []), new HuntScriptRig.ScriptWalk { Rig = r }, c.Log, endSession: false, stages: FightStages.Mode);
+                made?.Invoke(fight);
+                return fight;
+            },
+            s => ((FightScenario)s).VerdictFields(),
+            static (_, status) => status == ScenarioStatus.Succeeded).Start(c));
+
+    /// <summary>A kill task's step and a hunt's step hand the ground to the hunt (<see cref="FightScenario"/>), which swings for him by itself.</summary>
+    [Fact]
+    public void A_step_that_hunts_a_ground_is_the_hunts_own_fight()
+    {
+        FightScenario? fight = null;
+        using var rig = _rig = HuntScriptRig.OnTheRoad((r, context) => HuntsForABowl(r, context, made => fight = made), r => Slave(r, First, 12));
+
+        Assert.True(rig.RunUntil(() => rig.Logged("quest_step: n=0 kind=hunt-until what=a_bowl ok=yes"), 200), rig.Tail(60));
+        Clean(rig);
+
+        Assert.Equal((1, 1), (rig.Kills, fight!.Tally.Kills));
+        Assert.NotEmpty(rig.Attacks);
+        Assert.DoesNotContain(rig.Sends, s => s.Type is GameActionTypes.CastTargetedSpell or GameActionTypes.CastUntargetedSpell);
+    }
+
+    [Fact]
+    public void A_creature_in_the_lane_is_fought_and_the_same_walk_goes_on()
+    {
+        using var rig = On(r => WalkQuest(r.Floors(30)), r =>
+        {
+            Slave(r, First, 6);
+            r.Road.Refuses = walk => walk.Destination.Location.Name == "the far end" && r.Lives(First) ? $"npc-in-lane:0x{First:X8}" : null;
+        });
+
+        Plays(rig, Host.Quest);
+
+        Assert.Equal(1, rig.Kills);
+        Assert.True(rig.Logged("walk fight-back 1: check before: the walk to the far end is blocked by 'Tusker Slave'"), rig.Tail(60));
+    }
+
+    /// <summary>The player reads why he stops for a creature that never attacked him.</summary>
+    [Theory]
+    [InlineData(FightCause.TheQuest, "The quest asks for a Tusker Slave: ")]
+    [InlineData(FightCause.InTheWay, "A Tusker Slave stands in the way: ")]
+    [InlineData(FightCause.InSight, "Hunting on the quest's way, and a Tusker Slave is in sight: ")]
+    public void What_a_quest_stops_him_for_is_told_with_its_reason(FightCause reason, string why)
+    {
+        using var rig = On(
+            r => reason switch { FightCause.TheQuest => TakesABowl(r), FightCause.InTheWay => WalkQuest(r.Floors(30)), _ => Hunts(r, holdBefore: null) },
+            r =>
+            {
+                Slave(r, First, 6);
+                r.Road.Refuses = walk => reason == FightCause.InTheWay && walk.Destination.Location.Name == "the far end" && r.Lives(First) ? $"npc-in-lane:0x{First:X8}" : null;
+            });
+
+        Until(rig, () => rig.Swings > 0);
+
+        Assert.StartsWith(why, Told(rig), StringComparison.Ordinal);
+        Assert.Null(AutopilotPlain.Jargon(Told(rig)!));
+    }
+}

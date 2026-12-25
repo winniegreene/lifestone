@@ -30,8 +30,8 @@ internal sealed class GearBuffs
 
         var result = new GearBuffs(q.Copy());
         var rows = Active(q, now).ToList();
-        var profile = BuffProfiles.Climber;
-        var bar = LadderLoader.WarMage.PlanBuffChance;
+        var profile = state.Policy.Role.Buffs;
+        var bar = LadderLoader.For(state.Policy.Role).PlanBuffChance;
         Grow(state, profile.BuffOrder, spell, bar, rows, statsOnly: false);
         result.Qualities.Enchantments = [.. rows];
 
@@ -70,9 +70,7 @@ internal sealed class GearBuffs
                     continue;
                 }
 
-                var info = spell(level.Id)!;
-                var row = new EnchantmentDesc((ushort)level.Id, 1, (ushort)info.Category, 0, info.Power, 0, info.Duration,
-                    state.Self.Guid, 0, 0, 0, mod.Type, mod.Key, (float)mod.Value, 0, default);
+                var row = Row(level.Id, spell(level.Id)!, mod, state.Self.Guid);
                 if (!EnchantmentRules.TryClassify(in row, out var bucket)
                     || rows.Any(r => r.SpellCategory == row.SpellCategory && r.Bucket == bucket && r.PowerLevel >= row.PowerLevel))
                 {
@@ -85,6 +83,13 @@ internal sealed class GearBuffs
         }
         while (rows.Count != before);
     }
+
+    /// <summary>The registry's entry of a line's level on the character, or null when what it changes is not known.</summary>
+    internal static EnchantmentDesc? RowOf(ProfileLine line, ProfileSpell level, SpellInfo info, uint caster) =>
+        Effect(line, level) is { } mod && Row(level.Id, info, mod, caster) is var row && EnchantmentRules.TryClassify(in row, out var bucket) ? row with { Bucket = bucket } : null;
+
+    private static EnchantmentDesc Row(uint spell, SpellInfo info, BuffStatMod mod, uint caster) =>
+        new((ushort)spell, 1, (ushort)info.Category, 0, info.Power, 0, info.Duration, caster, 0, 0, 0, mod.Type, mod.Key, (float)mod.Value, 0, default);
 
     private static ProfileSpell? Best(GameState state, ProfileLine line, ImmutableArray<EnchantmentDesc> registry,
         Func<uint, SpellInfo?> spell, double bar)

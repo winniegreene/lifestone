@@ -593,7 +593,7 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         var metres = Vector2.Distance(her, group.Waker.Centre);
         var friends = group.Friends.Count == 0 ? "no friend wakes with it" : string.Join(", ", group.Friends.Select(f => string.Create(c, $"'{f.Creature.Name}' 0x{f.Creature.Guid:X8}")));
         var piece = whole is null ? string.Empty : $", a piece of the group of {whole}";
-        return string.Create(c, $"aggro: pull: she stops at the spot {spot.Why} and opens the fight on '{group.Waker.Name}' 0x{group.Waker.Guid:X8} {metres:0.0} m off with her bolt ({_reachWhy}); the group of {group.Count} ({friends}{piece}) is taken on her terms: {again.Why}; {plan.Groups.Count - 1} more group(s) ahead (M6 aggro reach, D145)");
+        return string.Create(c, $"aggro: pull: she stops at the spot {spot.Why} and opens the fight on '{group.Waker.Name}' 0x{group.Waker.Guid:X8} {metres:0.0} m off with {(S.State.Policy.Role.Attack == RoleAttack.Swing ? "his swings" : "her bolt")} ({_reachWhy}); the group of {group.Count} ({friends}{piece}) is taken on her terms: {again.Why}; {plan.Groups.Count - 1} more group(s) ahead (M6 aggro reach, D145)");
     }
 
     /// <summary>
@@ -916,11 +916,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
     /// <summary>
     /// Whether her bolt flies clear from a point of the route to a creature, swept as the fight-back's step for a line sweeps it (the session's shot check's world, <c>Skirmish.FindLineSpot</c>): the point placed on the outdoor ground,
     /// the creature where the shot check aims (the server's last report of it). Each answer is kept for the leg by the point and the creature's place to the metre. A point or a creature not read counts clear: the cast's own check
-    /// decides there. Null when the session has no physics world to sweep, or she is not outdoors.
+    /// decides there. Null when the session has no physics world to sweep, she is not outdoors, or her role swings: it walks up to what it opens on.
     /// </summary>
     private Func<WakePoint, WakeCreature, bool>? LineRead()
     {
-        if (S.Actions.Shots is not { } shots || shots.ReachWorld(S) is not { } world || host.WhereSheStands() is not { } here || !LandDefs.IsOutdoorCell(here.CellId))
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing || S.Actions.Shots is not { } shots || shots.ReachWorld(S) is not { } world || host.WhereSheStands() is not { } here || !LandDefs.IsOutdoorCell(here.CellId))
         {
             return null;
         }

@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
@@ -40,6 +41,9 @@ internal interface ISkirmishHost
     /// <param name="text">The line.</param>
     void Log(string text);
 
+    /// <summary>The seconds so far in which the host was held and not stepped (<see cref="IStationHeld"/>). They are no attacker's.</summary>
+    double HeldSeconds => 0;
+
     // ------------------------------------------------------------------ the host's hands
 
     /// <summary>Waits until <paramref name="done"/> holds or <paramref name="max"/> seconds passed (the host's clock, held seconds excluded).</summary>
@@ -54,8 +58,17 @@ internal interface ISkirmishHost
     /// <summary>To the magic mode.</summary>
     IEnumerable<ActionHandle?> MagicNow();
 
+    /// <summary>To the stance the character's role fights in (<see cref="RoleHands.FightMode"/>). The default is the magic mode.</summary>
+    IEnumerable<ActionHandle?> FightStance() => MagicNow();
+
     /// <summary>To peace.</summary>
     IEnumerable<ActionHandle?> PeaceNow();
+
+    /// <summary>A move of the fight in a player's words (<c>AutopilotPlain</c>), for a host that tells its moves (<see cref="IStationSays"/>). The default tells none.</summary>
+    /// <param name="sentence">The sentence.</param>
+    void Say(string sentence)
+    {
+    }
 
     /// <summary>Fails the host by name (throws).</summary>
     /// <param name="name">The failure's name.</param>
@@ -99,6 +112,9 @@ internal interface ISkirmishHost
     /// <param name="reach">Her reach it is fought again from.</param>
     void Leave(uint guid, string name, bool forRange, string why, double reach);
 
+    /// <summary>Why the host stops for the creature, for the sentence the player reads (<see cref="Autopilot.AutopilotPlain.StopsToFight"/>).</summary>
+    Autopilot.FightCause StopsFor(uint guid) => Autopilot.FightCause.Attacked;
+
     /// <summary>The words the target line carries when the target changes (the host publishes its health where it does).</summary>
     /// <param name="guid">The target.</param>
     /// <param name="name">Its name.</param>
@@ -128,6 +144,12 @@ internal interface ISkirmishHost
     /// <param name="why">Its reason's token.</param>
     /// <param name="detail">What was seen.</param>
     void RetreatDue(string why, string detail);
+
+    /// <summary>Why a way home begun now would not be over before the character's health is (<see cref="JourneyFacts.WayHomeShort"/>), or null. Then the fight-back's bound begins no retreat: the fight goes on.</summary>
+    string? WayHomeShort() => Context.Facts.WayHomeShort?.Invoke(Session);
+
+    /// <summary>A cell the walk may not enter: one of the dungeon ground it lies in.</summary>
+    bool MayNotEnter(uint cell) => JourneyGrounds.DungeonOf(cell, Context.Dungeon)?.IsNoGo(cell) == true;
 
     /// <summary>
     /// Asked when the fight-back is short of the mana for its cast at <paramref name="guid"/> and neither the dance under fire nor a spare drink makes it. No fight path leaves on a mana line (docs/autopilot-rules.md, "Staying
@@ -163,6 +185,9 @@ internal interface ISkirmishHost
 
     /// <summary>Asked before each cast: the words that end the fight-back under way now (the travel leg's portal run, docs/session.md section 196.6), or null: it goes on. None by default.</summary>
     string? EndsTheFight() => null;
+
+    /// <summary>Asked of a fight-back on a way out instead of <see cref="EndsTheFight"/>: why he breaks it off for the way home it stands in (<c>TravelLeg.RunHome</c>), or null: it goes on. None by default.</summary>
+    string? GoesHomeNow() => null;
 }
 
 /// <summary>How a step for a line ended (<see cref="ISkirmishHost.StepForLine"/>).</summary>

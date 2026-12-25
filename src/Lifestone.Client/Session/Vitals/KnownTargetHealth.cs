@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Vitals;
@@ -19,6 +20,7 @@ namespace Lifestone.Client.Session.Vitals;
 public sealed class KnownTargetHealth
 {
     private long _scanned;
+    private long _blows;
     private float? _report;
     private double _dealtAtReport;
 
@@ -30,9 +32,10 @@ public sealed class KnownTargetHealth
     /// <param name="magicDefence">Its Magic Defense (the facts).</param>
     /// <param name="source">Where the facts come from, in words.</param>
     /// <param name="chatMark">The chat's <c>Total</c> when it became the target.</param>
-    public KnownTargetHealth(uint guid, uint wcid, string name, int maxHealth, int magicDefence, string source, long chatMark)
+    /// <param name="blowMark">The <c>Total</c> of the session's blows (<see cref="BlowLog"/>) when it became the target.</param>
+    public KnownTargetHealth(uint guid, uint wcid, string name, int maxHealth, int magicDefence, string source, long chatMark, long blowMark = 0)
     {
-        (Guid, Wcid, Name, MaxHealth, MagicDefence, Source, _scanned) = (guid, wcid, name, maxHealth, magicDefence, source, chatMark);
+        (Guid, Wcid, Name, MaxHealth, MagicDefence, Source, _scanned, _blows) = (guid, wcid, name, maxHealth, magicDefence, source, chatMark, blowMark);
     }
 
     /// <summary>The target's guid.</summary>
@@ -73,6 +76,7 @@ public sealed class KnownTargetHealth
     public uint Health(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        ScanBlows(state);
         if (CountsLines)
         {
             Scan(state.Chat);
@@ -160,6 +164,24 @@ public sealed class KnownTargetHealth
             ? string.Create(CultureInfo.InvariantCulture, $"the server's report of {(_report ?? 0f) * MaxHealth:0} less the {DealtSinceReport:0} she dealt it since")
             : string.Create(CultureInfo.InvariantCulture, $"less the {Dealt:0} she dealt it in {Lines} line(s)");
         return string.Create(CultureInfo.InvariantCulture, $"'{Name}' 0x{Guid:X8} health {health} of {MaxHealth} ({Source}; {how}; the facts carry no health regeneration: none counted, TODO(m6-creature-regen))");
+    }
+
+    // A blow names its creature, so it counts for this one whether or not it is the fight-back's target.
+    private void ScanBlows(GameState state)
+    {
+        if (BlowLog.Of(state) is not { } log)
+        {
+            return;
+        }
+
+        for (; _blows < log.Total; _blows++)
+        {
+            if (log[_blows] is { } blow && blow.Creature == Guid)
+            {
+                Dealt += blow.Damage;
+                Lines++;
+            }
+        }
     }
 
     private void Scan(ChatLog chat)

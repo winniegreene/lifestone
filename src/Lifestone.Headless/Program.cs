@@ -269,6 +269,11 @@ internal static class Program
 
         options = options with { Session = automatedSession };
 
+        if (options.DoraGrow is not null || options.DoraPlan)
+        {
+            return DoraOffline(options, root, console, output);
+        }
+
         if (!Prepare(environment, console, out var runtime, out var pids, out var aceCommit))
         {
             return CouldNotStartExitCode;
@@ -504,11 +509,12 @@ internal static class Program
                 }
                 else if (options.Scenario == HeadlessScenario.ClimberCreate)
                 {
-                    // M6 D7: the climber's creation; the character is the account's climber (JourneyPlans.ClimberOn; the options refuse --character and --create-character), and the credits are read from the dats.
+                    // The climber's creation: the character is the account's climber (the options refuse --character and --create-character), and the credits are read from the dats.
                     // M6 item 14 S3: the credits are planned in the order of the buff bot's option (--autopilot-buff-bot, on by default), the order the level up job then trains by.
                     // Her attributes and look are her settings file's (endurance_for_coordination, look): the file is named by --settings-file, and a creation with none is refused (nothing is created from a guessed policy).
                     var creationPolicy = filePolicy ?? throw new ArgumentException("--scenario=climber-create reads her creation (endurance_for_coordination, look) from her settings file: give --settings-file");
-                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanFromDats(dats, options.Autopilot.BuffBot), log, climber: JourneyPlans.ClimberOn(options.Session.Account).Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.ClimberOrderLine(options.Autopilot.BuffBot));
+                    var climber = JourneyPlans.ClimberAt(options.Session.Account) ?? throw new ArgumentException($"--scenario=climber-create: no climber lives on this account ({JourneyPlans.ClimberAccounts}): nothing is made or deleted");
+                    scenario = new ClimberCreateScenario(HeadlessCharacter.RetailSkillClasses(dats), ClimberCreateScenario.PlanOf(creationPolicy.Role, dats, options.Autopilot.BuffBot), log, climber: climber.Character, policy: creationPolicy, orderLine: Lifestone.Client.Session.Mage.MageTemplate.OrderLine(creationPolicy.Role, options.Autopilot.BuffBot), start: options.ClimberRecreate ? ClimberStartKind.Recreate : ClimberStartKind.Create);
                 }
                 else if (options.Scenario is HeadlessScenario.BotCreate or HeadlessScenario.BotSpells)
                 {
@@ -859,64 +865,97 @@ internal static class Program
         return policy;
     }
 
-    /// <summary>M6 item 17 (closes TODO(m6-bank-kit-file)): the items the real bot's bank holds, from its notebook in the runtime folder (none when there is no notebook yet), so its kit leaves them in its main pack.</summary>
-    /// <summary>Dora's build scenario from the options: the build file (or the default), grown to the level from the dats, her sheets written under the checked sheet folder.</summary>
+    /// <summary>Dora's build scenario from the options (<see cref="DoraOrderOf"/>), her sheets written under the checked sheet folder.</summary>
     private static IScenario DoraBuildOf(HeadlessOptions options, string root, ServerRuntimePaths runtime, DatSet dats, ILogSink log, Lifestone.Client.Session.Mage.CharacterPolicy policy)
     {
-        var build = Lifestone.Client.Session.Scenarios.DoraBuild.DefaultFor(policy);
-        if (options.DoraBuildFile is { } file)
-        {
-            var path = Path.IsPathRooted(file) ? file : Path.Combine(root, file);
-            build = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(path));
-        }
-
         if (!OutputPaths.TryResolve(options.DoraSheetDir, root, out var sheets, out var problem))
         {
             throw new ArgumentException("--dora-sheet-dir: " + problem);
         }
 
-        var xp = XpTableData.Load(dats);
-        var ladder = Lifestone.Client.Session.Grounds.LadderLoader.WarMage;
-        var creation = ClimberCreateScenario.PlanFromDats(dats, buffBot: false);
-        Lifestone.Client.Session.Grounds.HuntingGround? hop = null;
+        var order = DoraOrderOf(options, root, dats, log, policy, out var hop);
+        foreach (var open in order.Open)
+        {
+            log.Warn(DoraBuild.LogCategory, "file: " + open);
+        }
+
+        Directory.CreateDirectory(sheets);
+        return new DoraBuildScenario(
+            order.Plan, XpTableData.Load(dats), order.Intent, SpellTableData.Load(dats).Spells, options.Buff with { AccountName = LoginName(runtime, options.Session.Account) }, order.Ground, log, options.FreshCharacter, hop,
+            (section, json) => File.WriteAllText(Path.Combine(sheets, section + ".json"), json));
+    }
+
+    /// <summary><c>--dora-grow</c> and <c>--dora-plan</c>: the part of her build that needs no backend. It reads files and the dats, writes the grown file, prints the plan and ends; a refusal is exit code 2.</summary>
+    private static int DoraOffline(HeadlessOptions options, string root, ILogSink console, TextWriter output)
+    {
+        try
+        {
+            using var dats = DatSet.Open(options.DatDirectory);
+            var settings = SettingsFile.FirstTestClimber();
+            var policy = options.SettingsFile is { } file ? SettingsFilePolicy(file, root, console, out settings) : Lifestone.Client.Session.Mage.CharacterPolicy.Of(settings);
+            if (options.DoraGrow is { } target)
+            {
+                if (!OutputPaths.TryResolve(target, root, out var to, out var problem))
+                {
+                    throw new ArgumentException("--dora-grow: " + problem);
+                }
+
+                var from = Path.Combine(root, options.DoraFile!);
+                var json = File.ReadAllText(from);
+                var grown = DoraGrow.Of(dats, settings, DoraCopySheet.Parse(json), options.DoraLevel);
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.WriteAllText(to, grown.Json(json, Path.GetFileName(from)));
+                output.WriteLine($"grown: {grown.Text(Path.GetFileName(from))}: {to}");
+                foreach (var open in grown.Open)
+                {
+                    console.Warn(DoraBuild.LogCategory, "grown: " + open);
+                }
+
+                options = options with { DoraFile = to };
+            }
+
+            if (options.DoraPlan)
+            {
+                foreach (var line in DoraOrderOf(options, root, dats, console, policy, out _).Lines(dats))
+                {
+                    output.WriteLine("plan: " + line);
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or JsonException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            console.Error("headless", "--scenario=dora-build: refused: " + e.Message);
+            return CouldNotStartExitCode;
+        }
+    }
+
+    /// <summary>What Dora is built from, by the options: a build file, a character file or neither, at the level asked, of the role her settings file names (<paramref name="policy"/>). Reads files and the dats, never the backend.</summary>
+    private static DoraOrder DoraOrderOf(HeadlessOptions options, string root, DatSet dats, ILogSink log, Lifestone.Client.Session.Mage.CharacterPolicy policy, out Lifestone.Client.Session.Grounds.HuntingGround? hop)
+    {
+        string Read(string file) => File.ReadAllText(Path.IsPathRooted(file) ? file : Path.Combine(root, file));
+        var build = options.DoraBuildFile is { } file ? Lifestone.Client.Session.Mage.CharacterBuild.Parse(Read(file)) : null;
+        hop = null;
         if (options.DoraHop is { } key)
         {
-            hop = Lifestone.Client.Session.Scenarios.DoraBuild.HopGround(key, DoraGroundFiles(options.DoraGroundsDir, root, key), out var noGround);
+            hop = DoraBuild.HopGround(key, DoraGroundFiles(options.DoraGroundsDir, root, key), out var noGround);
             if (hop is null)
             {
                 throw new ArgumentException("--dora-hop: " + noGround);
             }
 
-            log.Info(Lifestone.Client.Session.Scenarios.DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hop: the ground '{key}'{(options.DoraGroundsDir is { } dir ? $" (grounds folder '{dir}')" : string.Empty)}, arrival cell 0x{hop.Arrival.Cell:X8}"));
+            log.Info(DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hop: the ground '{key}'{(options.DoraGroundsDir is { } dir ? $" (grounds folder '{dir}')" : string.Empty)}, arrival cell 0x{hop.Arrival.Cell:X8}"));
         }
 
-        Lifestone.Client.Session.Scenarios.DoraCopySheet? copy = null;
+        DoraCopySheet? copy = null;
         if (options.DoraFile is { } characterFile)
         {
-            copy = Lifestone.Client.Session.Scenarios.DoraCopySheet.Parse(File.ReadAllText(Path.IsPathRooted(characterFile) ? characterFile : Path.Combine(root, characterFile)));
-            log.Info(Lifestone.Client.Session.Scenarios.DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"file: {copy.Name} (0x{copy.Guid:X8}) saved {copy.Saved} at commit {copy.Commit}: level {copy.Level}, {copy.Items.Count} items, loaded as {options.DoraCharacter}"));
-            if (copy.Level != options.DoraLevel)
-            {
-                throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-file: {copy.Name}'s sheet is level {copy.Level}, and --dora-level is {options.DoraLevel}"));
-            }
-
-            build = Lifestone.Client.Session.Scenarios.DoraCopy.BuildOf(copy);
-            // The source's creation order: a climber is created in the buff bot's order unless her settings file has it off (Get-ClimbCommands, tools/lib/Climb.psm1).
-            creation = ClimberCreateScenario.PlanFromDats(dats, buffBot: copy.CreatedWithBuffBot);
+            copy = DoraCopySheet.Parse(Read(characterFile));
+            log.Info(DoraBuild.LogCategory, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"file: {copy.Name} (0x{copy.Guid:X8}) saved {copy.Saved} at commit {copy.Commit}: level {copy.Level}, {copy.Items.Count} items, loaded as {options.DoraCharacter}"));
         }
 
-        // A hop starts her on its ground with no town on the way, so her supplies are that ground's lines: another ground's lines leave one of its own under its trip line, and the top-up sends her to town at once.
-        var ground = hop ?? Lifestone.Client.Session.Scenarios.DoraBuild.GroundFor(xp, ladder, build, options.DoraLevel, creation);
-        var attributeCredits = CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits;
-        var plan = copy is not null
-            ? Lifestone.Client.Session.Scenarios.DoraCopy.Plan(copy, creation, attributeCredits, ground.Key)
-            : Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, attributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
-        var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, options.DoraCharacter);
-
-        Directory.CreateDirectory(sheets);
-        return new DoraBuildScenario(
-            plan, xp, intent, SpellTableData.Load(dats).Spells, options.Buff with { AccountName = LoginName(runtime, options.Session.Account) }, ground, log, options.FreshCharacter, hop,
-            (section, json) => File.WriteAllText(Path.Combine(sheets, section + ".json"), json));
+        return DoraOrder.Of(dats, policy, options.DoraLevel, build, copy, hop, options.DoraCharacter);
     }
 
     /// <summary>The files of one ground's folder in <c>--dora-grounds-dir</c> (<c>&lt;key&gt;/&lt;key&gt;.json</c> and its proof, the layout of docs/session.md section 217.6); null when no folder was given. A folder that is not there throws by name.</summary>
@@ -937,6 +976,7 @@ internal static class Program
         return new(key, Text(".json"), Text(".proof.json"), Text(".travel.json"));
     }
 
+    /// <summary>M6 item 17 (closes TODO(m6-bank-kit-file)): the items the real bot's bank holds, from its notebook in the runtime folder (none when there is no notebook yet), so its kit leaves them in its main pack.</summary>
     private static IReadOnlySet<uint> BankedItems(ServerRuntimePaths runtime, ILogSink log)
     {
         var text = new BotFiles(Path.Combine(runtime.Folder, BotFiles.FolderName), log).LoadBank();

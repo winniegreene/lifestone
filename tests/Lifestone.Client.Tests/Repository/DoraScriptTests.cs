@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Tests.Repository;
 
@@ -125,6 +126,79 @@ public sealed class DoraScriptTests : IDisposable
         Assert.EndsWith("--settings-file=cache/slot/Autopilot-Dora.ini", build.Trim(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A loaded character plays as its source does: plays_as, endurance_for_coordination and look are the source's own, from its settings file, else the kind its character file names, else her template's; and the buff-bot lines, the round's word
+    /// among them, stay. cheat_free and banks_with_buff_bot are off whatever the source's file says. A source with no settings file has no buff bot.
+    /// </summary>
+    [Fact]
+    public void A_loaded_characters_settings_have_its_sources_kind_and_round_and_her_two_guards()
+    {
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Sword.ini"), "[Settings]\nplays_as = fighter\ncheat_free = on\nbanks_with_buff_bot = on\nendurance_for_coordination = off\nlook = none\nbuff_bot = on\nbuff_bot_word = sword\npick = report\n");
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Mage.ini"), "[Settings]\nplays_as = climber\ncheat_free = on\nbanks_with_buff_bot = on\nendurance_for_coordination = off\nlook = auburn-pigtails\nbuff_bot = on\n");
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Neither.ini"), "[Settings]\nplays_as = other\nbuff_bot = off\n");
+        var output = Pwsh("-Command", $$"""
+            $ErrorActionPreference = 'Stop'; Set-StrictMode -Version Latest
+            foreach ($m in '{{Module}}', '{{RepositoryFiles.PathOf("tools", "lib", "CharacterFile.psm1")}}', '{{RepositoryFiles.PathOf("tools", "lib", "AutopilotSettings.psm1")}}') { Import-Module $m -Force -DisableNameChecking }
+            foreach ($file in @{ source = @{ name = 'Sword' } }, @{ source = @{ name = 'Mage' } }, @{ source = @{ name = 'Neither' } }, @{ source = @{ name = 'None'; playsAs = 'fighter' } }, @{ source = @{ name = 'None' } }) {
+                $made = New-DoraCopySettings -File $file -Folder '{{_folder}}' -Template '{{RepositoryFiles.PathOf("tools", "templates", "Autopilot-Dora.ini")}}'
+                Set-Content -LiteralPath '{{Path.Combine(_folder, "made.ini")}}' -Value $made.Text -NoNewline
+                $keys = (Read-AutopilotSettingsFile -Path '{{Path.Combine(_folder, "made.ini")}}').Settings
+                $words = foreach ($k in 'plays_as', 'cheat_free', 'banks_with_buff_bot', 'endurance_for_coordination', 'look', 'buff_bot', 'buff_bot_word', 'pick') { if ($keys.ContainsKey($k)) { $keys[$k] } else { '-' } }
+                "$($file.source.name): $($words -join ' ') bot=$($made.BuffBot) found=$($made.Found)"
+                $made.Changes | ForEach-Object { "  $_" }
+            }
+            """).Output.ReplaceLineEndings("\n");
+
+        Assert.Contains("Sword: fighter off off off none on sword report bot=True found=True\n", output, StringComparison.Ordinal);
+        Assert.Contains("  [Settings] buff_bot_word = sword kept (the source's buff-bot line: she asks the bot as Sword does, never his bank; the owner, 2026-12-10)\n", output, StringComparison.Ordinal);
+        Assert.Contains("  [Settings] plays_as = fighter (as Sword's settings file has it)\n", output, StringComparison.Ordinal);
+        Assert.Contains("  [Settings] cheat_free = off (hers, not Sword's: the server mod builds no cheat-free character)\n", output, StringComparison.Ordinal);
+        Assert.Contains("  [Settings] banks_with_buff_bot = off (hers, not Sword's: a copy never banks with the buff bot)\n", output, StringComparison.Ordinal);
+        Assert.Contains("Mage: climber off off off auburn-pigtails on - - bot=True found=True\n", output, StringComparison.Ordinal);
+        Assert.Contains("Neither: climber off off on none off - - bot=False found=True\n", output, StringComparison.Ordinal); // other is no ladder's kind: her template's words
+        Assert.Contains("None: fighter off off on none off - rating bot=False found=False\n  ", output, StringComparison.Ordinal);
+        Assert.Contains("  [Settings] plays_as = fighter (as None's character file has it)\n", output, StringComparison.Ordinal);
+        Assert.Contains("None: climber off off on none off - rating bot=False found=False\n", output, StringComparison.Ordinal);
+        Assert.Contains("  [Settings] plays_as = climber (her template's: None names none)\n", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A save writes the kind its character's settings file names into the character file (<c>source.playsAs</c>), so a file taken to another place still says it. A character with no settings file, or of no ladder's kind, has none to write.
+    /// </summary>
+    [Fact]
+    public void A_saved_file_names_the_kind_its_characters_settings_file_names()
+    {
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Sword.ini"), "[Settings]\nplays_as = Fighter ; the sword\n");
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Mage.ini"), "[Settings]\nplays_as = climber\n");
+        File.WriteAllText(Path.Combine(_folder, "Autopilot-Neither.ini"), "[Settings]\nplays_as = other\n");
+        var output = Pwsh("-Command", $$"""
+            $ErrorActionPreference = 'Stop'; Set-StrictMode -Version Latest
+            foreach ($m in '{{Module}}', '{{RepositoryFiles.PathOf("tools", "lib", "CharacterFile.psm1")}}') { Import-Module $m -Force -DisableNameChecking }
+            foreach ($name in 'Sword', 'Mage', 'Neither', 'None') {
+                $file = New-CharacterFile -Sheet (ConvertFrom-CharacterFileRows -Rows "char`t100`t$name") -Commit 'abc' -PlaysAs (Get-DoraSourceKind -Name $name -Folder '{{_folder}}')
+                "$name`: $(($file.source.Keys | ForEach-Object { "$_=$($file.source[$_])" }) -join ' ')"
+            }
+            """).Output.ReplaceLineEndings("\n");
+        Assert.Contains("Sword: name=Sword guid=100 level=0 commit=abc playsAs=fighter\n", output, StringComparison.Ordinal);
+        Assert.Contains("Mage: name=Mage guid=100 level=0 commit=abc playsAs=climber\n", output, StringComparison.Ordinal);
+        Assert.Contains("Neither: name=Neither guid=100 level=0 commit=abc\n", output, StringComparison.Ordinal);
+        Assert.Contains("None: name=None guid=100 level=0 commit=abc\n", output, StringComparison.Ordinal);
+        Assert.All(["dora.ps1", "character-file.ps1"], script => Assert.Contains(" -PlaysAs (Get-DoraSourceKind -Name $", File.ReadAllText(RepositoryFiles.PathOf("tools", script)), StringComparison.Ordinal));
+    }
+
+    /// <summary>A settings file of hers that names a ladder's kind keeps it, so her build and her play are that kind's (<see cref="DoraOrder"/>); the other play keys are set as ever.</summary>
+    [Fact]
+    public void A_settings_file_of_hers_that_says_fighter_keeps_its_kind()
+    {
+        var path = Path.Combine(_folder, "Autopilot-Swordsman.ini");
+        File.WriteAllText(path, "[Settings]\nplays_as = fighter\ncheat_free = on\n");
+        var lines = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; (Set-DoraPlayKeys -Path '{path}' -Template '{RepositoryFiles.PathOf("tools", "templates", "Autopilot-Dora.ini")}').Lines").Output;
+        Assert.DoesNotContain("plays_as", lines, StringComparison.Ordinal);
+        Assert.Contains("play keys: cheat_free = on -> off", lines, StringComparison.Ordinal);
+        var read = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Parse(File.ReadAllText(path));
+        Assert.Equal((Lifestone.Client.Session.Autopilot.AutopilotPlaysAs.Fighter, false, false), (read.Settings.PlaysAs, read.Settings.CheatFree, read.Settings.BanksWithBuffBot));
+    }
+
     /// <summary>A generated ground's proof that she leaves only by Lifestone Recall is read for the launcher: its plates, empty for a proof without the field (docs/session.md section 217.4, "Leaving by recall").</summary>
     [Fact]
     public void A_ground_she_leaves_by_recall_names_its_plates()
@@ -177,6 +251,9 @@ public sealed class DoraScriptTests : IDisposable
     [InlineData("bound=yes bound_at=0xA9B4 tied=yes hop=x", "4 A9B40019", true, "bind: the shard holds no LinkedLifestone (position type 15)")] // the tie was said and not saved
     [InlineData("bound=yes bound_at=0xA9B4 tied=yes hop=x", "15 A9B40019", true, "bind: the shard holds no Sanctuary (position type 4)")]
     [InlineData("bound=yes bound_at=0xA9B4 tied=yes hop=x", "4 A9B40019;15 7D640013", true, "bind: her saved LinkedLifestone (position type 15) is in landblock 0x7D64, not 0xA9B4")] // an older tie elsewhere
+    [InlineData("bound=yes bound_at=0xA9B4 tied=on-foot hop=x", "4 A9B40019", true, "")] // a role that casts nothing in the field needs no tie to go home (DoraBuild.TiedOnFoot)
+    [InlineData("bound=yes bound_at=0xA9B4 tied=on-foot hop=x", "", true, "bind: the shard holds no Sanctuary (position type 4)")]
+    [InlineData("bound=yes bound_at=0xA9B4 tied=skipped hop=x", "4 A9B40019", true, "bind: the build hopped her on tied='skipped'")] // her book held no tie
     [InlineData("bound=no bound_at=0x0000 tied=no hop=none", "4 A9B40019", false, "bind: the build's verdict does not say bound=yes")]
     [InlineData("", "", false, "bind: the build's verdict does not say bound=yes")] // no verdict line was read
     public void The_builds_bind_is_checked_against_her_saved_lifestone_rows(string verdict, string rows, bool hop, string why)
@@ -384,7 +461,7 @@ public sealed class DoraScriptTests : IDisposable
         Assert.Contains("'auto-refused-0abe' is a generated ground that may not be hunted yet", Refusal("-Hunt", "auto-refused-0abe", "-GroundsDir", grounds, "-Hop"), StringComparison.Ordinal); // a hop does not pass a refused ground
     }
 
-    private static (int ExitCode, string Output) Pwsh(params string[] arguments)
+    internal static (int ExitCode, string Output) Pwsh(params string[] arguments)
     {
         foreach (var shell in new[] { "pwsh", "powershell" })
         {

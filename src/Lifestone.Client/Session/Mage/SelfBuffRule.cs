@@ -26,6 +26,9 @@ public enum SelfBuffMiss
 
     /// <summary>She lands it, but the pack is short of a component and no shop of her ground sells it.</summary>
     NoComponents,
+
+    /// <summary>The character casts no buffs of its own (<see cref="CharacterPolicy.NoOwnBuffs"/>), whatever the book and the skills say.</summary>
+    NoPass,
 }
 
 /// <summary>One line of the bot's profile, judged.</summary>
@@ -63,8 +66,8 @@ public sealed record SelfBuffVerdict(IReadOnlyList<SelfBuffLine> Lines, string? 
     /// <summary>The lines she does not cast at the bot's level, by name, in the profile's order.</summary>
     public IReadOnlyList<string> NotCovered => [.. Lines.Where(l => !l.Covered).Select(l => l.Bot.Line)];
 
-    /// <summary>The lines she does not cover, each with its reason.</summary>
-    public string Missing => string.Join("; ", Lines.Where(l => !l.Covered).Select(l => $"{l.Bot.Line} ({l.Bot.Spell}): {Token(l.Miss)}: {l.Why}"));
+    /// <summary>The lines she does not cover, each with its reason; the one reason of a character with no pass of its own is said once.</summary>
+    public string Missing => Lines.Count > 0 && Lines.All(l => l.Miss == SelfBuffMiss.NoPass) ? $"every line: {Token(SelfBuffMiss.NoPass)}: {Lines[0].Why}" : string.Join("; ", Lines.Where(l => !l.Covered).Select(l => $"{l.Bot.Line} ({l.Bot.Spell}): {Token(l.Miss)}: {l.Why}"));
 
     /// <summary>The token of a miss, for the log.</summary>
     /// <param name="miss">The miss.</param>
@@ -74,6 +77,7 @@ public sealed record SelfBuffVerdict(IReadOnlyList<SelfBuffLine> Lines, string? 
         SelfBuffMiss.LevelShort => "level-short",
         SelfBuffMiss.CannotLand => "cannot-land",
         SelfBuffMiss.NoComponents => "no-components",
+        SelfBuffMiss.NoPass => "no-pass",
         _ => "covered",
     };
 }
@@ -149,7 +153,7 @@ public static class SelfBuffRule
     /// <summary>
     /// The rule. For each of the bot's lines: her own pass's line of that name; a spell of it her book holds whose spell table row has the bot's spell's category and a level (ACE's <c>Spell.Level</c>,
     /// <see cref="SpellFormulaRules.AceSpellLevel"/>) at least the bot's; one of those whose cast chance on her own skill reaches the bar (ACE's <c>SkillCheck.GetMagicSkillChance</c>, <see cref="GearCasts.Chance"/>);
-    /// and one of those whose components the pack holds or a shop of her ground sells (<see cref="LevelFloor.ShortComponent"/>, ACE's <c>HasComponentsForSpell</c>).
+    /// and one of those whose components the pack holds or a shop of her ground sells (<see cref="LevelFloor.ShortComponent"/>, ACE's <c>HasComponentsForSpell</c>). A character with no pass of its own casts none.
     /// </summary>
     /// <param name="input">The reads.</param>
     public static SelfBuffVerdict Read(SelfBuffInput input)
@@ -199,6 +203,11 @@ public static class SelfBuffRule
     {
         var c = CultureInfo.InvariantCulture;
         var botLevel = SpellFormulaRules.AceSpellLevel(botInfo.Power);
+        if (input.State.Policy.NoOwnBuffs is { } noPass)
+        {
+            return new(bot, botLevel, SelfBuffMiss.NoPass, 0, noPass);
+        }
+
         var line = input.Her.LineNamed(bot.Line);
         if (line is null)
         {

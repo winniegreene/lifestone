@@ -136,6 +136,23 @@ internal static class World
             Saves.CheckFigures(her, sheet);
         }
 
+        Blows.FromBehind = options.Behind;
+        if (options.Behind)
+        {
+            Console.WriteLine($"--behind: AS IF every attacker stood behind {her.Name}, where no shield counts (Creature_Combat.cs GetShieldMod)");
+        }
+
+        if (options.Peace)
+        {
+            AceOffline.StandInPeace(her);
+            Console.WriteLine($"--peace: AS IF {her.Name} stood in peace mode: no shield and no weapon's bonus counts for what hits her (Creature_Combat.cs GetShieldMod, WorldObject_Weapon.cs GetWeaponMeleeDefenseModifier); her own swings or casts below are no answer");
+        }
+
+        if (her.GetEquippedMainHand() is null)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"TODO(fight-sim-swing-unarmed): {her.Name} has nothing in the main hand. ACE has such a player punch, or kick above power {Player.KickThreshold:0.00} (Player_Melee.cs GetSwingAnimation); no fist is played here, and what follows is a caster's report"));
+        }
+
         return her;
     }
 
@@ -144,7 +161,7 @@ internal static class World
 
         // dungeon-fit: a build grown to a level on the base (Build.Apply), after her caster and before the stand-in enchantments, the what-if sheet and the bars, so each stands on the build (its own buffs take every other off).
         var her = RestoreHer(options.Her, options.Wield, wear: options.Wear);
-        Console.WriteLine(Build.Apply(her, options.Build!, options.BuildLevel ?? her.Level ?? 1, options.BuildBaseBuffs));
+        Console.WriteLine(Build.Apply(her, options.Build!, options.BuildLevel ?? her.Level ?? 1, options.BuildBuffs));
         if (options.Enchant is not null)
         {
             Console.WriteLine(SetEnchantments(her, options.Enchant));

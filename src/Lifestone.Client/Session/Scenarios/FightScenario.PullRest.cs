@@ -43,6 +43,7 @@ public sealed partial class FightScenario
     private ActionHandle? _pullRestPending;
     private bool _pullRestRefusedLogged;
     private string? _pullRestCut;
+    private bool _pullRestCutLapseSaid;
     private double _pullRestStart = double.NaN;
     private double _pullRestLookAt;
     private double _pullRestAsideUntil = double.NegativeInfinity;
@@ -65,6 +66,7 @@ public sealed partial class FightScenario
     private double _stretchAt = double.NaN;
     private uint _stretchMana;
     private uint _stretchStamina;
+    private int _stretchLieDowns;
     private double _cycleAt = double.NaN;
     private uint _cycleMana;
     private double _cycleDownSeconds;
@@ -118,12 +120,26 @@ public sealed partial class FightScenario
     /// <summary>The verdict's <c>rest_s= rests_pull= rests_cut= rests_refused= rest_presses= rest_net=</c> (M6 7 AB, AD, report-only, D27: the optimizer's share of the time at rest).</summary>
     public string PullRestFields() => string.Create(CultureInfo.InvariantCulture, $"rest_s={PullRestSeconds:0} rests_pull={PullRests} rests_cut={PullRestsCut} rests_refused={PullRestsRefused} rest_presses={PullRestPressesSent} rest_net={PullRestPressNet} rest_s_per_kill={(_tally.Kills > 0 ? PullRestSeconds / _tally.Kills : 0):0.#}");
 
-    /// <summary>The gate at a <c>Choose</c> point with no attacker: true when a rest started (the phase is the rest's).</summary>
-    private bool PullRestBegins(IGameSessionView session, double clock, in CellFrame here)
+    /// <summary>
+    /// The gate at a <c>Choose</c> point with no attacker: true when a rest started (the phase is the rest's). With <paramref name="forGroup"/>, the pick has just left creatures alone that he may hold once he is rested: it is then due as soon
+    /// as he is short of where a rest ends.
+    /// </summary>
+    private bool PullRestBegins(IGameSessionView session, double clock, in CellFrame here, bool forGroup = false)
     {
         if (PullRule(session) is not { } rule)
         {
             return false;
+        }
+
+        if (forGroup)
+        {
+            rule = rule with { HealthPercent = rule.UntilPercent, StaminaPercent = rule.UntilPercent };
+        }
+
+        var casts = session.State.Policy.Role.CastsInTheField;
+        if (!casts)
+        {
+            Remedies(session, clock);
         }
 
         if (clock < _pullRestAsideUntil && (_pullRestCutKills < 0 || _pullRestCutKills == _tally.Kills))
@@ -140,18 +156,18 @@ public sealed partial class FightScenario
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         var input = new PullRestInput(mana, manaMax, health, healthMax, rule, _pullRestManaRate, stamina, staminaMax);
         var plan = PullRestRule.Decide(in input);
-        if (PullHealBegins(session, clock, rule, mana, manaMax, health, healthMax))
+        if (casts && PullHealBegins(session, clock, rule, mana, manaMax, health, healthMax))
         {
             return true; // Recheck the pull floor against the actual mana left after the heal.
         }
 
-        if ((rule.ToFloors || (ManaPotionRule.Carries(session.State) && ManaDrinks.Fits(session.State, _scratch))) && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
+        if (casts && (rule.ToFloors || (ManaPotionRule.Carries(session.State) && ManaDrinks.Fits(session.State, _scratch))) && PullPressBegins(session, clock, mana, manaMax, stamina, staminaMax))
         {
             SayHealShort(acting: true);
             return true; // M6 8 (the owner): Stamina to Mana first; the next Choose asks again
         }
 
-        if (PullSpellsBegin(session, clock, in here, rule, in plan, mana, manaMax, stamina, staminaMax))
+        if (casts && PullSpellsBegin(session, clock, in here, rule, in plan, mana, manaMax, stamina, staminaMax))
         {
             return true; // M6 rest dance (docs/session.md section 211): the mana short by spells where they beat the rest in seconds, no wait for the press share; the next Choose asks again (the heal, the pull)
         }
@@ -162,18 +178,23 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (ManaPotionRule.Carries(session.State) && mana < plan.ManaTarget && ManaDrinks.Fits(session.State, _scratch) && PullRestDrinkBegins(session, clock, mana, manaMax, in plan))
+        if (casts && ManaPotionRule.Carries(session.State) && mana < plan.ManaTarget && ManaDrinks.Fits(session.State, _scratch) && PullRestDrinkBegins(session, clock, mana, manaMax, in plan))
         {
             return true; // M6 8: the potion first; the next Choose asks again (another potion, the rest for what is still short, or the pull)
         }
 
         var standing = false;
-        if (PullRestHostile(session, in here, rule, out var what, out var hurtTarget))
+        if (PullRestHostile(session, in here, rule, out var what, out var hurtTarget, out var leftAlone))
         {
             if (rule.FullPercent > 0 && !hurtTarget)
             {
                 standing = true; // M6 7 AN (the owner): under the bar a creature in sight is no reason to pull: she waits, ready to answer it
                 _log.Info(LogCategory, $"rest: {what}: under the bar she does not pull: she waits on her feet, and only an attack ends the wait");
+            }
+            else if (leftAlone)
+            {
+                standing = true;
+                _log.Info(LogCategory, $"rest: {what}: he leaves it alone as he is now, and rests on his feet");
             }
             else
             {
@@ -200,7 +221,7 @@ public sealed partial class FightScenario
             LogCategory,
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), standing in peace, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
+                $"rest: begins before the next pull: {plan.Why}; on to mana {plan.ManaTarget}, stamina {plan.StaminaTarget}, health {plan.HealthTarget} (until {rule.UntilPercent}%, bar {rule.FullPercent}%), {InPeace(PullRestLies(session)).Words}, at {_pullRestManaRate:0.##} mana a second at most {plan.BoundSeconds:0} s; no attacker{(standing ? ", a creature in sight" : $", nothing in sight within {rule.AggroMetres:0.#} m")}"));
         _phase = Phase.PullRest;
         if (PullRestPressDue(session, clock) is >= 0 and var first)
         {
@@ -223,7 +244,7 @@ public sealed partial class FightScenario
     /// <summary>One step of the rest; allocation-free while it waits.</summary>
     private ScenarioStatus PullRestRun(IGameSessionView session, double clock)
     {
-        var rule = _ground.PullRest!;
+        var rule = RoleRestRule(session) ?? _ground.PullRest!;
         var q = session.State.Self.Qualities;
         switch (_pullRestStage)
         {
@@ -259,11 +280,13 @@ public sealed partial class FightScenario
 
             case PullRestStage.Resting:
                 // Every way out of the wait stands her first where she lies (RestPose, the rest policy's posture)
-                if (PullRestCutBy(session, clock, rule) is { } cut)
+                if ((PullRestCutHeld(session) ?? PullRestCutBy(session, clock, rule)) is { } cut)
                 {
+                    _pullRestCut = cut;
                     return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestCutNow(session, clock, q, cut);
                 }
 
+                PullRestCutLapsed();
                 q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMaxNow);
                 q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
                 q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
@@ -283,7 +306,17 @@ public sealed partial class FightScenario
                     return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestStand(session, q); // the magic mode, then the press (PullRestToMagic)
                 }
 
+                if (_pullRestStanding && PullRestPose.Down && PullRestPose.StandFirst(session.Actions, clock))
+                {
+                    return ScenarioStatus.Running; // a creature came in sight while he lay
+                }
+
                 PullRestPose.Step(session.State, session.Actions, clock, quiet: !_pullRestStanding);
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    Remedies(session, clock);
+                }
+
                 return ScenarioStatus.Running;
 
             case PullRestStage.ToMagic:
@@ -296,7 +329,7 @@ public sealed partial class FightScenario
                 if (!magic.Succeeded)
                 {
                     PullRestClose(clock, session);
-                    return Fail(session, "fight: the magic combat mode was not entered after the rest before a pull: " + Describe(magic));
+                    return Fail(session, $"fight: the {(session.State.Policy.Role.Attack == RoleAttack.Swing ? "melee" : "magic")} combat mode was not entered after the rest before a pull: " + Describe(magic));
                 }
 
                 if (_pullRestPressIndex >= 0)
@@ -469,7 +502,15 @@ public sealed partial class FightScenario
     /// <summary>The ground's rest rule as it stands now: the ground's own, or for the climber under the policy its lines (<see cref="PolicyPullRule"/>).</summary>
     private GroundPullRest? PullRule(IGameSessionView session) =>
         // Road encounters share the mana loop but have no ground or pre-pull reserve.
-        PolicyPullRule(session, _route?.Ground.PullRest);
+        RoleRestRule(session) ?? PolicyPullRule(session, _route?.Ground.PullRest);
+
+    /// <summary>
+    /// The rest of a role with lines of its own (<see cref="Mage.CharacterPolicy.PullRest"/>): its stamina and its health, no mana, on every ground. The ground still says how far off a creature may stand.
+    /// Null for a role without, and on the road, where no hunt chooses a pull.
+    /// </summary>
+    private GroundPullRest? RoleRestRule(IGameSessionView session) => session.State.Policy.PullRest is { } own && _route is { } route
+        ? new GroundPullRest(0, own.HealthPercent, own.UntilPercent, route.Ground.PullRest?.AggroMetres ?? DeathOptions.DefaultTripAggroMetres, own.StaminaPercent)
+        : null;
 
     /// <summary>
     /// M6 14: the stamina the rest before a pull begins under now (the rule as it stands, <see cref="PullRule"/>: the fullness bar's share, else the stamina's own), or 0 with no rule or no stamina line. The mana loop's press
@@ -570,13 +611,38 @@ public sealed partial class FightScenario
             return string.Create(CultureInfo.InvariantCulture, $"the health fell from {_pullRestHealthFrom} to {health}");
         }
 
-        if (_pullRestStanding || clock < _pullRestLookAt || session.State.Self.Position is not { } here)
+        if ((_pullRestStanding && rule.FullPercent > 0) || clock < _pullRestLookAt || session.State.Self.Position is not { } here)
         {
             return null; // M6 7 AN: a standing rest under the bar began with the creature in sight: only an attack ends it
         }
 
         _pullRestLookAt = clock + PullRestLookSeconds;
-        return PullRestHostile(session, in here, rule, out var what, out _) ? what : null;
+        if (!PullRestHostile(session, in here, rule, out var what, out _, out var leftAlone))
+        {
+            return null;
+        }
+
+        if (leftAlone && !_pullRestStanding)
+        {
+            _pullRestStanding = true;
+            _log.Info(LogCategory, $"rest: {what}: he leaves it alone as he is now, and rests on his feet");
+        }
+
+        return leftAlone ? null : what;
+    }
+
+    // What cut the rest holds until he is on his feet: getting up takes more steps than one, and what is in sight is looked for only every PullRestLookSeconds.
+    // A mage's does not (PullRestCutLapsed).
+    private string? PullRestCutHeld(IGameSessionView session) => session.State.Policy.Role.CastsInTheField ? null : _pullRestCut;
+
+    /// <summary>TODO(rest-cut-held): what cut a mage's rest lapses before she is on her feet, so she lies down and gets up in turn until an attack comes. Said once a run.</summary>
+    private void PullRestCutLapsed()
+    {
+        if (_pullRestCut is { } cut && !_pullRestCutLapseSaid)
+        {
+            _pullRestCutLapseSaid = true;
+            _log.Warn(LogCategory, $"rest: TODO(rest-cut-held): {cut} cut the rest, and does not any more before she is on her feet: she goes on resting");
+        }
     }
 
     /// <summary>A hit or a creature cut the rest: she stands (M5 D88) and the fight goes on; the rest stays aside for <see cref="PullRestCutAsideSeconds"/> or until the next kill.</summary>
@@ -605,7 +671,7 @@ public sealed partial class FightScenario
     private int PullRestPressDue(IGameSessionView session, double clock)
     {
         var q = session.State.Self.Qualities;
-        if (_danceCount == 0 || clock < _danceAsideUntil || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
+        if (!session.State.Policy.Role.CastsInTheField || _danceCount == 0 || clock < _danceAsideUntil || !q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMax) || !q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
         {
             return -1;
         }
@@ -707,19 +773,29 @@ public sealed partial class FightScenario
 
     private RestPose PullRestPose => _pullRestPoseMade ??= new RestPose(_log, LogCategory, "rest:");
 
+    // The rest policy's posture; on the feet beside a creature in sight
+    private bool PullRestLies(IGameSessionView session) => !_pullRestStanding && RestPolicy.PostureOf(session.State) == RestPosture.Lie;
+
+    // A posture's words, and ACE's factor on stamina and health in it
+    private static (string Words, double Factor) InPeace(bool lies) =>
+        lies ? ("lying down in peace", PullRestRule.HealthStance(RestPosture.Lie)) : ("standing in peace", PullRestRule.HealthStance(RestPosture.Stand));
+
     /// <summary>A stretch of the wait begins: one line, and its start is kept for the rates.</summary>
     private void PullRestStretchBegins(IGameSessionView session, double clock)
     {
         PullRestPose.Begin();
+        _stretchLieDowns = PullRestPose.LieDowns;
+        var lies = PullRestLies(session);
+        var (words, factor) = InPeace(lies);
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out _stretchMana, out var manaMax);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out _stretchStamina, out var staminaMax);
         q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
         _stretchAt = clock;
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(RestPolicy.PostureOf(session.State) == RestPosture.Lie ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE standing in peace: {VitalsPolicy.StaminaAtOne:0.##} stamina and {VitalsPolicy.HealthAtOne:0.##} health a second before her enchantments"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: waiting {(lies ? "lying down where nothing is in sight" : "on her feet")} in peace: mana {_stretchMana} of {manaMax}, stamina {_stretchStamina} of {staminaMax}, health {health} of {healthMax}; the rest policy's posture; ACE {words}: {VitalsPolicy.StaminaAtOne * factor:0.##} stamina and {VitalsPolicy.HealthAtOne * factor:0.##} health a second before her enchantments"));
     }
 
-    /// <summary>A stretch of the wait ends: one line with the seconds and the rates reached, set against ACE's standing rate.</summary>
+    /// <summary>A stretch of the wait ends: one line with the posture it was spent in, the seconds and the rates reached, set against ACE's rate in that posture.</summary>
     private void PullRestStretchEnds(IGameSessionView session, double clock)
     {
         if (double.IsNaN(_stretchAt))
@@ -730,11 +806,12 @@ public sealed partial class FightScenario
         var seconds = clock - _stretchAt;
         _stretchAt = double.NaN;
         _cycleDownSeconds += seconds;
+        var (words, factor) = InPeace(PullRestPose.LieDowns > _stretchLieDowns);
         var q = session.State.Self.Qualities;
         q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax);
         NoteRestStaminaRate(seconds, _stretchStamina, stamina, staminaMax); // M6 rest dance: the measured standing rate, against which the rest point weighs Revitalize Self
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: standing in peace, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {VitalsPolicy.StaminaAtOne:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rest: stretch: {words}, {seconds:0.#} s, stamina {_stretchStamina} -> {stamina} ({(seconds > 0 ? ((double)stamina - _stretchStamina) / seconds : 0):0.##} a second, ACE {VitalsPolicy.StaminaAtOne * factor:0.##} before Rejuvenation), mana {_stretchMana} -> {mana} ({(seconds > 0 ? ((double)mana - _stretchMana) / seconds : 0):0.##} a second)"));
     }
 
     /// <summary>
@@ -761,7 +838,7 @@ public sealed partial class FightScenario
             return false;
         }
 
-        if (PullRestHostile(session, in here, rule, out _, out var hurtTarget) && hurtTarget)
+        if (PullRestHostile(session, in here, rule, out _, out var hurtTarget, out _) && hurtTarget)
         {
             return false;
         }
@@ -775,10 +852,11 @@ public sealed partial class FightScenario
         return true;
     }
 
-    /// <summary>The magic mode again (a mode already there is read and not sent), and the rest's line once it is back; or, a press being due, the press.</summary>
+    /// <summary>The stance the role fights in again (one already there is read and not sent), and the rest's line once it is back; or, a press being due, the press.</summary>
     private ScenarioStatus PullRestToMagic(IGameSessionView session, PlayerQualities q)
     {
-        if (q.CombatMode == CombatModes.Magic)
+        var (mode, stance) = session.State.Policy.Role.Attack == RoleAttack.Swing ? (CombatModes.Melee, CombatMode.Melee) : (CombatModes.Magic, CombatMode.Magic);
+        if (q.CombatMode == mode)
         {
             if (_pullRestPressIndex >= 0)
             {
@@ -790,7 +868,7 @@ public sealed partial class FightScenario
             return ScenarioStatus.Running;
         }
 
-        _pullRestPending = session.Actions.SetCombatMode(CombatMode.Magic, ActionSource.Automation);
+        _pullRestPending = session.Actions.SetCombatMode(stance, ActionSource.Automation);
         _pullRestStage = PullRestStage.ToMagic;
         return ScenarioStatus.Running;
     }
@@ -853,10 +931,11 @@ public sealed partial class FightScenario
     /// True when a rest may not start or go on: the fight's own target is hurt, alive and in range (it comes for her), or a living target creature of the ground stands within <see cref="GroundPullRest.AggroMetres"/> with a clear line (a wall hides her:
     /// ACE's awareness looks for the player with a line, <c>Monster_Awareness.cs</c>).
     /// </summary>
-    private bool PullRestHostileOwn(IGameSessionView session, in CellFrame here, GroundPullRest rule, out string what, out bool hurtTarget)
+    private bool PullRestHostileOwn(IGameSessionView session, in CellFrame here, GroundPullRest rule, out string what, out bool hurtTarget, out bool leftAlone)
     {
         what = string.Empty;
         hurtTarget = false;
+        leftAlone = false; // true when he leaves alone every one in sight (FightScenario.GroupRule.cs)
         var objects = session.State.Objects;
         var origin = here.ToGlobal();
         if (_target != 0 && !_killed.Contains(_target) && !TargetGone(objects, _target) && objects.TryGet(_target, out var engaged) && engaged.Health is < 1f && StandsAt(session, engaged) is { } at && at.ToGlobal().DistanceTo(origin) <= _range)
@@ -877,10 +956,14 @@ public sealed partial class FightScenario
             if (d <= rule.AggroMetres && LineIsClear(session, in here, o.Guid))
             {
                 what = string.Create(CultureInfo.InvariantCulture, $"{o.Name ?? "creature"} 0x{o.Guid:X8} is in sight {d:0.#} m away");
-                return true;
+                leftAlone = LeavesAlone(session, o.Guid);
+                if (!leftAlone)
+                {
+                    return true;
+                }
             }
         }
 
-        return false;
+        return leftAlone;
     }
 }

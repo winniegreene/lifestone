@@ -21,13 +21,19 @@ internal sealed class AttackRig
     public const uint Over = 0x0036;
     public const uint AmmoSlot = 0x00800000;
 
-    private ushort _movement = 1;
+    private ushort _movement;
     private uint _event = 100;
     private byte _stack;
 
     public AttackRig()
+        : this(new WorldActionRig(), 1)
     {
-        W = new WorldActionRig();
+    }
+
+    /// <summary>The same server side for a character of another rig; its motions are numbered after <paramref name="movement"/>.</summary>
+    public AttackRig(WorldActionRig world, ushort movement)
+    {
+        (W, _movement) = (world, movement);
         _ = W.H.R.Reducer.Attack;
     }
 

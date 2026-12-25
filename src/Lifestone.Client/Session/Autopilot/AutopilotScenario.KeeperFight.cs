@@ -13,7 +13,7 @@ namespace Lifestone.Client.Session.Autopilot;
 /// pass in a fight and BB's keeper before a fight). In any state's keeper phase (<see cref="RunPhase.Vitals"/>, <see cref="RunPhase.Peace"/>) and any station's wait (<see cref="IStationWait"/>), on a ground, when a hit breaks the lull
 /// (<see cref="HostileWatch.Lull"/>: docs/autopilot-rules.md, "A lull means no hits"), the keeper stops at once (<see cref="VitalsKeeper.Halt"/>), she fights back (M5 D88) until the lull (<see cref="KeeperFightOver"/>), and the state resumes from its start
 /// (<see cref="KeeperResume()"/>). A creature that only stands near holds no state; one that hits her again is fought again. The trip's wait (<see cref="TripWaitsForLull"/>) and its urgent read (<see cref="TripUrgent"/>) ask the same lull.
-/// It stands down for what must not fight: the retreat's way home, the urgent recall, the recall before a stop, a death not yet handled, a scripted death (<see cref="GuardStandsDown"/>), the heal in place under the retreat line (the retreat rule decides),
+/// It stands down for what must not fight: the retreat's way home, the urgent recall, the recall before a stop, a death not yet handled, a scripted death (<see cref="GuardStandsDown"/>), a mage's heal in place under the retreat line (the retreat rule decides; his way home takes too long to be the answer to a hit),
 /// and a one-shot task, whose own fight-back is bounded (M6 6 FXM1: <see cref="TaskFightBackOver"/>; the task's stations fight back with their own legs). Every step is one line, <c>autopilot keeper:</c>.
 /// </summary>
 public sealed partial class AutopilotScenario
@@ -62,7 +62,7 @@ public sealed partial class AutopilotScenario
         hostile = string.Empty;
         if (_fightBackWait.Quiet(_hostiles, _clock)
             || _retreating || _urgentRecall || _finalStop is not null || _deathSeen || (_state == AutopilotState.Fight && _fightBack) || GuardStandsDown(_state, _unscripted, SawDeath(_deathTally))
-            || _options.Task.Kind != AutopilotTaskKind.Job || (_healOnly && UnderRetreatLine(session))
+            || _options.Task.Kind != AutopilotTaskKind.Job || (_healOnly && session.State.Policy.Role.CastsInTheField && UnderRetreatLine(session))
             || session.State.Self.Travel != SelfTravel.Present || Classify(session.State, _ground) != AutopilotPlace.Ground)
         {
             return false;
@@ -156,10 +156,12 @@ public sealed partial class AutopilotScenario
         return KeeperFight(session, hostile, Wait);
     }
 
+    private IStationWait? RunWait => (_run as IStationInner)?.Scenario as IStationWait ?? _run as IStationWait;
+
     /// <summary>The rule in a station's wait (<see cref="IStationWait"/>): the station ends by name and runs again from its start after the fight. Null: it does not wait, or nothing stands against it.</summary>
     private ScenarioStatus? StationWaitStands(IGameSessionView session)
     {
-        if (((_run as IStationInner)?.Scenario as IStationWait ?? _run as IStationWait)?.Waiting is not { } wait || !KeeperGivesWay(session, out var hostile))
+        if (RunWait is not { EndsForAttacker: false, Waiting: { } wait } || !KeeperGivesWay(session, out var hostile))
         {
             return null;
         }
@@ -205,7 +207,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool KeeperFightOver()
     {
-        if (_keeperBack is not { } back || _hostiles is null || !_fightBackWait.Quiet(_hostiles, _clock))
+        if (_keeperBack is not { } back || _hostiles is null || !_fightBackWait.Quiet(_hostiles, _clock) || FightBackGoesOn(back.State))
         {
             return false;
         }
@@ -489,6 +491,11 @@ public sealed partial class AutopilotScenario
     /// <param name="manaAside">The mana is taken as paid, so the answer names every lack but the mana.</param>
     private (bool Payable, string Why) UrgentRecallRead(IGameSessionView session, bool manaAside = false)
     {
+        if (session.State.Policy.Role.HomeByCommand)
+        {
+            return _context.Facts.NoLifestoneBind ? (false, RecallReadiness.NoBind) : LifestoneCovered(session);
+        }
+
         if (!RecallNeeds(session, out var cost, out var shortOf))
         {
             return (false, "the spell table does not hold it");
@@ -497,6 +504,20 @@ public sealed partial class AutopilotScenario
         var self = session.State.Self;
         var manaRead = self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
         return ManaWayOut.RecallPayable(self.Spellbook.Knows(Fighter.RecallHome.LifestoneRecallSpell), _context.Facts.RecallUnavailable(session.State), _context.Facts.LifestoneTied, shortOf, manaRead || manaAside, manaAside ? cost : mana, cost);
+    }
+
+    // /lifestone binds the hands for its whole motion and leaves his shield down in it, so his health pays for it with creatures on him, or running at him
+    private (bool Payable, string Why) LifestoneCovered(IGameSessionView session)
+    {
+        var c = CultureInfo.InvariantCulture;
+        if (_guard is { } guard && guard.RaceWithRunners(session, _clock, out var input, out var race) && input.Engaged)
+        {
+            return input.Health > race.WayOutTakes
+                ? (true, string.Create(c, $"/lifestone: health {input.Health} covers the {race.WayOutTakes:0} its {input.WayOutSeconds:0.#} s in peace mode cost"))
+                : (false, string.Create(c, $"/lifestone binds the hands for {input.WayOutSeconds:0.#} s in peace mode, which cost {race.WayOutTakes:0} health, and {input.Health} is left"));
+        }
+
+        return (true, "/lifestone asks for no mana and no component, and nothing is on him or runs at him");
     }
 
     /// <summary>What Lifestone Recall needs now, from the spell table and the live numbers: <paramref name="cost"/>, the cast's ceiling or the station's share of the mana, whichever is more; <paramref name="shortOf"/>, the component the pack lacks. False: the table does not hold it.</summary>

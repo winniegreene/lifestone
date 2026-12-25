@@ -94,7 +94,7 @@
         "stamp": null,
         "item": null
       },
-      "source": "W0 SELECT, m6-plan.md section 8 / D37: Jonathan 29324, Give (category 6) of 29335: Give 12711 twice, GotoSet pick_coat_color (one coat of 13210-13219), then finalize_exit: InqQuest RecallsDisabled's set (category 22) gives 49563, teleports the player to Holtburg 0xA9B40019 (84.0, 7.1) (emote type 63, the server's own teleport, not a tool verb), EraseQuest AcademeyExitTokenGiven (31), Tell 'Make sure you talk to Alcott to continue your journey.', AwardLevelProportionalXP (type 62) amount 11,000 (the level reached is reported, never assumed)",
+      "source": "W0 SELECT, m6-plan.md section 8 / D37: Jonathan 29324, Give (category 6) of 29335: Give 12711 twice, GotoSet pick_coat_color (one coat of 13210-13219), then finalize_exit: InqQuest RecallsDisabled's set (category 22) gives 49563, teleports the player to Holtburg 0xA9B40019 (84.0, 7.1) (emote type 63, the server's own teleport, not a tool verb), EraseQuest AcademeyExitTokenGiven (31), Tell 'Make sure you talk to Alcott to continue your journey.', AwardNoShareXP (type 62) amount 11,000 (the level reached is reported, never assumed)",
       "todo": null
     }
   ],

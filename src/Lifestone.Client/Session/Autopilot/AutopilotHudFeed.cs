@@ -79,6 +79,7 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
         string? targetName = null;
         float? targetHealth = null;
         string? spellName = null;
+        var closesIn = false;
         var attackers = 0;
         var level = 0;
         long? xpToNext = null;
@@ -101,7 +102,8 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             {
                 targetName = target.Name;
                 targetHealth = target.Health;
-                spellName = fight.TargetSpellId is not 0 and var spell ? session.Spell(spell)?.Name : null;
+                spellName = fight.TargetSpellId is not 0 and var spell ? session.Spell(spell)?.Name : fight.SwingsWith is { } height ? AutopilotPlain.SwingsAt(height) : null;
+                closesIn = fight.ClosesIn;
             }
 
             attackers = active ? SteerPicture.AttackersOnHer(session) : 0; // the one threat board's query, as status.json's threat.attackers
@@ -132,6 +134,7 @@ public sealed class AutopilotHudFeed(AutopilotHostLogic logic, Func<IGameSession
             supplies,
             progress,
             spellName,
-            attackers);
+            attackers,
+            ClosesIn: closesIn);
     }
 }

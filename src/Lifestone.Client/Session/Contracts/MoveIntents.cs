@@ -3,6 +3,7 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
+using Lifestone.Data.Animation;
 
 namespace Lifestone.Client.Session.Contracts;
 
@@ -52,7 +53,7 @@ public sealed partial class MoveIntents : IRunByDefaultSource
     public HumanKeyLock KeyLock { get; }
 
     /// <summary>
-    /// M5 7 D145: what automation holds on the controller now (the commands it started and has not stopped, the run and sidestep holds, the autorun it turned on). 0 after <see cref="ReleaseAutomation"/>: the check after a /stop reads it.
+    /// M5 7 D145: what automation holds on the controller now (the movement keys it pressed and has not released, the run and sidestep holds, the autorun it turned on). 0 after <see cref="ReleaseAutomation"/>: the check after a /stop reads it.
     /// </summary>
     public int AutomationHeld => _heldByAutomation.Count + (_runHeldByAutomation ? 1 : 0) + (_sidestepHeldByAutomation ? 1 : 0) + (_autoRunToggledByAutomation ? 1 : 0);
 
@@ -362,7 +363,10 @@ public sealed partial class MoveIntents : IRunByDefaultSource
                 controller.HandleCommand(tracker.MotionCommand, tracker.On, tracker.Speed);
                 if (tracker.On && automation)
                 {
-                    _heldByAutomation.Add(tracker.MotionCommand);
+                    if (StaysHeld(tracker.MotionCommand))
+                    {
+                        _heldByAutomation.Add(tracker.MotionCommand);
+                    }
                 }
                 else
                 {
@@ -400,6 +404,12 @@ public sealed partial class MoveIntents : IRunByDefaultSource
 
         return new ActionOutcome(ActionOutcomeKind.Local);
     }
+
+    /// <summary>
+    /// True for a key that moves the body until it is released: the walks, turns and sidesteps retail books in a list
+    /// (<c>CommandInterpreter::WhichList</c>, 11.6096 0x006B4890). A stance, a posture and the stop key are over at the press.
+    /// </summary>
+    private static bool StaysHeld(uint command) => (command & MotionCommands.ToggleMask) != 0;
 
     /// <summary>
     /// The kill switch engaged: releases every command automation started and has not stopped, the run and sidestep holds

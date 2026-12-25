@@ -134,7 +134,7 @@ public sealed partial class ResupplyRun
         var judge = Judge(ground);
         foreach (var h in ShedStones(ground, "the visit's start")) { yield return h; }
 
-        foreach (var h in AcademyOil()) { yield return h; } // M6 sprint: the Training Wand made an Academy Wand with the oil she carries, before the caster pick (ResupplyStation.AcademyOil.cs)
+        foreach (var h in UseOils()) { yield return h; } // before the caster pick, which judges what the oil made with the rest (StationLeg.AcademyOil.cs)
 
         foreach (var h in SwapBestCaster(ground, judge, OutfitSkills())) { yield return h; }
 
@@ -357,6 +357,12 @@ public sealed partial class ResupplyRun
 
     private IEnumerable<ActionHandle?> SwapBestCaster(HuntingGround ground, SelfEquipJudge judge, IGearSkills skills)
     {
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            foreach (var h in FillHands("the weapon pick")) { yield return h; }
+            yield break;
+        }
+
         var casters = HeldCandidates().Where(c => (c.ItemType & SelfEquipJudge.CasterType) != 0 && S.State.Self.Inventory.Find(c.Guid).Kind != InventoryPlaceKind.Equipped).ToList();
         var choice = judge.BestCaster(casters, SelfEquipJudge.Worn(S.State), skills, out var why);
         Log(why);
@@ -463,6 +469,12 @@ public sealed partial class ResupplyRun
     /// </summary>
     private IEnumerable<ActionHandle?> RearmHands(SelfEquipJudge judge, string after)
     {
+        if (S.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            foreach (var h in FillHands(after)) { yield return h; }
+            yield break;
+        }
+
         if (HeldCaster.Held(S.State))
         {
             yield break;
@@ -492,6 +504,26 @@ public sealed partial class ResupplyRun
             _noCaster = Text($"the hands hold no caster after {after}: the wield of '{pick.Name}' 0x{pick.Guid:X8} was refused ({on.Outcome(Describe)})");
             Log($"gear: STOP {GearFloor.NoCaster}: {_noCaster}");
         }
+    }
+
+    /// <summary>The weapon and the shield of a role that swings (<see cref="HandsRun"/>). Empty hands fail no trip: the refusal is counted and named, and the start audit and the fight's recovery fill them again.</summary>
+    private IEnumerable<ActionHandle?> FillHands(string at)
+    {
+        var run = new HandsRun();
+        var status = run.Step(S, S.Clock.Now);
+        while (status == HandsStatus.Running)
+        {
+            yield return null;
+            status = run.Step(S, S.Clock.Now);
+        }
+
+        SelfEquips += run.PutOnCount;
+        if ((status == HandsStatus.Failed ? run.Why : run.Gap) is { } missing)
+        {
+            _equipRefused.Add($"hands ({missing})");
+        }
+
+        Log($"gear: hands ({at}): {run.Why}{(run.Gap is { } gap ? "; gap: " + gap : string.Empty)}");
     }
 
     private string? _noCaster;
@@ -818,7 +850,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private bool PlanFloor(HuntingGround ground)
     {
-        var floorLevel = GearFloor.FloorLevel(LadderLoader.WarMage);
+        var floorLevel = GearFloor.FloorLevel(LadderLoader.For(S.State.Policy.Role));
         var unread = new List<string>();
         var plan = GearFloor.Plan(ground, GearFloor.StateOf(S.State, FloorPurse()), floorLevel, _casterWant, SelfEquipJudge.Worn(S.State));
         FloorPlan = plan;
@@ -1226,9 +1258,6 @@ public sealed partial class ResupplyRun
 
         return left;
     }
-
-    /// <summary>True while the server last said a combat mode (melee, missile or magic), not peace.</summary>
-    private bool InCombatMode() => S.State.Self.Qualities.CombatMode is CombatModes.Melee or CombatModes.Missile or CombatModes.Magic;
 
     /// <summary>
     /// M6 14 (live 2026-11-14: the Fire Sceptre's swap waited two visits in a row in the magic mode): the act between a swap's checks: the station, at home and in a safe moment, asks peace for the swap itself and logs the

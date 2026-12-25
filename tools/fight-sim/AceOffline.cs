@@ -10,6 +10,7 @@ using ACE.DatLoader;
 using ACE.Entity;
 using ACE.Entity.Enum;
 using ACE.Entity.Enum.Properties;
+using ACE.Server.Entity;
 using ACE.Server.Managers;
 using ACE.Server.Network;
 using ACE.Server.Physics;
@@ -140,16 +141,35 @@ internal static class AceOffline
             ?? throw new ArgumentException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{rows.Source}: her account (id {rows.Character.AccountId}) is not in the authentication database, and her casts' formulas need its name"));
         AccountNames[name] = account;
         (typeof(Session).GetProperty(nameof(Session.Account)) ?? throw new InvalidOperationException("Session.Account is not in this ACE build")).SetValue(session, account);
-        // How she stands in a fight, stated: on the ground (not jumping: Player.IsJumping halves her defence), in magic combat mode with her caster out (Player_Combat.cs GetDefenseStanceMod is 1 in a combat mode;
-        // SpellProjectile.GetAbsorbMod reads the mode for a caster's absorption). The physics object is the one entering the world makes; she is placed nowhere.
+        // On the ground, stated (not jumping: Player.IsJumping halves her defence). The physics object is the one entering the world makes; she is placed nowhere.
         player.InitPhysicsObj();
         player.PhysicsObj.TransientState |= TransientStateFlags.Contact | TransientStateFlags.OnWalkable;
-        player.SetProperty(PropertyInt.CombatMode, (int)CombatMode.Magic);
-
-        // M6 16 E5e3: the mode ACE's combat code reads is the creature's own CombatMode (Creature_Combat.cs:36, set to NonCombat by the constructor, Creature.cs:91 @95ef426d), not the property above: in NonCombat
-        // her caster's Mana Conversion modifier and its melee defence modifier are not hers (WorldObject_Weapon.cs:86-90 and 241), so every mana cost and every evade was computed without them. Its setter is
-        // protected and the public way in (Player.SetCombatMode) plays a motion in a world, so it is set as the constructor sets it.
-        (typeof(Creature).GetProperty(nameof(Creature.CombatMode)) ?? throw new InvalidOperationException("Creature.CombatMode is not in this ACE build")).SetValue(player, CombatMode.Magic);
+        Stand(player);
         return player;
+    }
+
+    /// <summary>
+    /// The combat mode and stance a fight reads, by what is in the player's hands: melee mode in the weapon's stance for a melee weapon and no caster (Creature_Combat.cs GetCombatStance: it picks the swing's motion), else
+    /// magic mode with the caster out (Player_Combat.cs GetDefenseStanceMod is 1 in a combat mode; SpellProjectile.GetAbsorbMod reads the mode for a caster's absorption). To be called again when the hands change.
+    /// </summary>
+    /// <remarks>
+    /// The mode ACE's combat code reads is the creature's own CombatMode (Creature_Combat.cs:36, set to NonCombat by the constructor, Creature.cs:91 @95ef426d), not the property of that name: in NonCombat a weapon's
+    /// modifiers (Mana Conversion, attack, melee defence) and a shield are not read (WorldObject_Weapon.cs:86-90 and 241, Creature_Combat.cs GetShieldMod). Its setter is protected and the public way in
+    /// (Player.SetCombatMode) plays a motion in a world, so it is set as the constructor sets it.
+    /// </remarks>
+    public static void Stand(Player player)
+    {
+        var (mode, stance) = Swings.Wields(player) ? (CombatMode.Melee, player.GetCombatStance()) : (CombatMode.Magic, MotionStance.NonCombat);
+        Stand(player, mode, stance);
+    }
+
+    /// <summary>In peace mode, whatever the hands hold: what /lifestone puts a player in for the whole of its motion (Player_Location.cs HandleActionTeleToLifestone).</summary>
+    public static void StandInPeace(Player player) => Stand(player, CombatMode.NonCombat, MotionStance.NonCombat);
+
+    private static void Stand(Player player, CombatMode mode, MotionStance stance)
+    {
+        player.SetProperty(PropertyInt.CombatMode, (int)mode);
+        (typeof(Creature).GetProperty(nameof(Creature.CombatMode)) ?? throw new InvalidOperationException("Creature.CombatMode is not in this ACE build")).SetValue(player, mode);
+        player.CurrentMotionState = new Motion(stance, MotionCommand.Ready);
     }
 }

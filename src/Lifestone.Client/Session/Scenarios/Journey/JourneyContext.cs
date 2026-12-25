@@ -415,6 +415,9 @@ public sealed class JourneyFacts
     /// <summary>True once Lifestone Tie on Holtburg's lifestone succeeded or a Lifestone Recall arrived; false after a 0x049E; null when unknown.</summary>
     public bool? LifestoneTied { get; set; }
 
+    /// <summary>True when /lifestone was refused because the spirit is attuned to no lifestone, and none was used since (ACE's Sanctuary, <c>Lifestone.cs</c>:66 @95ef426d).</summary>
+    public bool NoLifestoneBind => LifestoneTied == false && !Bound;
+
     /// <summary>
     /// A Lifestone Recall was refused with <paramref name="refusal"/>: 0x049E (<see cref="RecallRefusal.NoLifestoneTie"/>) sets <see cref="LifestoneTied"/> false. The one reading for every station that casts the recall. A refused cast starts no teleport
     /// (ACE's <c>WorldObject_Magic.cs</c>, the LifestoneRecall1 case, sets no position to go to when no lifestone is linked), so when a teleport began since the cast the cast used its tie: the refusal was not its answer and the tie stands.
@@ -524,6 +527,9 @@ public sealed class JourneyFacts
     /// after the errand and before the way back, when a line of its profile is due. Null (a plain journey): no stop.
     /// </summary>
     public Func<bool>? BuffBotOn { get; set; }
+
+    /// <summary>The character's turn at the buff bot (<c>--autopilot-buff-bot-turn-file</c>), which every visit waits for before each ask for a round; null without the option.</summary>
+    public BuffBotTurn? BuffBotTurn { get; set; }
 
     /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
     public bool QuestExitRecall { get; set; }
@@ -685,6 +691,9 @@ public sealed class JourneyFacts
     private FightOptions _combatOptions = new() { LiveCap = true };
     internal Func<int>? LadderBoltCap { get; set; }
     internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
+
+    /// <summary>True while the rating behind <see cref="HuntPlan"/> is still being made.</summary>
+    internal Func<bool>? HuntPlanPending { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {
@@ -717,6 +726,18 @@ public sealed class JourneyFacts
     /// walk on. Unset (a plain journey): nothing reads her heal or the race, so the walk leaves on the line alone.
     /// </summary>
     public Func<IGameSessionView, int, string, string?>? WalkLeave { get; set; }
+
+    /// <summary>
+    /// Why his health does not last the way home that binds his hands (/lifestone), or null when it does or the way home is a spell. <see cref="Fighter.RecallHome"/> asks it right before each send, whoever began the way home; a
+    /// leg's retreat asks it before that and walks back on a why. Unset (a plain journey): nothing reads the race, and the command is sent.
+    /// </summary>
+    public Func<IGameSessionView, string?>? WayHomeShort { get; set; }
+
+    /// <summary>
+    /// Why he fights first what is on him or runs at him, before a way home that binds his hands (/lifestone); null when he goes at once. A station that can fight back asks it beside <see cref="WayHomeShort"/>
+    /// (<c>TravelLeg.RunHome</c>). Unset (a plain journey): he goes at once.
+    /// </summary>
+    public Func<IGameSessionView, string?>? FightsFirst { get; set; }
 
     /// <summary>
     /// M6 fight as they come (the owner's ruling of 2026-11-22; docs/session.md section 196): the vitals guard's read of one creature that will catch her anyway on a travel leg (its derived incoming, its largest hit, its known health and

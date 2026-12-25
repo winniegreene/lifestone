@@ -11,6 +11,7 @@ using Lifestone.Client.Session.Hosting;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.State;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.World;
 using Lifestone.Data.Animation;
 using Lifestone.Data.CharacterCreation;
@@ -56,7 +57,7 @@ internal sealed partial class HuntScriptRig : IDisposable
     private const double Step = 0.05;
     private const double SwingSeconds = 1.9, BlowSeconds = 0.6, CorpseSeconds = 0.54, ApproachSpeed = 4.0, ApproachStepSeconds = 0.2, StickyMetres = 4.0, StopMetres = 0.6, FailMetres = 15.0;
     private const double ContentsLag = 0.016, PickupSeconds = 1.35;
-    private const double HealMotionSeconds = 1.47, HealReadyLag = 0.03, DrinkEffectSeconds = 0.73, DrinkDoneSeconds = 1.47;
+    private const double HealReadyLag = 0.03;
     private const uint CommandSlashMed = 0x1000005C, SkillHealSelf = 0x1000010E, DrinkMotion = 0x4000001B;
     private const int PlaceholderHealingSkill = 190, KitBoost = 50, PotionBoost = 25;
     private const uint YoureTooBusy = 0x001D, ActionCancelled = 0x0036, YouChargedTooFar = 0x003D, NotTrainedInHealing = 0x04FC, IsAtFullHealth = 0x04FF;
@@ -126,14 +127,14 @@ internal sealed partial class HuntScriptRig : IDisposable
         public List<(uint Guid, uint Wcid, string Name, uint ItemType, uint Value, ushort Burden)> Items { get; } = [];
     }
 
-    private HuntScriptRig(Func<RecordingLogSink, HuntScenario> make, string character, double quitAfter)
+    private HuntScriptRig(Func<RecordingLogSink, IScenario> make, string character, double quitAfter)
     {
         Table = ScriptedMage.SyntheticTable();
         Log = new RecordingLogSink();
-        Scenario = make(Log);
+        Played = make(Log);
         Runner = HeadlessRunner.StartWith(
             new HeadlessRunOptions { Session = new SessionOptions { Account = "test" }, QuitAfterSeconds = quitAfter },
-            Scenario,
+            Played,
             SessionTestData.SecretsV2(),
             SessionTestData.PidsReady(),
             () => SessionTestData.EndOfRetail,
@@ -157,7 +158,7 @@ internal sealed partial class HuntScriptRig : IDisposable
                     _kitUses[kit.Guid] = 20;
                 }
 
-                foreach (var potion in Fighter.Items.Where(i => i.Kind.Wcid == FighterKit.PotionWcid))
+                foreach (var potion in Fighter.Items.Where(i => i.Kind.Wcid is FighterKit.PotionWcid or FighterKit.StaminaPotionWcid))
                 {
                     _potionStacks[potion.Guid] = potion.Stack;
                 }
@@ -178,7 +179,9 @@ internal sealed partial class HuntScriptRig : IDisposable
 
     public RecordingLogSink Log { get; }
 
-    public HuntScenario Scenario { get; }
+    public HuntScenario Scenario => (HuntScenario)Played;
+
+    private IScenario Played { get; }
 
     public ManualTimeProvider Time { get; } = new();
 
@@ -302,6 +305,7 @@ internal sealed partial class HuntScriptRig : IDisposable
         if (Server.PlayerGuid is not null)
         {
             Fighter.Pump();
+            RunRound();
             Script();
         }
     }
@@ -377,10 +381,10 @@ internal sealed partial class HuntScriptRig : IDisposable
     // ------------------------------------------------------------------------------------------------------------------------------------------------------------------- the world
 
     /// <summary>Places a creature <paramref name="metres"/> north of the hunter (AC +Y), as a CreateObject.</summary>
-    public void PlaceCreature(uint guid, string name, double metres, uint health = 40, uint wcid = 7990, bool refuses = false, double eastMetres = 0)
+    public void PlaceCreature(uint guid, string name, double metres, uint health = 40, uint wcid = 7990, bool refuses = false, double eastMetres = 0, uint? inCell = null)
     {
         var here = Session.State.Self.Position ?? throw new InvalidOperationException("the hunter has no position yet");
-        var cell = here.CellId;
+        var cell = inCell ?? here.CellId;
         var local = here.Frame.Origin + new Vector3((float)eastMetres, (float)metres, 0f);
         if (AcCoordinates.IsOutdoorCell(cell))
         {
@@ -643,6 +647,8 @@ internal sealed partial class HuntScriptRig : IDisposable
             case GameActionTypes.ChangeCombatMode:
                 At(0.05, () => Private(PrivateUpdateKind.PropertyInt, CombatModes.Property, first));
                 break;
+            case GameActionTypes.TargetedMeleeAttack when Deaf:
+                break;
             case GameActionTypes.TargetedMeleeAttack:
                 At(0.05, () => BeginAttack(AttackKind.Melee, first, second));
                 break;
@@ -654,6 +660,9 @@ internal sealed partial class HuntScriptRig : IDisposable
                 break;
             case GameActionTypes.CancelAttack:
                 At(0.05, CancelAttack);
+                break;
+            case GameActionTypes.TeleToLifestone when Sanctuary is { } sanctuary:
+                At(RemedyTimes.Lifestone, () => (_where, _teleportDue) = (sanctuary, true));
                 break;
             case GameActionTypes.UseWithTarget:
                 UseKit(first, second);
@@ -708,6 +717,13 @@ internal sealed partial class HuntScriptRig : IDisposable
 
     private void BeginAttack(AttackKind kind, uint target, uint height)
     {
+        if (BusyCounts && Busy)
+        {
+            WeenieError(YoureTooBusy);
+            AttackDone(ActionCancelled);
+            return;
+        }
+
         if (Session.State.Self.Qualities.CombatMode != (kind == AttackKind.Melee ? CombatModes.Melee : CombatModes.Missile) || !TargetLives(target) || (kind == AttackKind.Missile && !TryAmmo(out _, out _)))
         {
             AttackDone(ActionCancelled); // Player_Melee.cs 52-66, 105-134: a wrong mode, a missing, dead or non-attackable target: OnAttackDone only
@@ -716,6 +732,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
         if (_attack != AttackKind.None)
         {
+            SwallowedAttacks++;
             return;
         }
 
@@ -850,6 +867,7 @@ internal sealed partial class HuntScriptRig : IDisposable
     /// <summary>A target within the sticky distance is struck at once; a farther one is walked to (the player's MoveToObject, then its positions every 200 ms) and struck on arrival; past 15 m from where the walk began ACE cancels it with YouChargedTooFar (MoveToManager.cs 489).</summary>
     private void Approach(int serial, bool first)
     {
+        GoOff(_attackTarget);
         if (Interrupted || !TryReach(_attackTarget, out var centre))
         {
             Finish();
@@ -940,7 +958,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
     private void Swing(int serial, bool subsequent)
     {
-        if (Interrupted || Session.State.Self.Qualities.CombatMode != CombatModes.Melee)
+        if (Interrupted || Session.State.Self.Qualities.CombatMode != CombatModes.Melee || (BusyCounts && Busy))
         {
             Finish();
             return;
@@ -1102,6 +1120,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
         if (_potionStacks.ContainsKey(guid) && !_removed.Contains(guid))
         {
+            StaminaDrinksAsked += IsStaminaPotion(guid) ? 1 : 0;
             At(0.05, () => Drink(guid));
             return true;
         }
@@ -1230,6 +1249,8 @@ internal sealed partial class HuntScriptRig : IDisposable
     /// <summary>The kit's uses left (the rig's own count).</summary>
     public int KitUses(uint kit) => _kitUses.GetValueOrDefault(kit);
 
+    private bool IsStaminaPotion(uint guid) => Fighter.Items.Any(i => i.Guid == guid && i.Kind.Wcid == FighterKit.StaminaPotionWcid);
+
     /// <summary>The potions left in the stack.</summary>
     public int PotionsLeft(uint stack) => _removed.Contains(stack) ? 0 : _potionStacks.GetValueOrDefault(stack);
 
@@ -1276,10 +1297,11 @@ internal sealed partial class HuntScriptRig : IDisposable
         }
 
         var missing = max - health;
-        _busyUntil = Now + 0.05 + HealMotionSeconds + HealReadyLag;
+        var motion = RemedyTimes.Kit(Session.State.Self.Qualities.CombatMode);
+        _busyUntil = Now + 0.05 + motion + HealReadyLag;
         At(0.05, () => StanceMotion(StanceNow(), MotionCommands.Ready, SkillHealSelf));
-        At(0.05 + HealMotionSeconds, () => DoHealing(kit, missing));
-        At(0.05 + HealMotionSeconds + HealReadyLag, () => StanceMotion(StanceNow(), MotionCommands.Ready));
+        At(0.05 + motion, () => DoHealing(kit, missing));
+        At(0.05 + motion + HealReadyLag, () => StanceMotion(StanceNow(), MotionCommands.Ready));
     }
 
     private void DoHealing(uint kit, uint missing)
@@ -1349,12 +1371,14 @@ internal sealed partial class HuntScriptRig : IDisposable
             return;
         }
 
-        _busyUntil = Now + DrinkDoneSeconds;
+        var (effect, whole) = RemedyTimes.Drink(Session.State.Self.Qualities.CombatMode);
+        _busyUntil = Now + whole;
         StanceMotion(StanceNow(), DrinkMotion);
-        At(DrinkEffectSeconds, () =>
+        At(effect, () =>
         {
-            var change = VitalDelta(Health, PotionBoost);
-            Line($"The Potion of Healing restores {Math.Max(change, 0)} points of your Health.");
+            var stamina = IsStaminaPotion(potion);
+            var change = VitalDelta(stamina ? Stamina : Health, PotionBoost);
+            Line($"The {(stamina ? "Stamina Potion" : "Potion of Healing")} restores {Math.Max(change, 0)} points of your {(stamina ? "Stamina" : "Health")}.");
             var left = _potionStacks[potion] - 1;
             _potionStacks[potion] = left;
             if (left > 0)
@@ -1369,7 +1393,7 @@ internal sealed partial class HuntScriptRig : IDisposable
 
             At(0.02, () => StanceMotion(StanceNow(), MotionCommands.Ready));
         });
-        At(DrinkDoneSeconds, () => UseDone());
+        At(whole, () => UseDone());
     }
 
     public void Dispose() => Runner.Dispose();

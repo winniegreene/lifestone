@@ -324,7 +324,13 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
         public IGroundTour Tour => tour;
 
         /// <summary>M6 6 B1 (<c>m5-loot-walk-back-walk</c>): a leg over the room graph to <paramref name="goal"/> (the host's runner, the same seam as the tour's legs); a leg that fails ends Arrived, logged (IFightWalk.BeginLegTo).</summary>
-        public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description)
+        public bool BeginLegTo(IGameSessionView session, double now, in CellFrame goal, out string description) => BeginLegBeside(session, now, in goal, 0, out description);
+
+        private Func<uint, uint, bool>? _farRound;
+
+        public bool FarRound(uint from, uint to) => (_farRound ??= GroundTour.FarRound(host.GroundGraph(ground)))(from, to);
+
+        public bool BeginLegBeside(IGameSessionView session, double now, in CellFrame goal, uint creature, out string description)
         {
             host.Frame(session, now);
             if (!host._body.Placed || host._body.Walker is not { } walker)
@@ -343,7 +349,7 @@ public sealed class HeadlessJourneyRunnerHost : IJourneyRunnerHost, IJourneyWalk
             _pacing.Stop();
             _leg?.Dispose();
             var destination = new Navigation.TeleportDestination("ground spot", [], new World.WorldLocation("ground spot", new World.CellPosition(goal.CellId, goal.Origin), HasHeight: true, HeadingDegrees: 0), "journey: the fight's own spot");
-            _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot), _walkPlanner);
+            _leg = host.Run(session, new TravelRequest(destination, TravelPurpose.Spot) { Beside = creature }, _walkPlanner);
             (_goal, _spot) = (goal.CellId, true);
             _legs++;
             _pacing.BeginWalk(now);
@@ -601,6 +607,7 @@ public sealed class HeadlessJourneyScenario(JourneyPlan plan, IReadOnlyList<stri
             var keeper = JourneyStations.CreateKeeper(Plan, session, spells, arguments, log, kitAccount); // M6 1 w: the keeper's floors read the login name
             var context = JourneyScenario.NewContext(Plan, log, spells, keeper, dats, Host, dungeon: JourneyLimits.FightOf(arguments).GroundProfile); // --fight-ground: a bad key is the station factory's error and keeps the default
             JourneyBotFacts.Apply(context.Facts, Plan, arguments); // M6 item 14: the Pathwarden station's stop at the buff bot before the chest reads the same option and word as the autopilot (the game window's BuildParts sets them the same way)
+            JourneyBotFacts.ApplyRound(context.Facts, Plan, arguments, session.State.Policy);
             _journey = new JourneyScenario(Plan, JourneyStations.Create(Plan, arguments, dats, kitAccount, null, session.State.Policy), context);
         }
 
@@ -629,14 +636,15 @@ public sealed class HeadlessJourneyScenario(JourneyPlan plan, IReadOnlyList<stri
     }
 
     /// <summary>
-    /// M6 item 14: the profile a headless journey asks the buff bot for (<see cref="JourneyFacts.BuffBotProfile"/>): the autopilot's own option (<c>--autopilot-buff-bot-word</c>, <c>all</c> by default), so the journey that opens the
-    /// chest and the level up job that follows it tell the bot the same word. A word the bot does not know is the option's own error (the host reports it); here it keeps the default.
+    /// M6 item 14: the profile a headless journey asks the buff bot for (<see cref="JourneyFacts.BuffBotProfile"/>): the autopilot's own rule (<see cref="Autopilot.AutopilotOptions.BuffBotProfile"/>), so the journey that opens the
+    /// chest and the level up job that follows it tell the bot the same word. A word the bot does not know is the option's own error (the host reports it); here it counts as none given.
     /// </summary>
     /// <param name="arguments">The host's command line.</param>
-    public static BuffBotProfile BotProfileOf(IReadOnlyList<string> arguments)
+    /// <param name="policy">How the character plays, or null: no file was read.</param>
+    public static BuffBotProfile BotProfileOf(IReadOnlyList<string> arguments, Mage.CharacterPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        return Autopilot.AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(arguments)).BuffBotProfile;
+        return (Autopilot.AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(arguments)) with { CharacterPolicy = policy }).BuffBotProfile;
     }
 
     /// <summary>Releases the journey and the runner host.</summary>

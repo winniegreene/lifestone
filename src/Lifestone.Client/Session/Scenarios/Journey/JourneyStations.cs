@@ -113,7 +113,7 @@ public static class JourneyStations
         Refuse(options.Errors, "--vitals-* / --heal-*");
 
         // The fighters cast their heals and transfers through their caster swap (P5a C1b); the mage (no fighter template) casts with its own wand: null.
-        var swap = CasterSwap.ForCharacter(plan.Character, session.Actions, session.State, log);
+        var swap = CasterSwap.InTheField(session.Actions, session.State, FighterTemplate.ForName(plan.Character), log);
         log.Info(JourneyVerdict.LogCategory, $"journey keeper: {plan.Character}, infight_potion={(options.InFightPotion ? "on" : "off")}, caster_swap={(swap is null ? "none" : "yes")}");
         return new VitalsKeeper(session, spells, options, log, swap) { AccountName = accountName }; // M6 1 w (closes TODO(m6-account-formula-callers) for the keeper)
     }
@@ -191,12 +191,18 @@ public static class JourneyStations
     /// </summary>
     public const string FieldArgument = "field";
 
-    /// <summary>M6 14 (<c>m6-banes</c>): <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged (a pass at home: null, every armour line).</summary>
+    /// <summary>
+    /// <paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="FieldArgument"/>, the field's damage types are those the targets of <paramref name="ground"/> deal; without it, unchanged
+    /// (a pass at home: null, every armour line). The ground's own damage types are told either way (<see cref="Mage.BuffOptions.GroundDamageTypes"/>).
+    /// </summary>
     /// <param name="spec">The buff station's spec.</param>
     /// <param name="options">The station's buff options so far.</param>
     /// <param name="ground">The journey's ground.</param>
-    internal static Mage.BuffOptions FieldOptions(StationSpec spec, Mage.BuffOptions options, Grounds.HuntingGround ground) =>
-        spec.Arguments.ContainsKey(FieldArgument) ? options with { FieldDamageTypes = Mage.ArmourBanes.FieldMask(ground) } : options;
+    internal static Mage.BuffOptions FieldOptions(StationSpec spec, Mage.BuffOptions options, Grounds.HuntingGround ground)
+    {
+        var deals = Mage.ArmourBanes.FieldMask(ground);
+        return options with { GroundDamageTypes = deals, FieldDamageTypes = spec.Arguments.ContainsKey(FieldArgument) ? deals : options.FieldDamageTypes };
+    }
 
     /// <summary><paramref name="options"/> for the buff station <paramref name="spec"/>: with <see cref="StationSpec.BesideBot"/>, the lines of the bot's profile of that word are left to the round; a word the bot does not know fails at once by name.</summary>
     /// <param name="spec">The buff station's spec.</param>
@@ -759,8 +765,8 @@ public static class JourneyStations
                 StationKinds.Corpses => new CorpsesStation(spec.Arguments.ContainsKey(JourneyPlans.NoItemWaitArgument)),
                 StationKinds.Resupply => new ResupplyStation(SessionVisit),
                 StationKinds.TownSale => new ResupplyStation(SessionVisit with { Stop = spec.Name }),
-                StationKinds.Pathwarden => new PathwardenStation(),
-                StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey),
+                StationKinds.Pathwarden => new PathwardenStation(spec.Resumed),
+                StationKinds.Academy => new AcademyStation(spec.Arguments.TryGetValue(JourneyPlans.QuestArgument, out var quest) ? quest : AcademyStation.FullRouteKey, spec.Resumed),
                 StationKinds.Quest => QuestStation.Of(spec, Create), // M6 5 Q3: the quest station, its kill and hunt-until fights this factory's own den-fight
                 StationKinds.Logistics => new LogisticsStation(forced: TripForced(spec), trigger: TripTrigger(spec), resupply: SessionVisit, accountName: _kitAccount), // M6 1 w: the login name, not the key
                 StationKinds.BuyTrip => new BuyTripStation(back: !spec.Arguments.ContainsKey(BuyTripStation.NoBackArgument), accountName: _kitAccount, fee: spec.Arguments.ContainsKey(BuyTripStation.FeeArgument)),
@@ -901,6 +907,7 @@ public static class JourneyStations
                         HuntKinds = collecting && kinds is not null
                             ? kinds.Concat(fight.WantCarriers.Where(w => fight.Want.Contains(w.Item)).Select(w => w.Creature)).ToHashSet()
                             : kinds,
+                        HuntPlanPending = kinds is null ? null : c.Facts.HuntPlanPending,
                     };
                     return _denFight = new FightScenario(
                         c.Spells,
@@ -926,7 +933,7 @@ public static class JourneyStations
                 {
                     var f = (FightScenario)s;
                     var t = f.Tally;
-                    var measures = new FightLegMeasures(t.Kills, t.DamageDealt, t.Casts, t.Misses, t.XpGained, t.DamageTaken, t.HitsTaken, t.Evades, null, null, null, null, double.IsNaN(f.FightSeconds) ? null : f.FightSeconds, BlockedPicks: t.BlockedPicks, WallHits: t.WallHits);
+                    var measures = new FightLegMeasures(t.Kills, t.DamageDealt, t.Casts, t.Misses, t.XpGained, t.DamageTaken, t.HitsTaken, t.Evades, null, null, null, null, double.IsNaN(f.FightSeconds) ? null : f.FightSeconds, BlockedPicks: t.BlockedPicks, WallHits: t.WallHits, SwingKills: t.SwingKills);
                     return status == ScenarioStatus.Succeeded && FightLegVerdict.Compose(f.Failure, measures).Ok;
                 },
                 sample: c => physics.Sample((c.Runners as IJourneyWalks)?.PhysicsCost),

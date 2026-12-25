@@ -62,6 +62,20 @@ public interface IShotCheck
     /// <summary>The body sizes of <paramref name="o"/> from its Setup and scale (the trade window's 5 m cylinder range), or null when unknown; the default: unknown.</summary>
     /// <param name="o">The object.</param>
     ShotBody? Body(WorldObject o) => null;
+
+    /// <summary>
+    /// The player's body swept straight between two places (feet to feet), or null when there is no physics world or its Setup is unknown; the default: unknown. It is a sphere of the body's physics radius at half its height, so a step
+    /// does not stop it. Walls, terrain, statics and doors do, and creatures do not (<see cref="PhysicsWorld.SweepBolt"/>). The swing's line reads it (<see cref="Fighter.SwingReach"/>).
+    /// </summary>
+    /// <param name="session">The session.</param>
+    /// <param name="from">Where the feet start.</param>
+    /// <param name="to">Where the feet must come.</param>
+    BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to) => null;
+
+    /// <summary>Where the player's feet stand at <paramref name="at"/>: the walkable ground a step under or over it, or null when there is none, no physics world or no Setup; the default: none.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="at">The place.</param>
+    CellFrame? FloorUnder(IGameSessionView session, in CellFrame at) => null;
 }
 
 /// <summary>The sizes of a body that a bolt's launch reads.</summary>
@@ -334,6 +348,34 @@ public sealed class PhysicsShotCheck : IShotCheck
 
     /// <inheritdoc/>
     public ShotBody? Body(WorldObject o) => BodyOf(o);
+
+    /// <inheritdoc/>
+    public BoltSweepResult? SweepPlayer(IGameSessionView session, in CellFrame from, in CellFrame to)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (_world() is not { } world || PlayerBody(session) is not { } me)
+        {
+            return null;
+        }
+
+        var radius = SweptRadius(in me);
+        var swept = world.SweepBolt(in from, in to, new PhysSphere(new Vector3(0f, 0f, MathF.Max(radius, me.Height / 2f)), radius));
+        return swept;
+    }
+
+    /// <inheritdoc/>
+    public CellFrame? FloorUnder(IGameSessionView session, in CellFrame at)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return _world() is { } world && PlayerBody(session) is { } me && world.TryGroundZ(in at, SweptRadius(in me), out var z, out _)
+            ? new CellFrame(at.CellId, at.Frame with { Origin = at.Frame.Origin with { Z = z } })
+            : null;
+    }
+
+    private ShotBody? PlayerBody(IGameSessionView session) => session.State.Objects.TryGet(session.State.Self.Guid, out var self) ? BodyOf(self) : null;
+
+    /// <summary>The radius a body collides with: its first sphere's, or its Setup's when it has none.</summary>
+    internal static float SweptRadius(in ShotBody body) => body.PhysicsRadius > 0f ? body.PhysicsRadius : body.Radius;
 
     private ShotBody? BodyOf(WorldObject o)
     {

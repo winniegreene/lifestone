@@ -156,6 +156,9 @@ internal sealed record HeadlessOptions
     /// <summary><c>--fresh-character</c> (M4 fresh B1, D44/D45): <c>--scenario=fighter-build</c> on the Brawler or the Archer, or <c>--scenario=mage-build</c>, deletes the live character from the character list, creates and builds the template's, and purges the old copies with the mod.</summary>
     internal bool FreshCharacter { get; init; }
 
+    /// <summary><c>--climber-recreate</c>: <c>--scenario=climber-create</c> deletes a living climber that a start keeps (<see cref="ClimberStartRule"/>) and makes it again.</summary>
+    internal bool ClimberRecreate { get; init; }
+
     /// <summary><c>--mage-level</c> (M5 7 F3, D87): the level <c>--scenario=mage-build</c> builds the mage to; <see cref="MageTemplate.TargetLevel"/> (126) by default.</summary>
     internal int MageLevel { get; init; } = MageTemplate.TargetLevel;
 
@@ -182,6 +185,12 @@ internal sealed record HeadlessOptions
 
     /// <summary><c>--dora-sheet-dir</c>: where her sheets are written.</summary>
     internal string DoraSheetDir { get; init; } = DefaultDoraSheetDir;
+
+    /// <summary><c>--dora-grow</c>: where the file of <c>--dora-file</c> is written grown to <c>--dora-level</c>; null: nothing is grown.</summary>
+    internal string? DoraGrow { get; init; }
+
+    /// <summary><c>--dora-plan</c>: her plan is printed and nothing is built.</summary>
+    internal bool DoraPlan { get; init; }
 
     /// <summary>Where her sheets go when <c>--dora-sheet-dir</c> is not given.</summary>
     internal const string DefaultDoraSheetDir = "cache/dora/sheet";
@@ -216,6 +225,11 @@ internal sealed record HeadlessOptions
         errors.AddRange(wayfind.Errors);
         var autopilot = Lifestone.Client.Session.Autopilot.AutopilotOptions.FromArguments(arguments);
         errors.AddRange(autopilot.Errors);
+        if (autopilot.BuffBotTurnFile is not null)
+        {
+            errors.Add($"{Lifestone.Client.Session.Autopilot.AutopilotOptions.BuffBotTurnFileOption}: only the game's window waits for a turn at the buff bot");
+        }
+
         var o = new HeadlessOptions();
         FighterTemplate? requestedFighter = null;
         JourneyPlan? journey = null;
@@ -362,12 +376,12 @@ internal sealed record HeadlessOptions
 
         var fighterScenario = o.Scenario is HeadlessScenario.FighterBuild or HeadlessScenario.Hunt or HeadlessScenario.Wayfind;
         var buffScenario = o.Scenario == HeadlessScenario.Buff;
-        if (o.Scenario is HeadlessScenario.MageBuild or HeadlessScenario.ClimberCreate or HeadlessScenario.FighterBuild or HeadlessScenario.Gear or HeadlessScenario.Buff or HeadlessScenario.Fight or HeadlessScenario.DeathAndRegear or HeadlessScenario.Hunt or HeadlessScenario.Wayfind && session.Account is { } account && !string.Equals(account, Program.DefaultAccount, StringComparison.OrdinalIgnoreCase) && !(o.Scenario == HeadlessScenario.ClimberCreate && string.Equals(account, Lifestone.Client.Session.Credentials.TestAccounts.Qwinnie, StringComparison.Ordinal)) && !(fighterScenario && FighterTemplate.ForAccount(account) is not null) && !(buffScenario && FighterTemplate.ForAccount(account) is { Kit.HasCaster: true }))
+        if (o.Scenario is HeadlessScenario.MageBuild or HeadlessScenario.ClimberCreate or HeadlessScenario.FighterBuild or HeadlessScenario.Gear or HeadlessScenario.Buff or HeadlessScenario.Fight or HeadlessScenario.DeathAndRegear or HeadlessScenario.Hunt or HeadlessScenario.Wayfind && session.Account is { } account && !string.Equals(account, Program.DefaultAccount, StringComparison.OrdinalIgnoreCase) && !(o.Scenario == HeadlessScenario.ClimberCreate && JourneyPlans.ClimberAt(account) is not null) && !(fighterScenario && FighterTemplate.ForAccount(account) is not null) && !(buffScenario && FighterTemplate.ForAccount(account) is { Kit.HasCaster: true }))
         {
             // M3 1.1-R5: the build creates and levels a permanent character, so it runs on the default test account only (automation uses accounts.test only).
             // M4 P4 (D31): the fighter-build and hunt scenarios also run on the account of a fighter template (test-melee, test-archer); every other scenario stays on test.
             // M4 P5a C4: so does the buff scenario, on the account of a fighter with a caster (the Brawler's and the Archer's; the Hunter has none and buffs nobody).
-            errors.Add($"--account: --scenario={(o.Scenario switch { HeadlessScenario.Gear => "gear", HeadlessScenario.Buff => "buff", HeadlessScenario.Fight => "fight", HeadlessScenario.DeathAndRegear => "death-and-regear", HeadlessScenario.Hunt => "hunt", HeadlessScenario.Wayfind => "wayfind", HeadlessScenario.FighterBuild => "fighter-build", HeadlessScenario.ClimberCreate => "climber-create", _ => "mage-build" })} runs on {(fighterScenario ? "the account of a fighter template (" + string.Join(", ", FighterTemplate.All.Select(t => t.AccountKey)) + ")" : buffScenario ? "the default test account '" + Program.DefaultAccount + "' or the account of a fighter with a caster (" + string.Join(", ", FighterTemplate.All.Where(t => t.Kit.HasCaster).Select(t => t.AccountKey)) + ")" : "the default test account '" + Program.DefaultAccount + "'")} only; the value is not shown");
+            errors.Add($"--account: --scenario={(o.Scenario switch { HeadlessScenario.Gear => "gear", HeadlessScenario.Buff => "buff", HeadlessScenario.Fight => "fight", HeadlessScenario.DeathAndRegear => "death-and-regear", HeadlessScenario.Hunt => "hunt", HeadlessScenario.Wayfind => "wayfind", HeadlessScenario.FighterBuild => "fighter-build", HeadlessScenario.ClimberCreate => "climber-create", _ => "mage-build" })} runs on {(fighterScenario ? "the account of a fighter template (" + string.Join(", ", FighterTemplate.All.Select(t => t.AccountKey)) + ")" : buffScenario ? "the default test account '" + Program.DefaultAccount + "' or the account of a fighter with a caster (" + string.Join(", ", FighterTemplate.All.Where(t => t.Kit.HasCaster).Select(t => t.AccountKey)) + ")" : o.Scenario == HeadlessScenario.ClimberCreate ? "a climber's account (" + JourneyPlans.ClimberAccounts + ")" : "the default test account '" + Program.DefaultAccount + "'")} only; the value is not shown");
         }
 
         if (o.Scenario == HeadlessScenario.WrenRun &&
@@ -529,12 +543,27 @@ internal sealed record HeadlessOptions
             fresh = false;
         }
 
+        var climberRecreate = false;
+        foreach (var argument in arguments)
+        {
+            if (argument.Name == "--climber-recreate")
+            {
+                climberRecreate = OptionValues.Switch(argument, errors, false);
+            }
+        }
+
+        if (climberRecreate && o.Scenario != HeadlessScenario.ClimberCreate)
+        {
+            errors.Add("--climber-recreate: only --scenario=climber-create takes it");
+            climberRecreate = false;
+        }
+
         if (o.Scenario == HeadlessScenario.ClimberCreate)
         {
-            // M6 D7: the standing job's Winnie is never re-created without the owner's word, so the re-create is asked for in words; the character is always Winnie (BSD Mage's runs are another scenario's).
+            // The re-create is asked for in words. The character is the account's climber (JourneyPlans.ClimberAt); BSD Mage's runs are another scenario's.
             if (!fresh)
             {
-                errors.Add("--scenario=climber-create: it deletes the live Winnie and creates a new one, so it needs --fresh-character");
+                errors.Add("--scenario=climber-create: it deletes the account's living climber, unless a start keeps it, and creates a new one, so it needs --fresh-character");
             }
 
             if (session.Character is not null || o.CreateCharacter is not null)
@@ -572,9 +601,11 @@ internal sealed record HeadlessOptions
         string? doraBuild = null, doraHop = null, doraGrounds = null, doraFile = null;
         var doraCharacter = Lifestone.Client.Session.Credentials.TestAccounts.DoraCharacter;
         var doraSheets = DefaultDoraSheetDir;
+        string? doraGrow = null;
+        var doraPlan = false;
         foreach (var argument in arguments)
         {
-            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-file" or "--dora-character" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir"))
+            if (argument.Name is not ("--dora-level" or "--dora-build" or "--dora-file" or "--dora-character" or "--dora-hop" or "--dora-grounds-dir" or "--dora-sheet-dir" or "--dora-grow" or "--dora-plan"))
             {
                 continue;
             }
@@ -613,6 +644,12 @@ internal sealed record HeadlessOptions
                 case "--dora-grounds-dir":
                     doraGrounds = string.IsNullOrWhiteSpace(argument.Value) ? null : argument.Value;
                     break;
+                case "--dora-grow":
+                    doraGrow = Required(argument, errors, "the grown file's path");
+                    break;
+                case "--dora-plan":
+                    doraPlan = OptionValues.Switch(argument, errors, false);
+                    break;
                 default:
                     doraSheets = string.IsNullOrWhiteSpace(argument.Value) ? doraSheets : argument.Value;
                     break;
@@ -629,6 +666,11 @@ internal sealed record HeadlessOptions
         if (doraFile is not null && doraBuild is not null)
         {
             errors.Add("--dora-file and --dora-build: a loaded character is created with the file's innate attributes; give one of them");
+        }
+
+        if (doraGrow is not null && doraFile is null)
+        {
+            errors.Add("--dora-grow: it grows the character file --dora-file names, and no --dora-file was given");
         }
 
         if (doraGrounds is not null && doraHop is null)
@@ -656,14 +698,14 @@ internal sealed record HeadlessOptions
                 errors.Add("--dora-character: another name than Dora's is a character loaded from a file (--dora-file)");
             }
 
-            var top = Lifestone.Client.Session.Grounds.LadderLoader.WarMage.TopLevel;
-            if (doraLevel < 1 || doraLevel > top)
+            // The top is the ladder's of the role her settings file names, which the host reads (DoraOrder.Of).
+            if (doraLevel < 1)
             {
-                errors.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--dora-level: --scenario=dora-build needs a level 1 to {top} (the war mage's ladder, whose rules grow her)"));
+                errors.Add("--dora-level: --scenario=dora-build needs a level of her role's ladder, whose rules grow her");
             }
         }
 
-        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
+        return o with { DoraLevel = doraLevel, DoraBuildFile = doraBuild, DoraFile = doraFile, DoraCharacter = doraCharacter, DoraHop = doraHop, DoraGroundsDir = doraGrounds, DoraSheetDir = doraSheets, DoraGrow = doraGrow, DoraPlan = doraPlan, Session = session, MageLevel = mageLevel, Buff = buff, Fight = fight, Death = death, Hunt = hunt, Wayfind = wayfind, Fighter = fighter, FighterRecreate = recreate, FreshCharacter = fresh, ClimberRecreate = climberRecreate, Journey = o.Scenario is HeadlessScenario.Journey or HeadlessScenario.Autopilot ? journey : null, Autopilot = autopilot, Arguments = raw, Errors = [.. errors.Distinct(StringComparer.Ordinal)] }; // one line per distinct problem: BuffOptions and FightOptions both parse --cast-mana-* (M5 1 fix B, G3)
     }
 
     private static string? Required(CommandLineArgument argument, List<string> errors, string what)

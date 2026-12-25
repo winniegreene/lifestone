@@ -17,7 +17,7 @@ namespace Lifestone.Client.Session.Scenarios.Journey;
 /// <para>The station starts from Holtburg (the journey's known-state puts a character that is not there in Holtburg by a recovery place, counted apart, not a grant). Where the Academy's exit arrives is a3b's; until it lands, <c>--scenario=academy-exit --character=Winnie</c> is the bridge.
 /// The station asks the server mod only for <c>quest has</c> (a read), so the journey's <c>granted=</c> stays what the station sent: nothing.</para>
 /// </summary>
-public sealed class PathwardenStation : IStation
+public sealed partial class PathwardenStation(bool resumed = false) : IStation, IResumableStation
 {
     /// <summary>The station's name (the verdict line's <c>station=</c>).</summary>
     public const string StationName = "pathwarden";
@@ -29,11 +29,11 @@ public sealed class PathwardenStation : IStation
     public StationNeeds Needs { get; } = new(Where: StationWhere.Holtburg, Peace: true);
 
     /// <inheritdoc />
-    public IStationRun Start(JourneyContext context) => new PathwardenRun(context, QuestCatalog.Get("pathwarden"));
+    public IStationRun Start(JourneyContext context) => new PathwardenRun(context, QuestCatalog.Get("pathwarden")) { Resumed = resumed };
 }
 
 /// <summary>The Pathwarden station's run (see <see cref="PathwardenStation"/>).</summary>
-public sealed class PathwardenRun : StationLeg
+public sealed partial class PathwardenRun : StationLeg
 {
     /// <summary>How close the player stands to Thorolf and the chest for a Use, in metres: 1.5 m, proved live (M6 item 0's round 9 was green at it: the give, the key, the chest opened, 3 of 4 pieces worn; m6-plan.md item 0's record), closing <c>m6-pathwarden-use-range</c>.</summary>
     public const double UseRange = 1.5;
@@ -92,8 +92,10 @@ public sealed class PathwardenRun : StationLeg
         PieceCount = quest.Steps.Count(s => s.Kind == QuestStepKind.PickUp);
     }
 
-    /// <summary>The quest file's block the run reads as the armour form: <see cref="ArmourSet.Block"/>; a test sets <see cref="ArmourSet.PlateOffBlock"/> to run the plate form the file keeps off.</summary>
-    internal string ArmourBlock { get; init; } = ArmourSet.Block;
+    /// <summary>The quest file's block the run reads as the armour form: the role's (<see cref="CharacterRole.ArmourBlock"/>); a test may name another.</summary>
+    internal string? ArmourBlock { get; init; }
+
+    private ArmourSet? FirstArmour => ArmourSet.OfBlock(_quest.Key, ArmourBlock ?? S.State.Policy.Role.ArmourBlock);
 
     /// <summary>The quest's timers for the character: the completion is recorded here.</summary>
     public QuestTimers Timers => Context.QuestTimersInUse;
@@ -122,6 +124,17 @@ public sealed class PathwardenRun : StationLeg
     /// <inheritdoc />
     protected override IEnumerable<ActionHandle?> Script()
     {
+        foreach (var h in PlayQuest()) { yield return h; }
+
+        if (S.State.Policy.Role.OilsOnFirstJourney)
+        {
+            Stage = "oil"; // the first journey ends here
+            foreach (var h in UseOils()) { yield return h; }
+        }
+    }
+
+    private IEnumerable<ActionHandle?> PlayQuest()
+    {
         var go = StepOf(QuestStepKind.Go);
         var talk = _quest.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.Talk); // none in pathwarden.json since item 0's live round 1: the give needs no talk
         var give = StepOf(QuestStepKind.Give);
@@ -132,6 +145,12 @@ public sealed class PathwardenRun : StationLeg
         var key = give.Expect.Item!.Wcid!.Value;
         var thorolfWcid = go.Target!.Wcid!.Value;
         var chestWcid = use.Target!.Wcid!.Value;
+        if (ChestBehind)
+        {
+            foreach (var h in GoOnAfterChest(complete)) { yield return h; }
+
+            yield break;
+        }
 
         // M6 item 14 (the lead's order of 2026-11-11): the bot's buffs come before the chest. With the armour form wanted and the stop at the bot applying to the run, the stop runs first: her Strength of 10 becomes 50, the capacity 7,500,
         // and no lift at the chest is marginal. A stop that fails is named and the chest is opened on her own Strength, the shed first.
@@ -245,7 +264,7 @@ public sealed class PathwardenRun : StationLeg
         // M6 item 14 (the owner: armour instead of the robe): the quest file's armour block. The forecast (ArmourForm.Choose on the burden, the worn pieces the set replaces and the Strength, raw and now) is logged with its numbers; the state
         // decides: the set's pieces, in its order, then the quest's other pieces (the trinket), each lifted and worn before the next (the hauberk's Strength line raises the capacity for the rest). A first piece ACE would not let her lift
         // is the named fallback: the quest's own pieces (the robe form), as before this item.
-        var armour = ArmourSet.OfBlock(_quest.Key, ArmourBlock);
+        var armour = FirstArmour;
         _ = ChooseForm(armour);
         if (armour is not null)
         {
@@ -385,7 +404,15 @@ public sealed class PathwardenRun : StationLeg
         }
 
         Log($"pick-up: the taken pieces' coverage leaves 0x{GearCoverage.Gaps(planned):X} of the body bare (hands are 0x{GearCoverage.Hands:X})");
+        foreach (var h in WearShedAndClose(pieces, robeForm, complete)) { yield return h; }
+    }
 
+    /// <summary>What follows the chest: the held pieces worn, the clothing they replace shed, and the quest closed.</summary>
+    /// <param name="pieces">The pieces to wear.</param>
+    /// <param name="robeForm">False when the pieces are the armour form's.</param>
+    /// <param name="complete">The quest's done stamp.</param>
+    private IEnumerable<ActionHandle?> WearShedAndClose(List<QuestThing> pieces, bool robeForm, string complete)
+    {
         // Wear (live round 2: worn 2/4): ACE refuses a clothing piece while any worn piece's ClothingPriority overlaps its own, so each wear is check (in the pack, not worn, who covers its parts), act (take off a starter piece in the way, then
         // Wield at the item's own locations), check (the equipped entry), recovery (one more Wield after a pause). A quest piece in the way (the robe covers the feet, the sollerets' parts) is not taken off: the later piece is left in the pack, loudly.
         Stage = "wear";
@@ -441,7 +468,7 @@ public sealed class PathwardenRun : StationLeg
             }
         }
 
-        var leather = LeatherSet.Of(_quest.Key);
+        var leather = S.State.Policy.Role.BuysLeatherSet ? LeatherSet.Of(_quest.Key) : null;
         foreach (var g in shed)
         {
             if (leather is not null && S.State.Objects.TryGet(g, out var kept) && leather.PieceFilledBy(kept.Weenie.WeenieClassId) is { } part && !IsEquipped(g))
@@ -659,7 +686,7 @@ public sealed class PathwardenRun : StationLeg
     private IEnumerable<ActionHandle?> BotFirst()
     {
         var (raw, now) = StrengthRead();
-        var plan = ArmourForm.BotFirst(ArmourSet.OfBlock(_quest.Key, ArmourBlock), Context.Facts.BuffBotOn?.Invoke() == true, raw, now);
+        var plan = ArmourForm.BotFirst(FirstArmour, Context.Facts.BuffBotOn?.Invoke() == true, raw, now);
         BotFirstField = plan.Field;
         Log(plan.Why);
         if (plan.Kind != BotFirstKind.Stop)

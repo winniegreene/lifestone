@@ -333,10 +333,14 @@ internal static class BestiaryWorld
         var parts = from b in world.WeeniePropertiesBodyPart
                     join w in world.Weenie on b.ObjectId equals w.ClassId
                     where creatures.Contains(w.Type)
-                    select new { b.ObjectId, b.Key, b.DType, b.DVal, b.DVar };
+                    select new { b.ObjectId, b.Key, b.DType, b.DVal, b.DVar, b.BaseArmor, b.HLF, b.MLF, b.LLF, b.HRF, b.MRF, b.LRF, b.HLB, b.MLB, b.LLB, b.HRB, b.MRB, b.LRB };
         foreach (var b in parts)
         {
-            ListOf(facts.BodyParts, b.ObjectId).Add(new BodyPart(b.Key, b.DType, b.DVal, b.DVar));
+            ListOf(facts.BodyParts, b.ObjectId).Add(new BodyPart(b.Key, b.DType, b.DVal, b.DVar)
+            {
+                BaseArmour = b.BaseArmor,
+                Weights = [b.HLF, b.MLF, b.LLF, b.HRF, b.MRF, b.LRF, b.HLB, b.MLB, b.LLB, b.HRB, b.MRB, b.LRB],
+            });
         }
 
         var created = from c in world.WeeniePropertiesCreateList

@@ -157,6 +157,11 @@ public sealed partial class FightScenario
     /// <summary>The drain rule's Heal Self (<see cref="HealDecideOwn"/> decides, as ever); the layer is asked beside it.</summary>
     private bool HealDecide(IGameSessionView session, double clock, string why = "with no target in reach")
     {
+        if (OnlyACasterDoes(session, "the health drain and the spell that heals"))
+        {
+            return false;
+        }
+
         if (Survival is null || _survivalDepth > 0 || session.State.Self.Position is not { } here)
         {
             return HealDecideOwn(session, clock, why);

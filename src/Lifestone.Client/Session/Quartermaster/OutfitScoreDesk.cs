@@ -318,7 +318,7 @@ public sealed class OutfitScoreDesk
         {
             SheetOver = frame => (outfit, lore) => OutfitSheet.With(frame, tables.Tables, outfit, lore),
             FastKey = (pack, tables),
-            HealthTie = ArmourMode == GearJudgeMode.On ? new OutfitHealthTie(LadderLoader.WarMage.WearScore.SwapMargin) : null,
+            HealthTie = ArmourMode == GearJudgeMode.On ? new OutfitHealthTie(LadderLoader.For(state.Policy.Role).WearScore.SwapMargin) : null,
             Gear = new GearRating(new QualitiesSkills(state.Self.Qualities), g => WearScore.LitOn(state.Self.Qualities, g), SelfEquipJudge.DamageTypesOf(ground), tables.Tables.Spell),
         };
         return state.Policy.BuffsByPlay ? terms.Over(Frame()) : terms;

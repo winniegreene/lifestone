@@ -29,7 +29,7 @@ public interface IKnownStart
 /// <para><b>The fight.</b> A single-target kill over the Action API's targeted cast (the cast seam the fight's <c>CastAttempt</c> wraps), not the ground fight: the Academy is a quest's two named creatures in two named rooms, not a hunting ground, and the token and the
 /// orb are looted by the quest file's weenie class, which the fight's value picker does not promise. The war spell is the best the spellbook knows (War Magic, a projectile, the highest level, the least mana); the caster comes out of the pack first (a new character wields a weapon).</para>
 /// </summary>
-public sealed class AcademyStation(string questKey = AcademyStation.FullRouteKey) : IStation, IKnownStart
+public sealed class AcademyStation(string questKey = AcademyStation.FullRouteKey, bool resumed = false) : IStation, IKnownStart, IResumableStation
 {
     /// <summary>The station's name (the verdict line's <c>station=</c>).</summary>
     public const string StationName = "academy";
@@ -47,10 +47,13 @@ public sealed class AcademyStation(string questKey = AcademyStation.FullRouteKey
     public StationNeeds Needs { get; } = new(Where: StationWhere.Here, Peace: true);
 
     /// <inheritdoc />
-    public IStationRun Start(JourneyContext context) => new AcademyRun(context, QuestCatalog.Get(questKey));
+    public IStationRun Start(JourneyContext context) => new AcademyRun(context, QuestCatalog.Get(questKey), resumed);
 
     /// <inheritdoc />
-    public string? Unplayable(CellFrame? at) => AcademyPlan.Unplayable(QuestCatalog.Get(questKey), at);
+    public string? Unplayable(CellFrame? at) => resumed ? AcademyPlan.Outside(QuestCatalog.Get(questKey), at) : AcademyPlan.Unplayable(QuestCatalog.Get(questKey), at);
+
+    /// <inheritdoc />
+    public ResumeAnswer Resume(ResumeState state) => AcademyPlan.Resume(QuestCatalog.Get(questKey), state);
 }
 
 /// <summary>What the Academy station does for one step of the quest file.</summary>
@@ -175,6 +178,34 @@ public static class AcademyPlan
         return low >= 0x100 && low == (quest.Start.Cell & 0xFFFF) ? null : "cell-0x" + p.CellId.ToString("X8", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>The start rule of a run that goes on from the middle: null in any room of the Academy the quest starts in, else where the player is, as <see cref="Unplayable(Quest, CellFrame?)"/> names it.</summary>
+    /// <param name="quest">The quest.</param>
+    /// <param name="at">The player's position, or null.</param>
+    public static string? Outside(Quest quest, CellFrame? at) =>
+        Unplayable(quest, at) is { } where && !(at is { } p && (p.CellId & 0xFFFF) >= 0x100 && p.CellId >> 16 == quest.Start.Cell >> 16) ? where : null;
+
+    /// <summary>
+    /// What is left of the Academy after a run was cut short. In its rooms the route goes on from there, when the pack shows which of its steps are done (a give, a talk, a walk). Where its way out leads it is done, since nobody comes back in. Anywhere else it is refused.
+    /// </summary>
+    /// <param name="quest">The route.</param>
+    /// <param name="state">Where the character stands and what it holds.</param>
+    public static ResumeAnswer Resume(Quest quest, ResumeState state)
+    {
+        ArgumentNullException.ThrowIfNull(quest);
+        ArgumentNullException.ThrowIfNull(state);
+        if (Outside(quest, state.At) is not { } where)
+        {
+            return Of(quest).FirstOrDefault(p => p.Act is not (AcademyAct.Give or AcademyAct.Go or AcademyAct.Talk or AcademyAct.GiveExit)) is { } hidden
+                ? new ResumeAnswer(ResumeWord.Refused, $"TODO(academy-resume-route): on the route '{RouteOf(quest)}' the pack does not show whether '{hidden.Step.What}' is done")
+                : new ResumeAnswer(ResumeWord.ToDo, $"the character stands in the Academy (cell 0x{state.At!.Value.CellId:X8})");
+        }
+
+        var exit = quest.Steps.Select(s => s.Place?.Cell >> 16).FirstOrDefault(b => b is not null && b != quest.Start.Cell >> 16);
+        return state.At is { } at && at.CellId >> 16 == exit
+            ? new ResumeAnswer(ResumeWord.Done, $"the character stands where its way out leads (cell 0x{at.CellId:X8})")
+            : new ResumeAnswer(ResumeWord.Refused, $"the character stands neither in the Academy nor where its way out leads ({where})");
+    }
+
     private static InvalidOperationException Unplayable(QuestStep step, string why) =>
         new($"academy step {step.Index} ({QuestStepKinds.Word(step.Kind)}: {step.What}): {why}");
 }
@@ -202,6 +233,7 @@ public sealed class AcademyRun : QuestStepLeg
     public new const double KillSeconds = QuestStepLeg.KillSeconds;
 
     private readonly Quest _quest;
+    private readonly bool _resumed;
     private readonly IReadOnlyList<AcademyStepPlan> _plan;
     private readonly HashSet<uint> _floorWcids;
     private uint _landblock;
@@ -212,10 +244,11 @@ public sealed class AcademyRun : QuestStepLeg
     private int _stepsDone;
     private long _xpStart;
 
-    internal AcademyRun(JourneyContext context, Quest quest)
+    internal AcademyRun(JourneyContext context, Quest quest, bool resumed = false)
         : base("quest-" + quest.Key, context)
     {
         _quest = quest;
+        _resumed = resumed;
         _plan = AcademyPlan.Of(quest);
         _floorWcids = _plan.Where(p => p.Act == AcademyAct.PickUpFloor).Select(p => p.Step.Item!.Wcid!.Value).ToHashSet();
     }
@@ -244,12 +277,13 @@ public sealed class AcademyRun : QuestStepLeg
     {
         Watch();
         Stage = "start";
-        var unplayable = AcademyPlan.Unplayable(_quest, S.State.Self.Position);
+        var unplayable = _resumed ? AcademyPlan.Outside(_quest, S.State.Self.Position) : AcademyPlan.Unplayable(_quest, S.State.Self.Position);
         Require(Verify(unplayable is null, $"start: the player is not at the Academy's start ({unplayable})"), "start: not at the Academy's start");
         _landblock = S.State.Self.Position!.Value.CellId >> 16;
         _xpStart = S.State.Self.Qualities.TotalExperience;
         Level = (S.State.Self.Qualities.Level, S.State.Self.Qualities.Level);
         Log($"start: the Academy instance 0x{_landblock:X4}, cell 0x{S.State.Self.Position!.Value.CellId:X8}, level {Level.Start}, experience {_xpStart}; {_plan.Count} steps: {string.Join(", ", _plan.Select(p => p.Act))}");
+        foreach (var h in GiftsStillToCome()) { yield return h; }
 
         foreach (var (p, i) in _plan.Select((p, i) => (p, i)))
         {
@@ -259,6 +293,12 @@ public sealed class AcademyRun : QuestStepLeg
             if (p.Step.Todo is { } todo)
             {
                 Log($"step {i} ({p.Act}: {p.Step.What}) carries {todo}"); // M6 0 F6: a step's named unknown is said before it is played (loud stubs)
+            }
+
+            if (Behind(p) is { } behind)
+            {
+                Log($"step {i} passed over ({p.Act}: {p.Step.What}): {behind}");
+                continue;
             }
 
             var steps = p.Act switch
@@ -284,6 +324,39 @@ public sealed class AcademyRun : QuestStepLeg
         Level = (Level.Start, S.State.Self.Qualities.Level);
         Verify(AcademyDone, "done: the exit's arrival and its reply were not both seen");
         Log(string.Create(CultureInfo.InvariantCulture, $"the Academy by play: done={Yes(AcademyDone)}, level {Level.Start} -> {Level.Now} (the character's own property), experience +{XpGained}; route {AcademyPlan.RouteOf(_quest)}; DoD 2 names level 5: the level reached is reported, never assumed (the fixed awards reach level 4 on the full route)"));
+    }
+
+    // ---------------------------------------------------------------------------------------------- a run that goes on from the middle
+
+    /// <summary>Why a step is behind the character of a run that goes on from the middle, as its pack shows it, or null when the step is played. A walk is always made and the way out always played.</summary>
+    private string? Behind(AcademyStepPlan p) => !_resumed ? null : p.Act switch
+    {
+        AcademyAct.Give when InPack(p.Step.Item!.Wcid!.Value).Count == 0 => $"the {p.Step.Item.Name} is no longer held, so it was given",
+        AcademyAct.Talk when p.Step.Expect.Item?.Wcid is { } gift && InPack(gift).Count > 0 => $"the {p.Step.Expect.Item.Name} is held",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The state a run cannot go on from, asked before its first act: a gift an NPC gives once (its step names a stamp), already given and no longer held. Jonathan answers a second ask with "I already gave you an Exit Token." and gives nothing, so
+    /// a character whose token was taken but whose way out never came stays in the Academy.
+    /// </summary>
+    private IEnumerable<ActionHandle?> GiftsStillToCome()
+    {
+        foreach (var p in _plan)
+        {
+            if (!_resumed || p.Act != AcademyAct.Talk || Behind(p) is not null || p.Step.Expect is not { Stamp: { } stamp, Item: { } gift })
+            {
+                continue;
+            }
+
+            var has = S.Tools.HasQuest(stamp, ActionSource.Host);
+            yield return has;
+            Require(Verify(has.Result is not null, $"start: the quest stamp {stamp} could not be asked ({Describe(has)}), so whether {p.Step.Target!.Name} still gives the {gift.Name} is not known"), "start: no answer about the " + gift.Name);
+            Log($"start: the quest stamp {stamp} asked: held={Yes(has.Result!.Held)}");
+            Require(
+                Verify(!has.Result.Held, $"start: {p.Step.Target!.Name} gave the {gift.Name} already ({stamp} is held) and it is no longer held: it is given once, so this character cannot leave the Academy. -Recreate deletes it and makes a new one"),
+                $"start: the {gift.Name} is given once and is gone");
+        }
     }
 
     // ---------------------------------------------------------------------------------------------- the steps

@@ -184,13 +184,13 @@ public sealed partial class DoraBuildScenario : IScenario
     /// <summary>The steps sent, in order.</summary>
     public IReadOnlyList<string> Sent => _sent;
 
-    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie, her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
+    /// <summary>The verdict's fields: how she came to be (<c>found</c>, <c>created</c> or <c>recreated</c>), her level, her spells, the old copies purged, her buff pass, her bind with its landblock, her Lifestone Tie (<see cref="DoraBuild.TiedOnFoot"/> for a role that casts none), her Primary Portal Tie before a hop, and her vitals at the hand-off (<c>full</c> as read, <c>filled</c> by the mod's <c>vitals</c>, <c>none</c> before the step).</summary>
     public string VerdictFields(GameState state)
     {
         ArgumentNullException.ThrowIfNull(state);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={_tied} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
+            $"how={_how} level={state.Self.Qualities.Level} build_level={_plan.Level} spells={state.Self.Spellbook.Count} steps={_sent.Count} purged={_purge.Purged} buffs={(_buffs is { } b ? $"{b.Active}/{b.Wanted}" : "none")} misses={(_buffs is { Misses.Count: > 0 } m ? string.Join(",", m.Misses) : "none")} bound={(_bound ? "yes" : "no")} bound_at=0x{_boundCell >> 16:X4} tied={(state.Policy.Role.CastsInTheField ? _tied : DoraBuild.TiedOnFoot)} ptied={_ptied} hop={_hop?.Key ?? "none"} vitals={_vitals}");
     }
 
     /// <inheritdoc/>
@@ -514,11 +514,18 @@ public sealed partial class DoraBuildScenario : IScenario
                 }
 
                 return Go(session, "vitals");
-            case DoraStepKind.Done when _plan.Copy is not null:
+            case DoraStepKind.Done when _plan.Copy is not null || !session.State.Policy.Role.CastsInTheField:
                 // A copy is the file as saved. Her own pass would burn components the file carries (a live load lost a Pyreal Scarab and 42 Prismatic Tapers to it) and her enchantments are not carried, so her
                 // buffs come from her play, as the source's do.
                 _log.Info(DoraBuild.LogCategory, next.Label);
-                _log.Info(DoraBuild.LogCategory, "buffs: no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play");
+                _log.Info(DoraBuild.LogCategory, "buffs: " + (_plan.Copy is null
+                    ? $"no pass in the build: {session.State.Policy.Role.Title} puts a weapon away to cast, and the play does that"
+                    : "no pass for a copy: it is the file as saved, and the pass would burn components the file carries; her buffs come from her play"));
+                if (!session.State.Policy.Role.CastsInTheField)
+                {
+                    _log.Info(DoraBuild.LogCategory, "tie: none is cast: " + (session.State.Policy.Role.HomeByCommand ? "the way home is the /lifestone command" : "the way home is on foot"));
+                }
+
                 _afterBuffs = true;
                 return Go(session, "kit");
             case DoraStepKind.Done:
@@ -1368,7 +1375,9 @@ public sealed partial class DoraBuildScenario : IScenario
             SaleVerdict.Of(p.Guid, p.Item, p.InSidePack, book))).ToList();
         if (_plan.Copy is null)
         {
-            return DoraBuild.ClearOf(pack, DoraBuild.BuildLines(_plan, _ground), KitBlocked(state));
+            var lines = DoraBuild.BuildLines(_plan, _ground);
+            lines.UnionWith(DoraBuild.Hands(state));
+            return DoraBuild.ClearOf(pack, lines, KitBlocked(state));
         }
 
         // The sale's read leaves the side packs and the foci out; they take her seven pack slots, so a load reads them too (after the contents of the packs, which must go before their pack).

@@ -324,6 +324,19 @@ public sealed class HostileWatch : IDisposable
         return true;
     }
 
+    /// <summary>True when a hit, or an attack that missed, came after the last killer notice and within <see cref="AttackQuietSeconds"/>: whoever made it did not fall with that kill.</summary>
+    public bool AttackedSinceKill(double now)
+    {
+        var fell = KillNotices == 0 ? double.NegativeInfinity : _killAt[(int)((KillNotices - 1) % KillRing)];
+        var last = LastAttackAt; // a hit with no name is in this alone
+        foreach (var at in _attackLast.Values)
+        {
+            last = Math.Max(last, at);
+        }
+
+        return last > fell && now - last < AttackQuietSeconds;
+    }
+
     private void OnKill(in PlayerKilledSomething e)
     {
         var i = (int)(KillNotices % KillRing);
@@ -507,10 +520,15 @@ public sealed class HostileWatch : IDisposable
     /// </summary>
     /// <param name="now">The session clock.</param>
     /// <param name="seconds">How recent.</param>
-    public IReadOnlySet<string> HeardWithin(double now, double seconds)
+    public IReadOnlySet<string> HeardWithin(double now, double seconds) => Within(_heardAt, now, seconds);
+
+    /// <summary><see cref="HeardWithin"/> with those whose attacks took nothing too (<see cref="AttacksOf"/>).</summary>
+    public IReadOnlySet<string> AttackingWithin(double now, double seconds) => Within(_attackLast, now, seconds);
+
+    private HashSet<string> Within(Dictionary<string, double> last, double now, double seconds)
     {
         _heard.Clear();
-        foreach (var (name, at) in _heardAt)
+        foreach (var (name, at) in last)
         {
             if (now - at <= seconds)
             {

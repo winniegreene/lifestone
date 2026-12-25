@@ -21,13 +21,13 @@ public sealed partial class AutopilotScenario
 
     private readonly List<BuffCycle.LineState> _botLineStates = [];
     private readonly List<string> _botLineCasts = [];
-    private int _botFallbackPass; // the home arrow's passes after a failed stop: 0 none, 1 the pass, 2 its recovery
+    private int _botFallbackPass; // the home arrow's passes after a failed stop: 0 none (or a role with none), 1 the pass, 2 its recovery
 
     /// <summary>The owner as the bot's stop asks it (a private seam: the autopilot's own members stay private).</summary>
     private sealed class BotStop(AutopilotScenario autopilot) : IBotStopOwner
     {
         /// <summary>The home arrow's own bounds: the keeper's vitals pass (<see cref="JourneyScenario.VitalsTimeoutSeconds"/>), then a climber's pass, which waits for mana up to the ladder's named limit (<see cref="AutopilotWatchdogs.ClimberPassSeconds"/>).</summary>
-        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(LadderLoader.WarMage.Vitals);
+        public double LimitSeconds => JourneyScenario.VitalsTimeoutSeconds + AutopilotWatchdogs.ClimberPassSeconds(autopilot._options.RoleLadder.Vitals);
 
         public void ReportAttempt(IGameSessionView session, bool landed, bool retrying) =>
             autopilot.RecordBotAttempt(session, landed, retrying);
@@ -49,10 +49,11 @@ public sealed partial class AutopilotScenario
     {
         var read = ReadBotLines(session, profile).Words();
         _buffOptions ??= _options.Buff ?? new BuffOptions();
-        var casts = BuffReads(session).PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
+        var cycle = BuffReads(session);
+        var casts = cycle.PassCastsNow(_clock, _botLineCasts, _buffOptions.StartPassMarginSeconds);
         if (casts == 0)
         {
-            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: nothing of hers is due ({read}) (m6-bot-fail-own-pass)");
+            _log.Info(LogCategory, $"buff bot: her own pass after the failed stop: none: {NoCastWhy(cycle, cycle.LinesDue, "nothing of hers is due")} ({read})");
             return null;
         }
 
@@ -154,13 +155,14 @@ public sealed partial class AutopilotScenario
         List<string> up = [], down = [], none = [], left = [];
         foreach (var line in _botLineStates)
         {
-            if (!covers(line.Line.Name))
+            var name = line.Line.Name;
+            if (!covers(name))
             {
                 continue;
             }
 
-            var waits = ledger.LeftAtLimit(line.Line.Name, now); // as PassLinesDown counts them: a line the last pass left at its mana limit is never a stop (M6 7 AN)
-            (line.Active ? up : waits ? left : _botLineCasts.Contains(line.Line.Name) ? down : none).Add(line.Line.Name);
+            var waits = ledger.LeftAtLimit(name, now); // as PassLinesDown counts them: a line that waits after a pass is never a stop
+            (line.Active ? up : waits ? left : _botLineCasts.Contains(name) ? down : cycle.DueNames.Contains(name) ? left : none).Add(name);
         }
 
         return new BotLinesRead(up, down, none, Math.Max(0, of - up.Count - down.Count - none.Count - left.Count), LeftAtLimit: left);
