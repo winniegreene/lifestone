@@ -48,6 +48,7 @@ internal sealed partial class SwordsmanHour
     private readonly Dictionary<(PrivateUpdateKind Kind, uint Key), byte> _private = [];
     private readonly Dictionary<uint, int> _kits = [];
     private readonly HashSet<uint> _bought = [];
+    private readonly Dictionary<uint, HandItem> _treasures = [];
     private readonly Dictionary<uint, (RemedyWare Ware, int Left)> _drinks = [];
     private readonly double[] _partial = new double[3];
     private double _beatAt = HeartbeatSeconds;
@@ -68,6 +69,14 @@ internal sealed partial class SwordsmanHour
     private Vector3 _chargeFrom;
 
     public int Kills { get; private set; }
+
+    /// <summary>What he may swing with, as <see cref="HandsServer.Hands"/> names it.</summary>
+    public HashSet<string> Arms { get; } = ["Academy Dirk + Round Shield"];
+
+    public string Hands => _hands.Hands;
+
+    /// <summary>What lies on the corpse of the next one that falls, beside what lies on every corpse.</summary>
+    public HandItem? Treasure { get; set; }
 
     /// <summary>When the last of them died.</summary>
     public double LastKill { get; private set; }
@@ -154,7 +163,7 @@ internal sealed partial class SwordsmanHour
         switch (send.Kind)
         {
             case FakeSendKind.MeleeAttack:
-                if (_hands.Hands != "Academy Dirk + Round Shield")
+                if (!Arms.Contains(_hands.Hands))
                 {
                     Wrong.Add(string.Create(CultureInfo.InvariantCulture, $"{Now:0.0}: swings with '{_hands.Hands}' in his hands"));
                 }
@@ -492,6 +501,12 @@ internal sealed partial class SwordsmanHour
 
         // SELECT type, value FROM weenie_properties_int WHERE object_Id = 351 AND type IN (1, 5); the value is a treasure's, not the weenie's
         corpse.Items.Add((++_guid, "Long Sword", 351, 0x1, 7500, 450));
+        if (Treasure is { } found)
+        {
+            corpse.Items.Add((++_guid, found.Name, found.Wcid, found.ItemType, found.Value, (ushort)found.Burden));
+            (_treasures[_guid], Treasure) = (found, null);
+        }
+
         var basis = ReducerHarness.Create(corpse.Guid, ReducerHarness.Stamps(), new AcPosition(Here.CellId, creature.At, Quaternion.Identity), name: "Corpse of " + creature.Name, itemType: 0x200);
         Reducer.OnCreateObject(_r.H.R.Context, basis with { Weenie = basis.Weenie with { WeenieClassId = 21, ObjectDescriptionFlags = WorldObjectTable.CorpseFlag } }, isUpdate: false);
         At(300, () => Rots(corpse)); // WorldObject_Decay.cs 18
@@ -541,7 +556,13 @@ internal sealed partial class SwordsmanHour
             foreach (var item in corpse.Items)
             {
                 var basis = ReducerHarness.Create(item.Guid, ReducerHarness.Stamps(), null, name: item.Name, itemType: item.Type);
-                Reducer.OnCreateObject(_r.H.R.Context, basis with { Weenie = basis.Weenie with { Header = WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden | WeenieHeaderFlags.Container, WeenieClassId = item.Wcid, ContainerId = corpse.Guid, Value = item.Value, Burden = item.Burden } }, isUpdate: false);
+                var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden | WeenieHeaderFlags.Container, WeenieClassId = item.Wcid, ContainerId = corpse.Guid, Value = item.Value, Burden = item.Burden };
+                if (_treasures.TryGetValue(item.Guid, out var found))
+                {
+                    weenie = weenie with { Header = weenie.Header | WeenieHeaderFlags.ValidLocations, ValidLocations = (uint)found.Valid };
+                }
+
+                Reducer.OnCreateObject(_r.H.R.Context, basis with { Weenie = weenie }, isUpdate: false);
             }
         });
     }
@@ -563,6 +584,10 @@ internal sealed partial class SwordsmanHour
 
         from.Items.RemoveAll(i => i.Guid == item);
         _r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, item, into, 0, 0));
+        if (_treasures.Remove(item, out var found))
+        {
+            _hands.Takes(item, found);
+        }
     }
 
     // ---- the healing kit (Healer.cs 46-171) and the way home (Player_Location.cs HandleActionTeleToLifestone)

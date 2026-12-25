@@ -117,6 +117,13 @@ public static class RoleHands
     /// <param name="refused">The candidates the server refused, with its answer: in no choice.</param>
     internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
 
+    /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, or null: also while the hand holds none, which another step fills.</summary>
+    /// <param name="state">The read model.</param>
+    internal static GearCandidate? BetterInPack(GameState state) =>
+        TakesFound(state) && Armed(state) && Pick(state, new Dictionary<uint, string>()).Weapon is { } best && !InHand(state, best.Guid) ? best : null;
+
+    private static bool TakesFound(GameState state) => state.Policy.Role.Attack == RoleAttack.Swing && state.Policy.Swings.TakesFoundWeapons;
+
     /// <summary>
     /// The weapon and the shield no sale and no drop may take from a role that swings, by guid with why: the best of each it may wield, in its hands or not, the weapon its Academy made it, and every one that is not read yet. A
     /// refused wield or a pinned piece in the way changes nothing here: what the hands could not take today they need tomorrow. Empty for a role that casts.
@@ -162,6 +169,54 @@ public static class RoleHands
         return keeps;
     }
 
+    /// <summary>True for a one-handed melee weapon on a corpse that a role which swings must have read before it can say whether its hands want it.</summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="item">The item on the corpse.</param>
+    internal static bool ReadsFound(GameState state, WorldObject item) => TakesFound(state) && IsWeapon(SelfEquipJudge.CandidateOf(item, null));
+
+    /// <summary>
+    /// What the hands say to a weapon found on a corpse, whatever it sells for: <see cref="SelfEquipKind.Swap"/> when they want it, <see cref="SelfEquipKind.None"/> with why when not, null for anything they do not judge. They want
+    /// a weapon the role takes before any other (<see cref="CharacterRole.TakesSwords"/>) and may wield now, when it fells the creatures of the ground no slower than the best the role holds. A sword he holds goes only for a better one.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    /// <param name="item">The item on the corpse.</param>
+    /// <param name="appraisal">Its appraisal, or null.</param>
+    internal static SelfEquipChoice? JudgeFound(GameState state, WorldObject item, Appraisal? appraisal)
+    {
+        if (appraisal is not { IsNotFound: false } || !ReadsFound(state, item) || SelfEquipJudge.CandidateOf(item, appraisal) is var find && !MayBeOf(find, state.Policy.Role.WeaponSkill))
+        {
+            return null;
+        }
+
+        var skills = new HandsSkills(state.Self.Qualities);
+        if (!ComesFirst(state, find))
+        {
+            return Say(SelfEquipKind.None, "no sword");
+        }
+
+        if (SelfEquipJudge.WieldUnmet(appraisal, skills) is { } unmet)
+        {
+            return Say(SelfEquipKind.None, unmet);
+        }
+
+        if (skills.CurrentAttribute(FighterTemplate.Quickness) is not { } quickness || new WeaponScale(state, [find], quickness).Of(find) is null)
+        {
+            return Say(SelfEquipKind.None, "not judged: the character's numbers or the weapon's are not read yet");
+        }
+
+        if (Choose(state, new Dictionary<uint, string>(), pins: false).Weapon is not { } held)
+        {
+            return Say(SelfEquipKind.Swap, "no weapon is held");
+        }
+
+        var scale = new WeaponScale(state, [held, find], quickness);
+        var (found, now) = (scale.Of(find)!.Value, scale.Of(held)!.Value);
+        var wanted = ComesFirst(state, held) ? found.Score > now.Score : found.Score >= now.Score;
+        return Say(wanted ? SelfEquipKind.Swap : SelfEquipKind.None, $"{found.Text}; '{held.Name}': {now.Text}");
+
+        SelfEquipChoice Say(SelfEquipKind kind, string why) => new(kind, item.Guid, item.Name, OneHanded, 0, why);
+    }
+
     private static HandsPick Choose(GameState state, IReadOnlyDictionary<uint, string> refused, bool pins)
     {
         var skills = new HandsSkills(state.Self.Qualities);
@@ -172,12 +227,13 @@ public static class RoleHands
         }
 
         var skill = state.Policy.Role.WeaponSkill;
-        var auras = WeaponAuras.Of(state);
         var candidates = Candidates(state);
+        var weapons = candidates.Where(c => IsWeapon(c) && MayBeOf(c, skill)).ToList();
+        var worth = new WeaponScale(state, weapons, quickness);
         var weapon = Best(
-            [.. candidates.Where(c => IsWeapon(c) && MayBeOf(c, skill))],
+            weapons,
             string.Create(CultureInfo.InvariantCulture, $"no one-handed weapon of skill {skill} is held"),
-            c => WeaponJudge.Of(c.Appraisal!, InHand(state, c.Guid), auras, quickness) is { } w ? (w.Score, w.ToString()) : null,
+            worth.Of,
             c => ComesFirst(state, c));
         var shield = Best(
             [.. candidates.Where(IsShield)],
@@ -225,6 +281,36 @@ public static class RoleHands
             var rest = order.Skip(1).Select(u => "before " + u.Text).Concat(passed.Select(p => "passed over: " + p));
             return (order.Count == 0 ? null : order[0].Item, string.Join("; ", rest.Prepend(order.Count == 0 ? none + (passed.Count == 0 ? string.Empty : " that it can wield") : order[0].Text)));
         }
+    }
+
+    /// <summary>
+    /// The weapons set against each other by one measure: how fast each fells the creatures of the ground (<see cref="WeaponWorth"/>), or, while that is not known of one that is read, how hard and fast each hits
+    /// (<see cref="WeaponJudge"/>).
+    /// </summary>
+    private sealed class WeaponScale
+    {
+        private readonly Dictionary<uint, (WeaponJudge Judge, double? Seconds)> _read = [];
+        private readonly bool _byGround;
+
+        public WeaponScale(GameState state, IEnumerable<GearCandidate> weapons, int quickness)
+        {
+            var (here, auras) = (WeaponWorth.For(state), WeaponAuras.Of(state));
+            foreach (var c in weapons)
+            {
+                if (c.Appraisal is { IsNotFound: false } a && WeaponJudge.Of(a, InHand(state, c.Guid), auras, quickness) is { } judge)
+                {
+                    _read[c.Guid] = (judge, here.SecondsAKill(c));
+                }
+            }
+
+            _byGround = _read.Values.All(r => r.Seconds is not null);
+        }
+
+        /// <summary>More is better; null for one that is not read.</summary>
+        public (double Score, string Text)? Of(GearCandidate c) =>
+            !_read.TryGetValue(c.Guid, out var read) ? null
+            : _byGround ? (1 / read.Seconds!.Value, string.Create(CultureInfo.InvariantCulture, $"a kill here in {read.Seconds.Value:0.0} s; {read.Judge}"))
+            : (read.Judge.Score, read.Judge.ToString());
     }
 
     /// <summary>The character's numbers for a wield requirement, with the two skills <see cref="QualitiesSkills"/> has no formula for.</summary>

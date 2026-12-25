@@ -687,18 +687,31 @@ their rate of 50, SELECT of `weenie_properties_int` type 19 and `weenie_properti
 ## What his hands hold
 
 One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
-(`HandsRun`). For a war mage it is her caster. For him it is a sword, or his own dirk until a sword hits harder, and the
-best shield. The start audit, a recovery, a death, the worn restore and a town trip all run it.
+(`HandsRun`). For a war mage it is her caster. For him it is a sword, or his own dirk until a sword serves him better,
+and the best shield. The start audit, a recovery, a death, the worn restore and a town trip all run it.
 
 - **The hands are emptied first, in peace.** The server refuses a caster beside a weapon or a shield, and takes no piece
   off by itself (`Player_Inventory.cs` `CheckWeaponCollision`).
 - **He is a swordsman.** A sword or the dirk his Academy made goes before every other weapon of his skill, however hard
   that hits. An axe or a fist weapon is for the day he holds neither. A weapon the server names no kind for goes by its
   name: the world's data gives the Atlan Swords none, nor the Isparian staves (SELECT `weenie_properties_int` type 353).
-- **Among those the weapon** is the one with the highest mean hit times swing speed (`WeaponJudge`). A hit is drawn evenly between the
-  least and the most (`DamageEvent.cs`). The speed is 1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and
-  2 (`Creature.GetAnimSpeed`). The auras on him count. The creature, the strikes in a swing and the item's own spells do
-  not.
+- **Among those the weapon** is the one that fells the creatures of his ground fastest, on average over the kinds he hunts
+  there (`WeaponWorth`). The rating's own sheet gives the seconds, with his best swing at each ("Where he climbs"): the
+  weapon's element against their armour, how often he hits, the strikes in a swing, his shield in the other hand. A spell
+  the weapon casts on him in the hand is not counted.
+- **Before he has hunted,** and where one of two weapons has no such figure, the mean hit times the swing speed decides
+  (`WeaponJudge`). A hit is drawn evenly between the least and the most (`DamageEvent.cs`). The speed is
+  1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and 2 (`Creature.GetAnimSpeed`). The auras on him count
+  in both.
+- **A better sword on a corpse is his, whatever it sells for** (`RoleHands.JudgeFound`; `found_weapons` in the settings
+  file, on). He has the server read each one-handed melee weapon there. He takes a sword of his skill that he may wield now
+  and that fells his creatures faster than what he holds; while he holds neither a sword nor his dirk, one that is as
+  fast will do. The hunt and a quest's kills ask the same rule.
+- **It goes into his hand between two fights,** at the corpse he took it from or at the next one, and only with nothing
+  attacking him (`FightScenario`, `TakingUp`). Who comes meanwhile waits until the hand is filled, for in the middle of the
+  exchange he would fight with bare hands. A sword found on a quest's walk waits in the pack for his next hunt or visit.
+- **One exchange never undoes itself.** A weapon it put on that reads worse in the hand than in the pack goes back once
+  and is out of that exchange.
 - **The shield** is the one with the highest armour level, then the lighter one.
 - **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
   passed over by name and the next best goes on. A pinned piece in the hand stays there.

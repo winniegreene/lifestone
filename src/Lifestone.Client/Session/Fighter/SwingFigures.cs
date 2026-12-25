@@ -7,7 +7,8 @@ namespace Lifestone.Client.Session.Fighter;
 /// <param name="SearchMetres">How far off a creature may stand for him to walk to it.</param>
 /// <param name="AsksGroupRule">Whether he asks the group rule before he goes to a creature (<see cref="Scenarios.FightScenario.GroupRule"/>).</param>
 /// <param name="StaminaFromHealth">Whether he turns health into stamina and heals himself (<see cref="SecondWind"/>).</param>
-public sealed record SwingFigures(double Margin, double SearchMetres, bool AsksGroupRule, bool StaminaFromHealth)
+/// <param name="TakesFoundWeapons">Whether a weapon on a corpse is weighed for his hands and taken up in the field (<see cref="Mage.RoleHands.JudgeFound"/>).</param>
+public sealed record SwingFigures(double Margin, double SearchMetres, bool AsksGroupRule, bool StaminaFromHealth, bool TakesFoundWeapons)
 {
     /// <summary>The figures of a file that says nothing of them.</summary>
     public static SwingFigures Defaults { get; } = Of(new AutopilotSettings());
@@ -16,6 +17,6 @@ public sealed record SwingFigures(double Margin, double SearchMetres, bool AsksG
     public static SwingFigures Of(AutopilotSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new SwingFigures(1 + (settings.CheaperSwingPercent / 100.0), settings.SwingSearchMetres, settings.FightGroupRule, settings.StaminaFromHealth);
+        return new SwingFigures(1 + (settings.CheaperSwingPercent / 100.0), settings.SwingSearchMetres, settings.FightGroupRule, settings.StaminaFromHealth, settings.FoundWeapons);
     }
 }

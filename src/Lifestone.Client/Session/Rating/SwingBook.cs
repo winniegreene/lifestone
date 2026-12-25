@@ -23,6 +23,7 @@ internal sealed class SwingBook
     private readonly SkillTableData? _skills;
     private readonly double _margin;
     private readonly ConcurrentDictionary<uint, SwingLine> _lines = new();
+    private readonly ConcurrentDictionary<uint, double> _seconds = new();
 
     private SwingBook(SwingSheet him, double margin, SwingMotions motions, SkillTableData? skills) => (_him, _margin, _motions, _skills) = (him, margin, motions, skills);
 
@@ -58,6 +59,16 @@ internal sealed class SwingBook
 
         return line;
     }
+
+    /// <summary>
+    /// The seconds until a creature of class <paramref name="wcid"/> falls, with stamina to spare, or infinite when no swing of his fells it. For a kind that may hold what a strike also meets it is the least they may be: enough to
+    /// set two weapons against each other, and no figure to rate the kind by (<see cref="SwingLine.GearTodo"/>).
+    /// </summary>
+    public double SecondsAKill(uint wcid) => _seconds.GetOrAdd(wcid, static (kind, me) =>
+    {
+        var it = SwingTarget.Of(kind, me._skills, []);
+        return SwingSide.PaceOf(me._him, it, me._motions, me._margin) is { PerSecond: > 0 } pace ? it.Health / pace.PerSecond : double.PositiveInfinity;
+    }, this);
 
     /// <summary>Every figure of his that a swing reads. The weapon's damage types that cut a resistance are a table of their own, which a record compares by reference.</summary>
     private static string KeyOf(SwingSheet him, double margin)

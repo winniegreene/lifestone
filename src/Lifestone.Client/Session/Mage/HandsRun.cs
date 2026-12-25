@@ -36,6 +36,7 @@ public sealed class HandsRun
 
     private readonly Dictionary<uint, bool> _read = []; // the pieces read in this run, and whether each was in the hands then
     private readonly Dictionary<uint, string> _refused = [];
+    private readonly HashSet<uint> _tried = []; // the weapons this run put into the hand
     private readonly List<string> _did = [];
     private ActionHandle? _pending;
     private Func<GameState, bool>? _shows; // the check after of the action in flight
@@ -146,7 +147,11 @@ public sealed class HandsRun
             if (!_reads)
             {
                 _did.Add(What);
-                PutOnCount += piece == 0 ? 0 : 1;
+                if (piece != 0)
+                {
+                    PutOnCount++;
+                    _tried.Add(piece);
+                }
             }
 
             return true;
@@ -221,6 +226,11 @@ public sealed class HandsRun
             {
                 _refused[weapon.Guid] = $"cannot go on: no pack has a free slot for {name} in the hand";
                 return Act(session);
+            }
+
+            if (_tried.Contains(piece.Guid))
+            {
+                _refused[piece.Guid] = "was put on and reads worse in the hand"; // or the two would change places until the run's time is up
             }
 
             Sent("put away " + name, Wardrobe.SendTakeOff(session, new WieldBlocker(piece.Guid, piece.Name) { Into = into }), s => !RoleHands.InHand(s, piece.Guid));

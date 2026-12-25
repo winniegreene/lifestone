@@ -10,7 +10,7 @@ using Lifestone.Tests.Shared.Net;
 namespace Lifestone.Client.Tests.Session.Mage;
 
 /// <summary>What the hands hold by the character's role (<see cref="RoleHands"/>, <see cref="HandsRun"/>) against ACE's own rules for the hands (<see cref="HandsServer"/>).</summary>
-public sealed class RoleHandsTests
+public sealed partial class RoleHandsTests
 {
     [Fact]
     public void A_swordsmans_starter_gear_goes_from_the_pack_to_his_hands_and_the_wand_stays()
@@ -306,7 +306,7 @@ public sealed class RoleHandsTests
     public void The_swings_speed_is_ACEs(int quickness, int time, double speed) => Assert.Equal(speed, WeaponJudge.SpeedOf(quickness, time), 4);
 
     /// <summary>A character in the world with the given policy (the swordsman's by default) and ACE's side of his hands.</summary>
-    private sealed class World : IGameSessionView
+    private sealed partial class World : IGameSessionView
     {
         public World(CharacterPolicy? policy = null)
         {

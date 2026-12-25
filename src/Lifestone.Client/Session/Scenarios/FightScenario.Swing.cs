@@ -103,6 +103,7 @@ public sealed partial class FightScenario
         (_refreshArmed, _leaveHorizon) = (false, double.NaN); // asked for before the first step, when the role was not read yet
         (_swingSide, _hand) = (new SwingSide(session.Dats, _log), new SwingHand(_log, LogCategory));
         _swing = new SwingRun(session, _log);
+        WeaponWorth.For(session.State).On(_ground, session.Dats, session.SkillTable);
         return Begun(session, clock, string.Create(CultureInfo.InvariantCulture, $"the fight begins: {session.State.Policy.Role.Title} swings at what stands within {SwingReach.StickyMetres:0.#} m of him with a clear line, and walks to what he sees within {_range:0.#} m"));
     }
 

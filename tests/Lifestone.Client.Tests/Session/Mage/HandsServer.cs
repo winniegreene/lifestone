@@ -41,6 +41,9 @@ internal sealed record HandItem(string Name, uint Wcid, uint ItemType, EquipMask
 
     public uint Value { get; init; }
 
+    /// <summary>The damage a weapon deals (PropertyInt 45): slash and pierce, or another.</summary>
+    public uint DamageType { get; init; } = 3;
+
     /// <summary>What it covers when worn (ClothingPriority), 0 for no piece of clothing.</summary>
     public uint Coverage { get; init; }
 
@@ -114,7 +117,10 @@ internal sealed class HandsServer
         return 0;
     }
 
-    /// <summary>An item in the pack.</summary>
+    /// <summary>The guid of the next item given.</summary>
+    public uint Next => _guid + 1;
+
+    /// <summary>An item in the pack, or in <paramref name="container"/>.</summary>
     public uint Give(HandItem item, uint? container = null)
     {
         var guid = ++_guid;
@@ -149,6 +155,9 @@ internal sealed class HandsServer
         Wield(guid, (uint)item.Valid);
         return guid;
     }
+
+    /// <summary>An item that is in the world already went into the pack: this server answers for it from now on.</summary>
+    public void Takes(uint guid, HandItem item) => _items[guid] = (item, 0);
 
     /// <summary>True for an item this server answers for.</summary>
     public bool Owns(uint guid) => _items.ContainsKey(guid);
@@ -239,7 +248,8 @@ internal sealed class HandsServer
         }
     }
 
-    private AceAppraisal Appraise(HandItem item, uint location)
+    /// <summary>What an appraisal of the item shows, at <paramref name="location"/> on the character or, at 0, in no hand of its own.</summary>
+    internal AceAppraisal Appraise(HandItem item, uint location = 0)
     {
         var ints = new Dictionary<uint, int>(item.Ints);
         if (item.ArmorLevel is { } level)
@@ -261,7 +271,7 @@ internal sealed class HandsServer
             Ints = ints,
             Armor = item.Protections,
             SpellBook = [.. item.Spells, .. on.Select(id => id | 0x80000000)],
-            Weapon = item.Damage is { } d ? new AceWeaponProfile(3, (uint)Math.Max(0, (int)item.Time + time), item.Skill, (uint)Math.Max(0, (int)d + damage), 0.5, 1, 1, 0, 1, 0) : null,
+            Weapon = item.Damage is { } d ? new AceWeaponProfile(item.DamageType, (uint)Math.Max(0, (int)item.Time + time), item.Skill, (uint)Math.Max(0, (int)d + damage), 0.5, 1, 1, 0, 1, 0) : null,
         };
     }
 }

@@ -200,6 +200,7 @@ internal sealed partial class SwordsmanHour : IDisposable
             Come();
             Creatures();
             Heartbeat();
+            _hands.Auras = Now < _roundUntil ? RoundAuras : default;
             _hands.Pump();
             _caster.Pump();
             _w.Trip.Shops.Pump();
@@ -255,7 +256,8 @@ internal sealed partial class SwordsmanHour : IDisposable
         {
             case FakeSendKind.Identify when !_hands.Owns(send.Guid):
                 var asked = send.Guid;
-                _r.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, asked, new AceAppraisal { Success = true }));
+                var shown = _treasures.TryGetValue(asked, out var found) ? _hands.Appraise(found) : new AceAppraisal { Success = true };
+                _r.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, asked, shown));
                 break;
             default:
                 OnFight(in send);
@@ -331,6 +333,9 @@ internal sealed partial class SwordsmanHour : IDisposable
     }
 
     /// <summary>The buff bot's sword round lands on him, each line as the server states it.</summary>
+    /// <summary>What the round's auras add to the damage and the time of the weapon in his hand.</summary>
+    private static readonly (int Damage, int Time) RoundAuras = ((int)SwingRig.Mods[5996].Value, (int)SwingRig.Mods[6030].Value);
+
     private void LandRound()
     {
         _roundUntil = Now + 3600;

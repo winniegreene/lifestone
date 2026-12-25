@@ -9846,6 +9846,7 @@ banks_with_buff_bot = on ; on | off: for a climber, she gives the buff bot piece
 own_buffs = on           ; on | off: the character casts its own buffs beside the buff bot's round
 fight_group_rule = on    ; on | off: a character that fights with a weapon goes only to what it would outlast as it is then
 stamina_from_health = on ; on | off: a character that fights with a weapon turns health into stamina by a spell, then heals itself
+found_weapons = on       ; on | off: a character that fights with a weapon takes a better sword off a corpse for its hand
 endurance_for_coordination = off ; on | off: at creation, Endurance 100 and Coordination 10
 look = none              ; none | auburn-pigtails: her gender and face at creation
 gates = check            ; check | ignore
@@ -9984,6 +9985,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `own_buffs` | `on` \| `off` (default `on`; off = no buff pass of its own, the buff bot's round is all it has) |
 | | `fight_group_rule` | `on` \| `off` (default `on`; for a character that fights with a weapon: the group rule at the hunt's pick, [hazzard.md](hazzard.md), "How a hunt goes") |
 | | `stamina_from_health` | `on` \| `off` (default `on`; for a character that fights with a weapon: Health to Stamina Self and a heal in place of a rest, [hazzard.md](hazzard.md), "His stamina") |
+| | `found_weapons` | `on` \| `off` (default `on`; for a character that fights with a weapon: a better sword on a corpse is taken whatever it sells for, and goes into the hand between two fights, [hazzard.md](hazzard.md), "What his hands hold") |
 | | `endurance_for_coordination` | `on` \| `off` (default `off`; read when she is created) |
 | | `look` | `none` \| `auburn-pigtails` (default `none`; read when she is created, `ClimberLooks.All`) |
 | | `gates` | `check` \| `ignore` |

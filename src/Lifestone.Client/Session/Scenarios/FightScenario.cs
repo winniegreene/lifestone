@@ -4600,7 +4600,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 _seekYieldLogged = false;
                 _roomSpent = 0; // M6 14 keep every great cantrip: the drops' seconds are the corpse's own extra
             }
-            else if (clock - _corpseStart > CorpseSeconds + RoomSeconds(clock))
+            else if (_takeUp is null && clock - _corpseStart > CorpseSeconds + RoomSeconds(clock))
             {
                 Give(session, string.Create(CultureInfo.InvariantCulture, $"the corpse 0x{_corpse:X8} took over {CorpseSeconds:0} s"));
                 return true;
@@ -5043,6 +5043,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                     _corpse = _kill.Corpse = found.Guid;
                     _kill.CorpseAt = found.Position ?? _kill.CorpseAt;
                     break;
+                case Stage.Wearing when _takeUp is not null:
+                    return null; // it bounds itself (HandsRun.MaxSeconds)
                 case Stage.Wearing when _swap is { } swap && clock - swap.Start <= SwapSeconds:
                     // M6 14 capacity: a replace in hand finishes before the fight goes first (a piece taken off is never left off): its own steps run on, up to SwapSeconds
                     if (!_wearWaitLogged)
@@ -5644,7 +5646,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 if (entry.Resolved && session.State.Objects.TryGet(entry.Guid, out var item) && (item.ItemType & SellRules.ItemTypeMoney) == 0
                     && (item.Weenie.Value is null || MageLootRules.NeedsGearRead(session.State, item)))
                 {
-                    log.Info(LogCategory, item.Weenie.Value is null ? $"loot: '{item.Name}' 0x{entry.Guid:X8} has no Value in its description; appraising it" : $"loot: '{item.Name}' 0x{entry.Guid:X8} is a caster or a wearable; appraising it for the wardrobe");
+                    log.Info(LogCategory, item.Weenie.Value is null ? $"loot: '{item.Name}' 0x{entry.Guid:X8} has no Value in its description; appraising it" : $"loot: '{item.Name}' 0x{entry.Guid:X8} is a caster, a wearable or a weapon of his hands; appraising it for the wardrobe");
                     _identifies.Add(session.Actions.Identify(entry.Guid, ActionSource.Automation));
                 }
             }
@@ -5863,6 +5865,12 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 }
 
                 _pending = null;
+            }
+
+            if (TakingUp(session, clock))
+            {
+                _stageStart = clock;
+                return true;
             }
 
             while (_wear.Count > 0)

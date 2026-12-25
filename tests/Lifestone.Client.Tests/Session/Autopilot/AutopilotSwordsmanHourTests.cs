@@ -1,9 +1,11 @@
 using System.Globalization;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Tests;
 using Xunit.Abstractions;
@@ -198,6 +200,40 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         Assert.Contains(hour.Log, l => l.Text.Contains("short of the session's start target: Handy Healing Kit 2<5", StringComparison.Ordinal));
         Assert.Equal(["bought 3 Handy Healing Kit"], hour.Log.Where(l => l.Text.Contains("resupply: bought ", StringComparison.Ordinal)).Select(l => l.Text[l.Text.IndexOf("bought ", StringComparison.Ordinal)..l.Text.IndexOf(" at ", StringComparison.Ordinal)]));
         Assert.Contains(hour.Log, l => l.Text.Contains("check after the top-up's trip: Handy Healing Kit 2 -> Adept Healing Kit 4 (target 4)", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A sword that sells for 10 lies on a corpse, and fells the tuskers of his ground faster than his dirk. It goes into his hand while nothing attacks him, and he fights on with it. Who comes at him while the hand is empty waits
+    /// until it is filled. SELECT object_Id, type, value FROM ace_world.weenie_properties_int WHERE object_Id = 31115.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_better_sword_on_a_corpse_is_in_his_hand_for_the_next_fight(bool someoneComes)
+    {
+        const string Better = "Flaming Broad Sword + Round Shield";
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output)
+        {
+            Treasure = new HandItem("Flaming Broad Sword", 31115, 0x1, EquipMask.MeleeWeapon, 100, 20, 50, 44) { DamageType = 0x10, Value = 10, Ints = new Dictionary<uint, int> { [47] = 6, [353] = 2 } },
+        };
+        hour.Arms.Add(Better);
+        hour.Run(() => hour.Hands == "Round Shield", 900);
+        Assert.True(hour is { Hands: "Round Shield", Living: 0 }, $"{hour.Hands}, {hour.Living} alive");
+        if (someoneComes)
+        {
+            hour.Runners(8, 1);
+        }
+
+        var (at, swings) = (hour.Now, hour.Swings);
+        hour.Run(() => hour.Swings > swings + 3, 300);
+
+        output.WriteLine(string.Join("\n", hour.Log.Where(l => l.At >= at - 30).Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.At:0.0} {l.Category}: {l.Text}"))));
+        Assert.True(hour.Swings > swings + 3 && hour.Autopilot.StopName is null, $"{hour.Swings - swings} swings, {hour.Autopilot.State} {hour.Autopilot.StopName}");
+        Assert.Equal(Better, hour.Hands);
+        Assert.Contains(hour.Log, l => l.Text.StartsWith("loot: hands: they hold 'Academy Dirk' and 'Round Shield' and choose 'Flaming Broad Sword' 0x", StringComparison.Ordinal));
+        Assert.Contains(hour.Log, l => l.Text.StartsWith("loot: hands: filled: ", StringComparison.Ordinal));
+        Assert.Empty(hour.Wrong);
     }
 
     [RequiresDatsTheory]

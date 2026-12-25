@@ -109,6 +109,8 @@ its figures are [hazzard.md](hazzard.md).
   banks nothing with the bot and asks for no banked piece.
 - **His hands hold a weapon and a shield** after every start, death and town trip: the best of his weapon skill that he may
   wield and the best shield, by one rule ("What his hands hold"). He keeps one wand in the pack where she keeps two.
+- **He takes a better sword off a corpse, whatever it sells for,** and has it in hand before the next fight. Better is one
+  that fells the creatures of his ground faster ("What his hands hold"). `found_weapons` in his settings file turns it off.
 - **His first armour is the starting chest's plate, and it stays on** ("His first armour"). The robe and the leather set are
   hers. A better piece takes its place when a judge of his own can weigh it (`TODO(fighter-armour-judge)`).
 - **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and

@@ -312,7 +312,7 @@ public sealed class MageLootRules
     internal const double AppraiseSeconds = 5;
 
     internal static bool NeedsGearRead(GameState state, WorldObject item) =>
-        KeepAsideRule.NeedsAppraisal(item.ItemType) && !state.Appraisals.TryGet(item.Guid, out _);
+        (KeepAsideRule.NeedsAppraisal(item.ItemType) || RoleHands.ReadsFound(state, item)) && !state.Appraisals.TryGet(item.Guid, out _);
 
     /// <summary>One worn set per corpse. A quest and a hunt differ in their budgets, not in what fits her.</summary>
     internal List<MageLootItem> ReadCorpse(GameState state, ContainerView view, Func<SelfEquipJudge> judge, Action<WorldObject, Appraisal?, CantripJudge>? note = null)
@@ -333,6 +333,11 @@ public sealed class MageLootRules
                     loot = loot with { KeepAside = loot.KeepAside ?? "Wren: Fire Rending", Look = true };
                 if (!loot.Held && read != null && Scenarios.WrenArmor.Wanted(state, item, read))
                     loot = Scenarios.WrenArmor.Mark(loot, read);
+                if (!loot.Held && RoleHands.JudgeFound(state, item, read) is { } hands)
+                {
+                    loot = loot with { Gear = hands };
+                }
+
                 items.Add(loot);
                 note?.Invoke(item, read, cantrips);
             }
@@ -1684,6 +1689,11 @@ public sealed class MageLootPlan : LootRules
             if (item.KeepAside is null && item.IsWearUpgrade)
             {
                 why += ", a wear upgrade ranked first (" + item.Gear!.Verb + ")"; // M6 14 (m6-lore-cantrips)
+            }
+
+            if (item.Gear is { Location: (uint)EquipMask.MeleeWeapon } hands)
+            {
+                why += ", for the hands: " + hands.Why;
             }
 
             if (!item.GreatCantrip && Drops.Count(d => d.Swap && d.ForGuid == item.Guid) is > 0 and var swappedFor)

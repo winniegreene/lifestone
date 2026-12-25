@@ -169,15 +169,33 @@ public static class SwingSheetLive
             return new(null, [$"TODO(swing-hands): he stands in {CombatStances.Name(stance)}, not with one melee weapon in his hands: his swing is not known"]);
         }
 
-        if (!state.Appraisals.TryGet(main.Guid, out var a) || a.Weapon is not { } w)
+        if (!state.Appraisals.TryGet(main.Guid, out var a))
         {
-            return new(null, [$"TODO(swing-weapon-unread): the {main.Name} has not been appraised: its damage, speed and offence are not known"], WeaponReading.Needed);
+            return Unread(main.Name);
+        }
+
+        var read = Read(main.Name, a, stance, burden, state.Self.Qualities.Enchantments);
+        var unseen = state.Self.Inventory.Equipped.Where(e => !state.Objects.TryGet(e.Guid, out _))
+            .Select(e => $"TODO(swing-worn-undescribed): the server has not described what he wears at {(EquipMask)e.Location}: what it adds to his ratings is not counted");
+        return read.Weapon is null ? read : read with { Unknown = [.. read.Unknown, .. unseen] };
+    }
+
+    private static WeaponRead Unread(string name) => new(null, [$"TODO(swing-weapon-unread): the {name} has not been appraised: its damage, speed and offence are not known"], WeaponReading.Needed);
+
+    /// <summary>
+    /// A weapon by its appraisal <paramref name="a"/>, in his hand or out of it, as it is with the enchantments <paramref name="on"/> on him. <paramref name="burden"/> is what his hands weigh with it: the shield's too.
+    /// </summary>
+    internal static WeaponRead Read(string name, Appraisal a, uint stance, int burden, ImmutableArray<EnchantmentDesc> on)
+    {
+        if (a.Weapon is not { } w)
+        {
+            return Unread(name);
         }
 
         // a weapon that takes no enchantment takes none of his auras but the one on its speed (WorldObject_Weapon.IsEnchantable, GetWeaponSpeed)
         var enchantable = a.Int(AppraisalIds.ResistMagic) is not >= HeldWeapon.TakesNoSpell;
         SwingAuras In(Appraisal answer) => enchantable && answer.WielderEnchantments is { } then ? SwingAuras.Of(then) : default; // none in the figures of a weapon he did not hold
-        var (shown, now) = (In(a), SwingAuras.Of(state.Self.Qualities.Enchantments));
+        var (shown, now) = (In(a), SwingAuras.Of(on));
         var (unknown, reading) = (new List<string>(), WeaponReading.Enough);
         var own = (int)w.WeaponTime - shown.Time;
         if (w.WeaponTime == 0)
@@ -190,37 +208,32 @@ public static class SwingSheetLive
             {
                 // it is anything from 0 to what the aura took: the most is taken, his slowest swing
                 reading = WeaponReading.Better;
-                unknown.Add($"TODO(swing-weapon-time): the {main.Name} was shown with a time of 0 under an aura that hid its own: {own}, the most it may be, is taken until it is appraised under the auras he has now");
+                unknown.Add($"TODO(swing-weapon-time): the {name} was shown with a time of 0 under an aura that hid its own: {own}, the most it may be, is taken until it is appraised under the auras he has now");
             }
             else if (shown.Time >= 0 && HeldWeapon.DefaultTime + now.Time > 0)
             {
                 own = HeldWeapon.DefaultTime;
-                unknown.Add($"TODO(swing-weapon-no-time): the {main.Name} shows a time of 0 with no aura on it, as ACE shows a weapon that states 0 and one that states none: it is taken to state none, his slower swing");
+                unknown.Add($"TODO(swing-weapon-no-time): the {name} shows a time of 0 with no aura on it, as ACE shows a weapon that states 0 and one that states none: it is taken to state none, his slower swing");
             }
         }
 
         if (a.DataId(HeldWeapon.ProcSpellDid) is not null)
         {
-            unknown.Add(HeldWeapon.CastsOnStrike(main.Name));
-        }
-
-        foreach (var unseen in state.Self.Inventory.Equipped.Where(e => !state.Objects.TryGet(e.Guid, out _)))
-        {
-            unknown.Add($"TODO(swing-worn-undescribed): the server has not described what he wears at {(EquipMask)unseen.Location}: what it adds to his ratings is not counted");
+            unknown.Add(HeldWeapon.CastsOnStrike(name));
         }
 
         var notCounted = new List<string>();
         if (a.Int(HeldWeapon.SlayerCreatureTypeInt) is { } slays)
         {
-            notCounted.Add(HeldWeapon.Slays(main.Name, slays));
+            notCounted.Add(HeldWeapon.Slays(name, slays));
         }
 
         if (a.Float(HeldWeapon.IgnoreArmorFloat) is not null)
         {
-            notCounted.Add(HeldWeapon.PassesSomeArmour(main.Name));
+            notCounted.Add(HeldWeapon.PassesSomeArmour(name));
         }
 
-        var weapon = new HeldWeapon(main.Name, stance, burden)
+        var weapon = new HeldWeapon(name, stance, burden)
         {
             Skill = w.WeaponSkill,
             DamageType = w.DamageType,

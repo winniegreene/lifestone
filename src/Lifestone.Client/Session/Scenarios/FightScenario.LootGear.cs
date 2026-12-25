@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -75,6 +76,52 @@ public sealed partial class FightScenario
 
             public string Name => PutBack ? "put back" : Relight ? "re-wield" : "replace";
         }
+
+        private HandsRun? _takeUp;
+        private readonly HashSet<uint> _notTakenUp = []; // weapons an exchange left in the pack: tried once each
+
+        /// <summary>
+        /// Between two fights, with nothing attacking him: a weapon of the packs that the role's hands choose over the one they hold goes into the hand (<see cref="RoleHands.BetterInPack"/>), at the corpse that gave it or at a later
+        /// one. True while the exchange runs; nothing cuts it, for in the middle of it a hand is empty.
+        /// </summary>
+        private bool TakingUp(IGameSessionView session, double clock)
+        {
+            var state = session.State;
+            if (_takeUp is null)
+            {
+                if (RoleHands.BetterInPack(state) is not { } better || _notTakenUp.Contains(better.Guid) || owner.AttackerNow(session, clock) is not null)
+                {
+                    return false;
+                }
+
+                log.Info(LogCategory, $"loot: hands: they hold {RoleHands.Names(state)} and choose '{better.Name}' 0x{better.Guid:X8}: it goes into the hand now, with nothing attacking");
+                _notTakenUp.Add(better.Guid);
+                (_takeUp, _takingUp) = (new HandsRun(), better);
+            }
+
+            var status = _takeUp.Step(session, clock);
+            if (status == HandsStatus.Running)
+            {
+                return true;
+            }
+
+            var (inHand, line) = (RoleHands.InHand(state, _takingUp!.Guid), $"loot: hands: {(status == HandsStatus.Failed ? "not filled" : "filled")}: {_takeUp.Why}");
+            if (inHand)
+            {
+                log.Info(LogCategory, line);
+                _notTakenUp.Remove(_takingUp.Guid);
+                ArmourSetMemory.For(state).Say(AutopilotPlain.FoundWeaponTaken(_takingUp.Name, owner._ground.Name));
+            }
+            else
+            {
+                log.Warn(LogCategory, line);
+            }
+
+            (_takeUp, _takingUp) = (null, null);
+            return false;
+        }
+
+        private GearCandidate? _takingUp;
 
         /// <summary>The SpellTable's row of a spell id, or null (one delegate a loot step).</summary>
         private Func<uint, Lifestone.Data.Magic.SpellInfo?> SpellRow => _spellRow ??= id => owner._spells.TryGetValue(id, out var row) ? row : null;
