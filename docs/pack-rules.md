@@ -45,6 +45,7 @@ These were the trip's own filters before the table was asked. A caster checks `g
 | Gear | `gear-leather-set` | keep | | A piece of the leather set while the swap is still to come (she wears a piece the set replaces). |
 | Drinks | `drinks-surplus` | sell | Shopkeeper Renald the Elder (Misc 0x80) | A stack of a drink she uses over the pack budget's cut keep (`m6-pack-room`): what she does not drink between trips. Only when ACE would take it: not worn, with a Value, not attuned or retained. |
 | Drinks | `drinks-in-use` | keep | | A health, mana or stamina drink the vitals rules drink, whatever the ground's stock lists. An empty flask is a trade good (Grocer). |
+| Healing kits | `healing-kits-over` | sell | Shopkeeper Renald the Elder (Misc 0x80) | A healing kit that a role's own lines do without (`RemedyLines`, [hazzard.md](hazzard.md), "What he carries"). The worst goes first, and what stays is still twice what a trip buys to. The drinks of those lines go by `drinks-surplus` and `drinks-in-use` in the same way. |
 | Components | `components-focus-missing` | keep all | | A school she casts lacks its focus, so that school casts the account's full formula. Everything is kept until the focus is bought back. |
 | Components | `components-book-unread` | keep all | | Her spellbook is not read yet. Nothing is sold on a guess. |
 | Components | `components-burned` | keep | | With every focus held, the foci formula of a spell in her book burns it: the scarab of each level in her book, and the Prismatic Taper. |
@@ -142,7 +143,7 @@ The make-room rule drops only what the verdict sells, and of that never (`Cantri
    step.
 2. **A piece that casts a useful great cantrip, of any family**, whatever keep-aside rule is in force on the ground. The
    verdict's keep-aside row reads the ground's rule, and is not asked of a caster.
-3. **A drink she uses**, even a stack the pack budget would sell (`drinks-surplus`). Outside a trip the budget is
+3. **A drink she uses**, or a kit or a drink of a role's own lines, even a stack the pack budget would sell (`drinks-surplus`). Outside a trip the budget is
    measured part of the way between two visits, so it under-reads what she drinks before the next one.
 
 **A cantrip piece the field may drop.** A caster or wearable that casts a useful Major or better cantrip and is none of the keeps

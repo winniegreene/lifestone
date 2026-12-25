@@ -72,7 +72,7 @@ public static class BuffBotFee
         var scratch = new List<uint>();
         var floor = CoinFloat.Of(CoinFloat.Spend(ground, w => GearInventory.CountOf(state, scratch, w), FociComponents.AllFociHeld(w => Quartermaster.SaleContext.HoldsFocus(state, w)), out _, out _, level, state));
         var ditched = spells is not null && DrinkDitch.Now(state, spells, out _);
-        var reserve = EverySpellPlan.ReserveOf(ground, level, facts.BuffBotOn?.Invoke() ?? false, facts.EverySpellVilla, state.HouseStatus, 0, "none at the fee's keep", ditched, potions: state.OwnerFigures.Potions, scarabs: state.OwnerFigures.Scarabs);
+        var reserve = EverySpellPlan.ReserveOf(ground, level, facts.BuffBotOn?.Invoke() ?? false, facts.EverySpellVilla, state.HouseStatus, 0, "none at the fee's keep", ditched, potions: state.OwnerFigures.Potions, scarabs: state.OwnerFigures.Scarabs, state: state);
         return KeepNow(price, Quartermaster.PurseView.EverythingHeldUnreadAsZero(state), floor, reserve.Total, reserve.Villa, state.OwnerFigures.Scarabs.PlatinumKeep);
     }
 

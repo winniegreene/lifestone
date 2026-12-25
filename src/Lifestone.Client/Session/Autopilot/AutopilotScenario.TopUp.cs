@@ -124,9 +124,10 @@ public sealed partial class AutopilotScenario
         var met = new List<string>();
         foreach (var s in reading.Short)
         {
-            var i = LineIndexOf(counters, s.Line.Wcid);
+            var i = LineIndexOf(counters, s);
             var held = i < 0 ? -1 : counters.HeldOf(i);
-            (held >= s.Target ? met : still).Add(string.Create(CultureInfo.InvariantCulture, $"{s.Line.Name} {s.Held} -> {(held < 0 ? "not counted" : held.ToString(CultureInfo.InvariantCulture))} (target {s.Target})"));
+            var (bought, target) = i >= 0 && s.Remedy is not null ? (counters.LineAt(i).Name, counters.LineAt(i).Keep) : (s.Line.Name, s.Target); // a kit's count is by the ware it is bought in now
+            (held >= target ? met : still).Add(string.Create(CultureInfo.InvariantCulture, $"{s.Line.Name} {s.Held} -> {(bought == s.Line.Name ? string.Empty : bought + " ")}{(held < 0 ? "not counted" : held.ToString(CultureInfo.InvariantCulture))} (target {target})"));
         }
 
         if (still.Count == 0)
@@ -138,6 +139,9 @@ public sealed partial class AutopilotScenario
             _log.Warn(LogCategory, StartupAudit.Line("supplies", "check after the top-up's trip: still under the target: " + string.Join(", ", still) + (met.Count == 0 ? string.Empty : "; met: " + string.Join(", ", met)), "none: the counters call the next trip at the trip line (" + SupplyTopUp.Tag + ")"));
         }
     }
+
+    private static int LineIndexOf(LogisticsCounters counters, TopUpLine line) =>
+        line.Remedy is { } kind ? Enumerable.Range(0, counters.LineCount).Where(i => counters.RemedyAt(i) == kind).FirstOrDefault(-1) : LineIndexOf(counters, line.Line.Wcid);
 
     private static int LineIndexOf(LogisticsCounters counters, uint wcid)
     {

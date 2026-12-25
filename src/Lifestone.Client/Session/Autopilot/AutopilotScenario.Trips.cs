@@ -220,6 +220,7 @@ public sealed partial class AutopilotScenario
     {
         StateBurnPlan(session.State);
         var verdict = _counters.Check(session.State, BuffCycles, cycleClock: CycleFullClock);
+        NoteRemedies();
         _saleFloorHeld = null;
         if (SaleFloorHolds(verdict))
         {
@@ -242,7 +243,6 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private void StateBurnPlan(GameState state)
     {
-        NoteUncountedRemedies(state);
         var q = state.Self.Qualities;
         var book = state.Self.Spellbook;
         var skills = 0;
@@ -272,18 +272,20 @@ public sealed partial class AutopilotScenario
         }
     }
 
-    private bool _uncountedRemediesSaid;
-
-    /// <summary>Says once that the counters hold no line for what a role that casts nothing in the field heals and drinks with (<see cref="Vitals.Remedies"/>): it uses what it holds.</summary>
-    private void NoteUncountedRemedies(GameState state)
+    /// <summary>Logs which kits and drinks the role's lines chose and why, whenever a ware or a count of them changed (<see cref="RemedyLines.News"/>).</summary>
+    private void NoteRemedies()
     {
-        if (_uncountedRemediesSaid || state.Policy.Role is not { CastsInTheField: false } role)
+        foreach (var (text, loud) in _counters.RemedyLines?.News() ?? [])
         {
-            return;
+            if (loud)
+            {
+                _log.Warn(LogCategory, "autopilot supplies: " + text);
+            }
+            else
+            {
+                _log.Info(LogCategory, "autopilot supplies: " + text);
+            }
         }
-
-        _uncountedRemediesSaid = true;
-        _log.Warn(LogCategory, $"autopilot supplies: TODO(fighter-supplies): {role.Title}'s healing kits, health drinks and stamina drinks have no line in the counters: none is bought and none low calls a trip; what to buy and how many is not built");
     }
 
     /// <summary>

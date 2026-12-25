@@ -20,8 +20,14 @@ internal static class PackBudgetRead
 
     /// <summary>The wares the budget weighs and the measure counts: the stock and town stock lines, the drinks she uses and the foci.</summary>
     /// <param name="ground">The ground.</param>
-    public static List<uint> Wcids(HuntingGround ground) =>
-        [.. ground.Supplies.Stock.Select(l => l.Wcid).Concat(ground.TownStock.Select(l => l.Wcid)).Concat(DrinkWcids).Concat(GearKit.FociWcids).Distinct()];
+    /// <param name="role">How the character plays: one that carries kits and drinks counts every kit and drink there is.</param>
+    public static List<uint> Wcids(HuntingGround ground, CharacterRole role) =>
+        [.. ground.Supplies.Stock.Select(l => l.Wcid).Concat(ground.TownStock.Select(l => l.Wcid)).Concat(DrinkWcids).Concat(GearKit.FociWcids).Concat(role.Remedies is null ? [] : HealerCatalog.Default.Wares.Select(w => w.Wcid)).Distinct()];
+
+    /// <summary>How many of <paramref name="wcid"/> she holds, as the measure counts them: a kit by the uses left in it (<see cref="RemedyWare.UnitsOf"/>).</summary>
+    public static int CountOf(GameState state, List<uint> scratch, uint wcid) =>
+        HealerCatalog.Default.Ware(wcid) is not { Kind: RemedyKind.Kit } ? GearInventory.CountOf(state, scratch, wcid)
+            : HeldOf(state, wcid).Sum(g => state.Objects.TryGet(g, out var kit) ? RemedyLines.UnitsOf(state, kit) : 0);
 
     /// <summary>The guids of the objects of weenie class <paramref name="wcid"/> she holds, anywhere (the object table's order).</summary>
     private static List<uint> HeldOf(GameState state, uint wcid)
@@ -44,6 +50,11 @@ internal static class PackBudgetRead
         if (PackBudgetRule.UnitBurdenOf(wcid, ground) is > 0 and var known)
         {
             return known;
+        }
+
+        if (HealerCatalog.Default.Ware(wcid) is { } ware)
+        {
+            return ware.Burden;
         }
 
         foreach (var guid in HeldOf(state, wcid))
@@ -77,19 +88,19 @@ internal static class PackBudgetRead
         for (var i = 0; i < count; i++)
         {
             var line = RuledLine(state, LineAt(ground, counters, i));
-            if (suspended(i) || !seen.Add(line.Wcid))
+            if (line.Wcid == 0 || suspended(i) || !seen.Add(line.Wcid))
             {
                 continue;
             }
 
-            var kind = (counters?.IsCarried(i) ?? ground.IsCarried(line.Wcid)) || ground.VendorSelling(line.Wcid) is null ? PackLineKind.Held : PackLineKind.Stock;
+            var kind = (counters?.IsCarried(i) ?? ground.IsCarried(line.Wcid)) || ground.SupplierOf(line.Wcid) is null ? PackLineKind.Held : PackLineKind.Stock;
             var keep = scarabs.KeepOf(line.Wcid, line.Keep);
             var ruled = Math.Min(keep, counters?.RuledKeepOf(i) ?? 0); // the taper ruling's keep (TaperRuling): the budget never cuts under it
             lines.Add(new PackLine(line.Wcid, line.Name, kind, Held(line.Wcid), keep, Math.Max(line.TripUnder, line.StopUnder), UnitOf(state, ground, line.Wcid), ResupplyRun.DrinkInUse(line.Wcid), Math.Max(scarabs.Covers(line.Wcid) ? keep : 0, ruled)));
         }
 
         var level = state.Self.Qualities.Level;
-        foreach (var town in ground.TownStock)
+        foreach (var town in SupplyLines.Town(state, ground))
         {
             if (!seen.Add(town.Wcid))
             {
@@ -103,7 +114,8 @@ internal static class PackBudgetRead
 
         foreach (var wcid in DrinkWcids.Concat(GearKit.FociWcids))
         {
-            var held = seen.Contains(wcid) ? 0 : Held(wcid);
+            var counted = seen.Contains(wcid) || (counters?.RemedyLines is not null && HealerCatalog.Default.Ware(wcid) is not null); // a drink of another kind than the line's counts in it
+            var held = counted ? 0 : Held(wcid);
             if (held <= 0)
             {
                 continue;
@@ -181,11 +193,11 @@ internal static class PackBudgetRead
             if (seen.Add(line.Wcid))
             {
                 var keep = Math.Max(line.Keep, counters.ProfileLineAt(i).Keep);
-                lines.Add(new StockFitLine(line.Wcid, line.Name, GearInventory.CountOf(state, scratch, line.Wcid), keep, Math.Max(counters.TripUnderOf(i), counters.StopUnderOf(i)), UnitOf(state, ground, line.Wcid), trims?.Invoke(line.Wcid) == true));
+                lines.Add(new StockFitLine(line.Wcid, line.Name, counters.IsRemedy(i) ? counters.HeldOf(i) : GearInventory.CountOf(state, scratch, line.Wcid), keep, Math.Max(counters.TripUnderOf(i), counters.StopUnderOf(i)), UnitOf(state, ground, line.Wcid), trims?.Invoke(line.Wcid) == true));
             }
         }
 
-        foreach (var town in ground.TownStock)
+        foreach (var town in SupplyLines.Town(state, ground))
         {
             if (seen.Add(town.Wcid))
             {
@@ -256,7 +268,7 @@ internal static class PackBudgetRead
         var ditch = DrinkDitch.Now(state, spells, out _); // M6 sprint (m6-drinks-ditched): the rule's one read
         var memory = PackRoomMemory.For(state);
         var scratch = new List<uint>();
-        var measure = memory.Measure(memory.VisitedAt, Wcids(ground), w => GearInventory.CountOf(state, scratch, w)); // the minutes are only the log's: no clock is asked here
+        var measure = memory.Measure(memory.VisitedAt, Wcids(ground, state.Policy.Role), w => CountOf(state, scratch, w)); // the minutes are only the log's: no clock is asked here
         var potionsOut = !ManaPotionRule.Carries(state);
         bool Suspended(int i) => LogisticsCounters.IsSuspendedLine(LineAt(ground, counters, i).Wcid, ditch, potionsOut, state.Policy.Role, state.Self.Qualities.Level); // LogisticsCounters.IsSuspended, from the facts
         if (Plan(state, ground, counters, Suspended, saleBurden, measure, ditch, out _, ScarabStock.Of(state, spells)) is not { } budget)

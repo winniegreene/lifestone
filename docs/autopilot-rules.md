@@ -112,9 +112,20 @@ its figures are [hazzard.md](hazzard.md).
 - **His first armour is the starting chest's plate, and it stays on** ("His first armour"). The robe and the leather set are
   hers. A better piece takes its place when a judge of his own can weigh it (`TODO(fighter-armour-judge)`).
 - **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and
-  shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs,
-  mana potions or a scroll: a visit made for another reason buys them.
-- **A healing kit stays with him,** since his Healing is trained ([pack-rules.md](pack-rules.md)).
+  shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs or a
+  scroll: a visit made for another reason buys what those buffs burn, and nothing for a bolt or for mana. The Platinum Scarab
+  is only the buff bot's fee to him, from level 60.
+- **He heals with kits and drinks and does not run short of them** ("What he carries"). He buys the kit and the drinks of his
+  home town's healer that give back the most a second where he heals, their chance counted, of those his money pays. He takes
+  them off corpses too, whatever their value, while he holds less than a sale leaves him, and they count like bought ones. He
+  carries what his own hunts use between two trips, and never less than a model's hour takes. `healing_kits_to_carry`,
+  `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`) name another count, and 0 is none.
+- **Less than half a kit's uses calls a trip,** and with no kit and no health drink left it does not wait, when his hunts there
+  ask for heals. The loot he carries counts as money for it. A trip that this money cannot use is not made, and with nothing
+  left that heals him all of it may go on kits. In town he sells first. The coin he then holds chooses the kit and the
+  drinks, and they are bought before a focus and a scroll.
+- **A sale leaves him two trips' worth of both.** The kit that heals him worst goes first, and of two alike the emptier
+  ([pack-rules.md](pack-rules.md)).
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 
 ## Staying alive

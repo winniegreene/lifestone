@@ -66,6 +66,19 @@ public sealed partial class AutopilotSwordsmanTests
         NothingOfAMages(w, hands, held);
     }
 
+    [Fact]
+    public void With_nothing_to_heal_with_he_shops_before_he_goes_out()
+    {
+        var (w, hands) = AfterHisFirstJourney(stocked: false);
+        var autopilot = w.Autopilot(Climb);
+
+        w.Run(autopilot, _ => w.Factory.Fights.Count > 0, 6000, _ => hands.Pump());
+
+        Assert.Null(autopilot.StopName);
+        Assert.Equal(["bind", "logistics", "buff-bot", "buff", "rung-change", "den-fight"], Started(w));
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot state known-state -> trip (cycle 1): audit: ", StringComparison.Ordinal) && l.Contains("Healing Kit 1<", StringComparison.Ordinal)); // the kit he came with
+    }
+
     /// <summary>The job's own fight station on the ground he walked out to, by the ladder's choice or by an order: it takes the melee stance and swings at what stands beside him. The rest of such a fight is <c>FightSwingTests</c>'.</summary>
     [RequiresDatsTheory]
     [InlineData(false)]
@@ -331,7 +344,7 @@ public sealed partial class AutopilotSwordsmanTests
         book.IsKnown = true;
     }
 
-    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney()
+    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney(bool stocked = true)
     {
         var w = new ApWorld(Redoubt, output, held: _ => 0);
         var state = w.Trip.Vendor.State;
@@ -342,6 +355,11 @@ public sealed partial class AutopilotSwordsmanTests
         foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, SwordsmanSheet.HealingKit, HandItem.AcademyWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers })
         {
             hands.Give(item);
+        }
+
+        if (stocked)
+        {
+            SwordsmanSheet.Supplies(hands);
         }
 
         foreach (var piece in SwordsmanSheet.Plate)

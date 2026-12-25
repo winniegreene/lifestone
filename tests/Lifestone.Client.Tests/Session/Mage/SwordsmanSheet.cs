@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Net.Messages;
 
@@ -62,12 +63,32 @@ internal static class SwordsmanSheet
         };
     }
 
+    /// <summary>His sheet at level 12 under the buff bot's round, folded into the numbers themselves: 61 health, 82 stamina and Healing 161 (tools/fight-sim.ps1, his <c>her</c> at 12).</summary>
+    public static PlayerDescriptionMsg Grown(int coins = 0, int level = 12) => Description(level, coins: coins) with
+    {
+        Attributes = [new(1, 0, 161, 0), new(2, 0, 71, 0), new(3, 0, 68, 0), new(4, 0, 159, 0), new(5, 0, 150, 0), new(6, 0, 60, 0)],
+        Vitals = [new(1, 25, 0, 0, 61), new(3, 11, 0, 0, 82), new(5, 0, 0, 0, 60)],
+        Skills = [.. Description().Skills.Select(s => s.Id == FighterTemplate.Healing ? s with { Ranks = 53 } : s)],
+    };
+
     /// <summary><paramref name="sheet"/> with <paramref name="max"/> Self, and so with as much mana at most, of which <paramref name="now"/> are left (null: all).</summary>
     public static PlayerDescriptionMsg WithMana(PlayerDescriptionMsg sheet, uint max, uint? now = null) => sheet with
     {
         Attributes = [.. sheet.Attributes.Select(a => a.Id == MageTemplate.Self ? a with { Start = max } : a)],
         Vitals = [.. sheet.Vitals.Select(v => v.Id == MageTemplate.MaxMana ? v with { Current = now ?? max } : v)],
     };
+
+    /// <summary>What the lines of his kits and drinks keep on this sheet, beside the kit of his starter pack: no trip is for them and no sale takes one (values and burdens: <c>healers.json</c>).</summary>
+    public static void Supplies(HandsServer hands, int kits = 6)
+    {
+        for (var i = 0; i < kits; i++)
+        {
+            hands.Give(new HandItem("Adept Healing Kit", 629, 0x80, 0, 50) { Value = 50 });
+        }
+
+        hands.Give(new HandItem("Stamina Tincture", 27326, 0x20, 0, 2 * 50) { Stack = 2, Value = 2 * 100 });
+        hands.Give(new HandItem("Potion of Healing", 377, 0x20, 0, 15) { Value = 170 });
+    }
 
     /// <summary>His starter pack, as <c>PlayerFactory</c> leaves it: everything in the pack, nothing wielded.</summary>
     public static void StarterPack(HandsServer hands)

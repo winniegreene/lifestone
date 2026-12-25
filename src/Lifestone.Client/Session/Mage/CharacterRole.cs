@@ -1,3 +1,4 @@
+using System.Globalization;
 using DatReaderWriter.Enums;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
@@ -22,6 +23,18 @@ public enum RoleAttack
 /// <param name="HealthPercent">The health it begins under.</param>
 /// <param name="UntilPercent">Where it stops.</param>
 public sealed record RoleRest(int StaminaPercent, int HealthPercent, int UntilPercent);
+
+/// <summary>
+/// The kits and the drinks a role carries beside what its ground's casts burn (<see cref="RemedyLines"/>). The two rates size a stock before its own use is measured, and are only the simulator's: <c>TODO(fighter-supply-floor)</c>.
+/// </summary>
+/// <param name="HealthFills">How many times its full health an hour of fighting takes from it, less what comes back meanwhile.</param>
+/// <param name="StaminaFills">The same of its stamina, by its own swings alone: what the attacks on it take besides, a rest gives back.</param>
+/// <param name="DrinkHeals">The health drinks fill it from its heal line to the top this many times: they stand behind the kits.</param>
+public sealed record RoleRemedies(double HealthFills, double StaminaFills, int DrinkHeals)
+{
+    /// <summary>The open figures in words, for the log.</summary>
+    public string FloorTodo => string.Create(CultureInfo.InvariantCulture, $"TODO(fighter-supply-floor): however little a visit measured, the kits and the drinks are never fewer than a model's hour takes (tools/fight-sim.ps1 matchup 1627 at level 12): the full health {HealthFills} times with three on him at a time, and the full stamina {StaminaFills} times by his swings");
+}
 
 /// <summary>
 /// The kind of climber a character is, as data: its ladder, what its credits and its experience buy, its attack, its buffs and its foci. One engine plays every role and asks <see cref="CharacterPolicy.Role"/> where two kinds differ
@@ -60,6 +73,7 @@ public sealed record CharacterRole
         CastsInTheField = true,
         HomeByCommand = false,
         PullRest = null,
+        Remedies = null,
         OilCrafts = [OilCraft.Wand],
         OilsOnFirstJourney = false,
         ArmourBlock = ArmourSet.Block,
@@ -98,6 +112,9 @@ public sealed record CharacterRole
         CastsInTheField = false,
         HomeByCommand = true,
         PullRest = new RoleRest(StaminaPercent: 30, HealthPercent: 50, UntilPercent: 75), // docs/hazzard.md, "How he stays alive"
+        // fight-sim matchup 1627 at level 12, with 61 health and 82 stamina: three on him take 9.0 health in 19.0 s and 0.32 come back every 5 s, 1,384 an hour; a kill takes 4.6 stamina in 5.6 s and 3.23 come back every 5 s, 157 an hour.
+        // Both hours are of fight after fight: the report's 1.07 s from a kill to his next swing are added to each time
+        Remedies = new RoleRemedies(HealthFills: 23, StaminaFills: 2, DrinkHeals: 2),
         OilCrafts = [OilCraft.Dirk, OilCraft.Wand with { Next = "it stays in the pack" }],
         OilsOnFirstJourney = true,
         ArmourBlock = ArmourSet.PlateOffBlock,
@@ -169,6 +186,9 @@ public sealed record CharacterRole
 
     /// <summary>The lines of its rest before a pull, as its settings file may change them (<see cref="CharacterPolicy.PullRest"/>); null for a role whose rests follow its ground and its mana.</summary>
     public required RoleRest? PullRest { get; init; }
+
+    /// <summary>The kits and the drinks it buys and carries, as its settings file may change them (<see cref="CharacterPolicy.Remedies"/>); null for a role that heals itself with a spell.</summary>
+    public required RoleRemedies? Remedies { get; init; }
 
     /// <summary>What the Academy's Oils of Rendering are used on, in this order.</summary>
     public required IReadOnlyList<OilCraft> OilCrafts { get; init; }

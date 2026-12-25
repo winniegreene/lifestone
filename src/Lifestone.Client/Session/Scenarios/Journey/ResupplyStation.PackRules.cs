@@ -42,16 +42,16 @@ public static class CoinFloat
     /// <param name="home">The home walk's part.</param>
     /// <param name="town">The town stock's part.</param>
     /// <param name="level">D138: her level; the buff bot's fee line alone (<see cref="TownStockLine.FeeOnly"/>) counts only from its level (0: never, a caller that does not say).</param>
-    /// <param name="state">Her state, or null: with it the Mana Potion line is priced at its counters' keep (<see cref="LogisticsCounters.StockKeepOf"/>).</param>
+    /// <param name="state">Her state, or null: with it the lines are those her role has a use for (<see cref="SupplyLines"/>), and the Mana Potion's is priced at its counters' keep (<see cref="LogisticsCounters.StockKeepOf"/>).</param>
     public static long Spend(HuntingGround ground, Func<uint, int> held, bool allFociHeld, out long home, out long town, int level = 0, GameState? state = null)
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentNullException.ThrowIfNull(held);
         home = 0;
         town = 0;
-        foreach (var line in ground.Supplies.Stock)
+        foreach (var line in state is null ? ground.Supplies.Stock : SupplyLines.Home(state, ground))
         {
-            if (ground.VendorSelling(line.Wcid) is null || FociComponents.IsAccountOnly(line.Wcid) || ground.PriceOf(line.Wcid) is not { } price || price <= 0)
+            if (ground.SupplierOf(line.Wcid) is null || FociComponents.IsAccountOnly(line.Wcid) || ground.SupplyPriceOf(line.Wcid) is not { } price || price <= 0)
             {
                 continue;
             }
@@ -60,7 +60,7 @@ public static class CoinFloat
             home += (long)Math.Max(0, keep - held(line.Wcid)) * price;
         }
 
-        foreach (var line in ground.TownStock)
+        foreach (var line in state is null ? ground.TownStock : SupplyLines.Town(state, ground))
         {
             var have = held(line.Wcid);
             if (line.Wcid == BuffBotWire.FeeWcid || (line.FeeOnly && level < line.FeeFromLevel))
@@ -138,8 +138,7 @@ public sealed partial class ResupplyRun
             return null;
         }
 
-        var stocked = ground.Supplies.StockOf(wcid) is not null || ground.TownStock.Any(t => t.Wcid == wcid);
-        var verdict = FociComponents.Judge(wcid, o.ItemType, FociComponents.AllFociHeld(HoldsFocus), BookBurns(), stocked);
+        var verdict = FociComponents.Judge(wcid, o.ItemType, SaleContext.AllFoci(S.State), BookBurns(), SupplyLines.Buys(S.State, ground, wcid));
         if (verdict is { } v && _ruleLogged.Add(guid))
         {
             Log(v.Line(o.Name, guid, (int)(o.Weenie.StackSize ?? 1)));

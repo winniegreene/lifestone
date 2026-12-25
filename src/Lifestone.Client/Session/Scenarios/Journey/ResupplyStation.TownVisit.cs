@@ -257,7 +257,7 @@ public sealed partial class ResupplyRun
             var items = free ? [.. planned.Where(k => FociComponents.IsPea(k.Object.Weenie.WeenieClassId) || (stop.Trade && !ArmourStore.IsWeighed(S.State, k.Object)))] : offer;
             var count = items.Count(k => stop.Vendor.Buys(k.Object.ItemType));
             var sellsHere = count > 0 || stop.Return;
-            var buys = stop.Buys;
+            var buys = free ? stop.Buys : RemediesNow(ground, stop.Vendor, stop.Buys);
             var paid = buys.Count > 0 && Allot(ground, buys, log: false, string.Empty).Count > 0; // a stop that sells is walked anyway and allotted after its sale (VisitVendor)
             if (!free && !paid && count == 0 && !stop.Return && !stop.Swap && !stop.Ust) // the notes are bought at step 10 (ConvertCoin), once, so a stop that only holds them is no business of the walk
             {
@@ -285,9 +285,9 @@ public sealed partial class ResupplyRun
                 }
             }
 
-            AllotRelease(stop.Buys); // a stop not reached (no vendor, no room) frees the coin its buys held
+            AllotRelease([.. stop.Buys, .. RemediesAt(stop.Vendor)]); // a stop not reached (no vendor, no room) frees the coin its buys held
 
-            foreach (var rest in stop.Buys.Where(b => b.Rest))
+            foreach (var rest in stop.Buys.Where(b => b.Rest && b.Remedy is null).Concat(_restStock.Where(b => b.Remedy is not null && b.Vendor.Guid == stop.Vendor.Guid))) // his kits and drinks as they were chosen last
             {
                 if (_restStock.Contains(rest))
                 {
@@ -395,7 +395,7 @@ public sealed partial class ResupplyRun
                 continue;
             }
 
-            foreach (var b in ResupplyPlanner.BuyList(other, counters, budgeted ? FloorPurse() : -1, null, scarabs))
+            foreach (var b in ResupplyPlanner.BuyList(other, counters, budgeted ? FloorPurse() : -1, null, scarabs).Where(b => b.Remedy is null)) // what heals him follows him and the town, not the ground: the visit's own list has it
             {
                 var previous = ResupplyPlanner.Include(union, b);
                 if (previous is null)
@@ -501,7 +501,7 @@ public sealed partial class ResupplyRun
         {
             var line = counters.LineAt(i);
             var held = counters.HeldOf(i);
-            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.VendorSelling(line.Wcid) is null || held >= line.TripUnder)
+            if (counters.IsCarried(i) || counters.IsSuspended(i) || ground.SupplierOf(line.Wcid) is null || held >= line.TripUnder)
             {
                 continue;
             }

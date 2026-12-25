@@ -23,10 +23,10 @@ public static class Policies
     public static CharacterPolicy TestClimber() => CharacterPolicy.Of(AutopilotSettingsFile.FirstTestClimber());
 
     /// <summary>The swordsman: a climber with a sword and a shield, cheat-free, who never banks with the buff bot (<see cref="AutopilotSettingsFile.FirstSwordsman"/>).</summary>
-    public static CharacterPolicy Swordsman(bool ownBuffs = true)
+    public static CharacterPolicy Swordsman(bool ownBuffs = true, int? healingKits = null)
     {
         var file = AutopilotSettingsFile.FirstSwordsman();
-        file.OwnBuffs = ownBuffs;
+        (file.OwnBuffs, file.HealingKitsToCarry) = (ownBuffs, healingKits);
         return CharacterPolicy.Of(file);
     }
 }

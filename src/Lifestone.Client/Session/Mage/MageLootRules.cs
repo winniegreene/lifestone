@@ -259,10 +259,11 @@ public sealed record MageLootThresholds
 /// <param name="MergeInto">The held stack of its weenie class with room for all of it, or 0 (<see cref="MageLootRules.WithMergeRoom"/>).</param>
 /// <param name="Rare">True for a rare find (<see cref="RareItems"/>): always taken.</param>
 /// <param name="Salvage">What her salvage asks of it (<see cref="MageLootRules.WithPackMarks"/>): <see cref="SalvageMode.On"/> takes it whatever the value floors say; <see cref="SalvageMode.Report"/> only says it would.</param>
+/// <param name="Heals">True for a kit or a drink a swordsman takes for himself (<see cref="RemedyLines.Wants"/>): no floor leaves it, and it is ranked before plain loot.</param>
 /// <param name="MergeRoom">That stack's room read at the plan; pick-ups of one target use it up in the plan's order (<see cref="MergeLedger"/>).</param>
 /// <param name="Cantrips">The grade of the cantrips the piece casts, any tier (<see cref="CantripGrade"/>; none for plain loot): no floor leaves it, it is ranked before plain loot, and its room is made from plain loot, then from carried pieces of a
 /// lower grade (<see cref="MageLootRules.Plan"/>).</param>
-public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType, long? Value, long Burden, bool Held = false, string? KeepAside = null, uint Wcid = 0, SelfEquipChoice? Gear = null, bool Look = false, bool GreatCantrip = false, bool Potion = false, string? DefenceSkill = null, CantripGrade Cantrips = default, string? UntrainedScroll = null, int StackSize = 0, uint MergeInto = 0, long MergeRoom = 0, bool Rare = false, SalvageMode Salvage = SalvageMode.Off)
+public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType, long? Value, long Burden, bool Held = false, string? KeepAside = null, uint Wcid = 0, SelfEquipChoice? Gear = null, bool Look = false, bool GreatCantrip = false, bool Potion = false, string? DefenceSkill = null, CantripGrade Cantrips = default, string? UntrainedScroll = null, int StackSize = 0, uint MergeInto = 0, long MergeRoom = 0, bool Rare = false, SalvageMode Salvage = SalvageMode.Off, bool Heals = false)
 {
     /// <summary>True when the pick-up joins a held stack that has room for all of it (<see cref="MageLootRules.WithMergeRoom"/>): it then takes no main-pack slot once merged (<see cref="StackMerge.TryPlanWhole"/>).</summary>
     public bool MergesIntoHeld => MergeInto != 0 && StackSize > 0;
@@ -364,7 +365,7 @@ public sealed class MageLootRules
     /// </summary>
     /// <param name="item">The corpse's item.</param>
     /// <param name="kitStone">True when the plan keeps it as a stone for the kit.</param>
-    public static bool HoldsReserve(in MageLootItem item, bool kitStone) => !kitStone && !item.IsMoney && !item.Rare && item.KeepAside is null && !item.IsWearUpgrade && !item.GreatCantrip && !IsQuestWant(item);
+    public static bool HoldsReserve(in MageLootItem item, bool kitStone) => !kitStone && !item.Heals && !item.IsMoney && !item.Rare && item.KeepAside is null && !item.IsWearUpgrade && !item.GreatCantrip && !IsQuestWant(item);
 
     /// <summary>
     /// The sell loot to drop so that <paramref name="wanted"/> main-pack slots are free: the swap's own order where the slots bind (<see cref="MakeRoom"/>: the lowest value first, a tie to the lower value per burden), as many as
@@ -506,13 +507,21 @@ public sealed class MageLootRules
     }
 
     /// <summary>
-    /// The corpse's items marked by what her pack says of them: merge room (<see cref="WithMergeRoom"/>) and what her salvage takes (<see cref="SalvageGoals.Takes"/>). The one read both corpse plans share.
+    /// The corpse's items marked by what her pack says of them: merge room (<see cref="WithMergeRoom"/>), what a swordsman heals with (<see cref="RemedyLines.Wants"/>) and what her salvage takes (<see cref="SalvageGoals.Takes"/>). The one read both corpse plans share.
     /// </summary>
     /// <param name="items">The corpse's items.</param>
     /// <param name="state">The read model.</param>
     public static List<MageLootItem> WithPackMarks(IReadOnlyList<MageLootItem> items, GameState state)
     {
         var marked = WithMergeRoom(items, state);
+        if (state.Policy.Role.Remedies is not null && TripDesk.For(state).Remedies is { } lines)
+        {
+            for (var i = 0; i < marked.Count; i++)
+            {
+                marked[i] = marked[i] with { Heals = !marked[i].Held && state.Objects.TryGet(marked[i].Guid, out var on) && lines.Wants(state, on) };
+            }
+        }
+
         var goals = SalvageGoals.For(state);
         if (!goals.Watching || (goals.Acting && SalvageGoals.HeldUst(state) == 0))
         {
@@ -647,6 +656,7 @@ public sealed class MageLootRules
         var kitStones = new List<int>(); // M5 7 S2b: the mana stones kept for the kit
         var graded = new List<int>(); // the pieces with a cantrip the keep-aside rule does not keep
         var salvage = new List<int>(); // the salvage items: no value floor leaves them
+        var heals = new List<int>();
         var rares = new List<int>();
         var slots = freeSlots;
         var merges = new MergeLedger();
@@ -682,6 +692,10 @@ public sealed class MageLootRules
             else if (item.Rare)
             {
                 rares.Add(i); // no floor, no load line and no other rule leaves a rare find (docs/autopilot-rules.md, "Rare finds")
+            }
+            else if (item.Heals)
+            {
+                heals.Add(i);
             }
             else if (drinksDitched is not null && Lifestone.Client.Session.Scenarios.Journey.DrinkDitch.IsDrink(item.Wcid) && !IsQuestWant(item))
             {
@@ -772,6 +786,7 @@ public sealed class MageLootRules
         ranked.InsertRange(0, salvage); // the salvage items before the plain loot
         ranked.InsertRange(0, graded); // the cantrip pieces before the plain loot
         ranked.InsertRange(0, kitStones); // M5 7 S2b: the kit's stones before the ranked loot
+        ranked.InsertRange(0, heals);
         ranked.InsertRange(0, aside); // M6 14 (m6-lore-cantrips; the owner, 2026-11-14): the keep-aside finds and the wear upgrades first of all, so no lighter loot of the corpse takes the room under the load line or the last slot before them
         ranked.InsertRange(0, rares);
 
@@ -1101,7 +1116,7 @@ public sealed class MageLootRules
     private static readonly CantripGrade MaxGrade = new(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, null);
 
     /// <summary>Only plain sale loot competes on price. A wear upgrade may make room from sale loot even at a lower price.</summary>
-    private static bool IsSwappable(in MageLootItem item, bool kitStone) => !kitStone && !item.IsWearUpgrade && !item.IsMoney && !item.Rare && item.KeepAside is null && item.Value is > 0;
+    private static bool IsSwappable(in MageLootItem item, bool kitStone) => !kitStone && !item.Heals && !item.IsWearUpgrade && !item.IsMoney && !item.Rare && item.KeepAside is null && item.Value is > 0;
 
     /// <summary>
     /// M6 14 keep every great cantrip: the sell loot to drop so that <paramref name="piece"/> fits under the load line and, when it goes to the main pack (<paramref name="mainSlot"/>), finds a free slot: from <paramref name="sellLoot"/> not
@@ -1650,6 +1665,7 @@ public sealed class MageLootPlan : LootRules
                 MageLootVerdict.KeepAside => ", worth a look",
                 MageLootVerdict.Rare => ", a rare find",
                 MageLootVerdict.KitStone => ", for the kit's mana stones",
+                MageLootVerdict.Keep when item.Heals => ", to heal and drink with",
                 MageLootVerdict.Salvage => ", for salvage",
                 MageLootVerdict.StoneKeepFull => string.Create(CultureInfo.InvariantCulture, $", a mana stone past the kit's keep of {ItemManaKeeper.StoneTarget}: no more are picked up (the owner, 2026-11-26)"),
                 MageLootVerdict.HeavyNotUpgrade => ", worth a look but heavy and not an upgrade",
