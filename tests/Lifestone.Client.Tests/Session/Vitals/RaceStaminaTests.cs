@@ -66,6 +66,22 @@ public sealed class RaceStaminaTests
         Assert.Equal((holds, holds), (race.HealHolds, race.OutlastsKills));
     }
 
+    /// <summary>
+    /// Two on him, 8 a second between them, and he can fell neither with an empty bar. He swings for the 2.5 s down to the 40 he heals at. From there a second of swings takes 0.67 of a use and 3.17 stamina, by the clock
+    /// 1.67 s. When the bar is empty he lives on what he has over the hit.
+    /// </summary>
+    [Theory] // his stamina; when it is gone, when the last falls and how long he lives
+    [InlineData(20, 12.368, Lasts, 16.118)]
+    [InlineData(62, 36.111, Lasts, 40.265)]
+    [InlineData(92, Lasts, 56.667, 67.538)] // it lasts, and would not with both of them hitting him to the end: he would fall in that fight 11 s after the last of them does
+    [InlineData(98, Lasts, 56.667, Lasts)]
+    public void What_he_can_not_fell_without_stamina_leaves_him_the_seconds_his_health_lasts(int stamina, double gone, double killed, double lives)
+    {
+        var walk = new RaceStamina(stamina, 200, 0, new StaminaCost(20, 0, 8, Lasts)) { Heals = new HealStock(100, 20, 1, 40) }.Walk(60, 8, 10, 0, 10, 2, 40);
+
+        Assert.Equal((gone, killed, lives), (Math.Round(walk.GoneAt, 3), Math.Round(walk.KillSeconds, 3), Math.Round(walk.LiveSeconds, 3)));
+    }
+
     /// <summary>With no stock said, a heal goes on for the whole fight and takes no swing from it.</summary>
     [Fact]
     public void A_heal_that_no_stock_ends_holds_to_the_end()

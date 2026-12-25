@@ -71,7 +71,8 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
     {
         var course = Fight(health, incoming, largest, wayOut, heal, attackers, killSeconds, toTheEnd: false);
         var margin = Fight(health, incoming, largest, 0, heal, attackers, killSeconds, toTheEnd: true);
-        var falls = margin.LiveSeconds * (double.IsFinite(killSeconds) && margin.KillSeconds > 0 ? course.KillSeconds / margin.KillSeconds : 1); // by the clock of the first: its heals take other seconds
+        var clocks = course.KillSeconds / margin.KillSeconds; // its heals take other seconds
+        var falls = margin.LiveSeconds * (double.IsFinite(clocks) && clocks > 0 ? clocks : 1); // no ratio where a fight without stamina has no end
         return course with { LiveSeconds = Math.Min(course.LiveSeconds, falls) };
     }
 
