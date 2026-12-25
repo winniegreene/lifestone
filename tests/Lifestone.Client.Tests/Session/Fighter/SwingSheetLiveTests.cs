@@ -89,6 +89,21 @@ public sealed class SwingSheetLiveTests(DatSetFixture fixture) : IClassFixture<D
     }
 
     [RequiresDatsFact]
+    public void A_fist_weapon_is_swung_in_the_stance_of_bare_hands_beside_a_shield_too()
+    {
+        // the Flaming Cestus: weenie_properties_int 44, 45, 47, 49 and 353 of 4191. The server's SwordShieldCombat holds no punch
+        var rig = Level35();
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(4, 20, 1, type: 0x10), string.Empty, (AttackType, 0x1), (AppraisalIds.WeaponType, 1));
+        var sheet = Read(rig).Sheet!;
+        Assert.Equal(CombatStances.HandCombat, sheet.Stance);
+        var swing = SwingChoice.Of(sheet, SwingTarget.Of(7, Skills, []), SwingMotions.For(fixture.Dats)!);
+        Assert.NotNull(swing.Choice);
+        Assert.Contains("punch aimed", swing.Why, StringComparison.Ordinal);
+        rig.Shows(SwingRig.Sword, SwingRig.Profile(4, 20, 1, type: 0x10), string.Empty, (AttackType, 0x6), (AppraisalIds.WeaponType, 2));
+        Assert.Equal(CombatStances.SwordShieldCombat, Read(rig).Sheet!.Stance);
+    }
+
+    [RequiresDatsFact]
     public void Without_a_figure_every_swing_needs_there_is_no_sheet_and_the_figure_is_named()
     {
         var rig = new SwingRig(fixture.Dats);

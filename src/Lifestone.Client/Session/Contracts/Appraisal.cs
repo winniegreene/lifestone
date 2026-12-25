@@ -49,6 +49,9 @@ public static class AppraisalIds
     /// <summary>PropertyInt 44 Damage (a weapon's).</summary>
     public const uint Damage = 44;
 
+    /// <summary>PropertyInt 353 WeaponType, by ACE's enum of that name: 1 a fist weapon, 2 a sword, 6 a dagger.</summary>
+    public const uint WeaponType = 353;
+
     /// <summary>PropertyInt 45 DamageType.</summary>
     public const uint DamageType = 45;
 

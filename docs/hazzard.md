@@ -373,7 +373,8 @@ drains, stamina turned into mana, a pull by a bolt, a second bolt in flight and 
 
 **He leaves town for a hunt by order:** `pwsh -File tools\order.ps1 -Run hazzard hunt <ground> kills <n>`
 ([commands.md](commands.md)). By himself he does not yet: the ground rating prices war bolts and no swing (`KindRating`), so
-it names him no ground.
+it names him no ground. For the same reason the creatures his walks keep out of (`UnbeatableWalls`) are not read by it: the
+guard's race with one of them alone on him answers, and is asked again when his buffs or his weapon change.
 
 ## How he stays alive
 

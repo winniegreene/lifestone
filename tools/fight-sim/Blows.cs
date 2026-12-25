@@ -219,6 +219,9 @@ internal static class Blows
         monster.SetCombatMode(monster.IsRanged ? CombatMode.Missile : CombatMode.Melee);
     }
 
+    /// <summary>Whether the attacker stands behind her (<c>--behind</c>).</summary>
+    public static bool FromBehind { get; set; }
+
     /// <summary>Fights <paramref name="first"/> to <paramref name="first"/> + <paramref name="fights"/> of the sample, on one spawn; returns the spell attacks dropped for want of mana.</summary>
     private static int SampleSpawn(Creature monster, Player her, int first, int fights, double fightSeconds, bool applyDebuffs, List<Blow> blows, List<string> notes, ref int explained)
     {
@@ -226,7 +229,7 @@ internal static class Blows
         monster.AttackTarget = her;
         if (her.GetEquippedShield() is not null)
         {
-            Swings.Face(her, monster, 0); // a shield counts only against an attacker in front of it (Creature_Combat.cs GetShieldMod)
+            Swings.Face(her, monster, 0, FromBehind); // a shield counts only against an attacker in front of it (Creature_Combat.cs GetShieldMod)
         }
 
         var stance = monster.CurrentMotionState.Stance;
