@@ -202,7 +202,7 @@ The answer is the swing, the runner-up, his mean kill in swings, seconds and sta
 second (`SwingAnswer.Drain`), and one plain sentence of why. The kill starts with the stamina he has. Out of it, ACE reads
 his bar as empty when a swing starts and when it strikes, and the bar does not refill: he does a weak thrust, and a
 heartbeat pays for a better swing or two (`SwingMath.Kill`). At no stamina the choice is made between those weak swings.
-What attacks on him cost him, 1 stamina each, is not in the figures.
+What attacks on him cost him, 1 stamina each at most, is not in the figures.
 
 **What it reads.** The creature is the bestiary's ([fight-sim.md](fight-sim.md), "The bestiary"). His side is the live
 state's and nothing else's (`SwingSheetLive`): his skill, his attributes, what is on him and what is in his hands. ACE
