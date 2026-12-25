@@ -527,7 +527,7 @@ public static class GearKeep
             }
 
             var (letGo, notWhy) = never ? (GearLetGo.NeverLights, "its magic can never light for her as she is built")
-                : vector is null ? (GearLetGo.WorthZero, KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is { } skill ? "it needs " + skill : "she cannot wield it")
+                : vector is null ? (GearLetGo.WorthZero, KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal, context.GreatJudge?.Plan) is { } skill ? "it needs " + skill : "she cannot wield it")
                 : !inPool.Contains(p.Guid) ? (GearLetGo.Dominated, "another piece of its shape is as good on every line, armour, light and burden")
                 : EndedJob(vector, jobs ?? []) is { } ended ? (GearLetGo.UtilityEnded, string.Create(c, $"no planned job needs {MageTemplate.SkillName(ended)}"))
                 : (GearLetGo.WorthZero, "no outfit she plans uses it");

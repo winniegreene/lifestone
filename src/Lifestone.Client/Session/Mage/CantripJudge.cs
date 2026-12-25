@@ -56,6 +56,9 @@ public readonly record struct CantripVerdict(uint SpellId, string SpellName, Can
 /// <param name="Source">Where the list comes from, for the log.</param>
 public sealed record CantripPlan(IReadOnlySet<uint> Skills, string Source)
 {
+    /// <summary>The defence skills the role trains at its creation: a piece that asks for one of them is judged like any other (<see cref="KeepAsideRule.DefenceSkillNeeded"/>). A mage trains none.</summary>
+    public IReadOnlySet<uint> Defences { get; init; } = new HashSet<uint>();
+
     /// <summary>The war mage's (<see cref="Of"/>): War, Life, Creature and Item magic and Mana Conversion.</summary>
     public static CantripPlan Mage { get; } = From(CharacterRole.WarMage, "the mage's");
 
@@ -74,7 +77,10 @@ public sealed record CantripPlan(IReadOnlySet<uint> Skills, string Source)
         ArgumentNullException.ThrowIfNull(role);
         return new(
             new HashSet<uint>([.. role.SpecializedAtCreation, .. role.CreditOrder, .. role.CreditOrderWithBot, .. role.Split.Skills, .. role.Split.TrainedLater]),
-            $"{whose} skill plan ({string.Join(" and ", role.SpecializedAtCreation.Select(MageTemplate.SkillName))}, the credit order, the experience's skills)");
+            $"{whose} skill plan ({string.Join(" and ", role.SpecializedAtCreation.Select(MageTemplate.SkillName))}, the credit order, the experience's skills)")
+        {
+            Defences = new HashSet<uint>(role.SpecializedAtCreation.Concat(role.TrainedAtCreation).Where(KeepAsideRule.IsDefence)),
+        };
     }
 }
 

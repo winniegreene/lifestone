@@ -624,7 +624,7 @@ public static class SaleVerdict
             shed = true; // a stone beyond the kit's target is loot to sell: the trip notes it in the layout's memory
         }
 
-        if (gearKeep is null && !caster && book.Packs.Rotation.Contains(guid) && KeepAsideRule.DefenceSkillNeeded(book.Appraisal(guid)) is null)
+        if (gearKeep is null && !caster && book.Packs.Rotation.Contains(guid) && KeepAsideRule.DefenceSkillNeeded(book.Appraisal(guid), book.Cantrips.Plan) is null)
         {
             return Row("gear-rotation", SaleStep.Rotation);
         }
@@ -640,7 +640,7 @@ public static class SaleVerdict
     /// <summary>The kept-aside rows that hold gear by the rules of before the gear keep: the wear review, the loot step's note and the set's save; none for a piece that needs a defence skill.</summary>
     private static (string? Name, string? Detail) GearHeldBefore(uint guid, Appraisal? appraisal, SaleContext book)
     {
-        if (KeepAsideRule.DefenceSkillNeeded(appraisal) is not null)
+        if (KeepAsideRule.DefenceSkillNeeded(appraisal, book.Cantrips.Plan) is not null)
         {
             return (null, null); // M6 safe load (the owner, 2026-11-20): a piece that needs a defence skill to wield is not kept, whatever noted it
         }

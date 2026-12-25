@@ -159,7 +159,7 @@ public static class ArmourStore
                 return [];
             }
 
-            var owned = View(state, spellName, out _, fillers: scorer is not null).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is null).ToList();
+            var owned = View(state, spellName, out _, fillers: scorer is not null).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal, CantripPlan.Of(state.Policy.Role)) is null).ToList();
             var saved = ArmourSetRule.Prune(owned.Where(p => !p.Filler), spellName, out _).Where(p => p.Place == ArmourPlace.Pack)
                 .ToDictionary(p => p.Guid, p => string.Create(CultureInfo.InvariantCulture, $"saved for a full set of cantrip armour while she wears a robe: one of the best {ArmourSetRule.PerMask} pieces of its ClothingPriority 0x{p.Piece.Coverage:X} she owns"));
             if (scorer is not null)
@@ -198,7 +198,7 @@ public static class ArmourStore
                 return [];
             }
 
-            var owned = View(state, bank ?? BankBook.Shared.Pieces, VillaArmourBook.For(state), spellName, out _, fillers: true).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal) is null).ToList();
+            var owned = View(state, bank ?? BankBook.Shared.Pieces, VillaArmourBook.For(state), spellName, out _, fillers: true).Where(p => KeepAsideRule.DefenceSkillNeeded(p.Piece.Appraisal, CantripPlan.Of(state.Policy.Role)) is null).ToList();
             return Fillers(state, owned, spellName, scorer).ToDictionary(x => x.Piece.Guid, x => x.Why);
         });
         return guid => kept.Value.GetValueOrDefault(guid);
@@ -527,7 +527,7 @@ public static class ArmourSetRule
         foreach (var p in owned.Where(p => robe is not null || !p.Filler)) // a filler takes the robe's place only; out of it, the worn armour is the rule's own
         {
             var a = p.Piece.Appraisal!;
-            if (KeepAsideRule.DefenceSkillNeeded(a) is { } defence)
+            if (KeepAsideRule.DefenceSkillNeeded(a, context.GreatJudge?.Plan) is { } defence)
             {
                 dark.Add((p, defence));
             }

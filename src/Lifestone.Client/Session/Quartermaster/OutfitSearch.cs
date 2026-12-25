@@ -449,7 +449,7 @@ public static class OutfitSearch
         foreach (var p in owned.DistinctBy(p => p.Guid))
         {
             var a = p.Piece.Appraisal;
-            if (p.Place != ArmourPlace.Worn && (a is not { IsNotFound: false } || SelfEquipJudge.WieldUnmet(a, context.Skills) is not null || KeepAsideRule.DefenceSkillNeeded(a) is not null))
+            if (p.Place != ArmourPlace.Worn && (a is not { IsNotFound: false } || SelfEquipJudge.WieldUnmet(a, context.Skills) is not null || KeepAsideRule.DefenceSkillNeeded(a, context.GreatJudge?.Plan) is not null))
             {
                 refused++;
                 continue;

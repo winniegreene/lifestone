@@ -258,7 +258,7 @@ public static class CantripRoom
 
         // The owner, 2026-11-22: a piece that needs a defence skill is never picked up, so it is no keeper either: the sale reads it as loot (SaleVerdict's M6 safe load row) and the pack layout no longer holds it in the
         // review pack (live, sprint 15: 23 such pieces there, 12,427 burden).
-        if (KeepAsideRule.DefenceSkillNeeded(appraisal) is not null)
+        if (KeepAsideRule.DefenceSkillNeeded(appraisal, plan ?? CantripPlan.Of(state.Policy.Role)) is not null)
         {
             return false;
         }
@@ -358,7 +358,7 @@ public static class CantripRoom
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(book);
-        return KeepAsideRule.NeedsAppraisal(item.ItemType) && book.Appraisal(guid) is { IsNotFound: false } appraisal && KeepAsideRule.DefenceSkillNeeded(appraisal) is null
+        return KeepAsideRule.NeedsAppraisal(item.ItemType) && book.Appraisal(guid) is { IsNotFound: false } appraisal && KeepAsideRule.DefenceSkillNeeded(appraisal, book.Cantrips.Plan) is null
             ? CantripGrade.KeptOf(book.Cantrips.AllOf(appraisal, book.SpellName))
             : default;
     }

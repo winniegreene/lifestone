@@ -548,11 +548,12 @@ public sealed class MageLootRules
     /// <param name="item">The item's world object.</param>
     /// <param name="appraisal">The appraisal the session holds of it, or null.</param>
     /// <param name="held">True when the player already holds it.</param>
-    public static MageLootItem ItemOf(WorldObject item, Appraisal? appraisal, bool held)
+    /// <param name="plan">The skills of the character's role (<see cref="KeepAsideRule.DefenceSkillNeeded"/>), or null.</param>
+    public static MageLootItem ItemOf(WorldObject item, Appraisal? appraisal, bool held, CantripPlan? plan = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         var burden = item.Weenie.Burden is { } described ? described : appraisal is { IsNotFound: false, Burden: { } appraised } ? appraised : 0;
-        var defence = KeepAsideRule.NeedsAppraisal(item.ItemType) ? KeepAsideRule.DefenceSkillNeeded(appraisal) : null; // the owner, 2026-11-22: never picked up
+        var defence = KeepAsideRule.NeedsAppraisal(item.ItemType) ? KeepAsideRule.DefenceSkillNeeded(appraisal, plan) : null; // the owner, 2026-11-22: never picked up
         return new MageLootItem(item.Guid, item.Name, item.ItemType, ValueOf(item, appraisal), burden, held, Wcid: item.Weenie.WeenieClassId, Potion: IsPotion(item.ItemType, item.Weenie.ObjectDescriptionFlags), DefenceSkill: defence, Rare: RareItems.Is(item));
     }
 
@@ -567,7 +568,7 @@ public sealed class MageLootRules
     /// <see cref="CantripJudge.Stateless"/>.</param>
     public MageLootItem ItemFor(WorldObject item, Appraisal? appraisal, bool held, Func<GearCandidate, SelfEquipChoice>? judgeWear = null, CantripJudge? cantrips = null)
     {
-        var plain = ItemOf(item, appraisal, held);
+        var plain = ItemOf(item, appraisal, held, cantrips?.Plan);
         if (!plain.IsMoney && Thresholds.KeepScroll?.Invoke(item) is { } scroll)
         {
             return plain with { KeepAside = scroll };
