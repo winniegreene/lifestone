@@ -79,6 +79,15 @@ internal sealed class SpendClimb
 
     public XpSpendRuleTests.Server Server => _server;
 
+    /// <summary>The wield goals its errands have, read at each spend, or null for none.</summary>
+    public Func<WieldSpendFacts?>? Wield { get; init; }
+
+    /// <summary>The roll one of its errands makes, read at each spend, or null for none.</summary>
+    public Func<RecipeSpendFacts?>? Recipe { get; init; }
+
+    /// <summary>Whether one of its errands needs a skill (<see cref="SkillCreditPlan.OrderOf"/>), or null for none.</summary>
+    public Func<uint, bool>? Needed { get; init; }
+
     /// <summary>The level each skill was trained at.</summary>
     public Dictionary<uint, int> TrainedAt { get; } = [];
 
@@ -93,7 +102,7 @@ internal sealed class SpendClimb
                 Wear(FirstPiece + (uint)_worn);
             }
 
-            var spend = new LevelUpSpend(Table, SkillCreditPlan.OrderOf(Creation, needed: null, H.State.Policy.Role), burdenTripPercent: null, H.R.Log);
+            var spend = new LevelUpSpend(Table, SkillCreditPlan.OrderOf(Creation, Needed, H.State.Policy.Role), burdenTripPercent: null, H.R.Log, recipeFacts: Recipe, wieldFacts: Wield);
             spend.Begin(View);
             XpSpendRuleTests.Frames(H, _server, spend.Tick);
             Assert.True(spend.Done && spend.Failure is null, spend.Failure ?? "the spend did not end");

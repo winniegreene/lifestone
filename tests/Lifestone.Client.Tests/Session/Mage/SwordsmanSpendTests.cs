@@ -325,11 +325,11 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     }
 
     /// <summary>
-    /// A wand's points are a mage's alone: the swordsman's spend asks neither rule and logs neither, and an errand's roll is asked of both. The rules that weigh a rank against the skills the experience raises have no figure for a
-    /// sword skill, so for him they say so loudly and buy nothing.
+    /// The points a held caster asks are a mage's alone: the swordsman's spend does not ask that rule. An errand's roll and its wield goal are asked of both, and a goal for a skill he never trained buys nothing. The rules that weigh a
+    /// rank against the skills the experience raises have no figure for a sword skill, so for him they say so loudly and buy nothing.
     /// </summary>
     [RequiresDatsFact]
-    public void The_wands_rules_are_not_asked_of_him_and_the_weighing_rules_buy_nothing_unknown()
+    public void The_casters_rule_is_not_asked_of_him_and_the_weighing_rules_buy_nothing_unknown()
     {
         var terms = new WearTerms(LadderLoader.WarMage.WearScore, new CasterTerms(LadderLoader.WarMage.CasterScore, new CasterBolt("Ilservian's Flame", 35, 300), CasterAuras.None), 275, null, ArmourLines.None);
         var judge = new SelfEquipJudge([], 0x10, id => CantripRows.Of(id)?.Name, null).WithWear(terms);
@@ -348,8 +348,10 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
                 wieldFacts: () => { asked.Add("wield"); return new WieldSpendFacts("atlan-wand", 46128, MageTemplate.WarMagic, 290, ByLevel: 55, FromLevel: 50, StartBase: 267); });
             rule.Begin(climb.View);
 
-            Assert.Equal(mage ? ["caster", "recipe", "wield"] : ["recipe"], asked);
-            Assert.Equal(mage, climb.H.Log.Lines.Any(l => l.Contains("xp: caster:", StringComparison.Ordinal)) && climb.H.Log.Lines.Any(l => l.Contains("xp: wield:", StringComparison.Ordinal)));
+            Assert.Equal(mage ? ["caster", "recipe", "wield"] : ["recipe", "wield"], asked);
+            Assert.Equal(mage, climb.H.Log.Lines.Any(l => l.Contains("xp: caster:", StringComparison.Ordinal)));
+            Assert.Equal(mage, !climb.H.Log.Lines.Any(l => l.Contains("xp: wield: atlan-wand's wield", StringComparison.Ordinal) && l.EndsWith(", and War Magic is not trained: nothing is bought for it", StringComparison.Ordinal)));
+            Assert.True(mage || rule.WieldDecision!.Targets is null);
             Assert.Equal(!mage, rule.LoreDecision!.Loud);
             Assert.Equal(!mage, rule.LoreDecision.Line.Contains("TODO(fighter-spend-worth)", StringComparison.Ordinal));
 

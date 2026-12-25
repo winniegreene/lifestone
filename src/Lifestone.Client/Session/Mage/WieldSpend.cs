@@ -132,7 +132,7 @@ public static class WieldSpend
 
             if (FormulaOf(wield.Skill, skills) is not { } formula)
             {
-                unread?.Invoke($"TODO(wield-skill-formula): the SkillTable is not read, so what {MageTemplate.SkillName(wield.Skill)} is made of is not known: nothing is bought for {quest.Key}'s wield");
+                unread?.Invoke($"TODO(wield-skill-formula): the SkillTable is not read, so what {SkillName(wield.Skill)} is made of is not known: nothing is bought for {quest.Key}'s wield");
                 continue;
             }
 
@@ -210,7 +210,7 @@ public static class WieldSpend
         ArgumentNullException.ThrowIfNull(compute);
         ArgumentNullException.ThrowIfNull(sheetOf);
         var c = CultureInfo.InvariantCulture;
-        var name = MageTemplate.SkillName(facts.Skill);
+        var name = SkillName(facts.Skill);
         var head = string.Create(c, $"{facts.Quest}'s wield (0x{facts.Wcid:X}: base {name} {facts.Base} by level {facts.ByLevel}; the path from base {facts.StartBase} at level {facts.FromLevel})");
         var plan = compute([]);
         var shares = sheetOf(plan);
@@ -234,7 +234,7 @@ public static class WieldSpend
         static IReadOnlyList<StatTarget> Targets(WieldSheet s) =>
         [
             .. s.Attributes.Select(a => new StatTarget(MageStatKind.Attribute, a.Id, NameOf(a), false, a.Ranks)),
-            new(MageStatKind.Skill, s.Skill, MageTemplate.SkillName(s.Skill), s.Class >= SkillRules.SpecializedClass, s.Ranks),
+            new(MageStatKind.Skill, s.Skill, SkillName(s.Skill), s.Class >= SkillRules.SpecializedClass, s.Ranks),
         ];
         var reached = shares;
         for (var i = 0; i < MaxPlans; i++)
@@ -257,6 +257,8 @@ public static class WieldSpend
     }
 
     private static string NameOf(WieldAttribute attribute) => AttributeFloor.Attributes.First(a => a.Id == attribute.Id).Name;
+
+    private static string SkillName(uint skill) => RetailUi.Panels.GameExaminePanel.SkillName((int)skill); // every skill has one there: a file may name a skill no character trains
 
     /// <summary>
     /// The cheapest sheet over <paramref name="from"/> whose base reaches <paramref name="want"/>, one step at a time. A step is the fewest ranks, the same for each attribute of the formula, that give whole points: two each of Focus
