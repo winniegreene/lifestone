@@ -55,6 +55,27 @@ kind 40129 health 720 from the world database's creature table defence 314 drain
 kind 40130 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
 kind 40131 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
 kind 40134 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+[crystalline-portal-70]
+target 40127 Shivering Crystalline Wisp level 115 role Target health 720 defence 314 xp 125000 drain 1
+target 40128 Corroding Crystalline Wisp level 115 role Target health 720 defence 314 xp 125000 drain 1
+target 40129 Voltaic Crystalline Wisp level 115 role Target health 720 defence 314 xp 125000 drain 1
+target 40130 Crystalline Wisp level 110 role Target health 720 defence 314 xp 125000 drain 1
+target 40131 Incalescent Crystalline Wisp level 115 role Target health 720 defence 314 xp 125000 drain 1
+target 40134 Crystalline Wisp level 110 role Target health 720 defence 314 xp 125000 drain 1
+target 40135 Corroding Pillar level 100 role Avoid health 445 defence 309 xp none drain 1
+target 40136 Incalescent Pillar level 100 role Avoid health 445 defence 309 xp none drain 1
+target 40137 Shivering Pillar level 100 role Avoid health 445 defence 309 xp none drain 1
+target 40138 Voltaic Pillar level 100 role Avoid health 445 defence 309 xp none drain 1
+kind 40127 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40128 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40129 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40130 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40131 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40134 health 720 from the world database's creature table defence 314 drain 1 xp 125000 awareness 18 pinned False run none scale none
+kind 40135 health 445 from the world database's creature table defence 309 drain 1 xp 80000 awareness 18 pinned False run none scale none
+kind 40136 health 445 from the world database's creature table defence 309 drain 1 xp 80000 awareness 18 pinned False run none scale none
+kind 40137 health 445 from the world database's creature table defence 309 drain 1 xp 80000 awareness 18 pinned False run none scale none
+kind 40138 health 445 from the world database's creature table defence 309 drain 1 xp 80000 awareness 18 pinned False run none scale none
 [dryreach-tumerok-siege]
 outdoor 227 Tumerok Gladiator level 80 health 0 drain 1
 kind 227 health 223 from the world database's creature table defence 226 drain 1 xp 30000 awareness 18 pinned False run none scale none

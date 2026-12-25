@@ -922,6 +922,11 @@ public sealed class AutopilotSettingsFileTests
         Assert.Equal(2000, sprint.TaperKeepSelfBuffed);
         Assert.Equal(25, sprint.TaperTripUnder);
         Assert.Equal(AutopilotQuestUse.Command, sprint.Quests["oorjit-crystalline-wisp-kill-task"]);
+        foreach (var key in new[] { "crystalline-crag", "crystalline-portal-70" })
+        {
+            Assert.Equal(AutopilotGroundUse.Command, sprint.Grounds[key]);
+            Assert.Equal(sprint.LootLines["tusker-armory"], sprint.LootLines[key]);
+        }
     }
 
     [Fact]

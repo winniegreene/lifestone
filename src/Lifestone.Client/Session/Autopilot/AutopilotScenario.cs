@@ -856,6 +856,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             Times = Vitals.CreatureAttackTimes.For(_context.Dats),
             FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
+            ClearAttackLine = (view, guid) =>
+                ((_state == AutopilotState.Fight ? StoppableFight() : (_run as IStationSubFight)?.SubFight) as FightScenario)
+                ?.ClearAttackLine(view, guid) ?? true,
             LeaveRoad = RaceRoad,
         }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
         _guard.Sample(session, _clock); // M6 14 the losing race: her health's trend and her damage a second are read every frame, whatever the state
@@ -959,6 +962,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _abandoned = true;
+        if (why == AutopilotHostLogic.ChatStopReason && _options.QuestsByFile && _options.GroundRules is { } rules && _session is { } view)
+        {
+            foreach (var task in _options.KillTasks)
+            {
+                task.StopCommand(rules.QuestUse(task.Key, view.State.Self.Qualities.Level));
+            }
+        }
         _log.Info(LogCategory, $"autopilot abandoned ({JourneyVerdict.Token(why)}) in the {StateName(_state)} state, cycle {_cycle}: the fight's kills are folded in; a death's or a trip's state is kept");
         FoldInFlight();
         _phase = RunPhase.Done;

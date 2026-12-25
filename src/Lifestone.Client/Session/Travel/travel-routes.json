@@ -4425,6 +4425,46 @@
         }
       ]
     },
+    "crystalline-portal-70": {
+      "routes": [
+        {
+          "key": "by-crystalline-crag",
+          "start": "holtburg",
+          "steps": [
+            { "edge": "holtburg-to-network", "walk_m": 80.0 },
+            { "edge": "network-to-fort-tethana", "walk_m": 56.4 },
+            { "edge": "resonant-portal", "walk_m": 4464.5 }
+          ],
+          "run": {
+            "to": {
+              "wcid": 40156,
+              "name": "Crystalline Portal",
+              "guid": "0x7326A003",
+              "cell": "0x326A0032",
+              "origin": { "x": 164.486, "y": 35.9064, "z": 299.937 },
+              "facing": { "w": -0.999547, "x": 0, "y": 0, "z": -0.030107 }
+            },
+            "metres": 605.3,
+            "source": "ACE World v0.9.296 landblock_instance 0x7326A003. 605.3 m straight from the Resonant Portal landing. The walk via the plateau bends from Oorjit is about 643 m.",
+            "via": {
+              "below_level": 275,
+              "points": [
+                { "cell": "0x326C0006", "origin": { "x": 6, "y": 128, "z": 292.5 }, "why": "Stay on the plateau west of the northern generators." },
+                { "cell": "0x326C000A", "origin": { "x": 30, "y": 45, "z": 292.5 }, "why": "Follow the walkable lip west of the crystal at 65,50." },
+                { "cell": "0x326B000D", "origin": { "x": 32, "y": 98, "z": 293.3333 }, "why": "Keep west of the central wisp group." },
+                { "cell": "0x326B001B", "origin": { "x": 72, "y": 66, "z": 300 }, "why": "Cross between the two western generators." },
+                { "cell": "0x326B001A", "origin": { "x": 82, "y": 38, "z": 301.6667 }, "why": "Head south east of the group at 44,39." },
+                { "cell": "0x326A002E", "origin": { "x": 130, "y": 141, "z": 303.5 }, "why": "Pass east of the roaming Gotrok and golem groups around 102,100, west of the wisp generator at 183,126." },
+                { "cell": "0x326A0034", "origin": { "x": 156, "y": 87, "z": 303 }, "why": "Pass between the two generators north of the portal." },
+                { "cell": "0x326A003B", "origin": { "x": 176, "y": 67, "z": 301.3333 }, "why": "Turn south toward the portal from the east." }
+              ],
+              "source": "ACE World v0.9.296 placements of generator 73173 and the 30 m wisp awareness radius. Avoid the outdoor hunting circuit."
+            }
+          },
+          "note": "Tie the level 70 entry before use. A confirmed tie allows Primary Portal Recall on later trips."
+        }
+      ]
+    },
     "dryreach-tumerok-siege": {
       "routes": [
         {

@@ -1152,6 +1152,8 @@ public static partial class AutopilotSettingsFile
         ("tusker-retreat", "0, 9"),
         ("tusker-burrow", "0, 9"),
         ("crater-caves", "10500, 50"),
+        ("crystalline-crag", "12500, 10 | 21000, 20"),
+        ("crystalline-portal-70", "12500, 10 | 21000, 20"),
     ];
 
     /// <summary>

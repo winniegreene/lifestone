@@ -121,8 +121,17 @@ public sealed class LadderKillTask
         return kinds;
     }
 
+    // A cut Oorjit order already has a live server counter. On a direct recall, keep hunting
+    // instead of crossing the dungeon to exit, revisiting Oorjit and recalling a second time.
+    internal string? CragResumeSteps(bool canRecall) =>
+        canRecall && Key == CrystallineCrag.Quest && Ground == CrystallineCrag.Dungeon &&
+        Phase == KillTaskPhase.Armed && Counter is > 0 && Counter < Count
+            ? string.Create(CultureInfo.InvariantCulture, $"{Kill.Index}-{Quest.Steps.Count - 1}")
+            : null;
+
     internal bool CanWalkToGiver(uint cell, Travel.TravelRoutes routes) =>
-        (cell & 0xFFFF) < Grounds.FightTargets.FirstIndoorCell
+        (Key == CrystallineCrag.Quest && Ground == CrystallineCrag.Dungeon && CrystallineCrag.InDungeon(cell))
+        || (cell & 0xFFFF) < Grounds.FightTargets.FirstIndoorCell
         && Grounds.GroundCatalog.TryGet(Ground) is { Kind: Grounds.GroundKind.Outdoor } profile && profile.InLandblocks(cell)
         && Quest.Steps[Kill.Index + 1] is { Kind: QuestStepKind.Go, Place: { } giver }
         && routes.PlacesAt((ushort)(giver.Cell >> 16)).Any(p => p.Landblocks.Contains((ushort)(cell >> 16)));
@@ -158,11 +167,22 @@ public sealed class LadderKillTask
     /// True while the hunt on <see cref="Ground"/> takes precedence over her rung's: the counter is armed and under the count, and no shut gate holds it (<see cref="GateHeld"/>). A ground that failed her is not read here:
     /// the choice leaves it alone while its give-up stands (<see cref="ApproachHolds"/>, read as <see cref="RungAsk.SetAsideOf"/>).
     /// </summary>
-    public bool Steers => Phase == KillTaskPhase.Armed && _gateHeldAt is null;
+    public bool Steers => Phase == KillTaskPhase.Armed && !_interrupted && _gateHeldAt is null;
+
+    // /stop dismisses a commanded hunt. Its server counter remains useful on the next conversation.
+    private bool _interrupted;
+
+    internal void StopCommand(AutopilotQuestUse? use)
+    {
+        if (Phase == KillTaskPhase.Armed && use is AutopilotQuestUse.Command or AutopilotQuestUse.Off)
+        {
+            _interrupted = true;
+        }
+    }
 
     internal bool TurnInDue => Phase == KillTaskPhase.Complete;
 
-    internal bool InRound => Phase == KillTaskPhase.Armed || TurnInDue;
+    internal bool InRound => (Phase == KillTaskPhase.Armed && !_interrupted) || TurnInDue;
 
     /// <summary>The errand the task owes now, as the quest station's range: the arm (<see cref="ArmSteps"/>) while unread and the quest's timer allows, the turn-in (<see cref="TurnInSteps"/>) when the counter is complete, else null.</summary>
     /// <param name="timers">The character's quest timers.</param>
@@ -253,6 +273,7 @@ public sealed class LadderKillTask
 
         if (ArmTalk.ArmedReply is { } armed && text.Contains(armed, StringComparison.Ordinal) && LeadingNumber(text, armed) is { } read)
         {
+            _interrupted = false;
             _counterLinePending = true; // his reply follows this line in the same emote chain: it is no start
             Counter = read;
             ReadFrom = "talk";
@@ -263,6 +284,7 @@ public sealed class LadderKillTask
 
         if (ArmTalk.ArmedReply is { } inProgress && text.Contains(inProgress, StringComparison.Ordinal))
         {
+            _interrupted = false;
             // a giver whose in-progress reply carries no count (Zahir's, Corporal Massein's): armed, the count unread until the next kill line
             Phase = KillTaskPhase.Armed;
             ReadFrom = "talk";
@@ -272,6 +294,7 @@ public sealed class LadderKillTask
 
         if (text.Contains(ArmTalk.Expect.Reply!, StringComparison.Ordinal))
         {
+            _interrupted = false;
             if (_counterLinePending)
             {
                 _counterLinePending = false;

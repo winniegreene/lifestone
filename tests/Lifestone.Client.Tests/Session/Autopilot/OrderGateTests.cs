@@ -10,8 +10,8 @@ namespace Lifestone.Client.Tests.Session.Autopilot;
 /// </summary>
 public sealed class OrderGateTests
 {
-    /// <summary>The six profiles the design names as the grounds no rung names (docs/instructions.md section 13, the gate row): the inputs, not the answers.</summary>
-    private static readonly string[] DesignUnnamed = ["black-spawn-den-sho", "cave-of-alabree", "crater-caves", "low-b-belt", "low-north-forest-mix", "tusker-temple-20-40"];
+    /// <summary>The profiles the design names as the grounds no rung names (docs/instructions.md section 13, the gate row): the inputs, not the answers.</summary>
+    private static readonly string[] DesignUnnamed = ["black-spawn-den-sho", "cave-of-alabree", "crater-caves", "crystalline-portal-70", "low-b-belt", "low-north-forest-mix", "tusker-temple-20-40"];
 
     /// <summary>The daily kill tasks' outdoor grounds (docs/session.md section 115): no rung names them either, and no order gate holds them (no entry portal); the daily rule gives each her own band's gate.</summary>
     private static readonly string[] DailyGrounds = ["crystalline-crag", "dryreach-tumerok-siege", "kryst-mosswart-holding", "tusker-island-chitticks"];
@@ -21,7 +21,7 @@ public sealed class OrderGateTests
     private static bool Named(string ground) => WarMage.Rungs.Any(r => r.GroundKey == ground || r.Alternates.Any(a => a.GroundKey == ground));
 
     [Fact]
-    public void The_designs_six_profiles_and_the_daily_grounds_are_the_ground_profiles_no_rung_of_the_ladder_names()
+    public void The_designs_profiles_and_the_daily_grounds_are_the_ground_profiles_no_rung_of_the_ladder_names()
     {
         var unnamed = GroundCatalog.All.Select(g => g.Key).Where(k => !Named(k)).Order(StringComparer.Ordinal).ToList();
 

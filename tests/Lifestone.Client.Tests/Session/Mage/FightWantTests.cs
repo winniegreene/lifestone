@@ -30,6 +30,34 @@ public sealed class FightWantTests
     private static StationSpec Spec(params (string Key, string Value)[] args) =>
         new("den-fight", StationKinds.DenFight, null, 60, args.ToDictionary(a => a.Key, a => a.Value));
 
+    [Theory]
+    [InlineData("crystalline-crag", 40100u, 20)]
+    [InlineData("crystalline-portal-70", 40100u, 20)]
+    [InlineData("crystalline-portal-70", 40102u, 10)]
+    [InlineData("crystalline-portal-70", 40101u, 1)]
+    public void Crag_shards_ignore_price_only_until_the_set_is_full(string ground, uint shard, int limit)
+    {
+        int held = limit - 1;
+        var refused = new HashSet<uint>();
+        var rules = new MageLootRules(new MageLootThresholds
+        {
+            MinPayout = 21000,
+            MinValuePerBurden = 20,
+            KeepScroll = FightScenario.CragLoot(ground, refused, _ => null, _ => held),
+        });
+        var item = Planned(rules, 7, shard, 100);
+        Assert.Equal(MageLootVerdict.KeepAside,
+            rules.Plan("Corpse of Crystalline Wisp", "Amy", [item], burden: 0, capacity: 1500, freeSlots: 5).VerdictOf(7));
+        held++;
+        Assert.Null(Planned(rules, 7, shard, 100).KeepAside);
+        held--;
+        refused.Add(shard);
+        Assert.Null(Planned(rules, 7, shard, 100).KeepAside);
+        Assert.Null(Planned(rules, 7, 6876, 100).KeepAside);
+        Func<WorldObject, string?> scroll = _ => "scroll";
+        Assert.Same(scroll, FightScenario.CragLoot("tusker-armory", refused, scroll, _ => held));
+    }
+
     [Fact]
     public void A_wanted_item_is_kept_aside_under_any_value_floor_and_the_heavy_rule_with_the_quest_verdict()
     {

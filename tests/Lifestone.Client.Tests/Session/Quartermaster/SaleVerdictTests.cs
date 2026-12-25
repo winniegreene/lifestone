@@ -19,6 +19,23 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 /// </summary>
 public sealed class SaleVerdictTests
 {
+    [Theory]
+    [InlineData(40100u, 20, 1)]
+    [InlineData(40101u, 1, 1)]
+    [InlineData(40102u, 10, 10)]
+    [InlineData(40432u, 1, 1)]
+    public void Crystalline_shards_are_kept_until_Ando_can_accept_a_complete_set(uint wcid, int limit, int units)
+    {
+        var book = new Trip().Book;
+        var shard = Item(2, wcid, "Crystalline Shard", Gem, 0);
+        Assert.Equal("quest-item", SaleVerdict.Of(2, shard, false, book).Rule);
+        Assert.False(SaleVerdict.WillSell(2, shard, false, book));
+        Assert.Equal(limit, CrystallineCrag.Limit(wcid));
+        Assert.False(CrystallineCrag.CanRedeem(wcid, units - 1));
+        Assert.True(CrystallineCrag.CanRedeem(wcid, units));
+        Assert.False(CrystallineCrag.PaidReply(wcid, "I have enough of these crystals for now."));
+    }
+
     [Fact]
     public void Monroe_stipends_stay_in_the_pack_even_without_a_keep_order()
     {

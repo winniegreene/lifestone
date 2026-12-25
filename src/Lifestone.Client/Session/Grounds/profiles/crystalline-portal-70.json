@@ -1,0 +1,1114 @@
+{
+  "key": "crystalline-portal-70",
+  "name": "Crystalline Portal (70+)",
+  "kind": "dungeon",
+  "sources": {
+    "landblocks": "the dats: landblock 0x00C7 (GroundDraft)",
+    "arrival": "the pinned world SQL v0.9.296: weenie 40156's Destination (PositionType 2) is the arrival cell 0x00C703A5 (GroundDraft)",
+    "walk": "GroundDraft.Cells at lean 0.3 with the Tusker Armory stop and dwell policy.",
+    "storeys": "the dats (GroundDraft.Cells): every cell the arrival 0x00C703A5 reaches over the doorways RoomGraph.IsPassable accepts at lean 0.3, grouped by origin z; 237 walkable cells in 1 storeys of 799; 105 floorless and 457 unreached pocket cells left out",
+    "no_go": "ACE World v0.9.296 landblock_instance 0x700C7167 and 0x700C7168. Keep both exit portals off the hunting circuit.",
+    "targets": "ACE World v0.9.296 generator 0x700C716F. Hunt the roaming wisps with KillTaskCrystallineWisps10109. Pillars lack that flag. Interactive crystals and markers are not combat targets.",
+    "level_band": "ACE World v0.9.296 weenie_properties_int 25 for the roaming wisps on the entrance floor.",
+    "portal": "the pinned world SQL v0.9.296 (GroundDraft, M6 3 a1): weenie 40156 Crystalline Portal, whose Destination (weenie_properties_position, PositionType 2) is 0x00C703A5; its landblock_instance row guid 0x7326A003 at the row's origin, in the cell its point lies in (0x326A0032, x/24*8 + y/24 + 1 for an outdoor row); the front point 3 m along the row's facing (quaternion w -0.999547, z -0.030107), z to the centimetre, in its cell (GroundDraft.FrontOf); min_level from weenie_properties_int type 86 (MinLevel), max_level from type 87 (MaxLevel), none; tieable from PortalBitmask 0x11 (PropertyInt 111), no NoRecall bit: ACE's Portal.NoTie is NoRecall (ACE.Server/WorldObjects/Portal_Properties.cs:14-16 @95ef426d; the flag ACE.Entity/Enum/PortalBitmask.cs:15)",
+    "home": "Holtburg mage provisions from tusker-armory.json, section home. See the source of that section there.",
+    "vendors": "Holtburg mage provisions from tusker-armory.json, section vendors. See the source of that section there.",
+    "spell_plan": "Holtburg mage provisions from tusker-armory.json, section spell_plan. See the source of that section there.",
+    "components": "Holtburg mage provisions from tusker-armory.json, section components. See the source of that section there.",
+    "supplies": "Holtburg mage provisions from tusker-armory.json, section supplies. See the source of that section there.",
+    "hold_spots": "The entrance floor is patrolled.",
+    "respawn": "ACE World v0.9.296 generator 0x700C716F and its linked creature slots on the reachable entrance floor. Delay 420 seconds, regeneration interval 60 seconds.",
+    "tour": "GroundDraft.FirstTour on the entrance floor only. Keep the slots of roaming wisps, omit markers, portals and pillars. No unproved descent into the lower pockets.",
+    "outdoor": "none: a dungeon"
+  },
+  "landblocks": [
+    "0x00C7"
+  ],
+  "arrival": {
+    "cell": "0x00C703A5",
+    "origin": {
+      "x": 100,
+      "y": -160,
+      "z": 0.005
+    },
+    "heading": {
+      "w": 1,
+      "z": 0
+    }
+  },
+  "walk": {
+    "doorway_lean": 0.3,
+    "stop_within_m": 1.0,
+    "stop_dwell_s": 0.25,
+    "leg_s": 90
+  },
+  "storeys": [
+    {
+      "name": "z 0",
+      "z_min": 0,
+      "z_max": 0,
+      "cells": [
+        "0x00C7031B",
+        "0x00C7031D",
+        "0x00C7031E",
+        "0x00C7031F",
+        "0x00C70320",
+        "0x00C70321",
+        "0x00C70322",
+        "0x00C70323",
+        "0x00C70324",
+        "0x00C70325",
+        "0x00C70326",
+        "0x00C70327",
+        "0x00C70328",
+        "0x00C70329",
+        "0x00C7032A",
+        "0x00C7032B",
+        "0x00C7032C",
+        "0x00C7032D",
+        "0x00C7032E",
+        "0x00C7032F",
+        "0x00C70330",
+        "0x00C70331",
+        "0x00C70332",
+        "0x00C70333",
+        "0x00C70334",
+        "0x00C70335",
+        "0x00C70336",
+        "0x00C70337",
+        "0x00C70338",
+        "0x00C70339",
+        "0x00C7033A",
+        "0x00C7033B",
+        "0x00C7033C",
+        "0x00C7033D",
+        "0x00C7033E",
+        "0x00C7033F",
+        "0x00C70340",
+        "0x00C70341",
+        "0x00C70342",
+        "0x00C70343",
+        "0x00C70344",
+        "0x00C70345",
+        "0x00C70346",
+        "0x00C70347",
+        "0x00C70348",
+        "0x00C70349",
+        "0x00C7034A",
+        "0x00C7034B",
+        "0x00C7034C",
+        "0x00C7034D",
+        "0x00C7034E",
+        "0x00C7034F",
+        "0x00C70350",
+        "0x00C70351",
+        "0x00C70352",
+        "0x00C70353",
+        "0x00C70354",
+        "0x00C70355",
+        "0x00C70356",
+        "0x00C70357",
+        "0x00C70358",
+        "0x00C70359",
+        "0x00C7035A",
+        "0x00C7035B",
+        "0x00C7035C",
+        "0x00C7035D",
+        "0x00C7035E",
+        "0x00C7035F",
+        "0x00C70360",
+        "0x00C70361",
+        "0x00C70362",
+        "0x00C70363",
+        "0x00C70364",
+        "0x00C70365",
+        "0x00C70366",
+        "0x00C70367",
+        "0x00C70368",
+        "0x00C70369",
+        "0x00C7036A",
+        "0x00C7036B",
+        "0x00C7036C",
+        "0x00C7036D",
+        "0x00C7036E",
+        "0x00C7036F",
+        "0x00C70370",
+        "0x00C70371",
+        "0x00C70372",
+        "0x00C70373",
+        "0x00C70374",
+        "0x00C70375",
+        "0x00C70376",
+        "0x00C70377",
+        "0x00C70378",
+        "0x00C70379",
+        "0x00C7037A",
+        "0x00C7037B",
+        "0x00C7037C",
+        "0x00C7037D",
+        "0x00C7037E",
+        "0x00C7037F",
+        "0x00C70380",
+        "0x00C70381",
+        "0x00C70382",
+        "0x00C70383",
+        "0x00C70384",
+        "0x00C70385",
+        "0x00C70386",
+        "0x00C70387",
+        "0x00C70388",
+        "0x00C70389",
+        "0x00C7038A",
+        "0x00C7038B",
+        "0x00C7038C",
+        "0x00C7038D",
+        "0x00C7038E",
+        "0x00C7038F",
+        "0x00C70390",
+        "0x00C70394",
+        "0x00C70397",
+        "0x00C70398",
+        "0x00C70399",
+        "0x00C7039A",
+        "0x00C7039B",
+        "0x00C7039C",
+        "0x00C7039D",
+        "0x00C7039E",
+        "0x00C7039F",
+        "0x00C703A0",
+        "0x00C703A1",
+        "0x00C703A2",
+        "0x00C703A3",
+        "0x00C703A4",
+        "0x00C703A5",
+        "0x00C703A6",
+        "0x00C703A7",
+        "0x00C703A8",
+        "0x00C703A9",
+        "0x00C703AA",
+        "0x00C703AB",
+        "0x00C703AC",
+        "0x00C703AD",
+        "0x00C703AE",
+        "0x00C703AF",
+        "0x00C703B0",
+        "0x00C703B1",
+        "0x00C703B2",
+        "0x00C703B3",
+        "0x00C703B4",
+        "0x00C703B5",
+        "0x00C703B6",
+        "0x00C703B7",
+        "0x00C703B8",
+        "0x00C703B9",
+        "0x00C703BA",
+        "0x00C703BB",
+        "0x00C703BC",
+        "0x00C703BD",
+        "0x00C703BE",
+        "0x00C703BF",
+        "0x00C703C0",
+        "0x00C703C1",
+        "0x00C703C2",
+        "0x00C703C3",
+        "0x00C703C4",
+        "0x00C703C5",
+        "0x00C703C6",
+        "0x00C703C7",
+        "0x00C703C8",
+        "0x00C703C9",
+        "0x00C703CA",
+        "0x00C703CB",
+        "0x00C703CC",
+        "0x00C703CD",
+        "0x00C703CE",
+        "0x00C703CF",
+        "0x00C703D0",
+        "0x00C703D1",
+        "0x00C703D2",
+        "0x00C703D3",
+        "0x00C703D4",
+        "0x00C703D5",
+        "0x00C703D6",
+        "0x00C703D7",
+        "0x00C703D8",
+        "0x00C703D9",
+        "0x00C703DA",
+        "0x00C703DB",
+        "0x00C703DC",
+        "0x00C703DD",
+        "0x00C703DE",
+        "0x00C703DF",
+        "0x00C703E0",
+        "0x00C703E1",
+        "0x00C703E2",
+        "0x00C703E3",
+        "0x00C703E4",
+        "0x00C703E5",
+        "0x00C703E6",
+        "0x00C703E7",
+        "0x00C703E8",
+        "0x00C703E9",
+        "0x00C703EA",
+        "0x00C703EB",
+        "0x00C703EC",
+        "0x00C703ED",
+        "0x00C703EE",
+        "0x00C703EF",
+        "0x00C703F0",
+        "0x00C703F1",
+        "0x00C703F2",
+        "0x00C703F3",
+        "0x00C703F4",
+        "0x00C703F5",
+        "0x00C703F6",
+        "0x00C703F7",
+        "0x00C703F8",
+        "0x00C703F9",
+        "0x00C703FA",
+        "0x00C703FB",
+        "0x00C703FC",
+        "0x00C703FD",
+        "0x00C703FE",
+        "0x00C703FF",
+        "0x00C70400",
+        "0x00C70401",
+        "0x00C70402",
+        "0x00C70403",
+        "0x00C70404",
+        "0x00C70405",
+        "0x00C70406",
+        "0x00C70407",
+        "0x00C70408",
+        "0x00C70409",
+        "0x00C7040A",
+        "0x00C7040B",
+        "0x00C7040D",
+        "0x00C7040F"
+      ]
+    }
+  ],
+  "no_go": [
+    "0x00C70100",
+    "0x00C70385"
+  ],
+  "targets": [
+    {
+      "wcid": 40127,
+      "name": "Shivering Crystalline Wisp",
+      "level": 115,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp"
+      ],
+      "attributes": {
+        "strength": 150,
+        "endurance": 200,
+        "coordination": 150,
+        "quickness": 220,
+        "focus": 330,
+        "self": 330
+      },
+      "damage_types": "0x000C"
+    },
+    {
+      "wcid": 40128,
+      "name": "Corroding Crystalline Wisp",
+      "level": 115,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp"
+      ],
+      "attributes": {
+        "strength": 150,
+        "endurance": 200,
+        "coordination": 150,
+        "quickness": 220,
+        "focus": 330,
+        "self": 330
+      },
+      "damage_types": "0x0020"
+    },
+    {
+      "wcid": 40129,
+      "name": "Voltaic Crystalline Wisp",
+      "level": 115,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp"
+      ],
+      "attributes": {
+        "strength": 150,
+        "endurance": 200,
+        "coordination": 150,
+        "quickness": 220,
+        "focus": 330,
+        "self": 330
+      },
+      "damage_types": "0x0044"
+    },
+    {
+      "wcid": 40130,
+      "name": "Crystalline Wisp",
+      "level": 110,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp"
+      ],
+      "attributes": {
+        "strength": 150,
+        "endurance": 200,
+        "coordination": 150,
+        "quickness": 220,
+        "focus": 330,
+        "self": 330
+      },
+      "damage_types": "0x0014"
+    },
+    {
+      "wcid": 40131,
+      "name": "Incalescent Crystalline Wisp",
+      "level": 115,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp"
+      ],
+      "attributes": {
+        "strength": 150,
+        "endurance": 200,
+        "coordination": 150,
+        "quickness": 220,
+        "focus": 330,
+        "self": 330
+      },
+      "damage_types": "0x0014"
+    },
+    {
+      "wcid": 40134,
+      "name": "Crystalline Wisp",
+      "level": 110,
+      "role": "target",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence",
+        "xp"
+      ],
+      "attributes": {
+        "strength": 150,
+        "endurance": 200,
+        "coordination": 150,
+        "quickness": 220,
+        "focus": 330,
+        "self": 330
+      },
+      "damage_types": "0x000C"
+    },
+    {
+      "wcid": 40135,
+      "name": "Corroding Pillar",
+      "level": 100,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence"
+      ],
+      "attributes": {
+        "strength": 90,
+        "endurance": 90,
+        "coordination": 130,
+        "quickness": 100,
+        "focus": 90,
+        "self": 150
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 40136,
+      "name": "Incalescent Pillar",
+      "level": 100,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence"
+      ],
+      "attributes": {
+        "strength": 90,
+        "endurance": 90,
+        "coordination": 130,
+        "quickness": 100,
+        "focus": 90,
+        "self": 150
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 40137,
+      "name": "Shivering Pillar",
+      "level": 100,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence"
+      ],
+      "attributes": {
+        "strength": 90,
+        "endurance": 90,
+        "coordination": 130,
+        "quickness": 100,
+        "focus": 90,
+        "self": 150
+      },
+      "damage_types": "0x0004"
+    },
+    {
+      "wcid": 40138,
+      "name": "Voltaic Pillar",
+      "level": 100,
+      "role": "avoid",
+      "from_bestiary": [
+        "max_health",
+        "magic_defence"
+      ],
+      "attributes": {
+        "strength": 90,
+        "endurance": 90,
+        "coordination": 130,
+        "quickness": 100,
+        "focus": 90,
+        "self": 150
+      },
+      "damage_types": "0x0004"
+    }
+  ],
+  "level_band": {
+    "min": 110,
+    "max": 115
+  },
+  "portal": {
+    "guid": "0x7326A003",
+    "cell": "0x326A0032",
+    "tie_spell": 47,
+    "recall_spell": 48,
+    "wcid": 40156,
+    "origin": {
+      "x": 164.486,
+      "y": 35.9064,
+      "z": 299.937
+    },
+    "front_cell": "0x326A0032",
+    "front_point": {
+      "x": 164.3054,
+      "y": 38.901,
+      "z": 299.94
+    }
+  },
+  "entry": {
+    "wcid": 40156,
+    "guid": "0x7326A003",
+    "cell": "0x326A0032",
+    "origin": {
+      "x": 164.486,
+      "y": 35.9064,
+      "z": 299.937
+    },
+    "front_cell": "0x326A0032",
+    "front_point": {
+      "x": 164.3054,
+      "y": 38.901,
+      "z": 299.94
+    },
+    "min_level": 70,
+    "max_level": null,
+    "tieable": true,
+    "source": "the pinned world SQL v0.9.296 (GroundDraft, M6 3 a1): weenie 40156 Crystalline Portal, whose Destination (weenie_properties_position, PositionType 2) is 0x00C703A5; its landblock_instance row guid 0x7326A003 at the row's origin, in the cell its point lies in (0x326A0032, x/24*8 + y/24 + 1 for an outdoor row); the front point 3 m along the row's facing (quaternion w -0.999547, z -0.030107), z to the centimetre, in its cell (GroundDraft.FrontOf); min_level from weenie_properties_int type 86 (MinLevel), max_level from type 87 (MaxLevel), none; tieable from PortalBitmask 0x11 (PropertyInt 111), no NoRecall bit: ACE's Portal.NoTie is NoRecall (ACE.Server/WorldObjects/Portal_Properties.cs:14-16 @95ef426d; the flag ACE.Entity/Enum/PortalBitmask.cs:15)"
+  },
+  "exit": {
+    "kind": "portal",
+    "wcid": 40157,
+    "cell": "0x00C70385",
+    "origin": {
+      "x": 99.863,
+      "y": -0.00454,
+      "z": -0.063
+    },
+    "destination": "0x316D002A",
+    "from_arrival_m": 160.0,
+    "source": "ACE World v0.9.296 landblock_instance 0x700C7168 and weenie_properties_position 40157 type 2. The accessible return is 160 m north of arrival and lands below Oorjit. The deeper portal 40440 goes to the level 90 dungeon."
+  },
+  "hold_spots": [],
+  "respawn": {
+    "generators": [
+      {
+        "guid": "0x700C716F",
+        "cell": "0x00C70397",
+        "delay_s": 420,
+        "tick_s": 60
+      }
+    ],
+    "slots": [
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70397",
+        "wcid": 40128
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70397",
+        "wcid": 40129
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70390",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703AE",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7037D",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70397",
+        "wcid": 40131
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70397",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7037B",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703AC",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70374",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703C9",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703AF",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7037D",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70374",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7037F",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B0",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70371",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7036F",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703C9",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703C9",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703C9",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B3",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703C6",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703AE",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70374",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70374",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70382",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703D1",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70366",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B9",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70379",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703A9",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B8",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70363",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E5",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E5",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E5",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E5",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70341",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70341",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70341",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70341",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70320",
+        "wcid": 40131
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70408",
+        "wcid": 40131
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703DB",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703DB",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703DB",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703DB",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70337",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70337",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70337",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70337",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70361",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70361",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70361",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70361",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B6",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B6",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B6",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B6",
+        "wcid": 40136
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7031E",
+        "wcid": 40131
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70406",
+        "wcid": 40131
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70344",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70344",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70344",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70344",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70321",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7034D",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7034D",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7034D",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7034D",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70323",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E8",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E8",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E8",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703E8",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70409",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703F1",
+        "wcid": 40137
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703F1",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703F1",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703F1",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7040B",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703F9",
+        "wcid": 40131
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703DB",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70402",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70389",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70401",
+        "wcid": 40127
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70373",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7039C",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7037E",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703CE",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703AD",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70381",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7038E",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C70365",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703B5",
+        "wcid": 40130
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C703C1",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7039E",
+        "wcid": 40134
+      },
+      {
+        "generator": "0x700C716F",
+        "cell": "0x00C7039E",
+        "wcid": 40134
+      }
+    ]
+  },
+  "tour": [
+    "0x00C70373",
+    "0x00C70374",
+    "0x00C70382",
+    "0x00C70381",
+    "0x00C7037F",
+    "0x00C70371",
+    "0x00C7036F",
+    "0x00C7037E",
+    "0x00C7037D",
+    "0x00C70397",
+    "0x00C70390",
+    "0x00C70366",
+    "0x00C70365",
+    "0x00C70363",
+    "0x00C70379",
+    "0x00C7038E",
+    "0x00C703A9",
+    "0x00C703B8",
+    "0x00C703B9",
+    "0x00C703AD",
+    "0x00C703AE",
+    "0x00C703AF",
+    "0x00C703B0",
+    "0x00C7039C",
+    "0x00C7039E",
+    "0x00C703B3",
+    "0x00C703C6",
+    "0x00C703D1",
+    "0x00C703CE",
+    "0x00C703C1",
+    "0x00C703E8",
+    "0x00C703E5",
+    "0x00C703F9",
+    "0x00C70406",
+    "0x00C70408",
+    "0x00C703DB",
+    "0x00C703B5",
+    "0x00C703B6",
+    "0x00C70389",
+    "0x00C70361",
+    "0x00C70337",
+    "0x00C7031E",
+    "0x00C70320",
+    "0x00C70341",
+    "0x00C70344",
+    "0x00C70321",
+    "0x00C70323",
+    "0x00C7034D",
+    "0x00C703C9",
+    "0x00C703F1",
+    "0x00C70401",
+    "0x00C70402",
+    "0x00C70409",
+    "0x00C7040B"
+  ],
+  "outdoor": null,
+  "town_kit_from": "tusker-armory"
+}

@@ -911,10 +911,20 @@ internal static class Program
 
         // A hop starts her on its ground with no town on the way, so her supplies are that ground's lines: another ground's lines leave one of its own under its trip line, and the top-up sends her to town at once.
         var ground = hop ?? Lifestone.Client.Session.Scenarios.DoraBuild.GroundFor(xp, ladder, build, options.DoraLevel, creation);
-        var attributeCredits = CharGenData.Load(dats).GetHeritage(HeadlessCharacter.Heritage).AttributeCredits;
-        var plan = copy is not null
-            ? Lifestone.Client.Session.Scenarios.DoraCopy.Plan(copy, creation, attributeCredits, ground.Key)
-            : Lifestone.Client.Session.Scenarios.DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, attributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
+        var charGen = CharGenData.Load(dats);
+        var attributeCredits = charGen.GetHeritage(HeadlessCharacter.Heritage).AttributeCredits;
+        DoraBuildPlan plan;
+        if (copy is not null)
+        {
+            var skills = SkillTableData.Load(dats);
+            plan = DoraCopy.Plan(copy, creation, attributeCredits, ground.Key,
+                id => charGen.GetSkillTrainedCost(id, HeadlessCharacter.Heritage, skills));
+        }
+        else
+        {
+            plan = DoraBuild.Plan(xp, ladder, build, options.DoraLevel, creation, attributeCredits, ground, Lifestone.Client.Session.Grounds.ScrivenerCatalog.Default, SpellTableData.Load(dats).Spells);
+        }
+
         var intent = Lifestone.Client.Session.Scenarios.DoraBuild.Intent(HeadlessCharacter.RetailSkillClasses(dats), creation, build, options.DoraCharacter);
 
         Directory.CreateDirectory(sheets);

@@ -74,6 +74,8 @@ public sealed class PhysicsSpan
 /// </summary>
 public static class JourneyStations
 {
+    internal const int DenFightManaPercent = 50;
+
     /// <summary>
     /// M6 14 precond: the den fight's emergency line on her live state as the fight computes it at its start (<see cref="FightEmergency.Line"/> with the fight's floor, margin and safe percents, the seed incoming rate and cast
     /// seconds: no damage is measured before the fight); null with the emergency off or the health unread.
@@ -891,7 +893,7 @@ public static class JourneyStations
             var physics = new PhysicsSpan(); // M5 5 c1: the span of this station's fight, read from the host's avatars (report-only)
             return new ScenarioStation(
                 spec.Name,
-                spec.NeedsOverride ?? new StationNeeds(StationWhere.Den, MinHealthPercent: JourneyPlans.FightHealthPercent, MinManaPercent: 50, Buffed: true),
+                spec.NeedsOverride ?? new StationNeeds(StationWhere.Den, MinHealthPercent: JourneyPlans.FightHealthPercent, MinManaPercent: DenFightManaPercent, Buffed: true),
                 c =>
                 {
                     var (kinds, depth) = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0 && c.Facts.HuntPlan is { } plan

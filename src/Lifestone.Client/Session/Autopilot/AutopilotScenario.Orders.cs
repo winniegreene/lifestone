@@ -806,7 +806,17 @@ public sealed partial class AutopilotScenario
 
         OrderTake(order, "known-state");
         WarnQuestGate(order, quest);
-        var started = StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: quest.Ladder is not null, QuestPurpose.Order, $"order {order.Id}: the quest {key} now by the start-quest path, from home", order.Steps);
+        var steps = order.Steps;
+        if (steps is null && key == CrystallineCrag.Quest && _session is { } live &&
+            _options.KillTasks.FirstOrDefault(t => t.Key == key) is { } crag &&
+            Grounds.GroundCatalog.TryGet(crag.Ground) is { Portal: { } portal } dungeon &&
+            _context.Facts.TieOf(dungeon) == PortalTie.Tied &&
+            crag.CragResumeSteps(RecallReadiness.PortalRecall(live.State, _context.Facts, _context.Spells, portal.RecallSpell).Castable) is { } resume)
+        {
+            steps = resume;
+            _log.Info(LogCategory, $"order {order.Id}: {key} has {crag.Counter}/{crag.Count} confirmed, resume steps {resume} through the tied portal");
+        }
+        var started = StartErrand(QuestThen.Home, forced: false, key, JourneyPlans.FromHome, ladder: quest.Ladder is not null, QuestPurpose.Order, $"order {order.Id}: the quest {key} now by the start-quest path, from home", steps);
         if (started is null)
         {
             OrderEnd(order, ok: false, "failed:held", $"the errand's own check holds {key} (the line above names it)");

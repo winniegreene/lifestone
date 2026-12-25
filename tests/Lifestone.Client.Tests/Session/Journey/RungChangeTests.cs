@@ -2626,6 +2626,27 @@ public sealed partial class RungChangeTests
         Assert.Equal(PortalTie.Untied, grounds.Facts.TieOf(temple));
     }
 
+    [Theory]
+    [InlineData(192u, true, true)]
+    [InlineData(225u, true, true)] // enough to start fighting now, too little after the recall
+    [InlineData(350u, true, false)]
+    [InlineData(192u, false, false)]
+    public void A_tied_quest_recharges_before_recalling_into_a_crowded_dungeon(uint mana, bool beforeFight, bool press)
+    {
+        var presses = Lifestone.Client.Session.Vitals.VitalsMeans.StaminaToManaSelf.Take(6).Select(id => (ushort)id);
+        var t = new RungRig(level: 20, spells: [47, 48, .. presses], mana: mana) { CasterVitals = true };
+        t.Caster.Table[48] = WorldActionRig.Spell(48, default) with { Name = "Primary Portal Recall", BaseMana = 50 };
+        var ground = Temple2040 with { PullRest = null };
+        var context = t.Context(ground);
+        context.Facts.SetPortalTie(ground.Key, PortalTie.Tied);
+        t.RecallTo[48] = (ground.Arrival.Cell, ground.Arrival.Origin);
+        var (run, status) = t.RunStation(new RungChangeStation { BeforeQuestFight = beforeFight }, context);
+
+        Assert.True(status == ScenarioStatus.Succeeded, run.VerdictFields());
+        Assert.Equal(press, t.Lines("enter_recharge: press 1:").Count > 0);
+        Assert.Contains("cast:48", t.Events);
+    }
+
     [Fact]
     public void The_way_home_is_planned_from_the_ground_that_holds_the_body()
     {

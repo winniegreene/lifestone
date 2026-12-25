@@ -478,6 +478,10 @@ public sealed partial class FightScenario
             if (harm)
             {
                 LifeThroughHarms++;
+                if (_covered is { } cover && _lifeTook > 0)
+                {
+                    cover.LastHit = clock;
+                }
             }
             else
             {

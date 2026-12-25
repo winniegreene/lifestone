@@ -651,10 +651,10 @@ public static class GroundCatalog
             }
 
 
-            // An outdoor circuit can share a mage's entire town plan. Read the same six fields
+            // A ground can share a mage's entire town plan. Read the same six fields
             // through the normal validators. No chained imports or partial local overrides.
             var provisions = top;
-            if (kind == GroundKind.Outdoor && top.Has("town_kit_from"))
+            if (top.Has("town_kit_from"))
             {
                 var source = top.Text("town_kit_from");
                 if (source == key || ResourceText(source + ".json") is not { } profile)

@@ -42,6 +42,24 @@ public sealed class LadderKillTaskTests
     }
 
     [Fact]
+    public void Stop_releases_a_command_hunt_without_erasing_the_server_count()
+    {
+        var log = new RecordingLogSink(LogSeverity.Info);
+        var task = new LadderKillTask(QuestCatalog.Get("oorjit-crystalline-wisp-kill-task"));
+        Assert.True(task.Read(Line(task.ArmTalk.Expect.Reply!, ChatKind.Tell, "Oorjit"), log));
+        Assert.True(task.Read(Line("You have killed 10 Corroding Crystalline Wisps! You must kill 100 to complete your task."), log));
+        task.StopCommand(AutopilotQuestUse.Auto);
+        Assert.True(task.Steers);
+        task.StopCommand(AutopilotQuestUse.Command);
+        Assert.False(task.Steers);
+        Assert.False(task.InRound);
+        Assert.Equal(10, task.Counter);
+        Assert.True(task.Read(Line(task.ArmTalk.ArmedReply!, ChatKind.Tell, "Oorjit"), log));
+        Assert.True(task.Steers);
+        Assert.Equal(10, task.Counter);
+    }
+
+    [Fact]
     public void Oorjit_resumes_on_his_reply_and_counts_mixed_wisps_until_the_server_pays()
     {
         var log = new RecordingLogSink(LogSeverity.Info);
@@ -51,11 +69,15 @@ public sealed class LadderKillTaskTests
         Assert.Equal(0, task.Counter);
         Assert.True(task.Read(Line("You haven't made enough progress in your hunt yet. Return to me when you have killed 100 or more wisps in this region.", ChatKind.Tell, "Oorjit"), log));
         Assert.True(task.Steers);
+        Assert.Null(task.CragResumeSteps(canRecall: true));
         Assert.False(task.Read(Counter(25), log));
         Assert.True(task.Read(Line("You have killed 99 Corroding Crystalline Wisps! You must kill 100 to complete your task."), log));
         Assert.Equal(99, task.Counter);
+        Assert.Null(task.CragResumeSteps(canRecall: false));
+        Assert.Equal("2-4", task.CragResumeSteps(canRecall: true));
         Assert.True(task.Read(Line("You have killed 100 Crystalline Wisps! Your task is complete!"), log));
         Assert.True(task.TurnInDue);
+        Assert.Null(task.CragResumeSteps(canRecall: true));
         Assert.True(task.Read(Line("Excellent work in your hunt. We'll find your reports very useful.", ChatKind.Tell, "Oorjit"), log));
         Assert.Equal(KillTaskPhase.TurnedIn, task.Phase);
         Assert.True(task.Read(Line("You've completed your quest already.", ChatKind.Tell, "Oorjit"), log));

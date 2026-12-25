@@ -165,7 +165,7 @@ public sealed partial class RungChangeStation
             var goes = dance is not null ? "the walk goes on" : entry ? "she enters" : "she hops";
             var where = dance is { } ask ? $"on the {ask.Leg} leg to {ask.Label}" : $"before {leg?.Label}";
             var c = CultureInfo.InvariantCulture;
-            if (TargetsNow(dance is not null) is not { } targets)
+            if (TargetsNow(dance is not null, leg) is not { } targets)
             {
                 yield break;
             }
@@ -280,7 +280,7 @@ public sealed partial class RungChangeStation
                     continue;
                 }
 
-                if (TargetsNow(dance is not null) is not { } now)
+                if (TargetsNow(dance is not null, leg) is not { } now)
                 {
                     if (dance is not null)
                     {
@@ -590,7 +590,7 @@ public sealed partial class RungChangeStation
         /// The recharge's targets now, in points: the walk's dance reads the crossing's line (<see cref="TravelLeg.CrossingDanceDue"/>, capped at her maximum; no stamina target), the door's recharge the ground's rule
         /// (<see cref="RechargeTargets"/>).
         /// </summary>
-        private (uint Mana, uint Stamina, uint Drink, string Why)? TargetsNow(bool dance)
+        private (uint Mana, uint Stamina, uint Drink, string Why)? TargetsNow(bool dance, RungLeg? leg)
         {
             Bars(out _, out var manaMax, out _, out var staminaMax);
             if (dance)
@@ -598,6 +598,13 @@ public sealed partial class RungChangeStation
                 // M6 14 top-off (the owner, 2026-11-15): the walk's dance tops her off: mana to her maximum, stamina near full (StaminaDance.TopOff ends it), whatever the crossing's line
                 var crossing = CrossingDanceDue() is { } due ? string.Create(CultureInfo.InvariantCulture, $"; the crossing's line {due.Line}") : string.Empty;
                 return (manaMax, staminaMax, 0u, string.Create(CultureInfo.InvariantCulture, $"the top-off: mana to her maximum {manaMax}, stamina near her maximum {staminaMax} (within one Revitalize){crossing}"));
+            }
+
+            if (leg is { Kind: RungLegKind.PortalRecall } && Context.Spells.TryGetValue(leg.Spell, out var recall))
+            {
+                var minimum = Share(manaMax, JourneyStations.DenFightManaPercent);
+                return (Math.Min(manaMax, minimum + recall.BaseMana), 0u, 0u,
+                    $"quest fight needs {minimum} after portal recall costing up to {recall.BaseMana}");
             }
 
             if (RechargeTargets() is not { } t)

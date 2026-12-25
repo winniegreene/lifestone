@@ -744,6 +744,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             {
                 Stage = "done-check";
                 foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
+                if (QuestDone && Failure is null && _quest.Key == CrystallineCrag.Quest)
+                {
+                    foreach (var h in Guarded(RedeemCrystallineShards())) { yield return h; }
+                }
                 if (QuestDone && Failure is null && _quest.Key == MonroeStipend.Key && !Ranged)
                 {
                     Stage = "stipend-home";
@@ -1066,6 +1070,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var here = Here();
         var goal = place.Cell >> 16;
         Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: from cell 0x{here.CellId:X8} ({PlaceKey(here.CellId >> 16) ?? "no place"}) to {place} ({PlaceKey(goal) ?? "no place"})"));
+        if (_quest.Key == CrystallineCrag.Quest && step.Target?.Wcid == 40103)
+        {
+            foreach (var h in ApproachCragGiver(via)) { yield return h; }
+            here = Here();
+        }
+
         if (!SamePlace(here.CellId >> 16, goal) && BodyGround(here.CellId) is { } ground)
         {
             var exit = _from == JourneyPlans.FromGround ? ExitHopTo(ground, goal) : null;
@@ -1832,7 +1842,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var unusable = Autopilot.RungOwner.UnusableGround(step.Ground!);
         Require(Verify(unusable is null, $"kill: {step.Ground} may not be hunted by this run: {unusable}"), "kill:ground-unknown");
         var ground = known!;
-        foreach (var h in ToGround(ground, "kill")) { yield return h; }
+        foreach (var h in ToGround(ground, "kill", beforeFight: true)) { yield return h; }
 
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-kill-{step.Index}", ground.Key, null, QuestStation.UntilChat(step.Expect.Reply ?? QuestReads.TaskComplete));
         foreach (var h in Fight(spec, ground)) { yield return h; }
@@ -1897,7 +1907,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Require(Verify(unusable is null, $"hunt-until: {step.Ground} may not be hunted by this run: {unusable}"), "hunt-until:ground-unknown");
         var ground = known!;
         Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {QuestStation.HuntGrind(step, count - held)}");
-        foreach (var h in ToGround(ground, "hunt-until")) { yield return h; }
+        foreach (var h in ToGround(ground, "hunt-until", beforeFight: true)) { yield return h; }
 
         var carriers = step.Carriers?.Select(c => new WantCarrier(c.Wcid, item, c.Shade, step.Item.Name)).ToList(); // M6 14 want loot: their corpses are walked to whatever the distance
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-hunt-{step.Index}", ground.Key, [item], QuestStation.UntilItem(item, count), carriers, chain);
@@ -2155,7 +2165,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     // ---------------------------------------------------------------------------------------------- the sub-runs
 
     /// <summary>The body on <paramref name="ground"/>: nothing when it stands there; else the rung change out to it (item 4's station, D50) as a sub-run, checked after.</summary>
-    private IEnumerable<ActionHandle?> ToGround(HuntingGround ground, string kind)
+    private IEnumerable<ActionHandle?> ToGround(HuntingGround ground, string kind, bool beforeFight = false)
     {
         if (ground.InLandblocks(Here().CellId))
         {
@@ -2164,7 +2174,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         Log($"walking: purpose=quest ({kind}: the quest {_quest.Key}'s ground {ground.Key} by the rung change out)");
-        var run = new RungChangeStation(RungDirection.Out).Start(Context.WithDungeon(ground));
+        var run = new RungChangeStation(RungDirection.Out) { BeforeQuestFight = beforeFight }.Start(Context.WithDungeon(ground));
         foreach (var h in SubRunOf(run)) { yield return h; }
 
         Log($"{kind}: the way to {ground.Key}: {run.VerdictFields()}");

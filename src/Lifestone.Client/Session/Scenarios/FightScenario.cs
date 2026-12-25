@@ -234,8 +234,16 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     private Func<WorldObject, string?> KeepScrollHook(string groundKey, IReadOnlyDictionary<uint, SpellInfo> spells)
     {
         var hook = ScrollKeepRule.Hook(LadderLoader.WarMage, groundKey, spells, () => _hookSession!.State.Self.Spellbook, () => _hookSession!.State.Self.Qualities, () => _hookSession!.State.Policy.WarLadder, () => _hookSession!.State.OwnerFigures.PlanCastChance, botCovers: () => BuffBotCover.For(_hookSession!.State).Covering); // M6 item 14 S3: no scroll of a line the buff bot casts is kept
+        hook = CragLoot(groundKey, _wantRefused, hook,
+            wcid => Mage.GearInventory.CountOf(_hookSession!.State, _wantScratch, wcid));
         return WantHook(_options.Want, _wantRefused, item => _hookSession is null ? null : hook(item), _options.Until is null ? WantHeld : null); // M6 sprint: with no until, one held is the want met
     }
+
+    internal static Func<WorldObject, string?> CragLoot(string ground, IReadOnlySet<uint> refused,
+        Func<WorldObject, string?> next, Func<uint, int> held) =>
+        Quests.CrystallineCrag.OnCrag(ground)
+            ? WantHook(Quests.CrystallineCrag.Shards, refused, next, wcid => held(wcid) >= Quests.CrystallineCrag.Limit(wcid))
+            : next;
 
     private readonly List<uint> _wantScratch = [];
 
@@ -1780,7 +1788,20 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return ScenarioStatus.Running;
 
             case Phase.Walk:
-                if (EmergencyDropsWalk(session, clock) || DefenceDropsWalk(session, clock) || RefreshDropsWalk(session, clock) || SightDropsWalk(session, clock))
+                if (EmergencyDropsWalk(session, clock))
+                {
+                    _cornerPull = null;
+                    LegAskDropped(clock);
+                    return ScenarioStatus.Running;
+                }
+
+                if (_cornerPull is { } pull)
+                {
+                    StepCornerPull(session, clock, walkStatus, pull);
+                    return ScenarioStatus.Running;
+                }
+
+                if (DefenceDropsWalk(session, clock) || RefreshDropsWalk(session, clock) || SightDropsWalk(session, clock))
                 {
                     LegAskDropped(clock); // M6 sprint (m6-walk-after-action): a leg still waiting for ACE's end is not begun
                     return ScenarioStatus.Running; // M5 7 F4: an attacker is in range with a clear line now; D126 (a): a line under the hard floor is recast before the walk goes on; M6 7 Y: a target came into range and line
@@ -1935,7 +1956,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
             return StartDefenceWalk(session, clock, defender); // M6 6 B2 (m5-defend-walk-to): a leg toward it, to a spot with range and a line; else the tour's next leg, named (FightScenario.SelfDefence.cs)
         }
 
-        if (defence == DefenceMove.Life)
+        if (defence == DefenceMove.Life || (defence == DefenceMove.None && _covered is not null && FinishFromCover(session, clock, here)))
         {
             if (HealDecide(session, clock))
             {
@@ -2276,6 +2297,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             if (_options.IgnoreLine || LineIsClear(session, in here, guid))
             {
+                if (RetryRoom is not null && TryCornerPull(session, clock, here, guid))
+                {
+                    return true;
+                }
+
                 _walk?.Abandon();
                 (_sightSaw, _sightSawStep) = (guid, _fightSteps); // M6 sprint (m6-sight-one-read): this read decides the pick right after the drop (FightScenario.SightRead.cs)
                 _log.Info(LogCategory, $"sight: the walk is dropped; 0x{guid:X8} is in range with a clear line");
@@ -2291,6 +2317,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
     }
 
     /// <summary>True when the walker finds the line from the player to creature <paramref name="guid"/> clear (true when there is no walker or a position is unknown).</summary>
+    internal bool ClearAttackLine(IGameSessionView session, uint guid) =>
+        _options.IgnoreLine || session.State.Self.Position is not { } here || LineIsClear(session, in here, guid);
+
+    /// <summary>The current fight walker tests the shot against the room walls.</summary>
     private bool LineIsClear(IGameSessionView session, in CellFrame here, uint guid) =>
         _walk is null || !session.State.Objects.TryGet(guid, out var o) || StandsAt(session, o) is not { } at || _walk.HasClearLine(in here, in at);
 

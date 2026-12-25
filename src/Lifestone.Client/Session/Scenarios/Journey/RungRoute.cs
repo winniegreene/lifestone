@@ -552,7 +552,8 @@ public static class RungRoute
     private static RungPlan Out(RungRouteInput input, TravelRoutes routes, LeverDoors doors) => HubGemRule.Apply(OutByRoute(input, routes, doors), input, routes);
 
     internal static bool AtOutdoorLanding(HuntingGround ground, TravelRoute route, Lifestone.Data.World.CellFrame at) =>
-        ground.IsOutdoorFight() && route.Steps.LastOrDefault()?.Edge is { } last
+        route.Steps.LastOrDefault()?.Edge is { } last
+        && (ground.IsOutdoorFight() || (route.Run is not null && last.UseSpell is not null))
         && at.CellId >> 16 == last.DestCell >> 16 && at.IsOutdoor
         && (last.UseSpell is null || last.Cell >> 16 != last.DestCell >> 16
             || Vector3.DistanceSquared(at.Origin, last.DestOrigin) < Vector3.DistanceSquared(at.Origin, last.Origin));

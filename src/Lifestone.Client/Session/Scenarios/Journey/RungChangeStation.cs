@@ -64,6 +64,8 @@ public sealed partial class RungChangeStation : IStation
     /// <summary>Out or home.</summary>
     public RungDirection Direction { get; }
 
+    internal bool BeforeQuestFight { get; init; }
+
     /// <summary>The portal gem given to the station, or null: the travel file's (<see cref="JourneyContext.Routes"/>) is then used.</summary>
     public TravelGem? Gem { get; }
 
@@ -94,10 +96,10 @@ public sealed partial class RungChangeStation : IStation
     public IStationRun Start(JourneyContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return new Run(context, Direction, Gem ?? context.Routes.Gems.FirstOrDefault(), StopAt);
+        return new Run(context, Direction, Gem ?? context.Routes.Gems.FirstOrDefault(), StopAt, BeforeQuestFight);
     }
 
-    private sealed partial class Run(JourneyContext context, RungDirection direction, TravelGem? gem, string? stopAt) : TravelLeg(StationName, context)
+    private sealed partial class Run(JourneyContext context, RungDirection direction, TravelGem? gem, string? stopAt, bool beforeQuestFight) : TravelLeg(StationName, context)
     {
         private RungPlan? _plan;
         private int _level;
@@ -816,6 +818,21 @@ public sealed partial class RungChangeStation : IStation
         {
             var key = Context.Dungeon.Key;
             HopStep = "recall:portal";
+            // A tied portal can land within aggro range, where the fight's keeper cannot recharge.
+            if (beforeQuestFight && direction == RungDirection.Out && Context.Dungeon.Kind == GroundKind.Dungeon)
+            {
+                foreach (var h in Recharge(entry: true, leg, retreatStart: null))
+                {
+                    yield return h;
+                }
+
+                if (_enterShort is { } reason)
+                {
+                    Fail(_rechargeFail ?? RechargeNotFull, reason);
+                    yield break;
+                }
+            }
+
             foreach (var h in MagicNow())
             {
                 yield return h;

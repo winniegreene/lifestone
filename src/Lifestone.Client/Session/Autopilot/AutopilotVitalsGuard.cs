@@ -425,6 +425,11 @@ internal sealed partial class AutopilotVitalsGuard
     private double _aBestSustained;
     private readonly Dictionary<string, (double Rate, int OnHer)> _kindRates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _kindCaps = new(StringComparer.Ordinal);
+
+    // The attack message gives a name. Dungeon walls can separate dozens of creatures
+    // with that name. Keep every close attacker and the lower bound from the attack cadence.
+    internal Func<IGameSessionView, uint, bool>? ClearAttackLine { get; init; }
+    private readonly HashSet<uint> _behindWall = [];
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;
     private readonly LiveFightLine _line = new();
@@ -468,6 +473,7 @@ internal sealed partial class AutopilotVitalsGuard
         _detail.Clear();
         _kindRates.Clear();
         _kindCaps.Clear();
+        _behindWall.Clear();
         foreach (var name in _watch.HeardWithin(clock, HostileWatch.AttackQuietSeconds))
         {
             if (!_watch.KindRead(name, clock, out var damage, out var hits, out var since, out var living, out var everHeld))
@@ -488,16 +494,26 @@ internal sealed partial class AutopilotVitalsGuard
             var derived = 0.0;
             var derivedRead = false;
             KindOnHer one = default;
-            var inReach = whole ? 0 : Math.Max(1, OnHer(session, name, HostileReach.DefaultMetres)); // the living of it within reach: it was heard attacking, so at least one
+            var inReach = Math.Max(1, OnHer(session, name, HostileReach.DefaultMetres));
             var count = inReach;
-            var inMelee = 0;
-            if (count > 0 && WcidOf(state, name) is { } wcid && CreatureFacts.All.Find(wcid) is { } fact)
+            var immediate = inReach;
+            // Once we have a full window of hits, the measured damage stands. The time
+            // to kill the attackers still needs a count that respects the room walls.
+            var checkWalls = inReach > 1 && ClearAttackLine is not null && state.Self.Position is { IsOutdoor: false };
+            if ((!whole || checkWalls) && WcidOf(state, name) is { } wcid && CreatureFacts.All.Find(wcid) is { } fact)
             {
                 one = _line.DerivedOn(state, wcid, name, fact, clock);
-                inMelee = one.Afar ? inReach : OnHer(session, name, RunPast.MeleeReachMetres); // a missile or a spell strikes from anywhere in reach
-                count = KindIncoming.OnHer(inReach, inMelee, attacks, since, one.AttackSeconds);
+                if (one.Afar && checkWalls)
+                {
+                    immediate = OnHer(session, name, HostileReach.DefaultMetres, checkLine: true);
+                }
+                else if (!one.Afar && !whole)
+                {
+                    immediate = OnHer(session, name, RunPast.MeleeReachMetres);
+                }
+                count = KindIncoming.OnHer(inReach, immediate, attacks, since, one.AttackSeconds);
                 derived = count * one.PerSecond;
-                derivedRead = true;
+                derivedRead = !whole;
             }
 
             // M6 14 tactics: the kind's rate is KindIncoming's, the one read the fight's target switch also makes: its hits over the window, the derived rate for the part of it the kind was not yet heard in, at least the derived; no
@@ -505,14 +521,14 @@ internal sealed partial class AutopilotVitalsGuard
             var rate = KindIncoming.Rate(damage, since, attacks, derived, derivedRead, out var blend);
 
             sum += rate;
-            _kindRates[name] = (rate, derivedRead ? count : Math.Max(1, OnHer(session, name, HostileReach.DefaultMetres))); // the kill side's ones of it and each one's share of its kind's rate
-            if (derivedRead && count < inReach)
+            _kindRates[name] = (rate, count); // the kill side's ones of it and each one's share of its kind's rate
+            if (count < inReach)
             {
                 _kindCaps[name] = count; // the kill side counts the nearest of it, as many
             }
 
             var fewer = derivedRead && count < inReach
-                ? string.Create(CultureInfo.InvariantCulture, $"; {count} of the {inReach} within reach: {inMelee} within melee reach, and the fewest that make its {attacks} attack(s) over {since:0.#} s at one every {one.AttackSeconds:0.##} s")
+                ? string.Create(CultureInfo.InvariantCulture, $"; {count} of the {inReach} within reach: {immediate} {(one.Afar ? "in melee reach or with a clear line" : "within melee reach")}, and the fewest that make its {attacks} attack(s) over {since:0.#} s at one every {one.AttackSeconds:0.##} s")
                 : string.Empty;
             var how = whole ? string.Create(CultureInfo.InvariantCulture, $", measured over the whole {window:0} s: its {attacks} attack(s) since {since:0.#} s")
                 : derived > 0 ? string.Create(CultureInfo.InvariantCulture, $", {attacks} attack(s) over {since:0.#} s, derived {derived:0.#}/s {(isNew ? "while new" : "on her while measured under " + window.ToString("0", CultureInfo.InvariantCulture) + " s")} ({count} x {(one.Armed is { } armed ? armed.Words() : one.Timing!.Short())}{fewer}); its {damage:0} over the {window:0} s and the derived rate for the {(1 - heardShare) * window:0.#} s it was not heard give {blend:0.#}/s, at least the derived")
@@ -529,6 +545,7 @@ internal sealed partial class AutopilotVitalsGuard
     private int NearerOfKind(IGameSessionView session, WorldObject one, string name, GlobalPosition self, double metres)
     {
         var nearer = 0;
+        var blocked = _behindWall.Contains(one.Guid);
         var watch = _watch;
         foreach (var o in session.State.Objects.All)
         {
@@ -539,7 +556,8 @@ internal sealed partial class AutopilotVitalsGuard
             }
 
             var d = p.ToGlobal().DistanceTo(self);
-            if (d <= HostileReach.DefaultMetres && (d < metres || (d == metres && o.Guid < one.Guid)))
+            var otherBlocked = _behindWall.Contains(o.Guid);
+            if (d <= HostileReach.DefaultMetres && (blocked != otherBlocked ? blocked : d < metres || (d == metres && o.Guid < one.Guid)))
             {
                 nearer++;
             }
@@ -552,7 +570,7 @@ internal sealed partial class AutopilotVitalsGuard
     /// M6 14 attack timing: the living creatures named <paramref name="name"/> within <paramref name="metres"/> of her where the screen draws them (<see cref="HostileReach.DefaultMetres"/>: the kill side's picture,
     /// <see cref="AttackersOnHer"/>); 0 when her position is not read. Allocation-free.
     /// </summary>
-    private int OnHer(IGameSessionView session, string name, double metres)
+    private int OnHer(IGameSessionView session, string name, double metres, bool checkLine = false)
     {
         var state = session.State;
         if (state.Self.Position is not { } at)
@@ -568,6 +586,11 @@ internal sealed partial class AutopilotVitalsGuard
             if ((o.ItemType & CreatureItemType) != 0 && string.Equals(o.Name, name, StringComparison.Ordinal) && o.Health is not <= 0f && o.Motion is not { Forward: WorldObjectTable.DeadMotionLowWord } && !watch.IsKilled(o.Guid)
                 && session.Live.At(o) is { } p && p.ToGlobal().DistanceTo(self) <= metres)
             {
+                if (checkLine && p.ToGlobal().DistanceTo(self) > RunPast.MeleeReachMetres && ClearAttackLine?.Invoke(session, o.Guid) == false)
+                {
+                    _behindWall.Add(o.Guid);
+                    continue;
+                }
                 count++;
             }
         }

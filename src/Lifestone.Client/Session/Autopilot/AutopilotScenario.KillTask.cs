@@ -42,7 +42,7 @@ public sealed partial class AutopilotScenario
     private LadderKillTask? SteeringKillTask() => KillTasksOn ? ActivityDirector.Steering(_options.KillTasks) : null;
 
     private bool AtTaskLanding(IGameSessionView session, LadderKillTask task) =>
-        session.State.Self.Position is { } at && GroundCatalog.TryGet(task.Ground) is { Kind: GroundKind.Outdoor } ground
+        session.State.Self.Position is { } at && GroundCatalog.TryGet(task.Ground) is { } ground
         && _context.Routes.ForHunt(ground, session.State.Self.Qualities.Level).Route is { } route
         && RungRoute.AtOutdoorLanding(ground, route, at);
 

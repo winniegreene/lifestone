@@ -1953,6 +1953,7 @@ public sealed partial class ResupplyRun : ShopLeg
 
     // The Agent's XP gem is random chest loot, so it never appears in a quest's required rewards.
     private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf)
+        .Concat(Quests.CrystallineCrag.Shards)
         .Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid, Housing.KnowledgeGemHandIn.GemWcid]).ToHashSet());
 
     /// <summary>The wcids of one quest file the sale keeps: its hunt-until items, the expected items of its steps and its done item.</summary>
