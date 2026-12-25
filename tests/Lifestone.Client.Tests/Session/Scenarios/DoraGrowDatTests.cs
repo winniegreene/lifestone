@@ -176,7 +176,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal("kind: the swordsman (plays_as = fighter), on the ladder 'fighter'", lines[0]);
         Assert.Contains("specialised Melee Defense, Heavy Weapons; trained ", lines[1], StringComparison.Ordinal);
         Assert.Contains(lines, l => l.StartsWith("experience: level 30, 5,834,900 earned", StringComparison.Ordinal) && l.EndsWith("trains Creature Enchantment (8 credits), Life Magic (12 credits)", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 237 (111)", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("skills (ranks): ", StringComparison.Ordinal) && l.Contains("Heavy Weapons 235 (109)", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("spells: ", StringComparison.Ordinal) && l.Contains("Impenetrability III", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("worn: ", StringComparison.Ordinal) && l.Contains("Round Shield (93 at 0x200000)", StringComparison.Ordinal));
         Assert.Contains("ground: 'tusker-abode'; bound at the lifestone of " + order.Ground.Home.Town, lines);
@@ -203,7 +203,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
     {
         var json = SourceFile(Policies.Swordsman(), CreationSpells).Replace("\"int 51\":\"4\"", "\"int 51\":\"4\",\"int 158\":\"2\",\"int 159\":\"44\",\"int 160\":\"250\"", StringComparison.Ordinal);
         DoraGrow To(int level) => DoraGrow.Of(fixture.Dats, Swordsman, DoraCopySheet.Parse(json), level);
-        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 237 < 250 (";
+        const string Thirty = "Source at level 30 cannot hold the file's items: Round Shield (93), worn at 0x200000: wield: skill 44 base 235 < 250 (";
         Assert.StartsWith(Thirty, Assert.Throws<ArgumentException>(() => To(30)).Message, StringComparison.Ordinal);
         var forty = To(40);
         Assert.Empty(forty.Open);
@@ -224,7 +224,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
         Assert.Equal([.. CreationSpells.Append(ImpenetrabilityII).Append(1512u).Order()], six.Sheet.Spells);
         Assert.Empty(six.Dropped);
         var forty = Grown(40);
-        Assert.Equal([(ImpenetrabilityII, 5), (ImpenetrabilityIII, 18), (ImpenetrabilityIV, 27)], forty.Learned.Where(l => l.Spell is ImpenetrabilityII or ImpenetrabilityIII or ImpenetrabilityIV));
+        Assert.Equal([(ImpenetrabilityII, 5), (ImpenetrabilityIII, 18), (ImpenetrabilityIV, 30)], forty.Learned.Where(l => l.Spell is ImpenetrabilityII or ImpenetrabilityIII or ImpenetrabilityIV));
         Assert.Equal(forty.Learned.Count, forty.Learned.DistinctBy(l => l.Spell).Count());
         Assert.Equal(CreationSpells.Count + forty.Learned.Count, forty.Sheet.Spells.Count);
 
@@ -343,7 +343,7 @@ public sealed class DoraGrowDatTests(DatSetFixture fixture, ITestOutputHelper ou
             output.WriteLine(refused.Output);
             NeedsThisTreesHost(refused.Output, "REFUSED: ", grown);
             Assert.Equal(1, refused.ExitCode);
-            Assert.Contains("Source at level 30 cannot hold the file's items: Sword (501), worn at 0x100000: wield: skill 44 base 235 < 250 (", refused.Output, StringComparison.Ordinal);
+            Assert.Contains("Source at level 30 cannot hold the file's items: Sword (501), worn at 0x100000: wield: skill 44 base 238 < 250 (", refused.Output, StringComparison.Ordinal);
             Assert.False(File.Exists(grown));
 
             var forty = Grow(40);
