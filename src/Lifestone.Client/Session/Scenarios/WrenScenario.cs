@@ -1,4 +1,5 @@
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Navigation;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.BuffBot;
@@ -12,8 +13,9 @@ using Stat = Lifestone.Client.Session.Mage.MageStatKind;
 
 namespace Lifestone.Client.Session.Scenarios;
 
-/// <summary>Wren spends her own XP, skill credits and coins. She receives no grants.</summary>
-public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRunnerHost runner, bool fresh, double? quitAfter, bool trainMelee = true) : IScenario
+/// <summary>Wren spends her own XP, skill credits and coins. She keeps the Stipends she earns from Monroe.</summary>
+public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRunnerHost runner, bool fresh, double? quitAfter, bool trainMelee = true,
+    IAutopilotCheckpointStore? questStore = null) : IScenario
 {
     // ACE.Entity.Enum.Skill and PropertyAttribute. Lower weights buy fewer ranks per XP.
     public const uint Leadership = 35, Armor = 29, Weapon = 28, MagicItem = 30, Item = 18;
@@ -38,6 +40,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
     private bool _ready;
     private ITravelLeg? _walk;
     private BotShopTrip? _shopping;
+    private WrenStipend? _stipend;
     private double _shopAfter = double.NaN;
     private double _walkAfter;
     private double _profileAfter;
@@ -49,7 +52,8 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
     private readonly WrenTraining _training = new(log);
 
     public string Name => "wren-run";
-    public string Stage => _shopping is not null ? (_shopping.Order?.Vendor == WrenStorage.Shop ? "buying packs" : "buying melee supplies")
+    public string Stage => _stipend?.Stage ?? ShopStage;
+    private string ShopStage => _shopping is not null ? (_shopping.Order?.Vendor == WrenStorage.Shop ? "buying packs" : "buying melee supplies")
         : _training.Pending ? "training" : _ready ? "workshop" : "initialize";
     public string? Failure { get; private set; }
     public double? WhereMaxMetres => null;
@@ -110,6 +114,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
 
             session.Actions.RequestAllegianceUpdate(true);
             WrenOffice.Publish("ready", state.Self.Guid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _stipend = WrenStipend.Create(log, runner, questStore, state.Self.Guid);
             _ready = true;
             log.Info("wren", $"ready level={q.Level} xp={q.TotalExperience}");
         }
@@ -121,6 +126,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
         }
 
         runner.Tick(session, now);
+        if (_stipend!.Step(session, now)) return ScenarioStatus.Running;
         if (_training.Pending && _training.Advance(session, session.SkillTable)) return ScenarioStatus.Running;
         if (_shopping is { } trip)
         {
@@ -185,6 +191,7 @@ public sealed class WrenScenario(ILogSink log, XpTableData xp, HeadlessJourneyRu
                 if (idle && now >= _shopAfter)
                 {
                     _shopAfter = now + 30;
+                    if (_stipend.TryStart(session, now)) return ScenarioStatus.Running;
                     BotShopOrder? order = WrenStorage.Order(state) is not null ? new(WrenStorage.Shop, WrenStorage.Order)
                         : _training.Confirmed && q.Level >= VillaSchedule.FromLevel &&
                           PackLayout.SidePacks(state).Count >= WrenStorage.PackCount ? WrenSupplies.Next(state) : null;

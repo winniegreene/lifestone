@@ -18,5 +18,7 @@ public sealed partial class TownNetworkWalkDatTests
         var walk = Walk(rig, from, rig.ObjectGoal(0x7C6A9070, goal.Cell, goal.Point!.Value, 1.5f));
         Assert.True(walk.Ok, walk.Why);
         Assert.InRange(Vector3.Distance(walk.End.Origin, goal.Point.Value), 0, 2);
+        var back = HopWalk(rig, walk.End, Routes.Edge("arwic-to-network"));
+        Assert.True(back.Ok, back.Why);
     }
 }

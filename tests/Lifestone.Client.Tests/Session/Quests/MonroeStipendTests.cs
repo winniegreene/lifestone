@@ -69,6 +69,59 @@ public sealed class MonroeStipendTests
         Assert.DoesNotContain(rig.Events, e => e.StartsWith("give:", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Wren_returns_through_both_portals_after_a_payment_or_refusal_even_on_resume(bool paid)
+    {
+        var rig = new QuestRig();
+        var store = new MemoryCheckpointStore();
+        var context = rig.Context(store);
+        var visit = new WrenStipend(context);
+        var hops = new List<string>();
+        foreach (var key in new[] { "holtburg-to-network", "network-to-arwic", "arwic-to-network", "network-to-holtburg" })
+        {
+            var edge = context.Routes.Edge(key);
+            rig.Npc(edge.Guid, edge.Name, edge.Wcid, edge.Cell, edge.Origin);
+            rig.OnUse[edge.Guid] = () =>
+            {
+                hops.Add(key);
+                rig.After(0.5, () => rig.Teleport(edge.DestCell, edge.DestOrigin));
+            };
+        }
+        const uint npc = 0x7C6A9070;
+        rig.Npc(npc, "Monroe", 46424, Quest.Start.Cell, Quest.Start.Point!.Value);
+        rig.OnUse[npc] = () =>
+        {
+            if (paid) rig.PackItem(0x80000504, 46423, "Stipend");
+            else rig.Tell(npc, "Monroe", "Ah, but I have already given you a stipend this week.");
+        };
+
+        Assert.True(visit.TryStart(rig.Session, rig.Now));
+        var resumed = false;
+        while (rig.Now < 300)
+        {
+            rig.R.Tick(0.25);
+            rig.Pump();
+            rig.R.Tick();
+            if (!visit.Step(rig.Session, rig.Now)) break;
+            if (!resumed && visit.Stage is null && store.Json is not null)
+            {
+                visit = new WrenStipend(rig.Context(store));
+                resumed = true;
+            }
+        }
+
+        Assert.True(resumed, string.Join("\n", rig.Lines("").TakeLast(12)));
+        Assert.Equal(["holtburg-to-network", "network-to-arwic", "arwic-to-network", "network-to-holtburg"], hops);
+        Assert.Equal(QuestRig.HomeCell >> 16, rig.Session.State.Self.Position!.Value.CellId >> 16);
+        Assert.DoesNotContain("recall", rig.Acts);
+        Assert.DoesNotContain(rig.Events, e => e.StartsWith("give:", StringComparison.Ordinal));
+        var saved = QuestTimers.Load(store, context.Character);
+        Assert.Equal(paid ? 1 : 0, saved.Get(Quest.Key)?.Completions ?? 0);
+        Assert.False(saved.IsDue(Quest, rig.Session.Clock.Time.GetUtcNow()));
+    }
+
     [Fact]
     public void Every_six_days_except_after_the_fourth_payment_even_across_restarts()
     {

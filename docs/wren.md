@@ -28,6 +28,8 @@ The remaining XP goes to her usual skills and attributes, with Armor Tinkering a
 
 Qwinnie must see Wren as both patron and monarch on the server before her first journey. Wren accepts only Qwinnie's oath. Afterward Wren uses the bot's placement action to reach her spot beside Koji. The Academy exit would otherwise award her direct XP (world emote for object 29324, quest RecallsDisabled, action 62). Qwinnie takes her usual route.
 
+Wren and Qwinnie each collect and keep Monroe's Stipends. The usual wait is six days, with up to four payments per 27-day window. Qwinnie uses `monroe-stipend = auto` under `[Quests]`. Wren's workshop checks her own timer between jobs after the opening Leadership round. It saves the timer under `quests/` in the paired run directory. Wren's Academy placement leaves recall disabled, so she takes the Town Network back to Holtburg even if she restarts in Arwic. Qwinnie uses `/lifestone`.
+
 ## Preparing for the villa stones and temple
 
 On a paired start or resume, Wren checks her skills at her post after the oath. She trains Heavy Weapons (6), Healing (6), Melee Defense (10) and Shield (2). Magic Defense and Run start trained. These costs come from the retail skill table. She skips skills already trained or specialized and checks the skill and credit debit after each purchase. An uncertain result stops training until the next login. No specialization is requested.

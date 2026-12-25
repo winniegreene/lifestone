@@ -2932,6 +2932,36 @@
       "source": "ACE World v0.9.296, landblock_instance 0x7000707D position and facing, weenie_properties_position 42819 type 2, weenie_properties_int 86, 87 and 111."
     },
     {
+      "key": "arwic-to-network",
+      "name": "Arwic's Portal to Town Network",
+      "from": "arwic",
+      "to": "town-network",
+      "wcid": 43065,
+      "guid": "0x7C6A9074",
+      "cell": "0xC6A9001B",
+      "origin": {
+        "x": 78.341,
+        "y": 58.2254,
+        "z": 42.198
+      },
+      "facing": {
+        "w": 0.999956,
+        "x": 0,
+        "y": 0,
+        "z": 0.00938
+      },
+      "dest_cell": "0x00070143",
+      "dest_origin": {
+        "x": 70,
+        "y": -60,
+        "z": 0.005
+      },
+      "min_level": null,
+      "max_level": null,
+      "bitmask": 129,
+      "source": "landblock_instance guid 0x7C6A9074 (weenie_Class_Id 43065, Portal to Town Network): cell and origin; weenie_properties_position object_Id 43065 position_Type 2: destination; weenie_properties_int object_Id 43065 types 86 MinLevel, 87 MaxLevel, 111 PortalBitmask (an absent row is no limit); the same landblock_instance row's angles_W/X/Y/Z: facing (the portal's +Y rotated by the quaternion, horizontal)"
+    },
+    {
       "key": "arwic-to-dagger-vale",
       "name": "Dagger Vale Portal",
       "from": "arwic",
@@ -4686,6 +4716,10 @@
         }
       ],
       "first_walk_hints": [
+        {
+          "arrived_by": "arwic-to-network",
+          "walk_m": 25.7
+        },
         {
           "arrived_by": "holtburg-to-network",
           "walk_m": 25.7

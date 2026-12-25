@@ -327,7 +327,7 @@ internal sealed class QuestRig
     public static Quest Quest(string key, QuestDone done, int? timer, params QuestStep[] steps) =>
         new() { Key = key, Name = key, Giver = null, Start = new QuestPlace(HomeCell, null, "Holtburg"), Steps = steps, Done = done, TimerSeconds = timer, Sources = ["test"] };
 
-    private void Pump()
+    internal void Pump()
     {
         if (_casterVitals)
         {
