@@ -130,7 +130,7 @@ public sealed class SwordsmanPullRestTests
     }
 
     /// <summary>The server answers the posture keys of a body of his.</summary>
-    private static void HasABody(FightManaTests.Rig r)
+    internal static void HasABody(FightManaTests.Rig r)
     {
         ushort movement = 100;
         var h = r.R.H.R;

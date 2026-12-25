@@ -3,6 +3,8 @@ using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
 using Xunit.Abstractions;
 
@@ -181,6 +183,20 @@ public sealed class CasterPickTests(ITestOutputHelper output)
         Assert.Equal((5.0, 0.0), (Math.Round(baton.WarPercent, 6), wand.WarPercent));
         var plain = GearScore.Of(FireBaton(), Judge().Context(new Qwinnie(warBase: 290)));
         Assert.Equal(2.0, baton.CasterScore - plain.CasterScore, 6);
+    }
+
+    /// <summary>A role that swings puts no caster in its hands, one it looted among them, by every judge the session makes. The pick for its own buffs still names the best it holds.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_role_that_swings_wears_no_caster(bool swings)
+    {
+        var state = new GameState { Policy = swings ? Policies.Swordsman() : Policies.Climber() };
+        var judge = Wardrobe.For(state).JudgeOn(GroundCatalog.Get("tusker-cave"), new Dictionary<uint, SpellInfo>());
+        SelfEquipJudge[] copies = [judge, judge.WithCaster(CasterTerms.Default), judge.WithOutfitNamed(null), judge.WithWear(new WearTerms(L.WearScore, CasterTerms.Default, 63, null, ArmourLines.None))];
+
+        Assert.All(copies, j => Assert.Equal(swings ? SelfEquipKind.None : SelfEquipKind.Wear, j.Judge(WandOfB(), [], new Qwinnie()).Kind));
+        Assert.All(copies, j => Assert.Equal(WandB, j.BestCaster([TrainingWand(), WandOfB()], [], new Qwinnie(), out _)?.Guid));
     }
 
     [Fact]
