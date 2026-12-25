@@ -13,6 +13,18 @@ namespace Lifestone.Client.Session.Mage;
 /// <param name="ShieldWhy">The choice with its numbers, or why there is none.</param>
 public sealed record HandsPick(GearCandidate? Weapon, string WeaponWhy, GearCandidate? Shield, string ShieldWhy);
 
+/// <summary>What a role that swings holds in its packs for a hand that is empty (<see cref="RoleHands.Missing"/>).</summary>
+/// <param name="Weapon">The name of the weapon that lies there, or null when that hand is right.</param>
+/// <param name="Shield">The name of the shield that lies there, or null when that hand is right.</param>
+internal readonly record struct HandsMissing(string? Weapon, string? Shield)
+{
+    /// <summary>False when both hands are as they can be.</summary>
+    public bool Any => Weapon is not null || Shield is not null;
+
+    /// <summary>In a player's words, <c>the Academy Dirk and the Round Shield</c>.</summary>
+    public string InWords => string.Join(" and ", new[] { Weapon, Shield }.OfType<string>().Select(n => "the " + n));
+}
+
 /// <summary>
 /// What a character's hands hold when it does not cast, by its role (docs/hazzard.md, "What his hands hold"): a war mage's caster, a swordsman's weapon and shield. <see cref="HandsRun"/> puts them there.
 /// </summary>
@@ -52,6 +64,35 @@ public static class RoleHands
     {
         ArgumentNullException.ThrowIfNull(state);
         return state.Policy.Role.Attack != RoleAttack.Swing || Armed(state) || !HoldsWeapon(state);
+    }
+
+    /// <summary>The words of a failure for an empty hand, by which <see cref="Autopilot.RecoveryTable.ReasonOf"/> knows it.</summary>
+    internal const string NoWeaponHeld = "no weapon in the hand";
+
+    private static readonly Dictionary<uint, string> NoneRefused = [];
+
+    /// <summary>
+    /// The weapon and the shield a role that swings could hold and does not: its hand is empty, or a caster's, and one lies in a pack. One it may not wield is not missing. One the server was never asked about may be, and
+    /// <see cref="HandsRun"/> reads it.
+    /// </summary>
+    /// <param name="state">The read model.</param>
+    internal static HandsMissing Missing(GameState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.Policy.Role.Attack != RoleAttack.Swing || CombatModeGuard.Read(state).Unknown != 0)
+        {
+            return default;
+        }
+
+        var (weapon, shield) = (!Armed(state), !state.Self.Inventory.Equipped.Any(e => (e.Location & ShieldSlot) != 0));
+        if (!weapon && !shield)
+        {
+            return default;
+        }
+
+        var pick = Pick(state, NoneRefused);
+        var unread = Candidates(state).Where(c => c.Appraisal is null).ToList();
+        return new HandsMissing(weapon ? (pick.Weapon ?? unread.Find(IsWeapon))?.Name : null, shield ? (pick.Shield ?? unread.Find(IsShield))?.Name : null);
     }
 
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>

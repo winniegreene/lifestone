@@ -36,7 +36,7 @@ public sealed partial class AutopilotScenario
         }
 
         _handsSaid = aside.Move;
-        if (aside.InWords(session.State) is { } hands && AutopilotPlain.Hands(aside.Move, hands, aside.ManaSpent, SwapQuiet.Blocks(session, session.Clock.Now) is not null, aside.Uncast) is { } plain)
+        if ((aside.Move == HandsMove.TakingUp ? _handsTakeUp : aside.InWords(session.State)) is { } hands && AutopilotPlain.Hands(aside.Move, hands, aside.ManaSpent, SwapQuiet.Blocks(session, session.Clock.Now) is not null, aside.Uncast) is { } plain)
         {
             Plain = plain;
             if (plain.Story is { } line)
@@ -49,15 +49,22 @@ public sealed partial class AutopilotScenario
     private HandsRun? _handsBack;
     private IStationRun? _swapUnder; // the station under which the open swap began: its pass closes it
     private double _handsBackAfter = double.NegativeInfinity;
+    private int _handsNotFilled; // tries in a row that left a hand empty
+    private string? _handsTakeUp; // what goes into the empty hand, for the panel
     private string? _lackSaid;
 
     /// <summary>The seconds before the hands are tried again after they could not be filled. Lifestone's own.</summary>
     private const double HandsAgainSeconds = 30;
 
     /// <summary>
-    /// The one place where weapon and shield come back to a role that swings when the pass that put them away is gone: its station was ended from outside (an attacker, a watchdog, a retreat, an order), or its own way back failed. True
-    /// while the hands are being filled; nothing else runs until they are, so no fight begins with a caster in the hand. A death fills them by its own steps.
+    /// The one place where weapon and shield come back to a role that swings. A swap for a cast whose pass is gone closes here in any state: its station was ended from outside (an attacker, a watchdog, a retreat, an order), or its
+    /// own way back failed. A hand that is empty for any other reason (<see cref="RoleHands.Missing"/>) is filled at each known state and before each station. True while the hands are being filled; nothing else runs until they are,
+    /// so no fight begins with a caster in the hand. A death fills them by its own steps.
     /// </summary>
+    /// <remarks>
+    /// A try that leaves a hand empty is made again after <see cref="HandsAgainSeconds"/>, in the station under way (<see cref="StationGoesOn"/>) or before the next. A piece the server never lets him hold ends so: without a weapon his
+    /// fight is refused by name, and the recovery table ends that; without his shield he goes on, as every judgement of a fight reads what his hands do hold.
+    /// </remarks>
     private bool HandsComeBack(IGameSessionView session)
     {
         var state = session.State;
@@ -70,19 +77,29 @@ public sealed partial class AutopilotScenario
         var aside = HandsAside.Of(state);
         if (_handsBack is null)
         {
-            if (!HandsAside.Open(state))
+            var open = HandsAside.Open(state);
+            var missing = !open && _phase is RunPhase.Known or RunPhase.Peace ? RoleHands.Missing(state) : default;
+            if (!open)
             {
                 _swapUnder = null;
-                return false;
+                if (!missing.Any)
+                {
+                    _handsNotFilled = _phase is RunPhase.Known or RunPhase.Peace ? 0 : _handsNotFilled;
+                    return false;
+                }
             }
 
-            if ((_run is { } run && !aside.Left && ReferenceEquals(_swapUnder ??= run, run)) || _clock < _handsBackAfter)
+            if (_clock < _handsBackAfter
+                || (open && _run is { } run && !aside.Left && ReferenceEquals(_swapUnder ??= run, run))
+                || (_phase == RunPhase.Running && _handsNotFilled > 0 && StationGoesOn(session)))
             {
                 return false;
             }
 
-            _log.Warn(LogCategory, $"hands: a swap for a cast is open and its pass is over ({StateName(_state)} state): the hands hold {RoleHands.Names(state)}; {aside.InWords(state)} come back before anything else");
-            aside.Move = HandsMove.TakingBack;
+            _log.Warn(LogCategory, open
+                ? $"hands: a swap for a cast is open and its pass is over ({StateName(_state)} state): the hands hold {RoleHands.Names(state)}; {aside.InWords(state)} come back before anything else"
+                : $"hands: a hand is empty ({StateName(_state)} state): the hands hold {RoleHands.Names(state)}; {missing.InWords} in the pack: into the hands before anything else");
+            (aside.Move, _handsTakeUp) = open ? (HandsMove.TakingBack, null) : (HandsMove.TakingUp, missing.InWords);
             _handsBack = new HandsRun();
         }
 
@@ -92,8 +109,10 @@ public sealed partial class AutopilotScenario
             return true;
         }
 
-        _handsBackAfter = status == HandsStatus.Failed ? _clock + HandsAgainSeconds : double.NegativeInfinity;
-        var said = $"hands: {(status == HandsStatus.Failed ? "not filled" : "filled")}: {_handsBack.Why}{(_handsBack.Gap is { } gap ? "; missing: " + gap : string.Empty)}";
+        var notFilled = status == HandsStatus.Failed || RoleHands.Missing(state).Any;
+        (_handsNotFilled, _handsBackAfter) = notFilled ? (_handsNotFilled + 1, _clock + HandsAgainSeconds) : (0, double.NegativeInfinity);
+        aside.Left |= notFilled; // no pass is left to close the swap, so the time alone holds the next try
+        var said = $"hands: {(notFilled ? string.Create(CultureInfo.InvariantCulture, $"not filled, {_handsNotFilled} time(s) in a row") : "filled")}: {_handsBack.Why}{(_handsBack.Gap is { } gap ? "; missing: " + gap : string.Empty)}";
         if (status == HandsStatus.Failed || _handsBack.Gap is not null)
         {
             _log.Warn(LogCategory, said);
@@ -106,6 +125,13 @@ public sealed partial class AutopilotScenario
         (_handsBack, _swapUnder, aside.Move) = (null, null, HandsMove.None);
         return false;
     }
+
+    /// <summary>
+    /// True when the station under way is not held up by another try: <see cref="RecoveryTable.RepeatStopCount"/> of them failed in a row, or only the shield is missing and something can attack him, as his fight stands still while
+    /// his hands are filled.
+    /// </summary>
+    private bool StationGoesOn(IGameSessionView session) =>
+        _handsNotFilled >= RecoveryTable.RepeatStopCount || (RoleHands.Armed(session.State) && SwapQuiet.Blocks(session, session.Clock.Now) is not null);
 
     /// <summary>Says once on the panel that no buffs of his own are cast for now and why; <paramref name="lack"/> is <see cref="BuffCycle.HandsLack"/>'s answer.</summary>
     private void NoteLack(string? lack)

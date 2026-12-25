@@ -262,7 +262,11 @@ public sealed class HandsRun
         Gap = pick.Weapon is null ? "weapon: " + pick.WeaponWhy
             : pick.Shield is null && RoleHands.Candidates(state).Any(RoleHands.IsShield) ? "shield: " + pick.ShieldWhy
             : null;
-        HandsAside.Of(state).Clear(); // what a cut swap put aside is judged with the rest: the hands hold the rule's choice now
+        if (!RoleHands.Missing(state).Any)
+        {
+            HandsAside.Of(state).Clear(); // what a cut swap put aside is judged with the rest: the hands hold the rule's choice now. A piece the server refused stays on the list, to be asked for again
+        }
+
         return End(HandsStatus.Done, $"the hands hold {RoleHands.Names(state)}: {done}; {choice}");
     }
 

@@ -211,6 +211,7 @@ public static partial class AutopilotPlain
         Fighter.HandsMove.TakingBack when spent => new($"Taking back {hands}.", "His mana is spent, so he goes on with the buffs it paid for.", $"Took back {hands}: his mana paid for some of his buffs, and he goes on with those."),
         Fighter.HandsMove.TakingBack when cut => new($"Taking back {hands}.", "Something can attack him here, so the rest of his buffs wait.", $"Took back {hands} with buffs still to cast: something could attack him."),
         Fighter.HandsMove.TakingBack => new($"Taking back {hands}.", "The casting is over.", $"Took back {hands}."),
+        Fighter.HandsMove.TakingUp => new($"Taking up {hands}.", "He does not go on with an empty hand while his packs hold something for it.", $"Took up {hands}: a hand of his was empty."),
         _ => null,
     };
 
