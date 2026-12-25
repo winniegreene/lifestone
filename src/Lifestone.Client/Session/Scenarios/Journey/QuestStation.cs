@@ -895,6 +895,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
     {
+        _ when _quest.Key == WhisperingBlade.Key => BladeJourney(),
         _ when _quest.Key == "golden-chest" => GoldenChestStep(step),
         _ when _quest.Key == Menhir => ResearchStep(step, index, mark),
         QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
@@ -951,6 +952,14 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> DoneCheck()
     {
+        if (_quest.Key == WhisperingBlade.Key)
+        {
+            // Each completed milestone is already committed separately, including a final turn-in before a lost connection.
+            QuestDone = _stepsDone == 1 && Failure is null;
+            _timer = Context.QuestStore is null ? "memory" : "saved";
+            yield break;
+        }
+
         if (_quest.Compiled)
         {
             // M7 S5 (docs/instructions.md section 3, "Compiled"): done when every step's check passed; no stamp is asked, no trophy pickup read and nothing recorded (no timer). Each item's own proof is its order's.
@@ -1652,7 +1661,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         yield break;
     }
 
-    private IEnumerable<ActionHandle?> BuyStep(QuestStep step)
+    private IEnumerable<ActionHandle?> BuyStep(QuestStep step, uint currency = 0)
     {
         var vendorWcid = step.Target!.Wcid!.Value;
         var item = step.Item!.Wcid!.Value;
@@ -1684,6 +1693,14 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var before = CountHeld(item);
         var counter = new VendorBuyResult();
         var host = new VendorCounterHost("buy", Log, Until, () => PackView.MainPackFree(S.State)) { CheckBefore = judge => Log($"buy: check before: {step.Target.Name} (0x{vendor:X8}) open {open.Answer}: {judge.Why}") };
+        if (currency != 0)
+        {
+            foreach (var h in VendorCounter.BuyWithToken(S, new VendorBuyRequest(vendor, item, count), counter, host, currency)) yield return h;
+            if (!counter.Ok) Stop("buy:token", counter.Why);
+            _read = $"bought={counter.Bought} paid={currency}";
+            yield break;
+        }
+
         var reserve = _quest.Compiled ? ReserveDip(step, vendor, item, count) : null; // a file quest's buy reads no reserve
         foreach (var h in VendorCounter.Buy(S, new VendorBuyRequest(vendor, item, count) { VendorName = step.Target.Name, WareName = step.Item.Name, ArrivalSeconds = AfterSeconds }, counter, host)) { yield return h; }
 

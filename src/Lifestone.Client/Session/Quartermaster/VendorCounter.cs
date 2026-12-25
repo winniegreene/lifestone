@@ -529,6 +529,55 @@ public static class VendorCounter
         return request.Chunked ? RunChunked(session, request, result, host) : Run(session, request, result, host);
     }
 
+    internal static bool TokenReceipt(int held, int after, long tokens, long left) =>
+        after == held + 1 && tokens - left == 1;
+
+    internal static bool OffersForToken(VendorStock? stock, uint vendor, uint item, uint currency, out VendorStockEntry? entry)
+    {
+        entry = stock?.Entries.FirstOrDefault(e => e.WeenieClassId == item && e.Stack != 0);
+        return currency != 0 && stock is not null && stock.Vendor == vendor &&
+            stock.AlternateCurrencyWcid == currency && entry is not null && stock.PriceToBuy(entry, 1) == 1;
+    }
+
+    // Only an explicit token purchase may spend an alternate currency. No purse or note exchange.
+    internal static IEnumerable<ActionHandle?> BuyWithToken(IGameSessionView session, VendorBuyRequest request,
+        VendorBuyResult result, VendorCounterHost host, uint currency)
+    {
+        if (request.Count != 1 || host.MainRoom < 1 ||
+            !OffersForToken(session.State.Vendor, request.Vendor, request.Wcid, currency, out var entry) || entry is null)
+        {
+            result.Refuse(Refused, "Expected one available item for one token and a free pack slot");
+            yield break;
+        }
+        var scratch = new List<uint>();
+        int Held() => GearInventory.CountOf(session.State, scratch, request.Wcid);
+        long Tokens() => VendorStock.HeldCurrency(session.State, currency);
+        var before = Tokens();
+        if (before < 1 || Held() != 0)
+        {
+            result.Refuse(Refused, "Missing token or item already present");
+            yield break;
+        }
+
+        result.Entry = entry;
+        result.Count = 1;
+        result.Cost = 1;
+        result.HeldBefore = Held();
+        var buy = SendBuy(session, request.Vendor, [(entry.Guid, 1u)]);
+        yield return buy;
+        result.Outcome = ScriptLeg.Describe(buy);
+        bool Received() => TokenReceipt(result.HeldBefore, Held(), before, Tokens());
+        foreach (var h in host.Until(Received, request.ArrivalSeconds)) yield return h;
+        result.HeldAfter = Held();
+        if (!Received())
+        {
+            result.Refuse(AfterCheck, $"Expected one {request.Wcid} and one fewer {currency}: {result.Outcome}");
+            yield break;
+        }
+        result.Bought = 1;
+        result.Paid = 1;
+    }
+
     /// <summary>The buy in chunks (<see cref="VendorBuyRequest.Chunked"/>): each chunk planned on the live coin, notes and free slots, bought by <see cref="Run"/>, and folded into <paramref name="result"/>.</summary>
     private static IEnumerable<ActionHandle?> RunChunked(IGameSessionView session, VendorBuyRequest request, VendorBuyResult result, VendorCounterHost host)
     {

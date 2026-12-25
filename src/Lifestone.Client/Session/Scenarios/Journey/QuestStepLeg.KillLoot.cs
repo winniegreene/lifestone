@@ -33,6 +33,7 @@ public abstract partial class QuestStepLeg
 
     private readonly List<SlainCreature> _slain = [];
     private bool _looting;
+    private protected uint? QuestDrop { get; set; }
     private bool _heldLootSaid;
 
     /// <summary>A creature the skirmish killed and whose corpse is not looted yet.</summary>
@@ -58,7 +59,7 @@ public abstract partial class QuestStepLeg
             victim.ReportedPosition = reported;
         }
 
-        if (Context.Facts.KillLoot is not null && !_slain.Exists(kill => kill.Guid == guid))
+        if ((QuestDrop is not null || Context.Facts.KillLoot is not null) && !_slain.Exists(kill => kill.Guid == guid))
         {
             _slain.Add(new SlainCreature(guid, name, place, S.Clock.Now, reported, victim));
         }
@@ -73,7 +74,8 @@ public abstract partial class QuestStepLeg
     {
         // A fight on the way to a corpse can add kills. The same queue owns those
         // corpses too, so the fight cannot start another loot walk inside this one.
-        if (_looting || _slain.Count == 0 || Context.Facts.KillLoot is not { } rules)
+        var rules = Context.Facts.KillLoot ?? (QuestDrop is null ? null : LootRules.Default);
+        if (_looting || _slain.Count == 0 || rules is null)
         {
             yield break;
         }
@@ -345,6 +347,13 @@ public abstract partial class QuestStepLeg
         }
 
         var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _));
+        if (QuestDrop is { } want)
+        {
+            if (Context.Facts.KillLoot is null) items.RemoveAll(i => i.Wcid != want);
+            for (var i = 0; i < items.Count; i++)
+                if (items[i].Wcid == want && !items[i].Held)
+                    items[i] = items[i] with { KeepAside = MageLootRules.QuestWantPrefix + want };
+        }
         var load = LootContext.Of(state);
         var limit = LoadLine(load.Capacity);
         if (HuntNeed is { NeedsCash: true, Cash: { } budget })
