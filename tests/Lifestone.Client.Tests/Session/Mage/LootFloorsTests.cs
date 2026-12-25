@@ -1,5 +1,7 @@
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -15,6 +17,60 @@ public sealed class LootFloorsTests
 
     private const string Holding = "tusker-holding";
     private const string Armory = "tusker-armory";
+    private const string Dryreach = "dryreach-tumerok-siege";
+
+    [Fact]
+    public void A_level_95_kill_task_rejects_the_Dryreach_cup_but_keeps_valuable_and_protected_finds()
+    {
+        var state = new GameState { Policy = CharacterPolicy.Of(AutopilotSettingsFile.Sprint()) };
+        state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 95;
+        BuffBotCover.For(state).SetSelfBuffs(true);
+        var fight = new FightOptions { Ground = Dryreach, Loot = true, KillTask = true };
+        var rules = new MageLootRules(fight.EffectiveLootThresholds).WithLiveFloors(state, fight.Ground, fight.QuestLoot);
+        Assert.Equal(Armory, rules.Thresholds.OwnerFloor?.Key);
+        var plan = rules.Plan("Corpse of Tumerok Gladiator", "Amy",
+        [
+            new MageLootItem(1, "Cup", 0x100, 383, 35, Wcid: 148),
+            new MageLootItem(2, "Royal Atlatl", 0x100, 534, 345),
+            new MageLootItem(3, "Leather Cuirass", 0x2, 21202, 453), // below 21000 at the town buyer
+            new MageLootItem(4, "Ring", 0x8, 26000, 15),
+            new MageLootItem(5, "Trophy", 0x80, 1, 5, KeepAside: MageLootRules.QuestWantPrefix + "123"),
+            new MageLootItem(6, "Leather Sleeves", 0x2, 320, 80,
+                Gear: new SelfEquipChoice(SelfEquipKind.Replace, 6, "Leather Sleeves", 0, 0, "upgrade")),
+            new MageLootItem(7, "Spare", 0x1, 200, 30, Salvage: SalvageMode.On),
+            new MageLootItem(8, "Rare", 0x80, 1, 5, Rare: true),
+            new MageLootItem(9, "Pyreal", Money, 2000, 0),
+        ], 0, 28950, 61);
+        Assert.Equal([4u, 5u, 6u, 7u, 8u], plan.Kept.Order());
+        Assert.Equal(MageLootVerdict.Payout, plan.VerdictOf(1));
+        Assert.Equal(MageLootVerdict.SmallCoinPile, plan.VerdictOf(9));
+    }
+
+    [Fact]
+    public void Quest_floors_follow_level_buffs_and_reload_without_changing_an_unlisted_plain_hunt()
+    {
+        var state = new GameState { Policy = CharacterPolicy.Of(AutopilotSettingsFile.Sprint()) };
+        var fight = JourneyStations.DenFightOptions(QuestStation.FightSpec("hunt", Dryreach, [123], "item:123x1"), new FightOptions(), []);
+        var rules = new MageLootRules(fight.EffectiveLootThresholds);
+        MageLootThresholds Read() => rules.WithLiveFloors(state, fight.Ground, fight.QuestLoot).Thresholds;
+
+        state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 35;
+        Assert.Equal("tusker-abode", Read().OwnerFloor?.Key);
+        state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 95;
+        Assert.Equal(12500L, Read().MinPayout);
+        BuffBotCover.For(state).SetSelfBuffs(true);
+        Assert.Equal(21000L, Read().MinPayout);
+        Assert.Null(rules.WithLiveFloors(state, Dryreach, quest: false).Thresholds.OwnerFloor);
+        state.Policy = Policies.Of("plays_as = climber", "[Loot]", "tusker-armory = 16000, 15");
+        Assert.Equal(16000L, Read().MinPayout);
+        state.Policy = Policies.Of("plays_as = climber", "[Loot]", "tusker-armory = 16000, 15", "default = 7000, 3");
+        Assert.Equal(7000L, Read().MinPayout);
+        state.Policy = Policies.Of("plays_as = climber", "[Loot]", "tusker-armory = 16000, 15", "default = 7000, 3", Dryreach + " = 0, 0");
+        Assert.Equal(Dryreach, Read().OwnerFloor?.Key);
+        Assert.Equal(0L, Read().MinPayout);
+        state.Policy = Policies.Of("plays_as = climber", "[Loot]", "smallest_coin_pile = off");
+        Assert.Null(Read().OwnerFloor);
+    }
 
     private static LootFloors Floors(bool groundLine, bool defaultLine, long coin = 0) => new(
         coin,

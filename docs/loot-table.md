@@ -88,9 +88,13 @@ worked out here offline, so that a client without `cache\loot-table\` keeps the 
 - **The line.** `ground-key = F, R`: the least payout an item must fetch at the ground's best buyer and the least
   payout a burden unit (`MageLootThresholds.PayoutOf` over its burden). An optional `| F, R` is the pair once she buffs
   herself and no longer visits the buff bot (`BuffBotCover.SelfBuffs`, the cut-over's own read, at each corpse).
-  `default = F, R` serves a ground with no line. With neither, and in a fight with no settings file, the loot rule's
-  own default floor stands (`MageLootThresholds.DefaultMinValuePerBurden`) with no least payout: a ground profile
-  holds no floor.
+  `default = F, R` serves a ground with no line. If neither line exists, a climber on a quest uses the line for
+  the main hunting ground at her current level. If that line is also absent, or a regular hunt has neither
+  line, the rule keeps its usual value-per-burden threshold with no minimum payout.
+- **Quest fights.** This covers kill tasks, trophy hunts, scripted fights and kills along a quest walk. At
+  level 95, for example, an unlisted Dryreach uses the Tusker Armory line. The actual ground's buyers still
+  set prices. If it lists none, the inherited line uses the normal hunting ground's buyers. This filters
+  ordinary sale loot. Quest objectives, gear upgrades, rares and requested salvage keep their existing rules.
 - **In play** (`LootFloors.Apply`, the one place; `FightOptions.LootThresholdsFor` at the fight's start, and the loot
   step's `PlanRules` at each corpse and at the cantrip fetch's check before, through `MageLootRules.WithFloors`). A
   line always applies: its F is the payout floor, and its R is checked on the payout a burden unit in place of the value

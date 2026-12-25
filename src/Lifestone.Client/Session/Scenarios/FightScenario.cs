@@ -5674,7 +5674,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         private MageLootRules PlanRules(GameState state)
         {
             var keptFree = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke());
-            return (state.Policy.LootFloors ?? owner._options.LootFloors) is { } floors ? keptFree.WithFloors(floors, owner._ground.Key, BuffBotCover.For(state).SelfBuffs) : keptFree;
+            return keptFree.WithLiveFloors(state, owner._ground.Key, owner._options.QuestLoot, owner._options.LootFloors);
         }
 
         private bool Appraise(IGameSessionView session, double clock)

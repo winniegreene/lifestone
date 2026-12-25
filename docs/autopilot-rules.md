@@ -730,7 +730,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
   worked out offline from the ground's loot table: the sale loot that fills her main pack to 80% in an hour, and, once
   she no longer uses the buff bot, in four hours. They are the one floor: a ground's line always applies, with no
   switch, and no ground profile or loot table sets another (the owner, 2026-12-17). Every first file carries the same
-  lines, Qwinnie's, Winnie's and Dora's. The Redoubt uses a lower minimum for its short cash hunt
+  lines, Qwinnie's, Winnie's and Dora's. On a quest, if neither the ground nor `default` has a line, a climber
+  uses the line for the main hunting ground at her current level. The Redoubt uses a lower minimum for its short cash hunt
   ([loot-table.md](loot-table.md)). On the Outskirts, the Retreat, the Burrow and the Sho den, where
   too few corpses were measured, the line is the floor that ground's profile held, as payout. A fight with no settings
   file keeps the loot rule's own default floor. **Coin is left**: Qwinnie's `smallest_coin_pile` is `off`, so no coin

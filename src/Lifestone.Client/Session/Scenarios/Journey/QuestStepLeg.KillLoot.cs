@@ -340,11 +340,8 @@ public abstract partial class QuestStepLeg
         var ground = state.Self.Position is { } here
             ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
             : Context.Dungeon;
-        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells);
-        if (state.Policy.LootFloors is { } floors)
-        {
-            judge = judge.WithFloors(floors, ground.Key, BuffBotCover.For(state).SelfBuffs);
-        }
+        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells)
+            .WithLiveFloors(state, ground.Key, quest: true);
 
         var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _));
         if (QuestDrop is { } want)

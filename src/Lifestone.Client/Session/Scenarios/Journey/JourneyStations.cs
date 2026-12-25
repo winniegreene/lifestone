@@ -896,13 +896,21 @@ public static class JourneyStations
                 spec.NeedsOverride ?? new StationNeeds(StationWhere.Den, MinHealthPercent: JourneyPlans.FightHealthPercent, MinManaPercent: DenFightManaPercent, Buffed: true),
                 c =>
                 {
-                    var (kinds, depth) = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && fight.SpellId == 0 && c.Facts.HuntPlan is { } plan
+                    var (kinds, depth, killTask) = fight.Seconds == OpenEndedFailSeconds && fight.Until is null && c.Facts.HuntPlan is { } plan
                         ? plan(fight.Ground) : default;
+                    if (fight.SpellId != 0)
+                    {
+                        // A fixed spell keeps its own targets and route, but the task still owns its loot.
+                        kinds = null;
+                        depth = null;
+                    }
+
                     var collecting = fight.Until is null && c.Facts.CollectBeforeLeaving == fight.Ground;
                     var active = fight with
                     {
                         Travel = c.Travel,
                         CollectBeforeLeaving = collecting,
+                        KillTask = killTask,
                         HuntCircuit = depth is { } metres
                             ? fight.GroundProfile.EntranceCircuit(metres) ?? throw new InvalidOperationException($"No entrance circuit for {fight.Ground} within {metres} metres.")
                             : null,

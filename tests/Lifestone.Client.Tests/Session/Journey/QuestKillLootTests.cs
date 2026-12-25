@@ -67,7 +67,7 @@ public sealed class QuestKillLootTests
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("loot", StringComparison.Ordinal) || l.Contains("kill", StringComparison.Ordinal)).Take(40));
 
-    private sealed class Probe(JourneyContext context, bool collecting = false, bool shortOfCash = false) : QuestStepLeg("kill-loot-probe", context)
+    private sealed class Probe(JourneyContext context, bool collecting = false, bool shortOfCash = false, uint? wanted = null) : QuestStepLeg("kill-loot-probe", context)
     {
         private protected override bool Collecting => collecting;
 
@@ -77,6 +77,7 @@ public sealed class QuestKillLootTests
 
         protected override IEnumerable<ActionHandle?> Script()
         {
+            QuestDrop = wanted;
             var here = S.State.Self.Position!.Value;
             foreach (var h in KillOne(236, ReaverName, here.CellId, here.Origin, new Victim())) { yield return h; }
         }
@@ -216,6 +217,24 @@ public sealed class QuestKillLootTests
         Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
         Assert.Contains($"use:{Corpse:X8}", rig.Events);
         Assert.DoesNotContain($"use:{old:X8}", rig.Events);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public void An_unlisted_quest_walk_filters_cheap_goods_but_still_collects_the_objective(bool loot, bool wanted, bool take)
+    {
+        var rig = Rig(dropValue: 383, dropBurden: 35);
+        rig.R.PrivateInt(PlayerQualities.LevelProperty, 95);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "tusker-armory = 12500, 10");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, loot).WithDungeon(GroundCatalog.Get("dryreach-tumerok-siege"));
+
+        var (_, status) = rig.Run(new Probe(context, wanted: wanted ? DropWcid : null));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
     }
 
     [Theory]

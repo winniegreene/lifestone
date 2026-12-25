@@ -400,6 +400,33 @@ public sealed class MageLootRules
         return laid == Thresholds ? this : new MageLootRules(laid, _spells);
     }
 
+    // Resolve each corpse against the current profile, level and buff mode. The quest may have
+    // steered the climber away from the normal rung, even when this is an open-ended fight.
+    internal MageLootRules WithLiveFloors(GameState state, string ground, bool quest, LootFloors? fallback = null)
+    {
+        if ((state.Policy.LootFloors ?? fallback) is not { } floors)
+        {
+            return this;
+        }
+
+        var selfBuffs = BuffBotCover.For(state).SelfBuffs;
+        if (quest && state.Policy.WarLadder && floors.LineFor(ground) is null && state.Self.Qualities.Level is > 0 and var level)
+        {
+            var ladder = LadderLoader.WarMage;
+            var home = ladder.RungFor(Math.Min(level, ladder.TopLevel)).GroundKey;
+            if (home is not null && floors.Grounds.ContainsKey(home))
+            {
+                // Some quest profiles (e.g. Dryreach) leave selling to the normal town trip.
+                // Price those at the rung's buyers instead of assuming a full face-value payout.
+                var basis = Thresholds.Buyers.Count == 0 && GroundCatalog.TryGet(home) is { } hunt
+                    ? Thresholds with { Buyers = hunt.LootBuyers } : Thresholds;
+                return new MageLootRules(floors.Apply(basis, home, selfBuffs), _spells);
+            }
+        }
+
+        return WithFloors(floors, ground, selfBuffs);
+    }
+
     /// <summary>Only ordinary sale loot must pay its share of the remaining budget.
     /// Start from the configured thresholds each time the pack changes.</summary>
     internal MageLootRules WithCashTarget(long shortfall, int freeBurden)

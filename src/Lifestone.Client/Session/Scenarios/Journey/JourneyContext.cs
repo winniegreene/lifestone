@@ -692,7 +692,7 @@ public sealed class JourneyFacts
 
     internal void Retune(Autopilot.AutopilotTuning tuning) => _combatOptions = tuning.Apply(_combatOptions);
     internal Func<int>? LadderBoltCap { get; set; }
-    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
+    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth, bool KillTask)>? HuntPlan { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {
