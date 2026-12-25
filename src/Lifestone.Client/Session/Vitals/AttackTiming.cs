@@ -150,6 +150,11 @@ public sealed record AttackTiming(uint Wcid, string Name, double Seconds, double
     /// <summary>The third central moment of the seconds between two of its attacks over the cube of their mean; 2 when the timing is not derived, as for attacks that come as they will.</summary>
     public double PeriodSkew { get; init; } = 2;
 
+    /// <summary>
+    /// The mean seconds from an attack's start to its hit: a strike at its animation's attack frames, a missile at the end of its aim, a spell at the end of its wind-up. 0 when the timing is not derived.
+    /// </summary>
+    public double HitDelaySeconds { get; init; }
+
     /// <summary>The mean seconds between two of its physical hits (infinity when it lands none).</summary>
     public double SecondsPerHit => HitsPerSecond > 0 ? 1.0 / HitsPerSecond : double.PositiveInfinity;
 
@@ -368,7 +373,10 @@ public static class AttackTimings
         public Func<uint, DatReaderWriter.Enums.MagicSchool?>? School { get; init; }
     }
 
-    private readonly record struct Option(double P, uint Motion, double Seconds, double RawSeconds, int Strikes);
+    private readonly record struct Option(double P, uint Motion, double Seconds, double RawSeconds, int Strikes, double HitDelay);
+
+    /// <summary>The share of an animation its strike lands at where it holds no attack hook (<c>defaultAttackFrames</c>, Monster_Melee.cs:331 @95ef426d).</summary>
+    private const double HookLessStrike = 1 / 3.0;
 
     /// <summary>The timing of weenie <paramref name="wcid"/> from its facts and the dats (see the class); <see cref="AttackTiming.Underived"/> when its tables are not at hand.</summary>
     /// <param name="wcid">The weenie class.</param>
@@ -415,7 +423,7 @@ public static class AttackTimings
             var reload = Length(mt, dats, stance, DefaultOf(mt, stance), Reload) / speed;
             var link = Length(mt, dats, stance, reload > 0 ? Reload : AimLevel, Ready);
             physicalEnd = launch + reload + link;
-            options.Add(new Option(1, AimLevel, physicalEnd + MissileDelaySeconds, physicalEnd, 1));
+            options.Add(new Option(1, AimLevel, physicalEnd + MissileDelaySeconds, physicalEnd, 1, launch));
             physicalWhy = string.Create(c, $"a missile in stance 0x{stance:X8}: the aim {launch:0.###} s, the reload {reload:0.###} s at speed {speed:0.###} (Quickness {f.Quickness}), the link to Ready {link:0.###} s and MissileDelay {MissileDelaySeconds:0.#} s, one projectile");
         }
         else
@@ -519,6 +527,7 @@ public static class AttackTimings
             PowerupSeconds = powerup,
             PeriodSpread = periodSpread,
             PeriodSkew = periodSkew,
+            HitDelaySeconds = ((1 - pm) * physicalOptions.Sum(o => o.P * o.HitDelay)) + (pm * pre),
             AttackSkill = attackSkill,
             Ranged = ranged,
         };
@@ -584,8 +593,8 @@ public static class AttackTimings
                 }
 
                 var raw = Length(mt, dats, stance, DefaultOf(mt, stance), motion);
-                var strikes = AttackFrames(mt, dats, stance, motion);
-                options.Add(new Option(p, motion, raw / speed, raw, strikes));
+                var frames = AttackFrameTimes(mt, dats, stance, motion);
+                options.Add(new Option(p, motion, raw / speed, raw, Math.Max(1, frames.Count), raw / speed * (frames.Count > 0 ? frames.Average() : HookLessStrike)));
             }
         }
 
@@ -747,9 +756,6 @@ public static class AttackTimings
 
         return length;
     }
-
-    /// <summary>A monster's strikes in one swing: its attack frames, or ACE's one default strike when there are none.</summary>
-    private static int AttackFrames(MotionTableData mt, Dats dats, uint stance, uint motion) => Math.Max(1, AttackFrameTimes(mt, dats, stance, motion).Count);
 
     /// <summary>ACE's <c>MotionTable.GetAttackFrames</c>: the attack hooks over every frame of the motion's animations, each as the share of the frames before it.</summary>
     internal static IReadOnlyList<double> AttackFrameTimes(MotionTableData mt, Dats dats, uint stance, uint motion)

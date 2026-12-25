@@ -112,6 +112,6 @@ public static class DoraItemCheck
 
         private int? Of(uint skill) => skills.TryGetSkill(skill, out var row) && SkillRules.TryBase(q, skill, row.Formula, row.MinLevel, out var value) ? (int)value : null;
 
-        private uint Now(uint skill) => RetiredMissile.Contains(skill) ? MissileWeapons : SwingSheetLive.RetiredMelee.Contains(skill) ? SwingSheetLive.InTheirPlace.MaxBy(s => Of(s) ?? 0) : skill;
+        private uint Now(uint skill) => RetiredMissile.Contains(skill) ? MissileWeapons : HeldWeapon.RetiredMelee.Contains(skill) ? HeldWeapon.InTheirPlace.MaxBy(s => Of(s) ?? 0) : skill;
     }
 }

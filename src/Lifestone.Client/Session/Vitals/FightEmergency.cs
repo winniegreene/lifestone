@@ -81,39 +81,38 @@ public sealed class FightEmergency
     /// <summary>True while the emergency holds (started under the line, not yet at the safe line).</summary>
     public bool Active => _active;
 
-    /// <summary>The line, in health points: the floor, or the damage expected during <see cref="SurvivedCasts"/> casts plus the margin, whichever is more, cut to the safe line.</summary>
+    /// <summary>
+    /// The line, in health points: the floor, or the damage expected during <see cref="SurvivedCasts"/> casts plus the margin, whichever is more, cut to the safe line. Where one hit can be a large share of the health it also
+    /// stands over that hit and what lands while the heal is on its way, since a line under one hit is no line, and, up to the safe line, over what those casts can cost with bad luck (<see cref="LuckSpreads"/>).
+    /// </summary>
     /// <param name="incomingPerSecond">The measured damage a second (the larger of it and <see cref="SeedIncomingPerSecond"/> is used).</param>
     /// <param name="castSeconds">One emergency cast's seconds.</param>
     /// <param name="healthMax">The maximum health.</param>
     /// <param name="floorPercent">The floor, in percent.</param>
     /// <param name="marginPercent">The margin, in percent.</param>
     /// <param name="safePercent">The safe line, in percent.</param>
-    public static double Line(double incomingPerSecond, double castSeconds, uint healthMax, int floorPercent, int marginPercent, int safePercent)
+    /// <param name="biggestHit">The most one hit can take; 0 leaves it out.</param>
+    public static double Line(double incomingPerSecond, double castSeconds, uint healthMax, int floorPercent, int marginPercent, int safePercent, double biggestHit = 0)
     {
         var floor = healthMax * floorPercent / 100.0;
-        var expected = (Math.Max(incomingPerSecond, SeedIncomingPerSecond) * castSeconds * SurvivedCasts) + (healthMax * marginPercent / 100.0);
-        return Math.Min(Math.Max(floor, expected), healthMax * safePercent / 100.0);
+        var safe = healthMax * safePercent / 100.0;
+        var line = Math.Min(Math.Max(floor, (Math.Max(incomingPerSecond, SeedIncomingPerSecond) * castSeconds * SurvivedCasts) + (healthMax * marginPercent / 100.0)), safe);
+        if (!(biggestHit > 0))
+        {
+            return line;
+        }
+
+        var expected = incomingPerSecond * castSeconds * SurvivedCasts;
+        var unlucky = expected + (LuckSpreads * Math.Sqrt(expected * biggestHit)); // hits come at random: the spread of a loss is at most the root of the loss times the biggest hit
+        return Math.Max(line, Math.Max(Math.Min(healthMax, biggestHit + (incomingPerSecond * castSeconds) + 1), Math.Min(safe, unlucky)));
     }
 
     /// <summary>The line now at the measured damage rate, kept in <see cref="LineHealth"/>.</summary>
     /// <param name="incomingPerSecond">The measured damage a second.</param>
     /// <param name="healthMax">The maximum health.</param>
-    /// <param name="biggestHit">
-    /// The most one hit can take, where a hit can be a large share of the health; 0 leaves it out. A line under one hit is no line: this one stands over that hit and what lands while the heal is on its way, and, up to the safe line,
-    /// over what <see cref="SurvivedCasts"/> heals can cost with bad luck (<see cref="LuckSpreads"/>).
-    /// </param>
-    public double LineFor(double incomingPerSecond, uint healthMax, double biggestHit = 0)
-    {
-        var line = Line(incomingPerSecond, CastSeconds, healthMax, FloorPercent, MarginPercent, SafePercent);
-        if (biggestHit > 0)
-        {
-            var expected = incomingPerSecond * CastSeconds * SurvivedCasts;
-            var unlucky = expected + (LuckSpreads * Math.Sqrt(expected * biggestHit)); // hits come at random: the spread of a loss is at most the root of the loss times the biggest hit
-            line = Math.Max(line, Math.Max(Math.Min(healthMax, biggestHit + (incomingPerSecond * CastSeconds) + 1), Math.Min(healthMax * SafePercent / 100.0, unlucky)));
-        }
-
-        return LineHealth = line;
-    }
+    /// <param name="biggestHit">The most one hit can take, where a hit can be a large share of the health; 0 leaves it out.</param>
+    public double LineFor(double incomingPerSecond, uint healthMax, double biggestHit = 0) =>
+        LineHealth = Line(incomingPerSecond, CastSeconds, healthMax, FloorPercent, MarginPercent, SafePercent, biggestHit);
 
     /// <summary>
     /// True while the emergency holds at <paramref name="clock"/>: the health under the line starts it and it holds until the health is at the safe line (the hysteresis), unless it is set aside. No allocation.

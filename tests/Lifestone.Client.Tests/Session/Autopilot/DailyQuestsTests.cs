@@ -279,6 +279,31 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         Assert.Null(Refusal());
     }
 
+    /// <summary>One who swings is asked for no spell by name, only for what the rating says of his swing (<c>SwordsmanRatingDatTests</c>).</summary>
+    [Fact]
+    public void Early_hunting_asks_one_who_swings_for_no_spell_by_name()
+    {
+        var hunt = QuestCatalog.Get(Massein).Level!.EarlyHunt!;
+        var r = new WorldActionRig();
+        var caster = new ScriptedCaster(r, 400, 200, lines: [.. ArenaProfile.Lines, .. ArmourBanes.Lines, ScriptedCaster.HealLine], known: [], lifeMagicRanks: 200);
+        var ledger = new ArmourBuffLedger();
+        ledger.MarkSeeded();
+        var cycle = new BuffCycle(r.Api, r.H.State, caster.Table, new BuffOptions(), r.H.Log, ledger, null, BuffProfiles.Climber);
+        string? Refusal() => DailyHuntReadiness.Refusal(hunt, r.H.State, cycle, r.H.R.Clock.Now, caster.Table, 0.90);
+        foreach (var piece in caster.PieceGuids)
+        {
+            r.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, piece, new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [28] = 100 } }));
+        }
+
+        r.Tick();
+        Assert.Equal("she needs a reliable Lightning Bolt V or higher", Refusal());
+        r.H.State.Policy = Policies.Swordsman();
+        Assert.Equal("she needs a fight estimate for the hunt", Refusal());
+        caster.SetHealth(169);
+        r.Tick();
+        Assert.Equal("she has 169 health and needs 170", Refusal());
+    }
+
     [Theory]
     [InlineData(0.60, 0.596, true)]
     [InlineData(0.59, 0.80, false)]

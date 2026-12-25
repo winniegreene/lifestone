@@ -210,7 +210,7 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.DoesNotContain("no weapon in the hands", Said(), StringComparison.Ordinal);
     }
 
-    /// <summary>The rating prices war bolts alone, so it rates no ground for him: he waits at home for the next assessment, and without any assessment the run ends by name.</summary>
+    /// <summary>With an assessment that leaves him no ground he waits at home for the next one, and without any assessment the run ends by name.</summary>
     [Theory]
     [InlineData(true, null)]
     [InlineData(false, "failed:no-eligible-hunt")]
@@ -344,12 +344,13 @@ public sealed partial class AutopilotSwordsmanTests
         book.IsKnown = true;
     }
 
-    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney(bool stocked = true)
+    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney(bool stocked = true, uint? mana = null)
     {
         var w = new ApWorld(Redoubt, output, held: _ => 0);
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman();
-        w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 6, experience: 23_500, coins: 10_000));
+        var sheet = SwordsmanSheet.Description(level: 6, experience: 23_500, coins: 10_000);
+        w.Trip.Vendor.H.Describe(mana is { } full ? SwordsmanSheet.WithMana(sheet, full) : sheet);
         ReadHisBook(w);
         var hands = new HandsServer(w.Trip.Vendor.R);
         foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, SwordsmanSheet.HealingKit, HandItem.AcademyWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers })

@@ -1188,7 +1188,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             }
 
             _firstPickLeaving = null;
-            return BeginTravelOut(leaving);
+            if (!NoGroundAsksHomeAgain(session))
+            {
+                return BeginTravelOut(leaving);
+            }
         }
 
         if (SeatAtKnownState(session))

@@ -151,7 +151,48 @@ public static class RatedSpotHer
     public static GroupRating Unbeatable(HerSheet her, Span<GroupMember> pack, CreatureAttackTimes times, CreaturePaces paces)
     {
         ForFight(her, pack, times, paces);
-        return GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), GroundPickRule.DeathBar);
+        var fight = GroupRating.Of(her, pack, SessionStart.AtPullLines(her, pack, RetreatShare), GroundPickRule.DeathBar);
+        return her.Swing is { } his && fight.Reason == GroupRating.UnkillableReason ? fight with { DeathTailHealed = WornDown(her, his, pack, times, paces) } : fight;
+    }
+
+    /// <summary>
+    /// The chance that a pack he has no figure of a kill for takes his health in the longest fight he makes of it. A kind that may hold armour or a shield has none (<see cref="SwingLine.GearTodo"/>), so how long it lasts is not known; but his
+    /// swings last as long as his stamina, and then he has his way home, with nothing evaded. Each is read as the worst armed of its kind, with every debuff on him.
+    /// </summary>
+    private static double WornDown(HerSheet him, SheetSwing his, ReadOnlySpan<GroupMember> pack, CreatureAttackTimes times, CreaturePaces paces)
+    {
+        var (on, tired, taken, swing) = (default(Blows), default(Blows), 0.0, 0.0);
+        foreach (var m in pack)
+        {
+            if (m.Count > 0 && (!GroupRating.Shut(in m) || m.Kind.Awareness.TargetingTactic is not (null or 0)))
+            {
+                on.Add(m.Count, Incoming.Of(him, m.Kind, times, paces));
+                tired.Add(m.Count, Incoming.Of(him, m.Kind, times, paces, spent: true));
+                taken += m.Count * m.Incoming.StaminaPerSecond;
+                swing = Math.Max(swing, his.Book?.On(m.Kind).StaminaPerSecond ?? 0);
+            }
+        }
+
+        var (start, lost) = (his.AtPull(him, RetreatShare), swing + taken - him.StaminaRegen);
+        if (lost <= 0)
+        {
+            return TailMath.EverReached(on.Rate, on.Variance, on.Third, him.HealthRegen, start.Health); // he swings for ever
+        }
+
+        var (seconds, home) = (start.StaminaShare * him.StaminaMax / lost, his.WayHomeSeconds);
+        return TailMath.SkewedTail(on.Opening + (on.Rate * seconds) + (tired.Rate * home), (on.Variance * seconds) + (tired.Variance * home), (on.Third * seconds) + (tired.Third * home), start.Health + (him.HealthRegen * (seconds + home)));
+    }
+
+    /// <summary>What creatures take of him a second, each the worst armed of its kind.</summary>
+    private struct Blows
+    {
+        public double Rate, Variance, Third, Opening;
+
+        public void Add(int count, in Incoming one)
+        {
+            var worst = count * Math.Max(1, one.WorstSpawn);
+            (Rate, Variance, Third, Opening) = (Rate + (worst * one.PerSecond), Variance + (worst * one.VariancePerSecond), Third + (worst * one.ThirdPerSecond), Opening + (worst * Math.Max(0, one.OpeningLoss)));
+        }
     }
 
     /// <summary>True when <paramref name="fight"/>'s healed death chance is over the bar (<see cref="Unbeatable"/>).</summary>
@@ -159,6 +200,12 @@ public static class RatedSpotHer
 
     /// <summary>The largest pack of one kind the ranking's one-kind numbers reach (<see cref="SpotKill.Death"/>: one to six).</summary>
     public const int MostOfOneKind = 6;
+
+    /// <summary>
+    /// How many of his best spots a round is tried from (<see cref="SpotHer.TourStarts"/>). The round goes on to the nearest stop, so one start may miss the longer round: at 12 the Tusker Cave has 110 kills an hour from his best spot alone and
+    /// 194 from the best of eight. Over the catalogue's 41 rounds of his at 5, 12, 30 and 60 the best of twelve is 0.7 % under the best of every spot in the mean and 6 % at the most.
+    /// </summary>
+    private const int SwungTourStarts = 12;
 
     /// <summary>What the ranking reads as the death chance of a fight the rating calls lost without a chance of its own: certain.</summary>
     private const double Lost = 1.0;
@@ -209,6 +256,7 @@ public static class RatedSpotHer
             RunSkill = body.RunSkill,
             JumpSkill = body.JumpSkill,
             RunMetresPerSecond = her.RunSpeed,
+            TourStarts = her.Swing is null ? 1 : SwungTourStarts,
             Quests = body.Quests,
             PackDeaths = packs,
             PackDeathAfterIdle = packs.AfterIdle,
@@ -217,7 +265,7 @@ public static class RatedSpotHer
 
     /// <summary>What gave the numbers, with every gap named.</summary>
     private static string Source(HerSheet her, RatedSpotOptions options) =>
-        $"the rating (KindRating, Incoming, GroupRating) on {her.Name}'s sheet; " + (options.RestManaPerSecond is not null ? "her mana a second at rest given by the caller" : her.Presses.IsDefaultOrEmpty ? HerSheet.ManaDrinksTodo : "her mana a second at rest is her regeneration and her stamina-to-mana presses (RestMana)");
+        $"the rating (KindRating, Incoming, GroupRating) on {her.Name}'s sheet; " + (her.Swing is not null ? "his rests and his heals as he carries and takes them (SheetSwing)" : options.RestManaPerSecond is not null ? "her mana a second at rest given by the caller" : her.Presses.IsDefaultOrEmpty ? HerSheet.ManaDrinksTodo : "her mana a second at rest is her regeneration and her stamina-to-mana presses (RestMana)");
 
     /// <summary>One kind's numbers as the ranking reads them.</summary>
     public static SpotKill Kill(HerSheet her, RatedBody body, in GroupMember member, HerTables tables, double deathBar, RatedSpotOptions? options = null, CreatureAttackTimes? times = null, CreaturePaces? paces = null)
@@ -239,6 +287,11 @@ public static class RatedSpotHer
         // one on her over its own kill: its debuffs on her, and its own enchantments on itself, stand for the share of those seconds they have landed by (ForFight)
         Span<GroupMember> one = [target with { Count = 1 }];
         ForFight(her, one, times, paces);
+        if (her.Swing is { } his)
+        {
+            return Swung(her, his, in one[0], death, tables, body, options);
+        }
+
         var rating = one[0].Rating;
         var best = rating.Best;
         double? reach = rating.Rated && body.WarInitPlusRanks is { } skill && tables.Spell(best.Bolt.SpellId) is { } info ? FightScenario.CastRange(info, skill) : null;
@@ -249,12 +302,11 @@ public static class RatedSpotHer
         // ACE Player_Xp.CheckForLevelup fills the bars. Budget only what she can
         // draw above her pull lines, never a refill during a safety judgment.
         var (levelMana, levelHealth) = (0.0, 0.0);
-        if (rating.Rated && tables.Experience is { } xp && body.Level > 0 && body.Level < xp.LevelCap)
+        if (rating.Rated)
         {
-            var cost = xp.XpForLevel(body.Level + 1) - xp.XpForLevel(body.Level);
-            if (cost > 0)
+            var share = LevelShare(best.XpPerKill, body.Level, tables);
+            if (share > 0)
             {
-                var share = Math.Clamp(best.XpPerKill / cost, 0, 1);
                 var lines = SessionStart.Lines(her, in one[0]);
                 levelMana = share * Math.Max(0.0, (double)her.ManaMax - lines.PullMana);
                 levelHealth = share * Math.Max(0.0, (double)her.HealthMax - lines.PullHealth);
@@ -278,6 +330,41 @@ public static class RatedSpotHer
             DeathAnimSeconds = options?.DeathAnimSeconds?.Invoke(kind.Wcid),
         };
     }
+
+    /// <summary>
+    /// One kind's numbers for one who swings. He has to stand at it, so his reach is how far off he looks and the way to it is walked, at the speed and with the pause measured of a tour's walks (<see cref="SpotPace.MeasuredLive"/>).
+    /// What a mage's mana is to her his stamina is to him: his swings, the attacks on him and his kits take it. It comes back at the fight's rate while he fights and walks, and faster while he rests
+    /// (<see cref="SheetSwing.RestRates"/>).
+    /// </summary>
+    private static SpotKill Swung(HerSheet him, SheetSwing his, in GroupMember one, double[] death, HerTables tables, RatedBody body, RatedSpotOptions? options)
+    {
+        var (kind, best, incoming) = (one.Kind, one.Rating.Best, one.Incoming);
+        var kills = one.Rating.Rated;
+        var seconds = kills ? best.SecondsPerKill - best.AfterSeconds : 0; // it hits him until the strike that kills it; the swing's end and its bar are his time all the same
+        var rest = his.RestRates(him, incoming.PerSecond, incoming.VariancePerSecond, incoming.LargestHit);
+        var level = kills ? LevelShare(best.XpPerKill, body.Level, tables) : 0;
+        var pull = his.AtPull(him, RetreatShare);
+        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, kills ? best.SecondsPerKill : null, kills ? his.SearchMetres : null, kills ? him.RunSpeed * SpotPace.MeasuredLive.WalkSpeedShare : null, death)
+        {
+            ApproachPauseSeconds = SpotPace.MeasuredLive.WalkPauseSeconds,
+            RatedSpell = kills ? best.Bolt.Name : null,
+            RatedLandChance = kills ? best.LandChance : null,
+            ManaPerKill = kills ? best.StaminaPerKill + (incoming.StaminaPerSecond * seconds) : null,
+            LossPerKill = kills ? incoming.PerSecond * seconds : null,
+            HealthPerSecond = rest.HealthPerSecond,
+            ManaPerHealth = rest.StaminaPerHealth,
+            ManaPerSecond = options?.RestManaPerSecond ?? rest.StaminaPerSecond,
+            PassiveMana = him.StaminaRegen,
+            PassiveHealth = him.HealthRegen,
+            LevelMana = level * him.StaminaMax * (1 - pull.StaminaShare),
+            LevelHealth = level * Math.Max(0, him.HealthMax - pull.Health),
+            DeathAnimSeconds = options?.DeathAnimSeconds?.Invoke(kind.Wcid),
+        };
+    }
+
+    /// <summary>The share of a level that <paramref name="experience"/> is; 0 at the last level or with no table.</summary>
+    private static double LevelShare(double experience, int level, HerTables tables) =>
+        tables.Experience is { } xp && level > 0 && level < xp.LevelCap && xp.XpForLevel(level + 1) - xp.XpForLevel(level) is var cost && cost > 0 ? Math.Clamp(experience / cost, 0, 1) : 0;
 
     /// <summary>The death chance the ranking reads of a rated fight: the chance her loss reaches the line with the heals her mana pays, and certain for a fight the rating calls lost within the bar's reach.</summary>
     public static double Death(in GroupRating fight, double deathBar) => fight.Won ? fight.DeathTailHealed : fight.DeathTailHealed > deathBar ? fight.DeathTailHealed : Lost;
@@ -443,7 +530,7 @@ public static class RatedSpotHer
     /// Rates again, for this fight, each member whose kind lays debuffs on her (<see cref="Incoming.Laid"/>): over the fight's seconds, the kills of every creature of <paramref name="pack"/> one after
     /// another, with as many casting as the pack holds of the kind. A pack with a kind she does not kill, and a call with no <paramref name="times"/>, keep the members as given: each debuff as standing
     /// from the first second, the safe side. A kind that casts an enchantment on itself (<see cref="TargetMagic.Wards"/>) is rated again the same way: its kill over those seconds, which were summed
-    /// with its enchantments standing from the first second.
+    /// with its enchantments standing from the first second. His kills are longer, and such a sum would double some of them: his seconds are summed with each creature's enchantments over its own kill alone.
     /// </summary>
     public static void ForFight(HerSheet her, Span<GroupMember> pack, CreatureAttackTimes? times, CreaturePaces? paces)
     {
@@ -462,6 +549,17 @@ public static class RatedSpotHer
         if (!lays || !double.IsFinite(seconds))
         {
             return;
+        }
+
+        if (her.Swing is not null)
+        {
+            seconds = 0;
+            foreach (ref var member in pack)
+            {
+                var magic = member.Magic;
+                member = magic.Wards ? member with { Rating = KindRating.With(her, member.Kind, in magic, new FightExposure(0, 1)) } : member;
+                seconds += member.Count * member.Rating.Best.SecondsPerKill;
+            }
         }
 
         for (var i = 0; i < pack.Length; i++)

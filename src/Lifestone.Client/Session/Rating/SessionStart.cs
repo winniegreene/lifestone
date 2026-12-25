@@ -36,7 +36,7 @@ public static class SessionStart
             Math.Min(her.ManaMax, lines.Mana + (Math.Max(0, her.ManaNetRegen) * idleSeconds)),
             retreatShare)
         {
-            StaminaShare = her.StaminaMax > 0 ? Math.Min(1, Math.Max(0, her.StaminaRegen) * idleSeconds / her.StaminaMax) : 0,
+            StaminaShare = her.StaminaMax > 0 ? Math.Min(1, lines.StaminaShare + (Math.Max(0, her.StaminaRegen) * idleSeconds / her.StaminaMax)) : 0,
         };
     }
 
@@ -53,6 +53,11 @@ public static class SessionStart
             if (m.Count <= 0 || m.Kind?.Defence.Attackable == false || !m.Rating.Rated)
             {
                 continue;
+            }
+
+            if (her.Swing is { } his)
+            {
+                return his.AtPull(her, retreatShare); // his lines are his rest's and his heal's, whatever he pulls
             }
 
             var lines = Lines(her, in m);

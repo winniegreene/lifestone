@@ -131,16 +131,25 @@ public static class OutfitScore
             xp += Math.Max(0, m.Count) * (m.Rating.Rated ? m.Rating.Best.XpPerKill : 0);
         }
 
-        var heal = her.Heal;
+        var his = her.Swing;
+        var (takes, spread) = g.Seconds > 0 && double.IsFinite(g.Seconds) ? (g.HealthLost / g.Seconds, g.HealthLostVariance / g.Seconds) : (0, 0);
+        var heal = his?.HealAgainst(takes, spread, 0, her.HealthMax) ?? her.Heal;
         var fight = g.Seconds + (g.HealCasts * (heal.CastSeconds + her.LoopSeconds));
         var healed = g.HealCasts * heal.Heal * heal.CastChance;
         var missing = Math.Max(0, g.HealthLost - healed);
         var owed = Math.Max(0, start.Mana - g.ManaLeft) + (g.HealCasts * heal.Mana) + (missing * (double.IsFinite(heal.ManaPerHealth) ? heal.ManaPerHealth : 0));
         var rest = her.RestManaPerSecond > 0 ? owed / her.RestManaPerSecond : owed > 0 ? double.PositiveInfinity : 0;
         rest += missing > 0 ? (heal.PerSecond > 0 ? missing / heal.PerSecond : double.PositiveInfinity) : 0;
+        if (his?.RestRates(her, takes, spread, 0) is { } back)
+        {
+            // one who swings owes his stamina; what his kits take of it is in what the fight leaves (SwingFight.Healed)
+            owed = Math.Max(0, (Math.Clamp(start.StaminaShare, 0, 1) * her.StaminaMax) - g.StaminaLeft);
+            rest = (owed > 0 ? owed / back.StaminaPerSecond : 0) + (missing > 0 ? missing / back.HealthPerSecond : 0);
+        }
+
         var seconds = fight + rest;
         var rate = g.Won && seconds > 0 && double.IsFinite(seconds) ? xp / seconds * Hour : 0;
-        return new OutfitVerdict(rate, survives, death, string.Create(CultureInfo.InvariantCulture, $"fast: {g.Verdict} ({g.Reason}), {fight:0.#} s of fight with {g.HealCasts:0.##} heals, {rest:0.#} s of rest for {owed:0} mana and {missing:0} health, {xp:0} xp: {rate:0} xp an hour; not won in {death * 100:0.##}% of fights against the bar {GroundPickRule.DeathBar * 100:0}%"))
+        return new OutfitVerdict(rate, survives, death, string.Create(CultureInfo.InvariantCulture, $"fast: {g.Verdict} ({g.Reason}), {fight:0.#} s of fight with {g.HealCasts:0.##} heals, {rest:0.#} s of rest for {owed:0} {(his is null ? "mana" : "stamina")} and {missing:0} health, {xp:0} xp: {rate:0} xp an hour; not won in {death * 100:0.##}% of fights against the bar {GroundPickRule.DeathBar * 100:0}%"))
         {
             HealthLost = g.HealthLost,
         };

@@ -102,11 +102,6 @@ public static class PullOnPurpose
     /// <param name="fullHealth">Her maximum health, or null when not read.</param>
     public static PullAnswer? Unbeatable(in LosingRaceInput live, IReadOnlyList<ComingCreature> members, uint? fullHealth) => Deadly(in live, members, fullHealth);
 
-    /// <summary>
-    /// The answer for <paramref name="one"/> alone on her from a full bar, with nothing else on her: <see cref="PullCall.TooMany"/> and <see cref="PullCall.Deadly"/> are one she cannot beat, <see cref="PullCall.Unread"/> says nothing.
-    /// </summary>
-    public static PullAnswer Alone(in LosingRaceInput live, in ComingCreature one, uint? fullHealth) => Decide(FromAFullBar(in live, fullHealth), [one], fullHealth);
-
     /// <summary>The race with nobody on her, her bars full and nothing under way.</summary>
     private static LosingRaceInput FromAFullBar(in LosingRaceInput live, uint? fullHealth) => NobodyOnHer(in live) with
     {

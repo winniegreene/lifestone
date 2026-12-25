@@ -311,12 +311,9 @@ public sealed class LiveFightLine
         return (double.IsNaN(armour.Factor) ? 1.0 : armour.Factor) * resistance;
     }
 
-    /// <summary>
-    /// The share of his shield's level that meets a blow of a creature of weenie <paramref name="wcid"/> with <paramref name="weapon"/> (<c>GetIgnoreShieldMod</c>, WorldObject_Weapon.cs:804-810, and a phantom weapon's,
-    /// <c>Creature.GetShieldMod</c> @95ef426d). 0 for a role that casts its attack: it holds none.
-    /// </summary>
+    /// <summary>The share of his shield's level that meets a blow (<see cref="SwingDefence.Meets"/>). 0 for a role that casts its attack: it holds none.</summary>
     private static double ShieldAgainst(GameState state, uint wcid, ArmsWeapon? weapon = null) =>
-        state.Policy.Role.Attack != RoleAttack.Swing || (weapon is not null && (weapon.Imbued & CreatureArms.IgnoreAllArmour) != 0) ? 0 : 1 - Math.Max(CreatureArms.RatingsOf(wcid).IgnoresShield, weapon?.IgnoresShield ?? 0);
+        state.Policy.Role.Attack == RoleAttack.Swing ? SwingDefence.Meets(wcid, weapon) : 0;
 
     /// <summary>
     /// Whether weenie <paramref name="wcid"/>'s own attacks pass her armour's magic and her life magic: its IgnoreMagicArmor and IgnoreMagicResist (weenie_properties_bool 66 and 65, the bestiary's behaviour table).
@@ -377,12 +374,9 @@ public sealed class LiveFightLine
         return new ArmedOnHer(perSecond, largest, outcomes) { AtNone = atNone, StaminaPerSecond = stamina, InPeace = peace };
     }
 
-    /// <summary>The stamina a creature's attacks take of him a second: each strike that hits, and each he evades that his Endurance does not spare. A spell takes none (<c>SpellProjectile.DamageTarget</c>).</summary>
-    private static double StaminaTaken(AttackTiming timing, in DefenceRead his, PlayerQualities q)
-    {
-        var lands = timing.StrikesLand(timing.Ranged ? his.Missile : his.Melee);
-        return timing.HitsPerSecond * (lands + ((1 - lands) * (1 - SwingDefence.Spared(q, timing.Ranged))));
-    }
+    /// <summary>The stamina a creature's strikes take of him a second. A spell takes none (<c>SpellProjectile.DamageTarget</c>).</summary>
+    private static double StaminaTaken(AttackTiming timing, in DefenceRead his, PlayerQualities q) =>
+        SwingDefence.StaminaTaken(timing.HitsPerSecond, timing.StrikesLand(timing.Ranged ? his.Missile : his.Melee), SwingDefence.Spared(q, timing.Ranged));
 
     /// <summary>
     /// One creature of weenie <paramref name="wcid"/>'s derived damage a second on her now: over the outcomes of its arms when it holds any (<see cref="ArmedOn"/>), else its one timing (<see cref="CreatureAttackTimes.Of"/>) at

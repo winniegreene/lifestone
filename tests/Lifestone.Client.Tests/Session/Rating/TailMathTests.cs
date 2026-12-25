@@ -71,6 +71,36 @@ public sealed class TailMathTests
         Assert.Equal(120, FightEmergency.Line(3, 3.0, her.HealthMax, 60, 10, 85));
     }
 
+    /// <summary>What a normal sum has over a level, by its closed forms against the same integrals summed in small steps.</summary>
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-3, 4)]
+    [InlineData(5, 9)]
+    [InlineData(-40, 400)]
+    [InlineData(60, 400)]
+    public void The_part_of_a_normal_sum_over_a_level_is_its_integral(double over, double variance)
+    {
+        const int Steps = 200_000;
+        var sigma = Math.Sqrt(variance);
+        var step = 24 * sigma / Steps;
+        var (chance, mean, square, cube) = (0.0, 0.0, 0.0, 0.0);
+        for (var i = 0; i < Steps; i++)
+        {
+            var z = (-12 * sigma) + ((i + 0.5) * step);
+            var share = step * Math.Exp(-z * z / (2 * variance)) / (sigma * Math.Sqrt(2 * Math.PI));
+            var part = Math.Max(0, over + z);
+            (chance, mean, square, cube) = (chance + (part > 0 ? share : 0), mean + (share * part), square + (share * part * part), cube + (share * part * part * part));
+        }
+
+        var of = TailMath.Excess(over, variance);
+        Assert.Equal(chance, of.Chance, 1e-4);
+        Assert.Equal(mean, of.Mean, 1e-4 * sigma);
+        Assert.Equal(square - (mean * mean), of.Variance, 1e-3 * variance);
+        Assert.Equal(cube - (3 * mean * square) + (2 * mean * mean * mean), of.Third, 1e-2 * variance * sigma);
+        Assert.Equal((1.0, 7.0, 0.0, 0.0), TailMath.Excess(7, 0));
+        Assert.Equal((0.0, 0.0, 0.0, 0.0), TailMath.Excess(-7, 0));
+    }
+
     /// <summary>
     /// The Altered Olthoi (14872) states IgnoreMagicResist and IgnoreMagicArmor (SELECT type, value FROM weenie_properties_bool WHERE object_Id = 14872 AND type IN (65, 66): 1 and 1), the Tusker Guard (1629) neither. The
     /// synthetic sheet's armour leaves 0.25 and its resistance 0.5 of a strike, so the Olthoi's strikes are rated at eight times what the same strikes would be through both.

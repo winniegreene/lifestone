@@ -36,7 +36,7 @@ public static class OutfitSheet
         ArgumentNullException.ThrowIfNull(tables);
         ArgumentNullException.ThrowIfNull(outfit);
         var registry = Registry(frame, tables, outfit, loreAt, out var todos);
-        var read = HerSheetLive.ReadOf(frame, outfit, new QualitiesSkills(frame.Qualities, registry), registry, herLines: true);
+        var read = HerSheetLive.ReadOf(frame, outfit, new QualitiesSkills(frame.Qualities, registry), registry, tables.Skills, herLines: true);
         return HerSheet.Build(todos.Count == 0 ? read : read with { Todos = read.Todos.AddRange(todos) }, tables with { FightCastChance = frame.KeepCastChance });
     }
 

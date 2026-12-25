@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Vitals;
@@ -128,6 +130,31 @@ public sealed class RateToolTests : IDisposable
         Assert.StartsWith("unknown-kind:", (await rate.Run(new JsonObject { ["kind"] = "No Such Creature" }, CancellationToken.None)).Refusal, StringComparison.Ordinal);
         Assert.StartsWith("bad-args:", (await rate.Run(new JsonObject { ["group"] = "900 Drudge Skulker" }, CancellationToken.None)).Refusal, StringComparison.Ordinal);
         Assert.StartsWith("bad-args:", (await rate.Run(new JsonObject { ["kind"] = "Drudge Skulker", ["sheet_file"] = "notes.txt" }, CancellationToken.None)).Refusal, StringComparison.Ordinal);
+    }
+
+    /// <summary>One who swings is rated by the swing his fight would send, with the stamina it takes; the row names no bolt.</summary>
+    [RequiresDatsFact]
+    public async Task One_who_swings_is_rated_by_his_swing()
+    {
+        using var run = new RunFolder(RunDir);
+        var sword = new SwingSheet(new SwingWeapon("synthetic sword", 0x3, 0x6, 40, 0.5), CombatStances.SwordShieldCombat, Attack: 264, AttributeFactor: 2, AnimationSpeed: 1.3, Burden: 740, StaminaShare: 1);
+        File.WriteAllText(Path.Combine(RunDir, RatingPlay.SheetFileName), HerSheetJson.Write(Synthetic() with { Bolts = [], Swing = new SheetSwing(sword) }));
+
+        var body = (await Tool(run, "rate").Run(new JsonObject { ["group"] = "3 Drudge Skulker" }, CancellationToken.None)).Body!;
+
+        Assert.Equal(("synthetic sword", 264u, 300u), (body["sheet"]!["weapon"]!.GetValue<string>(), body["sheet"]!["attack_skill"]!.GetValue<uint>(), body["sheet"]!["stamina"]!.GetValue<uint>()));
+        var row = Assert.Single(body["kinds"]!.AsArray())!;
+        Assert.Null(row["her_bolt"]);
+        Assert.InRange(row["his_swing"]!["land_chance"]!.GetValue<double>(), 0.9, 1);
+        Assert.InRange(row["his_swing"]!["stamina_per_kill"]!.GetValue<double>(), 1, 10);
+        Assert.InRange(row["his_swing"]!["seconds_per_kill"]!.GetValue<double>(), 1, 10);
+        var fight = body["fight"]!.AsObject();
+        Assert.InRange(fight["stamina_left"]!.GetValue<double>(), 1, 299);
+        Assert.False(fight.ContainsKey("mana_for_kills") || fight.ContainsKey("mana_left"));
+
+        const string Bandit = "11499"; // it may hold armour or a shield
+        var lost = (await Tool(run, "rate").Run(new JsonObject { ["kind"] = Bandit }, CancellationToken.None)).Body!["fight"]!;
+        Assert.StartsWith("lost: one of them he cannot kill (his weapon ", lost["reason"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]

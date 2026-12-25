@@ -377,10 +377,8 @@ where it does, or drops the creature by name.
 **What only a caster does is passed over,** and the log says so once a fight: the choice of a bolt, a vulnerability, the
 drains, stamina turned into mana, a pull by a bolt, a second bolt in flight and buffs cast in the field.
 
-**He leaves town for a hunt by order:** `pwsh -File tools\order.ps1 -Run hazzard hunt <ground> kills <n>`
-([commands.md](commands.md)). By himself he does not yet: the ground rating prices war bolts and no swing (`KindRating`), so
-it names him no ground. For the same reason the creatures his walks keep out of (`UnbeatableWalls`) are not read by it: the
-guard's race with one of them alone on him answers, and is asked again when his buffs or his weapon change.
+**He leaves town for a hunt by himself,** for the ground the live rating picks ("Where he climbs"). An order sends him to
+another: `pwsh -File tools\order.ps1 -Run hazzard hunt <ground> kills <n>` ([commands.md](commands.md)).
 
 ## How he stays alive
 
@@ -894,9 +892,10 @@ the portals' `MinLevel` (SELECT `weenie_properties_int` type 86).
 | 20 to 39 | Tusker Abode | the entry 22654 admits from 20 |
 | 40 on | Tusker Barracks | the entry 22661 admits from 40 |
 
-The simulator chose them: `tools\fight-sim.ps1 rank`, on Hazzard grown to each level with the bot's round, his plate and the
-weapon of that level. Each cell is the experience an hour of swinging alone, with no walk and no rest, and how often the
-ground's usual pack kills him with no heal counted.
+The simulator chose them: `tools\fight-sim.ps1 rank`, on Hazzard grown to each level with the bot's round and his plate,
+at 20 with the Academy Dirk and the Round Shield and from 30 with the Sword of Lost Light and the Superior Shield. Each
+cell is the experience an hour of swinging alone, with no walk and no rest, and how often the ground's usual pack kills
+him with no heal counted.
 
 | Ground, pack | 20 | 30 | 40 | 60 |
 |---|---|---|---|---|
@@ -914,7 +913,65 @@ ground's usual pack kills him with no heal counted.
   profile yet: `TODO(fighter-matron-hive)`.
 
 Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
-file).
+file). The floor of a rung is half the kills an hour he makes on its ground, with his walks, his looting and his rests in
+them. The simulator's rank has none of those. The figures are for the Academy Dirk and the Round Shield he starts with,
+since no errand of his fetches a better pair.
+
+**His kills an hour live** at the Holtburg Redoubt: 187. A double of him with no round of the bot made 38 kills in 733 s of
+fighting there (run `d06-b`, 2026-12-24, 07:59:51 to 08:12:16 UTC). He was level 6 for the first 44 s, 7 for 249 s, 8 for
+350 s and 9 for the last 90 s. A kill took 19.3 s: 5.5 of swinging, 4.9 at its corpse and 8.9 of walks and waits. The rating
+has 172 an hour on his sheet at 8 with his own buffs alone, and 225 at 6 with the bot's round.
+
+**The ground he hunts is the live rating's pick,** as a mage's is ([rating.md](rating.md), section 11, and section 16 for
+his figures). He leaves his ladder's ground for one that pays a fifth more, at his next departure from town. These are the
+picks over the whole catalogue: the experience and the kills an hour, with his walks, his looting, his rests and the way in
+(`SwordsmanPickDatTests`). He is in his first plate, with the bot's round on him and a Handy Healing Kit of 18 uses in the pack. The
+dirk is the Academy Dirk with the Round Shield, the sword the Sword of Lost Light with the Superior Shield. Under 20 the
+sword is not worked out.
+
+| Level | In his hands | His ladder's ground | The rating's best |
+|---|---|---|---|
+| 5 | the dirk | the Redoubt: 221,000, 224 | the same |
+| 6 | the dirk | the Redoubt: 222,000, 225 | the same |
+| 10 | the dirk | the Lodge: 678,000, 201 | Tusker Retreat: 737,000, 219. That is no fifth more, so he stays |
+| 12 | the dirk | the Cave: 943,000, 194 | the same |
+| 20 | the dirk | the Abode: 1.05 M, 60 | the same |
+| 20 | the sword | the Abode: 2.56 M, 146 | the same |
+| 30 | the dirk | the Abode: 2.80 M, 160 | Tusker Quarters: 3.36 M, 112. That is no fifth more, so he stays |
+| 30 | the sword | the Abode: 3.13 M, 179 | Tusker Quarters: 4.18 M, 139 |
+| 40 | the dirk | the Barracks: 5.35 M, 178 | the same |
+| 40 | the sword | the Barracks: 6.20 M, 207 | the same |
+| 60 | the dirk | the Barracks: 6.22 M, 207 | Crystalline Crag: 9.75 M, 90, by the outdoor estimate, which knows no packs |
+| 60 | the sword | the Barracks: 6.87 M, 229 | Crystalline Crag: 13.58 M, 126, by the same estimate |
+
+- **His own line on the shield counts for nearly as much as the sword.** The sheets hold no line of his own pass. With his
+  own Impenetrability II on the Round Shield and on what he wears, the dirk makes 127 kills an hour of the Abode at 20 in
+  place of 60.
+- **His first settings file keeps him to his ladder.** Its `[Grounds]` gives the rating the ladder's ground of each level
+  and its alternate, and every other ground by order only. So he goes to his ladder's ground until a line there is changed
+  to `auto` or to a range of levels.
+- **With no buff bot that leaves him no ground at 15, 20, 30 and 40.** His own lines alone do not keep him alive on his
+  ladder's ground of the level. A ground of his lower levels is safe then, as the table below has it. He waits in town, and
+  after each wait the bot and his own pass are asked again ([rating.md](rating.md), section 11, "The start pick"). A range
+  that ends higher opens such a ground to the rating: `tusker-lodge = 10-39`, on a line below the Cave's and the Abode's.
+  The first line of a level is its main ground.
+- **Without his shield** he picks the same. Where the others of a pack stand is not known, so the shield is read as in
+  front of all of them.
+- **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
+  priced without its kills, and a pack with one is refused. The Black Spawn Dens hold them in 16 of 117 slots and the
+  Tusker Temple in 19 of 145. No ground of his ladder holds one.
+
+**With no buff bot,** his own lines alone on him and the dirk in his hand, his ladder's ground of the level is not safe for
+him from 15 on. The best paid of the grounds of his lower levels that is, with the experience and the kills an hour
+(`SwordsmanPickDatTests`):
+
+| Level | With a Handy Healing Kit in the pack | With none |
+|---|---|---|
+| 15 | the Redoubt: 186,000, 189 | the same |
+| 20 | the Lodge: 463,000, 133 | the Redoubt: 199,000, 202 |
+| 30 | the Lodge: 588,000, 168 | the Lodge: 497,000, 142 |
+| 40 | the Cave: 657,000, 131 | the Lodge: 621,000, 177 |
+| 60 | the Abode: 1.05 M, 60 | the Cave: 755,000, 151 |
 
 ## Starting him
 
@@ -950,8 +1007,8 @@ without it his settings file decides, and that names none.
   included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
   (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
-  ([commands.md](commands.md)), given in the checkout he was started from. Only an order (`hunt`) takes him
-  to a hunting ground ("How a hunt goes"). No quest starts without an order either: no rule says yet which quests are his.
+  ([commands.md](commands.md)), given in the checkout he was started from. He goes to a hunting ground by himself, and to
+  one of your choice by an order (`hunt`). No quest starts without an order: no rule says yet which quests are his.
   Each run's log says so once, with the quests an order cannot finish (`TODO(swing-quest-offers)`).
 
 ### What a start refuses

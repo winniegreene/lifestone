@@ -33,7 +33,7 @@ public static class HerSheetLive
             }
         }
 
-        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments) with
+        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments, tables.Skills) with
         {
             LifeComponents = LevelFloor.HeldForAccount(state, DatReaderWriter.Enums.MagicSchool.LifeMagic, tables.Account),
             CastCycles = cycles.ToImmutable(),
@@ -49,8 +49,9 @@ public static class HerSheetLive
     /// <param name="worn">The pieces whose armour is read.</param>
     /// <param name="skills">Her skills, attributes and vitals.</param>
     /// <param name="enchantments">The registry on her: her resistances, body armour, defences, Run, regeneration, experience bonus and upkeep.</param>
+    /// <param name="table">The SkillTable, for one who swings.</param>
     /// <param name="herLines">True for an outfit: each piece's armour carries the Impenetrability and bane the ledger holds on it, and a piece of armour it holds none for carries her lines' (<see cref="LinedLayers"/>).</param>
-    internal static HerRead ReadOf(HerFrame frame, IReadOnlyList<WornPiece> worn, IGearSkills skills, ImmutableArray<EnchantmentDesc> enchantments, bool herLines = false)
+    internal static HerRead ReadOf(HerFrame frame, IReadOnlyList<WornPiece> worn, IGearSkills skills, ImmutableArray<EnchantmentDesc> enchantments, Lifestone.Data.CharacterCreation.SkillTableData? table, bool herLines = false)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(worn);
@@ -74,6 +75,7 @@ public static class HerSheetLive
         }
 
         var body = FightLines.BodyArmour(enchantments);
+        var swing = frame.Hands?.With(q, enchantments, worn, frame.Lines, table, todos);
         return new HerRead(frame.Name, q.Level)
         {
             WarMagic = Skill(skills, MageTemplate.WarMagic),
@@ -82,7 +84,7 @@ public static class HerSheetLive
             ManaConversion = Skill(skills, MageTemplate.ManaConversion),
             ManaConversionMod = manaMod,
             Defence = DefenceRead.Over(q, enchantments),
-            MeleeDefenceMod = defenceMod,
+            MeleeDefenceMod = frame.Hands?.Weapon.Weapon?.DefenceFactor(enchantments) ?? defenceMod,
             MeleeDefenceImbues = worn.Count(p => p.MeleeImbued),
             HealthMax = Max(skills, MageTemplate.MaxHealth),
             StaminaMax = Max(skills, MageTemplate.MaxStamina),
@@ -93,7 +95,7 @@ public static class HerSheetLive
             RegenStamina = regenStamina,
             RegenMana = regenMana,
             RunSkill = SkillRules.TryCurrentOver(q, MageTemplate.Run, CreaturePace.RunFormula, SkillRules.TrainedClass, enchantments, out var run) ? run : null,
-            Knows = frame.Knows,
+            Knows = swing is null ? frame.Knows : static _ => false,
             Caster = caster,
             CasterMastered = mastered,
             Armour = [.. Levels(frame, worn, body, enchanted: true, todos, herLines).Select(ArmorReport.FactorOf)],
@@ -108,6 +110,7 @@ public static class HerSheetLive
             RegistryResistance = registry.MoveToImmutable(),
             XpModifier = XpModifierOver(q, enchantments),
             Upkept = [.. UpkeptSpell.Of(enchantments, frame.Guid)],
+            Swing = swing,
             Todos = todos.ToImmutable(),
         };
     }

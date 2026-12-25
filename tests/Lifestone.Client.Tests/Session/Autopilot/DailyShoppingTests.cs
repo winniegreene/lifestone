@@ -370,6 +370,15 @@ public sealed class DailyShoppingTests
         Assert.DoesNotContain(Plan(35), n => n.Line.Name == Bolt);
     }
 
+    /// <summary>The rating judges one who swings by what his own pass and the buff bot put on him: no scroll makes the hunt his.</summary>
+    [Fact]
+    public void An_early_daily_sends_one_who_swings_to_no_shop()
+    {
+        Assert.NotEmpty(Shopping(Options()));
+        _state.Policy = Policies.Swordsman();
+        Assert.Empty(Shopping(Options()));
+    }
+
     [Fact]
     public void A_known_reliable_upgrade_covers_the_daily_but_an_unusable_one_does_not()
     {
