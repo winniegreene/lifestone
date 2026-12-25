@@ -12,7 +12,7 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// M6 7 AB: the rest before the next pull, scripted on the real Burrow profile (the data's floors: mana 60%, health 70%, until 90%, 24 m): she waits on her feet in peace where she stands before the pick and before any walk, an attacker's first hit
 /// or a creature in sight ends the wait and the fight goes on (M5 D88), the rest is bounded, logged with its before and after, and reaches <c>rest_s=</c>; a ground without the fields never rests. M6 7 AD: a character who knows the dance rests by it:
 /// she waits for stamina, presses once, waits again, and with no Mana Conversion the fight presses before the bolt that would leave none. She never sits or lies down to recharge (the owner, 2026-11-23): no test here sees a posture key
-/// (<see cref="NoPosture"/>); the wait's own signal is <see cref="FightScenario.PullRestWaiting"/> and its line.
+/// (<see cref="NoPosture"/>) but the one of a mage who may lie down (<see cref="RestPolicy.MayLieDown"/>); the wait's own signal is <see cref="FightScenario.PullRestWaiting"/> and its line.
 /// </summary>
 public sealed class FightPullRestTests
 {
@@ -242,6 +242,29 @@ public sealed class FightPullRestTests
         NoPosture(spy);
         Assert.Equal(1, scenario.PullRestsCut);
         Assert.Equal(1, Lines(r, "is in sight 1"));
+    }
+
+    /// <summary>One who rests lying down gets up in more steps than one, and what is in sight is looked for less often: between two looks she lies down again. The log says so once.</summary>
+    [Fact]
+    public void A_cut_that_lapses_before_she_is_on_her_feet_is_said_once()
+    {
+        var (r, _) = Rig(mana: 50);
+        r.R.H.State.Policy = Policies.Climber();
+        r.R.H.State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = RestPolicy.LieDownUnderLevel - 1;
+        r.R.H.State.Self.Qualities.Skills.Remove(MageTemplate.ManaConversion);
+        r.Caster.ManaRegenPerSecond = 0;
+        SwordsmanPullRestTests.HasABody(r);
+        var tusker = r.AddTusker(y: 48);
+        var scenario = r.Scenario();
+        r.Run(scenario, 5, 0.1, () => scenario.PullRestWaiting);
+        r.Run(scenario, 3, 0.1);
+        Assert.Equal((1, 0), (Lines(r, "rest: lying down (0x"), Lines(r, "TODO(rest-cut-held)")));
+
+        r.MoveTusker(tusker, y: 40); // 20 m off
+        r.Run(scenario, 5, 0.1);
+
+        Assert.True(Lines(r, "rest: lying down (0x") > 2, string.Join('\n', r.Log.Lines));
+        Assert.Equal(1, Lines(r, "rest: TODO(rest-cut-held): "));
     }
 
     [Fact]

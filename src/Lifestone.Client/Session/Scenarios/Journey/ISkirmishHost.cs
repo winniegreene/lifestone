@@ -112,6 +112,9 @@ internal interface ISkirmishHost
     /// <param name="reach">Her reach it is fought again from.</param>
     void Leave(uint guid, string name, bool forRange, string why, double reach);
 
+    /// <summary>Why the host stops for the creature, for the sentence the player reads (<see cref="Autopilot.AutopilotPlain.StopsToFight"/>).</summary>
+    Autopilot.FightCause StopsFor(uint guid) => Autopilot.FightCause.Attacked;
+
     /// <summary>The words the target line carries when the target changes (the host publishes its health where it does).</summary>
     /// <param name="guid">The target.</param>
     /// <param name="name">Its name.</param>

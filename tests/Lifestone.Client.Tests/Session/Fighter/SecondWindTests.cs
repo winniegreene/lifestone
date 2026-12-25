@@ -288,7 +288,7 @@ public sealed class SecondWindTests
         _ = rig.Run(() => false, 5);
         Assert.True(rig.Rests && rig.Casts.Count == 0);
         Assert.True(rig.Lines("the spell waits: the lines of his own that are due now or soon need ") > 0);
-        Assert.Equal(1, rig.Wind.InFight(rig.P.View, rig.P.Caster.Table, rig.P.R.H.Log, rig.P.Now).Count); // for his life that mana is free
+        Assert.Equal(1, rig.Wind.InFight(rig.P.View, rig.P.Caster.Table, rig.P.R.H.Log, rig.P.Now, WindRig.FloorPercent).Count); // for his life that mana is free
 
         rig.P.Caster.SetVitals((uint)price + 10, 0);
         Assert.True(rig.Run(() => rig.Casts.Count > 0, 20));

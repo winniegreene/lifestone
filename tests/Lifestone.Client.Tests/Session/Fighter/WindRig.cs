@@ -102,10 +102,12 @@ internal sealed class WindRig
 
     public int Lines(string text) => P.R.H.Log.Lines.Count(l => l.Contains(text, StringComparison.Ordinal));
 
+    public static int FloorPercent { get; } = new AutopilotOptions().EmergencyFloorPercent;
+
     /// <summary>What the guard does where the race says that he falls without the spell and lives with it.</summary>
     public void RaceCalls()
     {
-        Assert.True(Wind.InFight(P.View, P.Caster.Table, P.R.H.Log, P.Now).Count > 0);
+        Assert.True(Wind.InFight(P.View, P.Caster.Table, P.R.H.Log, P.Now, FloorPercent).Count > 0);
         Wind.Call(P.Now);
     }
 

@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
@@ -130,5 +131,26 @@ public sealed partial class SwingFightBackTests
 
         Assert.Equal(1, rig.Kills);
         Assert.True(rig.Logged("walk fight-back 1: check before: the walk to the far end is blocked by 'Tusker Slave'"), rig.Tail(60));
+    }
+
+    /// <summary>The player reads why he stops for a creature that never attacked him.</summary>
+    [Theory]
+    [InlineData(FightCause.TheQuest, "The quest asks for a Tusker Slave: ")]
+    [InlineData(FightCause.InTheWay, "A Tusker Slave stands in the way: ")]
+    [InlineData(FightCause.InSight, "Hunting on the quest's way, and a Tusker Slave is in sight: ")]
+    public void What_a_quest_stops_him_for_is_told_with_its_reason(FightCause reason, string why)
+    {
+        using var rig = On(
+            r => reason switch { FightCause.TheQuest => TakesABowl(r), FightCause.InTheWay => WalkQuest(r.Floors(30)), _ => Hunts(r, holdBefore: null) },
+            r =>
+            {
+                Slave(r, First, 6);
+                r.Road.Refuses = walk => reason == FightCause.InTheWay && walk.Destination.Location.Name == "the far end" && r.Lives(First) ? $"npc-in-lane:0x{First:X8}" : null;
+            });
+
+        Until(rig, () => rig.Swings > 0);
+
+        Assert.StartsWith(why, Told(rig), StringComparison.Ordinal);
+        Assert.Null(AutopilotPlain.Jargon(Told(rig)!));
     }
 }

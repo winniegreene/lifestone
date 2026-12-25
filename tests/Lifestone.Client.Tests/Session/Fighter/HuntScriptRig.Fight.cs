@@ -164,6 +164,9 @@ internal sealed partial class HuntScriptRig
         Sink.OnPublicUpdatePropertyInt(Ctx, new PublicUpdatePropertyIntMsg(Next(0x30000 + weapon, 5), weapon, 5, burden));
     }
 
+    /// <summary>His weapon goes from his hand into his pack, on the server and with no action of the client's.</summary>
+    public void WeaponGoesToThePack() => Put(Fighter.At(EquipMask.MeleeWeapon).Single().Guid);
+
     public bool InHisHand(uint guid) => Fighter.At(EquipMask.MeleeWeapon).Any(i => i.Guid == guid);
 
     /// <summary>A blow of <paramref name="name"/> on him: the server's notice and his health after it.</summary>

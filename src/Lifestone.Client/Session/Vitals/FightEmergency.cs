@@ -19,8 +19,8 @@ public sealed class FightEmergency
     public const int SurvivedCasts = 3;
 
     /// <summary>
-    /// How many spreads of the hits' luck the line stands over the damage expected during <see cref="SurvivedCasts"/> heals, where the largest hit is known. By the model of ACE's kits in docs/hazzard.md, "How he stays alive": fewer
-    /// cost more in deaths than they save in kits, and more change nothing.
+    /// How many spreads of the hits' luck the line stands over the damage expected during <see cref="SurvivedCasts"/> heals, where the largest hit is known. Fewer cost more in deaths than they save in kits, and more cost more in kits
+    /// than they save in deaths (KitLineWorthTests works it out for ACE's kits).
     /// </summary>
     public const double LuckSpreads = 4;
 

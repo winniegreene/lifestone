@@ -3,6 +3,7 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Fighter;
 
@@ -44,9 +45,10 @@ public enum SwapStatus
 /// <para><b>Room.</b> ACE takes a piece off before it looks for a place, and a put into a full pack then leaves it in a pack the client is not told of, or in none (<c>DoHandleActionPutItemInContainer</c>, <c>Player_Inventory.cs</c>
 /// 1268-1345). So the swap counts the free slots its pieces need before the first comes off (<c>swap:no-room</c>), and names a pack with a free slot for each.</para>
 /// <para>Each step is one action waited for, then the read model is read again to choose the next. A step that confirms while the read model still shows the old state waits <see cref="SettleSeconds"/> and then fails; a half is bounded by
-/// <see cref="MaxHalfSeconds"/> and <see cref="MaxSteps"/>. A failure is named <c>swap:&lt;step&gt;</c> and never retried. A failed In half runs the Out half as a restore, so the hands are filled again as far as the server allows.</para>
+/// <see cref="MaxHalfSeconds"/> and <see cref="MaxSteps"/>. A failure is named <c>swap:&lt;step&gt;</c> and never retried but for a busy answer. A failed In half runs the Out half as a restore, so the hands are filled again as far as the server allows.</para>
 /// <para><b>The busy wait.</b> ACE refuses an item move sent into the player's busy chain (<c>Player.IsBusy</c>): before each action the swap waits while <see cref="IActionApi.BusyReason"/> names one, at most <see cref="BusyWaitSeconds"/>
-/// (<c>swap:busy-wait</c> past it, nothing sent).</para>
+/// (<c>swap:busy-wait</c> past it, nothing sent). ACE stays busy after the UseDone of a scroll too (<c>Scroll.ActOnUse</c>, <c>Scroll.cs</c> 118-124): a step it answers "You're too busy!" goes again after
+/// <see cref="ResupplyRun.BusyPauseSeconds"/>, at most <see cref="ResupplyRun.BusyResends"/> times in a half.</para>
 /// <para>Every send is <see cref="ActionSource.Automation"/>, so the kill switch and the dry run stop a swap where it stands. The pieces stay noted, and the next swap out, or whatever fills the hands (<see cref="HandsRun"/>), puts them back.</para>
 /// </remarks>
 public sealed class CasterSwap
@@ -89,6 +91,9 @@ public sealed class CasterSwap
     private string? _firstFailure;
     private string? _firstDetail;
     private double _busySince = double.NaN;
+    private long _sentMark; // the chat's lines at the last send
+    private int _busyAgain;
+    private double _againAt = double.NegativeInfinity;
     private string _lack = string.Empty; // why the next step has no action
     private bool _turnBack;
     private List<(uint Guid, EquipMask Location)>? _targets; // what this Out half puts on, read once the caster is out of the hand
@@ -252,6 +257,14 @@ public sealed class CasterSwap
             _pending = null;
             if (!outcome.Succeeded)
             {
+                if (_busyAgain < ResupplyRun.BusyResends && _state.Chat.Gives(WeenieErrorText.YoureTooBusy, _sentMark))
+                {
+                    _busyAgain++;
+                    (_lastKey, _againAt) = (null, now + ResupplyRun.BusyPauseSeconds);
+                    _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"swap:{_pendingStep}: the server answered \"You're too busy!\": it goes again in {ResupplyRun.BusyPauseSeconds:0.#} s ({_busyAgain} of {ResupplyRun.BusyResends})"));
+                    return Status;
+                }
+
                 return Fail(_pendingStep, outcome.Kind + (outcome.Code == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" (code 0x{outcome.Code:X})")) + (outcome.Detail is null ? string.Empty : ": " + outcome.Detail), now);
             }
 
@@ -289,6 +302,11 @@ public sealed class CasterSwap
                 : Status;
         }
 
+        if (now < _againAt)
+        {
+            return Status;
+        }
+
         // The busy wait (M4 fresh-gate fix): never send into ACE's busy chain (a potion's Ready, a move's chain); bounded, then one send.
         if (_actions.BusyReason is { } busy)
         {
@@ -322,6 +340,7 @@ public sealed class CasterSwap
             Swapped = true;
         }
 
+        _sentMark = _state.Chat.Total;
         _log.Info(LogCategory, "swap " + _direction.ToString().ToLowerInvariant() + ": " + _pendingStep + (_restoring ? " (restoring after " + _firstFailure + ")" : string.Empty));
         _pending = action();
         return Status;
@@ -473,6 +492,7 @@ public sealed class CasterSwap
         _lastKey = null;
         _halfStart = now;
         _halfSteps = 0;
+        (_busyAgain, _againAt) = (0, double.NegativeInfinity);
         _settleSince = now;
         _busySince = double.NaN;
         _targets = null;

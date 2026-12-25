@@ -75,7 +75,7 @@ internal abstract partial class TravelLeg
             throw new InvalidOperationException(failure);
         }
 
-        if (_retreatWhy is not null)
+        if (!leaving && _retreatWhy is not null) // on a way out it is the retreat that is under way
         {
             foreach (var h in Retreat(leg, label, start ?? S.State.Self.Position))
             {

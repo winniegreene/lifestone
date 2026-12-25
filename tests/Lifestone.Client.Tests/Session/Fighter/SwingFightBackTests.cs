@@ -169,7 +169,7 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         // the blow that kills sends no message of a hit (Player_Combat.cs 157 @95ef426d), and the run still ends as a kill
         var (swings, hits, end) = Runs(rig).Last();
         Assert.Equal((nameof(SwingEnd.Killed), swings - 1), (end, hits));
-        Assert.Equal(host == Host.Station ? null : "Stopped to fight a Tusker Slave: swinging at it, then going on.", Told(rig));
+        Assert.Equal(host == Host.Station ? null : "Attacked by a Tusker Slave: swinging at it, then going on.", Told(rig));
     }
 
     [Theory]
@@ -241,7 +241,7 @@ public sealed partial class SwingFightBackTests(DatSetFixture dats, ITestOutputH
         });
         Assert.True(rig.RunUntil(() => rig.Attacks.Count > 0, 60), rig.Tail(60));
         Assert.True(SwingReach.Read(rig.Session, First).InReach, rig.Tail(20));
-        Assert.Equal("Stopped to fight a Tusker Slave: walking up to it, to swing at it.", Told(rig));
+        Assert.Equal("Attacked by a Tusker Slave: walking up to it, to swing at it.", Told(rig));
         Assert.All(new[] { true, false }, walksUp => Assert.Null(AutopilotPlain.Jargon(AutopilotPlain.StopsToFight("Olthoi Eviscerator", walksUp))));
 
         Plays(rig, host);

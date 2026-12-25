@@ -103,6 +103,30 @@ public sealed class FieldHealTests
         Assert.Equal("Odd Tea", Assert.Single(held).Name);
     }
 
+    /// <summary>What a fight counts on: every use left in the pack, each at what one of them gives and takes on average.</summary>
+    [Fact]
+    public void The_stock_is_every_use_left_at_what_one_gives_on_average()
+    {
+        var kit = Stock(r => r.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 3));
+        var drink = Stock(r => r.Holds(FieldHealRig.Drink, "Potion of Healing", false, 25, 5));
+        var both = Stock(r => r.Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 3).Holds(FieldHealRig.Drink, "Potion of Healing", false, 25, 5));
+
+        Assert.Equal((3, RemedyTimes.KitInCombat, 20), (kit.Uses, kit.Seconds, kit.From));
+        Assert.Equal((5, 25), (drink.Uses, Math.Round(drink.Gift, 9)));
+        Assert.Equal((8, 20), (both.Uses, both.From));
+        Assert.Equal(((3 * kit.Gift) + (5 * drink.Gift)) / 8, both.Gift, 9);
+        Assert.Equal(((3 * kit.Seconds) + (5 * drink.Seconds)) / 8, both.Seconds, 9);
+        Assert.Equal(default, Stock(r => r));
+
+        static HealStock Stock(Func<FieldHealRig, FieldHealRig> holds)
+        {
+            var rig = holds(new FieldHealRig(20, 60)).Enter();
+            var heal = new FieldHeal(rig.R.H.Log, Category);
+            rig.Run(5, () => heal.Learn(rig.Session, rig.Now));
+            return heal.Stock(rig.Session, 20, 60);
+        }
+    }
+
     [Fact]
     public void What_the_server_never_describes_is_named_and_not_used()
     {

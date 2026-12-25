@@ -241,7 +241,8 @@ public sealed class SecondWind
     /// <param name="spells">The SpellTable.</param>
     /// <param name="log">The asker's log.</param>
     /// <param name="now">The session clock's seconds.</param>
-    public StaminaSpell InFight(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, double now)
+    /// <param name="floorPercent">The emergency's floor, from which he heals himself in a fight.</param>
+    public StaminaSpell InFight(IGameSessionView session, IReadOnlyDictionary<uint, SpellInfo> spells, ILogSink log, double now, int floorPercent)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (!On(session.State.Policy))
@@ -260,13 +261,13 @@ public sealed class SecondWind
             (_spells, _log, _foughtAt) = (spells, log, now);
             var (state, q) = (session.State, session.State.Self.Qualities);
             _inFight = Choose(session, now, inHand: false, out _, inFight: true) is { } pick && q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) && q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var most)
-                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now, ahead: false)) / pick.Mana)), pick.Seconds, BestKit(state, health - pick.Takes, most, pick.Gives, CombatModes.Melee).PerSecond) : default;
+                ? new StaminaSpell(pick.Level.Row, Math.Max(1, (int)((mana - BuffPasses.For(state).ManaOwed(now, ahead: false)) / pick.Mana)), pick.Seconds, HealsAfter(state, in pick, health, most, floorPercent)) : default;
         }
 
         return _inFight;
     }
 
-    /// <summary>The race says that he falls without the spell and lives with it (<see cref="LosingRaceAnswer.StaminaCasts"/>): it goes once his stamina is spent.</summary>
+    /// <summary>The race says that he falls without the spell, and lives with it or can not get away (<see cref="LosingRaceAnswer.StaminaCasts"/>): it goes once his stamina is spent.</summary>
     public void Call(double now) => _calledAt = now;
 
     /// <summary>True while the race's call stands.</summary>
@@ -698,12 +699,20 @@ public sealed class SecondWind
         return kit.PerSecond > 0 ? (1 / kit.PerSecond, FieldHeal.StaminaShare, most) : self is { PerSecond: > 0 } spell ? (1 / spell.PerSecond, 0, most) : default;
     }
 
-    // The health a second and a use of the best kit he holds
-    private (double PerSecond, double PerUse) BestKit(GameState state, uint health, uint healthMax, uint stamina, int mode = CombatModes.NonCombat)
+    // What he holds to heal with in a fight once the cast has taken its health and given its stamina
+    private HealStock HealsAfter(GameState state, in WindPick pick, uint health, uint healthMax, int floorPercent)
     {
         Remedies.Held(state, _scratch, Remedies.Health, _held, out _);
         _ = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out var healing, out var specialised);
-        var input = new FieldHealInput(health, healthMax, stamina, healing, specialised, mode, default);
+        return FieldHeal.Stock(_held, new FieldHealInput(FieldHeal.From(health - pick.Takes, healthMax, floorPercent), healthMax, pick.Gives, healing, specialised, CombatModes.Melee, default));
+    }
+
+    // The health a second and a use of the best kit he holds
+    private (double PerSecond, double PerUse) BestKit(GameState state, uint health, uint healthMax, uint stamina)
+    {
+        Remedies.Held(state, _scratch, Remedies.Health, _held, out _);
+        _ = RecoveryRules.ReadHealingSkill(state.Self.Qualities, out var healing, out var specialised);
+        var input = new FieldHealInput(health, healthMax, stamina, healing, specialised, CombatModes.NonCombat, default);
         var best = (PerSecond: 0.0, PerUse: 0.0);
         foreach (var one in _held)
         {

@@ -179,7 +179,7 @@ public sealed class LivePositions
 
     /// <summary>
     /// Where the server has <paramref name="o"/>, for what the server decides by its own record, such as from where it swings: <see cref="At"/>, but its newest word while the body stands farther from that than anything runs in the
-    /// time since. A tusker that ran round the player at 16 m/s was drawn beside him with the server's report, a fifth of a second old, 11 m off.
+    /// time since. A tusker that ran round the player at 16 m/s was drawn beside him with the server's report, a fifth of a second old, 11 m off (Dora's run d12-e, 2026-12-24 13:25:59Z).
     /// </summary>
     /// <param name="o">The object.</param>
     public CellFrame? OnServer(WorldObject o)

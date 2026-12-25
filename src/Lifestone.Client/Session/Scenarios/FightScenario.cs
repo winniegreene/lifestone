@@ -1375,6 +1375,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return stopped;
             }
 
+            if (RoleHands.NoWeaponWhy(session.State) is { } unarmed)
+            {
+                return Fail(session, unarmed);
+            }
+
             if ((_stages & FightStages.Mode) == 0 || InFightStance(session))
             {
                 _log.Info(LogCategory, $"the player is in the {StanceWord(session)} combat mode");

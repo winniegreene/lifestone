@@ -116,6 +116,12 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         return string.Create(CultureInfo.InvariantCulture, $"health {KnownHealthOf(guid)}; {(_armedSeen && guid == _armed ? "in reach (the quest's hunt)" : guid == _laneTarget ? "in her way: it stands where the walk's plan cannot go round" : StepsCreature(guid) ? "the step's creature" : PulledNow(guid) ? "of the group she pulls (M6 aggro reach)" : "an attacker (M5 D88)")}");
     }
 
+    Autopilot.FightCause ISkirmishHost.StopsFor(uint guid) =>
+        guid == _laneTarget || PulledNow(guid) ? Autopilot.FightCause.InTheWay
+        : _armedSeen && guid == _armed ? Autopilot.FightCause.InSight
+        : StepsCreature(guid) ? Autopilot.FightCause.TheQuest
+        : Autopilot.FightCause.Attacked;
+
     string ISkirmishHost.LastAttackWord() => LastAttackWord();
 
     string ISkirmishHost.EndWhy(bool onTheRun) => "no attacker left in reach, no hostile in melee reach and no step's creature handed over (" + LastAttackWord() + ")";

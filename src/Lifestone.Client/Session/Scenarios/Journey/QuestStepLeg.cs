@@ -638,7 +638,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             while (hands.Step(S, S.Clock.Now) == HandsStatus.Running) { yield return null; }
 
             Log($"hands: {hands.Why}; they hold {RoleHands.Names(S.State)}");
-            Require(Verify(RoleHands.Settled(S.State), $"hands: no weapon in the hand: {hands.Why}"), "hands: no weapon in the hand");
+            Require(Verify(RoleHands.Settled(S.State), $"hands: {RoleHands.NoWeaponHeld}: {hands.Why}"), "hands: " + RoleHands.NoWeaponHeld);
         }
 
         if (S.State.Self.Qualities.CombatMode != (int)stance)

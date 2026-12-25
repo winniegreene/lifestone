@@ -108,7 +108,8 @@ its figures are [hazzard.md](hazzard.md).
 - **The buff bot gives him buffs and nothing else** (the owner, 2026-12-23). He asks for the fighter's round, `sword`. He
   banks nothing with the bot and asks for no banked piece.
 - **His hands hold a weapon and a shield** after every start, death and town trip: the best of his weapon skill that he may
-  wield and the best shield, by one rule ("What his hands hold"). He keeps one wand in the pack where she keeps two.
+  wield and the best shield, by one rule ("What his hands hold"). A sword, or the dirk his Academy made, goes before any
+  other weapon of that skill, and that dirk is never sold or dropped. He keeps one wand in the pack where she keeps two.
 - **He takes a better sword off a corpse, whatever it sells for,** and has it in hand before the next fight. Better is one
   that fells the creatures of his ground faster ("What his hands hold"). `found_weapons` in his settings file turns it off.
 - **His first armour is the starting chest's plate, and it stays on** ("His first armour"). The robe and the leather set are
@@ -122,6 +123,8 @@ its figures are [hazzard.md](hazzard.md).
   them off corpses too, whatever their value, while he holds less than a sale leaves him, and they count like bought ones. He
   carries what his own hunts use between two trips, and never less than a model's hour takes. `healing_kits_to_carry`,
   `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`) name another count, and 0 is none.
+- **A healing kit heals him, then a health drink,** in a fight and out of one: he casts nothing in the field ("How he
+  stays alive").
 - **Less than half a kit's uses calls a trip,** and with no kit and no health drink left it does not wait, when his hunts there
   ask for heals. The loot he carries counts as money for it. A trip that this money cannot use is not made, and with nothing
   left that heals him all of it may go on kits. In town he sells first. The coin he then holds chooses the kit and the
@@ -130,7 +133,15 @@ its figures are [hazzard.md](hazzard.md).
   ([pack-rules.md](pack-rules.md)).
 - **He turns health into stamina, heals himself and fights on** (the owner), once he has Healing and Life Magic.
   Between fights the spell goes before a rest, and a rest before a drink. In a fight it goes only where he would fall without
-  it and wins with it ("His stamina").
+  it: to win, or to come nearest to that when he can not get home either ("His stamina").
+- **He rests before a pull** with his stamina under 30% or his health under 50%, until both are at 75%, on every ground
+  and at every level ("How he stays alive").
+- **He takes on as many at once** as his health, his stamina and the uses left in his kits last to the last kill ("How a
+  hunt goes").
+- **He leaves a fight** only when he would not live through it and his health still pays for the way home. With less he
+  fights on ("How he stays alive").
+- **His way home is the /lifestone command,** 15 seconds in which he can do nothing else. What he can beat of those
+  after him he fights first ("How he stays alive").
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
 
 ## Staying alive

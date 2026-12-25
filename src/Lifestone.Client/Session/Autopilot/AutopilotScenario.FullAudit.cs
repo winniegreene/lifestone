@@ -391,7 +391,7 @@ public sealed partial class AutopilotScenario
     private const string NoWeaponNote = "no weapon in the hands";
 
     /// <summary>
-    /// The caster step of a role that swings: the weapon and the shield in its hands (<see cref="HandsRun"/>, which checks each after). Hands it cannot fight with are a named gap and no stop: the fight's own refusal goes to the recovery table.
+    /// The caster step of a role that swings: the weapon and the shield in its hands (<see cref="HandsRun"/>, which checks each after). Hands it cannot fight with are a named gap and no stop: a fight without the weapon is refused by name (<see cref="ActionReason.NoWeaponHeld"/>).
     /// </summary>
     private ScenarioStatus? HandsStep(IGameSessionView session, StartupAudit audit)
     {
@@ -415,7 +415,7 @@ public sealed partial class AutopilotScenario
         {
             audit.Hands = "gap";
             audit.Note(NoWeaponNote);
-            _log.Error(LogCategory, StartupAudit.Line("hands", run.Why, "failed: no stop here: the fight's own refusal goes to the recovery table, which tries the hands again"));
+            _log.Error(LogCategory, StartupAudit.Line("hands", run.Why, "failed: no stop here: the known state tries the hands again, and a fight without the weapon is refused by name and goes to the recovery table"));
             return null;
         }
 

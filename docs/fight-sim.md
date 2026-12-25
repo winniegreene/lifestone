@@ -184,14 +184,15 @@ pwsh -File tools\fight-sim.ps1 help                       # every option
   "its attacks on him"; the swings and casts of such a run answer nothing.
   - First use: a swordsman of level 30 on his own buffs, with the Sword of Lost Light and the Superior Shield, against
     a Tusker Redeemer (22520). One of them takes 3.69 health a second from him in peace and 0.59 in his stance; its
-    largest hit is 64 and not 23. A swordsman of that level lost 113 and 107 health to six of them over two such ways
-    home, and a hit of 64 stands in the log of another.
+    largest hit is 64 and not 23. Live a swordsman of that level lost 107 and 113 health to six of them over two such
+    ways home (Dora's runs `t30-b`, 2026-12-24 17:30:32Z, and `t30-c`, 17:46:59Z), and 107 with a hit of 64 among them
+    over a third (`t30-b`, 17:23:42Z).
 - **`--behind`** (on every command) puts what attacks him behind him, where ACE counts no shield
   (`Creature_Combat.cs` `GetShieldMod`: more than 90 degrees off his front). Every other report has it in front. With
   several round him some of the hits are of this kind, so the largest one in a live log can be over the plain report's.
   - First use: a swordsman of level 30 on his own buffs, with the Superior Shield, against a Tusker Redeemer (22600).
     Its hits take 7.1 health on average from in front and 19.9 from behind, a critical 19 and 52. The largest hit on a
-    copy of him with several of them round him was 41.
+    copy of him with several of them round him was 41 (Dora's run `t30-d`, 2026-12-24 21:43:54Z).
 - **`--power P`** (for one who swings) tries his swings at the power `P` too, 0 to 1, beside the three always tried ("The
   swing", below).
 - **`--wear "<piece>;<piece>"`** (on every command, after `--wield`) answers "what if she wore that outfit": each piece

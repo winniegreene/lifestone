@@ -18,6 +18,9 @@ public enum HandsMove
 
     /// <summary>The caster goes to the pack and they go back to the hands.</summary>
     TakingBack,
+
+    /// <summary>A hand is empty with no swap going on, and what goes in it comes out of the pack.</summary>
+    TakingUp,
 }
 
 /// <summary>

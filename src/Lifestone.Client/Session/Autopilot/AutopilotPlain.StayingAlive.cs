@@ -69,9 +69,14 @@ public static partial class AutopilotPlain
     /// <summary>What she sees is more than her health and her stamina hold now, so she does not go to it.</summary>
     /// <param name="creature">The creature's name.</param>
     /// <param name="count">How many come together, it among them.</param>
-    public static string LeavesThemAlone(string creature, int count) => count == 1
-        ? $"{Upper(Article(creature))} is more than her health and stamina hold right now: leaving it alone."
-        : string.Create(CultureInfo.InvariantCulture, $"A group of {count} with {Article(creature)} in it is more than her health and stamina hold right now: leaving it alone.");
+    /// <param name="forNow">False when one of them would beat her with full bars too.</param>
+    public static string LeavesThemAlone(string creature, int count, bool forNow = true)
+    {
+        var them = count == 1 ? Upper(Article(creature)) : string.Create(CultureInfo.InvariantCulture, $"A group of {count} with {Article(creature)} in it");
+        return forNow
+            ? $"{them} is more than her health and stamina hold right now: leaving it alone."
+            : $"{them} {(count == 1 ? "is" : "has")} one she could not beat with full health and stamina either: leaving it alone.";
+    }
 
     private static string Upper(string word) => char.ToUpperInvariant(word[0]) + word[1..];
 }

@@ -22,17 +22,17 @@ namespace Lifestone.Client.Tests.Session.Fighter;
 /// </summary>
 public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
-    private const uint First = 0x80001000;
+    private const uint First = 0x80001000, Pack = 0x80002000;
 
     /// <summary>He in the live state of the rig, and the guard that reads it.</summary>
-    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks, uint? stamina = null, (int LifeMagic, int Healing, uint Mana, uint[] Spells)? magic = null)
+    private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks, uint? stamina = null, (int LifeMagic, int Healing, uint Mana, uint[] Spells)? magic = null, int? load = null, ILogSink? log = null)
     {
-        var rig = new SwingRig(fixture.Dats);
+        var rig = new SwingRig(fixture.Dats) { Load = load };
         rig.Magic = magic ?? rig.Magic;
         rig.IsWhole(level, stamina, staminaRanks);
         var view = new View(rig, fixture.Dats);
         var ground = GroundCatalog.Get("holtburg-redoubt");
-        return (rig, view, new AutopilotVitalsGuard(magic is null ? new Dictionary<uint, SpellInfo>() : SpellTableData.Load(fixture.Dats).Spells, ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), NullLogSink.Instance)
+        return (rig, view, new AutopilotVitalsGuard(magic is null ? new Dictionary<uint, SpellInfo>() : SpellTableData.Load(fixture.Dats).Spells, ground, new AutopilotOptions(), 0.9, new HostileWatch(view, ground, 20), log ?? NullLogSink.Instance)
         {
             SwingSide = new SwingSide(fixture.Dats, NullLogSink.Instance),
             Times = CreatureAttackTimes.For(fixture.Dats),
@@ -91,9 +91,61 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         }
     });
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, Action<SwingRig>? before = null)
+    /// <summary>The same with a quarter more on him than he can carry: the packs were fought with the Melee Defense that leaves him (<c>--set "Melee Defense=141"</c> at level 12, 221 at 35).</summary>
+    [RequiresDatsTheory] // level, creature, his load in percent; how many, of fourteen
+    [InlineData(12, 1627, 100, 6)]
+    [InlineData(12, 1627, 125, 3)] // he dies in 0.0 % of such packs, in 3.3 % of 4
+    [InlineData(12, 235, 100, 4)]
+    [InlineData(12, 235, 125, 2)] // 0.0 %, 2.1 % of 3
+    [InlineData(35, 1629, 100, 9)]
+    [InlineData(35, 1629, 125, 5)] // 0.0 %, 0.9 % of 6
+    public void Overloaded_he_takes_on_fewer(int level, uint wcid, int load, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14, load: load);
+
+    /// <summary>A kit counts for the uses left in it, and each use for the swings it costs him.</summary>
+    [RequiresDatsTheory] // level, creature, his health in percent, the uses left; how many, of fourteen
+    [InlineData(12, 235, 100, 0, 4)]
+    [InlineData(12, 235, 100, 1, 5)]
+    [InlineData(12, 235, 100, 30, 5)]
+    [InlineData(12, 1627, 60, 0, 4)]
+    [InlineData(12, 1627, 60, 1, 6)]
+    [InlineData(12, 1627, 60, 30, 7)]
+    [InlineData(35, 1629, 40, 0, 6)]
+    [InlineData(35, 1629, 40, 1, 9)]
+    [InlineData(35, 1629, 40, 30, 9)]
+    public void The_uses_left_in_his_kits_bound_how_many_he_takes_on(int level, uint wcid, int health, int uses, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14, uses: uses, health: health);
+
+    /// <summary>In the fight, at 30 % of his health with so many Goldenbacks on him: what his kit still gives has to last to the last of them, or he is as one who holds none.</summary>
+    [RequiresDatsTheory] // the uses left, how many are on him, whether he lives through it
+    [InlineData(0, 2, true)]
+    [InlineData(0, 3, false)]
+    [InlineData(1, 4, true)]
+    [InlineData(1, 5, false)]
+    [InlineData(1, 6, false)]
+    [InlineData(30, 6, true)]
+    public void In_the_fight_a_kit_holds_him_for_the_uses_left_in_it(int uses, int attackers, bool lives)
     {
-        var (rig, view, guard) = Him(level, staminaRanks);
+        var (rig, view, guard) = Him(12, staminaRanks: true);
+        rig.HoldsKit(Pack, uses);
+        rig.Meets(First, 235, "Goldenback Tusker", 5);
+        var one = guard.Coming(view, 0, First, 5, heard: false, "it stands there")!.Value;
+        Assert.True(guard.Race(view, 0, out var race, out _));
+        race = race with { Health = 18 };
+        for (var i = 0; i < attackers; i++)
+        {
+            race = AsTheyCome.With(in race, one.Name, one.IncomingPerSecond!.Value, one.LargestHit, one.Health!.Value, one.KillSeconds!.Value, one.Stamina);
+        }
+
+        var answer = LosingRace.Decide(in race);
+
+        output.WriteLine(LosingRace.Words(in race, in answer));
+        Assert.Equal((lives, !lives), (answer.LivesThrough, answer.NoWayOut));
+        Assert.Equal(uses > 0, LosingRace.Words(in race, in answer).Contains($"; {uses} use(s) to heal with, of 23.6 health in 2.3 s", StringComparison.Ordinal));
+    }
+
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, Action<SwingRig>? before = null, int? load = null, int uses = 0, int? health = null)
+    {
+        var (rig, view, guard) = Him(level, staminaRanks, load: load);
+        rig.HoldsKit(Pack, uses);
         before?.Invoke(rig);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
@@ -104,9 +156,9 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         }
 
         Assert.True(guard.Race(view, 0, out var race, out _));
-        Assert.True(view.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out _, out var health));
+        Assert.True(view.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out _, out var most));
 
-        var rule = PullOnPurpose.Decide(race, pack, health);
+        var rule = PullOnPurpose.Decide(health is { } percent ? race with { Health = (uint)(most * percent / 100) } : race, pack, most);
 
         output.WriteLine($"level {level}, {name}: {pack[0].Why}; {pack[0].Stamina}; {rule.Why}");
         Assert.Equal(count, rule.Fits);
@@ -146,18 +198,20 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     }
 
     /// <summary>
-    /// With an empty bar and a kit, which heals nothing then: with the bot's round on him he kills what is there all the same. Without it one creature would kill him, and the spell lets him live to its end; two are too many with it as
-    /// well. The guard calls for the spell in the second case alone, and only while his mana pays for a cast.
+    /// With an empty bar and a kit, which heals nothing then. The spell is in the race where he falls without it. The guard calls for it where it lets him live to the last kill, and where he falls either way and can not get home. Where he
+    /// can, he leaves without it.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(12, false, 11, 1, 72u, true)]
-    [InlineData(12, false, 11, 1, 9u, false)] // a cast takes 10
-    [InlineData(12, false, 11, 2, 72u, false)]
-    [InlineData(35, false, 22520, 1, 72u, true)]
-    [InlineData(35, false, 22520, 2, 72u, false)]
-    [InlineData(35, true, 22520, 1, 72u, false)]
-    [InlineData(35, true, 22520, 5, 72u, false)]
-    public void The_spell_is_in_the_race_where_he_falls_without_it(int level, bool round, uint wcid, int count, uint mana, bool called)
+    [InlineData(12, false, 236, 1, 72u, "he lives with it")]
+    [InlineData(12, false, 236, 1, 9u, "his mana pays for none")] // a cast takes 10
+    [InlineData(12, false, 11, 1, 72u, "nearer to the kill")]
+    [InlineData(12, false, 211, 2, 72u, "he leaves")]
+    [InlineData(35, false, 205, 2, 72u, "he lives with it")]
+    [InlineData(35, false, 22520, 1, 72u, "nearer to the kill")]
+    [InlineData(35, false, 4259, 3, 72u, "he leaves")]
+    [InlineData(35, true, 22520, 1, 72u, "he lives without it")]
+    [InlineData(35, true, 22520, 5, 72u, "he lives without it")]
+    public void The_spell_is_in_the_race_where_he_falls_without_it(int level, bool round, uint wcid, int count, uint mana, string how)
     {
         var (rig, view, guard) = Him(level, staminaRanks: true, stamina: 0, magic: (level == 12 ? 80 : 160, level == 12 ? 104 : 200, mana, level == 12 ? [1272] : [1272, 1273, 1274]));
         if (!round)
@@ -167,7 +221,7 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         }
 
         rig.HoldsAWand(First - 1);
-        rig.HoldsAKit(First - 2);
+        rig.HoldsKit(First - 2, 20);
         for (var i = 0u; i < count; i++)
         {
             rig.Meets(First + i, wcid, "Creature", 1);
@@ -175,9 +229,18 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
 
         rig.Struck("Creature", 1);
         Assert.True(guard.Race(view, view.Clock.Now, out var race, out var answer));
-        Assert.True(called == answer.StaminaCasts > 0 && (!called || answer is { LivesToTheEnd: true, Lost: false }), LosingRace.Words(in race, in answer));
-        Assert.Equal(mana >= 10, race.Stamina!.Value.Spell is { Count: > 0, Seconds: > 0, HealPerSecond: > 0 });
-        Assert.Equal(called, SecondWind.Of(rig.State).Called(view.Clock.Now));
+        var said = answer switch
+        {
+            { StaminaCasts: 0, LivesToTheEnd: true } => "he lives without it",
+            { StaminaCasts: 0 } => "his mana pays for none",
+            { LivesToTheEnd: true, Lost: false } => "he lives with it",
+            { NoWayOut: true, Lost: false } => "nearer to the kill",
+            { Lost: true } => "he leaves",
+            _ => "TODO",
+        };
+        Assert.True(how == said, $"{said}: {LosingRace.Words(in race, in answer)}");
+        Assert.Equal(mana >= 10, race.Stamina!.Value.Spell is { Count: > 0, Seconds: > 0, Heals: { Uses: > 0, Gift: > 0 } });
+        Assert.Equal(how is "he lives with it" or "nearer to the kill", SecondWind.Of(rig.State).Called(view.Clock.Now));
     }
 
     /// <summary>
@@ -255,6 +318,21 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         rig.Struck(name, 4); // the server names the kind alone: the race takes the nearest for the one that struck, and only the other runner is added to it
         var struck = Read();
         Assert.Equal((1, 2), (struck.OnHim, struck.Coming));
+    }
+
+    /// <summary>The server has not said what he carries: his defences are read whole, and the guard says so once by name.</summary>
+    [RequiresDatsTheory]
+    [InlineData(null, 1)]
+    [InlineData(80, 0)]
+    public void A_load_that_is_not_read_is_said_once(int? load, int lines)
+    {
+        var log = new RecordingLogSink();
+        var (_, view, guard) = Him(12, staminaRanks: true, load: load, log: log);
+
+        Assert.True(guard.Race(view, 0, out _, out _));
+        Assert.True(guard.Race(view, 1, out _, out _));
+
+        Assert.Equal(lines, log.Lines.Count(l => l.Contains("TODO(defence-load-unread)", StringComparison.Ordinal)));
     }
 
     /// <summary>In his own pass of buffs he holds a wand on purpose: the guard's question for his swing is answered in plain words, once, and no figure of it is missing.</summary>

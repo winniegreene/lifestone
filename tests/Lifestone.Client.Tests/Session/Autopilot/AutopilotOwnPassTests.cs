@@ -103,6 +103,130 @@ public sealed class AutopilotOwnPassTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Equal(state, autopilot.State);
     }
 
+    /// <summary>His buff station leaves both his hands empty, with no swap of the client's behind it.</summary>
+    private static ScriptedRun EmptiesHisHands(string name, ApWorld w, HandsServer hands) => new(
+        name,
+        _ =>
+        {
+            ShieldLinesStand(w);
+            hands.Unwield(HandItem.TrainingDirk);
+            hands.Unwield(HandItem.RoundShield);
+            return ScenarioStatus.Succeeded;
+        },
+        () => "buffs=scripted");
+
+    /// <summary>The lines on his shield stand, so no second pass stops the fight.</summary>
+    private static void ShieldLinesStand(ApWorld w)
+    {
+        var state = w.Trip.Vendor.State;
+        foreach (var line in CharacterRole.Fighter.Buffs.Lines)
+        {
+            ArmourBuffLedger.For(state).Record(state.Self.Inventory.EquippedAt((uint)EquipMask.Shield)!.Value, line.Name, line.Spells[0].Id, w.Now, 100_000);
+        }
+    }
+
+    private static bool FightBegun(ApWorld w) => w.Lines.Any(l => l.Contains("autopilot fight: station ", StringComparison.Ordinal) && l.EndsWith(" starts", StringComparison.Ordinal));
+
+    [Fact]
+    public void Hands_that_are_empty_with_no_swap_open_are_filled_before_the_next_station()
+    {
+        var (w, hands, _, _) = World();
+        w.Factory.Script = spec => spec.Kind == StationKinds.Buff ? EmptiesHisHands(spec.Name, w, hands) : null;
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        var (atFight, told) = ((string?)null, new HashSet<string>());
+
+        w.Run(autopilot, _ => atFight is not null, 6000, _ =>
+        {
+            hands.Pump();
+            told.Add(autopilot.Plain.Doing);
+            atFight ??= FightBegun(w) ? hands.Hands : null;
+        });
+
+        Assert.Equal((null, Armed), (autopilot.StopName, atFight));
+        Assert.Contains("Taking up the Training Dirk and the Round Shield.", told);
+    }
+
+    /// <summary>
+    /// His pass is dropped with the wand in his hand, and the server refuses the shield on its way back. He fights without it and asks for it again, but not while something can attack him; one it never gives him does not stop his run.
+    /// </summary>
+    [Theory] // whether the server takes it later, whether something stands near; what his hands hold after five minutes of the fight, the wields refused
+    [InlineData(true, false, Armed, 1)]
+    [InlineData(true, true, "Training Dirk", 1)]
+    [InlineData(false, false, "Training Dirk", 3)]
+    public void A_shield_the_server_refused_is_asked_for_again_while_his_fight_goes_on(bool later, bool near, string holds, int refused)
+    {
+        var (w, hands, _, _) = World();
+        CasterSwap? swap = null;
+        w.Factory.Script = spec => spec.Kind != StationKinds.Buff || swap is not null ? null : new ScriptedRun(
+            spec.Name,
+            _ =>
+            {
+                if (swap is null)
+                {
+                    ShieldLinesStand(w);
+                    swap = CasterSwap.For(w.Trip.View.Actions, w.Trip.View.State, null, w.Trip.Vendor.H.Log)!;
+                    swap.Begin(SwapDirection.In, w.Now);
+                }
+
+                hands.Refuses.Add("Round Shield");
+                return swap.Step(w.Now) == SwapStatus.Running ? null : ScenarioStatus.Succeeded;
+            },
+            () => "buffs=scripted");
+        var autopilot = w.Autopilot(new AutopilotOptions());
+        w.Run(autopilot, _ => FightBegun(w), 6000, _ => hands.Pump());
+        Assert.Equal("Training Dirk", hands.Hands);
+        if (later)
+        {
+            hands.Refuses.Clear();
+        }
+
+        if (near)
+        {
+            CreatureStands(w, w.Ground, 5, WorldObjectTable.AttackableFlag);
+        }
+
+        var until = w.Now + 300;
+        w.Run(autopilot, _ => w.Now >= until, 40000, _ => hands.Pump());
+
+        Assert.Equal((null, AutopilotState.Fight), (autopilot.StopName, autopilot.State));
+        Assert.Equal((holds, refused), (hands.Hands, hands.Ops.Count(o => o == "refused:Round Shield")));
+    }
+
+    /// <summary>The server refuses his weapon before the fight, which then does not begin. The recovery table fills the hand and the fight begins again; one that is refused for good ends the run by name after that one more try.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_fight_refused_for_an_empty_hand_begins_once_it_is_filled_and_else_ends_by_name(bool later)
+    {
+        var (w, hands, _, _) = World();
+        var fights = 0;
+        w.Factory.Script = spec => spec.Kind == StationKinds.Buff ? EmptiesHisHands(spec.Name, w, hands) : null;
+        hands.Refuses.Add("Training Dirk");
+        w.Factory.WrapFight = fight =>
+        {
+            if (RoleHands.NoWeaponWhy(w.Trip.Vendor.State) is not { } why)
+            {
+                fights++;
+                return fight;
+            }
+
+            if (later)
+            {
+                hands.Refuses.Clear();
+            }
+
+            return new ScriptedRun(fight.Name, _ => ScenarioStatus.Failed, () => string.Empty) { Failure = why };
+        };
+        var autopilot = w.Autopilot(new AutopilotOptions());
+
+        w.Run(autopilot, _ => fights > 0 && w.Now > 120, 20000, _ => hands.Pump());
+
+        Assert.Contains(w.Lines, l => l.StartsWith("autopilot recovery: reason=NoWeaponHeld fix=wield-weapon after fight:", StringComparison.Ordinal));
+        Assert.Equal(later ? (1, Armed, 1) : (0, string.Empty, 2), (fights, hands.Hands, hands.Ops.Count(o => o == "refused:Training Dirk")));
+        Assert.Equal(!later, autopilot.StopName?.StartsWith("failed:fight:", StringComparison.Ordinal) ?? false);
+        Assert.Equal(!later, autopilot.Failure?.Contains("the wield-weapon fix for NoWeaponHeld could not be made", StringComparison.Ordinal) ?? false);
+    }
+
     /// <summary>The pass that stopped his fight stands still with a creature in reach. The watchdog ends one that casts nothing, but not one that looks for the attacker itself and has a weapon to take back first.</summary>
     [Theory]
     [InlineData(false, AutopilotState.Fight)]

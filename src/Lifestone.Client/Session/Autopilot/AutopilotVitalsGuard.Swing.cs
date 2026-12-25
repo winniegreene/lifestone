@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -65,23 +66,36 @@ internal sealed partial class AutopilotVitalsGuard
         : double.IsFinite(seconds) && pace.SpentPerSecond > 0 ? new StaminaCost(seconds * pace.StaminaPerSecond, 0, 0, seconds * pace.PerSecond / pace.SpentPerSecond)
         : new StaminaCost(double.IsFinite(seconds) ? seconds * pace.StaminaPerSecond : 0, 0, 0, double.PositiveInfinity);
 
+    private bool _loadSaid;
+
+    // Every judge of a fight asks for this race, and his load is in the blows it counts: one the server has not sent is said, once
+    private void SayUnreadLoad(IGameSessionView session)
+    {
+        if (!_loadSaid && Swings(session) && DefenceRead.LoadFactor(session.State) is null)
+        {
+            _loadSaid = true;
+            _log.Warn(AutopilotScenario.LogCategory, DefenceRead.LoadTodo);
+        }
+    }
+
     // The race's stamina side; null for a role that casts its attack, and while his is not read
-    private RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
+    private RaceStamina? StaminaNow(IGameSessionView session, uint health, in StaminaCost onHim) =>
         Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back)
             ? new RaceStamina(now, most, back, onHim)
             {
                 Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld),
-                Spell = (_wind = Fighter.SecondWind.Of(session.State)).InFight(session, _spells, _log, session.Clock.Now),
+                Heals = HealsHeld(session, health),
+                Spell = (_wind = Fighter.SecondWind.Of(session.State)).InFight(session, _spells, _log, session.Clock.Now, _emergency.FloorPercent),
             }
             : null;
 
     private Fighter.SecondWind? _wind;
 
-    // The one answer of the race, for a hunt and for a walk; where only the spell lets him live, it is called for
+    // The one answer of the race, for a hunt and for a walk. The spell is called for where it lets him live, or gets him nearest to that with no way out left; else he leaves without it
     private LosingRaceAnswer Decide(in LosingRaceInput input, double clock)
     {
         var answer = LosingRace.Decide(in input);
-        if (answer.StaminaCasts > 0)
+        if (answer.StaminaCasts > 0 && (answer.LivesToTheEnd || answer.NoWayOut))
         {
             _wind?.Call(clock);
         }
