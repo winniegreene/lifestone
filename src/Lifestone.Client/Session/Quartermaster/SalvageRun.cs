@@ -376,7 +376,6 @@ public sealed class SalvageRun
         var want = _press.Band.Target;
         var label = _press.Band.Label(material.Name);
         _log(string.Create(CultureInfo.InvariantCulture, $"salvage: check after: the {_press.Items.Count} item(s) are gone; {label}: {full} of {want} full bags held, banked or stored, {part} units in part bags (bags in her packs: {string.Join(", ", bags.Select(b => b.Units))})"), false);
-        ArmourSetMemory.For(state).Say(AutopilotPlain.Salvaged(label, confirmed, full, want, part));
         return State = SalvageRunState.Done;
     }
 }
