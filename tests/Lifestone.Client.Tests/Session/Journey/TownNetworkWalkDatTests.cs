@@ -76,6 +76,32 @@ public sealed partial class TownNetworkWalkDatTests(DatSetFixture fixture, ITest
 
     private static TravelRoutes Routes => TravelRoutes.Default;
 
+    [RequiresDatsTheory]
+    [InlineData("holtburg-to-network", "network-to-arwic")]
+    [InlineData("arwic-to-network", "network-to-holtburg")]
+    public void Wren_reaches_her_stipend_portal_while_avoiding_every_other_portal(string entry, string exit)
+    {
+        using var runner = new HeadlessJourneyRunnerHost(Dats, NullLogSink.Instance);
+        var context = WrenStipend.CreateContext(NullLogSink.Instance, runner, null, 1);
+        Assert.NotNull(context.Dats);
+        Assert.Same(Dats, context.Dats);
+        var drop = context.Routes.Edge(entry);
+        var from = new CellFrame(drop.DestCell, new AcFrame(drop.DestOrigin, Quaternion.Identity));
+        using var rig = new FacilityHubWalkDatTests.Rig(Dats, from, runSkill: 215, runByDefault: true);
+        var portal = RungPortal.Of(context.Routes.Edge(exit), context.Routes);
+        var cells = LandblockCellSet.Load(new CellStructureLibrary(context.Dats), LandblockCoord.FromId(portal.Cell));
+        var keep = portal.KeepOffForFront();
+        var (cell, point, _, _) = TravelLeg.HopFront(portal, portal.Cell, rig.Position, keep);
+        var room = TravelLeg.FrontRoomIn(cells, cell, point, portal.Origin);
+        Assert.NotNull(room);
+        Assert.NotEqual(portal.Cell, room.Value.Cell);
+        var end = rig.Run(rig.PointGoal(room.Value.Cell, room.Value.At), exit, keep);
+        Assert.True(end.Arrived, end.Line);
+        Assert.True(end.OwnNearest > PortalKeepOff.TouchMetres, end.Line);
+        var seek = rig.Run(rig.SeekGoal(portal), exit + "-seek", portal.KeepOffTheOthers());
+        Assert.True(seek.Arrived, seek.Line);
+    }
+
     /// <summary>Every (edge, start) case: each portal edge of the file from each start of its From place.</summary>
     public static IEnumerable<object[]> Cases() =>
         Routes.Edges.SelectMany(e => StartsIn(e.From).Select(s => new object[] { e.Key, s.Name }));
