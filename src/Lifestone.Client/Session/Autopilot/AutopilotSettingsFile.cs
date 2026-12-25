@@ -1072,6 +1072,7 @@ public static partial class AutopilotSettingsFile
         settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(4, 9);
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
+        settings.SetQuestWord(Quests.WhisperingBlade.Key, AutopilotQuestUse.Auto);
         settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
         settings.SetQuestWord("aidene-iron-spined-chittick-kill-task", AutopilotQuestUse.Command);
         foreach (var (quest, from, to) in SprintWindows)
