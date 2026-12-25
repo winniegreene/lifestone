@@ -117,7 +117,7 @@ public sealed partial class QuestRun
         foreach (var h in WalkWithRecovery(walk, spot.Name, arrived is null ? null : () => arrived() ? 0 : null)) yield return h;
     }
 
-    private IEnumerable<ActionHandle?> Visit(uint target) => WalkBlade(BladePlaces.At(target), target: target);
+    private IEnumerable<ActionHandle?> Visit(uint target) => WalkBlade(BladePlaces.Approach(target), target: target);
 
     private IEnumerable<ActionHandle?> Through(uint portal, QuestPlace? entrance = null, uint drop = 0)
     {

@@ -27,4 +27,6 @@ Changes in training or specialization prompt another assessment. Buffs, equipmen
 
 ## Verification
 
-Look for `whispering-blade: level=` and per-stage entries beginning with `whispering-blade-` in the character's quest log and timers. The client tests cover selection, character binding, scripted hand-ins, server refusal, reward recovery and vendor checks. Real navigation, combat, rare drops and all reward transactions still need a live run. The routes and emotes use the local ACE World v0.9.296 data. Qwinnie's level target remains 126.
+Look for `whispering-blade: level=` and per-stage entries beginning with `whispering-blade-` in the character's quest log and timers. The client tests cover selection, character binding, scripted hand-ins, server refusal, reward recovery and vendor checks.
+
+Level-90 Dora verified the first stage in two live sessions on ACE World v0.9.296. She spent one key charge on the Torture Chamber Door and collected Eleonora's Heart. The first hand-in failed at street level. On retry she kept the Heart through resupply, skipped the dungeon and climbed to the landing in room `0x27EC010F`. Grand Mother took the Heart, gave her the Friend of Silyun Token and awarded 30,000 XP. The client saved `SilyunFlagged` and returned home. The later stages still need live tests. Qwinnie's level target remains 126.

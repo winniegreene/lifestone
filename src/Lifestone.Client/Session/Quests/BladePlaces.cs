@@ -4,6 +4,12 @@ namespace Lifestone.Client.Session.Quests;
 // use the terrain cell containing the instance. Portal drops are position type 2.
 internal static class BladePlaces
 {
+    // Grand Mother's outdoor spawn is on the upper balcony. Its ground projection
+    // ends under her. Enter the east stairwell and walk onto the landing first.
+    internal static QuestPlace Approach(uint wcid) => wcid == 28699
+        ? new(0x27EC010F, new(66.25f, 126.11f, 84f), "Grand Mother's landing")
+        : At(wcid);
+
     internal static QuestPlace At(uint wcid) => wcid switch
     {
         7291 => new(0x708F0015, new(50.48f, 98.02f, 239.94f), "Halls of Metos"),
