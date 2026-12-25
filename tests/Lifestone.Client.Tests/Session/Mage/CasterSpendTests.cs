@@ -352,7 +352,7 @@ public sealed class CasterSpendTests(ITestOutputHelper output)
         Assert.Contains("the best gain a million of the 3 in reach", d.Line, StringComparison.Ordinal);
         Assert.Contains(d.Others, o => o.StartsWith("'Fire Sceptre' 0x8000A919: in reach (", StringComparison.Ordinal) && o.EndsWith("but 'Piercing Sceptre' 0x800003C0 gains more for its experience (313.629 against 447.761 of her hour a million): not bought", StringComparison.Ordinal));
         Assert.Contains(d.Others, o => o.StartsWith("'Electric Sceptre' 0x80005AD5: as wielded 3.2 against the held 'Staff' 0x800020C5 3.17: gain +0.03 of her hour, not over the swap margin 0.1: no points bought", StringComparison.Ordinal));
-        Assert.Contains(d.Others, o => o.Contains("'Defence Sceptre' 0x80002222: ", StringComparison.Ordinal) && o.EndsWith("Magic Defense is not a skill her spend raises: no points bought", StringComparison.Ordinal));
+        Assert.Contains(d.Others, o => o.Contains("'Defence Sceptre' 0x80002222: ", StringComparison.Ordinal) && o.EndsWith("Magic Defense is not a skill the caster can request: no points bought", StringComparison.Ordinal));
 
         // The reach reads each rank from one allocation, its leftover to the shares: three ranks of 2,000 do not fit two allocations of 5,000, they fit three.
         Assert.Equal(1, CasterSpend.ReachedBy([2_000, 2_000, 2_000], [5_000, 5_000]));

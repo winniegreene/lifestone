@@ -58,11 +58,11 @@ public sealed record CantripPlan(IReadOnlySet<uint> Skills, string Source)
 {
     /// <summary>
     /// The mage's skill plan: War Magic (specialised at creation), the credit order the level-up credits train (<see cref="MageTemplate.ClimberCreationOrder"/> and, with the buff bot, <see cref="MageTemplate.ClimberCreationOrderWithBot"/>: Life Magic,
-    /// Creature Enchantment, Item Enchantment, Mana Conversion), the skills her experience raises (<see cref="MageTemplate.ClimberSpendSkills"/>) and the built mage's <see cref="MageTemplate.TrainedLater"/>: the same five skills. Alchemy
+    /// Creature Enchantment, Item Enchantment, Mana Conversion), her magic skills (<see cref="MageTemplate.ClimberMagicSkills"/>) and the built mage's <see cref="MageTemplate.TrainedLater"/>: the same five skills. Alchemy
     /// (<see cref="MageTemplate.ClimberCreditsOnNeed"/>, M6 14 D136) is trained only when a job needs it, so it is not planned: an Alchemy cantrip is useful once she holds it trained.
     /// </summary>
     public static CantripPlan Mage { get; } = new(
-        new HashSet<uint>([MageTemplate.WarMagic, .. MageTemplate.ClimberCreationOrder, .. MageTemplate.ClimberCreationOrderWithBot, .. MageTemplate.ClimberSpendSkills, .. MageTemplate.TrainedLater]),
+        new HashSet<uint>([MageTemplate.WarMagic, .. MageTemplate.ClimberCreationOrder, .. MageTemplate.ClimberCreationOrderWithBot, .. MageTemplate.ClimberMagicSkills, .. MageTemplate.TrainedLater]),
         "the mage's skill plan (War Magic, the credit order, the experience's skills)");
 
     /// <summary>No plan: only what she holds now counts.</summary>

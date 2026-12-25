@@ -56,10 +56,10 @@ public sealed class XpSpendAccountTests(ITestOutputHelper output)
     // ------------------------------------------------------------------------------------------------ the named list
 
     [Fact]
-    public void The_named_list_is_the_five_magic_skills_four_attributes_and_the_three_vitals()
+    public void The_named_list_includes_the_five_magic_skills_and_both_defenses()
     {
-        Assert.Equal([MageTemplate.WarMagic, MageTemplate.LifeMagic, MageTemplate.ItemEnchantment, MageTemplate.ManaConversion, MageTemplate.CreatureEnchantment], MageTemplate.ClimberSpendSkills);
-        foreach (var id in new[] { MageTemplate.Jump, MageTemplate.MagicDefense, MageTemplate.ArcaneLore, MageTemplate.Run, MageTemplate.Loyalty, MageTemplate.Salvaging, MageTemplate.MeleeDefense, MageTemplate.Alchemy })
+        Assert.Equal([MageTemplate.WarMagic, MageTemplate.LifeMagic, MageTemplate.ItemEnchantment, MageTemplate.ManaConversion, MageTemplate.CreatureEnchantment, MageTemplate.MeleeDefense, MageTemplate.MagicDefense], MageTemplate.ClimberSpendSkills);
+        foreach (var id in new[] { MageTemplate.Jump, MageTemplate.ArcaneLore, MageTemplate.Run, MageTemplate.Loyalty, MageTemplate.Salvaging, MageTemplate.Alchemy })
         {
             Assert.False(MageTemplate.OnClimberList(S, id), MageTemplate.SkillName(id));
         }
@@ -105,9 +105,9 @@ public sealed class XpSpendAccountTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_plan_that_lists_Jump_and_Magic_Defense_raises_neither_for_the_ladders_character_and_names_each_once()
+    public void A_plan_that_lists_Jump_and_Magic_Defense_raises_only_the_allowed_defense()
     {
-        // The ladder binds her but the plan is the D19 split's (followLevel off): it lists Coordination, Quickness, Melee Defense and the six skills the heritage trains. The spend raises none of them, whatever the plan says.
+        // The ladder binds her but the plan is the D19 split's (followLevel off): it lists Coordination, Quickness, Melee Defense and the six skills the heritage trains. Only the two defenses are on the skill list among those.
         var h = new ActionHarness();
         h.Present();
         var server = Winnie(h, total: 60_000, available: 60_000, level: 10, untrained: []);
@@ -117,8 +117,9 @@ public sealed class XpSpendAccountTests(ITestOutputHelper output)
         Assert.Contains(rule.Plan!.Targets, t => t.Kind == S && t.Id == MageTemplate.Jump && t.Ranks > 0);
         Assert.NotEmpty(server.Raised);
         Assert.All(server.Raised, r => Assert.True(MageTemplate.OnClimberList(r.Kind, r.Id), $"{r.Kind} {r.Id}"));
-        Assert.Equal(9, rule.OffListed); // Coordination, Quickness, Melee Defense, Arcane Lore, Magic Defense, Jump, Run, Loyalty, Salvaging
-        foreach (var name in new[] { "Jump", "Magic Defense", "Arcane Lore", "Run", "Coordination", "Quickness" })
+        Assert.True(Raised(server, S, MageTemplate.MagicDefense) > 0);
+        Assert.Equal(7, rule.OffListed); // Coordination, Quickness, Arcane Lore, Jump, Run, Loyalty, Salvaging
+        foreach (var name in new[] { "Jump", "Arcane Lore", "Run", "Coordination", "Quickness" })
         {
             Assert.Equal(1, h.Log.Lines.Count(l => l.Contains($"xp: not on the list: {name}: ", StringComparison.Ordinal)));
         }
@@ -211,7 +212,7 @@ public sealed class XpSpendAccountTests(ITestOutputHelper output)
         Assert.Equal(
             "shares: allocation=4000 spent=2724 banked=1276 earned=10000 caps=health<=5%,attribute<=10% | Strength 0 0.0% run 0.0%/10% | Endurance 0 0.0% run 12.1%/5% over | Coordination 0 0.0% run 0.0%/10% | Quickness 0 0.0% run 0.0%/10% | Focus 330 8.3% run 3.3%/10% | "
             + "Self 330 8.3% run 3.3%/10% | Max Health 146 3.7% run 1.5%/5% | Max Stamina 365 9.1% run 3.7% | Max Mana 365 9.1% run 3.7% | War Magic 414 10.4% run 52.0% | Life Magic 368 9.2% run 3.7% | Item Enchantment 0 0.0% run 0.0% | Mana Conversion 406 10.2% run 4.1% | "
-            + "Creature Enchantment 0 0.0% run 0.0% | other skills 0 0.0% run 0.0% | groups: attributes 660 16.5% run 18.7%; listed skills 1188 29.7% run 59.7% | banked 1276: every rank the caps allow is bought: held to the next allocation: Max Health, Focus, Self",
+            + "Creature Enchantment 0 0.0% run 0.0% | Melee Defense untrained | Magic Defense 0 0.0% run 0.0% | other skills 0 0.0% run 0.0% | groups: attributes 660 16.5% run 18.7%; listed skills 1188 29.7% run 59.7% | banked 1276: every rank the caps allow is bought: held to the next allocation: Max Health, Focus, Self",
             rule.SharesNote); // the line's whole form, pinned once
         Assert.Contains(h.Log.Lines, l => l.EndsWith("xp: " + rule.SharesNote, StringComparison.Ordinal));
         Assert.Equal((XpSpendEnd.PlanReached, 1_276L), (rule.End, rule.Banked)); // banked, not spent on a rank off the plan: the pool covers 22 ranks of Jump
@@ -397,6 +398,40 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
     private static readonly uint[] Untrained = [MageTemplate.ManaConversion, MageTemplate.MeleeDefense];
 
     [RequiresDatsFact]
+    public void Defenses_share_the_enchantment_budget_once_trained_without_changing_the_spell_path()
+    {
+        var table = XpTableData.Load(fixture.Dats);
+        var total = table.XpForLevel(94);
+        SpendingPlan Plan(uint[] untrained, SkillPush[]? push = null) =>
+            MageSpendingPlanner.Compute(table, total, untrained, MageShares.Climber, MageBuild.Traditional, push: push, cap: LadderLoader.WarMage.StatCap);
+        static int Ranks(SpendingPlan plan, uint skill) => plan.Targets.Where(t => t.Kind == S && t.Id == skill).Max(t => t.Ranks);
+
+        var spells = Plan([MageTemplate.MeleeDefense, MageTemplate.MagicDefense]);
+        var early = Plan([MageTemplate.MeleeDefense]);
+        Assert.DoesNotContain(early.Targets, t => t.Kind == S && t.Id == MageTemplate.MeleeDefense);
+        var both = Plan([]);
+        foreach (var plan in new[] { early, both })
+        {
+            foreach (var skill in new[] { MageTemplate.WarMagic, MageTemplate.LifeMagic, MageTemplate.ManaConversion })
+            {
+                Assert.Equal(Ranks(spells, skill), Ranks(plan, skill));
+            }
+
+            var shared = plan.Targets.Where(t => t.Kind == S && t.Id is MageTemplate.MeleeDefense or MageTemplate.MagicDefense or MageTemplate.CreatureEnchantment or MageTemplate.ItemEnchantment).ToArray();
+            Assert.Equal(plan == early ? 3 : 4, shared.Length);
+            Assert.All(shared, t => Assert.False(t.Specialized));
+            Assert.True(shared.Min(t => t.Ranks) > 0);
+            Assert.InRange(shared.Max(t => t.Ranks) - shared.Min(t => t.Ranks), 0, 1);
+            Assert.Equal(total, (ulong)plan.Targets.Sum(t => (long)t.XpList(table)[t.Ranks]) + plan.Remainder);
+        }
+
+        var goal = Ranks(both, MageTemplate.ItemEnchantment) + 2;
+        var pushed = Plan([], [new SkillPush(MageTemplate.ItemEnchantment, goal, "required buff")]);
+        Assert.Equal(goal, Ranks(pushed, MageTemplate.ItemEnchantment));
+        Assert.Equal(total, (ulong)pushed.Targets.GroupBy(t => (t.Kind, t.Id)).Sum(g => g.Max(t => (long)t.XpList(table)[t.Ranks])) + pushed.Remainder);
+    }
+
+    [RequiresDatsFact]
     public void The_level_79_refund_and_banked_XP_fund_trained_Melee_Defense_at_80()
     {
         // The 79 snapshot, after the proposed Alchemy refund. Carry the measured XP gain
@@ -446,6 +481,66 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.True(melee.Experience >= SkillFloor.FloorXp(493_060_656));
         Assert.Equal(SkillRules.SpecializedClass, server.ClassOf(S, MageTemplate.LifeMagic));
         Assert.Equal(1u, server.ClassOf(S, MageTemplate.Alchemy));
+    }
+
+    [RequiresDatsFact]
+    public void The_level_93_save_catches_up_both_defenses_before_buying_more_enchantments()
+    {
+        // Candidate 2, Qwinnie at 93. Project two level-ups without new gear or spell requests.
+        var table = XpTableData.Load(fixture.Dats);
+        var settings = Lifestone.Client.Session.Autopilot.AutopilotSettingsFile.Sprint();
+        static int Rank(StatTarget t) => (t.Kind, t.Id) switch
+        {
+            (A, MageTemplate.Strength) => 137,
+            (A, MageTemplate.Endurance) => 135,
+            (A, MageTemplate.Coordination or MageTemplate.Quickness) => 126,
+            (A, MageTemplate.Focus) => 143,
+            (A, MageTemplate.Self) => 142,
+            (V, MageTemplate.MaxHealth) => 140,
+            (V, MageTemplate.MaxStamina) => 135,
+            (V, MageTemplate.MaxMana) => 148,
+            (S, MageTemplate.WarMagic or MageTemplate.LifeMagic) => 185,
+            (S, MageTemplate.CreatureEnchantment) => 159,
+            (S, MageTemplate.ItemEnchantment) => 158,
+            (S, MageTemplate.MeleeDefense) => 120,
+            (S, MageTemplate.MagicDefense) => 141,
+            (S, MageTemplate.ArcaneLore) => 146,
+            (S, MageTemplate.ManaConversion) => 144,
+            (S, MageTemplate.Run) => 130,
+            (S, MageTemplate.Loyalty) => 137,
+            (S, MageTemplate.Jump or MageTemplate.Salvaging) => 119,
+            _ => throw new ArgumentOutOfRangeException(nameof(t)),
+        };
+
+        Server Level(int level, long available, Func<StatTarget, int> ranks)
+        {
+            var h = new ActionHarness();
+            h.Present();
+            var server = new Server(h, table.XpForLevel(level), available, start: t => (ranks(t), false), table: table,
+                ints: new Dictionary<uint, int> { [PlayerQualities.LevelProperty] = level },
+                classOf: t => t.Id is MageTemplate.WarMagic or MageTemplate.LifeMagic ? 3u : 2u,
+                attributeStart: id => id is MageTemplate.Strength or MageTemplate.Coordination or MageTemplate.Quickness ? 10u : 100u);
+            h.State.Policy = CharacterPolicy.Of(settings);
+            h.State.OwnerFigures = OwnerFigures.Of(settings);
+            h.State.Self.Qualities.Skills.Remove(Server.Healing);
+            var spend = new LevelUpSpend(table, [], null, h.R.Log);
+            spend.Begin(new View(h));
+            XpSpendRuleTests.Frames(h, server, spend.Tick);
+            Assert.True(spend.Done);
+            Assert.Null(spend.Failure);
+            output.WriteLine(h.Log.Lines.Last(l => l.Contains("xp: shares:", StringComparison.Ordinal)));
+            Assert.True(Raised(server, S, MageTemplate.MeleeDefense) > 0);
+            Assert.Equal(0, Raised(server, S, MageTemplate.ItemEnchantment));
+            Assert.Equal(0, Raised(server, S, MageTemplate.CreatureEnchantment));
+            Assert.Equal(available, spend.SpentXp + server.Available);
+            return server;
+        }
+
+        var first = Level(94, 21_561_023 + (long)table.XpForLevel(94) - 1_046_196_326, Rank);
+        Assert.Equal(0, Raised(first, S, MageTemplate.MagicDefense)); // Melee is still behind.
+        var second = Level(95, first.Available + (long)(table.XpForLevel(95) - table.XpForLevel(94)), t => (int)first.RanksOf(t.Kind, t.Id));
+        Assert.True(Raised(second, S, MageTemplate.MagicDefense) > 0);
+        Assert.InRange(Math.Abs((int)second.RanksOf(S, MageTemplate.MeleeDefense) - second.RanksOf(S, MageTemplate.MagicDefense)), 0, 1);
     }
 
     private (ActionHarness H, Server Server, XpSpendRule Rule) Replay(XpTableData table, Func<bool>? standingBot, bool cover = false)
@@ -521,7 +616,7 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
     private static long Raised(Server server, MageStatKind kind, uint id) => server.Raised.Where(r => r.Kind == kind && r.Id == id).Sum(r => (long)r.Xp);
 
     [RequiresDatsFact]
-    public void The_allocation_of_2026_11_11_replayed_goes_to_her_magic_and_nothing_to_Jump_or_Magic_Defense()
+    public void The_allocation_of_2026_11_11_replayed_catches_up_Magic_Defense_without_raising_Jump()
     {
         var table = XpTableData.Load(fixture.Dats);
         Assert.Equal(164_873, Measured.Sum(m => m.Xp)); // the run's "spent_xp=164873"
@@ -533,21 +628,22 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.Null(rule.Failure);
         // Nothing off the list, and nothing to a stat already over its share of the 1,835,455 earned (Endurance 8.6% and Max Health 6.0% against 5%); Focus and Self hold more than the plan asks at this total (8.6% each).
         Assert.All(server.Raised, r => Assert.True(MageTemplate.OnClimberList(r.Kind, r.Id), $"{r.Kind} {r.Id}"));
-        Assert.Equal((0, 0, 0, 0, 0, 0), (Raised(server, S, MageTemplate.Jump), Raised(server, S, MageTemplate.MagicDefense), Raised(server, S, MageTemplate.ArcaneLore), Raised(server, S, MageTemplate.Run), Raised(server, A, MageTemplate.Coordination), Raised(server, A, MageTemplate.Quickness)));
+        Assert.Equal((0, 0, 0, 0, 0), (Raised(server, S, MageTemplate.Jump), Raised(server, S, MageTemplate.ArcaneLore), Raised(server, S, MageTemplate.Run), Raised(server, A, MageTemplate.Coordination), Raised(server, A, MageTemplate.Quickness)));
         Assert.Equal((0, 0, 0, 0), (Raised(server, A, MageTemplate.Endurance), Raised(server, V, MageTemplate.MaxHealth), Raised(server, A, MageTemplate.Focus), Raised(server, A, MageTemplate.Self)));
         // The Strength floor's one rank (9,417 on 9,300 is 101%): 4.69% of the allocation, 7.6% of the experience earned with it.
         Assert.Equal(8_032, Raised(server, A, MageTemplate.Strength));
-        // The magic skills: 153,336 of the 171,369 (89.5%), against the 42,595 (24.9%) the old rules gave the same four. What she had spent on the stats no share splits (Strength over its floor, Coordination, Quickness, Arcane Lore,
-        // Run, Magic Defense, Jump) is off the shares' total, so the four aim at what the total pays and Item Enchantment, last of them, is bought with the others.
-        Assert.Equal((34_961, 34_961, 48_391, 35_023), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
-        Assert.Equal(7_284, Raised(server, V, MageTemplate.MaxStamina));
-        Assert.Equal((168_652L, 2_717L), (rule.SpentXp, rule.Banked));
+        // War and Life keep their original purchases. Both enchantments are already above the new
+        // target, so Magic Defense gets the remaining affordable ranks. Melee is untrained at 22.
+        Assert.Equal((34_961, 34_961, 0, 0), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
+        Assert.Equal(92_992, Raised(server, S, MageTemplate.MagicDefense));
+        Assert.Equal(0, Raised(server, S, MageTemplate.MeleeDefense));
+        Assert.Equal((170_946L, 423L), (rule.SpentXp, rule.Banked));
         Assert.Contains("| Endurance 0 0.0% run 8.6%/5% over |", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("| Max Health 0 0.0% run 6.0%/5% over |", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("| Strength 8032 4.7% run 7.6%/10% |", rule.SharesNote, StringComparison.Ordinal);
-        Assert.Contains("| other skills (Arcane Lore, Magic Defense, Jump, Run, Loyalty, Salvaging) 0 0.0% run 2.0% |", rule.SharesNote, StringComparison.Ordinal);
-        Assert.Contains("groups: attributes 8032 4.7% run 34.8%; listed skills 153336 89.5% run 43.8%", rule.SharesNote, StringComparison.Ordinal);
-        Assert.EndsWith("banked 2717: no rule's next rank fits: the cheapest is Max Mana 64 -> 65 for 11,444", rule.SharesNote, StringComparison.Ordinal);
+        Assert.Contains("| Melee Defense untrained | Magic Defense 92992 54.3% run 5.3% | other skills (Arcane Lore, Jump, Run, Loyalty, Salvaging) 0 0.0% run 1.8% |", rule.SharesNote, StringComparison.Ordinal);
+        Assert.Contains("groups: attributes 8032 4.7% run 34.8%; listed skills 162914 95.1% run 44.5%", rule.SharesNote, StringComparison.Ordinal);
+        Assert.EndsWith("banked 423: no rule's next rank fits: the cheapest is Max Stamina 45 -> 46 for 3,541", rule.SharesNote, StringComparison.Ordinal);
         Assert.Contains("cap: health: the floor wants base health 390 on the rung cave and the cap allows 89 (301 short)", Assert.Single(rule.CapConflicts), StringComparison.Ordinal);
         Assert.Empty(rule.Held);
         Assert.Equal(0, rule.OffListed); // her split lists none: the list's check found nothing to stop
@@ -576,10 +672,10 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
 
             if (level is 5 or 10 or 22 or 40 or 80 or 126)
             {
-                output.WriteLine(string.Create(c, $"level {level}: the four magic skills {100.0 * magic / total:0.0}% of {total:N0}; unspent {plan.Remainder:N0}"));
+                output.WriteLine(string.Create(c, $"level {level}: the magic and defense skills {100.0 * magic / total:0.0}% of {total:N0}; unspent {plan.Remainder:N0}"));
             }
 
-            Assert.True(level < 5 || magic * 100 >= total * 45, string.Create(c, $"level {level}: the four magic skills hold {100.0 * magic / total:0.0}% of the experience earned")); // from level 5 at least 45% of all she has earned
+            Assert.True(level < 5 || magic * 100 >= total * 45, string.Create(c, $"level {level}: the magic and defense skills hold {100.0 * magic / total:0.0}% of the experience earned")); // from level 5 at least 45% of all she has earned
         }
     }
 
@@ -599,9 +695,9 @@ public sealed class XpSpendReplayDatTests(DatSetFixture fixture, ITestOutputHelp
         Assert.EndsWith(": carried, no floor rank to buy", rule.StrengthNote, StringComparison.Ordinal);
         Assert.Equal(0, Raised(server, A, MageTemplate.Strength));
         Assert.All(server.Raised, r => Assert.True(r.Kind == S ? MageTemplate.ClimberSpendSkills.Contains(r.Id) : r.Kind == V, $"{r.Kind} {r.Id}")); // no attribute at all: the magic skills and the vitals her split names
-        // 153,336 (89.5% of the allocation) to the magic skills, each to the target the total pays once what she spent off the shares is taken off it: Item Enchantment, last of the four, is no longer left with nothing.
-        Assert.Equal((34_961, 34_961, 48_391, 35_023), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
-        Assert.Equal((3_541, 11_444, 168_321L, 3_048L), (Raised(server, V, MageTemplate.MaxStamina), Raised(server, V, MageTemplate.MaxMana), rule.SpentXp, rule.Banked));
-        Assert.Contains("groups: attributes 0 0.0% run 34.4%; listed skills 153336 89.5% run 43.8%", rule.SharesNote, StringComparison.Ordinal);
+        Assert.Equal((34_961, 34_961, 0, 0), (Raised(server, S, MageTemplate.WarMagic), Raised(server, S, MageTemplate.LifeMagic), Raised(server, S, MageTemplate.CreatureEnchantment), Raised(server, S, MageTemplate.ItemEnchantment)));
+        Assert.Equal(99_013, Raised(server, S, MageTemplate.MagicDefense));
+        Assert.Equal((168_935L, 2_434L), (rule.SpentXp, rule.Banked));
+        Assert.Contains("groups: attributes 0 0.0% run 34.4%; listed skills 168935 98.6% run 44.9%", rule.SharesNote, StringComparison.Ordinal);
     }
 }

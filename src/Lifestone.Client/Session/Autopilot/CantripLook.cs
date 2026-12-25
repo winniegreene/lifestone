@@ -84,14 +84,14 @@ public sealed class CantripLook
 
     /// <summary>
     /// The verdicts that make a piece worth a look: a basic attribute, or a skill she holds trained or specialised that she uses, which is a skill her experience raises
-    /// (<see cref="MageTemplate.ClimberSpendSkills"/>: War, Life, Creature and Item Magic and Mana Conversion). A trained skill she does not raise (Loyalty, Run, Magic Defense) is not looked at.
+    /// (<see cref="MageTemplate.ClimberMagicSkills"/>: War, Life, Creature and Item Magic and Mana Conversion). This check only covers magic skills.
     /// </summary>
     /// <param name="verdict">The verdict.</param>
     /// <param name="statOf">A spell's row of the spell table; null: <see cref="AceCantripStatMods.Of"/>.</param>
     public static bool IsIdeal(CantripVerdict verdict, Func<uint, CantripStatMod?>? statOf = null) => verdict.Use switch
     {
         CantripUse.Attribute => true,
-        CantripUse.Specialised or CantripUse.Trained => (statOf ?? AceCantripStatMods.Of)(verdict.SpellId) is { IsSkill: true } row && MageTemplate.ClimberSpendSkills.Contains(row.Key),
+        CantripUse.Specialised or CantripUse.Trained => (statOf ?? AceCantripStatMods.Of)(verdict.SpellId) is { IsSkill: true } row && MageTemplate.ClimberMagicSkills.Contains(row.Key),
         _ => false,
     };
 

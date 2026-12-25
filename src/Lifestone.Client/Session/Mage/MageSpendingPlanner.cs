@@ -125,13 +125,13 @@ public sealed record MageShares(string Name, IReadOnlyList<int> MagicPercents, I
     /// <summary>
     /// The ladder character's split, used wherever her <see cref="StatCap"/> is. The owner's standing rule for the
     /// climber: Health and Endurance about 5% of the experience earned each, no attribute over 10%, the rest to her
-    /// magic skills. 55% goes to the magic skills she has trained (War Magic, Life Magic, Item Enchantment, Creature
-    /// Enchantment once trained), 20% to Focus and Self (each bound by the 10% line), 5% to Mana Conversion once
+    /// main skills. 55% funds War Magic, Life Magic and the two enchantments. The enchantment portion is shared
+    /// equally with trained Melee Defense and Magic Defense after required spell ranks. 20% goes to Focus and Self (each bound by the 10% line), 5% to Mana Conversion once
     /// trained and 5% to Max Mana. The other 15% is in three equal shares: Endurance, Max Health (each bound by the 5%
     /// aim, floor and share together) and Max Stamina (the stamina-to-mana dance's supply, D88 and D114). What a share
     /// cannot spend goes to the magic skills and Max Mana (D112), never down the pool.
     /// <para><b>Left out, each by name</b> (weight 0: the plan never lists it, so it is never raised). Strength and Coordination: no share; Strength is bought by its floor when the measured burden asks (<see cref="StrengthFloor"/>), and both, as every attribute, to the
-    /// every-attribute floor (<see cref="AttributeFloor"/>, the owner's ruling of 2026-11-23). Quickness and Run: no share; they are bought by the walking minutes an hour a rank saves, against the same experience on her magic skills (<see cref="RunSpend"/>, through <c>beforeShares</c>), and Quickness to the every-attribute floor. Jump: no rule of hers jumps. Magic Defense: the tuskers do not cast. Arcane Lore: no share; it is bought
+    /// every-attribute floor (<see cref="AttributeFloor"/>, the owner's ruling of 2026-11-23). Quickness and Run: no share; they are bought by the walking minutes an hour a rank saves, against the same experience on her magic skills (<see cref="RunSpend"/>, through <c>beforeShares</c>), and Quickness to the every-attribute floor. Jump: no rule of hers jumps. Arcane Lore: no share; it is bought
     /// only toward a piece she holds whose spells her lore alone keeps off, when the piece's gain pays for the experience (<see cref="LoreSpend"/>, through <see cref="MageSpendingPlanner.Compute"/>'s <c>beforeShares</c>). Loyalty and Salvaging: as the dance split (D126 b).
     /// Every skill left out here that she holds trained is still raised to the every-skill floor (<see cref="SkillFloor"/>, the owner's ruling of 2026-11-24).</para>
     /// </summary>
@@ -144,6 +144,8 @@ public sealed record MageShares(string Name, IReadOnlyList<int> MagicPercents, I
             [(MageStatKind.Attribute, MageTemplate.Coordination)] = 0,
             [(MageStatKind.Attribute, MageTemplate.Quickness)] = 0,
             [(MageStatKind.Skill, MageTemplate.ArcaneLore)] = 0,
+            // Both defenses are paid with the enchantments, never a second time from the pool.
+            [(MageStatKind.Skill, MageTemplate.MeleeDefense)] = 0,
             [(MageStatKind.Skill, MageTemplate.MagicDefense)] = 0,
             [(MageStatKind.Skill, MageTemplate.Jump)] = 0,
             [(MageStatKind.Skill, MageTemplate.Run)] = 0,
@@ -218,6 +220,9 @@ public sealed record SpendingPlan(IReadOnlyList<StatTarget> Targets, ulong Total
 
     /// <summary>When set, the total XP available for whole Loyalty ranks in place of its ordinary floor.</summary>
     public ulong? LoyaltyBudget { get; init; }
+
+    /// <summary>Contiguous ordinary targets that the live spend buys in order of current XP.</summary>
+    internal (int Start, int Count) BalancedSkills { get; init; }
 }
 
 
@@ -284,7 +289,7 @@ public static class MageSpendingPlanner
     /// <param name="totalXp">The experience to split.</param>
     /// <param name="untrained">Skills the credits of a lower level could not train (<see cref="MageTemplate.PlanAt"/>); they get no ranks and their share rolls on to the next. Null or empty: every skill of the plan is bought (level 126).</param>
     /// <param name="shares">The shares (<see cref="MageShares"/>); null: <see cref="MageShares.D19"/>.</param>
-    /// <param name="build">The mage planned. <see cref="MageBuild.Gate126"/> (the default): War Magic and Melee Defense specialised. <see cref="MageBuild.Traditional"/>: no Melee Defense (the pool is shared over the stats that remain by the same rule) and Life Magic specialised (its ranks priced by the specialised list), War Magic as before.</param>
+    /// <param name="build">The mage planned. <see cref="MageBuild.Gate126"/> (the default): War Magic and Melee Defense specialised. <see cref="MageBuild.Traditional"/>: no specialised Melee Defense in the pool (for a climber, include Melee Defense in <paramref name="untrained"/> until trained) and Life Magic specialised (its ranks priced by the specialised list), War Magic as before.</param>
     /// <param name="strengthFloorRanks">The Strength ranks bought BEFORE the shares (<see cref="StrengthFloor.Ranks"/>: the ranks whose capacity carries the measured burden under the ground's line), listed first as a
     /// <see cref="StatTarget.Floor"/> target; the shares then split what the floor leaves, and Strength's own pool share buys on from the floor's rank. 0 (the default): no floor. A floor the total cannot pay is
     /// bought as far as it goes.</param>
@@ -471,10 +476,14 @@ public static class MageSpendingPlanner
             pool.Insert(0, target); // D126 (b): the capped stat first in the pool, so what its cap leaves rolls on to the stats after it, not into the remainder
         }
 
+        StatTarget[] defenses = split == MageShares.Climber
+            ? [.. new[] { Skill(MageTemplate.MeleeDefense, build == MageBuild.Gate126), Skill(MageTemplate.MagicDefense, false) }
+                .Where(t => !left.Contains(t.Id))]
+            : [];
         ulong outside = 0;
         if (spentByStat is not null)
         {
-            var shared = magic.SelectMany(g => g).Concat(pool).Select(t => (t.Kind, t.Id)).ToHashSet();
+            var shared = magic.SelectMany(g => g).Concat(pool).Concat(defenses).Select(t => (t.Kind, t.Id)).ToHashSet();
             foreach (var (stat, xp) in spentByStat)
             {
                 if (shared.Contains(stat))
@@ -629,8 +638,78 @@ public static class MageSpendingPlanner
             }
         }
 
+        // Keep the War and Life targets (including cap carryover) that the ladder's spell projections use.
+        // Reassign only the enchantment portion, including floor XP in each skill's lifetime balance.
+        (int Start, int Count) balanced = default;
+        if (defenses.Length > 0)
+        {
+            var group = new List<StatTarget>();
+            ulong budget = 0;
+            var end = sharesFrom + magic[0].Length;
+            for (var i = end - 1; i >= sharesFrom; i--)
+            {
+                var t = targets[i];
+                if (t.Id is not (MageTemplate.CreatureEnchantment or MageTemplate.ItemEnchantment)) continue;
+
+                var floor = Planned(t);
+                var requested = push?.Where(p => p.Skill == t.Id).Select(p => p.Ranks).DefaultIfEmpty().Max() ?? 0;
+                var keep = Math.Min(t.Ranks, Math.Max(floor, requested));
+                budget += t.XpToReach(table, keep);
+                group.Add(t with { Ranks = keep });
+                if (keep > floor)
+                {
+                    targets[i] = t with { Ranks = keep }; // only explicit pushes precede ordinary raises
+                }
+                else
+                {
+                    targets.RemoveAt(i);
+                    end--;
+                }
+            }
+
+            group.AddRange(defenses.Select(t => t with { Ranks = Planned(t) }));
+            spent -= BalanceSkills(table, group, budget);
+            targets.InsertRange(end, group);
+            balanced = (end, group.Count);
+        }
+
         var total = totalXp + floorXp + healthXp + firstXp + attributeFloorXp + skillFloorXp + outside;
-        return new SpendingPlan(targets, total, spent, total - spent) { AttributeFloors = attributeFloors, AttributeFloorXp = floorEach, SkillFloors = skillFloors, SkillFloorXp = skillEach, LoyaltyBudget = loyaltyBudget };
+        return new SpendingPlan(targets, total, spent, total - spent) { BalancedSkills = balanced, AttributeFloors = attributeFloors, AttributeFloorXp = floorEach, SkillFloors = skillFloors, SkillFloorXp = skillEach, LoyaltyBudget = loyaltyBudget };
+    }
+
+    // Compare cumulative XP, since a specialised rank and a trained rank have different prices.
+    private static ulong BalanceSkills(XpTableData table, List<StatTarget> skills, ulong budget)
+    {
+        var ranks = skills.Select(t => t.Ranks).ToArray();
+        while (budget > 0)
+        {
+            var best = -1;
+            var lowest = uint.MaxValue;
+            ulong price = 0;
+            for (var i = 0; i < skills.Count; i++)
+            {
+                var skill = skills[i];
+                var list = skill.XpList(table);
+                var rank = ranks[i];
+                if (rank + 1 >= list.Count || list[rank] >= lowest) continue;
+                var cost = list[rank + 1] - (ulong)list[rank];
+                if (cost > budget) continue;
+                best = i;
+                lowest = list[rank];
+                price = cost;
+            }
+
+            if (best < 0) break;
+            budget -= price;
+            ranks[best]++;
+        }
+
+        for (var i = 0; i < skills.Count; i++)
+        {
+            skills[i] = skills[i] with { Ranks = ranks[i] };
+        }
+
+        return budget;
     }
 
     private static StatTarget Skill(uint id, bool specialized) => new(MageStatKind.Skill, id, MageTemplate.SkillName(id), specialized, 0);

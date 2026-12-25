@@ -44,7 +44,7 @@ public enum XpSpendEnd
 /// <see cref="Fields"/> (<c>spent_xp=&lt;sum&gt; raises=&lt;n&gt;</c>).
 /// </summary>
 /// <remarks>
-/// <para><b>The order.</b> The planner (<see cref="MageSpendingPlanner.Compute"/>) turns an amount of experience into target ranks, listed in its order: the four magic skills, Focus and Self, Mana Conversion, Max Mana, then the
+/// <para><b>The order.</b> The planner (<see cref="MageSpendingPlanner.Compute"/>) turns an amount of experience into target ranks, listed in its order: the magic schools and eligible defenses, Focus and Self, Mana Conversion, Max Mana, then the
 /// pool of the rest. The rule computes the plan for <i>all</i> the experience the character has earned (<c>TotalExperience</c>: what is spent on stats plus the unassigned pool; ACE spends only the available part), so the
 /// plan is the character as the planner would have built it from nothing. Walking the plan in its order, the first stat whose ranks are under its target is the one raised next, by one rank, for exactly that rank's
 /// cost (the rank's cumulative XpTable entry less the experience already spent on it). The price list is the stat's own class (a specialised skill's list prices a specialised skill). A stat whose next rank the pool does not
@@ -61,7 +61,7 @@ public enum XpSpendEnd
 /// <para><b>Never off the plan.</b> Only a stat the plan lists with ranks above the character's is raised. A stat the planner does not raise is never touched. A skill the plan lists but the character holds untrained
 /// (or does not have), and a stat at its rank cap, are skipped and counted (<see cref="Skipped"/>, <see cref="FirstSkip"/>): ACE tells no refusal for an untrained skill's raise, so it is not sent.</para>
 /// <para><b>The account (M6 item 14; the owner's standing rule, D112).</b> For the ladder's character the owner's caps are hard rules of the spend, not only of the plan: Max Health and Endurance about 5% of the experience earned each, no attribute over 10%, the rest to
-/// the magic skills of the named list (<see cref="MageTemplate.OnClimberList"/>: a stat off it is never raised, whatever a plan lists). Every raise of a bound stat is checked twice (<see cref="Account"/>): against its running share of all the experience earned, and
+/// the skills of the named list (<see cref="MageTemplate.OnClimberList"/>: a stat off it is never raised, whatever a plan lists). Every raise of a bound stat is checked twice (<see cref="Account"/>): against its running share of all the experience earned, and
 /// against the same percent of this allocation (the unassigned experience the first call found; a call that follows a raise-cap end goes on with the same allocation), so no allocation catches a stat up to its cap in one go. <b>Floors against caps:</b> the cap wins.
 /// The Strength floor is cut to the 10% line and the health floor to 5% a stat, a floor the account holds does not make the pool wait, and a floor that wants more than its cap allows is said once by name (<c>xp: cap:</c>, <see cref="CapConflicts"/>). The one
 /// exception is a load she cannot run under (<see cref="StrengthFloor.CannotRun"/>): the least Strength that cures it (<see cref="StrengthFloor.CureWant"/>) is bought over both checks and named at every call (<c>xp: cure:</c>). What no rule's next rank takes stays
@@ -480,11 +480,13 @@ public sealed class XpSpendRule
         var pushes = PushOf(q);
         IReadOnlyList<StatTarget>? first = null;
         var spentByStat = SpentByStat(q);
+        var candidates = cap is null ? MageTemplate.TrainedLater : MageTemplate.ClimberSpendSkills;
+        var untrained = candidates.Where(id => !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < HeadlessCharacter.TrainedSkill).ToArray();
         var skillFloor = _everySkill && cap is not null ? TrainedSkills(q) : null;
         SpendingPlan Compute(IReadOnlyList<SkillPush> push) => MageSpendingPlanner.Compute(
             _table,
             (ulong)Math.Max(0, q.TotalExperience),
-            [.. MageTemplate.TrainedLater.Where(id => !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < HeadlessCharacter.TrainedSkill)],
+            untrained,
             MageTemplate.SharesFor(q.Level, cap is not null), // M6 item 14: the ladder's character spends by her own split (MageShares.Climber: the named list), every other mage as before
             q.TryGetSkill(MageTemplate.MeleeDefense, out var melee) && melee.AdvancementClass >= SkillRules.SpecializedClass ? MageBuild.Gate126 : MageBuild.Traditional,
             floor,
@@ -967,6 +969,17 @@ public sealed class XpSpendRule
         PlanReached,
     }
 
+    // Recheck after each confirmed rank. A small allocation should bring up the least funded skill
+    // first, even when it cannot buy the whole plan. Floors and explicit spell requests keep priority.
+    private static IEnumerable<StatTarget> SpendOrder(SpendingPlan plan, PlayerQualities q)
+    {
+        var (start, count) = plan.BalancedSkills;
+        if (count == 0) return plan.Targets;
+        var skills = plan.Targets.Skip(start).Take(count)
+            .OrderBy(t => q.TryGetSkill(t.Id, out var skill) ? skill.Experience : uint.MaxValue);
+        return plan.Targets.Take(start).Concat(skills).Concat(plan.Targets.Skip(start + count));
+    }
+
     /// <summary>
     /// The first stat of the plan, in its order, whose ranks are under its target, that can be raised and whose next rank the pool covers: that rank's price. Skips (and counts) a stat that cannot be raised, and names (once)
     /// a stat the pool does not cover, going on down the order. The cheapest next rank of the stats not covered is kept for <see cref="PoolNote"/>.
@@ -976,7 +989,7 @@ public sealed class XpSpendRule
         var pool = q.AvailableExperience;
         var under = 0;
         _cheapest = null;
-        foreach (var t in _plan!.Targets)
+        foreach (var t in SpendOrder(_plan!, q))
         {
             if (!Read(q, t, out ranks, out var spent, out var list, out var why))
             {

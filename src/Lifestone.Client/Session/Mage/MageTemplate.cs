@@ -565,15 +565,12 @@ public static class MageTemplate
     public static IReadOnlyList<uint> ClimberCreationOrderWithBot { get; } = [LifeMagic, ItemEnchantment, ManaConversion, CreatureEnchantment];
 
     /// <summary>
-    /// The skills a War and Life mage's experience may go to, by name: War Magic, Life Magic, Item Enchantment, Mana
-    /// Conversion and Creature Enchantment (the last two from the level-up that trains them: a skill held untrained is
-    /// never raised). What Health, Endurance and the attributes' caps leave goes to her magic skills. No other skill is
-    /// ever raised for the ladder's character, whatever a plan lists (<see cref="XpSpendRule"/> checks each raise
-    /// against <see cref="OnClimberList"/>): the allocation of 2026-11-11 gave Jump 18 ranks and Magic Defense 14
-    /// because the pool of the older splits holds every skill the heritage trains at creation
-    /// (<see cref="CreationTrained"/>). Why each of those is left out: <see cref="MageShares.Climber"/>.
+    /// The four schools and Mana Conversion used to value magic upgrades.
     /// </summary>
-    public static IReadOnlyList<uint> ClimberSpendSkills { get; } = [WarMagic, LifeMagic, ItemEnchantment, ManaConversion, CreatureEnchantment];
+    public static IReadOnlyList<uint> ClimberMagicSkills { get; } = [WarMagic, LifeMagic, ItemEnchantment, ManaConversion, CreatureEnchantment];
+
+    /// <summary>Skills eligible for ordinary XP shares once trained. The two defenses share the enchantment budget.</summary>
+    public static IReadOnlyList<uint> ClimberSpendSkills { get; } = [.. ClimberMagicSkills, MeleeDefense, MagicDefense];
 
     /// <summary>
     /// True for a stat the ladder's character's experience may go to: the skills of <see cref="ClimberSpendSkills"/>;

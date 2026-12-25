@@ -87,6 +87,11 @@ section of [session.md](session.md).
   experience earned (the first rank at or over it), after the every-attribute floor and before the shares, the least-spent skill first. A skill
   already over the floor gets nothing from it; an untrained skill, or one at its rank cap, is skipped by name on the
   `xp: skills:` line.
+- **Defense and enchantments share XP.** The climber keeps the planned War and Life ranks. Item Enchantment,
+  Creature Enchantment, Magic Defense and Melee Defense share the enchantment budget equally once trained.
+  Required spell ranks take priority and count toward each skill's total. At each ordinary raise she buys
+  the next affordable rank for the skill with the least lifetime XP below its target. A newly trained
+  defense can catch up over several levels. See the four individual totals in the `xp: shares:` line.
 - **Qwinnie's Loyalty** uses the ordinary skill floor through level 79. With `loyalty_from_level = 80`,
   she then buys the highest whole rank within 2% of lifetime XP, counting all XP already spent on Loyalty.
   She uses available XP at the normal spending passes. At level 80 that buys rank 127 for 9,217,523 XP.
@@ -457,7 +462,7 @@ section of [session.md](session.md).
   through Eastham and Midhill Cottages to the Temple of Forgetfulness. The usual quest and gear checks
   still apply. Completing a one-time recipe removes it from the credit order.
   At 80 she resumes spending. The credit plan trains Melee Defense when she has its ten credits.
-  Newly trained skills get the normal XP floor. If the trip finishes at 80 or later, she checks her
+  Melee Defense joins the enchantment budget as soon as training succeeds. If the trip finishes at 80 or later, she checks her
   credits again that level. A completed downgrade stays completed across logins.
 - **Temple retries.** Once she is ready to make a skill change, the character's quest file reserves
   the Guardian's herbs across attempts and logins. Her DROP rules apply again after the confirmed refund.

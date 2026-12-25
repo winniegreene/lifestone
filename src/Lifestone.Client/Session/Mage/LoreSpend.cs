@@ -457,7 +457,7 @@ public static class LoreSpend
     private static (double Gain, string Why) Alternative(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms) => MagicSkillsWorth(table, q, xp, context, terms, wholeRanks: true);
 
     /// <summary>
-    /// What <paramref name="xp"/> experience brings her on her magic skills by the pick's terms (<see cref="WearScore.SkillPoints"/>): for each of the skills her spend raises (<see cref="MageTemplate.ClimberSpendSkills"/>) she has trained, the ranks it buys
+    /// What <paramref name="xp"/> experience brings her on her magic skills by the pick's terms (<see cref="WearScore.SkillPoints"/>): for each magic skill (<see cref="MageTemplate.ClimberMagicSkills"/>) she has trained, the ranks it buys
     /// from where she stands; the best of them, named. With <paramref name="wholeRanks"/> false the part of the next rank it pays for counts pro rata (<see cref="RunSpend"/>: a rank of Run costs a small part of a magic rank).
     /// </summary>
     /// <param name="table">The XpTable.</param>
@@ -472,7 +472,7 @@ public static class LoreSpend
         ArgumentNullException.ThrowIfNull(q);
         var c = CultureInfo.InvariantCulture;
         var best = (Gain: 0.0, Why: string.Create(c, $"{xp:N0} buys no rank of a magic skill she has trained that the pick weighs: 0% of her hour"));
-        foreach (var id in MageTemplate.ClimberSpendSkills)
+        foreach (var id in MageTemplate.ClimberMagicSkills)
         {
             if (!q.TryGetSkill(id, out var s) || s.AdvancementClass < SkillRules.TrainedClass)
             {
