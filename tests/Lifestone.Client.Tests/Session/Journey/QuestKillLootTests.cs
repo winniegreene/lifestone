@@ -238,11 +238,30 @@ public sealed class QuestKillLootTests
     }
 
     [Theory]
+    [InlineData(0x5B9C000Au, 1207u, 45, false)]
+    [InlineData(0x02AA022Fu, 500u, 10, false)]
+    [InlineData(0x02AA022Fu, 20000u, 10, true)]
+    public void Travel_fights_do_not_inherit_the_launchers_Holtburg_prices(uint cell, uint value, ushort burden, bool take)
+    {
+        var rig = Rig(dropValue: value, dropBurden: burden);
+        rig.Put(cell, new Vector3(42, 28, 0));
+        rig.R.PrivateInt(PlayerQualities.LevelProperty, 94);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "holtburg-outskirts = 0, 9", "tusker-armory = 12500, 10");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, true).WithDungeon(GroundCatalog.Get("holtburg-outskirts"));
+        var (_, status) = rig.Run(new Probe(context));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+        Assert.DoesNotContain(rig.R.H.Log.Lines, l => l.Contains("skipping optional corpse", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(837, 550, false)]
     [InlineData(4000, 50, true)]
     public void Quest_loot_uses_the_dungeons_configured_vendor_payout_per_burden(uint value, ushort burden, bool take)
     {
         var rig = Rig(dropValue: value, dropBurden: burden);
+        rig.Put(((uint)GroundCatalog.Get("holtburg-redoubt").Landblocks[0] << 16) | 0x100u, new Vector3(42, 28, 0));
         rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "holtburg-redoubt = 0, 9");
         rig.Creature(Reaver, ReaverName, 1.6f);
         var context = Context(rig, true).WithDungeon(GroundCatalog.Get("holtburg-redoubt"));

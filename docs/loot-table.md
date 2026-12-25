@@ -92,7 +92,9 @@ worked out here offline, so that a client without `cache\loot-table\` keeps the 
   the main hunting ground at her current level. If that line is also absent, or a regular hunt has neither
   line, the rule keeps its usual value-per-burden threshold with no minimum payout.
 - **Quest fights.** This covers kill tasks, trophy hunts, scripted fights and kills along a quest walk. At
-  level 95, for example, an unlisted Dryreach uses the Tusker Armory line. The actual ground's buyers still
+  level 95, for example, an unlisted Dryreach uses the Tusker Armory line. Between grounds, the current
+  location determines whether a ground's price line applies. The journey's starting profile (often
+  Holtburg Outskirts) has no say in prices along the road. The actual ground's buyers still
   set prices. If it lists none, the inherited line uses the normal hunting ground's buyers. This filters
   ordinary sale loot. Quest objectives, gear upgrades, rares and requested salvage keep their existing rules.
 - **In play** (`LootFloors.Apply`, the one place; `FightOptions.LootThresholdsFor` at the fight's start, and the loot

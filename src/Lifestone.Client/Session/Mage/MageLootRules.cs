@@ -402,7 +402,7 @@ public sealed class MageLootRules
 
     // Resolve each corpse against the current profile, level and buff mode. The quest may have
     // steered the climber away from the normal rung, even when this is an open-ended fight.
-    internal MageLootRules WithLiveFloors(GameState state, string ground, bool quest, LootFloors? fallback = null)
+    internal MageLootRules WithLiveFloors(GameState state, string? ground, bool quest, LootFloors? fallback = null)
     {
         if ((state.Policy.LootFloors ?? fallback) is not { } floors)
         {
@@ -418,7 +418,7 @@ public sealed class MageLootRules
             {
                 // Some quest profiles (e.g. Dryreach) leave selling to the normal town trip.
                 // Price those at the rung's buyers instead of assuming a full face-value payout.
-                var basis = Thresholds.Buyers.Count == 0 && GroundCatalog.TryGet(home) is { } hunt
+                var basis = (ground is null || Thresholds.Buyers.Count == 0) && GroundCatalog.TryGet(home) is { } hunt
                     ? Thresholds with { Buyers = hunt.LootBuyers } : Thresholds;
                 return new MageLootRules(floors.Apply(basis, home, selfBuffs), _spells);
             }

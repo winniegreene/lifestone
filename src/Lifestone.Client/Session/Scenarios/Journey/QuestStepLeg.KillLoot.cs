@@ -263,7 +263,23 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        var judged = JudgeCorpse(corpse, corpseName);
+        LootRules? judged = null;
+        try
+        {
+            judged = JudgeCorpse(corpse, corpseName);
+        }
+        catch (InvalidOperationException ex) when (QuestDrop is null)
+        {
+            // A side fight's optional sale loot must never strand an errand. Keep the
+            // failure visible with the full cause. Do not retry with a take-all rule.
+            Log($"loot: skipping optional corpse 0x{corpse:X8} after appraisal: {ex}");
+        }
+        if (judged is null)
+        {
+            if (S.State.Containers.ViewedGuid == corpse)
+                yield return S.Actions.CloseContainer(corpse, ActionSource.Host);
+            yield break;
+        }
         var looter = new CorpseLooter(Context.Log, "station", corpse, judged);
 
         // Check before Step: it may settle a pickup and send the next one in the same turn.
@@ -337,11 +353,15 @@ public abstract partial class QuestStepLeg
 
         // Quest kills use the same vendor prices and [Loot] line as a hunt here.
         // The quest still owns its cash hold and carrying limit.
-        var ground = state.Self.Position is { } here
-            ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
-            : Context.Dungeon;
+        // The launcher's placeholder can be Holtburg Outskirts even at level 94.
+        // Its low-level prices do not apply in the open country or a quest dungeon.
+        var actual = state.Self.Position is { } here
+            ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId))
+                ?? (Context.Dungeon.InLandblocks(here.CellId) ? Context.Dungeon : null)
+            : null;
+        var ground = actual ?? Context.Dungeon;
         var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells)
-            .WithLiveFloors(state, ground.Key, quest: true);
+            .WithLiveFloors(state, actual?.Key, quest: true);
 
         var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _));
         if (QuestDrop is { } want)
