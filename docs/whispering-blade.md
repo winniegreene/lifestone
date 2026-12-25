@@ -1,6 +1,6 @@
 # Whispering Blade
 
-Set `whispering-blade = auto` in the character's `[Quests]` section to join. **This authorizes the permanent Whispering Blade choice at level 100.** The Qwinnie sprint template opts in. Other profiles default to `command`. The autopilot requires the enabled setting even for an order, and refuses a Sanamar or Rossu Morta character or an unreadable quest registry.
+All profiles default to `whispering-blade = command` under `[Quests]` while Dora tests the route. Each explicit order attempts the next eligible stage. **The permanent faction choice at level 100 still requires `whispering-blade = auto`.** The client checks this after reading the character's progress. It refuses a Sanamar or Rossu Morta character or an unreadable quest registry.
 
 On each check for errands at home the climber can take one eligible stage. At departure the client reads the server registry and uses the character's saved quest timers and carried trophies. A late start at level 93 can complete the first four stages in order. A level 140 start still begins with Eleonora's Heart if the character has no progress. Later required hand-ins count as proof of the earlier ones. Vissidal access alone proves no faction progress.
 

@@ -66,7 +66,9 @@ public sealed class WhisperingBladeTests
             0xA9B40019, GroundCatalog.All, TravelRoutes.Default);
         var settings = AutopilotSettingsFile.Parse(AutopilotSettingsFile.SprintText(),
             null, AutopilotSettingsFile.QuestKeys()).Settings;
-        Assert.Equal(AutopilotQuestUse.Auto, settings.QuestUseAt(Key, level));
+        Assert.Equal(AutopilotQuestUse.Command, settings.QuestUseAt(Key, level));
+        Assert.Null(Schedule(input, settings, Mage).Quests[0].Ladder);
+        settings.SetQuestWord(Key, AutopilotQuestUse.Auto);
         Assert.Null(Schedule(input, AutopilotSettingsFile.First(), Mage).Quests[0].Ladder);
         var calls = AutopilotQuestRule.LadderCalls(Schedule(input, settings, Mage), new Dictionary<string, string>(), beforeOut: true);
         Assert.Equal(next is not null, calls.Any(c => c.Runs));

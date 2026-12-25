@@ -75,6 +75,23 @@ public sealed class QuestOrderRefusalTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Whispering_Blade_accepts_an_explicit_order_only_when_enabled()
+    {
+        var quest = QuestCatalog.Get(WhisperingBlade.Key);
+        var settings = AutopilotSettingsFile.First();
+        var options = new AutopilotOptions
+        {
+            Job = AutopilotJob.LevelUp, TripAfterKills = 1, LadderQuests = false,
+            GroundRules = AutopilotGroundRules.Of("Dora.ini", settings)
+        };
+        var (w, autopilot, _) = Climber(quest, options);
+        Assert.StartsWith("not-selected:", autopilot.StartQuestRefusal(quest.Key, 17, Now(w)), StringComparison.Ordinal);
+        Assert.Null(autopilot.StartQuestRefusal(quest.Key, 17, Now(w), order: true));
+        settings.SetQuestWord(quest.Key, AutopilotQuestUse.Off);
+        Assert.StartsWith("settings:off", autopilot.StartQuestRefusal(quest.Key, 17, Now(w), order: true), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_quest_order_ignores_the_runs_quest_selection()
     {
         var (w, autopilot, _) = Climber(Test(), new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, LadderQuests = false }); // --autopilot-ladder-quests=off

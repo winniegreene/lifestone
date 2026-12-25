@@ -531,6 +531,9 @@ public sealed class JourneyFacts
     /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
     public bool QuestExitRecall { get; set; }
 
+    /// <summary>Recheck consent for the permanent faction choice after reading the character's live flags.</summary>
+    public Func<int, bool>? AllowWhisperingBladeJoin { get; set; }
+
     /// <summary>
     /// True while the buff bot's bank serves the run though his buffs may not (the option on, the level up job, the bot's town her home): past the self-buff cut-over <see cref="BuffBotOn"/> is false, and a trip whose armour
     /// set waits on a piece in his bank still stops at him for the bank alone (<see cref="BuffBotStation"/>'s bank-only stop). Null (a plain journey): no stop.

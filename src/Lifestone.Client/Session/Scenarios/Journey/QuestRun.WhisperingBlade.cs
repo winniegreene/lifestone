@@ -51,6 +51,8 @@ public sealed partial class QuestRun
         if (next is { } stage)
         {
             Stage = $"whispering-blade:{stage}";
+            if (stage == BladeStage.Chapterhouse && Context.Facts.AllowWhisperingBladeJoin?.Invoke(level) != true)
+                Stop("blade:faction-consent", "Set whispering-blade = auto before making the permanent faction choice.");
             // A failed side trip must leave the island and finale available on a later pass.
             if (stage == BladeStage.Sanctum) Remember(RetrySanctum, 3600);
             if (stage == BladeStage.Grael && !Flag("VissFlagComplete")) Stop("blade:vissidal", "Vissidal access unconfirmed");
@@ -105,14 +107,17 @@ public sealed partial class QuestRun
             foreach (var h in leg) yield return h;
     }
 
-    private IEnumerable<ActionHandle?> WalkBlade(QuestPlace spot, float range = 3, Func<bool>? arrived = null)
+    private IEnumerable<ActionHandle?> WalkBlade(QuestPlace spot, float range = 3, Func<bool>? arrived = null, uint? target = null)
     {
         LastPlace = spot;
-        var walk = new TravelRequest(Destination(spot.Name, spot.Cell, spot.Point!.Value), TravelPurpose.Cell, Range: range);
+        var walk = new TravelRequest(Destination(spot.Name, spot.Cell, spot.Point!.Value), TravelPurpose.Cell, Range: range)
+        {
+            InteractionTarget = target is { } id ? (id, null) : null
+        };
         foreach (var h in WalkWithRecovery(walk, spot.Name, arrived is null ? null : () => arrived() ? 0 : null)) yield return h;
     }
 
-    private IEnumerable<ActionHandle?> Visit(uint target) => WalkBlade(BladePlaces.At(target));
+    private IEnumerable<ActionHandle?> Visit(uint target) => WalkBlade(BladePlaces.At(target), target: target);
 
     private IEnumerable<ActionHandle?> Through(uint portal, QuestPlace? entrance = null, uint drop = 0)
     {

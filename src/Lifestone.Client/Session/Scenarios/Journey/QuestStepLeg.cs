@@ -939,7 +939,11 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
         _walkedReach++;
         Log(string.Create(CultureInfo.InvariantCulture, $"reach=walk: {what} (0x{guid:X8}) is {d:0.0} m away, beyond the use reach {UseReachMetres:0.0} m: walking to within {range:0.0} m"));
-        foreach (var h in WalkWithRecovery(new TravelRequest(Destination(what, p.CellId, p.Origin), TravelPurpose.Cell, guid, range, UseReach: range <= UseRange ? UseReachMetres : 0), what)) { yield return h; }
+        var walk = new TravelRequest(Destination(what, p.CellId, p.Origin), TravelPurpose.Cell, guid, range, UseReach: range <= UseRange ? UseReachMetres : 0)
+        {
+            InteractionTarget = (o.Weenie.WeenieClassId, guid)
+        };
+        foreach (var h in WalkWithRecovery(walk, what)) { yield return h; }
 
         if (S.State.Objects.TryGet(guid, out var after) && Distance(guid) <= UseReachMetres && S.Live.PlaceOf(after) is not null)
         {

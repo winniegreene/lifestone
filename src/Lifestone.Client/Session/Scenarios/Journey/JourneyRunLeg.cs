@@ -427,6 +427,16 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         _runner.SkipNpcLaneWait = request.SkipNpcLaneWait;
         _runner.WalkOnly = request.WalkOnly;
         _runner.Doors ??= new SessionDoorFeed(session, log, body.SetupExtent); // M5 item 5, d1: a closed door on the route is opened (purpose=door), not walked through
+        if (request.InteractionTarget is { } target)
+        {
+            // A placed door wins over another copy of its class. For a point walk
+            // (the door may not be streamed yet), require the authored location too.
+            _runner.IsDoorTarget = door =>
+                session.State.Objects.TryGet(door.Guid, out var seen) && seen.Weenie.WeenieClassId == target.Wcid &&
+                (target.Guid is { } guid ? door.Guid == guid :
+                    door.At.CellId >> 16 == goal.Point.LandblockId >> 16 &&
+                    Vector3.Distance(door.At.Origin, goal.Point.Local) <= 0.5f);
+        }
         // The hub walk: hand over to the server's walk-to-use once the line is clear. A walk to someone its caller Uses from a reach does the same inside that reach.
         _runner.UseTarget = request.Use
             ?? (request.UseReach > 0 && request.ObjectGuid != 0 && session.State.Objects.TryGet(request.ObjectGuid, out var used) && used.Position is { } usedAt

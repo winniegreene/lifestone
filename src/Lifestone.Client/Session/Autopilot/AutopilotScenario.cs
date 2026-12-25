@@ -553,6 +553,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.BuffBotOn = BuffBotApplies; // M6 item 14: the trip's stop at the buff bot reads the same rule as the Home arrow's
         _context.Facts.BuffBotBankOn = BuffBotBankApplies;
         _context.Facts.QuestExitRecall = options.QuestExitRecall; // a quest leaves a dungeon by /lifestone when that is faster (QuestExitRecallRule)
+        _context.Facts.AllowWhisperingBladeJoin = level => _options.QuestsByFile &&
+            _options.GroundRules?.Settings.QuestUseAt(Quests.WhisperingBlade.Key, level) == AutopilotQuestUse.Auto;
         _context.Facts.KillLoot = options.LootOn ? Lifestone.Client.Session.Fighter.LootRules.Default : null; // the quest steps' kills are looted by the hunt's rule when her loot setting is on (a travel leg takes no loot, docs/autopilot-rules.md)
         _context.Facts.CasterSpend = options.Job == AutopilotJob.LevelUp ? LadderCasterFacts : null; // M6 14 (m6-caster-spend): the trip's spend reads the held casters as the level-up spend does
         _context.Facts.LoreSpend = options.Job == AutopilotJob.LevelUp ? LadderLoreFacts : null; // M6 14 (m6-lore-spend): and the pieces that wait on her Arcane Lore

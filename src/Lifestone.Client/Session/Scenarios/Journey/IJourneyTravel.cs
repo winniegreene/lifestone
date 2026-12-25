@@ -89,6 +89,9 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
 
     /// <summary>A sidestep for a shot must not take the fighter down a different shaft.</summary>
     public bool WalkOnly { get; init; }
+
+    /// <summary>The object a quest will work on at this point. It may only come into view along the way.</summary>
+    public (uint Wcid, uint? Guid)? InteractionTarget { get; init; }
 }
 
 /// <summary>
