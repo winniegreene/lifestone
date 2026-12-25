@@ -100,7 +100,7 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
 
     /// <summary>
     /// With no buff bot only his own lines stand on him. From 15 on his ladder's ground of the level is then not safe for him, with a kit in the pack or without one, and a ground of his lower levels is. This is the best paid of
-    /// those, and its kills an hour.
+    /// those, and its kills an hour. His first settings file leaves the rating one of them.
     /// </summary>
     [RequiresDatsTheory]
     [InlineData(15, true, Redoubt, 189)]
@@ -123,6 +123,8 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
         var paid = lower.Where(r => r.Open && r.Survives).MaxBy(r => r.XpPerHour);
         Assert.Equal((false, best), (rated[Rung(level)].Survives, paid?.Key));
         Assert.Equal(kills, paid!.KillsPerHour, 1.0);
+        var file = AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman());
+        Assert.NotNull(Pick(sheet, body, key => file.Refusal(key, GroundTaker.Rating, level) is null).Pick.Best);
     }
 
     /// <summary>

@@ -947,14 +947,12 @@ sword is not worked out.
 - **His own line on the shield counts for nearly as much as the sword.** The sheets hold no line of his own pass. With his
   own Impenetrability II on the Round Shield and on what he wears, the dirk makes 127 kills an hour of the Abode at 20 in
   place of 60.
-- **His first settings file keeps him to his ladder.** Its `[Grounds]` gives the rating the ladder's ground of each level
-  and its alternate, and every other ground by order only. So he goes to his ladder's ground until a line there is changed
-  to `auto` or to a range of levels.
-- **With no buff bot that leaves him no ground at 15, 20, 30 and 40.** His own lines alone do not keep him alive on his
-  ladder's ground of the level. A ground of his lower levels is safe then, as the table below has it. He waits in town, and
-  after each wait the bot and his own pass are asked again ([rating.md](rating.md), section 11, "The start pick"). A range
-  that ends higher opens such a ground to the rating: `tusker-lodge = 10-39`, on a line below the Cave's and the Abode's.
-  The first line of a level is its main ground.
+- **His first settings file keeps him to his ladder's grounds.** Its `[Grounds]` gives the rating the ladder's ground of
+  each level, its alternate and the grounds of his lower levels, and every other ground by order only. The first line of a
+  level is its main ground, so a lower ground stands below those of the later levels.
+- **With no buff bot he takes a ground of his lower levels.** His own lines alone do not keep him alive on his ladder's
+  ground of the level, as the table below has it. When none is safe he waits in town, and after each wait the bot and his
+  own pass are asked again ([rating.md](rating.md), section 11, "The start pick").
 - **Without his shield** he picks the same. Where the others of a pack stand is not known, so the shield is read as in
   front of all of them.
 - **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is

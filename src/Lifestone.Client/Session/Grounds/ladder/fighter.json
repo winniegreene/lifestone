@@ -248,7 +248,20 @@
       "landblock": "0x5749",
       "pending": false,
       "pending_reason": null,
-      "alternates": [],
+      "alternates": [
+        {
+          "ground": "holtburg-redoubt",
+          "landblock": "0x0163",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "holtburg-outskirts",
+          "landblock": null,
+          "pending": false,
+          "pending_reason": null
+        }
+      ],
       "move_on": {
         "kills_an_hour_floor": 100,
         "casts_a_kill_ceiling": 6.8
@@ -281,7 +294,7 @@
         "health": "war-mage.json's hitter and pack for this ground, with their SELECTs. The road hitter is the burrow rung's: below level 15 the road runs the island.",
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-lodge: war-mage.json, sources of the rung that hunts it.",
-        "alternates": "none",
+        "alternates": "The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
         "move_on": "201 kills an hour (the ground rating) and 3.4 swings a kill on a Male Tusker (tools/fight-sim.ps1, matchup), both at level 10; the rule is $.sources.move_on_rule.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
@@ -302,7 +315,26 @@
       "landblock": "0x5B46",
       "pending": false,
       "pending_reason": null,
-      "alternates": [],
+      "alternates": [
+        {
+          "ground": "tusker-lodge",
+          "landblock": "0x5749",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "holtburg-redoubt",
+          "landblock": "0x0163",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "holtburg-outskirts",
+          "landblock": null,
+          "pending": false,
+          "pending_reason": null
+        }
+      ],
       "move_on": {
         "kills_an_hour_floor": 97,
         "casts_a_kill_ceiling": 9.2
@@ -335,7 +367,7 @@
         "health": "war-mage.json's hitter and pack for this ground, with their SELECTs. The road hitter is the burrow rung's: below level 15 the road runs the island.",
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-cave: war-mage.json, sources of the rung that hunts it.",
-        "alternates": "none",
+        "alternates": "The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
         "move_on": "194 kills an hour (the ground rating) and 4.6 swings a kill on a Tusker Crimsonback (tools/fight-sim.ps1, matchup), both at level 12; the rule is $.sources.move_on_rule.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
@@ -356,7 +388,26 @@
       "landblock": "0x5C45",
       "pending": false,
       "pending_reason": null,
-      "alternates": [],
+      "alternates": [
+        {
+          "ground": "tusker-cave",
+          "landblock": "0x5B46",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "tusker-lodge",
+          "landblock": "0x5749",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "holtburg-outskirts",
+          "landblock": null,
+          "pending": false,
+          "pending_reason": null
+        }
+      ],
       "move_on": {
         "kills_an_hour_floor": 30,
         "casts_a_kill_ceiling": 24.2
@@ -383,7 +434,7 @@
         "health": "war-mage.json's hitter and pack for this ground, with their SELECTs.",
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-abode: war-mage.json, sources of the rung that hunts it.",
-        "alternates": "none",
+        "alternates": "The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
         "move_on": "60 kills an hour (the ground rating) and 12.1 swings a kill on a Tusker Redeemer (tools/fight-sim.ps1, matchup), both at level 20; the rule is $.sources.move_on_rule. With the Sword of Lost Light and the Superior Shield it is 146 kills an hour.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
@@ -408,6 +459,24 @@
         {
           "ground": "tusker-quarters",
           "landblock": "0x5B4A",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "tusker-abode",
+          "landblock": "0x5C45",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "tusker-cave",
+          "landblock": "0x5B46",
+          "pending": false,
+          "pending_reason": null
+        },
+        {
+          "ground": "tusker-lodge",
+          "landblock": "0x5749",
           "pending": false,
           "pending_reason": null
         }
@@ -438,7 +507,7 @@
         "health": "war-mage.json's hitter and pack for this ground, with their SELECTs.",
         "band": "docs/hazzard.md, \"Where he climbs\". A band starts no lower than the portals on the way admit him (SELECT value FROM weenie_properties_int WHERE type=86): the Town Network's to Oolutanga's Refuge (43002) 10, and the entries' own, the Lodge 5, the Cave 12, the Abode 20, the Barracks 40.",
         "ground": "tusker-barracks: war-mage.json, sources of the rung that hunts it.",
-        "alternates": "tusker-quarters: war-mage.json's first alternate of this ground. Its usual pack kills him in no simulated fight at 40 and at 60.",
+        "alternates": "tusker-quarters: war-mage.json's first alternate of this ground. Its usual pack kills him in no simulated fight at 40 and at 60. The grounds of his lower levels, the later first: with no buff bot on him only they are safe (docs/hazzard.md, \"Where he climbs\").",
         "move_on": "178 kills an hour (the ground rating) and 9.7 swings a kill on a Tusker Guard (tools/fight-sim.ps1, matchup), both at level 40; the rule is $.sources.move_on_rule. With the Sword of Lost Light and the Superior Shield it is 207 kills an hour.",
         "spell_level": "1 on every rung: he casts no war spell, so no bolt level is planned.",
         "element": "pierce: a thrust. A tusker takes 1.0 of it and 0.5 of a slash, an Armored Tusker 0.42 (docs/hazzard.md, \"How he fights\").",
