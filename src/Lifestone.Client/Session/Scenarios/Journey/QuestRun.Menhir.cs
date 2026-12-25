@@ -80,19 +80,21 @@ public sealed partial class QuestRun
 
     private static int RingBit(QuestStep field) => 1 << (int)(field.Target!.Wcid!.Value - 80200);
 
-    private IEnumerable<ActionHandle?> ResearchHome()
+    private IEnumerable<ActionHandle?> ResearchHome() => RecallHomeByCommand("menhir");
+
+    private IEnumerable<ActionHandle?> RecallHomeByCommand(string errand)
     {
         var home = Context.Dungeon.Home.LifestoneCell >> 16;
         if (Here().CellId >> 16 == home) yield break;
         if (Context.Facts.BoundAt is { } bound && bound.CellId >> 16 != home)
-            Stop("menhir:binding", "The route starts at the Holtburg lifestone. The character is bound elsewhere.");
+            Stop($"{errand}:binding", "The character is bound away from the home lifestone.");
         foreach (var h in PeaceMode()) yield return h;
         var started = S.Clock.Now;
         while (true)
         {
             var recall = S.Actions.RecallLifestone(ActionSource.Automation);
             yield return recall;
-            Log($"menhir: return to Holtburg by /lifestone: {Describe(recall)}");
+            Log($"{errand}: return home by /lifestone: {Describe(recall)}");
             if (recall.Outcome is not { Code: AttackTrackerBase.TooBusyCode } || S.Clock.Now - started >= RecallBusySeconds) break;
             var wait = S.Clock.Now;
             foreach (var h in Until(() => S.Clock.Now - wait >= 1, 1.5)) yield return h;
@@ -100,7 +102,7 @@ public sealed partial class QuestRun
 
         bool Arrived() => S.State.Self.Travel == SelfTravel.Present && S.State.Self.Position?.CellId >> 16 == home;
         foreach (var h in Until(Arrived, PortalSeconds)) yield return h;
-        if (!Arrived()) Stop("menhir:home", "Lifestone recall did not return to Holtburg");
+        if (!Arrived()) Stop($"{errand}:home", "Lifestone recall did not return home");
     }
 
     internal static (uint Cell, Vector3 Point) AunApproach(Lifestone.Data.Dat.DatSet dats)

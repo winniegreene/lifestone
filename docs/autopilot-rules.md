@@ -1214,6 +1214,11 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   has its own line, the three dailies and the villa's four stone fetches among them (`auto` when a file lacks the line), so each can
   be turned off, on or to once by itself. A quest that is `off` or `once` and done is never started by herself, whatever calls it:
   the ladder, a way home, a quest's step, the villa schedule or Dora.
+- **Monroe's Stipend** uses `monroe-stipend = auto` under `[Quests]`. At the next eligible errand on the level-up job,
+  she takes the Town Network to Arwic, talks to Monroe and checks that her Stipend count increased. She keeps the
+  Stipends and returns by `/lifestone`. The character's quest timers save the six-day wait and the limit of four
+  payments per 27 days (ACE World v0.9.296 quest rows 4798-4800). If Monroe reports a cooldown after a manual claim,
+  she uses his countdown when available and otherwise checks again the next day. Set the line to `off` to disable it.
 - **Repeats by level window** (the owner, 2026-12-17; [session.md](session.md) section 220, "Quests in play"). Her rate
   does not decide whether a repeat runs; her file's levels do. Each repeatable quest has its own `[Quests]` line (`off`,
   `command`, `auto`, `once`, a level, or `<from>-<to>`), and the three dailies and the villa's four stone fetches have

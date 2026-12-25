@@ -20,6 +20,16 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 public sealed class SaleVerdictTests
 {
     [Fact]
+    public void Monroe_stipends_stay_in_the_pack_even_without_a_keep_order()
+    {
+        var book = new Trip().Book;
+        var item = Item(2, 46423, "Stipend", Misc, 1);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, item, false, book).Action);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, item, true, book).Action);
+        Assert.False(SaleVerdict.WillSell(2, item, false, book));
+    }
+
+    [Fact]
     public void A_Gem_of_Knowledge_is_protected_without_a_keep_order_even_after_a_restart()
     {
         var book = new Trip().Book;

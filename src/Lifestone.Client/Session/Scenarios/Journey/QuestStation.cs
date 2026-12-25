@@ -744,6 +744,11 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             {
                 Stage = "done-check";
                 foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
+                if (QuestDone && Failure is null && _quest.Key == MonroeStipend.Key && !Ranged)
+                {
+                    Stage = "stipend-home";
+                    foreach (var h in Guarded(RecallHomeByCommand("stipend"))) { yield return h; }
+                }
                 if (QuestDone && Failure is null && _quest.Key == Menhir && !Ranged)
                 {
                     Stage = "golden-chest";
@@ -801,6 +806,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         {
             // M6 5 F1 (review 5-R7): the client's own timer says not yet; named, before any walk (the server still gates the quest itself).
             Stop("start:not-due", $"the quest's timer says it is not due ({Context.QuestTimersInUse.Line(_quest, now)})");
+        }
+
+        if (_quest.Key == MonroeStipend.Key && Context.Facts.BoundAt is { } bound &&
+            bound.CellId >> 16 != Context.Dungeon.Home.LifestoneCell >> 16)
+        {
+            Stop("stipend:binding", "The character is bound away from the home lifestone.");
         }
 
         if (_from == JourneyPlans.FromGround && ground is null)
@@ -889,6 +900,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
         QuestStepKind.Go => GoOrRecall(step, index),
         QuestStepKind.Talk when _quest.Downgrades?.Way.Guardian.Wcid == step.Target?.Wcid => GuardianTalk(step, mark),
+        QuestStepKind.Talk when _quest.Key == MonroeStipend.Key => CollectStipend(step),
         QuestStepKind.Talk => TalkStep(step, index, mark),
         QuestStepKind.Give when _quest.Downgrades is not null && step.Item is null => HerbGive(step),
         QuestStepKind.Give => GiveStep(step),
@@ -2215,7 +2227,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var candidate = TripCandidate(_quest, step, place, Context.Routes);
         var town = candidate.Town;
         var here = Here();
-        var input = TownNetworkTrip.InputOf(S.State, Context);
+        var input = TownNetworkTrip.InputOf(S.State, Context) with { ReturnByCommand = _quest.Key == MonroeStipend.Key };
         var choice = TownNetworkTrip.Choose([candidate], input, Context.Routes, LeverDoors.Default);
         while (choice.Chosen is null && TownNetworkTrip.QuestGate(choice.Verdicts[0], Context.Routes) is { } gate && !input.QuestsHeld.Contains(gate.Quest))
         {

@@ -390,7 +390,7 @@ public sealed class AutopilotRestartTests(ITestOutputHelper output)
         {
             World = new ApWorld(Den, output, atHome: atHome);
             World.Level(127);
-            var options = new AutopilotOptions { Job = AutopilotJob.LevelUp };
+            var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, LadderQuests = false }; // Exercise the ladder-top stop with no outstanding errands.
             Logic = new AutopilotHostLogic(
                 carry =>
                 {

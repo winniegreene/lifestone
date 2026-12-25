@@ -957,7 +957,7 @@ public sealed class AutopilotBuffBotTests(ITestOutputHelper output)
         // A level-3 climber on the den is at a quest rung: the run stops at its first cycle's start, with its cycle and done lines written (LadderLineTests).
         var w = new ApWorld(Den, output, atHome: false);
         w.Level(3);
-        var run = w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, BuffBot = on });
+        var run = w.Autopilot(new AutopilotOptions { SelfBuffCutover = SelfBuffCutover.Off, Job = AutopilotJob.LevelUp, BuffBot = on, LadderQuests = false }); // This rig has no quest station.
         Assert.Equal(ScenarioStatus.Failed, w.Run(run));
 
         var ladder = run.Lines.Where(l => l.StartsWith(LadderLine.Prefix, StringComparison.Ordinal)).ToArray();
