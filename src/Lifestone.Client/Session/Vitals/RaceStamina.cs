@@ -36,8 +36,7 @@ public readonly record struct HealStock(double Uses, double Gift, double Seconds
 /// <param name="Row">What one takes and gives.</param>
 /// <param name="Count">How many his mana pays for.</param>
 /// <param name="Seconds">The seconds of one until it succeeded, his hands before and after it counted: his shield and his weapon are away so long.</param>
-/// <param name="Heals">The whole of what he holds to heal with, at the stamina it gives: with none a kit heals nothing.</param>
-public readonly record struct StaminaSpell(TransferRow Row, int Count, double Seconds, HealStock Heals);
+public readonly record struct StaminaSpell(TransferRow Row, int Count, double Seconds);
 
 /// <summary>A fight as his stamina lets it go (<see cref="RaceStamina.Walk"/>).</summary>
 /// <param name="GoneAt">The seconds until his stamina and his drinks are gone; infinity when they last to the last kill.</param>
@@ -117,6 +116,7 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
         var (left, at, gone, live, falls) = (Now, 0.0, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
         var (now, stock, casts) = (health, heal > 0 ? Heals : default(HealStock), 0);
         var uses = stock?.Uses ?? 0;
+        var kept = stock is { Uses: > 0 } kits ? (kits.Gift * FieldHeal.StaminaShare) + 1 : 0; // he uses none that would take the last of it (FieldHeal.Spares)
         for (var standing = count; standing > 0; standing--)
         {
             var (part, share) = ((double)standing / count, toTheEnd ? 1 : (double)standing / count); // of the attacks on him, and of the damage
@@ -139,11 +139,6 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
                     casts++;
                     Pass(Spell.Seconds, Math.Max(incoming, OnHim.InPeace.AtNone) * share, HealStretch.None); // with the caster in his hand he has as little to stop a blow with as in peace mode
                     (now, left) = (now - takes, gives);
-                    if (stock is { } before)
-                    {
-                        (stock, uses) = (Spell.Heals, uses + Spell.Heals.Uses - before.Uses); // his kits heal again
-                    }
-
                     incoming *= casts == 1 && Now <= 0 && OnHim is { Incoming: > 0, WithStamina: > 0 } ? Math.Min(1, OnHim.WithStamina / OnHim.Incoming) : 1; // read with his bar empty, it is what they deal at none
                     continue;
                 }
@@ -155,13 +150,14 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
                     break;
                 }
 
-                var heals = stock is { } pack ? HealStretch.Of(in pack, uses, now, loss) : HealStretch.None with { Heal = heal };
+                var heals = stock is not { } pack ? HealStretch.None with { Heal = heal } : left > kept ? HealStretch.Of(in pack, uses, now, loss) : HealStretch.None;
+                var least = heals.Uses > 0 ? kept : 0;
                 var drain = (struck * heals.Clock) + (kills ? OnHim.Kills / killSeconds : 0) + (Math.Min(heals.Heal, incoming * part) * heals.Clock * FieldHeal.StaminaShare);
                 var needs = kills ? killSeconds / count * rest : double.PositiveInfinity;
-                var lasts = drain > 0 ? left / drain : double.PositiveInfinity;
+                var lasts = drain > 0 ? (left - least) / drain : double.PositiveInfinity;
                 var go = Math.Min(Math.Min(needs, lasts), heals.Swings);
                 Pass(go, loss, in heals);
-                left = go < lasts ? Math.Min(Most, left - (double.IsFinite(go) ? drain * go : 0)) : 0;
+                left = go < lasts ? Math.Min(Most, left - (double.IsFinite(go) ? drain * go : 0)) : least;
                 rest = go < needs ? rest - (kills ? go * count / killSeconds : 0) : 0;
             }
 

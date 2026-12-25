@@ -85,7 +85,7 @@ internal sealed partial class AutopilotVitalsGuard
             {
                 Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld),
                 Heals = HealsHeld(session, health),
-                Spell = (_wind = Fighter.SecondWind.Of(session.State)).InFight(session, _spells, _log, session.Clock.Now, _emergency.FloorPercent),
+                Spell = (_wind = Fighter.SecondWind.Of(session.State)).InFight(session, _spells, _log, session.Clock.Now),
             }
             : null;
 

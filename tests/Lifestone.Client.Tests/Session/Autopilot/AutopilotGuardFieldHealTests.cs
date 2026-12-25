@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Recording;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.State;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Vitals;
@@ -38,6 +39,39 @@ public sealed class AutopilotGuardFieldHealTests
         Assert.True(held > 0 && !guard.Holding);
         Assert.Equal((0, CombatModes.Melee), (guard.Casts, rig.Session.State.Self.Qualities.CombatMode));
         Assert.DoesNotContain(rig.R.H.Net.Sends, s => s.Kind is FakeSendKind.ChangeCombatMode or FakeSendKind.CastTargetedSpell or FakeSendKind.CastUntargetedSpell);
+    }
+
+    /// <summary>
+    /// While a creature strikes at him, evaded or not, a kit that would take the last of his stamina stays in the pack and his hands stay free for the fight; a drink takes none of it. Once nothing has struck at him for some seconds the kit
+    /// goes, at the same stamina.
+    /// </summary>
+    [Theory]
+    [InlineData(60u, true, false, "Handy Healing Kit")]
+    [InlineData(4u, true, false, null)]
+    [InlineData(4u, false, false, null)]
+    [InlineData(4u, true, true, "Potion of Healing")]
+    public void Under_attack_a_kit_leaves_him_some_of_his_stamina(uint stamina, bool lands, bool drink, string? used)
+    {
+        var rig = new FieldHealRig(20, 60, stamina).Holds(FieldHealRig.Kit, "Handy Healing Kit", true, 50, 20);
+        var (_, guard) = Make(drink ? rig.Holds(FieldHealRig.Drink, "Potion of Healing", false, 25, 1) : rig);
+        rig.Run(3, () => { }); // the notice of the entry is over
+        var next = rig.Now;
+        rig.Run(6, () =>
+        {
+            if (rig.Now >= next)
+            {
+                next = rig.Now + 1;
+                rig.R.Server((p, s) => lands ? AceM3Writers.DefenderNotification(p, s, "Drudge Skulker", 4, 0.01, 1, 4, false, 0) : AceM3Writers.EvasionDefenderNotification(p, s, "Drudge Skulker"));
+            }
+
+            guard.Step(rig.Session, rig.Now, "travel");
+        });
+        Assert.Equal(used, rig.Used.FirstOrDefault());
+        Assert.Equal(used is null, rig.Used.Count == 0 && !guard.Holding);
+        Assert.Equal(stamina > 4 ? 0 : 1, rig.Lines(AutopilotScenario.LogCategory).Count(x => x.Contains("with a healing kit that would take the last of his stamina and no health drink to use", StringComparison.Ordinal)));
+
+        rig.Run(HostileReach.HeardSeconds + 10, () => guard.Step(rig.Session, rig.Now, "travel"));
+        Assert.Contains("Handy Healing Kit", rig.Used);
     }
 
     /// <summary>

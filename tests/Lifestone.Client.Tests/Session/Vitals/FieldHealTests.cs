@@ -28,6 +28,28 @@ public sealed class FieldHealTests
         Assert.True(use == pick.Use?.Name && call == pick.Call, $"{what}: {pick.Use?.Name}, {pick.Words}");
     }
 
+    /// <summary>
+    /// With 7 stamina this kit gives back 29.5 of the 40 he misses, and ACE takes a fifth of that from it (<c>Healer.GetHealAmount</c>). With 6 it gives 27.1 and leaves him 0.6. Under attack he uses none that leaves him less than a point: at 0
+    /// every attack lands. The better kit takes 7.9 of 8.
+    /// </summary>
+    [Theory] // his stamina, whether he is under attack, what he holds; what he uses
+    [InlineData(7u, true, false, false, "Handy Healing Kit")]
+    [InlineData(6u, true, false, false, null)]
+    [InlineData(6u, false, false, false, "Handy Healing Kit")]
+    [InlineData(6u, true, true, false, "Potion of Healing")]
+    [InlineData(60u, true, false, true, "Excellent Healing Kit")]
+    [InlineData(8u, true, false, true, "Handy Healing Kit")]
+    public void Under_attack_no_kit_takes_the_last_of_his_stamina(uint stamina, bool attacked, bool drink, bool better, string? use)
+    {
+        List<Remedy> held = [Handy];
+        held.AddRange(drink ? [Potion] : []);
+        held.AddRange(better ? [new Remedy(0x80000C02, "Excellent Healing Kit", true, Remedies.Health, 100, 2, 20)] : []);
+        var pick = FieldHeal.Choose(held, At(20, 60, Hits(1, 5), stamina) with { KeepsStamina = attacked });
+        Assert.True(use == pick.Use?.Name, pick.Words);
+        Assert.Equal(pick.StaminaShort, pick.Words.EndsWith("a kit would take the last of his stamina, and his defence with it", StringComparison.Ordinal));
+        Assert.Equal(use is null or "Potion of Healing", pick.StaminaShort);
+    }
+
     [Fact]
     public void With_one_kind_held_it_is_that_one_and_with_neither_it_is_nothing()
     {

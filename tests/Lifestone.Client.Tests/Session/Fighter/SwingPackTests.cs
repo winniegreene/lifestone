@@ -239,7 +239,7 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
             _ => "TODO",
         };
         Assert.True(how == said, $"{said}: {LosingRace.Words(in race, in answer)}");
-        Assert.Equal(mana >= 10, race.Stamina!.Value.Spell is { Count: > 0, Seconds: > 0, Heals: { Uses: > 0, Gift: > 0 } });
+        Assert.Equal(mana >= 10, race.Stamina!.Value is { Spell: { Count: > 0, Seconds: > 0 }, Heals: { Uses: > 0, Gift: > 0 } });
         Assert.Equal(how is "he lives with it" or "nearer to the kill", SecondWind.Of(rig.State).Called(view.Clock.Now));
     }
 

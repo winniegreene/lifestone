@@ -345,9 +345,9 @@ power read 0: every attack hits him, and his kills take longer. The race is walk
 
 What his pack can heal is in it as a stock (`HealStock`): the uses left in his kits and his health drinks, each at what
 one gives on average. He takes to them at the line he heals at ("What heals him", below). Each use costs him the swings
-of its seconds, and after the last one he falls as he would without. At level 12 he takes on 4 Goldenback Tuskers with
-no kit and 5 with one use or thirty. At 60% of his health he takes on 4 Crimsonbacks with no kit, 6 with one use and 7
-with thirty (`SwingPackTests`).
+of its seconds and some stamina, and none goes that would take the last of that. After the last one he falls as he would
+without. At level 12 he takes on 4 Goldenback Tuskers with no kit and 5 with one use or thirty. At 60% of his health he
+takes on 4 Crimsonbacks with no kit, 6 with one use and 7 with thirty (`SwingPackTests`).
 
 The hunt asks it before he goes to a creature (`FightScenario.GroupRule`), for that one and those its call wakes, with his
 health and his stamina as they are then. The walks ask it for what stands in their way.
@@ -421,6 +421,10 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
   when the next hit kills, or when he would not live to the end of the kit's motion. In the last two the kit still goes
   when it is likelier to save him (`FightHealPick.SaveChance`). Out of a fight a kit under `heal_kit_chance_percent` (70)
   leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
+- **Under attack no kit takes the last of his stamina** (`FieldHeal.Spares`). At none every attack lands, and that takes more
+  than the next uses give back. With no kit that leaves him a point he takes a health drink, or swings on until a stamina
+  drink or the spell pays for one. With 30 uses and 60% of his health at level 12, seven Crimsonbacks on him killed him in 355
+  of 1,000 fights played offline when he healed to the last of his stamina, and in 63 when he swung on.
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
@@ -473,7 +477,7 @@ of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
 `Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and a hit on him 1 (`Player.TakeDamage`). An
 attack he evades costs 1 too, unless his Endurance spares him that one (`Player.OnEvade`, `SwingDefence.Spared`): in
 none at level 12 and in 9.3% at 35, by his own Endurance of 31 and 95. The forecast of a fight counts what is spared
-(`LiveFightLine`). What he needs until a drink is down does not, and counts each attack as 1 (`FieldStamina`).
+(`LiveFightLine`), and so does what he needs until a drink is down (`FieldStamina`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never

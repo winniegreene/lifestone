@@ -20,14 +20,14 @@ internal sealed class FieldStamina(ILogSink log, string category)
     private readonly FieldHeal _pack = new(log, category, Remedies.Stamina);
     private bool _casts; // the spell's move runs
     private bool _spellNext; // it goes once the server holds no swing of his
-    private AttacksOnHim _attacks = new();
-    private long _before = -1;
+    private AttacksOnHim _attacks = new(), _landed = new();
+    private (long Attacks, long Landed) _before = (-1, 0);
 
     /// <summary>True while a kit, a drink or the caster of the spell is in his hands.</summary>
     public bool Pending => _pack.Pending || _casts;
 
     /// <summary>Forgets the attacks of the last fight.</summary>
-    public void BeginFight() => (_attacks, _before, _spellNext) = (new AttacksOnHim(), -1, false);
+    public void BeginFight() => (_attacks, _landed, _before, _spellNext) = (new AttacksOnHim(), new AttacksOnHim(), (-1, 0), false);
 
     /// <summary>Asks the server for one more thing of the pack that it has not described yet (<see cref="FieldHeal.Learn"/>).</summary>
     public void Learn(IGameSessionView session, double clock) => _pack.Learn(session, clock);
@@ -42,8 +42,9 @@ internal sealed class FieldStamina(ILogSink log, string category)
         ArgumentNullException.ThrowIfNull(session);
         var board = ThreatBoard.For(session);
         var heard = board.Hits + board.Evades;
-        _before = _before < 0 ? heard : _before;
-        var attacks = _attacks.PerSecond(clock, (int)Math.Min(heard - _before, int.MaxValue));
+        _before = _before.Attacks < 0 ? (heard, board.Hits) : _before;
+        var attacks = _attacks.PerSecond(clock, (int)Math.Min(heard - _before.Attacks, int.MaxValue));
+        var landed = _landed.PerSecond(clock, (int)Math.Min(board.Hits - _before.Landed, int.MaxValue));
         if ((swing is null && attacks <= 0) || !session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var staminaMax))
         {
             return false;
@@ -57,7 +58,8 @@ internal sealed class FieldStamina(ILogSink log, string category)
         _spellNext = false;
         var left = session.State.Objects.TryGet(target, out var it) && it.Health is { } share ? Math.Clamp(share, 0, 1) : 1;
         var swings = swing?.Kill is { } kill ? kill.Swings * left : double.NaN;
-        var input = new StaminaNeedInput(stamina, staminaMax, swing?.Choice?.Stamina ?? LeastSwingCost, swing?.Choice?.Clock.Seconds ?? 0, swings, attacks, _pack.SecondsToGive(session, stamina, staminaMax));
+        var taken = attacks > 0 ? SwingDefence.StaminaTaken(attacks, landed / attacks, SwingDefence.Spared(session.State.Self.Qualities, missile: false)) : 0;
+        var input = new StaminaNeedInput(stamina, staminaMax, swing?.Choice?.Stamina ?? LeastSwingCost, swing?.Choice?.Clock.Seconds ?? 0, swings, taken, _pack.SecondsToGive(session, stamina, staminaMax));
         return StaminaNeed.Decide(in input) != StaminaCall.Enough;
     }
 

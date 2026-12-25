@@ -35,12 +35,11 @@ internal sealed partial class AutopilotVitalsGuard
             }
         }
 
-        var (healPerSecond, healSeconds, held) = FieldHealAt(session, clock, health, max, in read);
-        var none = !held;
+        var (healPerSecond, healSeconds, held) = FieldHealAt(session, clock, health, max, in read, rested: true);
         if (!wanted)
         {
             // /lifestone takes 15 s, and the health it needs can stand over the line he heals at: the leave is asked while his health still lasts it, as in a hunt
-            if (!RaceHandedOver(clock, health, max, RaceInput(session, clock, health, healPerSecond, healSeconds, !none)))
+            if (!RaceHandedOver(clock, health, max, RaceInput(session, clock, health, healPerSecond, healSeconds, held)))
             {
                 Release(string.Create(CultureInfo.InvariantCulture, $"health {health}/{max} at the safe line"));
             }
@@ -48,7 +47,8 @@ internal sealed partial class AutopilotVitalsGuard
             return false;
         }
 
-        if (none)
+        var now = _fieldHeal.Aside(clock) ? default : _fieldHeal.Look(session, health, max, in read);
+        if (now.Use is null)
         {
             NothingPaid = false;
             if (_fieldHeal.Asking)
@@ -59,10 +59,10 @@ internal sealed partial class AutopilotVitalsGuard
             if (!_noCasterLogged)
             {
                 _noCasterLogged = true;
-                _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, with no healing kit and no health drink to use, and {session.State.Policy.Role.Title} casts no heal in the field: the state goes on");
+                _log.Warn(AutopilotScenario.LogCategory, $"guard: {_state}: health {health}/{max} under the line {_emergency.LineHealth:0}, with {(now.StaminaShort ? "a healing kit that would take the last of his stamina" : "no healing kit")} and no health drink to use, and {session.State.Policy.Role.Title} casts no heal in the field: the state goes on");
             }
 
-            var bare = RaceInput(session, clock, health, 0, 0, false);
+            var bare = RaceInput(session, clock, health, healPerSecond, healSeconds, held);
             if (RaceHandedOver(clock, health, max, bare))
             {
                 return false;
@@ -124,27 +124,32 @@ internal sealed partial class AutopilotVitalsGuard
         return true;
     }
 
-    /// <summary>What the kit or the drink of the pack heals a second and takes, for the race and the retreat; not payable with nothing held.</summary>
-    private (double PerSecond, double Seconds, bool Payable) FieldHealNow(IGameSessionView session, double clock, uint health, uint max)
+    /// <summary>What the kit or the drink of the pack heals a second and takes; not payable with nothing held.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="clock">The session clock.</param>
+    /// <param name="health">The health now.</param>
+    /// <param name="max">The maximum health.</param>
+    /// <param name="rested">With stamina to spare, for the race, which counts itself what the uses take of it. Else with the stamina he has.</param>
+    private (double PerSecond, double Seconds, bool Payable) FieldHealNow(IGameSessionView session, double clock, uint health, uint max, bool rested)
     {
         _fieldHeal ??= new FieldHeal(_log, AutopilotScenario.LogCategory) { Line = _emergency };
         _fieldHeal.Learn(session, clock);
         var read = _watch.Read(clock);
-        return FieldHealAt(session, clock, health, max, in read);
+        return FieldHealAt(session, clock, health, max, in read, rested);
     }
 
     /// <summary>
     /// The heal he counts on, priced at the least line he heals at while his health is over that. The health missing cuts a kit's heal: at full health a pack of kits would read as one with nothing to heal with, and at the higher line
     /// of a hard fight as one that keeps up with little, where it gives more the lower he falls.
     /// </summary>
-    private (double PerSecond, double Seconds, bool Payable) FieldHealAt(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read)
+    private (double PerSecond, double Seconds, bool Payable) FieldHealAt(IGameSessionView session, double clock, uint health, uint max, in IncomingRead read, bool rested)
     {
         if (_fieldHeal!.Aside(clock))
         {
             return default;
         }
 
-        return Priced(_fieldHeal.Look(session, HealsFrom(health, max), max, in read));
+        return Priced(rested ? _fieldHeal.LookRested(session, HealsFrom(health, max), max, in read) : _fieldHeal.Look(session, HealsFrom(health, max), max, in read));
     }
 
     private uint HealsFrom(uint health, uint max) => FieldHeal.From(health, max, _emergency.FloorPercent);

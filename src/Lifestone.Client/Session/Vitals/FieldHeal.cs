@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Threat;
 
 namespace Lifestone.Client.Session.Vitals;
 
@@ -17,7 +18,11 @@ namespace Lifestone.Client.Session.Vitals;
 /// <param name="Read">What hits him.</param>
 /// <param name="KitChance">The least chance at which a kit goes while a drink is held (<see cref="FieldHeal.KitChance"/>).</param>
 /// <param name="KitFloor">The least chance at which a kit goes at all.</param>
-public readonly record struct FieldHealInput(uint Health, uint HealthMax, uint Stamina, int Healing, bool Specialised, int Mode, IncomingRead Read, double KitChance = 0, double KitFloor = 0);
+public readonly record struct FieldHealInput(uint Health, uint HealthMax, uint Stamina, int Healing, bool Specialised, int Mode, IncomingRead Read, double KitChance = 0, double KitFloor = 0)
+{
+    /// <summary>He is under attack: a kit that would leave him no stamina is kept back, as his defence goes with it.</summary>
+    public bool KeepsStamina { get; init; }
+}
 
 /// <summary>The heal chosen, and what it was chosen from.</summary>
 /// <param name="Use">What to use, or null when nothing held heals him.</param>
@@ -26,6 +31,9 @@ public readonly record struct FieldHealInput(uint Health, uint HealthMax, uint S
 /// <param name="Call">Why the drink goes, or is kept.</param>
 public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, HealCandidate Drink, HealthDrinkCall Call)
 {
+    /// <summary>The kit would take the last of his stamina, and is kept back for it (<see cref="FieldHealInput.KeepsStamina"/>).</summary>
+    public bool StaminaShort { get; init; }
+
     /// <summary>The choice in the log's words.</summary>
     public string Words
     {
@@ -35,6 +43,7 @@ public readonly record struct FieldHealPick(Remedy? Use, HealCandidate Kit, Heal
             string Of(in HealCandidate x) => x.Name.Length == 0 ? "none" : string.Create(c, $"{x.Name} ({x.Chance:P0} for {x.Heal:0.#} in {x.CastSeconds:0.0} s, {HealPick.Sustained(in x):0.0} a second)");
             var why = Call switch
             {
+                HealthDrinkCall.NoneHeld or HealthDrinkCall.NoHealPaid when StaminaShort => "a kit would take the last of his stamina, and his defence with it",
                 HealthDrinkCall.NoneHeld => Use is null ? "nothing to heal with" : "no drink is held",
                 HealthDrinkCall.NextHitKills => "the next hit kills, and a drink is quicker and never fails",
                 HealthDrinkCall.Desperate => "he would not live through the kit's motion",
@@ -121,6 +130,9 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     /// <summary>The health they gave back, by the server's own lines.</summary>
     public long Restored { get; private set; }
 
+    /// <summary>True when a use that gives <paramref name="gift"/> leaves him some of his stamina. At none every attack lands, and that takes more than the next uses give back (docs/hazzard.md, "How he stays alive").</summary>
+    public static bool Spares(double stamina, double gift) => stamina - (gift * StaminaShare) >= 1;
+
     /// <summary>The kit's candidate at <paramref name="i"/>: ACE's chance, the mean of its roll, and its motion's length.</summary>
     public static HealCandidate Kit(in Remedy kit, in FieldHealInput i)
     {
@@ -136,7 +148,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     public static HealCandidate Drink(in Remedy drink, in FieldHealInput i) => new(drink.Name, drink.Guid, Math.Min(drink.Boost, Missing(in i)), 0, 1, 0, RemedyTimes.Drink(i.Mode).Whole);
 
     /// <summary>
-    /// Which one to use. Of the kits, the one that heals the most a second. Of the drinks, the biggest that is not wasted in part, or the smallest when every one is. Between them the drink goes when no kit heals him, when the next hit
+    /// Which one to use. Of the kits, the one that heals the most a second and leaves him some stamina under attack. Of the drinks, the biggest that is not wasted in part, or the smallest when every one is. Between them the drink goes when no kit heals him, when the next hit
     /// kills or when he would not live through the kit's motion; but not where only the kit lifts him over the next hit.
     /// </summary>
     /// <param name="held">The health kits and drinks held.</param>
@@ -145,6 +157,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
     {
         var missing = Missing(in i);
         Remedy? kit = null, drink = null;
+        var spends = false; // the kit would take the last of his stamina
         HealCandidate kitCandidate = new(string.Empty, 0, 0, 0, 0, 0, 0), drinkCandidate = kitCandidate;
         var drinks = 0;
         for (var n = 0; n < held.Count; n++)
@@ -153,9 +166,10 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             if (one.IsKit)
             {
                 var candidate = Kit(in one, in i);
-                if (kit is null || HealPick.Sustained(in candidate) > HealPick.Sustained(in kitCandidate))
+                var last = i.KeepsStamina && !Spares(i.Stamina, candidate.Heal);
+                if (kit is null || (last == spends ? HealPick.Sustained(in candidate) > HealPick.Sustained(in kitCandidate) : spends))
                 {
-                    (kit, kitCandidate) = (one, candidate);
+                    (kit, kitCandidate, spends) = (one, candidate, last);
                 }
 
                 continue;
@@ -178,7 +192,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             return new FieldHealPick(null, kitCandidate, drinkCandidate, HealthDrinkCall.HealFirst);
         }
 
-        var heals = kit is not null && HealPick.Sustained(in kitCandidate) > 0 && kitCandidate.Chance >= i.KitFloor;
+        var heals = kit is not null && !spends && HealPick.Sustained(in kitCandidate) > 0 && kitCandidate.Chance >= i.KitFloor;
         var call = HealthDrinks.Reserve(drinks, drinks > 0, heals && kitCandidate.Chance >= i.KitChance, i.Read.NextHitKills(i.Health), heals && !i.Read.Survives(i.Health, kitCandidate.CastSeconds));
         var drinkNow = HealthDrinks.Drinks(call);
         if (heals && call is (HealthDrinkCall.NextHitKills or HealthDrinkCall.Desperate))
@@ -188,7 +202,7 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
             call = drinkNow ? call : HealthDrinkCall.HealFirst;
         }
 
-        return new FieldHealPick(drinkNow ? drink : heals ? kit : null, kitCandidate, drinkCandidate, call);
+        return new FieldHealPick(drinkNow ? drink : heals ? kit : null, kitCandidate, drinkCandidate, call) { StaminaShort = spends };
     }
 
     /// <summary>Asks the server about a kit or a drink of the pack that was never appraised, one at a time, so that its numbers are known before he needs it.</summary>
@@ -226,19 +240,28 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         return Choose(_held, in input);
     }
 
-    /// <summary>All he holds to heal with, as one stock for a fight: the uses left in it, and what one gives and takes on average, used at <paramref name="health"/> in the stance of a fight. Nothing is sent.</summary>
+    /// <summary>What he would use with stamina to spare, for the race: it counts itself what the uses take of it (<see cref="RaceStamina"/>). Nothing is sent.</summary>
+    public FieldHealPick LookRested(IGameSessionView session, uint health, uint healthMax, in IncomingRead read)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        Remedies.Held(session.State, _scratch, vital, _held, out _);
+        return Choose(_held, Read(session, health, healthMax, in read) with { Stamina = uint.MaxValue });
+    }
+
+    /// <summary>
+    /// All he holds to heal with, as one stock for a fight: the uses left in it, and what one gives and takes on average, used at <paramref name="health"/> in the stance of a fight with stamina to spare. Nothing is sent.
+    /// </summary>
     public HealStock Stock(IGameSessionView session, uint health, uint healthMax)
     {
         ArgumentNullException.ThrowIfNull(session);
         Remedies.Held(session.State, _scratch, vital, _held, out _);
-        return Stock(_held, Read(session, health, healthMax, default) with { Mode = CombatModes.Melee });
+        return Stock(_held, Read(session, health, healthMax, default) with { Mode = CombatModes.Melee, Stamina = uint.MaxValue });
     }
 
     /// <summary>The health at which he takes to them in a fight: the emergency's floor, or what he has under it.</summary>
     internal static uint From(uint health, uint healthMax, int floorPercent) => Math.Min(health, (uint)Math.Ceiling(healthMax * floorPercent / 100.0));
 
-    /// <summary><paramref name="held"/> as one stock, used at the health and with the stamina of <paramref name="input"/>.</summary>
-    internal static HealStock Stock(List<Remedy> held, in FieldHealInput input)
+    private static HealStock Stock(List<Remedy> held, in FieldHealInput input)
     {
         var (uses, gift, seconds) = (0, 0.0, 0.0);
         foreach (var it in held)
@@ -344,7 +367,10 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         var self = session.State.Self;
         var stamina = self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var now, out _) ? now : 0;
         _ = RecoveryRules.ReadHealingSkill(self.Qualities, out var healing, out var specialised);
-        return new FieldHealInput(health, healthMax, stamina, healing, specialised, self.Qualities.CombatMode, read, KitChance.Wanted, KitChance.Floor);
+        return new FieldHealInput(health, healthMax, stamina, healing, specialised, self.Qualities.CombatMode, read, KitChance.Wanted, KitChance.Floor)
+        {
+            KeepsStamina = vital == Remedies.Health && session.Clock.Now - ThreatBoard.For(session).LastAttackAt < RebuffDriver.FightQuietSeconds,
+        };
     }
 
     private void Send(IGameSessionView session, in Remedy use, double clock, uint health, uint healthMax)

@@ -124,7 +124,7 @@ its figures are [hazzard.md](hazzard.md).
   carries what his own hunts use between two trips, and never less than a model's hour takes. `healing_kits_to_carry`,
   `stamina_drinks_to_carry` and `health_drinks_to_carry` in his settings file (`own`) name another count, and 0 is none.
 - **A healing kit heals him, then a health drink,** in a fight and out of one: he casts nothing in the field ("How he
-  stays alive").
+  stays alive"). Under attack no kit takes the last of his stamina.
 - **Less than half a kit's uses calls a trip,** and with no kit and no health drink left it does not wait, when his hunts there
   ask for heals. The loot he carries counts as money for it. A trip that this money cannot use is not made, and with nothing
   left that heals him all of it may go on kits. In town he sells first. The coin he then holds chooses the kit and the

@@ -277,7 +277,7 @@ internal sealed partial class AutopilotVitalsGuard
         Sample(session, session.Clock.Now);
         if (!session.State.Policy.Role.CastsInTheField)
         {
-            (healPerSecond, _, payable) = FieldHealNow(session, session.Clock.Now, health, max);
+            (healPerSecond, _, payable) = FieldHealNow(session, session.Clock.Now, health, max, rested: false);
             return true;
         }
 
@@ -313,7 +313,7 @@ internal sealed partial class AutopilotVitalsGuard
         Sample(session, clock);
         if (!session.State.Policy.Role.CastsInTheField)
         {
-            var (healPerSecond, healSeconds, held) = FieldHealNow(session, clock, health, max);
+            var (healPerSecond, healSeconds, held) = FieldHealNow(session, clock, health, max, rested: true);
             input = RaceInput(session, clock, health, healPerSecond, healSeconds, held);
             if (input.Attackers > 0 && !_watch.AttackedSinceKill(clock) && (NobodyOnHim?.Invoke(session, clock) ?? !AnyAfterHim(session.State)))
             {
