@@ -290,7 +290,7 @@ public sealed partial class AutopilotScenario
 
         var jobs = LadderJobs(level);
         _jobSkills = JobBolt.Skills(jobs);
-        _jobBolts = JobBolt.Needs(jobs);
+        _jobBolts = _options.Role.CastsInTheField ? JobBolt.Needs(jobs) : [];
         var den = _options.Task.Kind == AutopilotTaskKind.DenRun ? ScrivenerLearnPlan.DenRunLines : [];
         IReadOnlyList<string> lines = [.. den, .. _jobBolts.Select(b => b.Line)];
         _counters.OrderLines = lines;

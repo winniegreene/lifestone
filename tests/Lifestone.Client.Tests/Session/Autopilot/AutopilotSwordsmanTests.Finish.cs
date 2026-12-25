@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -12,13 +13,20 @@ public sealed partial class AutopilotSwordsmanTests
 {
     private const int HisLevel = 6;
 
-    /// <summary>The same stop with the sword asked for by its word and by <c>all</c>. The errand runs, its completion is recorded, and the stop comes.</summary>
+    /// <summary>
+    /// The same stop with the sword asked for by its word and by <c>all</c>. The errand runs, its completion is recorded, and the stop comes. The hunt for the motes is the wand's own step: of a mage it asks a bolt line and
+    /// a stock of tapers, and of him neither.
+    /// </summary>
     [Theory]
     [InlineData(FinishGoals.Sword, "sword=done villa=not-asked turn-ins=not-asked")]
     [InlineData(FinishGoals.All, "sword=done villa=off turn-ins=done")]
     public void The_stop_at_his_level_waits_for_the_errand_that_makes_his_sword(FinishGoals asked, string over)
     {
+        var motes = QuestCatalog.Get(FinishRule.WandKey).Steps.Single(s => s.Kind == QuestStepKind.HuntUntil);
         var sword = FinishRuleTests.SwordErrand(from: 5, before: 30);
+        sword = sword with { Steps = [.. sword.Steps, motes with { Index = 1 }] };
+        Assert.NotEmpty(JobBolt.Needs([sword]));
+        Assert.NotEmpty(motes.Carriers!);
         var (w, hands) = AfterHisFirstJourney();
         var timers = w.Quests = new QuestTimers("Hazzard");
         w.Factory.Script = spec => spec.Kind != StationKinds.Quest ? null : new ScriptedRun(
@@ -45,6 +53,8 @@ public sealed partial class AutopilotSwordsmanTests
         Assert.Equal("level", autopilot.StopName);
         Assert.Equal(["Reached level 6. Staying out to finish: the Atlan sword."], held);
         Assert.Single(w.Factory.Made, m => m.Kind == StationKinds.Quest);
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind == StationKinds.Logistics);
+        Assert.DoesNotContain(w.Lines, l => l.Contains("errand stock", StringComparison.Ordinal) || l.Contains(" needs ", StringComparison.Ordinal) && l.Contains(" Bolt", StringComparison.Ordinal));
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot finish: ", StringComparison.Ordinal) && l.Contains($": {over}: ", StringComparison.Ordinal));
     }
 

@@ -38,11 +38,11 @@ public sealed partial class AutopilotScenario
 
     /// <summary>
     /// The need of the open hunt of the errand <paramref name="key"/> as she stands, or null: the errand has no hunt for a dropped item still open, or a part of the derivation cannot be read. An unread part is named
-    /// once (<c>TODO(m6-hunt-stock-unread)</c>) and leaves the stock as it is today.
+    /// once (<c>TODO(m6-hunt-stock-unread)</c>) and leaves the stock as it is today. The stock is the tapers her bolts burn, so a role that casts nothing in the field has none.
     /// </summary>
     private HuntStockNeed? ErrandStockOf(string key, GameState state)
     {
-        if (QuestOf(key) is not { } quest)
+        if (!state.Policy.Role.CastsInTheField || QuestOf(key) is not { } quest)
         {
             return null;
         }

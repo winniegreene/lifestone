@@ -78,6 +78,58 @@ public sealed class QuestOfferTests
     }
 
     /// <summary>A file with no step or ladder of its own to go by: one walk to a place.</summary>
+    /// <summary>
+    /// What he is given at a level: the quests of his list whose own level gate and ladder band hold it, by the levels at which that changes. The steps they are made of ask no spell, no caster and no roll of him: he goes, talks, uses,
+    /// gives, picks up and fights with his sword.
+    /// </summary>
+    [Fact]
+    public void The_swordsmans_list_by_level()
+    {
+        var his = QuestCatalog.For(CharacterRole.Fighter).Where(q => q.Downgrades is null).ToList();
+        var given = new HashSet<string>();
+        var changes = new List<string>();
+        for (var level = 1; level <= 126; level++)
+        {
+            var now = Keys(his.Where(q => q.Level?.Fits(level) != false && q.Ladder?.Fits(level) != false)).ToHashSet();
+            var change = now.Except(given).Order(StringComparer.Ordinal).Select(k => "+" + k).Concat(given.Except(now).Order(StringComparer.Ordinal).Select(k => "-" + k)).ToList();
+            given = now;
+            if (change.Count > 0)
+            {
+                changes.Add($"{level}: {string.Join(" ", change)}");
+            }
+        }
+
+        Assert.Equal(HisByLevel, changes);
+        Assert.Equal(
+            [QuestStepKind.Go, QuestStepKind.Talk, QuestStepKind.Use, QuestStepKind.Give, QuestStepKind.PickUp, QuestStepKind.HuntUntil, QuestStepKind.Kill],
+            his.SelectMany(q => q.Steps).Select(s => s.Kind).Distinct().Order());
+        Assert.All(his.SelectMany(q => q.Steps), s => Assert.True(s is { RecipeSkill: null, Spell: null, Traps: null or { Count: 0 } }));
+    }
+
+    private static readonly string[] HisByLevel =
+    [
+        "1: +academy +academy-skip +blood-shreth-kill-task +four-stones-of-jojii +minor-shivering-stone +minor-sparking-stone +minor-stinging-stone +pathwarden +tusk-female +tusker-guard-kill-task",
+        "5: +nen-ai-pet-drudge +tusk-male +worcer-heirlooms",
+        "10: -worcer-heirlooms",
+        "12: +lubziklan-stolen-goods +tusk-crimsonback",
+        "15: +tusk-goldenback",
+        "18: -lubziklan-stolen-goods -nen-ai-pet-drudge",
+        "20: +tusk-redeemer",
+        "21: -four-stones-of-jojii",
+        "25: +tusk-liberator",
+        "30: +tusk-slave",
+        "35: +massein-mosswart-kill-task",
+        "40: +rothe-tumerok-kill-task +tusk-guard",
+        "45: +zahir-elemental-kill-task",
+        "50: +tusk-armored",
+        "53: +aidene-iron-spined-chittick-kill-task",
+        "60: +tusk-rampager",
+        "75: +minor-smoldering-stone",
+        "80: +kleeoh-waterfall-access +oorjit-crystalline-wisp-kill-task",
+        "100: +shield-of-yanshi",
+        "126: -minor-smoldering-stone",
+    ];
+
     private static JsonObject File(string key = "tusk-female") => JsonNode.Parse(ErrandCompiler.Json(QuestCatalog.Get(key)))!.AsObject();
 
     private static Quest Read(JsonObject file, string key = "tusk-female") => QuestCatalog.Parse(key + ".json", file.ToJsonString());
