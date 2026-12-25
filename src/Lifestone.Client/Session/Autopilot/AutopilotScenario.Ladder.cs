@@ -2423,7 +2423,7 @@ public sealed partial class AutopilotScenario
         if (want.Count > 0 && !_options.LadderQuests)
         {
             // M6 item 14 S3: the sprint wants no trophy: the fight hunts its ground plainly, no holder is pulled and no trophy is kept aside.
-            foreach (var (quest, hunt) in AutopilotQuestRule.Trophies(_rung?.GroundKey, TrophyQuests ?? QuestCatalog.All).Where(t => want.Contains(t.Hunt.Item!.Wcid!.Value)))
+            foreach (var (quest, hunt) in AutopilotQuestRule.Trophies(_rung?.GroundKey, HerQuests).Where(t => want.Contains(t.Hunt.Item!.Wcid!.Value)))
             {
                 QuestsOffSkips(quest.Key, $"the fight on {_rung?.GroundKey} does not want its trophy {hunt.Item!.Name} ({hunt.Item.Wcid})");
             }
@@ -2433,7 +2433,7 @@ public sealed partial class AutopilotScenario
         else if (want.Count > 0 && !Picks().IsOn)
         {
             // M6 14 guard task: a selection wants only the trophies of the quests it names (tusks: the Guard Tusk on the Barracks); the rest are hunted plainly
-            var named = AutopilotQuestRule.Trophies(_rung?.GroundKey, TrophyQuests ?? QuestCatalog.All).Where(t => want.Contains(t.Hunt.Item!.Wcid!.Value)).ToList();
+            var named = AutopilotQuestRule.Trophies(_rung?.GroundKey, HerQuests).Where(t => want.Contains(t.Hunt.Item!.Wcid!.Value)).ToList();
             foreach (var (quest, hunt) in named.Where(t => !Picks().Allows(t.Quest.Key)))
             {
                 QuestsOffSkips(quest.Key, $"the fight on {_rung?.GroundKey} does not want its trophy {hunt.Item!.Name} ({hunt.Item.Wcid})");
@@ -2460,7 +2460,7 @@ public sealed partial class AutopilotScenario
             var text = string.Join(",", want.Select(w => w.ToString(CultureInfo.InvariantCulture)));
             args[JourneyStations.WantArgument] = text;
             _log.Info(LogCategory, $"ladder: the fight's want: {text} ({JourneyStations.WantArgument}={text}: the due trophy quests of {_rung?.GroundKey}, D58)");
-            if (AutopilotQuestRule.Carriers(_rung?.GroundKey, TrophyQuests ?? QuestCatalog.All, want) is { Count: > 0 } carriers)
+            if (AutopilotQuestRule.Carriers(_rung?.GroundKey, HerQuests, want) is { Count: > 0 } carriers)
             {
                 // M6 audit (the owner's decision of 2026-11-19: every tusk when it is due): the quest files' carriers, so a carrier's corpse is walked to and the tour goes to its spawn slots first (FightScenario.TrophyCarriers.cs)
                 var carriersText = WantCarrier.Format(carriers);
@@ -2546,7 +2546,7 @@ public sealed partial class AutopilotScenario
     /// <summary>M6 7 AX: a trophy job is due: the level up job, the quest's timer (a done quest's 20 hours included, the existing read), the trophy not held to its count, and the session's tries not spent.</summary>
     private bool TrophyJobDue(IGameSessionView session, string key)
     {
-        if (_options.Job != AutopilotJob.LevelUp || (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key) is not { } quest
+        if (_options.Job != AutopilotJob.LevelUp || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest
             || quest.Steps.FirstOrDefault(s => s.Kind == QuestStepKind.HuntUntil && s.Item?.Wcid is not null) is not { } hunt
             || !_context.QuestTimersInUse.IsDue(quest, session.Clock.Time.GetUtcNow())
             || GearInventory.CountOf(session.State, _trophyScratch, hunt.Item!.Wcid!.Value) >= (hunt.Count ?? 1))
@@ -2596,8 +2596,15 @@ public sealed partial class AutopilotScenario
     /// <summary>The one answer to "may she run this quest by herself?" at <paramref name="level"/>, else her level now (<see cref="AutopilotOptions.QuestPicks"/>).</summary>
     private AutopilotQuestPicks Picks(int? level = null) => _options.QuestPicks(level ?? _session?.State.Self.Qualities.Level ?? 0, QuestCompletions);
 
-    /// <summary>The quests the trophy errand reads (null: <see cref="QuestCatalog.All"/>); a test sets its own records.</summary>
+    /// <summary>A test's own quest records in place of the character's (<see cref="HerQuests"/>), or null.</summary>
     internal IReadOnlyList<Quest>? TrophyQuests { get; set; }
+
+    /// <summary>The quests this run may take, keep things for and speak of: those the character is given (<see cref="QuestCatalog.For"/>). One object for the process, so a reader can tell by reference that it has not changed.</summary>
+    private IReadOnlyList<Quest> HerQuests => TrophyQuests ?? QuestCatalog.For(_options.Role);
+
+    /// <summary>Why the catalog's quest <paramref name="key"/> is not this character's, whoever asks for it (<see cref="QuestCatalog.WhyNotFor"/>), or null.</summary>
+    /// <param name="key">The quest's key.</param>
+    public string? QuestNotOffered(string key) => QuestCatalog.WhyNotFor(key, _options.Role);
 
     /// <summary>True while <paramref name="key"/> is set aside after a failure (<c>set-aside</c>); a compiled order errand's key never is (decision E14).</summary>
     internal bool QuestSetAside(string key) => AsideNow(key);
@@ -2662,7 +2669,7 @@ public sealed partial class AutopilotScenario
         }
 
         var state = s.State;
-        var quests = TrophyQuests ?? QuestCatalog.All;
+        var quests = HerQuests;
         if (!ReferenceEquals(quests, _questsRead) || state.OwnerFigures.Scarabs != _questsFigures)
         {
             (_questsRead, _questsFigures, _questsWithCounts) = (quests, state.OwnerFigures.Scarabs, AutopilotQuestRule.WithHerCounts(quests, state.OwnerFigures.Scarabs)); // read again only when her file's counts change: the check allocates nothing

@@ -1219,6 +1219,11 @@ public sealed partial class CommandRunner
             return bad;
         }
 
+        if (spec.Action == CommandAction.Quest && _dial.Scenario?.QuestNotOffered(request.Args[0]) is { } notHers)
+        {
+            return (QuestCatalog.NotOfferedToken, notHers); // with no run to ask, the order's take refuses it by the same name
+        }
+
         entry.Intent = IntentOf(spec, request);
         return null;
     }

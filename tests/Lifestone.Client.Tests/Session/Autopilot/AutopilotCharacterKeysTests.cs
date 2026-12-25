@@ -2,6 +2,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Tests.Session.Autopilot;
@@ -339,43 +340,59 @@ public sealed class AutopilotCharacterKeysTests
         Assert.Empty(rules.Notes);
     }
 
-    /// <summary>No quest starts by itself for a character that swings, in his own file and in one that names no quest; an order starts any. The war mage's words are what they were.</summary>
+    /// <summary>
+    /// A file's quests are those its character is given, a quest starting out with the same word for each who has it. One that is not the character's is refused by name to its own pick and to an order, whatever word a line
+    /// has for it, and such a line is no problem of the file's.
+    /// </summary>
     [Fact]
-    public void A_swordsman_starts_no_quest_without_an_order_whatever_his_file_names()
+    public void A_file_holds_the_quests_of_its_character_and_refuses_the_others_by_name()
     {
-        var bare = AutopilotSettingsFile.Parse("[Settings]\nplays_as = fighter\n").Settings;
-        Assert.Empty(bare.Quests);
-        foreach (var rules in new[] { AutopilotGroundRules.Of("bare", bare), AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman()) })
+        var hers = AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage).ToDictionary(q => q.Key, q => q.Value, StringComparer.Ordinal);
+        var his = AutopilotSettingsFile.QuestDefaults(CharacterRole.Fighter);
+        Assert.Equal(AutopilotSettingsFile.QuestDefaults(), AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage));
+        Assert.Contains(his, q => q.Value == AutopilotQuestUse.Auto);
+        Assert.All(his, q => Assert.True(!hers.TryGetValue(q.Key, out var word) || word == q.Value, q.Key));
+
+        var left = QuestCatalog.NotFor(CharacterRole.Fighter);
+        Assert.NotEmpty(left);
+        var named = "[Settings]\nplays_as = fighter\n[Quests]\n" + string.Concat(left.Select(n => n.Quest.Key + " = auto\n"));
+        var read = AutopilotSettingsFile.Parse(named, null, AutopilotSettingsFile.QuestKeys());
+        Assert.Empty(read.Problems);
+        foreach (var rules in new[] { AutopilotGroundRules.Of("bare", AutopilotSettingsFile.Parse("[Settings]\nplays_as = fighter\n").Settings), AutopilotGroundRules.Of("named", read.Settings), AutopilotGroundRules.Of("his", AutopilotSettingsFile.FirstSwordsman()) })
         {
-            foreach (var quest in AutopilotSettingsFile.QuestKeys())
-            {
-                Assert.All(new[] { 1, 20, 126 }, level => Assert.NotNull(rules.QuestRefusal(quest, QuestTaker.Self, level)));
-                Assert.Null(rules.QuestRefusal(quest, QuestTaker.Order, 20));
-            }
+            Assert.All(left, n => Assert.All(new[] { QuestTaker.Self, QuestTaker.Order }, taker =>
+                Assert.Equal($"not-offered: {n.Quest.Key} is no quest for the swordsman: {n.Why}", rules.QuestRefusal(n.Quest.Key, taker, 90))));
+            Assert.All(his, q => Assert.Null(rules.QuestRefusal(q.Key, QuestTaker.Order, 20)));
         }
 
-        Assert.Equal(AutopilotSettingsFile.QuestDefaults(), AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage));
-        Assert.Contains(AutopilotSettingsFile.QuestDefaults(CharacterRole.WarMage), q => q.Value == AutopilotQuestUse.Auto);
+        Assert.Empty(left.Select(n => n.Quest.Key).Intersect(AutopilotSettingsFile.FirstSwordsman().Quests.Keys));
     }
 
-    /// <summary>The start says once, at WARN, why no quest of a character that swings runs by itself, and which quests an order can not finish. One that casts has no such line.</summary>
+    /// <summary>The start says once which quests are left out for the character, each with its reason. With none left out there is no line.</summary>
     [Fact]
-    public void The_start_of_a_swordsman_says_his_quests_wait_for_an_order_and_names_those_he_can_not_finish()
+    public void The_start_names_each_quest_left_out_and_why()
     {
+        const string Recall = "one of its steps is a recall by spell, and no spell is cast in the field";
         Assert.Equal(
-            "TODO(swing-quest-offers): no rule says yet which quests are for the swordsman, so every quest starts out as command: none runs by itself unless Autopilot-Hazzard.ini says so, and an order runs any. "
-            + "An order stops at the recall by spell, which he does not learn, in atlan-wand, burun-history, diamond-heart-trade, lady-aerfalle-easy, repaired-shadow-stone",
-            AutopilotGroundRules.Of("Autopilot-Hazzard.ini", AutopilotSettingsFile.FirstSwordsman()).SwingQuestsTodo);
-        Assert.All(new[] { AutopilotSettingsFile.First(), AutopilotSettingsFile.FirstClimber(), AutopilotSettingsFile.Sprint(), AutopilotSettingsFile.FirstTestClimber() }, hers => Assert.Null(AutopilotGroundRules.Of("hers", hers).SwingQuestsTodo));
+            "quests left out for the swordsman, whoever asks for them: atlan-wand: it asks for War Magic, a skill that is never trained; "
+            + $"burun-history: {Recall}; diamond-heart-trade: {Recall}; lady-aerfalle-easy: {Recall}; repaired-shadow-stone: {Recall}",
+            AutopilotGroundRules.Of("Autopilot-Hazzard.ini", AutopilotSettingsFile.FirstSwordsman()).QuestsLeftOut);
+        Assert.All(new[] { AutopilotSettingsFile.First(), AutopilotSettingsFile.FirstClimber(), AutopilotSettingsFile.Sprint(), AutopilotSettingsFile.FirstTestClimber() }, hers =>
+            Assert.Equal(QuestCatalog.NotFor(CharacterRole.WarMage).Count > 0, AutopilotGroundRules.Of("hers", hers).QuestsLeftOut is not null));
 
         var host = System.IO.File.ReadAllText(RepositoryFiles.PathOf("src", "Lifestone.Game", "scripts", "Preferences", "AutopilotSettingsHost.cs"));
-        Assert.Contains("if (rules.SwingQuestsTodo is { } todo)\n        {\n            Log.Warn(\"autopilot\", todo, ", host, StringComparison.Ordinal);
+        Assert.Contains("if (rules.QuestsLeftOut is { } leftOut)\n        {\n            Log.Info(\"autopilot\", \"autopilot settings: \" + leftOut, ", host, StringComparison.Ordinal);
     }
 
-    /// <summary>A file's quest keys are checked before it has said its role, so every role's ladder leaves the same quests out.</summary>
+    /// <summary>A file's quest keys are checked before it has said its role, so they hold every role's quests, and every role's ladder leaves the same first quests out.</summary>
     [Fact]
-    public void Every_roles_ladder_leaves_the_same_quests_out_of_the_file() =>
-        Assert.All(new[] { CharacterRole.WarMage, CharacterRole.Fighter }, role => Assert.Equal(AutopilotSettingsFile.QuestKeys(), AutopilotSettingsFile.QuestDefaults(role).Select(q => q.Key).ToHashSet(StringComparer.Ordinal)));
+    public void The_keys_a_file_may_hold_are_every_roles_quests()
+    {
+        var roles = new[] { CharacterRole.WarMage, CharacterRole.Fighter };
+        Assert.All(roles, role => Assert.Subset(AutopilotSettingsFile.QuestKeys().ToHashSet(), AutopilotSettingsFile.QuestDefaults(role).Select(q => q.Key).ToHashSet()));
+        Assert.All(roles, role => Assert.Equal(AutopilotSettingsFile.AllQuestKeys().Except(AutopilotSettingsFile.QuestKeys()).Order(StringComparer.Ordinal),
+            LadderLoader.For(role).Rungs.Where(r => r.Kind == LadderRungKind.Quest).SelectMany(r => r.QuestKeys).Order(StringComparer.Ordinal)));
+    }
 
     /// <summary>A launcher's template read with no problem, after its text is held to what the code writes.</summary>
     private static AutopilotSettingsRead Template(string file, string written)

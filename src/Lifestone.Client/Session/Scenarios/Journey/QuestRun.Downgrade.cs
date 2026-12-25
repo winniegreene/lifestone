@@ -77,7 +77,7 @@ public sealed partial class QuestRun
         }
 
         var timers = Context.QuestTimersInUse;
-        if (QuestCatalog.All.FirstOrDefault(other => other.Downgrades is null && QuestMaterials.StillToRun(other, timers)
+        if (QuestCatalog.For(S.State.Policy.Role).FirstOrDefault(other => other.Downgrades is null && QuestMaterials.StillToRun(other, timers)
             && (other.Steps.Any(st => st.RecipeSkill == down.Skill) || other.NeedsSkill?.Skill == down.Skill)) is { } job)
         {
             Refuse("downgrade:still-needed", AutopilotPlain.SkillStillNeeded(name, job.Name), $"the quest {job.Key} may still run (its timers) and rolls on {name} or needs it");

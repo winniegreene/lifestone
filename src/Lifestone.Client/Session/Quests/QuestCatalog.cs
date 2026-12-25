@@ -73,6 +73,13 @@ public static class QuestCatalog
     /// <summary>The quests a character of <paramref name="role"/> is not given, each with its reason (<see cref="QuestOffer.WhyNot"/>).</summary>
     public static IReadOnlyList<(Quest Quest, string Why)> NotFor(CharacterRole role) => ListOf(role).LeftOut;
 
+    /// <summary>Why the quest <paramref name="key"/> is refused to a character of <paramref name="role"/> whoever asks for it, or null: it is one of the character's, or no quest has the key.</summary>
+    public static string? WhyNotFor(string key, CharacterRole role) =>
+        NotFor(role).FirstOrDefault(n => string.Equals(n.Quest.Key, key, StringComparison.Ordinal)) is { Why: { } why } ? $"{NotOfferedToken}: {key} is no quest for {role.Title}: {why}" : null;
+
+    /// <summary>The token that begins <see cref="WhyNotFor"/>.</summary>
+    public const string NotOfferedToken = "not-offered";
+
     private static QuestList ListOf(CharacterRole role)
     {
         ArgumentNullException.ThrowIfNull(role);

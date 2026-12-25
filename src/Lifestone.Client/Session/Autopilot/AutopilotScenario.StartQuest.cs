@@ -83,7 +83,7 @@ public sealed partial class AutopilotScenario
     {
         if (QuestOf(key) is not { } quest)
         {
-            return "no quest of the catalog has the key";
+            return QuestNotOffered(key) ?? "no quest of the catalog has the key";
         }
 
         if (!order && quest.Ladder is { } band && (level < band.FromLevel || level >= band.BeforeLevel))

@@ -345,7 +345,13 @@ public sealed partial class AutopilotScenario
     {
         if (QuestOf(key) is not { } quest)
         {
-            return "unknown-quest";
+            if (QuestNotOffered(key) is not { } notHers)
+            {
+                return "unknown-quest";
+            }
+
+            _log.Info(LogCategory, $"autopilot order: quest {key}: {notHers}");
+            return QuestCatalog.NotOfferedToken;
         }
 
         if (_session is not { } session)

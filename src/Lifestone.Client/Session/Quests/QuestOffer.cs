@@ -67,7 +67,7 @@ public static class QuestOffer
     }
 
     /// <summary>
-    /// Why <paramref name="quest"/> is not one for a character of <paramref name="role"/>, or null when it is. The sentence is a player's too, so it is written with "she" (<see cref="Contracts.AutopilotVoice"/>).
+    /// Why <paramref name="quest"/> is not one for a character of <paramref name="role"/>, or null when it is. The words name nobody, so that they read the same in the log, in an order's refusal and on screen.
     /// </summary>
     public static string? WhyNot(Quest quest, CharacterRole role)
     {
@@ -80,11 +80,11 @@ public static class QuestOffer
 
         if (SkillsOf(quest).Where(s => !role.MayTrain(s)).ToList() is { Count: > 0 } lacking)
         {
-            return $"it asks for {string.Join(" and ", lacking.Select(s => GameExaminePanel.SkillName((int)s)))}, which she never trains";
+            return $"it asks for {string.Join(" and ", lacking.Select(s => GameExaminePanel.SkillName((int)s)))}, a skill that is never trained";
         }
 
         return !role.CastsInTheField && quest.Steps.Any(s => s.Kind == QuestStepKind.Recall)
-            ? "one of its steps is a recall spell, which she cannot cast"
+            ? "one of its steps is a recall by spell, and no spell is cast in the field"
             : null;
     }
 }

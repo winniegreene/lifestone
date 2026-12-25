@@ -139,9 +139,9 @@ public static class AutopilotSettingsHost
             Log.Warn("autopilot", "autopilot settings: " + note, ("file", rules.File));
         }
 
-        if (rules.SwingQuestsTodo is { } todo)
+        if (rules.QuestsLeftOut is { } leftOut)
         {
-            Log.Warn("autopilot", todo, ("file", rules.File));
+            Log.Info("autopilot", "autopilot settings: " + leftOut, ("file", rules.File));
         }
 
         var noted = rules.NoteHolds(options.ApproachHolds);

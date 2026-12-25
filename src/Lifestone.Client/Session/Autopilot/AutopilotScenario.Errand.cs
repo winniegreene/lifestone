@@ -55,12 +55,12 @@ public sealed partial class AutopilotScenario
     /// <summary>The compiler a scripted test gives the take, else null: <see cref="ErrandCompiler.Compile"/>.</summary>
     internal Func<string, string, QuestPlace, IReadOnlyList<(ErrandItem Item, IReadOnlyList<ErrandStepPlan> Steps)>, DateTimeOffset, CompiledErrand>? ErrandCompileForTest { get; set; }
 
-    /// <summary>The quest whose key is <paramref name="key"/>: the order quest book's compiled errand, else the run's quests (<see cref="TrophyQuests"/>, else the catalog's), else null.</summary>
+    /// <summary>The quest whose key is <paramref name="key"/>: the order quest book's compiled errand, else the run's quests (<see cref="HerQuests"/>), else null.</summary>
     /// <param name="key">The quest's key.</param>
     internal Quest? QuestOf(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _context.OrderQuests.Find(key) ?? (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key);
+        return _context.OrderQuests.Find(key) ?? HerQuests.FirstOrDefault(q => q.Key == key);
     }
 
     /// <summary>

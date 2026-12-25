@@ -20,7 +20,7 @@ public sealed partial class AutopilotScenario
     private QuestMaterials QuestMaterialsInUse(bool includeOrders = false)
     {
         var timers = _context.QuestTimersInUse;
-        var possible = (TrophyQuests ?? QuestCatalog.All).Where(q => QuestMaterials.StillToRun(q, timers));
+        var possible = HerQuests.Where(q => QuestMaterials.StillToRun(q, timers));
         return QuestMaterials.Of(includeOrders ? possible.Concat(_context.OrderQuests.All) : possible, QuestRunning?.Key);
     }
 

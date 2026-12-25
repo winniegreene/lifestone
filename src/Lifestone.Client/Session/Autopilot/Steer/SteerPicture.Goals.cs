@@ -52,9 +52,10 @@ public sealed record SteerRun(int StopLevel, FinishGoals Finish, LadderQuestSele
         return quest.Steps.Any(s => s.Kind == QuestStepKind.Kill) ? KillTasks.Contains(quest.Key) : Quests.Allows(quest.Key);
     }
 
-    /// <summary>The quest of <paramref name="key"/> by the run's read, else the catalog's, else null.</summary>
+    /// <summary>The quest of <paramref name="key"/> by the run's read, else that of <paramref name="hers"/>, else null.</summary>
     /// <param name="key">The quest's key.</param>
-    public Quest? Find(string key) => QuestOf?.Invoke(key) ?? QuestCatalog.All.FirstOrDefault(q => q.Key == key);
+    /// <param name="hers">The quests the character is given.</param>
+    public Quest? Find(string key, IReadOnlyList<Quest> hers) => QuestOf?.Invoke(key) ?? hers.FirstOrDefault(q => q.Key == key);
 }
 
 /// <summary>
@@ -79,6 +80,7 @@ public static partial class SteerPicture
         var level = AutopilotHostLogic.LevelOf(session);
         var packKnown = state.Self.Inventory.IsKnown;
         var held = HeldCounter(state);
+        var hers = QuestCatalog.For(state.Policy.Role);
 
         w.WriteBoolean("timers_known", timers is not null);
         w.WriteBoolean("run", run is not null);
@@ -87,10 +89,10 @@ public static partial class SteerPicture
         w.WriteBoolean("pack_known", packKnown);
         if (run?.Running is { } now)
         {
-            var quest = run.Find(now.Key);
+            var quest = run.Find(now.Key, hers);
             w.WriteStartObject("running");
             w.WriteString("key", now.Key);
-            w.WriteBoolean("in_catalog", QuestCatalog.All.Any(q => q.Key == now.Key));
+            w.WriteBoolean("in_catalog", hers.Any(q => q.Key == now.Key));
             if (quest is null)
             {
                 w.WriteNull("progress");
@@ -108,7 +110,7 @@ public static partial class SteerPicture
         }
 
         w.WriteStartArray("quests");
-        foreach (var quest in QuestCatalog.All.OrderBy(q => q.Key, StringComparer.Ordinal))
+        foreach (var quest in hers.OrderBy(q => q.Key, StringComparer.Ordinal))
         {
             var entry = timers?.Get(quest.Key);
             w.WriteStartObject();
@@ -300,7 +302,7 @@ public static partial class SteerPicture
             return;
         }
 
-        var materials = run?.Materials ?? QuestMaterials.Of(QuestCatalog.All.Where(q => timers is null || QuestMaterials.StillToRun(q, timers)));
+        var materials = run?.Materials ?? QuestMaterials.Of(QuestCatalog.For(state.Policy.Role).Where(q => timers is null || QuestMaterials.StillToRun(q, timers)));
         w.WriteString("materials_from", run?.Materials is null ? "catalog" : "run");
         var memory = VillaChestMemory.For(state);
         var now = session.Clock.Now;
@@ -409,7 +411,8 @@ public static partial class SteerPicture
 
         w.WriteStartObject("wand");
         WriteAsked(w, run, FinishGoals.Wand);
-        var wand = run?.Find(FinishRule.WandKey) ?? QuestCatalog.All.FirstOrDefault(q => q.Key == FinishRule.WandKey);
+        var hers = QuestCatalog.For(state.Policy.Role);
+        var wand = run?.Find(FinishRule.WandKey, hers) ?? hers.FirstOrDefault(q => q.Key == FinishRule.WandKey);
         var held = HeldCounter(state);
         var running = run?.Running is { } r && r.Key == FinishRule.WandKey ? r : (QuestRunningNow?)null;
         var packKnown = state.Self.Inventory.IsKnown;

@@ -318,8 +318,9 @@ public sealed record AutopilotOptions
     public AutopilotOptions WithSettings(AutopilotSettingsLive? live)
     {
         var o = this with { SettingsLive = live, RungHoldsReportOnly = (live?.Rules ?? _groundRules)?.GatesIgnored ?? false };
+        o = o with { KillTasks = [.. o.KillTasks.Where(t => QuestCatalog.WhyNotFor(t.Key, o.Role) is null)] }; // named on the command line, before the file said who plays
         return o.QuestsByFile && o.Job == AutopilotJob.LevelUp && o.Task.Kind == AutopilotTaskKind.Job && o.KillTasks.All(t => Autopilot.DailyQuests.Is(t.Key))
-            ? o with { KillTasks = [.. QuestCatalog.All.Where(AutopilotSettingsFile.IsKillTask).Select(q => new LadderKillTask(q)), .. o.KillTasks] }
+            ? o with { KillTasks = [.. QuestCatalog.For(o.Role).Where(AutopilotSettingsFile.IsKillTask).Select(q => new LadderKillTask(q)), .. o.KillTasks] }
             : o;
     }
 

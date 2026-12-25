@@ -1061,12 +1061,11 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults() => QuestDefaults(Mage.CharacterRole.Of(AutopilotPlaysAs.Other));
 
-    /// <summary><see cref="QuestDefaults()"/> for a role: less the quest rungs of its own ladder, and every quest <c>command</c> for one that swings, until a rule says which of them are his (TODO(swing-quest-offers)).</summary>
+    /// <summary><see cref="QuestDefaults()"/> for a role: the quests it is given (<see cref="QuestCatalog.For"/>), less the quest rungs of its own ladder.</summary>
     public static IReadOnlyList<KeyValuePair<string, AutopilotQuestUse>> QuestDefaults(Mage.CharacterRole role)
     {
         ArgumentNullException.ThrowIfNull(role);
-        var words = QuestDefaults(QuestCatalog.All, LadderLoader.For(role));
-        return role.Attack == Mage.RoleAttack.Swing ? [.. words.Select(q => KeyValuePair.Create(q.Key, AutopilotQuestUse.Command))] : words;
+        return QuestDefaults(QuestCatalog.For(role), LadderLoader.For(role));
     }
 
     /// <summary><see cref="QuestDefaults()"/> over <paramref name="quests"/>, less the quest rungs of <paramref name="ladder"/>. The dailies (<see cref="DailyQuests"/>) and the villa's four stone fetches are among them: each has its own word, and <c>daily_quests</c> stays the master switch of the dailies.</summary>
@@ -1079,10 +1078,10 @@ public static partial class AutopilotSettingsFile
     }
 
     /// <summary>
-    /// The keys of the quests the file holds: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are. Asked before a file has said its role,
-    /// so every role's ladder has the same quest rungs.
+    /// The keys a file may hold: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are. Asked before a file has said its role, so it holds
+    /// every role's quests, and every role's ladder has the same quest rungs.
     /// </summary>
-    public static IReadOnlySet<string> QuestKeys() => QuestDefaults().Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
+    public static IReadOnlySet<string> QuestKeys() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage).Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// True for a quest a rule of hers may pick by default: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,

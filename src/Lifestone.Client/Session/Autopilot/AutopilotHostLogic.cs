@@ -557,7 +557,11 @@ public sealed partial class AutopilotHostLogic : IAutopilotStatusSource, IDispos
         {
             refusal = $"the autopilot is {_mode.ToString().ToLowerInvariant()}: type /stop first, then choose";
         }
-        else if (task.Kind == AutopilotTaskKind.Quest && !Quests.QuestCatalog.All.Any(q => q.Key == task.QuestKey))
+        else if (task.QuestKey is { } key && Quests.QuestCatalog.WhyNotFor(key, _options.Role) is { } notHers)
+        {
+            refusal = notHers; // the quest task's, or the quest a level up starts with
+        }
+        else if (task.Kind == AutopilotTaskKind.Quest && !Quests.QuestCatalog.For(_options.Role).Any(q => q.Key == task.QuestKey))
         {
             refusal = $"no quest file names {task.QuestKey}";
         }

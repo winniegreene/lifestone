@@ -30,10 +30,10 @@ public sealed class QuestOfferTests
         Assert.Equal([.. Hers, .. downgrades], Keys(QuestCatalog.For(CharacterRole.WarMage)));
 
         var his = CharacterRole.Fighter;
-        const string Recall = "one of its steps is a recall spell, which she cannot cast";
+        const string Recall = "one of its steps is a recall by spell, and no spell is cast in the field";
         Assert.Equal(
             [
-                ("atlan-wand", "it asks for War Magic, which she never trains"),
+                ("atlan-wand", "it asks for War Magic, a skill that is never trained"),
                 ("burun-history", Recall),
                 ("diamond-heart-trade", Recall),
                 ("lady-aerfalle-easy", Recall),
@@ -62,11 +62,11 @@ public sealed class QuestOfferTests
 
         var heavy = File();
         heavy["for"] = JsonNode.Parse("""{ "skills": ["Heavy Weapons"], "source": "a test" }""");
-        Assert.Equal(("it asks for Heavy Weapons, which she never trains", null), WhyNot(Read(heavy)));
+        Assert.Equal(("it asks for Heavy Weapons, a skill that is never trained", null), WhyNot(Read(heavy)));
 
         var nobody = File();
         nobody["for"] = JsonNode.Parse("""{ "attack": "bolt", "skills": ["Void Magic", "Alchemy", "Two Handed Combat"], "source": "a test" }""");
-        Assert.Equal(("it asks for Void Magic and Two Handed Combat, which she never trains", "it is made for a character that fights with war spells"), WhyNot(Read(nobody)));
+        Assert.Equal(("it asks for Void Magic and Two Handed Combat, a skill that is never trained", "it is made for a character that fights with war spells"), WhyNot(Read(nobody)));
         var back = QuestCatalog.Parse("tusk-female.json", ErrandCompiler.Json(Read(nobody))).For!;
         Assert.Equal((RoleAttack.WarBolt, "Void Magic, Alchemy, Two Handed Combat", "a test"), (back.Attack!.Value, string.Join(", ", back.Skills.Select(id => GameExaminePanel.SkillName((int)id))), back.Source));
 

@@ -27,7 +27,7 @@ public sealed partial class AutopilotScenario
         }
 
         _trophyPickupAt = _clock;
-        _pickupItems ??= [.. (TrophyQuests ?? QuestCatalog.All).Select(TrophyPickups.PickupItem).OfType<QuestThing>().DistinctBy(t => t.Wcid)];
+        _pickupItems ??= [.. HerQuests.Select(TrophyPickups.PickupItem).OfType<QuestThing>().DistinctBy(t => t.Wcid)];
         if (_pickupItems.Length == 0)
         {
             return;

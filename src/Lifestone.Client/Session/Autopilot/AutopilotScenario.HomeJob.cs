@@ -91,7 +91,7 @@ public sealed partial class AutopilotScenario
     }
 
     /// <summary>A quest in a player's words: its name as its file writes it.</summary>
-    private string QuestPlain(string key) => (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => string.Equals(q.Key, key, StringComparison.Ordinal)) is { } quest ? "the quest " + AutopilotPlain.Place(quest.Name) : "a quest";
+    private string QuestPlain(string key) => HerQuests.FirstOrDefault(q => string.Equals(q.Key, key, StringComparison.Ordinal)) is { } quest ? "the quest " + AutopilotPlain.Place(quest.Name) : "a quest";
 
     /// <summary>
     /// Check after for the job the trip's end named (<see cref="HomeJobAtTripEnd"/>): called when a run other than a buff pass begins, and by the known state at home when it reaches its own way out. A run that begins is

@@ -28,7 +28,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The quests whose ladder band holds <paramref name="level"/>, run by the selection. One set aside after a failure is still a job: it is weighed again, and its needs are bought meanwhile.</summary>
     private IReadOnlyList<Quest> LadderJobs(int level) =>
-        [.. QuestCatalog.All.Where(q => q.Ladder is { } band && band.Fits(level) && Picks(level).Allows(q.Key)
+        [.. QuestCatalog.For(_options.Role).Where(q => q.Ladder is { } band && band.Fits(level) && Picks(level).Allows(q.Key)
             && QuestMaterials.StillToRun(q, _context.QuestTimersInUse))];
 
     /// <summary>
@@ -187,7 +187,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The roll the ladder errand <paramref name="key"/> waits for (<see cref="ErrandWaitsForRoll"/>): its skill, and the wait in words with its numbers; null when it has no roll or her chance is at the floor. It logs nothing: the finish rule reads it too.</summary>
     private (uint Skill, string Wait)? ErrandRoll(string key)
     {
-        if (_session is not { } session || (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key) is not { } quest || quest.Steps.FirstOrDefault(s => s.RecipeSkill is not null && s.RecipeDifficulty is not null) is not { } step)
+        if (_session is not { } session || HerQuests.FirstOrDefault(q => q.Key == key) is not { } quest || quest.Steps.FirstOrDefault(s => s.RecipeSkill is not null && s.RecipeDifficulty is not null) is not { } step)
         {
             return null;
         }
@@ -226,7 +226,7 @@ public sealed partial class AutopilotScenario
     /// <summary>The wield rule the ladder errand <paramref name="key"/> waits for (<see cref="ErrandWaitsForWield"/>), in words with its numbers; null when its file names none or her base skill meets it. It logs nothing: the finish rule reads it too.</summary>
     private string? ErrandWield(string key)
     {
-        if (_session is not { } session || (TrophyQuests ?? QuestCatalog.All).FirstOrDefault(q => q.Key == key)?.Ladder?.Wield is not { } wield)
+        if (_session is not { } session || HerQuests.FirstOrDefault(q => q.Key == key)?.Ladder?.Wield is not { } wield)
         {
             return null;
         }
@@ -319,7 +319,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private bool ErrandWaitsForLearn(string key, QuestReason reason, string? steps, bool atTrip)
     {
-        if (_session is not { } session || QuestCatalog.All.FirstOrDefault(q => q.Key == key) is not { } quest)
+        if (_session is not { } session || QuestCatalog.For(_options.Role).FirstOrDefault(q => q.Key == key) is not { } quest)
         {
             return false;
         }

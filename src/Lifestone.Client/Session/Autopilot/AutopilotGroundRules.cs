@@ -122,13 +122,9 @@ public sealed class AutopilotGroundRules
     /// <summary>What the file asks that is not done, and what overrides it: each logged at WARN once at the start.</summary>
     public IReadOnlyList<string> Notes { get; }
 
-    /// <summary>
-    /// The start's line, logged at WARN once, for a character that swings: its quests are left to an order (<see cref="AutopilotSettingsFile.QuestDefaults(Mage.CharacterRole)"/>), and those an order can not finish are named. Null for one
-    /// that casts.
-    /// </summary>
-    public string? SwingQuestsTodo => Policy.Role.Attack == Mage.RoleAttack.Swing
-        ? $"TODO(swing-quest-offers): no rule says yet which quests are for {Policy.Role.Title}, so every quest starts out as command: none runs by itself unless {File} says so, and an order runs any. "
-          + $"An order stops at the recall by spell, which he does not learn, in {string.Join(", ", QuestCatalog.All.Where(q => q.Steps.Any(s => s.Kind == QuestStepKind.Recall)).Select(q => q.Key))}"
+    /// <summary>The start's line, logged once: each quest of the catalog this character is not given, with the reason (<see cref="QuestCatalog.NotFor"/>). Null when none is left out.</summary>
+    public string? QuestsLeftOut => QuestCatalog.NotFor(Policy.Role) is { Count: > 0 } left
+        ? $"quests left out for {Policy.Role.Title}, whoever asks for them: {string.Join("; ", left.Select(n => $"{n.Quest.Key}: {n.Why}"))}"
         : null;
 
     /// <summary>The grounds the committed or ranged ladder names (a rung's own ground or a live alternate) that the ladder may not take: held for the process (<see cref="NoteHolds"/>).</summary>
@@ -172,7 +168,8 @@ public sealed class AutopilotGroundRules
     /// <summary>
     /// Why <paramref name="taker"/> may not start <paramref name="quest"/> at <paramref name="level"/>, by name, or null when it may: <c>off</c> refuses both her own pick and an order (<c>settings:off: ...</c>); <c>command</c>,
     /// and a level outside the quest's levels, refuses her own pick (<c>settings:command: ...</c>); <c>auto</c> refuses no one, and the quest's own rules (its band, its gate, its timer) still decide; <c>once</c> is <c>auto</c>
-    /// until the quest was completed and <c>command</c> after (<c>settings:once: ...</c>). A key the file does not hold is not the file's to refuse.
+    /// until the quest was completed and <c>command</c> after (<c>settings:once: ...</c>). A quest the character is not given is refused whoever asks, whatever word the file has for it (<see cref="QuestCatalog.WhyNotFor"/>). Any
+    /// other key the file does not hold is not the file's to refuse.
     /// </summary>
     /// <param name="quest">The quest's key.</param>
     /// <param name="taker">Who would start it.</param>
@@ -181,6 +178,11 @@ public sealed class AutopilotGroundRules
     public string? QuestRefusal(string quest, QuestTaker taker, int level, int completions = 0)
     {
         ArgumentNullException.ThrowIfNull(quest);
+        if (QuestCatalog.WhyNotFor(quest, Policy.Role) is { } notHers)
+        {
+            return notHers;
+        }
+
         return QuestUse(quest, level) switch
         {
             AutopilotQuestUse.Off => $"{QuestOffToken}: {quest} is off in {File}: nothing runs it, not even an order",
