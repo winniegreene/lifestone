@@ -573,6 +573,22 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A fight refused because the weapon lies in a pack is the hands' fault: the recovery table takes it, and the ground is not given up.</summary>
+    [Fact]
+    public void A_hunt_refused_for_an_empty_hand_does_not_set_a_kill_tasks_ground_aside()
+    {
+        var (c, _) = Climb(DailyQuestMode.On, new LadderKillTask(Built()), RotheStart);
+        var prior = c.World.Factory.Script;
+        c.World.Factory.Script = spec => spec.Kind == StationKinds.DenFight && c.Ground.Key == Barracks
+            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => string.Empty) { Failure = RoleHands.NoWeaponHeld + ": scripted" }
+            : prior?.Invoke(spec);
+        c.Press();
+        c.Run(x => x.Options.ApproachHolds.GivenUpOf(Barracks) is not null || x.Lines.Any(l => l.StartsWith("autopilot recovery: ", StringComparison.Ordinal)), frames: 9000);
+
+        Assert.Contains(c.Lines, l => l.StartsWith("autopilot recovery: reason=NoWeaponHeld fix=wield-weapon after fight:", StringComparison.Ordinal));
+        Assert.Null(c.Options.ApproachHolds.GivenUpOf(Barracks));
+    }
+
     [Theory]
     [InlineData(true, false)] // a daily, the way there
     [InlineData(false, false)] // the same task as any other kill task: one rule for every kill task

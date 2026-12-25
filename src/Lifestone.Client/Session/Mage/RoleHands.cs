@@ -95,6 +95,10 @@ public static class RoleHands
         return new HandsMissing(weapon ? (pick.Weapon ?? unread.Find(IsWeapon))?.Name : null, shield ? (pick.Shield ?? unread.Find(IsShield))?.Name : null);
     }
 
+    /// <summary>Why no fight may begin: the hand is without the weapon a pack holds. Null when one may, and with no weapon at all he fights with his fists.</summary>
+    /// <param name="state">The read model.</param>
+    internal static string? NoWeaponWhy(GameState state) => Missing(state).Weapon is { } weapon ? $"{NoWeaponHeld}: the hands hold {Names(state)}, and '{weapon}' lies in a pack" : null;
+
     /// <summary>What the hands hold, for a log line: <c>'Academy Dirk' and 'Round Shield'</c>, or <c>nothing</c>.</summary>
     /// <param name="state">The read model.</param>
     public static string Names(GameState state)

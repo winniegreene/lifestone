@@ -1375,9 +1375,9 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return stopped;
             }
 
-            if (RoleHands.Missing(session.State).Weapon is { } weapon)
+            if (RoleHands.NoWeaponWhy(session.State) is { } unarmed)
             {
-                return Fail(session, $"{RoleHands.NoWeaponHeld}: the hands hold {RoleHands.Names(session.State)}, and '{weapon}' lies in a pack");
+                return Fail(session, unarmed);
             }
 
             if ((_stages & FightStages.Mode) == 0 || InFightStance(session))

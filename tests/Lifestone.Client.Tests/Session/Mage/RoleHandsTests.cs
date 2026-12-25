@@ -1,5 +1,6 @@
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Net.Diagnostics;
@@ -152,6 +153,78 @@ public sealed class RoleHandsTests
         Assert.Contains("'Academy Dirk' 0x", run.Why, StringComparison.Ordinal);
         Assert.StartsWith("shield: no shield is held that it can wield; passed over: 'Round Shield' 0x", run.Gap, StringComparison.Ordinal);
         Assert.Contains("was not put on", run.Gap, StringComparison.Ordinal);
+    }
+
+    private static readonly HandItem HerosDirk = HandItem.AcademyDirk with { Name = "Hero's Dirk", Ints = new Dictionary<uint, int> { [158] = 7, [160] = 100 } }; // WieldRequirement.Level (ACE WieldRequirement.cs)
+    private static readonly HandItem HerosShield = HandItem.RoundShield with { Name = "Hero's Shield", Ints = HerosDirk.Ints };
+
+    private static readonly Dictionary<string, HandItem> ByWord = new()
+    {
+        ["dirk"] = HandItem.TrainingDirk, ["better dirk"] = HandItem.AcademyDirk, ["shield"] = HandItem.RoundShield, ["wand"] = HandItem.TrainingWand, ["hero's dirk"] = HerosDirk, ["hero's shield"] = HerosShield,
+    };
+
+    /// <summary>What the autopilot asks at each known state and before each station, and a fight before it begins. A piece the server refused is still missing.</summary>
+    [Theory] // his hands, his pack; the weapon and the shield that are missing
+    [InlineData("", "", null, null)] // he fights with his fists
+    [InlineData("dirk, shield", "better dirk", null, null)]
+    [InlineData("", "dirk, shield", "Training Dirk", "Round Shield")]
+    [InlineData("wand", "dirk, shield", "Training Dirk", "Round Shield")] // a swap for a cast that was cut
+    [InlineData("shield", "dirk", "Training Dirk", null)]
+    [InlineData("dirk", "shield", null, "Round Shield")]
+    [InlineData("", "hero's dirk, hero's shield", null, null)] // he may not wield them
+    public void What_an_empty_hand_could_hold_is_missing_until_it_is_there(string inHand, string inPack, string? weapon, string? shield)
+    {
+        var w = new World();
+        var (hands, pack) = (Items(inHand), Items(inPack));
+        hands.ForEach(i => w.Hands.Wear(i));
+        pack.ForEach(i => w.Hands.Give(i));
+        w.Hands.Refuses.UnionWith(pack.Select(i => i.Name));
+        w.Run(new HandsRun());
+        var refused = RoleHands.Missing(w.State);
+        w.Hands.Refuses.Clear();
+        w.Run(new HandsRun());
+
+        Assert.Equal(new HandsMissing(weapon, shield), refused);
+        Assert.Equal(default, RoleHands.Missing(w.State));
+
+        static List<HandItem> Items(string words) => [.. words.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(word => ByWord[word])];
+    }
+
+    [Fact]
+    public void An_unread_weapon_may_be_missing_and_a_war_mage_never_lacks_one()
+    {
+        var w = new World();
+        w.Hands.Give(HerosDirk);
+        Assert.Equal(new HandsMissing("Hero's Dirk", null), RoleHands.Missing(w.State));
+
+        w.State.Policy = Policies.Climber();
+        Assert.Equal(default, RoleHands.Missing(w.State));
+    }
+
+    /// <summary>A swap for a cast put weapon and shield away and was cut. The shield the server refuses on the way back stays on the swap's list, and the next run puts it on.</summary>
+    [Fact]
+    public void A_shield_the_server_refuses_stays_on_the_list_of_the_swap_that_put_it_away()
+    {
+        var w = new World();
+        w.Hands.Wear(HandItem.AcademyDirk);
+        w.Hands.Wear(HandItem.RoundShield);
+        w.Hands.Give(HandItem.TrainingWand);
+        var swap = CasterSwap.For(w.Actions, w.State, null, w.R.H.Log)!;
+        swap.Begin(SwapDirection.In, w.Now);
+        while (swap.Step(w.Now) == SwapStatus.Running)
+        {
+            w.R.Tick(0.1);
+            w.Hands.Pump();
+            w.R.Tick();
+        }
+
+        w.Hands.Refuses.Add("Round Shield");
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal(("Academy Dirk", true), (w.Hands.Hands, HandsAside.Open(w.State)));
+
+        w.Hands.Refuses.Clear();
+        Assert.Equal(HandsStatus.Done, w.Run(new HandsRun()));
+        Assert.Equal(("Academy Dirk + Round Shield", false), (w.Hands.Hands, HandsAside.Open(w.State)));
     }
 
     [Fact]
