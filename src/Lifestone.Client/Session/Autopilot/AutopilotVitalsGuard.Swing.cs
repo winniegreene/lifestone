@@ -1,4 +1,5 @@
 using System.Globalization;
+using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -65,10 +66,22 @@ internal sealed partial class AutopilotVitalsGuard
         : double.IsFinite(seconds) && pace.SpentPerSecond > 0 ? new StaminaCost(seconds * pace.StaminaPerSecond, 0, 0, seconds * pace.PerSecond / pace.SpentPerSecond)
         : new StaminaCost(double.IsFinite(seconds) ? seconds * pace.StaminaPerSecond : 0, 0, 0, double.PositiveInfinity);
 
+    private bool _loadSaid;
+
+    // Every judge of a fight asks for this race, and his load is in the blows it counts: one the server has not sent is said, once
+    private void SayUnreadLoad(IGameSessionView session)
+    {
+        if (!_loadSaid && Swings(session) && DefenceRead.LoadFactor(session.State) is null)
+        {
+            _loadSaid = true;
+            _log.Warn(AutopilotScenario.LogCategory, DefenceRead.LoadTodo);
+        }
+    }
+
     // The race's stamina side; null for a role that casts its attack, and while his is not read
-    private RaceStamina? StaminaNow(IGameSessionView session, in StaminaCost onHim) =>
+    private RaceStamina? StaminaNow(IGameSessionView session, uint health, in StaminaCost onHim) =>
         Swings(session) && Fighter.SwingSide.StaminaOf(session) is var (now, most, back)
-            ? new RaceStamina(now, most, back, onHim) { Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld) } : null;
+            ? new RaceStamina(now, most, back, onHim) { Drinks = Remedies.StaminaDrinksOf(session.State, _packScratch, _drinksHeld), Heals = HealsHeld(session, health) } : null;
 
     private readonly List<uint> _packScratch = [];
     private readonly List<Remedy> _drinksHeld = [];

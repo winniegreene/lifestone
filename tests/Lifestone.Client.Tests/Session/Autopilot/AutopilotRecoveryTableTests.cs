@@ -22,6 +22,7 @@ public sealed class AutopilotRecoveryTableTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(ActionReason.NoCasterHeld, RecoveryFix.WieldCaster, "wield-caster")]
+    [InlineData(ActionReason.NoWeaponHeld, RecoveryFix.WieldWeapon, "wield-weapon")]
     [InlineData(ActionReason.NoFreeSlot, RecoveryFix.ShedPack, "shed-pack")]
     [InlineData(ActionReason.NotEnoughMana, RecoveryFix.ManaDance, "mana-dance")]
     [InlineData(ActionReason.TargetGone, RecoveryFix.RePick, "re-pick")]

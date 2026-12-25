@@ -119,6 +119,25 @@ public sealed class BuffPassMathTests
         Assert.Equal(done, !outcome.Problems.Any(p => p.StartsWith("buffs=0/0", StringComparison.Ordinal)));
     }
 
+    /// <summary>A role that casts its attack always has lines to want: a pass of hers that wants none has read nothing, at the autopilot's own station too.</summary>
+    [Fact]
+    public void A_casters_pass_that_wants_no_line_is_a_problem_at_her_own_station()
+    {
+        var t = new PassRig(mana: 0, stamina: 0);
+        t.Caster.ManaRegenPerSecond = 0;
+        t.Caster.StaminaRegenPerSecond = 0;
+        Assert.True(t.Cycle.Start(t.Now));
+        Assert.Equal(BuffStatus.Done, t.Run(1200));
+
+        var hers = t.Cycle.Result! with { Wanted = 0, Active = 0 };
+
+        Assert.True(hers.EndsWithWhatStands);
+        Assert.Contains("buffs=0/0 (every wanted line active expected)", Judged(hers));
+        Assert.DoesNotContain(Judged(hers with { CastsItsAttack = false }), p => p.StartsWith("buffs=", StringComparison.Ordinal));
+
+        static IReadOnlyList<string> Judged(BuffResult pass) => BuffLegVerdict.Compose(new BuffLegScenarioResult(true, null, "gear=bare worn=0", pass, null, UnattendedEnd: true), default).Problems;
+    }
+
     /// <summary>The ways a climber's pass waits, each to its end; a row is (mana, stamina, regeneration a second, the fight's reach, a creature this far east or none, the cell).</summary>
     public static TheoryData<string, uint, uint, double, double, float, uint> PassWaits => new()
     {

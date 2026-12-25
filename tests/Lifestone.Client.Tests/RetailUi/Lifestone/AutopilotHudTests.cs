@@ -137,6 +137,15 @@ public sealed class AutopilotHudTests(DatSetFixture fixture, ITestOutputHelper o
     }
 
     [Fact]
+    public void Filling_an_empty_hand_is_told_with_its_why()
+    {
+        var told = AutopilotPlain.Hands(HandsMove.TakingUp, "the Round Shield", spent: false, cut: false)!.Value;
+
+        Assert.Equal(("Taking up the Round Shield.", "Took up the Round Shield: a hand of his was empty."), (told.Doing, told.Story));
+        Assert.All(new[] { told.Doing, told.Why, told.Story! }, t => Assert.Null(AutopilotPlain.Jargon(t)));
+    }
+
+    [Fact]
     public void Each_move_of_his_hands_for_a_buff_pass_is_told_with_its_why()
     {
         const string Hands = "the Academy Dirk and the Round Shield";

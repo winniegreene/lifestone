@@ -69,7 +69,7 @@ internal sealed partial class Skirmish
         if (_told != guid)
         {
             _told = guid;
-            host.Say(AutopilotPlain.StopsToFight(name, walksUp));
+            host.Say(AutopilotPlain.StopsToFight(name, walksUp, host.StopsFor(guid)));
         }
     }
 

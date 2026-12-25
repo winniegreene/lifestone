@@ -156,8 +156,8 @@ in the scrivener catalog as a line only his role learns (`role_lines`).
   (`TODO(fighter-spend-worth)`).
 - **His own lines that change no blow.** Mana Renewal and his three magic masteries are cast last, and at level 32 under the
   `sword` round they still take 8 of 17 casts: the pool waits for them too, so Bludgeon Bane at the shield stands for half of
-  the hour. Without them the hour has 6 passes for 11 and 40 s for 50, and a blow keeps 1.3% of its damage for 1.2% ("His
-  own buffs"). Whether his profile keeps them is open.
+  the hour. Without them the hour has 6 passes for 11 and 40 s for 50, and a blow keeps 1.3% of its damage for 1.2%
+  (`SwordsmanOwnBuffsTests` prints both hours; "His own buffs"). Whether his profile keeps them is open.
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -202,7 +202,7 @@ The answer is the swing, the runner-up, his mean kill in swings, seconds and sta
 second (`SwingAnswer.Drain`), and one plain sentence of why. The kill starts with the stamina he has. Out of it, ACE reads
 his bar as empty when a swing starts and when it strikes, and the bar does not refill: he does a weak thrust, and a
 heartbeat pays for a better swing or two (`SwingMath.Kill`). At no stamina the choice is made between those weak swings.
-What attacks on him cost him, 1 stamina each, is not in the figures.
+What attacks on him cost him, 1 stamina each at most, is not in the figures.
 
 **What it reads.** The creature is the bestiary's ([fight-sim.md](fight-sim.md), "The bestiary"). His side is the live
 state's and nothing else's (`SwingSheetLive`): his skill, his attributes, what is on him and what is in his hands. ACE
@@ -264,7 +264,8 @@ that asked for it: a run left behind counts and stops nothing of the next one's.
   stricter than the server: a drop of more than 0.6 m is in the way too, though his body steps down some of them.
 - **Where the target stands** is the server's word (`LivePositions.OnServer`). The body the client draws lags a fast
   creature: a tusker that ran round him at 16 m/s was drawn beside him while the server's report, a fifth of a second old,
-  had it 11 m off, and the swing he asked for sent him after it. So the last report counts while the body stands farther
+  had it 11 m off, and the swing he asked for sent him after it (Dora's run `d12-e`, 2026-12-24 13:25:59Z). So the last
+  report counts while the body stands farther
   from it than anything runs in the time since (18 m/s). The server sends no report of a creature that keeps to him, and its
   body answers.
 - **A charge that gets stuck** met something the client does not see. The run ends out of reach. No line past that place
@@ -326,15 +327,21 @@ Each end of a run has one answer:
 **What he sets aside** he does not pick again until it moves a metre or stands in his reach, for 120 s at most. After three
 times without a swing at it only his reach brings it back. The log gives the reason.
 
-**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health and his stamina,
-for as long as he takes to kill them one after another. The kills take stamina by the swings they need, every attack on him
-takes 1, and his heartbeat gives some back. Once it is gone his defense and his power read 0: every attack hits him, and his
-kills take longer. The race is walked creature by creature as they fall (`RaceStamina`), and his health must hold two things
-to the last one:
+**How many at once** is the group rule's answer (`PullOnPurpose`): all their blows on him against his health and his
+stamina, for as long as he takes to kill them one after another. The kills take stamina by the swings they need, the
+attacks on him take some ("His stamina", below), and his heartbeat gives some back. Once it is gone his defense and his
+power read 0: every attack hits him, and his kills take longer. The race is walked creature by creature as they fall
+(`RaceStamina`), and his health must hold two things to the last one:
 
 - the largest hit, with all of them on him to the end. That is the margin for bad luck;
 - as they fall, what those that still stand deal him over the seconds of the way home. That is a reserve he fights on, and
   not what the way home costs ("The way home is the /lifestone command", below).
+
+What his pack can heal is in it as a stock (`HealStock`): the uses left in his kits and his health drinks, each at what
+one gives on average. He takes to them at the line he heals at ("What heals him", below). Each use costs him the swings
+of its seconds, and after the last one he falls as he would without. At level 12 he takes on 4 Goldenback Tuskers with
+no kit and 5 with one use or thirty. At 60% of his health he takes on 4 Crimsonbacks with no kit, 6 with one use and 7
+with thirty (`SwingPackTests`).
 
 The hunt asks it before he goes to a creature (`FightScenario.GroupRule`), for that one and those its call wakes, with his
 health and his stamina as they are then. The walks ask it for what stands in their way.
@@ -346,7 +353,8 @@ health and his stamina as they are then. The walks ask it for what stands in the
 - `fight_group_rule = off` in the settings file turns the question off at the hunt's pick.
 
 `SwingPackTests` holds the rule with every figure read from the live state. The deaths are the simulator's (`fight-sim
-packs`, 2,000 fights each) for him as he stands at the level, with the bot's round and no heal:
+packs`, 2,000 fights each) for him as he stands at the level, with the bot's round, no heal and no more than he can
+carry:
 
 | Level | Creature | Kill, s | The rule takes on | He dies in | And in |
 |---|---|---|---|---|---|
@@ -357,6 +365,16 @@ packs`, 2,000 fights each) for him as he stands at the level, with the bot's rou
 | 35 | Tusker Guard (1629) | 8.9 | 9 | 0.0% | 3.4% of 10 |
 | 35 | Armored Tusker (11540) | 72.9 | 2 | 0.0% | 1.8% of 3 |
 | 35 | Tusker Redeemer (22520) | 6.3 | 12 | 0.0% | 0.0% of 13, 8.4% of 14 |
+
+**What he carries counts.** Over 100% of what he can carry ACE takes from his Melee and Missile Defense, down to nothing
+at 200% (`Player.GetBurdenMod`; `DefenceRead.LoadFactor`). The simulator's deaths here are those of one with the Melee
+Defense that is left at 125% (`fight-sim packs --set`):
+
+| Level | Creature | The rule takes on at 125% | He dies in | And in |
+|---|---|---|---|---|
+| 12 | Tusker Crimsonback (1627) | 3 | 0.0% | 3.3% of 4 |
+| 12 | Goldenback Tusker (235) | 2 | 0.0% | 2.1% of 3 |
+| 35 | Tusker Guard (1629) | 5 | 0.0% | 0.9% of 6 |
 
 **What a creature does to him** is a mage's read (`LiveFightLine`) with what he holds in it (`SwingDefence`): his weapon's
 share of his Melee Defense, and his shield. A shield's level counts up to half his Shield skill, or all of it when that is
@@ -408,17 +426,19 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
 - **A leg of the hunt's tour** is dropped for the kit or the drink he would use now, as a mage's is for a drain in reach
   (`EmergencyDropsWalk`). With an empty pack he walks on.
 
-**What the earlier line is worth.** A model of ACE's kits (`Healer.cs` `DoSkillCheck` and `GetHealAmount`) under a
-steady loss, in hits of 5, 15 and 25% of his health, at his level 12, 20 and 40 sheets with the Handy, the Gifted and
-the Peerless or the Gifted kit. The loss is a share of what the kit heals a second. A death counts twelve minutes, and
-"worth" is the time he swings of the time that passes:
+**What the earlier line is worth.** `KitLineWorthTests` works out a minute of a steady loss with ACE's kits (`Healer.cs`
+`DoSkillCheck` and `GetHealAmount`), in hits of 5, 15 and 25% of his health, at his level 12, 20 and 40 sheets with the
+Handy, the Gifted and the Peerless or the Gifted kit. The loss is a share of what the kit heals a second. A death counts
+twelve minutes, and "worth" is the time he swings of the time that passes:
 
 | Loss, of the heal | Deaths a minute, 60% line | With the luck | Worth, 60% line | With the luck |
 |---|---|---|---|---|
 | 0.08 | 0.3% | 0.2% | 91 | 92 |
-| 0.15 | 2.6% | 0.5% | 71 | 78 |
-| 0.25 | 12.4% | 2.6% | 44 | 57 |
-| 0.35 | 29.0% | 8.5% | 24 | 37 |
+| 0.15 | 2.8% | 0.5% | 71 | 78 |
+| 0.25 | 13.0% | 2.8% | 42 | 57 |
+| 0.35 | 29.9% | 8.7% | 23 | 36 |
+
+Over the four losses the four spreads of luck it stands on are worth 65.7. Two are worth 62.2, three 64.6, five 65.2.
 
 What the creatures of his first grounds do to him, by `fight-sim matchup` on him grown to the level (`--build-buffs bot`),
 in his plate, with the Academy Dirk and the Round Shield (at 20 the Sword of Lost Light and the Superior Shield):
@@ -445,8 +465,10 @@ pull begins at that line or over it: with nothing in sight he lies down where he
 of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
 
 **His stamina.** At none ACE reads his power bar and his defense as 0 (`Player_Melee.cs` `PowerLevel`,
-`Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and each attack on him 1, whether it hits or
-not (`Player.TakeDamage`, `Player.OnEvade`).
+`Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and a hit on him 1 (`Player.TakeDamage`). An
+attack he evades costs 1 too, unless his Endurance spares him that one (`Player.OnEvade`, `SwingDefence.Spared`): in
+none at level 12 and in 9.3% at 35, by his own Endurance of 31 and 95. The forecast of a fight counts what is spared
+(`LiveFightLine`). What he needs until a drink is down does not, and counts each attack as 1 (`FieldStamina`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never
@@ -484,13 +506,16 @@ So with creatures on him nothing costs him more than leaving. What one of them t
 **When he leaves a fight** is one answer for all who may send him home: a hunt, a walk, the guard, the keeper and the
 survival layer (`LosingRace.Decide`).
 
-- **He stays in every fight he lives through** on average, with a largest hit to spare. His kits, his drinks and his
-  stamina are counted, and the creatures as they fall. With 28 health at level 14 one Tusker Crimsonback takes 1.2 of it
-  and two take 3.4, and he dies in none of 2,000 fights (`fight-sim packs`).
+- **He stays in every fight he lives through** on average, with a largest hit to spare. The uses left in his kits, his
+  drinks and his stamina are counted, and the creatures as they fall. With 28 health at level 14 one Tusker Crimsonback
+  takes 1.2 of it and two take 3.4, and he dies in none of 2,000 fights (`fight-sim packs`).
 - **From one he does not live through he goes while his health still pays for the motion.** Its price is what the
   creatures on him take in peace mode over its seconds, and a largest hit (`RecallWayOut.Takes`). He goes a little above
-  that: at what the motion takes with no stamina left, with the seconds of one more heal before it and a second largest hit
-  (`RecallWayOut.GoesHomeAt`). At a lower line one hit, or the last of his stamina, puts him under the price.
+  that: at what the motion takes with no stamina left, with the seconds of one more heal before it and a second largest
+  hit (`RecallWayOut.GoesHomeAt`). At a lower line one hit, or the last of his stamina, puts him under the price. All
+  that are on him now are in the price, also those about to fall.
+- **The next to fall goes first.** When the swings he still has time for fell one of them, and the fight with the rest
+  does not read lost, he stays for that kill and asks again: with fewer on him the motion takes less.
 - **Under the price he fights on** and heals, and the log and the panel say so.
 
 A group is judged by a harder question before he goes to it ("How many at once", above; `LosingRace.Forecast`). A travel leg
@@ -517,10 +542,11 @@ the command is sent (`RecallHome`), so the way home after a failed station and t
 - **Does he live through the fight** (`JourneyFacts.FightsFirst`)? Then he fights first and goes with nobody left on him. A
   retreat does not ask this: the leave was decided a moment before.
 
-Held back, he fights where he stands, then goes (`TravelLeg.RunHome`). He breaks that fight off when it turns: he would not
-live through the rest of it, and his health still lasts the command. He sends it whatever his health is when no attacker was
-in reach for the command's own 15.06 seconds, and after a fight-back that killed nothing. The log and the panel say which. A
-way home with no fight-back of its own asks the first question alone: a trip's recall, a leg's retreat and a quest's way out.
+Held back, he fights where he stands, then goes (`TravelLeg.RunHome`). He breaks that fight off when it turns: he would
+not live through the rest of it, and his health still lasts the command. He sends it whatever his health is when no
+attacker was in reach for the command's own 15.06 seconds, and after a fight-back that killed nothing. The log and the
+panel say which. A leg of a journey that turns back asks both questions too (`TravelLegSafety`). A trip's recall and a
+quest's way out of its dungeon have no fight-back of their own and ask the first alone.
 
 The last resort (`LastResortRule`) sends the command without a question of its own: his one way home is the command, so it
 begins only after a way home that asked and failed, or from the guard, which asks first.
@@ -558,6 +584,13 @@ best shield. The start audit, a recovery, a death, the worn restore and a town t
   weapon and the best shield he may wield, any piece not judged yet, and always his own dirk. It is bonded, so no death
   takes it, and it is what he fights with when a sword is gone. A refused wield, an unanswered appraisal, a pinned
   piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
+- **A hand left empty is filled again** (`RoleHands.Missing`). Before each station the run asks whether a hand of his
+  lacks a weapon or a shield that lies in his pack, and puts it there first. What the server refuses is tried again
+  after 30 s, three times in a row at most, then before the next station. A fight does not begin while his weapon lies
+  in his pack: it fails by name, the recovery puts it in his hand once, and a weapon refused then ends the run by the
+  recovery's own rule. A shield that stays refused stops nothing, and he fights without it.
+- **A looted wand never goes to his hands** (`SelfEquipJudge.WearsCasters`). The best caster in his pack is the one his
+  own buffs take, and it goes back to the pack after them.
 - **After a death** the same two go back. Under level 35 a death takes nothing from the hands, and a bonded weapon stays at
   any level (`Player.CalculateDeathItems`). When no weapon is left he fetches the corpse with bare hands, and they are
   filled from what it gives back.
@@ -676,9 +709,10 @@ hour.
   a line reaches the chance of 0.75 a cast is held to. At 18 with no round an armour line on himself costs up to 48 mana at
   level II and his maximum is 47. Bludgeon Bane at the shield takes nothing off a blow while Impenetrability has the shield
   at the cap his skill sets.
-- **The shield's line is worth the most,** because the shield's share multiplies the armour's. The simulator says the same of
-  a stronger shield: with 60 armour on it in place of 20, five Tusker Redeemers (22520) at level 20 take 46.3 health from him
-  in place of 69.9 (`fight-sim matchup 22520 --build-buffs bot`, the Tower Shield 95 for the Round Shield 93).
+- **The shield's line is worth the most,** because the shield's share multiplies the armour's. The simulator says the
+  same of a stronger shield: with 60 armour on it in place of 20, five Tusker Redeemers (22520) at level 20 take 38 and
+  42 health from him in two runs, in place of 55 (`fight-sim matchup 22520 --build-buffs bot`, in his plate with the
+  Academy Dirk, the Tower Shield 95 for the Round Shield 93).
 - **A swap both ways** is six moves of the hands. The seconds above hold 0.8 s for it, which is the scripted server's; the
   live server's is in the log line that ends a pass (`swap_s=`).
 

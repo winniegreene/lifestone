@@ -165,14 +165,42 @@ public sealed partial class SwingFightBackTests
         }
     }
 
+    /// <summary>A walk turns for home, and one is on him that he lives through: he fights it first, then /lifestone goes out. One he does not live through he leaves standing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_walks_retreat_fights_first_what_he_lives_through(bool lives)
+    {
+        using var rig = On(Host.Trip, r =>
+        {
+            HasALifestone(r);
+            Slave(r, First, 1.5);
+            r.AttacksPlayer(First, every: 2);
+            r.Journey.Facts.FightsFirst = _ => lives && r.Lives(First) ? FightsFirst : null;
+            r.Journey.Facts.WalkLeave = static (_, _, _) => "his health does not last the way";
+        });
+
+        Assert.True(rig.RunUntil(() => Commands(rig).Length > 0, 100), rig.Tail(60));
+
+        Clean(rig);
+        Assert.True(rig.Logged("retreat on run: check before: "), rig.Tail(60));
+        Assert.Equal(lives ? 1 : 0, rig.Kills);
+        Assert.Equal(lives ? 1 : 0, rig.LineCount("he fights back first, then goes home (" + FightsFirst));
+    }
+
     private HuntScriptRig GoesHome(bool rungChange, Action<HuntScriptRig> ready) => _rig = HuntScriptRig.OnTheRoad(
         (_, context) => (rungChange ? (IStation)new RungChangeStation(RungDirection.Home) : new RecallHomeStation()).Start(context),
         r =>
         {
-            var home = r.Journey.Dungeon.Home;
-            r.Sanctuary = new AcePosition(home.LifestoneCell, home.LifestonePoint.X, home.LifestonePoint.Y, home.LifestonePoint.Z);
+            HasALifestone(r);
             ready(r);
         });
+
+    private static void HasALifestone(HuntScriptRig r)
+    {
+        var home = r.Journey.Dungeon.Home;
+        r.Sanctuary = new AcePosition(home.LifestoneCell, home.LifestonePoint.X, home.LifestonePoint.Y, home.LifestonePoint.Z);
+    }
 
     /// <summary>Where in the order of the sends each /lifestone stands.</summary>
     private static int[] Commands(HuntScriptRig rig) => [.. rig.Sends.Select((s, i) => (s.Type, i)).Where(s => s.Type == GameActionTypes.TeleToLifestone).Select(s => s.i)];

@@ -142,6 +142,9 @@ public enum ActionReason : byte
     /// reason, not the action's: a wait for the landing, then the same action again.
     /// </summary>
     InTheAir,
+
+    /// <summary>The hand of a role that swings holds no weapon though its packs do (<see cref="Mage.RoleHands.Missing"/>), so its fight does not begin.</summary>
+    NoWeaponHeld,
 }
 
 /// <summary>M5 7 D141: the reasons the server's codes carry (the WeenieErrors whose meaning is one <see cref="ActionReason"/> whatever the action).</summary>

@@ -158,6 +158,39 @@ public sealed class AutopilotSwordsmanHourTests(ITestOutputHelper output) : IDis
         Assert.StartsWith("he lives through the fight with the 1 on him or running at him", hour.Facts.FightsFirst!(hour.View), StringComparison.Ordinal);
     }
 
+    /// <summary>One runs at him on his way home that he would beat. He fights it first when an order sends him home, and not on a retreat: that way home leaves a fight he was not winning.</summary>
+    [RequiresDatsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void On_a_retreat_he_fights_nothing_first(bool retreats)
+    {
+        using var dats = DatSet.Open();
+        using var hour = new SwordsmanHour(dats, output);
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Fight && hour.Kills >= 1 && hour.Living == 0, 900);
+        hour.Run(() => false, 11); // what the dead did is out of the measure
+        if (retreats)
+        {
+            hour.HealthIs(24);
+            for (var i = 0; i < 4; i++)
+            {
+                hour.StrikesUnseen(1);
+                hour.Run(() => false, 1);
+            }
+        }
+        else
+        {
+            hour.Autopilot.RequestStop("host");
+        }
+
+        hour.Run(() => hour.Autopilot.State == AutopilotState.Travel, 120);
+        hour.HealthIs(60);
+        hour.Runners(16, 1);
+        hour.Run(() => false, 0.5);
+
+        Assert.Equal((AutopilotState.Travel, 1, retreats), (hour.Autopilot.State, hour.Living, hour.Log.Any(l => l.Text.StartsWith("retreat: taken from ", StringComparison.Ordinal))));
+        Assert.Equal(retreats, hour.Facts.FightsFirst!(hour.View) is null);
+    }
+
     [RequiresDatsTheory]
     [InlineData(new[] { 20, 20, 2 }, 1)]
     [InlineData(new[] { 2 }, 0)] // he buys none, so an empty pack is his usual state

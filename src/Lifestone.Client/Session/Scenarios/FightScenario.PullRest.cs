@@ -43,6 +43,7 @@ public sealed partial class FightScenario
     private ActionHandle? _pullRestPending;
     private bool _pullRestRefusedLogged;
     private string? _pullRestCut;
+    private bool _pullRestCutLapseSaid;
     private double _pullRestStart = double.NaN;
     private double _pullRestLookAt;
     private double _pullRestAsideUntil = double.NegativeInfinity;
@@ -285,6 +286,7 @@ public sealed partial class FightScenario
                     return PullRestPose.StandFirst(session.Actions, clock) ? ScenarioStatus.Running : PullRestCutNow(session, clock, q, cut);
                 }
 
+                PullRestCutLapsed();
                 q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var manaMaxNow);
                 q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out _);
                 q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out _);
@@ -630,8 +632,18 @@ public sealed partial class FightScenario
     }
 
     // What cut the rest holds until he is on his feet: getting up takes more steps than one, and what is in sight is looked for only every PullRestLookSeconds.
-    // TODO(rest-cut-held): a mage who lies down gets up and lies down again in turn, until an attack comes.
+    // A mage's does not (PullRestCutLapsed).
     private string? PullRestCutHeld(IGameSessionView session) => session.State.Policy.Role.CastsInTheField ? null : _pullRestCut;
+
+    /// <summary>TODO(rest-cut-held): what cut a mage's rest lapses before she is on her feet, so she lies down and gets up in turn until an attack comes. Said once a run.</summary>
+    private void PullRestCutLapsed()
+    {
+        if (_pullRestCut is { } cut && !_pullRestCutLapseSaid)
+        {
+            _pullRestCutLapseSaid = true;
+            _log.Warn(LogCategory, $"rest: TODO(rest-cut-held): {cut} cut the rest, and does not any more before she is on her feet: she goes on resting");
+        }
+    }
 
     /// <summary>A hit or a creature cut the rest: she stands (M5 D88) and the fight goes on; the rest stays aside for <see cref="PullRestCutAsideSeconds"/> or until the next kill.</summary>
     private ScenarioStatus PullRestCutNow(IGameSessionView session, double clock, PlayerQualities q, string why)

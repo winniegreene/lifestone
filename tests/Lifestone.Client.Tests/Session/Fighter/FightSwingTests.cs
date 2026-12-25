@@ -53,6 +53,24 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Assert.True(rig.Held(273, out _), "the coins of the corpse are in his pack" + rig.Tail(60));
     }
 
+    /// <summary>With his weapon in his pack the fight ends by name before a swing, in place of one with bare fists.</summary>
+    [Fact]
+    public void A_fight_does_not_begin_while_his_weapon_lies_in_his_pack()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r =>
+        {
+            r.WeaponGoesToThePack();
+            Slave(r, First, 3);
+        });
+
+        var status = rig.Run(60);
+
+        Assert.Equal(ScenarioStatus.Failed, status);
+        Assert.StartsWith(RoleHands.NoWeaponHeld + ": the hands hold ", rig.Fight.Failure, StringComparison.Ordinal);
+        Assert.Equal(ActionReason.NoWeaponHeld, RecoveryTable.ReasonOf(null, 0, rig.Fight.Failure));
+        Assert.Empty(rig.Attacks);
+    }
+
     /// <summary>The one he swings at runs round him faster than the screen draws it. The server would send him after it, so he turns to the one beside him.</summary>
     [Fact]
     public void One_that_ran_off_on_the_server_is_not_swung_at_where_its_body_is_still_drawn()

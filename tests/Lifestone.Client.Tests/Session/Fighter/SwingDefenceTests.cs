@@ -24,6 +24,44 @@ public sealed class SwingDefenceTests(DatSetFixture fixture) : IClassFixture<Dat
         Assert.Equal(0, SwingDefence.ShieldLevel(new SwingRig(fixture.Dats).State, 1, Now, bare: false)); // none in his hand
     }
 
+    /// <summary>A shield counts up to half his Shield skill, which is trained and not specialised: 214 and 328 under the bot's round (<c>tools/fight-sim.ps1 her</c>, "lets it count to 107", "to 164").</summary>
+    [RequiresDatsTheory] // level, the shield's armour level, what counts of it
+    [InlineData(12, 100, 100)]
+    [InlineData(12, 200, 107)]
+    [InlineData(35, 160, 160)]
+    [InlineData(35, 400, 164)]
+    public void His_shield_counts_up_to_half_his_skill(int level, int shield, double counts)
+    {
+        var rig = new SwingRig(fixture.Dats);
+        rig.IsWhole(level, staminaRanks: false);
+        rig.ShowsShield(shield);
+
+        Assert.Equal(counts, SwingDefence.ShieldLevel(rig.State, 1, Now, bare: false));
+    }
+
+    /// <summary>
+    /// Over what he can carry the server takes the load off both, in peace mode too: 2 less the load of them is left (<c>Player.GetBurdenMod</c>), here of a Melee Defense of 188, times 1.2 for the weapon in a fight, and a Missile Defense of 90.
+    /// A mage's read counts none of it.
+    /// </summary>
+    [RequiresDatsTheory] // his load in percent; his Melee and Missile Defense in a fight; his Melee Defense in peace mode
+    [InlineData(null, 226, 90, 188)]
+    [InlineData(80, 226, 90, 188)]
+    [InlineData(100, 226, 90, 188)]
+    [InlineData(125, 169, 68, 141)]
+    [InlineData(150, 113, 45, 94)]
+    [InlineData(200, 0, 0, 0)]
+    public void His_load_takes_from_his_defences(int? load, double melee, double missile, double inPeace)
+    {
+        var rig = new SwingRig(fixture.Dats) { Load = load };
+        rig.IsWhole(12);
+
+        var (his, stands) = (DefenceRead.Of(rig.State), DefenceRead.InPeace(rig.State));
+
+        Assert.Equal((melee, missile, inPeace, missile), (his.Melee, his.Missile, stands.Melee, stands.Missile));
+        rig.State.Policy = Policies.Climber();
+        Assert.Equal(DefenceRead.Of(rig.State.Self.Qualities), DefenceRead.Of(rig.State));
+    }
+
     [RequiresDatsFact]
     public void At_no_stamina_he_has_only_his_magic_defence()
     {

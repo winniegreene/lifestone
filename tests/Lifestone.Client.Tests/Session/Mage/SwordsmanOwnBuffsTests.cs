@@ -201,6 +201,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
         Assert.Equal([.. In, .. Out], t.Moves);
         Assert.True(pass.Result.EndsWithWhatStands);
+        Assert.False(pass.Result.CastsItsAttack);
 
         t.Run(t.Pass());
         Assert.Equal((first, In.Length + Out.Length), (t.CastLines.Count, t.Moves.Count));
@@ -364,21 +365,24 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
     /// <summary>
     /// His buffs over two lives of a line (3,600 s) as his fight in <paramref name="ground"/> asks for them: every 5 s a pass runs when one is due. The wand is in his hand for casts alone, and what the mana does not pay for is cast by a
     /// later pass. No stamina comes back here, so what he has at the end is what the passes left him. Printed: the passes, their casts and seconds, and the share of the hour each line stood (docs/hazzard.md, "His own buffs").
+    /// With <paramref name="armourAlone"/> he knows the armour lines alone, none that changes no blow.
     /// </summary>
     [RequiresDatsTheory]
-    [InlineData(5, true, "holtburg-redoubt")]
-    [InlineData(5, false, "holtburg-redoubt")]
-    [InlineData(18, true, "tusker-cave")]
-    [InlineData(18, false, "tusker-cave")]
-    [InlineData(32, true, "tusker-abode")]
-    [InlineData(32, false, "tusker-abode")]
-    public void He_never_stands_with_the_wand_in_his_hand_and_no_line_he_cannot_cast_is_due(int level, bool round, string ground)
+    [InlineData(5, true, "holtburg-redoubt", false)]
+    [InlineData(5, false, "holtburg-redoubt", false)]
+    [InlineData(18, true, "tusker-cave", false)]
+    [InlineData(18, false, "tusker-cave", false)]
+    [InlineData(32, true, "tusker-abode", false)]
+    [InlineData(32, true, "tusker-abode", true)]
+    [InlineData(32, false, "tusker-abode", false)]
+    public void He_never_stands_with_the_wand_in_his_hand_and_no_line_he_cannot_cast_is_due(int level, bool round, string ground, bool armourAlone)
     {
         const double Hour = 3600, Look = 5;
         var sword = BuffBotWire.Sword;
         var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), sword, trips: true);
         climb.To(level);
-        uint[] known = [.. CharacterRole.Fighter.Buffs.Lines.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
+        var learned = CharacterRole.Fighter.Buffs.Lines.Where(l => !armourAlone || l.Role == ProfileRole.ItemBuffArmor);
+        uint[] known = [.. learned.SelectMany(l => l.Spells).Select(s => s.Id).Where(climb.H.State.Self.Spellbook.Knows)];
         var t = new SwordsmanPassRig(climb.Qualities, SpellTableData.Load(fixture.Dats).Spells, known, others: 3);
         BuffBotCover.For(t.State).Set(round, "the test's", sword);
         if (round)
@@ -438,7 +442,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         }
 
         t.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxStamina, out var left, out _);
-        output.WriteLine($"level {level}{(round ? string.Empty : ", no round")}, {ground} (damage types 0x{deals:X}): maximum mana {mana}: {passes} passes, {t.Caster.Answered.Count} casts, {away:0} s in all, the longest {longest:0} s; stamina {left} of {stamina} at the end; a blow keeps {100 * bare:0.0} % of its damage before the first pass and {100 * kept / (t.Now - began):0.0} % over the hour");
+        output.WriteLine($"level {level}{(round ? string.Empty : ", no round")}{(armourAlone ? ", the armour lines alone" : string.Empty)}, {ground} (damage types 0x{deals:X}): maximum mana {mana}: {passes} passes, {t.Caster.Answered.Count} casts, {away:0} s in all, the longest {longest:0} s; stamina {left} of {stamina} at the end; a blow keeps {100 * bare:0.0} % of its damage before the first pass and {100 * kept / (t.Now - began):0.0} % over the hour");
         output.WriteLine("  stood: " + string.Join(", ", stood.Where(l => l.Value > 0).OrderByDescending(l => l.Value).Select(l => $"{l.Key} {100 * l.Value / (t.Now - began):0} %")));
         output.WriteLine("  never: " + string.Join(", ", stood.Where(l => l.Value == 0).Select(l => l.Key)));
         output.WriteLine("  cast at the shield: " + string.Join(", ", t.Caster.OnItems.GroupBy(c => c.Spell).Select(g => $"{g.Count()} x {t.Caster.Table[g.Key].Name}")));

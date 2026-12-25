@@ -6,6 +6,7 @@ using Lifestone.Client.Session.Vitals;
 using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
+using Lifestone.Data.Motion;
 using Lifestone.Net.Dispatch;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
@@ -87,6 +88,9 @@ internal sealed class SwingRig
 
     public bool SendsStamina { get; set; } = true;
 
+    /// <summary>What he carries, in percent of what he can; null while the server has not said it.</summary>
+    public int? Load { get; set; }
+
     /// <summary>The spell the next appraisals say the item casts on a strike.</summary>
     public uint? Casts { get; set; }
 
@@ -100,12 +104,13 @@ internal sealed class SwingRig
             Attributes = [.. attributes.Select((value, i) => new AttributeDesc((uint)i + 1, 0, (uint)value, 0))],
             Vitals = [.. _more.Health > 0 ? [new VitalDesc(1, _more.Ranks, 0, 0, _more.Health)] : Array.Empty<VitalDesc>(), .. SendsStamina ? [new VitalDesc(3, _more.StaminaRanks, 0, 0, Stamina ?? (uint)endurance)] : Array.Empty<VitalDesc>()],
             Skills = [new SkillDesc(44, (ushort)(points - 10), 0, 3, 0, 10, 0, 0), .. _more.Skills.Select(s => new SkillDesc(s.Id, (ushort)(s.Base - Part(s.Id)), 0, s.Class, 0, 0, 0, 0))],
-            IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).ToImmutableDictionary(i => i.Id, i => i.Value),
+            IntProperties = ints.Append((Id: SkillRules.JackOfAllTradesProperty, Value: 1)).Concat(Burden()).ToImmutableDictionary(i => i.Id, i => i.Value),
             Enchantments = [.. on.Select(Standing)],
             EnchantmentMask = (uint)(EnchantmentBucket.Additive | EnchantmentBucket.Multiplicative),
             Equipped = [.. State.Self.Inventory.Equipped.Select(e => new EquippedDesc(e.Guid, e.Location, e.Priority))],
         });
 
+        IEnumerable<(uint Id, int Value)> Burden() => Load is { } load ? [(AppraisalIds.Burden, EncumbranceSystem.EncumbranceCapacity((int)EnchantmentRules.EnchantAttribute([.. on.Select(Standing)], FighterTemplate.Strength, (uint)strength), 0) * load / 100)] : [];
         int Part(uint skill) => _skills.TryGetSkill(skill, out var entry) && entry.Formula.TryCalculate((uint)attributes[(int)entry.Formula.Attribute1 - 1], (uint)attributes[(int)entry.Formula.Attribute2 - 1], out var part) ? (int)part : 0;
     }
 
@@ -120,10 +125,10 @@ internal sealed class SwingRig
         uint[] on = [.. Plate, .. low ? [] : SwordOwn, .. Round, .. RestOfRound];
         _more = (low, staminaRanks) switch
         {
-            (true, true) => (110, 20, 61, 25, 11, [(6, 3, 116), (7, 1, 29), (15, 2, 26), (48, 2, 129)]),
-            (true, false) => (110, 20, 61, 25, 0, [(6, 3, 117), (7, 1, 29), (15, 2, 26), (48, 2, 129)]),
-            (false, true) => (164, 74, 159, 91, 66, [(6, 3, 223), (7, 1, 55), (15, 2, 86), (48, 2, 243)]),
-            _ => (164, 74, 159, 91, 0, [(6, 3, 224), (7, 1, 55), (15, 2, 86), (48, 2, 243)]),
+            (true, true) => (110, 20, 61, 25, 11, [(6, 3, 116), (7, 1, 29), (15, 2, 26), (21, 2, 89), (48, 2, 129)]),
+            (true, false) => (110, 20, 61, 25, 0, [(6, 3, 117), (7, 1, 29), (15, 2, 26), (21, 2, 89), (48, 2, 129)]),
+            (false, true) => (164, 74, 159, 91, 66, [(6, 3, 223), (7, 1, 55), (15, 2, 86), (21, 2, 188), (48, 2, 243)]),
+            _ => (164, 74, 159, 91, 0, [(6, 3, 224), (7, 1, 55), (15, 2, 86), (21, 2, 188), (48, 2, 243)]),
         };
         var most = (low ? 71u : 135) + _more.StaminaRanks;
         Stamina = stamina ?? most;
@@ -199,13 +204,25 @@ internal sealed class SwingRig
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.WieldObject(ReducerHarness.PlayerGuid, ++_sequence, guid, (int)at), _h.Reducer).Outcome);
 
     /// <summary>Stamina drinks in his pack, as the server describes and appraises them.</summary>
-    public void HoldsStaminaDrinks(uint guid, int count, int gives)
+    public void HoldsStaminaDrinks(uint guid, int count, int gives) => Holds(guid, "Stamina Potion", Remedies.FoodFlag, count, Remedies.Stamina, gives);
+
+    /// <summary>A Handy Healing Kit (628, boost 50) in his pack, appraised, with so many uses left; with none, no kit.</summary>
+    public void HoldsKit(uint guid, int uses)
     {
-        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Stamina Potion");
-        var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = ReducerHarness.PlayerGuid, ObjectDescriptionFlags = Remedies.FoodFlag, StackSize = (ushort)count };
+        if (uses > 0)
+        {
+            Holds(guid, "Handy Healing Kit", Remedies.HealerFlag, uses, Remedies.Health, 50);
+        }
+    }
+
+    private void Holds(uint guid, string name, uint flag, int left, int vital, int gives)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
+        var kit = flag == Remedies.HealerFlag;
+        var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = ReducerHarness.PlayerGuid, ObjectDescriptionFlags = flag, StackSize = kit ? null : (ushort)left, Structure = kit ? (ushort)left : null };
         _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = weenie }, isUpdate: false);
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.PutObjInContainer(ReducerHarness.PlayerGuid, ++_sequence, guid, ReducerHarness.PlayerGuid, 0, 0), _h.Reducer).Outcome);
-        Shows(guid, null, string.Empty, (89, Remedies.Stamina), (90, gives)); // BoosterEnum, BoostValue
+        Shows(guid, null, string.Empty, (89, vital), (90, gives)); // BoosterEnum, BoostValue
     }
 
     /// <summary>An item goes from his hands or his body into his pack.</summary>
@@ -235,6 +252,9 @@ internal sealed class SwingRig
             null));
 
     /// <summary>The server's answer to an appraisal of armour with no enchantment on it: its level, its protections and the spells it casts.</summary>
+    /// <summary>His shield is one of this armour level, the same against every blow.</summary>
+    public void ShowsShield(int level) => ShowsArmour(Shield, level, new(1, 1, 1, 1, 1, 1, 0, 1));
+
     private void ShowsArmour(uint guid, int level, AppraisalArmorProfile protections, params uint[] casts) =>
         _h.Reducer.OnIdentifyResponse(_h.Context, Header(GameEventTypes.IdentifyObjectResponse), new IdentifyResponseMsg(
             guid,

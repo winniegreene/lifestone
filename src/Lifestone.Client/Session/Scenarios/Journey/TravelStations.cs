@@ -244,7 +244,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
     // The way home of a role that takes /lifestone is no cast: it asks for no mode, no mana and no component
     private bool ByCommand(uint spell) => spell == RecallHome.LifestoneRecallSpell && S.State.Policy.Role.HomeByCommand;
 
-    // /lifestone through its one owner, to its arrival or its refusal; the caller's own waits then find the teleport begun
+    // /lifestone by RecallHome, to its arrival or its refusal; the caller's own waits then find the teleport begun. Two others send it themselves: a quest's way out (QuestRun.ExitRecall) and the last resort (AutopilotScenario.LastResort).
     private IEnumerable<ActionHandle?> SendHome(CastResult result)
     {
         result.Mark = ChatMark;

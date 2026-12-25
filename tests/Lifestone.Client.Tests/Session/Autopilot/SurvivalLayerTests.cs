@@ -305,6 +305,27 @@ public sealed class SurvivalLayerTests(ITestOutputHelper output)
         Assert.True(run.Held >= 15); // told how long, so its own waits do not count it
     }
 
+    /// <summary>The layer in the autopilot asks the role: a swordsman's trip goes on with his mana at 0, quiet or under blows.</summary>
+    [Fact]
+    public void A_swordsmans_trip_goes_on_with_no_mana()
+    {
+        var run = new CountingRun("logistics");
+        var w = Climber(run, out var bars, out var autopilot);
+        ToTheStation(w, autopilot, run);
+        w.Trip.Vendor.State.Policy = Policies.Swordsman();
+
+        var before = run.Steps;
+        bars.Mana(0);
+        var from = w.Now;
+        w.Run(autopilot, _ => w.Now >= from + 20);
+        Assert.Equal((AutopilotState.Trip, 0), (autopilot.State, autopilot.SurvivalHolds));
+        Assert.True(run.Steps >= before + 10, $"{run.Steps - before} steps");
+
+        w.Run(autopilot, _ => w.Now >= from + 30, perFrame: _ => bars.Hit());
+        Assert.Equal((AutopilotState.Trip, 0), (autopilot.State, autopilot.SurvivalHolds));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("survival: trip: ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_walk_in_flight_lets_go_when_a_hold_begins_and_goes_on_when_it_ends()
     {

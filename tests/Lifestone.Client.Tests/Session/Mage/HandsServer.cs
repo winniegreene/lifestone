@@ -162,6 +162,14 @@ internal sealed class HandsServer
         }
     }
 
+    /// <summary>The item leaves the hand for the pack with no action of the client's.</summary>
+    public void Unwield(HandItem item)
+    {
+        var guid = _items.First(i => i.Value.Item.Name == item.Name && i.Value.Location != 0).Key;
+        Dropped(guid);
+        _r.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, guid, p, 0, 0));
+    }
+
     /// <summary>The guid leaves the character for good.</summary>
     public void Lose(uint guid)
     {
