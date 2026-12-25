@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Quests;
 
@@ -436,6 +437,9 @@ public sealed record Quest
     /// <summary>The skill an ordered run of the quest needs, trained and raised at its start (the file's optional <c>needs_skill</c>), or null.</summary>
     public QuestSkillNeed? NeedsSkill { get; init; }
 
+    /// <summary>What a character must be able to do for the quest that its steps and its ladder do not say (the file's optional <c>for</c>), or null (<see cref="QuestOffer"/>).</summary>
+    public QuestFor? For { get; init; }
+
     /// <summary>A downgrade quest's skill (<see cref="DowngradeSkills"/>), or null: no file sets it; the template does.</summary>
     public QuestDowngrade? Downgrades { get; init; }
 
@@ -554,11 +558,23 @@ public sealed record QuestSupply(uint Wcid, string Name, int Under, string Sourc
     public bool Short(Func<uint, int> held) => (held ?? throw new ArgumentNullException(nameof(held)))(Wcid) < Under;
 }
 
-/// <summary>An errand's wield rule (<see cref="QuestLadder.Wield"/>): the made item's base skill to wield it.</summary>
+/// <summary>An errand's wield rule (<see cref="QuestLadder.Wield"/>): what the made item asks of its wielder, a base skill, a level or both.</summary>
 /// <param name="Wcid">The item that asks it.</param>
-/// <param name="Skill">ACE's skill id (WieldSkillType, PropertyInt 159).</param>
-/// <param name="Base">The base skill it asks (WieldDifficulty, PropertyInt 160).</param>
-public sealed record QuestWield(uint Wcid, uint Skill, uint Base);
+/// <param name="Skill">ACE's skill id (WieldSkillType, PropertyInt 159), or 0 when it asks a level alone.</param>
+/// <param name="Base">The base skill it asks (WieldDifficulty, PropertyInt 160), or 0 when it asks a level alone.</param>
+public sealed record QuestWield(uint Wcid, uint Skill, uint Base)
+{
+    /// <summary>The level it asks (WieldRequirements 7, Level: <c>Player_Inventory.cs</c> 2181-2186 @95ef426d), or null.</summary>
+    public int? Level { get; init; }
+}
+
+/// <summary>
+/// Whom a quest is for, by what the character can do and never by a name (the file's <c>for</c>; docs/session.md section 80, "Whom a quest is for"). It says only what the steps and the ladder do not (<see cref="QuestOffer"/>).
+/// </summary>
+/// <param name="Attack">The attack its hunts and its reward are made for, or null when any will do.</param>
+/// <param name="Skills">ACE's ids of the skills its reward asks for.</param>
+/// <param name="Source">Where the two come from.</param>
+public sealed record QuestFor(RoleAttack? Attack, IReadOnlyList<uint> Skills, string Source);
 
 /// <summary>
 /// A quest's hunt (the file's <c>hunt</c>; docs/session.md section 80, "A hunt in the quest's dungeon"): while a step runs with her body in <paramref name="Landblock"/>, she shoots every living creature she sees there, not only

@@ -146,8 +146,17 @@ public static class ErrandCompiler
                 {
                     w.WriteStartObject("wield");
                     w.WriteNumber("wcid", wield.Wcid);
-                    w.WriteNumber("skill", wield.Skill);
-                    w.WriteNumber("base", wield.Base);
+                    if (wield.Skill > 0)
+                    {
+                        w.WriteNumber("skill", wield.Skill);
+                        w.WriteNumber("base", wield.Base);
+                    }
+
+                    if (wield.Level is { } asked)
+                    {
+                        w.WriteNumber("level", asked);
+                    }
+
                     w.WriteEndObject();
                 }
 
@@ -170,6 +179,29 @@ public static class ErrandCompiler
                 w.WriteString("skill", need.Name);
                 w.WriteNumber("at_least", need.AtLeast);
                 w.WriteString("source", need.Source);
+                w.WriteEndObject();
+            }
+
+            if (quest.For is { } whom)
+            {
+                w.WriteStartObject("for");
+                if (whom.Attack is { } attack)
+                {
+                    w.WriteString("attack", QuestOffer.WordOf(attack));
+                }
+
+                if (whom.Skills.Count > 0)
+                {
+                    w.WriteStartArray("skills");
+                    foreach (var skill in whom.Skills)
+                    {
+                        w.WriteStringValue(RetailUi.Panels.GameExaminePanel.SkillName((int)skill));
+                    }
+
+                    w.WriteEndArray();
+                }
+
+                w.WriteString("source", whom.Source);
                 w.WriteEndObject();
             }
 

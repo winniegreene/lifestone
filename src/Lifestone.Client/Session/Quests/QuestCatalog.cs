@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lifestone.Client.Session.Creatures;
+using Lifestone.Client.Session.Mage;
 
 namespace Lifestone.Client.Session.Quests;
 
@@ -58,8 +60,30 @@ public static class QuestCatalog
 
     private static readonly Lazy<IReadOnlyList<Quest>> Loaded = new(LoadAll);
 
-    /// <summary>Every quest, in key order.</summary>
+    private static readonly ConditionalWeakTable<CharacterRole, Lazy<QuestList>> Lists = [];
+
+    /// <summary>
+    /// Every quest, in key order, whoever it is for. Read it for what the files know of things and places. What a character may run, be told or be shown is <see cref="For"/>.
+    /// </summary>
     public static IReadOnlyList<Quest> All => Loaded.Value;
+
+    /// <summary>The quests a character of <paramref name="role"/> is given (<see cref="QuestOffer"/>), in <see cref="All"/>'s order.</summary>
+    public static IReadOnlyList<Quest> For(CharacterRole role) => ListOf(role).Offered;
+
+    /// <summary>The quests a character of <paramref name="role"/> is not given, each with its reason (<see cref="QuestOffer.WhyNot"/>).</summary>
+    public static IReadOnlyList<(Quest Quest, string Why)> NotFor(CharacterRole role) => ListOf(role).LeftOut;
+
+    private static QuestList ListOf(CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return Lists.GetValue(role, static r => new Lazy<QuestList>(() =>
+        {
+            var judged = All.Select(q => (Quest: q, Why: QuestOffer.WhyNot(q, r))).ToList();
+            return new QuestList([.. judged.Where(j => j.Why is null).Select(j => j.Quest)], [.. judged.Where(j => j.Why is not null).Select(j => (j.Quest, j.Why!))]);
+        })).Value;
+    }
+
+    private sealed record QuestList(IReadOnlyList<Quest> Offered, IReadOnlyList<(Quest Quest, string Why)> LeftOut);
 
     /// <summary>The quest of <paramref name="key"/>.</summary>
     /// <param name="key">The quest's key (its file name without <c>.json</c>).</param>
@@ -286,6 +310,7 @@ public static class QuestCatalog
             var ladder = Ladder(q.TakeOptional("ladder"));
             var hunt = Hunt(q.TakeOptional("hunt"), steps.Count, ladder, experience);
             var needsSkill = NeedsSkill(q.TakeOptional("needs_skill"));
+            var whom = For(q.TakeOptional("for"));
             var timedPart = TimedPart(q.TakeOptional("timed_part"), steps.Count);
             var needsExit = NeedsExit(q.TakeOptional("needs_exit"));
             var supply = Supply(q.TakeOptional("supply"), steps);
@@ -294,7 +319,7 @@ public static class QuestCatalog
             return new Quest
             {
                 Key = key, Name = name, Giver = giver, Start = start, Steps = steps.AsReadOnly(), Done = done, TimerSeconds = timer, Sources = sources, Carry = carry,
-                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit,
+                Level = level, Experience = experience, Ladder = ladder, TimerFrom = timerFrom, Hunt = hunt, NeedsSkill = needsSkill, TimedPart = timedPart, Supply = supply, NeedsExit = needsExit, For = whom,
             };
         }
 
@@ -568,15 +593,56 @@ public static class QuestCatalog
             var atLeast = Count(section.Take("at_least"), "$.needs_skill.at_least")!.Value;
             var source = section.Text("source");
             section.End();
+            return new QuestSkillNeed(SkillNamed(name, "$.needs_skill.skill"), name, (uint)atLeast, source);
+        }
+
+        private uint SkillNamed(string? name, string path)
+        {
             for (var id = 1; id < 55; id++)
             {
                 if (string.Equals(RetailUi.Panels.GameExaminePanel.SkillName(id), name, StringComparison.Ordinal))
                 {
-                    return new QuestSkillNeed((uint)id, name, (uint)atLeast, source);
+                    return (uint)id;
                 }
             }
 
-            throw Fail("$.needs_skill.skill", $"is '{name}', not a skill's name (as the character panel writes it: Lockpick, Alchemy, ...)");
+            throw Fail(path, $"is '{name}', not a skill's name (as the character panel writes it: Lockpick, Alchemy, ...)");
+        }
+
+        /// <summary>The quest's <c>for</c>: <c>{"attack", "skills", "source"}</c>, the attack by its word (<see cref="QuestOffer.AttackWords"/>) and a list of skills by their names, at least one of the two.</summary>
+        private QuestFor? For(JsonElement? e)
+        {
+            if (e is not { } element)
+            {
+                return null;
+            }
+
+            var section = new Section(this, element, "$.for");
+            var attackElement = section.TakeOptional("attack");
+            var skillsElement = section.TakeOptional("skills");
+            var source = section.Text("source");
+            section.End();
+            Mage.RoleAttack? attack = null;
+            if (attackElement is { } word)
+            {
+                attack = word.ValueKind == JsonValueKind.String && QuestOffer.AttackOf(word.GetString()!) is { } named
+                    ? named
+                    : throw Fail("$.for.attack", $"is not one of {string.Join(", ", QuestOffer.AttackWords)}");
+            }
+
+            var skills = new List<uint>();
+            if (skillsElement is { } list)
+            {
+                Require(list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0, "$.for.skills", "is not a non-empty array");
+                foreach (var s in list.EnumerateArray())
+                {
+                    var path = $"$.for.skills[{skills.Count}]";
+                    skills.Add(SkillNamed(s.ValueKind == JsonValueKind.String ? s.GetString() : null, path));
+                }
+            }
+
+            Require(attack is not null || skills.Count > 0, "$.for", "names no attack and no skill");
+            return new QuestFor(attack, skills.AsReadOnly(), source);
         }
 
         /// <summary>The quest's <c>timed_part</c>: <c>{"from_step", "to_step", "seconds", "source"}</c>, two step indexes in order and the seconds above 0.</summary>
@@ -867,7 +933,7 @@ public static class QuestCatalog
             return new QuestLadder(from, before, onceElement.GetBoolean()) { Wield = Wield(wieldElement) };
         }
 
-        /// <summary>The ladder's <c>wield</c>: <c>{"wcid", "skill", "base"}</c>, each a whole number over 0, or null when absent or null.</summary>
+        /// <summary>The ladder's <c>wield</c>: <c>{"wcid", "skill", "base", "level"}</c>, each a whole number over 0; <c>skill</c> with <c>base</c>, <c>level</c>, or all three. Null when absent or null.</summary>
         private QuestWield? Wield(JsonElement? e)
         {
             if (e is not { } element || element.ValueKind == JsonValueKind.Null)
@@ -876,13 +942,13 @@ public static class QuestCatalog
             }
 
             var section = new Section(this, element, "$.ladder.wield");
-            uint Positive(string name)
-            {
-                var value = section.Take(name);
-                return value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var n) && n > 0 ? n : throw Fail("$.ladder.wield." + name, "is not a whole number over 0");
-            }
-
-            var wield = new QuestWield(Positive("wcid"), Positive("skill"), Positive("base"));
+            uint Read(string name, JsonElement value) =>
+                value.ValueKind == JsonValueKind.Number && value.TryGetUInt32(out var n) && n > 0 ? n : throw Fail("$.ladder.wield." + name, "is not a whole number over 0");
+            uint Positive(string name) => Read(name, section.Take(name));
+            var level = section.TakeOptional("level") is { } levelElement ? (int?)Read("level", levelElement) : null;
+            var wcid = Positive("wcid");
+            var skill = level is null ? section.Take("skill") : section.TakeOptional("skill");
+            var wield = new QuestWield(wcid, skill is { } s ? Read("skill", s) : 0, skill is null ? 0 : Positive("base")) { Level = level };
             section.End();
             return wield;
         }

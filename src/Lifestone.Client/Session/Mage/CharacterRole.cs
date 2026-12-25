@@ -164,6 +164,14 @@ public sealed record CharacterRole
     /// <summary>The skills a creation must train beside <see cref="SpecializedAtCreation"/>, or it is refused (<see cref="CreationRefusal"/>): the starter pack follows them, and no later level gives it. Empty: none is asked.</summary>
     public required IReadOnlyList<uint> TrainedAtCreation { get; init; }
 
+    /// <summary>
+    /// True for a skill the role has or can get: one the server trains for everyone (<see cref="MageTemplate.CreationTrained"/>), one of its creation or its credit order, or one its credits train only when a job or an ordered
+    /// quest asks for it (<see cref="MageTemplate.ClimberCreditsOnNeed"/>, <see cref="MageTemplate.OrderedQuestOnly"/>).
+    /// </summary>
+    public bool MayTrain(uint skill) =>
+        !UntrainedAtCreation.Contains(skill)
+        && new[] { SpecializedAtCreation, TrainedAtCreation, CreditOrder, CreditOrderWithBot, MageTemplate.CreationTrained, MageTemplate.ClimberCreditsOnNeed, MageTemplate.OrderedQuestOnly }.Any(s => s.Contains(skill));
+
     /// <summary>The skill of the weapon its hands hold (<see cref="RoleHands"/>), or null for a role that fights with a caster.</summary>
     public required uint? WeaponSkill { get; init; }
 
