@@ -44,6 +44,39 @@ public sealed class QuestOfferTests
         Assert.All(new[] { CharacterRole.WarMage, his }, role => Assert.Equal(Keys(QuestCatalog.All).Order(StringComparer.Ordinal), Keys(QuestCatalog.For(role)).Concat(QuestCatalog.NotFor(role).Select(n => n.Quest.Key)).Order(StringComparer.Ordinal)));
     }
 
+    /// <summary>
+    /// Whoever offers a quest, keeps things for one or plans for one reads the character's list. The whole catalog is read only where a key, a step count, an item or a place is looked up, or before a file has said who plays.
+    /// </summary>
+    [Fact]
+    public void Only_a_lookup_by_key_item_or_place_reads_the_whole_catalog()
+    {
+        string[] lookups =
+        [
+            "Lifestone.Client/RetailUi/Chat/ChatCommands.cs", // a chat line's key; the start refuses a quest that is not the character's
+            "Lifestone.Client/Session/Autopilot/AutopilotOptions.cs", // the command line, read before the settings file
+            "Lifestone.Client/Session/Autopilot/AutopilotScenario.Ladder.cs", // a rung quest's stamp and a quest's expected seconds, by key
+            "Lifestone.Client/Session/Autopilot/AutopilotSettingsFile.cs", // the keys a file may hold
+            "Lifestone.Client/Session/Autopilot/Commands/CommandRunner.cs", // an order's key and step count; the order's take refuses a quest that is not the character's
+            "Lifestone.Client/Session/Autopilot/Instructions/InstructionKinds.cs",
+            "Lifestone.Client/Session/Autopilot/Instructions/ItemSources.cs",
+            "Lifestone.Client/Session/Autopilot/Instructions/Kinds/Give.cs",
+            "Lifestone.Client/Session/Autopilot/Instructions/Kinds/Use.cs",
+            "Lifestone.Client/Session/Autopilot/Instructions/PlaceStands.cs",
+            "Lifestone.Client/Session/Mage/DeathHandler.cs", // a quest's item is never left behind or sold
+            "Lifestone.Client/Session/Mage/GearReturn.cs",
+            "Lifestone.Client/Session/Scenarios/Journey/QuestUseHolds.cs",
+            "Lifestone.Client/Session/Scenarios/Journey/ResupplyStation.cs",
+            "Lifestone.Mcp/Tools/Catalog.cs",
+        ];
+        var src = RepositoryFiles.PathOf("src");
+        var readers = System.IO.Directory.EnumerateFiles(src, "*.cs", System.IO.SearchOption.AllDirectories)
+            .Select(path => (Path: System.IO.Path.GetRelativePath(src, path).Replace('\\', '/'), Text: path))
+            .Where(f => !f.Path.Contains("/obj/", StringComparison.Ordinal) && !f.Path.Contains("/.godot/", StringComparison.Ordinal))
+            .Where(f => System.IO.File.ReadLines(f.Text).Any(line => line.Contains("QuestCatalog.All", StringComparison.Ordinal) && !line.TrimStart().StartsWith("//", StringComparison.Ordinal)))
+            .Select(f => f.Path);
+        Assert.Equal(lookups, readers.Order(StringComparer.Ordinal));
+    }
+
     /// <summary>A file with no step or ladder of its own to go by: one walk to a place.</summary>
     private static JsonObject File(string key = "tusk-female") => JsonNode.Parse(ErrandCompiler.Json(QuestCatalog.Get(key)))!.AsObject();
 

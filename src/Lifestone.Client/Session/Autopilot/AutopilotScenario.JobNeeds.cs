@@ -156,11 +156,11 @@ public sealed partial class AutopilotScenario
         JobRoll() is { } roll && _session is { } session && SkillAtRoll(session, roll.Skill) is { } current ? new RecipeSpendFacts(roll.Skill, current, roll.Difficulty, roll.Quest) : null;
 
     /// <summary>
-    /// The owner's ruling of 2026-11-25: the level-up spend's read of the wield rule of a ladder errand her run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed), or null. The path starts below the
-    /// errand's band, so the errand's band is not asked.
+    /// The level-up spend's read of the wield rules of the ladder errands the run takes (<see cref="WieldSpend.Goal"/>: ladder errands on, the quest allowed), or null. The path starts below the errand's band, so the errand's band
+    /// is not asked.
     /// </summary>
     private WieldSpendFacts? LadderWieldFacts(Lifestone.Data.CharacterCreation.XpTableData table) =>
-        _options.LadderQuests ? WieldSpend.Goal(table, _options.RoleLadder, q => Picks().Keeps(q.Key)) : null;
+        _options.LadderQuests ? WieldSpend.Goal(table, _options.RoleLadder, q => Picks().Keeps(q.Key), _options.Role, _session?.SkillTable, HerQuests, why => _log.Warn(LogCategory, "xp: wield: " + why)) : null;
 
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 
@@ -204,7 +204,7 @@ public sealed partial class AutopilotScenario
     private readonly HashSet<string> _wieldWaitNoted = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// A ladder errand whose file names a wield rule waits while her base skill is under it (docs/autopilot-rules.md, "The Atlan wand waits for its wield"): the item it makes is not made before she can hold it. The
+    /// A ladder errand whose file names a wield rule waits while her level or her base skill is under it (docs/autopilot-rules.md, "The Atlan wand waits for its wield"): the item it makes is not made before she can hold it. The
     /// level-up spend buys toward the rule (<see cref="WieldSpend"/>); said once a level.
     /// </summary>
     private bool ErrandWaitsForWield(string key)
@@ -223,12 +223,22 @@ public sealed partial class AutopilotScenario
         return true;
     }
 
-    /// <summary>The wield rule the ladder errand <paramref name="key"/> waits for (<see cref="ErrandWaitsForWield"/>), in words with its numbers; null when its file names none or her base skill meets it. It logs nothing: the finish rule reads it too.</summary>
+    /// <summary>The wield rule the ladder errand <paramref name="key"/> waits for (<see cref="ErrandWaitsForWield"/>), in words with its numbers; null when its file names none or her level and base skill meet it. It logs nothing: the finish rule reads it too.</summary>
     private string? ErrandWield(string key)
     {
         if (_session is not { } session || HerQuests.FirstOrDefault(q => q.Key == key)?.Ladder?.Wield is not { } wield)
         {
             return null;
+        }
+
+        if (wield.Level is { } asked && session.State.Self.Qualities.Level is var level && level < asked)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"level {level} is under the {asked} the item it makes ({wield.Wcid}) asks to be wielded");
+        }
+
+        if (wield.Skill == 0)
+        {
+            return null; // it asks a level alone
         }
 
         var held = BaseSkill(session, wield.Skill);

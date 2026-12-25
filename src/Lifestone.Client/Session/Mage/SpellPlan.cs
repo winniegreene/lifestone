@@ -134,21 +134,23 @@ public static class SpellPlan
     public static uint SharesWarBase(XpTableData table, int level)
     {
         ArgumentNullException.ThrowIfNull(table);
-        var ladder = LadderLoader.WarMage;
-        return BaseOf(PlanAt(table, ladder, level, []));
+        return WieldSpend.SharesBase(table, LadderLoader.WarMage, CharacterRole.WarMage, MageTemplate.WarMagic, WieldSpend.MagicFormula, level);
     }
 
     /// <summary>The plan's base War Magic at <paramref name="level"/>, after the health floor (<see cref="ClimberHealthRule.ProjectedBuy"/>), with the wield path's War Magic bought before the shares (<see cref="WieldSpend"/>).</summary>
     private static uint PlannedWarBase(XpTableData table, Ladder ladder, int level) =>
         Planned.GetValue(table, static _ => new System.Collections.Concurrent.ConcurrentDictionary<int, uint>()).GetOrAdd(level, l =>
         {
-            var plan = PlanAt(table, ladder, l, []);
-            if (WieldGoalOf(table, ladder) is { } goal)
+            var plan = WieldSpend.PlanAt(table, ladder, CharacterRole.WarMage, l, []);
+            IReadOnlyList<StatTarget> before = [];
+            for (var goal = WieldGoalOf(table, ladder); goal is not null; goal = goal.Next)
             {
-                plan = WieldSpend.Decide(goal, l, table, ladder.StatCap, table.XpForLevel(l), first => PlanAt(table, ladder, l, first), SheetOf).Plan;
+                var decision = WieldSpend.Decide(goal, l, table, ladder.StatCap, table.XpForLevel(l), first => WieldSpend.PlanAt(table, ladder, CharacterRole.WarMage, l, [.. before, .. first]), p => WieldSpend.SheetOf(p, CharacterRole.WarMage, goal.Skill, goal.Formula));
+                before = [.. before, .. decision.Targets ?? []];
+                plan = decision.Plan;
             }
 
-            return BaseOf(plan);
+            return SheetOf(plan).Base;
         });
 
     private static WieldSpendFacts? WieldGoalOf(XpTableData table, Ladder ladder) => WieldGoals.GetValue(table, t => new Lazy<WieldSpendFacts?>(() => WieldSpend.Goal(t, ladder))).Value;
@@ -157,22 +159,9 @@ public static class SpellPlan
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<XpTableData, System.Collections.Concurrent.ConcurrentDictionary<int, uint>> Planned = [];
 
-    private static SpendingPlan PlanAt(XpTableData table, Ladder ladder, int level, IReadOnlyList<StatTarget> first) =>
-        MageSpendingPlanner.Compute(table, table.XpForLevel(level), [], MageTemplate.SharesFor(level, ladder.StatCap is not null), MageBuild.Traditional, healthFloor: ClimberHealthRule.ProjectedBuy(table, ladder, level), cap: ladder.StatCap, beforeShares: first.Count > 0 ? first : null); // M6 item 14: the split the spender uses for her (MageShares.Climber)
-
-    /// <summary>The base War Magic of a plan for the climber (<see cref="SheetOf"/>).</summary>
-    private static uint BaseOf(SpendingPlan plan) => SheetOf(plan).Base;
-
     /// <summary>The climber's Focus, Self and War Magic at a plan's ranks: the creation values, War Magic specialised at creation (InitLevel 10).</summary>
     /// <param name="plan">The plan.</param>
-    public static WieldSheet SheetOf(SpendingPlan plan) => new(
-        MageTemplate.CreationValue(MageTemplate.Focus),
-        WieldSpend.Planned(plan, MageStatKind.Attribute, MageTemplate.Focus),
-        MageTemplate.CreationValue(MageTemplate.Self),
-        WieldSpend.Planned(plan, MageStatKind.Attribute, MageTemplate.Self),
-        SpecializedInitLevel,
-        WieldSpend.Planned(plan, MageStatKind.Skill, MageTemplate.WarMagic),
-        WarSpecialized: true);
+    public static WieldSheet SheetOf(SpendingPlan plan) => WieldSpend.SheetOf(plan, CharacterRole.WarMage, MageTemplate.WarMagic, WieldSpend.MagicFormula);
 
     /// <summary>
     /// A rung's plan (D4, D41): the level at <paramref name="chance"/> on the projected base War Magic at the band's first level (min) and at its last (max). What <c>Grounds/ladder/war-mage.json</c> carries per rung, pinned by
