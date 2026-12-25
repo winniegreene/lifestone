@@ -1737,6 +1737,11 @@ rechecks after the same interval or sooner if her sheet changes. A refused hunt 
 outbound journey triggers an immediate reassessment with that ground set aside for a buff
 cycle. A pending replacement gets its turn before the old ground can block departure.
 
+One who swings asks his stops at home again when none has found a ground for a whole interval
+(`FirstPickGate.HomeStopsDue`): the bot's if its round is due, and a pass if lines of his own are.
+The next assessment then weighs him with them. Each time is a warning in the log,
+`TODO(rating-no-ground)`, with his level and how often it was. A mage waits on without either.
+
 A run the host builds after a move counts its buff cycles from 0 again; the rating says so once
 (`rating-pick: a new run counts her buff cycles from 0`) and rates at that run's next buff cycle.
 

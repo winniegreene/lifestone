@@ -30,6 +30,7 @@ public sealed class FirstPickGate
     private Action? _rateAgain;
     private double? _retryAt;
     private double _since = double.NaN;
+    private double _emptySince = double.NaN; // the first wait for want of a ground since the stops at home were last asked
     private bool _open;
     private IReadOnlyDictionary<string, IReadOnlySet<uint>>? _huntKinds;
 
@@ -55,6 +56,11 @@ public sealed class FirstPickGate
             return false; // no completed assessment (the original timeout still applies)
         }
 
+        if (double.IsNaN(_emptySince))
+        {
+            _emptySince = now;
+        }
+
         // A town assessment can precede the last protective buffs. Check again
         // at departure once before backing off for a full map-build interval.
         if (_noCandidate && _recheckedEmptyPick)
@@ -68,6 +74,22 @@ public sealed class FirstPickGate
             Reconsider();
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// True once each time the assessments have found no ground for <see cref="BoundSeconds"/> of waiting at home: what she stands with may have run down since, so the stops at home are due before the next one. The time counts over
+    /// a sheet that changes while she waits, whose new assessment ends the wait for the old one.
+    /// </summary>
+    /// <param name="now">The session clock, which a new run may set back.</param>
+    internal bool HomeStopsDue(double now)
+    {
+        if (!_noCandidate || _huntKinds is null || double.IsNaN(_emptySince) || (now >= _emptySince && now - _emptySince < BoundSeconds))
+        {
+            return false;
+        }
+
+        _emptySince = double.NaN;
         return true;
     }
 
@@ -108,6 +130,7 @@ public sealed class FirstPickGate
         {
             _recheckedEmptyPick = false;
             _retryAt = null;
+            _emptySince = double.NaN;
         }
         // Publish each completed snapshot, including a pass with no viable destination.
         _huntKinds = _ask is not null && pick.Mode == RatingPlayMode.On ? pick.HuntKinds : null;

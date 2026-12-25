@@ -53,38 +53,61 @@ internal static class SwordsmanSheet
         return new RatedBody("Hazzard", level) { RunSkill = f.Run, JumpSkill = f.Jump, WarInitPlusRanks = 0, Quests = new HashSet<string>(["CallingStoneGiven", "PathwardenComplete", "PathwardenFound1111"], StringComparer.OrdinalIgnoreCase) };
     }
 
-    /// <summary>Him at 8 with no buff bot (<c>--build-buffs self</c>), as the double of him that hunted the Redoubt live was for half of its hunt.</summary>
-    public static (HerSheet Sheet, RatedBody Body) Alone(DatSet dats)
+    /// <summary>His figures under the lines of his own pass alone. Strength and Quickness are with them, 15 over his base; Endurance is his base.</summary>
+    private static Figures AloneAt(int level) => level switch
     {
-        var sheet = SwingSimulatorTests.Him(6, "self") with
-        {
-            Attack = SwingMath.AttackSkill(136, 1.03),
-            AttributeFactor = SwingMath.AttributeFactor(125),
-            AnimationSpeed = SwingMath.AnimationSpeed(33, 15),
-            StaminaShare = SwingMath.StaminaShare(20),
-            DamageRating = 5,
-        };
+        8 => new(31, 40, 29, 125, 20, 33, 136, new DefenceRead(105, 36, 31), 135, 93, 43, 135),
+        15 => new(65, 72, 40, 146, 41, 51, 182, new DefenceRead(150, 44, 40), 163, 116, 67, 161),
+        20 => new(92, 102, 52, 163, 58, 68, 210, new DefenceRead(178, 51, 52), 191, 140, 92, 186),
+        30 => new(132, 155, 78, 190, 85, 96, 253, new DefenceRead(221, 62, 81), 242, 185, 142, 235),
+        40 => new(158, 191, 98, 208, 103, 113, 284, new DefenceRead(252, 69, 108), 280, 216, 180, 274),
+        60 => new(194, 243, 124, 232, 127, 138, 338, new DefenceRead(306, 79, 144), 333, 261, 234, 327),
+        _ => throw new ArgumentOutOfRangeException(nameof(level), level, "no sheet of him without the buff bot at this level"),
+    };
+
+    /// <summary>
+    /// Him with no buff bot (<c>--build-buffs self</c>), on the dirk and the Round Shield. At 8 he is as the double of him that hunted the Redoubt live was for half of its hunt, with none of his protections.
+    /// </summary>
+    public static (HerSheet Sheet, RatedBody Body) Alone(DatSet dats, int level = 8, bool kit = true)
+    {
+        var f = AloneAt(level);
+        var warded = level >= 15;
+        double[][] first = warded ? [.. Plate[2..].Select(layer => layer.Select(l => l + 20).ToArray())] : Plate[2..]; // Armor Self I
+        double[] protections = warded ? [1, 1, 0.8, 0.8, 1, 0.91, level >= 30 ? 0.67 : 0.8] : [1, 1, 1, 1, 1, 1, 1];
         var read = Read(6);
         read = read with
         {
-            Level = 8,
-            HealthMax = 31,
-            StaminaMax = 40,
-            StrengthBase = 110,
-            EnduranceBase = 20,
-            RunSkill = 43,
-            Defence = new DefenceRead(105, 36, 31),
+            Level = level,
+            HealthMax = f.Health,
+            StaminaMax = f.Stamina,
+            StrengthBase = f.Strength - 15,
+            EnduranceBase = f.Endurance,
+            RunSkill = (uint)f.Run,
+            Defence = f.Defence,
             MeleeDefenceMod = 1.03,
-            RegenHealth = 1,
-            RegenStamina = 1,
+            RegenHealth = warded ? 1.1 : 1,
+            RegenStamina = warded ? 1.1 : 1,
             RegenMana = 1,
-            Armour = Factors(Plate[2]),
-            ArmourLevels = Levels(Plate[2], Plate[3], Plate[2], Plate[3]),
-            BodyArmour = 0,
-            RegistryResistance = [.. Enumerable.Repeat(1.0, RatingElements.Count)],
-            Swing = read.Swing! with { Sheet = sheet, SparedMelee = SwingDefence.Spared(20, trained: true), Healing = 93 },
+            Armour = Factors(first[0]),
+            ArmourLevels = Levels([.. first, .. Plate[2..]]),
+            BodyArmour = warded ? 20 : 0,
+            RegistryResistance = [.. protections],
+            Swing = read.Swing! with
+            {
+                Sheet = SwingSimulatorTests.Him(6, "self") with
+                {
+                    Attack = SwingMath.AttackSkill(f.HeavyWeapons, 1.03),
+                    AttributeFactor = SwingMath.AttributeFactor(f.Strength),
+                    AnimationSpeed = SwingMath.AnimationSpeed(f.Quickness, 15),
+                    StaminaShare = SwingMath.StaminaShare(f.Endurance),
+                    DamageRating = 5,
+                },
+                SparedMelee = SwingDefence.Spared((int)f.Endurance, trained: true),
+                Healing = f.Healing,
+                Remedies = kit ? read.Swing.Remedies : [],
+            },
         };
-        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(6) with { Level = 8, RunSkill = 43, JumpSkill = 135 });
+        return (HerSheet.Build(read, HerTables.FromDats(dats, string.Empty)), Body(6) with { Level = level, RunSkill = f.Run, JumpSkill = f.Jump });
     }
 
     public static HerRead Read(int level) => Read(level, level >= Better);

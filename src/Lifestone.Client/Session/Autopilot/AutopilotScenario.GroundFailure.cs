@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios;
 
@@ -20,6 +21,23 @@ public sealed partial class AutopilotScenario
 
     private bool AutomaticWayOut => _state == AutopilotState.Travel && CanReplaceHunt
         && (ReferenceEquals(_spec, RungOutSpec) || ReferenceEquals(_spec, DenTravelSpec));
+
+    private int _homeStopsWithoutGround;
+
+    /// <summary>
+    /// True when he has waited at home a whole <see cref="FirstPickGate.BoundSeconds"/> and no ground is safe for him. The known state then decides as at any time home: the bot is asked if its round is due, and lines of his own
+    /// that are due are cast, so the next assessment weighs him with them. A mage waits on without either.
+    /// </summary>
+    private bool NoGroundAsksHomeAgain(IGameSessionView session)
+    {
+        if (!AutomaticHunt() || session.State.Policy.Role.Attack != RoleAttack.Swing || !_options.FirstPick.HomeStopsDue(_clock))
+        {
+            return false;
+        }
+
+        _log.Warn(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: TODO(rating-no-ground): no ground his settings let the rating take is safe for him at level {session.State.Self.Qualities.Level} with what stands on him: he has waited at home for {FirstPickGate.BoundSeconds:0.#} s or more, time {++_homeStopsWithoutGround} of this run. The stops at home are asked again now: the bot if its round is due, his own lines if any is due. Then the next assessment"));
+        return true;
+    }
 
     // Resolve ownership here. The same ground failure, hold and recovery
     // apply whether the trip ran on foot, through portals or by recall.

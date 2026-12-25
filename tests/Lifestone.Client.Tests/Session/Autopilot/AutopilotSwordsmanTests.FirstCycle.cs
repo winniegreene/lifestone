@@ -177,6 +177,54 @@ public sealed partial class AutopilotSwordsmanTests
         NothingOfAMages(w, hands, held);
     }
 
+    /// <summary>
+    /// No assessment finds him a ground. After each whole wait at home the bot is asked again while its round is due, and his own lines are cast again while any is due, so that the next assessment weighs him with them. A sheet that
+    /// changes meanwhile starts the assessment anew and not the wait.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, StationKinds.BuffBot)]
+    [InlineData(false, true, StationKinds.BuffBot)]
+    [InlineData(true, false, StationKinds.Buff)]
+    public void While_no_ground_is_safe_the_stops_at_home_are_asked_again_after_each_wait(bool landed, bool sheetChanges, string kind)
+    {
+        var (w, hands) = AfterHisFirstJourney(mana: 400);
+        w.Trip.Vendor.State.OwnerFigures = OwnerFigures.Of(AutopilotSettingsFile.Parse("[Settings]\ntries_before_moving_on = 1\n").Settings);
+        HasLinesToCast(w, hands);
+        var script = w.Factory.Script!;
+        w.Factory.Script = spec => spec.Kind == StationKinds.BuffBot && !landed
+            ? new ScriptedRun(spec.Name, _ => ScenarioStatus.Failed, () => "word=sword") { Failure = "buff-bot:no-answer" }
+            : script(spec);
+        var options = Climb;
+        var asked = false;
+        options.FirstPick.Arm(w.Trip.Context().Log, () => asked = true, () => asked = true);
+        var begun = new List<(string Kind, double At)>();
+        var changed = 0.0;
+
+        w.Run(w.Autopilot(options), _ => begun.Count(b => b.Kind == kind) >= 3, 9000, _ =>
+        {
+            hands.Pump();
+            begun.AddRange(Started(w).Skip(begun.Count).Select(k => (k, w.Now)));
+            if (sheetChanges && w.Now - changed > 60)
+            {
+                changed = w.Now;
+                options.FirstPick.Invalidate();
+            }
+
+            if (asked)
+            {
+                asked = false;
+                options.FirstPick.Picked(GroundPickRule.Decide(RatingPlayMode.On, Redoubt, [], true, false) with { Level = 6, Pass = 1, HuntKinds = new Dictionary<string, IReadOnlySet<uint>>() });
+            }
+        });
+
+        var at = begun.Where(b => b.Kind == kind).Select(b => b.At).ToList();
+        Assert.Equal(3, at.Count);
+        Assert.All(at.Zip(at.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, FirstPickGate.BoundSeconds, FirstPickGate.BoundSeconds + 65));
+        Assert.DoesNotContain(w.Factory.Made, m => m.Kind is StationKinds.DenFight or StationKinds.RungChange);
+        Assert.Equal(landed ? 1 : 3, begun.Count(b => b.Kind == StationKinds.BuffBot));
+        Assert.Contains(w.Lines, l => l.StartsWith("rating-pick: TODO(rating-no-ground): ", StringComparison.Ordinal) && l.Contains(" at level 6 ", StringComparison.Ordinal));
+    }
+
     /// <summary>A visit that waits its turn at the bot (<see cref="BuffBotTurn"/>) is no stuck state, however long. A visit that stands there without saying so goes over the state's bound.</summary>
     [Theory]
     [InlineData(true)]
@@ -252,12 +300,13 @@ public sealed partial class AutopilotSwordsmanTests
         book.IsKnown = true;
     }
 
-    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney()
+    private (ApWorld World, HandsServer Hands) AfterHisFirstJourney(uint? mana = null)
     {
         var w = new ApWorld(Redoubt, output, held: _ => 0);
         var state = w.Trip.Vendor.State;
         state.Policy = Policies.Swordsman();
-        w.Trip.Vendor.H.Describe(SwordsmanSheet.Description(level: 6, experience: 23_500, coins: 10_000));
+        var sheet = SwordsmanSheet.Description(level: 6, experience: 23_500, coins: 10_000);
+        w.Trip.Vendor.H.Describe(mana is { } full ? SwordsmanSheet.WithMana(sheet, full) : sheet);
         ReadHisBook(w);
         var hands = new HandsServer(w.Trip.Vendor.R);
         foreach (var item in new[] { HandItem.AcademyDirk, HandItem.RoundShield, SwordsmanSheet.HealingKit, HandItem.AcademyWand, SwordsmanSheet.FociOfArtifice, SwordsmanSheet.LeadScarabs, SwordsmanSheet.PrismaticTapers })

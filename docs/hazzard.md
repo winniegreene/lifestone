@@ -720,11 +720,27 @@ sword is not worked out.
 - **His first settings file keeps him to his ladder.** Its `[Grounds]` gives the rating the ladder's ground of each level
   and its alternate, and every other ground by order only. So he goes to his ladder's ground until a line there is changed
   to `auto` or to a range of levels.
+- **With no buff bot that leaves him no ground at 15, 20, 30 and 40.** His own lines alone do not keep him alive on his
+  ladder's ground of the level. A ground of his lower levels is safe then, as the table below has it. He waits in town, and
+  after each wait the bot and his own pass are asked again ([rating.md](rating.md), section 11, "The start pick"). A range
+  that ends higher opens such a ground to the rating: `tusker-lodge = 10-39`.
 - **Without his shield** he picks the same. Where the others of a pack stand is not known, so the shield is read as in
   front of all of them.
 - **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
   priced without its kills, and a pack with one is refused. The Black Spawn Dens hold them in 16 of 117 slots and the
   Tusker Temple in 19 of 145. No ground of his ladder holds one.
+
+**With no buff bot,** his own lines alone on him and the dirk in his hand, his ladder's ground of the level is not safe for
+him from 15 on. The best paid of the grounds of his lower levels that is, with the experience and the kills an hour
+(`SwordsmanPickDatTests`):
+
+| Level | With a Handy Healing Kit in the pack | With none |
+|---|---|---|
+| 15 | the Redoubt: 186,000, 189 | the same |
+| 20 | the Lodge: 463,000, 133 | the Redoubt: 199,000, 202 |
+| 30 | the Lodge: 588,000, 168 | the Lodge: 497,000, 142 |
+| 40 | the Cave: 657,000, 131 | the Lodge: 621,000, 177 |
+| 60 | the Abode: 1.05 M, 60 | the Cave: 755,000, 151 |
 
 ## Starting him
 

@@ -99,6 +99,33 @@ public sealed class SwordsmanPickDatTests(DatSetFixture fixture) : IClassFixture
     }
 
     /// <summary>
+    /// With no buff bot only his own lines stand on him. From 15 on his ladder's ground of the level is then not safe for him, with a kit in the pack or without one, and a ground of his lower levels is. This is the best paid of
+    /// those, and its kills an hour.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(15, true, Redoubt, 189)]
+    [InlineData(15, false, Redoubt, 189)]
+    [InlineData(20, true, Lodge, 133)]
+    [InlineData(20, false, Redoubt, 202)]
+    [InlineData(30, true, Lodge, 168)]
+    [InlineData(30, false, Lodge, 142)]
+    [InlineData(40, true, Cave, 131)]
+    [InlineData(40, false, Lodge, 177)]
+    [InlineData(60, true, Abode, 60)]
+    [InlineData(60, false, Cave, 151)]
+    public void With_no_buff_bot_a_ground_of_his_lower_levels_is_safe_and_that_of_his_level_is_not(int level, bool kit, string best, double kills)
+    {
+        var (sheet, body) = SwordsmanSheet.Alone(fixture.Dats, level, kit);
+
+        var rated = Pick(sheet, body).Rated;
+
+        var lower = Enumerable.Range(5, level - 5).Select(Rung).Distinct().Where(key => key != Rung(level)).Select(key => rated[key]);
+        var paid = lower.Where(r => r.Open && r.Survives).MaxBy(r => r.XpPerHour);
+        Assert.Equal((false, best), (rated[Rung(level)].Survives, paid?.Key));
+        Assert.Equal(kills, paid!.KillsPerHour, 1.0);
+    }
+
+    /// <summary>
     /// A round goes on to the nearest stop, so where it starts decides what it holds: from his best spot alone it has 110 kills an hour of the Tusker Cave at 12, and 194 from the best of twelve. A mage's has one start.
     /// </summary>
     [RequiresDatsFact]
