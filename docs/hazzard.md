@@ -723,7 +723,8 @@ sword is not worked out.
 - **With no buff bot that leaves him no ground at 15, 20, 30 and 40.** His own lines alone do not keep him alive on his
   ladder's ground of the level. A ground of his lower levels is safe then, as the table below has it. He waits in town, and
   after each wait the bot and his own pass are asked again ([rating.md](rating.md), section 11, "The start pick"). A range
-  that ends higher opens such a ground to the rating: `tusker-lodge = 10-39`.
+  that ends higher opens such a ground to the rating: `tusker-lodge = 10-39`, on a line below the Cave's and the Abode's.
+  The first line of a level is its main ground.
 - **Without his shield** he picks the same. Where the others of a pack stand is not known, so the shield is read as in
   front of all of them.
 - **A creature that may hold armour or a shield** has no figure ([rating.md](rating.md), "His swing at a kind"). A ground is
