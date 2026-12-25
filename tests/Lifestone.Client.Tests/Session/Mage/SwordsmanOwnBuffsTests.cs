@@ -201,6 +201,7 @@ public sealed class SwordsmanOwnBuffsTests(DatSetFixture fixture, ITestOutputHel
         Assert.Equal((Armed, CombatModes.NonCombat), (t.Hands.Hands, t.State.Self.Qualities.CombatMode));
         Assert.Equal([.. In, .. Out], t.Moves);
         Assert.True(pass.Result.EndsWithWhatStands);
+        Assert.False(pass.Result.CastsItsAttack);
 
         t.Run(t.Pass());
         Assert.Equal((first, In.Length + Out.Length), (t.CastLines.Count, t.Moves.Count));

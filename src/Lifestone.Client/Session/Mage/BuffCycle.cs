@@ -37,6 +37,9 @@ public sealed record BuffResult
     /// <summary>M6 7 AO: a climber's pass: it ended Done with what stands (a fizzle, a short component, the mana limit: each named), so its station judges no line as failed (M6 7 AN: never a stop of the run).</summary>
     public bool EndsWithWhatStands { get; init; }
 
+    /// <summary>The pass of a role that casts its attack. It always has lines to want, so one that wants none has read nothing.</summary>
+    public bool CastsItsAttack { get; init; }
+
     /// <summary>The level of every line, short names, comma-separated, in the cycle's order (<c>Focus:VI,Will:VI,...</c>; <c>-</c> for a line with no active buff).</summary>
     public string Levels { get; init; } = string.Empty;
 
@@ -3791,6 +3794,7 @@ public sealed partial class BuffCycle
         {
             Wanted = wanted,
             Active = active,
+            CastsItsAttack = !Swings,
             EndsWithWhatStands = _climbing && (failure is null || Swings), // a role that swings fights on without the lines: no failure of its pass, which is named, ends its run
             Levels = levels.ToString(),
             RecastWhileActive = _passRecast,
