@@ -522,7 +522,7 @@ public static class LosingRace
 
         var heal = i.HealPaid ? Math.Max(0, i.HealPerSecond) : 0; // M6 the race against the kills: a heal her mana cannot pay sustains nothing
         var healed = heal > 0 ? his?.Walk(i.Health, incoming, biggest, wayOut, heal, i.Attackers, kill) : bare;
-        var holds = heal >= incoming && healed?.GoneAt is null or double.PositiveInfinity;
+        var holds = heal >= incoming && healed?.GoneAt is null or double.PositiveInfinity && (his?.Heals is null || healed is { LiveSeconds: double.PositiveInfinity }); // a stock that ends before the last of them falls does not hold him
         var falling = TrendNow(in i) is { } trend ? trend <= -HealthTrend.LeastChangePerSecond : !holds; // level (under one point over the trend's window) is not falling
         var losing = falling && !holds;
         var above = Math.Max(0, i.Health - need); // her health over the line: the way out's need, its largest hit the way out's margin
@@ -603,7 +603,7 @@ public static class LosingRace
             ? string.Create(c, $"; her measured loss of {measured:0.#}/s is over the modelled incoming, so the race reads it")
             : string.Empty;
         var heal = i.HealPaid
-            ? string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : i.HealPerSecond >= Loss(i.IncomingPerSecond, i.TrendPerSecond) ? "holds, while his stamina lasts," : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}{over}")
+            ? string.Create(c, $"the heal she can sustain, {i.HealPerSecond:0.#}/s, {(a.HealHolds ? "holds" : i.HealPerSecond >= Loss(i.IncomingPerSecond, i.TrendPerSecond) ? double.IsPositiveInfinity(a.StaminaSeconds) ? "holds, while his kits and drinks last," : "holds, while his stamina lasts," : "is under")} the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds ? " (" + kinds + ")" : string.Empty)}{over}")
             : i.NoHealWhy is { } none ? string.Create(c, $"{none}, against the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds3 ? " (" + kinds3 + ")" : string.Empty)}{over}")
             : string.Create(c, $"her mana pays no heal (the heal she could sustain, {i.HealPerSecond:0.#}/s, counts nothing) against the incoming {i.IncomingPerSecond:0.#}/s{dead}{(i.IncomingWhy is { } kinds2 ? " (" + kinds2 + ")" : string.Empty)}");
         var killed = double.IsPositiveInfinity(a.KillSeconds) ? "never" : a.KillSeconds.ToString("0.0", c) + " s";
@@ -617,7 +617,7 @@ public static class LosingRace
 
     /// <summary>His stamina's clause (empty when it is not counted).</summary>
     private static string StaminaWords(in LosingRaceInput i, in LosingRaceAnswer a) => i.Stamina is { } his && i.Attackers > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"; his {his.Now:0} stamina{(his.Drinks.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" with {his.Drinks.Count} drink(s) of {his.Drinks.Gift:0.#}") : string.Empty)} {(double.IsPositiveInfinity(a.StaminaSeconds) ? "lasts" : string.Create(CultureInfo.InvariantCulture, $"is gone after {a.StaminaSeconds:0.0} s, and from there no kit heals him and all of them would deal {his.OnHim.Incoming:0.##}/s"))}: the swings take {his.OnHim.Kills:0.#}, the attacks on him {his.OnHim.PerSecond:0.##}/s, and {his.BackPerSecond:0.##}/s comes back")
+        ? string.Create(CultureInfo.InvariantCulture, $"{(i.HealPaid && his.Heals is { Uses: > 0 } pack ? string.Create(CultureInfo.InvariantCulture, $"; {pack.Uses:0} use(s) to heal with, of {pack.Gift:0.#} health in {pack.Seconds:0.0} s") : string.Empty)}; his {his.Now:0} stamina{(his.Drinks.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $" with {his.Drinks.Count} drink(s) of {his.Drinks.Gift:0.#}") : string.Empty)} {(double.IsPositiveInfinity(a.StaminaSeconds) ? "lasts" : string.Create(CultureInfo.InvariantCulture, $"is gone after {a.StaminaSeconds:0.0} s, and from there no kit heals him and all of them would deal {his.OnHim.Incoming:0.##}/s"))}: the swings take {his.OnHim.Kills:0.#}, the attacks on him {his.OnHim.PerSecond:0.##}/s, and {his.BackPerSecond:0.##}/s comes back")
         : string.Empty;
 
     /// <summary>The cast in flight's clause of the way out (empty with none).</summary>

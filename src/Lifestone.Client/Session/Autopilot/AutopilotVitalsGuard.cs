@@ -394,7 +394,7 @@ internal sealed partial class AutopilotVitalsGuard
             KillPerSecond = killUnknown is null && killSeconds > 0 && !double.IsPositiveInfinity(killSeconds) ? remaining / killSeconds : null,
             KillUnknown = killUnknown ?? (double.IsPositiveInfinity(killSeconds) ? SideWords(session) + " land on none of them" : null),
             KillDetail = detail,
-            Stamina = StaminaNow(session, in _onHim),
+            Stamina = StaminaNow(session, health, in _onHim),
             HealPaid = healPaid, // a heal her mana cannot pay sustains nothing
             NoHealWhy = session.State.Policy.Role.CastsInTheField ? null : "the pack holds nothing to heal with now",
             BoltSeconds = BoltSecondsNow(session, out _),

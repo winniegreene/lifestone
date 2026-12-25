@@ -223,6 +223,26 @@ public sealed class FieldHeal(ILogSink log, string category, int vital = Remedie
         return Choose(_held, in input);
     }
 
+    /// <summary>All he holds to heal with, as one stock for a fight: the uses left in it, and what one gives and takes on average, used at <paramref name="health"/> in the stance of a fight. Nothing is sent.</summary>
+    public HealStock Stock(IGameSessionView session, uint health, uint healthMax)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        Remedies.Held(session.State, _scratch, vital, _held, out _);
+        var input = Read(session, health, healthMax, default) with { Mode = CombatModes.Melee };
+        var (uses, gift, seconds) = (0, 0.0, 0.0);
+        foreach (var it in _held)
+        {
+            var one = it.IsKit ? Kit(in it, in input) : Drink(in it, in input);
+            var given = HealPick.Sustained(in one) * one.CastSeconds;
+            if (given > 0)
+            {
+                (uses, gift, seconds) = (uses + it.Left, gift + (it.Left * given), seconds + (it.Left * one.CastSeconds));
+            }
+        }
+
+        return uses > 0 ? new HealStock(uses, gift / uses, seconds / uses, health) : default;
+    }
+
     /// <summary>The seconds until the kit or the drink he would use now gives something back; 0 with nothing to use.</summary>
     public double SecondsToGive(IGameSessionView session, uint now, uint max)
     {

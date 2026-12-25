@@ -125,10 +125,10 @@ internal sealed class SwingRig
         uint[] on = [.. Plate, .. low ? [] : SwordOwn, .. Round, .. RestOfRound];
         _more = (low, staminaRanks) switch
         {
-            (true, true) => (110, 20, 61, 25, 11, [(6, 3, 116), (7, 1, 29), (15, 2, 26), (48, 2, 129)]),
-            (true, false) => (110, 20, 61, 25, 0, [(6, 3, 117), (7, 1, 29), (15, 2, 26), (48, 2, 129)]),
-            (false, true) => (164, 74, 159, 91, 66, [(6, 3, 223), (7, 1, 55), (15, 2, 86), (48, 2, 243)]),
-            _ => (164, 74, 159, 91, 0, [(6, 3, 224), (7, 1, 55), (15, 2, 86), (48, 2, 243)]),
+            (true, true) => (110, 20, 61, 25, 11, [(6, 3, 116), (7, 1, 29), (15, 2, 26), (21, 2, 89), (48, 2, 129)]),
+            (true, false) => (110, 20, 61, 25, 0, [(6, 3, 117), (7, 1, 29), (15, 2, 26), (21, 2, 89), (48, 2, 129)]),
+            (false, true) => (164, 74, 159, 91, 66, [(6, 3, 223), (7, 1, 55), (15, 2, 86), (21, 2, 188), (48, 2, 243)]),
+            _ => (164, 74, 159, 91, 0, [(6, 3, 224), (7, 1, 55), (15, 2, 86), (21, 2, 188), (48, 2, 243)]),
         };
         var most = (low ? 71u : 135) + _more.StaminaRanks;
         Stamina = stamina ?? most;
@@ -204,13 +204,25 @@ internal sealed class SwingRig
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.WieldObject(ReducerHarness.PlayerGuid, ++_sequence, guid, (int)at), _h.Reducer).Outcome);
 
     /// <summary>Stamina drinks in his pack, as the server describes and appraises them.</summary>
-    public void HoldsStaminaDrinks(uint guid, int count, int gives)
+    public void HoldsStaminaDrinks(uint guid, int count, int gives) => Holds(guid, "Stamina Potion", Remedies.FoodFlag, count, Remedies.Stamina, gives);
+
+    /// <summary>A Handy Healing Kit (628, boost 50) in his pack, appraised, with so many uses left; with none, no kit.</summary>
+    public void HoldsKit(uint guid, int uses)
     {
-        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: "Stamina Potion");
-        var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = ReducerHarness.PlayerGuid, ObjectDescriptionFlags = Remedies.FoodFlag, StackSize = (ushort)count };
+        if (uses > 0)
+        {
+            Holds(guid, "Handy Healing Kit", Remedies.HealerFlag, uses, Remedies.Health, 50);
+        }
+    }
+
+    private void Holds(uint guid, string name, uint flag, int left, int vital, int gives)
+    {
+        var basis = ReducerHarness.Create(guid, ReducerHarness.Stamps(), null, name: name);
+        var kit = flag == Remedies.HealerFlag;
+        var weenie = basis.Weenie with { Header = WeenieHeaderFlags.Container, ContainerId = ReducerHarness.PlayerGuid, ObjectDescriptionFlags = flag, StackSize = kit ? null : (ushort)left, Structure = kit ? (ushort)left : null };
         _h.Reducer.OnCreateObject(_h.Context, basis with { Weenie = weenie }, isUpdate: false);
         Assert.Equal(DispatchOutcome.Decoded, InboundDispatcher.Dispatch(_h.Context, AceM3Writers.PutObjInContainer(ReducerHarness.PlayerGuid, ++_sequence, guid, ReducerHarness.PlayerGuid, 0, 0), _h.Reducer).Outcome);
-        Shows(guid, null, string.Empty, (89, Remedies.Stamina), (90, gives)); // BoosterEnum, BoostValue
+        Shows(guid, null, string.Empty, (89, vital), (90, gives)); // BoosterEnum, BoostValue
     }
 
     /// <summary>An item goes from his hands or his body into his pack.</summary>

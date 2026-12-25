@@ -1,6 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -137,8 +138,14 @@ internal sealed partial class AutopilotVitalsGuard
             return default;
         }
 
-        return Priced(_fieldHeal.Look(session, Math.Min(health, (uint)Math.Ceiling(max * _emergency.FloorPercent / 100.0)), max, in read));
+        return Priced(_fieldHeal.Look(session, HealsFrom(health, max), max, in read));
     }
+
+    private uint HealsFrom(uint health, uint max) => Math.Min(health, (uint)Math.Ceiling(max * _emergency.FloorPercent / 100.0));
+
+    // The whole pack of it: a fight that it would have to last longer than it does is no fight he lives through
+    private HealStock HealsHeld(IGameSessionView session, uint health) =>
+        _fieldHeal is { } heals && session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out _, out var max) ? heals.Stock(session, HealsFrom(health, max), max) : default;
 
     private double BiggestHit(IGameSessionView session, double clock, in IncomingRead read) => Math.Max(read.BiggestHit, _hitsInFront.Largest(session, clock));
 

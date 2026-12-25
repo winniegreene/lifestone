@@ -22,7 +22,7 @@ namespace Lifestone.Client.Tests.Session.Fighter;
 /// </summary>
 public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper output) : IClassFixture<DatSetFixture>
 {
-    private const uint First = 0x80001000;
+    private const uint First = 0x80001000, Pack = 0x80002000;
 
     /// <summary>He in the live state of the rig, and the guard that reads it.</summary>
     private (SwingRig Rig, IGameSessionView View, AutopilotVitalsGuard Guard) Him(int level, bool staminaRanks, int? load = null, ILogSink? log = null)
@@ -69,9 +69,51 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
     [InlineData(35, 1629, 125, 5)] // 0.0 %, 0.9 % of 6
     public void Overloaded_he_takes_on_fewer(int level, uint wcid, int load, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14, load);
 
-    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, int? load = null)
+    /// <summary>A kit counts for the uses left in it, and each use for the swings it costs him.</summary>
+    [RequiresDatsTheory] // level, creature, his health in percent, the uses left; how many, of fourteen
+    [InlineData(12, 235, 100, 0, 4)]
+    [InlineData(12, 235, 100, 1, 5)]
+    [InlineData(12, 235, 100, 30, 5)]
+    [InlineData(12, 1627, 60, 0, 4)]
+    [InlineData(12, 1627, 60, 1, 6)]
+    [InlineData(12, 1627, 60, 30, 7)]
+    [InlineData(35, 1629, 40, 0, 6)]
+    [InlineData(35, 1629, 40, 1, 9)]
+    [InlineData(35, 1629, 40, 30, 9)]
+    public void The_uses_left_in_his_kits_bound_how_many_he_takes_on(int level, uint wcid, int health, int uses, int count) => TakesOn(level, wcid, count, staminaRanks: true, offered: 14, uses: uses, health: health);
+
+    /// <summary>In the fight, at 30 % of his health with so many Goldenbacks on him: what his kit still gives has to last to the last of them, or he is as one who holds none.</summary>
+    [RequiresDatsTheory] // the uses left, how many are on him, whether he lives through it
+    [InlineData(0, 2, true)]
+    [InlineData(0, 3, false)]
+    [InlineData(1, 4, true)]
+    [InlineData(1, 5, false)]
+    [InlineData(1, 6, false)]
+    [InlineData(30, 6, true)]
+    public void In_the_fight_a_kit_holds_him_for_the_uses_left_in_it(int uses, int attackers, bool lives)
+    {
+        var (rig, view, guard) = Him(12, staminaRanks: true);
+        rig.HoldsKit(Pack, uses);
+        rig.Meets(First, 235, "Goldenback Tusker", 5);
+        var one = guard.Coming(view, 0, First, 5, heard: false, "it stands there")!.Value;
+        Assert.True(guard.Race(view, 0, out var race, out _));
+        race = race with { Health = 18 };
+        for (var i = 0; i < attackers; i++)
+        {
+            race = AsTheyCome.With(in race, one.Name, one.IncomingPerSecond!.Value, one.LargestHit, one.Health!.Value, one.KillSeconds!.Value, one.Stamina);
+        }
+
+        var answer = LosingRace.Decide(in race);
+
+        output.WriteLine(LosingRace.Words(in race, in answer));
+        Assert.Equal((lives, !lives), (answer.LivesThrough, answer.NoWayOut));
+        Assert.Equal(uses > 0, LosingRace.Words(in race, in answer).Contains($"; {uses} use(s) to heal with, of 23.6 health in 2.3 s", StringComparison.Ordinal));
+    }
+
+    private void TakesOn(int level, uint wcid, int count, bool staminaRanks, uint offered = 10, int? load = null, int uses = 0, int health = 100)
     {
         var (rig, view, guard) = Him(level, staminaRanks, load);
+        rig.HoldsKit(Pack, uses);
         var name = Bestiary.Find(wcid)!.Identity.Name;
         var pack = new List<ComingCreature>();
         for (var i = 0u; i < offered; i++)
@@ -81,9 +123,9 @@ public sealed class SwingPackTests(DatSetFixture fixture, ITestOutputHelper outp
         }
 
         Assert.True(guard.Race(view, 0, out var race, out _));
-        Assert.True(view.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out _, out var health));
+        Assert.True(view.State.Self.Qualities.TryGetVitalLevels(FighterTemplate.MaxHealth, out _, out var most));
 
-        var rule = PullOnPurpose.Decide(race, pack, health);
+        var rule = PullOnPurpose.Decide(race with { Health = (uint)(most * health / 100) }, pack, most);
 
         output.WriteLine($"level {level}, {name}: {pack[0].Why}; {pack[0].Stamina}; {rule.Why}");
         Assert.Equal(count, rule.Fits);
