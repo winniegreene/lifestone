@@ -190,7 +190,7 @@ public static partial class AutopilotSettingsFile
     /// <summary>The <c>wall_hits</c> key: a count, 1 to <see cref="AutopilotSettings.MaxWallHits"/>.</summary>
     public const string WallHitsKey = "wall_hits";
 
-    /// <summary>The <c>finish</c> key: <c>none</c>, <c>all</c> or a list of wand, villa, turn-ins (<see cref="FinishRule.Parse"/>).</summary>
+    /// <summary>The <c>finish</c> key: <c>none</c>, <c>all</c> or a list of wand (a swordsman's: sword), villa, turn-ins (<see cref="FinishRule.Parse"/>).</summary>
     public const string FinishKey = "finish";
 
     /// <summary>The <c>fight_back_cap</c> key: <c>none</c> or a count, 1 to <see cref="AutopilotSettings.MaxFightBackCap"/>.</summary>
@@ -453,7 +453,7 @@ public static partial class AutopilotSettingsFile
     private const string IndoorTargetBandHelp = "; indoor_target_band: off | report | on. Whether a dungeon's fights skip a creature above her level plus the rung's margin, as the outdoor grounds already do (an attacker is fought back whatever its level). off = a dungeon's fight takes every creature of the ground; report = that acts, and a line names the creatures the margin would skip.\r\n";
     private const string PlanCastChanceHelp = "; plan_cast_chance: 1 to 100, in percent. The chance a spell level must be cast at for her to pick it, for every pick of hers; 95 is the ladder's.\r\n";
     private const string WallHitsHelp = "; wall_hits: 1 to 10. How many of her bolts may hit the world on their way to one creature outdoors (she steps for a better line after each) before she leaves it for the next.\r\n";
-    private const string FinishHelp = "; finish: none | all | a list of wand, villa, turn-ins. The end goals the level stop waits for: while one is open the run does not stop at stop_at_level (the Atlan wand, the villa's purchase, a held trophy's turn-in).\r\n";
+    private const string FinishHelp = "; finish: none | all | a list of wand (with plays_as = fighter: sword), villa, turn-ins. The end goals the level stop waits for: while one is open the run does not stop at stop_at_level (the Atlan wand or the Atlan sword, the villa's purchase, a held trophy's turn-in).\r\n";
     private const string FightBackCapHelp = "; fight_back_cap: none | 1 to 20. How many times attackers may stop a walk or a stop in town, each time fought back, before it gives up; none = 8 on a walk and 3 at a stop.\r\n";
     private const string TripWaitSecondsHelp = "; trip_wait_seconds: none | 10 to 600. How long a town trip waits for a lull before she tries Lifestone Recall. A return for bot buffs uses the last minute of the first expiring buff instead. none = a hunt's trip waits for the lull as long as it takes, and a fight-back's trip leaves after 45 s.\r\n";
     private const string KojiPortalsHelp = "; koji_portals: on | off. Where her hunting ground's way in starts at one of the buff bot's portals, whether she asks him to open it instead of walking there; no portal after one more ask, and she walks.\r\n";

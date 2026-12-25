@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Instructions;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Rating;
 using Lifestone.Client.Session.Scenarios.Journey;
 
@@ -724,6 +725,44 @@ public sealed class ClimbScriptTests
         var plan = Pwsh("-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-SkipCreate", "-TargetLevel", "126");
         Assert.Equal(0, plan.ExitCode);
         Assert.Contains("--autopilot-level=126", plan.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>The weapon a climber can be asked to finish is the one its ladder makes, by the game's own rule. The other's word is refused by name before anything is started, from the switch and from the settings file it plays by.</summary>
+    [Fact]
+    public void Finish_takes_the_weapon_of_the_climbers_own_ladder_and_refuses_the_others_by_name()
+    {
+        var rows = Pwsh("-Command", $"Import-Module '{Module}' -Force -DisableNameChecking; $file = @{{ Path = 'the.ini'; Settings = @{{}} }}; " + """
+            foreach ($who in Get-ClimbClimber) {
+                foreach ($word in 'none', 'all', 'villa,turn-ins', 'wand', 'sword') {
+                    $file.Settings['finish'] = $word
+                    "$($who.Name)|$($who.PlaysAs)|$word|$(Get-ClimbFinishRefusal -Who $who -Finish $word)|$(Get-ClimbFinishRefusal -Who $who -File $file)"
+                }
+            }
+            """);
+        Assert.Equal(0, rows.ExitCode);
+        var read = Lines(rows.Output).Select(l => l.Split('|')).ToList();
+        Assert.Equal(15, read.Count);
+        foreach (var row in read)
+        {
+            var own = FinishRule.Name(FinishRule.WeaponOf(CharacterRole.Of(AutopilotSettingsFile.Parse($"[Settings]\nplays_as = {row[1]}\n", null).Settings.PlaysAs)));
+            var refused = row[2] is "wand" or "sword" && row[2] != own;
+            var whose = row[1] == "fighter" ? "his" : "her";
+            var why = $"the Atlan {row[2]} is not {row[0]}'s to finish: {whose} ladder makes the Atlan {own}, and the word for it is {own}";
+            Assert.Equal(refused ? $"-Finish {row[2]}: {why}" : string.Empty, row[3]);
+            Assert.Equal(refused ? $"finish = {row[2]} in the.ini: {why}" : string.Empty, row[4]);
+        }
+
+        (int ExitCode, string Output) Plan(params string[] switches) => Pwsh(["-File", RepositoryFiles.PathOf("tools", "climb.ps1"), "-PlanOnly", "-System", "pc", .. switches]);
+        var sword = Plan("-Climber", "Hazzard", "-OneWindow", "-Recreate", "-Finish", "sword,villa");
+        Assert.Equal(0, sword.ExitCode);
+        Assert.Contains("--autopilot-finish=sword,villa", sword.Output, StringComparison.Ordinal);
+        foreach (var (climber, word) in new[] { ("Hazzard", "villa,wand"), ("Winnie", "sword") })
+        {
+            var refused = Plan("-Climber", climber, "-OneWindow", "-Finish", word);
+            Assert.Equal(1, refused.ExitCode);
+            Assert.Contains($"[climb] REFUSED: -Finish {word}: the Atlan ", refused.Output, StringComparison.Ordinal);
+            Assert.DoesNotContain("--account", refused.Output, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

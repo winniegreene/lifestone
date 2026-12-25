@@ -4,6 +4,7 @@ using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Travel;
@@ -225,6 +226,80 @@ public sealed class FinishRuleTests
         Assert.False(FinishRule.Decide(new FinishInput(FinishGoals.None, true, 80, 80, WandRead(80), Villa(VillaRead()), [new("tusker-guard-kill-task", true, null, null)])).Holds);
         Assert.False(FinishRule.Decide(new FinishInput(FinishGoals.TurnIns, true, 80, 80, NoWand, NoVilla, [new("tusk-female", false, null, null)])).Holds); // a held trophy alone holds nothing
     }
+
+    /// <summary>A role's weapon is found by its reward in the role's own quests, whatever the errand's key. <c>all</c> means the role's own, and a weapon asked by its word stays the one asked.</summary>
+    [Fact]
+    public void The_weapon_goal_is_the_errand_whose_reward_is_the_roles_own()
+    {
+        var (mage, man) = (CharacterRole.WarMage, CharacterRole.Fighter);
+        Assert.Equal((FinishGoals.Wand, FinishGoals.Sword), (FinishRule.WeaponOf(mage), FinishRule.WeaponOf(man)));
+        Assert.Equal(FinishRule.WandKey, FinishRule.ErrandOf(FinishGoals.Wand, QuestCatalog.For(mage))!.Key);
+        Assert.Null(FinishRule.ErrandOf(FinishGoals.Wand, QuestCatalog.For(man)));
+        Assert.Null(FinishRule.ErrandOf(FinishGoals.Sword, QuestCatalog.For(mage)));
+
+        var sword = SwordErrand(from: 60, before: 126);
+        Assert.Same(sword, FinishRule.ErrandOf(FinishGoals.Sword, [.. QuestCatalog.For(man), sword]));
+        Assert.Null(FinishRule.ErrandOf(FinishGoals.Wand, [sword]));
+        Assert.Null(FinishRule.ErrandOf(FinishGoals.Sword, [sword with { Ladder = null }])); // a quest on demand is no goal of a climb
+
+        Assert.Equal(FinishGoals.All, FinishRule.For(FinishGoals.All, mage));
+        Assert.Equal(FinishGoals.Sword | FinishGoals.Villa | FinishGoals.TurnIns, FinishRule.For(FinishGoals.All, man));
+        foreach (var asked in new[] { FinishGoals.None, FinishGoals.Wand, FinishGoals.Sword, FinishGoals.Sword | FinishGoals.Villa })
+        {
+            Assert.Equal((asked, asked), (FinishRule.For(asked, mage), FinishRule.For(asked, man)));
+        }
+
+        Assert.Equal(FinishGoals.Sword | FinishGoals.Villa, AutopilotOptions.FromArguments(CommandLineArgument.ParseAll(["--autopilot-finish=villa,sword"])).Finish);
+        Assert.Equal("sword,villa", FinishRule.Text(FinishGoals.Sword | FinishGoals.Villa));
+    }
+
+    /// <summary>One rule for each role's weapon: whatever is known of the errand, the sword's verdict is the wand's with its own word and key.</summary>
+    [Fact]
+    public void The_swords_verdict_is_the_wands_with_its_own_word()
+    {
+        var facts = new[]
+        {
+            WandRead(80), WandRead(80, done: true), WandRead(20), WandRead(80, quests: false), WandRead(80) with { Call = null }, WandRead(80) with { RollWait = "a roll" }, WandRead(80) with { WieldWait = "a wield rule" },
+            WandRead(80) with { RecoverWait = "her vitae" }, WandRead(80) with { WaitsForLevel = 90 }, WandRead(80) with { WaitsForLevel = 126 },
+        };
+        var ends = new HashSet<string>();
+        foreach (var fact in facts)
+        {
+            var hers = FinishRule.Decide(new FinishInput(FinishGoals.Wand, true, 80, 80, fact, NoVilla, []));
+            var his = FinishRule.Decide(new FinishInput(FinishGoals.Sword, true, 80, 80, fact with { Goal = FinishGoals.Sword, Errand = "atlan-sword" }, NoVilla, []));
+            string Turned(string text) => text.Replace("wand", "sword", StringComparison.Ordinal);
+            Assert.Equal(Turned(hers.Fields), his.Fields);
+            Assert.Equal(Turned(hers.Clauses), his.Clauses);
+            Assert.Equal(Turned(AutopilotPlain.FinishUnreachable(hers)), AutopilotPlain.FinishUnreachable(his));
+            Assert.Equal(Turned(AutopilotPlain.FinishHold(80, hers)), AutopilotPlain.FinishHold(80, his));
+            Assert.Equal(Turned(AutopilotPlain.FinishOver(hers, FinishGoals.Wand)), AutopilotPlain.FinishOver(his, FinishGoals.Sword));
+            ends.Add(his.Goals[0].Token);
+        }
+
+        Assert.Equal(facts.Length, ends.Count); // each fact ends another way
+    }
+
+    /// <summary>A weapon no quest of hers makes holds nothing and is named, in the log and in plain words, beside what she can have.</summary>
+    [Theory]
+    [InlineData(FinishGoals.Wand, FinishGoals.Sword)]
+    [InlineData(FinishGoals.Sword, FinishGoals.Wand)]
+    public void Another_roles_weapon_is_refused_by_name(FinishGoals own, FinishGoals asked)
+    {
+        var verdict = FinishRule.Decide(new FinishInput(asked | FinishGoals.Villa, true, 80, 80, WandRead(80) with { Goal = own }, Villa(VillaRead(HouseOwnership.Owned)), []));
+        Assert.False(verdict.Holds);
+        Assert.Equal($"{FinishRule.Name(asked)}=off {FinishRule.Name(own)}=not-asked villa=done turn-ins=not-asked", verdict.Fields);
+        Assert.StartsWith($"{FinishRule.Name(asked)}: off (no-quest): no quest of hers makes the Atlan {FinishRule.Name(asked)}; villa: done", verdict.Clauses, StringComparison.Ordinal);
+        var plain = AutopilotPlain.FinishUnreachable(verdict);
+        Assert.Equal($"This run cannot finish everything it was asked to: no quest of hers makes the Atlan {FinishRule.Name(asked)}.", plain);
+        Assert.Null(AutopilotPlain.Jargon(plain));
+        Assert.Equal(plain.Replace("hers", "his", StringComparison.Ordinal), HisWords.Of(plain));
+
+        var none = FinishRule.Decide(new FinishInput(own, true, 80, 80, NoWand with { Goal = own, Errand = null }, NoVilla, [])); // her own, with no errand in the catalog
+        Assert.Equal((FinishEnd.Off, FinishRule.NoQuest), (none.Goals[0].End, none.Goals[0].Token));
+    }
+
+    /// <summary>An errand that makes an Atlan sword.</summary>
+    internal static Quest SwordErrand(int from, int before) => LadderErrandTests.Errand(from, before, key: "atlan-sword") with { Done = new QuestDone(null, "Thank you.", new QuestThing(46094, "Minor Smoldering Atlan Sword")) };
 
     /// <summary>docs/session.md section 212: the why first, no jargon, the counts from the verdict's own read.</summary>
     [Fact]

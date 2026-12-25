@@ -388,18 +388,20 @@ public static partial class SteerPicture
     });
 
     /// <summary>
-    /// <c>goals</c>: the run's target level, its finish goals, and where the villa and the Atlan wand stand. The villa reads the house status (<c>owned</c>, <c>not-owned</c>, <c>unknown</c> before an answer); the wand reads her quest
+    /// <c>goals</c>: the run's target level, its finish goals, and where the villa and the Atlan weapon of her ladder stand (<c>wand</c>, a swordsman's <c>sword</c>). The villa reads the house status (<c>owned</c>, <c>not-owned</c>, <c>unknown</c> before an answer); the wand reads her quest
     /// timers (<c>done</c>), the quest running now (<c>running</c> at its step), her pack (<c>resumable</c> at the step a run would start at) or <c>not-started</c>; <c>unknown</c> while neither the timers nor the pack can say.
     /// </summary>
     private static void WriteGoals(Utf8JsonWriter w, IGameSessionView session, SteerRun? run, QuestTimers? timers)
     {
         var state = session.State;
         w.WriteStartObject("goals");
+        var role = state.Policy.Role;
+        FinishGoals? asked = run is null ? null : FinishRule.For(run.Finish, role);
         WriteNullable(w, "target_level", run is { StopLevel: > 0 } ? run.StopLevel : null);
         w.WriteString("finish", run is null ? null : FinishRule.Text(run.Finish));
 
         w.WriteStartObject("villa");
-        WriteAsked(w, run, FinishGoals.Villa);
+        WriteAsked(w, asked, FinishGoals.Villa);
         w.WriteString("state", state.HouseStatus switch
         {
             HouseOwnership.Owned => "owned",
@@ -409,18 +411,20 @@ public static partial class SteerPicture
         WriteNullable(w, "house_id", state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16)?.HouseId : null);
         w.WriteEndObject();
 
-        w.WriteStartObject("wand");
-        WriteAsked(w, run, FinishGoals.Wand);
-        var hers = QuestCatalog.For(state.Policy.Role);
-        var wand = run?.Find(FinishRule.WandKey, hers) ?? hers.FirstOrDefault(q => q.Key == FinishRule.WandKey);
+        var weapon = FinishRule.WeaponOf(role);
+        w.WriteStartObject(FinishRule.Name(weapon));
+        WriteAsked(w, asked, weapon);
+        var hers = QuestCatalog.For(role);
+        var errand = FinishRule.ErrandOf(weapon, hers);
+        var wand = errand is null ? null : run?.Find(errand.Key, hers) ?? errand;
         var held = HeldCounter(state);
-        var running = run?.Running is { } r && r.Key == FinishRule.WandKey ? r : (QuestRunningNow?)null;
+        var running = run?.Running is { } r && r.Key == wand?.Key ? r : (QuestRunningNow?)null;
         var packKnown = state.Self.Inventory.IsKnown;
         var resumeAt = wand is not null && packKnown ? QuestResume.From(wand, held).Step : (int?)null;
         (string word, int? step) = wand switch
         {
             null => ("unknown", null),
-            _ when timers?.Get(FinishRule.WandKey) is { Completions: > 0 } => ("done", null), // a once-only ladder errand: done for good
+            _ when timers?.Get(wand.Key) is { Completions: > 0 } => ("done", null), // a once-only ladder errand: done for good
             _ when running is { } now => ("running", now.Step ?? resumeAt),
             _ when resumeAt is > 0 => ("resumable", resumeAt),
             _ when timers is not null && packKnown => ("not-started", null),
@@ -435,20 +439,20 @@ public static partial class SteerPicture
         w.WriteEndObject();
 
         w.WriteStartObject("turn_ins");
-        WriteAsked(w, run, FinishGoals.TurnIns);
+        WriteAsked(w, asked, FinishGoals.TurnIns);
         w.WriteEndObject();
         w.WriteEndObject();
     }
 
-    private static void WriteAsked(Utf8JsonWriter w, SteerRun? run, FinishGoals goal)
+    private static void WriteAsked(Utf8JsonWriter w, FinishGoals? asked, FinishGoals goal)
     {
-        if (run is null)
+        if (asked is not { } goals)
         {
             w.WriteNull("asked");
         }
         else
         {
-            w.WriteBoolean("asked", run.Finish.HasFlag(goal));
+            w.WriteBoolean("asked", goals.HasFlag(goal));
         }
     }
 }

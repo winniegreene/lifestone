@@ -124,8 +124,9 @@
     Use 'ready' to refresh the gathered folder explicitly (tools/grounds-ready.ps1).
 
 .PARAMETER Finish
-    The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names wand (the Atlan wand's errand), villa (the purchase of her house) and turn-ins (a held trophy
-    that is due, a kill task whose kills are complete), or all. While a named goal is open, -TargetLevel does not stop the run: the wand and the villa stay open until they are done (a failure only sets a step aside for
+    The end goals the level stop waits for (default none): passes --autopilot-finish=<list> to the level up job. The list names the Atlan weapon the climber's ladder makes
+    (wand, or sword for a climber that plays as a fighter; the other's word is refused by name), villa (the purchase of her house) and turn-ins (a held trophy
+    that is due, a kill task whose kills are complete), or all. While a named goal is open, -TargetLevel does not stop the run: the weapon and the villa stay open until they are done (a failure only sets a step aside for
     one buff cycle), and only a goal the stop level puts out of reach is closed, with a warning at the run's start. A held trophy alone holds nothing: the stop's way home hands it in. A stop request and -Minutes stop the run as always (docs\session.md section 213). Not with -DenRun or -DenRunRehearse.
 
 .PARAMETER LandGraph
@@ -220,7 +221,7 @@ param(
     [string] $StartQuest = '',
     [switch] $NoVilla,
     [string] $GroundsDir = '',
-    [ValidatePattern('^(none|all|(wand|villa|turn-ins)(,(wand|villa|turn-ins))*)$')]
+    [ValidatePattern('^(none|all|(wand|sword|villa|turn-ins)(,(wand|sword|villa|turn-ins))*)$')]
     [string] $Finish = 'none',
     [string] $LandGraph = '',
     [switch] $DenRun,
@@ -314,6 +315,8 @@ if ($who.FileDecides -or $Settings) {
 }
 $roleRefusal = Get-ClimbRoleRefusal -Who $who -File $settingsFile
 if ($roleRefusal) { Write-Host "[climb] REFUSED: $roleRefusal"; exit 1 }
+$finishRefusal = Get-ClimbFinishRefusal -Who $who -Finish $Finish -File $settingsFile
+if ($finishRefusal) { Write-Host "[climb] REFUSED: $finishRefusal"; exit 1 }
 $systemWord = if ($System) { $System } else { Get-AutopilotSettingsSystem }
 $given = @(foreach ($name in 'TargetLevel', 'Minutes', 'NoLoot', 'NoBuffBot') { if ($PSBoundParameters.ContainsKey($name)) { $name } })
 # The headless steps (the creation, the journey) have no store for her settings file: they read the one the game plays her by (--settings-file), written from the template before they run (Set-ClimbSettingsFile below), by its repository-relative path.

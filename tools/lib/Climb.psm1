@@ -19,6 +19,9 @@ $script:Climbers = @(
     [pscustomobject]@{ Name = 'Hazzard'; Account = 'hazzard'; Journey = 'hazzard'; Whose = 'his'; PlaysAs = 'fighter'; FileDecides = $true; Desk = 'hazzard'; DeskOrders = $true; SharedDesk = $false; Wren = $false; OnScreen = $false; KeepsLiving = $true }
 )
 
+# The Atlan weapon each kind of climber's ladder makes, by its plays_as word: the word of that finish goal (FinishRule.WeaponOf, src\Lifestone.Client; a test holds the two equal).
+$script:FinishWeapons = @{ climber = 'wand'; fighter = 'sword' }
+
 function Get-ClimbClimber {
     <# The row of the climber named, in any case. Another name is refused, so no run is ever made of one climber's account and another's name. With no -Name, every row. #>
     param([string] $Name)
@@ -50,6 +53,17 @@ function Get-ClimbRoleRefusal {
     $own = "Autopilot-$($Who.Name).ini"
     $way = if ((Split-Path -Leaf $File.Path) -eq $own) { "Set that file aside, and a start writes it from tools/templates/$own, which says it" } else { "Without -Settings the start plays by $own" }
     return "$($Who.Name)'s settings file must say plays_as = $($Who.PlaysAs), and $($File.Path) $(if ($says) { "says plays_as = $says" } else { 'has no such line' }). $way"
+}
+
+function Get-ClimbFinishRefusal {
+    <# Why the climber cannot have a goal it is asked to finish, by name, or '' when it can have them all: the weapon of another kind's ladder. Read from -Finish or, when that names none, from the settings file's finish line. #>
+    param($Who, [string] $Finish = 'none', $File)
+    $from, $asked = if ($Finish -ne 'none') { "-Finish $Finish", $Finish } elseif ($File -and $File.Settings.ContainsKey('finish')) { "finish = $($File.Settings['finish']) in $($File.Path)", $File.Settings['finish'] } else { '', 'none' }
+    $own = $script:FinishWeapons[$Who.PlaysAs]
+    foreach ($word in @($asked -split ',' | ForEach-Object { $_.Trim() })) {
+        if ($word -ne $own -and $script:FinishWeapons.Values -contains $word) { return "$from`: the Atlan $word is not $($Who.Name)'s to finish: $($Who.Whose) ladder makes the Atlan $own, and the word for it is $own" }
+    }
+    return ''
 }
 
 function Lock-ClimbAccount {
@@ -558,4 +572,4 @@ function Set-ClimbSettingsFile {
 
 Import-Module (Join-Path $PSScriptRoot 'AutopilotSettings.psm1') -DisableNameChecking
 
-Export-ModuleMember -Function Get-ClimbClimber, Get-ClimbStartRefusal, Get-ClimbRoleRefusal, Lock-ClimbAccount, Test-ClimbFresh, Get-ClimbKeptLine, Get-ClimbStartFailure, Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Get-ClimbM6Verdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest
+Export-ModuleMember -Function Get-ClimbClimber, Get-ClimbStartRefusal, Get-ClimbRoleRefusal, Get-ClimbFinishRefusal, Lock-ClimbAccount, Test-ClimbFresh, Get-ClimbKeptLine, Get-ClimbStartFailure, Get-ClimbUserDataFolder, Set-ClimbSettingsFile, Get-ClimbLine, ConvertFrom-ClimbFields, Get-ClimbCount, Get-ClimbCreateVerdict, Get-ClimbJourneyVerdict, Test-ClimbMayLevelUp, Get-ClimbGameGate, ConvertTo-ClimbOneWindowCommand, Get-ClimbLevelUpVerdict, Get-ClimbM6Verdict, Format-ClimbVerdict, Get-ClimbCommands, Add-ClimbTrial, Add-ClimbHoldGrounds, Add-ClimbStartQuest

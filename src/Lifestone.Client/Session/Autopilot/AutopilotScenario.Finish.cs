@@ -216,17 +216,18 @@ public sealed partial class AutopilotScenario
             return last;
         }
 
-        var asked = _options.Finish;
+        var asked = FinishAsked;
         var loop = _options.Job == AutopilotJob.LevelUp && _options.Task.Kind == AutopilotTaskKind.Job;
         var packRead = session.State.Self.Inventory.IsKnown;
-        var wand = new FinishWand(false, null, false);
-        if (loop && asked.HasFlag(FinishGoals.Wand))
+        var weapon = FinishErrand?.Key;
+        var wand = new FinishWand(false, null, false) { Goal = FinishWeapon, Errand = weapon };
+        if (loop && asked.HasFlag(FinishWeapon) && weapon is not null)
         {
-            var runs = _options.LadderQuests && Picks(level).Allows(FinishRule.WandKey);
-            var waits = _options.LadderQuests ? Picks(level).WaitsForLevel(FinishRule.WandKey) : null;
-            var call = runs || waits is not null ? WandCall() : null;
+            var runs = _options.LadderQuests && Picks(level).Allows(weapon);
+            var waits = _options.LadderQuests ? Picks(level).WaitsForLevel(weapon) : null;
+            var call = runs || waits is not null ? WeaponCall() : null;
             var due = runs && call is { Runs: true };
-            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, due ? ErrandRoll(FinishRule.WandKey)?.Wait : null, due ? AsideWaitsForVitae(session, FinishRule.WandKey) : null, due ? ErrandWield(FinishRule.WandKey) : null, waits);
+            wand = new(runs, call, call is not null && TownNetworkTrip.PlaceKeyOf(AutopilotQuestRule.FirstPlace(call.Quest).Cell >> 16, _context.Routes) is not null, due ? ErrandRoll(weapon)?.Wait : null, due ? AsideWaitsForVitae(session, weapon) : null, due ? ErrandWield(weapon) : null, waits) { Goal = FinishWeapon, Errand = weapon };
         }
 
         var villa = new FinishVilla(false, null, VillaMinLevel, false);
@@ -268,10 +269,18 @@ public sealed partial class AutopilotScenario
         return _finish;
     }
 
-    /// <summary>The wand's errand as its own rule decides it now, or null when the quests are not read or the catalog holds no such errand.</summary>
-    private LadderErrandCall? WandCall() =>
-        LadderInput() is { } input
-            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == FinishRule.WandKey)] }, QuestsAside).FirstOrDefault()
+    /// <summary>The goals the option names, as her role has them.</summary>
+    private FinishGoals FinishAsked => FinishRule.For(_options.Finish, _options.Role);
+
+    private FinishGoals FinishWeapon => FinishRule.WeaponOf(_options.Role);
+
+    /// <summary>The errand whose reward is the Atlan weapon of her ladder, or null when no quest of hers makes it. A scripted errand need not name its reward: then the catalog's names the key.</summary>
+    private Quest? FinishErrand => FinishRule.ErrandOf(FinishWeapon, HerQuests) ?? FinishRule.ErrandOf(FinishWeapon, QuestCatalog.For(_options.Role));
+
+    /// <summary>The weapon's errand as its own rule decides it now, or null when the quests are not read or the catalog holds no such errand.</summary>
+    private LadderErrandCall? WeaponCall() =>
+        FinishErrand is { Key: var key } && LadderInput() is { } input
+            ? AutopilotQuestRule.LadderCalls(input with { Quests = [.. input.Quests.Where(q => q.Key == key)] }, QuestsAside).FirstOrDefault()
             : null;
 
     private bool TrophyPlaceKnown(TrophyQuestCall call) =>
@@ -281,13 +290,13 @@ public sealed partial class AutopilotScenario
     // ------------------------------------------------------------------------------------------------ the hold works its goals
 
     /// <summary>
-    /// Under the hold, at the cycle's check: while the wand is open and its start waits for its wield rule or its roll (the rule's <see cref="FinishRule.WaitsForWield"/> and <see cref="FinishRule.WaitsForRoll"/>), a spend is owed to this check (once a cycle), so the experience
+    /// Under the hold, at the cycle's check: while the weapon is open and its start waits for its wield rule or its roll (the rule's <see cref="FinishRule.WaitsForWield"/> and <see cref="FinishRule.WaitsForRoll"/>), a spend is owed to this check (once a cycle), so the experience
     /// earned since the last level-up buys the wield skill's or the roll skill's ranks by the spend's own rules (<see cref="Mage.WieldSpend"/>; <see cref="Mage.RecipeSpend"/>, the credit order's training). Without it the spend runs once a level, and at the stop level
     /// the next level may be far. A raise or a train the server refused in such a spend sets it aside for one buff cycle (<see cref="FinishRollSpendRefused"/>); it never stops the run.
     /// </summary>
     private void FinishRollSpend(IGameSessionView session, int level)
     {
-        if (!FinishHolds || !_options.Finish.HasFlag(FinishGoals.Wand) || _finishRollSpendCycle == _cycle || level <= 0 || _ladderSpend is not null || AsideNow(RollSpendKey)
+        if (!FinishHolds || !FinishAsked.HasFlag(FinishWeapon) || _finishRollSpendCycle == _cycle || level <= 0 || _ladderSpend is not null || AsideNow(RollSpendKey)
             || FinishSpendWait(session) is not var (what, wait))
         {
             return;
@@ -295,18 +304,19 @@ public sealed partial class AutopilotScenario
 
         _finishRollSpendCycle = _cycle;
         _ladderSpendOwed = true;
-        _ladderSpendOwedWhy = $"owed by the level stop's hold: the wand's start waits for its {what}";
-        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the wand's start waits for its {what} ({wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
+        _ladderSpendOwedWhy = $"owed by the level stop's hold: the {FinishRule.Name(FinishWeapon)}'s start waits for its {what}";
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"{FinishLinePrefix}the {FinishRule.Name(FinishWeapon)}'s start waits for its {what} ({wait}): a spend is owed to this cycle's check at level {level}, so the experience earned under the hold buys toward it"));
     }
 
-    /// <summary>What the open wand's start waits for that a spend buys toward, the wield rule before the roll, with the wait in words; null when it waits for neither.</summary>
+    /// <summary>What the open weapon's start waits for that a spend buys toward, the wield rule before the roll, with the wait in words; null when it waits for neither.</summary>
     private (string What, string Wait)? FinishSpendWait(IGameSessionView session) =>
-        FinishOpen(session, FinishGoals.Wand, FinishRule.WaitsForWield) && ErrandWield(FinishRule.WandKey) is { } wield ? ("wield rule", wield)
-        : FinishOpen(session, FinishGoals.Wand, FinishRule.WaitsForRoll) && ErrandRoll(FinishRule.WandKey) is { } roll ? ("roll", roll.Wait)
+        FinishErrand is not { Key: var key } ? null
+        : FinishOpen(session, FinishWeapon, FinishRule.WaitsForWield) && ErrandWield(key) is { } wield ? ("wield rule", wield)
+        : FinishOpen(session, FinishWeapon, FinishRule.WaitsForRoll) && ErrandRoll(key) is { } roll ? ("roll", roll.Wait)
         : null;
 
-    /// <summary>The set-aside key of the spend the hold owes for the wand's roll.</summary>
-    internal const string RollSpendKey = "spend:" + FinishRule.WandKey + "-roll";
+    /// <summary>The set-aside key of the spend the hold owes for the weapon's roll.</summary>
+    private string RollSpendKey => $"spend:{FinishErrand?.Key}-roll";
 
     /// <summary>
     /// A spend the hold owed ended refused (a train or a raise the server did not take): under the hold that is a failure of the spend, not of the run. It is set aside for one buff cycle and owed again after it.
@@ -314,11 +324,11 @@ public sealed partial class AutopilotScenario
     private void FinishRollSpendRefused(string stop, string why)
     {
         var aside = SetAsideNow(RollSpendKey, stop);
-        _log.Warn(LogCategory, $"{FinishLinePrefix}the spend the hold owed for the wand's roll was refused ({stop}: {why}): the run goes on; {aside.Text(_clock)}");
+        _log.Warn(LogCategory, $"{FinishLinePrefix}the spend the hold owed for the {FinishRule.Name(FinishWeapon)}'s roll was refused ({stop}: {why}): the run goes on; {aside.Text(_clock)}");
     }
 
     /// <summary>
-    /// The first step of a held goal that can start now, or null while every held goal waits: a complete kill task's talk not refused, the wand's errand due with its wield rule met and its roll at the floor, a villa step the schedule would
+    /// The first step of a held goal that can start now, or null while every held goal waits: a complete kill task's talk not refused, the weapon's errand due with its wield rule met and its roll at the floor, a villa step the schedule would
     /// run at a new boundary. Only an open goal's step counts. Work the hold asked for that started nothing, a villa step it started, and an errand that was cut or ended still callable with nothing set aside
     /// (<see cref="QuestCut"/>, <see cref="QuestEnded"/>) are left out until a town trip ends or a set-aside passes (<c>_finishWorkHeld</c>); a lost roll alone starts again at the next check. An objective whose last failure was her death waits while vitae is on her (<see cref="AsideWaitsForVitae"/>). It logs nothing.
     /// </summary>
@@ -335,7 +345,7 @@ public sealed partial class AutopilotScenario
         IReadOnlySet<string> held = atTripEnd ? new HashSet<string>() : _finishWorkHeld;
 
         // Each goal's work is the hold's only while that goal is open: a step of a goal that is done, out of reach or off waits for the town trip's own call, as without the hold.
-        var asked = _options.Finish;
+        var asked = FinishAsked;
         var level = session.State.Self.Qualities.Level;
         if (asked.HasFlag(FinishGoals.TurnIns) && KillTasksOn && _options.LadderQuests && FinishOpen(session, FinishGoals.TurnIns))
         {
@@ -348,10 +358,10 @@ public sealed partial class AutopilotScenario
             }
         }
 
-        if (asked.HasFlag(FinishGoals.Wand) && _options.LadderQuests && Picks(level).Allows(FinishRule.WandKey) && !held.Contains(FinishRule.WandKey) && FinishOpen(session, FinishGoals.Wand)
-            && WandCall() is { Runs: true } call && ErrandRoll(FinishRule.WandKey) is null && ErrandWield(FinishRule.WandKey) is null && AsideWaitsForVitae(session, FinishRule.WandKey) is null)
+        if (asked.HasFlag(FinishWeapon) && FinishErrand?.Key is { } weapon && _options.LadderQuests && Picks(level).Allows(weapon) && !held.Contains(weapon) && FinishOpen(session, FinishWeapon)
+            && WeaponCall() is { Runs: true } call && ErrandRoll(weapon) is null && ErrandWield(weapon) is null && AsideWaitsForVitae(session, weapon) is null)
         {
-            return new(FinishGoals.Wand, FinishRule.WandKey, $"the ladder errand {FinishRule.WandKey} is due ({call.Quest.Ladder}) and its start waits for nothing");
+            return new(FinishWeapon, weapon, $"the ladder errand {weapon} is due ({call.Quest.Ladder}) and its start waits for nothing");
         }
 
         if (asked.HasFlag(FinishGoals.Villa) && VillaOn && session.State.Self.Inventory.IsKnown && FinishOpen(session, FinishGoals.Villa))
@@ -410,13 +420,12 @@ public sealed partial class AutopilotScenario
 
     private static string FinishPlain(FinishGoals goal) => goal switch
     {
-        FinishGoals.Wand => "the Atlan wand",
-        FinishGoals.Villa => "the villa",
-        _ => "a hand-in",
+        FinishGoals.TurnIns => "a hand-in",
+        _ => FinishRule.PlainOf(goal),
     };
 
     /// <summary>
-    /// The cycle's check under the hold: the step <see cref="FinishWorkNow"/> names starts by its own way: the kill task's talk (<see cref="KillTaskErrand"/>), the wand's errand (<see cref="StartErrand"/>), the villa
+    /// The cycle's check under the hold: the step <see cref="FinishWorkNow"/> names starts by its own way: the kill task's talk (<see cref="KillTaskErrand"/>), the weapon's errand (<see cref="StartErrand"/>), the villa
     /// schedule at a new boundary (<see cref="VillaErrand"/>). Null when nothing can start, or its own check before held it: then that work waits for the next town trip's own call, named once.
     /// </summary>
     private ScenarioStatus? FinishWorkAtCycle(IGameSessionView session, int level)
@@ -434,7 +443,7 @@ public sealed partial class AutopilotScenario
             case FinishGoals.TurnIns:
                 started = KillTaskErrand(QuestThen.Home, why);
                 break;
-            case FinishGoals.Wand when WandCall() is { Runs: true } call:
+            case FinishGoals.Wand or FinishGoals.Sword when WeaponCall() is { Runs: true } call:
                 started = StartErrand(QuestThen.Home, forced: false, call.Quest.Key, call.From!, ladder: true, LadderReason(call.Quest), $"{why}: the quest station from={call.From} first");
                 break;
             case FinishGoals.Villa:
@@ -534,17 +543,17 @@ public sealed partial class AutopilotScenario
     // The scheduler can release an unreachable goal. Only observed possessions count as evidence.
     private string FinishEvidence()
     {
-        if (!_options.Finish.HasFlag(FinishGoals.Wand | FinishGoals.Villa) || _session is not { } session)
+        if (!FinishAsked.HasFlag(FinishWeapon | FinishGoals.Villa) || _session is not { } session)
         {
             return string.Empty;
         }
 
         var state = session.State;
         var level = state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var n) ? n.ToString(CultureInfo.InvariantCulture) : "?";
-        var wand = state.Self.Inventory.IsKnown && QuestCatalog.Get(FinishRule.WandKey).Done.Item?.Wcid is { } wcid && HeldCountOf(wcid) > 0;
+        var weapon = state.Self.Inventory.IsKnown && FinishErrand?.Done.Item?.Wcid is { } wcid && HeldCountOf(wcid) > 0;
         var villa = state.HouseStatus == HouseOwnership.Owned && state.House?.Type == Lifestone.Net.Messages.HouseType.Villa;
         var rules = session.Actions is ActionApi { PlayerRules.On: true };
         static string Flag(bool on) => on ? "yes" : "no";
-        return $" proof_character={_context.Character} proof_level={level} wand={Flag(wand)} villa={Flag(villa)} cheat_free={Flag(state.Policy.CheatFree)} player_rules={Flag(rules)}";
+        return $" proof_character={_context.Character} proof_level={level} {FinishRule.Name(FinishWeapon)}={Flag(weapon)} villa={Flag(villa)} cheat_free={Flag(state.Policy.CheatFree)} player_rules={Flag(rules)}";
     }
 }

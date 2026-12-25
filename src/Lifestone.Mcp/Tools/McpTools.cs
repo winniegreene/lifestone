@@ -293,10 +293,11 @@ public sealed partial class McpTools
 
         if (F(s, "goals") is JsonObject goals)
         {
-            // Her goals in one line, from status.goals: the run's target level and finish goals, the villa's state and the wand's state at its step.
-            var wand = F(goals, "wand");
-            var wandStep = F(wand, "step") is JsonValue step ? $"{S(F(wand, "state"))} step {S(step)} of {S(F(wand, "of"))}" : S(F(wand, "state"));
-            above.Add(d.Line("goals", ("target_level", S(goals["target_level"])), ("finish", S(goals["finish"])), ("villa", S(F(goals, "villa", "state"))), ("house", S(F(goals, "villa", "house_id"))), ("wand", wandStep)));
+            // Her goals in one line, from status.goals: the run's target level and finish goals, the villa's state and the state of her ladder's weapon at its step (a swordsman's is his sword).
+            var weapon = goals.ContainsKey("sword") ? "sword" : "wand";
+            var made = F(goals, weapon);
+            var madeStep = F(made, "step") is JsonValue step ? $"{S(F(made, "state"))} step {S(step)} of {S(F(made, "of"))}" : S(F(made, "state"));
+            above.Add(d.Line("goals", ("target_level", S(goals["target_level"])), ("finish", S(goals["finish"])), ("villa", S(F(goals, "villa", "state"))), ("house", S(F(goals, "villa", "house_id"))), (weapon, madeStep)));
         }
 
         var place = F(s, "place");

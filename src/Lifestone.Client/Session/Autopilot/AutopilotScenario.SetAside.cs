@@ -288,14 +288,14 @@ public sealed partial class AutopilotScenario
             return AutopilotPlain.VillaStepWords(step);
         }
 
-        if (string.Equals(key, FinishRule.WandKey, StringComparison.Ordinal))
+        if (string.Equals(key, FinishErrand?.Key, StringComparison.Ordinal))
         {
-            return "the Atlan wand";
+            return FinishRule.PlainOf(FinishWeapon);
         }
 
         if (string.Equals(key, RollSpendKey, StringComparison.Ordinal))
         {
-            return "the training for the Atlan wand";
+            return "the training for " + FinishRule.PlainOf(FinishWeapon);
         }
 
         if (string.Equals(key, LevelUpSpendKey, StringComparison.Ordinal))

@@ -2993,7 +2993,7 @@ public sealed partial class AutopilotScenario
     {
         if (_options.QuestsByFile && _session is { } climber)
         {
-            input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities);
+            input = ScheduleAlchemy(input, climber.State.OwnerFigures, climber.State.Self.Qualities, FinishErrand?.Key);
         }
 
         var all = AutopilotQuestRule.LadderCalls(input, QuestsAside, beforeOut);

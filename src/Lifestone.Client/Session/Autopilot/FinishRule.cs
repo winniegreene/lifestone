@@ -1,6 +1,8 @@
 using System.Globalization;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quests;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -11,7 +13,7 @@ public enum FinishGoals
     /// <summary>None: the level stop is never held.</summary>
     None = 0,
 
-    /// <summary>The Atlan wand: the ladder errand <see cref="FinishRule.WandKey"/>.</summary>
+    /// <summary>The Atlan wand, a war mage's: the ladder errand that makes one (<see cref="FinishRule.ErrandOf"/>).</summary>
     Wand = 1,
 
     /// <summary>The villa: the purchase of her house by the villa track.</summary>
@@ -20,7 +22,10 @@ public enum FinishGoals
     /// <summary>The turn-ins: a held trophy due for its turn-in, and a kill task whose kills are complete.</summary>
     TurnIns = 4,
 
-    /// <summary>Every goal.</summary>
+    /// <summary>The Atlan sword, a swordsman's: the ladder errand that makes one.</summary>
+    Sword = 8,
+
+    /// <summary>Every goal. A role with another weapon has its own in the wand's place (<see cref="FinishRule.For"/>).</summary>
     All = Wand | Villa | TurnIns,
 }
 
@@ -43,15 +48,22 @@ public enum FinishEnd
     NotAsked,
 }
 
-/// <summary>What is known of the Atlan wand's errand.</summary>
-/// <param name="QuestsRunIt">True when the ladder's quests are on and her quest picks allow <see cref="FinishRule.WandKey"/> at her level.</param>
+/// <summary>What is known of the errand that makes the Atlan weapon of her ladder.</summary>
+/// <param name="QuestsRunIt">True when the ladder's quests are on and her quest picks allow the errand at her level.</param>
 /// <param name="Call">The errand's own decision (<see cref="AutopilotQuestRule.LadderCalls"/>), or null when the catalog read holds no such errand.</param>
 /// <param name="FirstPlaceKnown">True when the quest's first place is in a travel place: a <c>no-route</c> refusal is then only where she stands now.</param>
 /// <param name="RollWait">The roll the errand's start waits for (her chance is under the floor), in words with its numbers, or null.</param>
 /// <param name="RecoverWait">Why the errand's start waits for her vitae after her death in it, in words, or null.</param>
-/// <param name="WieldWait">The wield rule the errand's start waits for (her base skill is under what the wand asks), in words with its numbers, or null.</param>
-/// <param name="WaitsForLevel">With the quests on, the settings file's first level for the wand when it is above hers (<see cref="AutopilotQuestPicks.WaitsForLevel"/>), or null.</param>
-public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null, string? WieldWait = null, int? WaitsForLevel = null);
+/// <param name="WieldWait">The wield rule the errand's start waits for (her base skill is under what the weapon asks), in words with its numbers, or null.</param>
+/// <param name="WaitsForLevel">With the quests on, the settings file's first level for the errand when it is above hers (<see cref="AutopilotQuestPicks.WaitsForLevel"/>), or null.</param>
+public sealed record FinishWand(bool QuestsRunIt, LadderErrandCall? Call, bool FirstPlaceKnown, string? RollWait = null, string? RecoverWait = null, string? WieldWait = null, int? WaitsForLevel = null)
+{
+    /// <summary>The goal the weapon is (<see cref="FinishRule.WeaponOf"/>).</summary>
+    public FinishGoals Goal { get; init; } = FinishGoals.Wand;
+
+    /// <summary>The errand's key, or null when no quest of hers makes the weapon.</summary>
+    public string? Errand { get; init; } = FinishRule.WandKey;
+}
 
 /// <summary>What is known of the villa's purchase.</summary>
 /// <param name="TrackOn">True when the villa track runs (the switch, in the level up job's own loop).</param>
@@ -96,7 +108,7 @@ public sealed record FinishGoalVerdict(FinishGoals Goal, FinishEnd End, string T
 }
 
 /// <summary>The rule's answer: every goal with its end.</summary>
-/// <param name="Goals">The three goals, in the order wand, villa, turn-ins.</param>
+/// <param name="Goals">The weapon of her ladder, the villa and the turn-ins, in that order; an asked weapon that is another role's stands before them.</param>
 public sealed record FinishVerdict(IReadOnlyList<FinishGoalVerdict> Goals)
 {
     /// <summary>The goals still open.</summary>
@@ -138,22 +150,41 @@ public static class FinishRule
     /// <summary>The Atlan wand's quest key (its file <c>atlan-wand.json</c>, whose <c>ladder</c> object is its band).</summary>
     public const string WandKey = "atlan-wand";
 
-    /// <summary>The option's words, in <see cref="FinishGoals"/> order.</summary>
-    public static IReadOnlyList<string> Words { get; } = ["wand", "villa", "turn-ins"];
+    /// <summary>The option's words. The first two are the weapons, a role's own each (<see cref="WeaponOf"/>).</summary>
+    public static IReadOnlyList<string> Words { get; } = ["wand", "sword", "villa", "turn-ins"];
 
     /// <summary>The goal's token.</summary>
     public static string Name(FinishGoals goal) => goal switch
     {
         FinishGoals.Wand => Words[0],
-        FinishGoals.Villa => Words[1],
-        FinishGoals.TurnIns => Words[2],
+        FinishGoals.Sword => Words[1],
+        FinishGoals.Villa => Words[2],
+        FinishGoals.TurnIns => Words[3],
         _ => throw new ArgumentOutOfRangeException(nameof(goal), goal, "one goal has a name"),
     };
 
-    /// <summary>The wand's reason token while it is due and its start waits for its roll: the hold then owes a spend to each cycle's check.</summary>
+    /// <summary>The Atlan weapon the role's ladder ends with: the kind it fights with.</summary>
+    public static FinishGoals WeaponOf(CharacterRole role)
+    {
+        ArgumentNullException.ThrowIfNull(role);
+        return role.Attack == RoleAttack.Swing ? FinishGoals.Sword : FinishGoals.Wand;
+    }
+
+    /// <summary>The ladder errand among <paramref name="quests"/> that makes the weapon, or null. Its reward says so by the end of its name, after the stone set in it (the Minor Smoldering Atlan Wand).</summary>
+    public static Quest? ErrandOf(FinishGoals weapon, IEnumerable<Quest> quests) =>
+        quests.FirstOrDefault(q => q.Ladder is not null && q.Done.Item?.Name.EndsWith("Atlan " + Name(weapon), StringComparison.OrdinalIgnoreCase) == true);
+
+    /// <summary>The goals as the role has them: <c>all</c> means its own weapon. A weapon asked by its word stays as asked, and <see cref="Decide"/> refuses another role's by name.</summary>
+    public static FinishGoals For(FinishGoals asked, CharacterRole role) =>
+        asked == FinishGoals.All ? WeaponOf(role) | FinishGoals.Villa | FinishGoals.TurnIns : asked;
+
+    /// <summary>A weapon's reason token when no quest of hers makes it: it is another role's, or its errand is not in the catalog.</summary>
+    public const string NoQuest = "no-quest";
+
+    /// <summary>The weapon's reason token while it is due and its start waits for its roll: the hold then owes a spend to each cycle's check.</summary>
     public const string WaitsForRoll = "waits-for-roll";
 
-    /// <summary>The wand's reason token while it is due and its start waits for the base skill the wand asks to be wielded: the hold owes a spend to each cycle's check, as for the roll.</summary>
+    /// <summary>The weapon's reason token while it is due and its start waits for the base skill the weapon asks to be wielded: the hold owes a spend to each cycle's check, as for the roll.</summary>
     public const string WaitsForWield = "waits-for-wield";
 
     /// <summary>The stop line's word for a goal still open when the run was stopped.</summary>
@@ -219,21 +250,26 @@ public static class FinishRule
     public static FinishVerdict Decide(FinishInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return new([Gate(input, FinishGoals.Wand, Wand), Gate(input, FinishGoals.Villa, Villa), Gate(input, FinishGoals.TurnIns, TurnIns)]);
+        var own = input.Wand.Goal;
+        var others = Weapons.Where(w => w != own && input.Asked.HasFlag(w)).Select(NotHers);
+        return new([.. others, Gate(input, own, Weapon), Gate(input, FinishGoals.Villa, Villa), Gate(input, FinishGoals.TurnIns, TurnIns)]);
     }
 
-    private static readonly FinishGoals[] Each = [FinishGoals.Wand, FinishGoals.Villa, FinishGoals.TurnIns];
+    private static readonly FinishGoals[] Each = [FinishGoals.Wand, FinishGoals.Sword, FinishGoals.Villa, FinishGoals.TurnIns]; // as Words
+    private static readonly FinishGoals[] Weapons = [FinishGoals.Wand, FinishGoals.Sword];
 
-    private const string WandPlain = "the Atlan wand";
     private const string VillaPlain = "the villa";
     private const string TurnInsPlain = "her hand-ins";
 
-    private static string PlainOf(FinishGoals goal) => goal switch
+    /// <summary>The goal in a player's words.</summary>
+    public static string PlainOf(FinishGoals goal) => goal switch
     {
-        FinishGoals.Wand => WandPlain,
+        FinishGoals.Wand or FinishGoals.Sword => "the Atlan " + Name(goal),
         FinishGoals.Villa => VillaPlain,
         _ => TurnInsPlain,
     };
+
+    private static FinishGoalVerdict NotHers(FinishGoals weapon) => new(weapon, FinishEnd.Off, NoQuest, $"no quest of hers makes {PlainOf(weapon)}", PlainOf(weapon));
 
     private static FinishGoalVerdict Gate(FinishInput input, FinishGoals goal, Func<FinishInput, FinishGoalVerdict> decide)
     {
@@ -247,19 +283,25 @@ public static class FinishRule
             : new(goal, FinishEnd.Off, "not-the-level-up-loop", "the run is not the level up job's own loop, which alone runs the errands and the villa track", PlainOf(goal));
     }
 
-    private static FinishGoalVerdict Wand(FinishInput input)
+    private static FinishGoalVerdict Weapon(FinishInput input)
     {
         var c = CultureInfo.InvariantCulture;
-        FinishGoalVerdict End(FinishEnd end, string token, string why) => new(FinishGoals.Wand, end, token, why, WandPlain);
         var wand = input.Wand;
+        var plain = PlainOf(wand.Goal);
+        FinishGoalVerdict End(FinishEnd end, string token, string why) => new(wand.Goal, end, token, why, plain);
+        if (wand.Errand is not { } key)
+        {
+            return NotHers(wand.Goal);
+        }
+
         if (!wand.QuestsRunIt && wand.WaitsForLevel is null)
         {
-            return End(FinishEnd.Off, "quests-off", $"the ladder's quests are off or the quest selection does not name {WandKey}");
+            return End(FinishEnd.Off, "quests-off", $"the ladder's quests are off or the quest selection does not name {key}");
         }
 
         if (wand.Call is not { } call)
         {
-            return End(FinishEnd.Off, "no-errand", $"the quest catalog read holds no ladder errand {WandKey}");
+            return End(FinishEnd.Off, "no-errand", $"the quest catalog read holds no ladder errand {key}");
         }
 
         if (call.Refusal is "done-once" or "not-due")
@@ -287,12 +329,12 @@ public static class FinishRule
         {
             if (call.Quest.Ladder is { } ladder && ladder.Passed(at))
             {
-                return End(FinishEnd.OutOfReach, "band-passes-first", string.Create(c, $"out of reach: the settings file runs {WandKey} from level {at}, and the errand's band ({ladder}) has passed by then"));
+                return End(FinishEnd.OutOfReach, "band-passes-first", string.Create(c, $"out of reach: the settings file runs {key} from level {at}, and the errand's band ({ladder}) has passed by then"));
             }
 
             return input.StopLevel > 0 && input.StopLevel < at
-                ? End(FinishEnd.OutOfReach, "below-file-level", string.Create(c, $"out of reach at this level: the run stops at level {input.StopLevel}, under level {at}, where the settings file first runs {WandKey}"))
-                : new(FinishGoals.Wand, FinishEnd.Open, "waits-for-level", string.Create(c, $"the settings file runs {WandKey} from level {at} and she is level {input.Level}: it waits for that level"), WandPlain, at);
+                ? End(FinishEnd.OutOfReach, "below-file-level", string.Create(c, $"out of reach at this level: the run stops at level {input.StopLevel}, under level {at}, where the settings file first runs {key}"))
+                : new(wand.Goal, FinishEnd.Open, "waits-for-level", string.Create(c, $"the settings file runs {key} from level {at} and she is level {input.Level}: it waits for that level"), plain, at);
         }
 
         if (call.Runs)

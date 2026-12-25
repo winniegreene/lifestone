@@ -755,9 +755,10 @@ public static partial class AutopilotPlain
 
     private static string FinishEnded(FinishGoalVerdict goal) => (goal.Goal, goal.End) switch
     {
-        (FinishGoals.Wand, FinishEnd.Done) => "the Atlan wand is done",
-        (FinishGoals.Wand, FinishEnd.OutOfReach) => "the Atlan wand is out of reach at this level",
-        (FinishGoals.Wand, _) => "the Atlan wand is switched off for this run",
+        _ when goal.Token == FinishRule.NoQuest => $"no quest of hers makes {goal.Plain}",
+        (FinishGoals.Wand or FinishGoals.Sword, FinishEnd.Done) => $"{goal.Plain} is done",
+        (FinishGoals.Wand or FinishGoals.Sword, FinishEnd.OutOfReach) => $"{goal.Plain} is out of reach at this level",
+        (FinishGoals.Wand or FinishGoals.Sword, _) => $"{goal.Plain} is switched off for this run",
         (FinishGoals.Villa, FinishEnd.Done) => "the villa is hers",
         (FinishGoals.Villa, FinishEnd.OutOfReach) => "the villa is out of reach at this level",
         (FinishGoals.Villa, _) => "the villa is switched off for this run",
