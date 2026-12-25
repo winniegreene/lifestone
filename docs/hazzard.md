@@ -118,8 +118,9 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
   failed stop at the bot does not change that: a rank is never taken back, so the round counts until a whole buff cycle
   (45 minutes) has passed without it (`BuffBotCover.CountedOn`).
 - **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own Focus and
-  Willpower where it does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs`
-  543-548).
+  Willpower where it does not and he knows them, what a worn piece casts on him where that is stronger, and the 5 points
+  an Aluvian has on every skill (`PlayerFactory.cs` 543-548). The helm of his first armour casts Focus Self II and
+  Willpower Self II, 15 points each.
 - **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
   the dear one: the server charges it by the clothing and armour he wears (`Creature.CalculateManaUsage`,
   `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With seven pieces on,
@@ -135,12 +136,10 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 |---|---|---|---|
 | `sword` | Item at 5 | Item at 18 | Item at 30 |
 | `all`, `tusker` | from creation | Item at 10 | Item at 20, Creature at 26 |
-| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 33 and 34 with his own Focus and Willpower up, and Item at 35 |
+| none | Life at 10, Item at 14 | Life at 21, Item at 22, Creature at 26 | Creature at 34, Life at 35 and Item at 40, or at 33, 34 and 35 with his own Focus and Willpower up |
 
-With no round of the bot the rule reads his whole mana as his bare Self, 14 at level 9 and 27 at 17. That holds neither
-Impenetrability II (36 on four pieces) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log
-names each level that waits for mana (`xp: push: ... waits`). The helm of his first armour adds 15 (Willpower Self II), and
-the rule does not count what a worn piece casts on him (`BuffReach.TryStandingMaximum`).
+With no round of the bot it is his mana that decides: Armor Self II costs 30 and Impenetrability II 36 on four pieces, and
+the helm's 15 points are the part that pays them. The log names each level that waits for mana (`xp: push: ... waits`).
 
 **The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile
 and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a

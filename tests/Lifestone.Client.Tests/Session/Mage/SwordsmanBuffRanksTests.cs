@@ -48,6 +48,31 @@ public sealed class SwordsmanBuffRanksTests(DatSetFixture fixture) : IClassFixtu
         Assert.Contains("brings Impenetrability IV under the bar", Pushed(eight)[^1], StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The Pathwarden Helm (weenie 33607) casts Focus Self II and Willpower Self II on its wearer for as long as it is on: 15 points each, so 7 or 8 of a school's skill and 15 of the maximum mana. Armor Self III needs a skill of 116 and
+    /// its part of the experience. With a bare head that is 43 by the attributes, 5 innate and 68 ranks at 22; with the helm 49, 5 and 62 at 21. The same two spells with an end to them are no part of what stands.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(true, 21, 62)]
+    [InlineData(false, 22, 68)]
+    public void What_a_worn_piece_casts_on_him_stands(bool worn, int level, int ranks)
+    {
+        Assert.Equal(((uint, double)[])[(MageTemplate.Focus, 15), (MageTemplate.Self, 15)], new uint[] { 1422, 1446 }.Select(id => (BuffStatMods.BySpell[id].Key, BuffStatMods.BySpell[id].Value)));
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot: null, helm: worn);
+        if (!worn)
+        {
+            climb.On(1422, 1800);
+            climb.On(1446, 1800);
+        }
+
+        climb.To(level - 1);
+        Assert.DoesNotContain(Pushed(climb), Asked);
+        climb.To(level);
+        Assert.EndsWith($"(ranks {ranks})", Pushed(climb).Last(Asked), StringComparison.Ordinal);
+
+        static bool Asked(string line) => line.Contains("brings Armor Self III", StringComparison.Ordinal);
+    }
+
     /// <summary>A rank bought is never taken back and the pieces a death leaves on the corpse are fetched, so a level is priced on the whole set. By the five pieces left of eight IV would cost 80 mana, which his 103 hold.</summary>
     [RequiresDatsFact]
     public void Pieces_on_a_corpse_make_no_level_cheaper()

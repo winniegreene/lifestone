@@ -100,7 +100,7 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     }
 
     /// <summary>
-    /// Which of his own lines ask for ranks, how many, and the level he has them at. A line the round casts is never asked for. With an empty book nothing of his own stands on him, so the chance is counted here again as ACE rolls it:
+    /// Which of his own lines ask for ranks, how many, and the level he has them at, in the helm he starts with. A line the round casts is never asked for. With an empty book nothing of his own stands on him, so the chance is counted here again as ACE rolls it:
     /// <c>CreatureSkill.Current</c> (CreatureSkill.cs:154-195) and <c>SkillCheck.GetMagicSkillChance</c> (SkillCheck.cs:19, @95ef426d) against the spell table's power.
     /// </summary>
     [RequiresDatsTheory]
@@ -108,18 +108,19 @@ public sealed class SwordsmanSpendTests(DatSetFixture fixture, ITestOutputHelper
     [InlineData("sword", true, "Impenetrability II: 13 at 5; Impenetrability III: 53 at 18; Impenetrability IV: 88 at 30")]
     [InlineData("all", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
     [InlineData("tusker", false, "Impenetrability III: 21 at 10; Impenetrability IV: 61 at 20; Heavy Weapon Mastery Self IV: 53 at 26")]
-    [InlineData("off", false, "Armor Self III: 68 at 22; Heavy Weapon Mastery Self III: 63 at 26; Heavy Weapon Mastery Self IV: 100 at 37; Armor Self IV: 100 at 38")]
-    [InlineData("off", true, "Armor Self III: 68 at 22; Impenetrability III: 58 at 26; Heavy Weapon Mastery Self III: 56 at 26; Heavy Weapon Mastery Self IV: 94 at 33; Armor Self IV: 92 at 34; Impenetrability IV: 90 at 35")]
+    [InlineData("off", false, "Armor Self II: 23 at 10; Impenetrability II: 20 at 14; Armor Self III: 62 at 21; Impenetrability III: 61 at 22; Heavy Weapon Mastery Self III: 56 at 26; Heavy Weapon Mastery Self IV: 96 at 34; Armor Self IV: 96 at 35; Impenetrability IV: 90 at 40")]
+    [InlineData("off", true, "Armor Self II: 23 at 10; Impenetrability II: 20 at 14; Armor Self III: 62 at 21; Impenetrability III: 61 at 22; Heavy Weapon Mastery Self III: 56 at 26; Heavy Weapon Mastery Self IV: 94 at 33; Armor Self IV: 92 at 34; Impenetrability IV: 90 at 35")]
     public void The_ranks_his_own_buffs_need_are_bought_before_the_shares(string round, bool book, string expected)
     {
         var spells = SpellTableData.Load(fixture.Dats).Spells;
         var bot = Round(round);
-        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot, book);
+        var climb = new SpendClimb(fixture.Dats, Policies.Swordsman(), bot, book, helm: true);
         double Chance(PlayerQualities q, ProfileLine line, int level, int ranks)
         {
             int Bot(string name) => Casts(bot, name) ? BuffBotCover.Boost : 0;
             const int Innate = 5; // an Aluvian's Jack of All Trades (PlayerFactory.cs:543-548, CreatureSkill.GetAugBonus_Current @95ef426d)
-            var formula = Math.Round((Value(q, MageTemplate.Focus) + Bot("Focus Self") + Value(q, MageTemplate.Self) + Bot("Willpower Self")) / 4.0, MidpointRounding.AwayFromZero);
+            const int Helm = 15; // Focus Self II and Willpower Self II, where the round casts no stronger
+            var formula = Math.Round((Value(q, MageTemplate.Focus) + Math.Max(Helm, Bot("Focus Self")) + Value(q, MageTemplate.Self) + Math.Max(Helm, Bot("Willpower Self"))) / 4.0, MidpointRounding.AwayFromZero);
             var skill = formula + ranks + Bot(MageTemplate.SkillName(GearCasts.SkillOf(line.School)) + " Mastery Self") + Innate;
             return 1 - (1 / (1 + Math.Exp(0.07 * (skill - spells[line.Spells[level - 1].Id].Power))));
         }

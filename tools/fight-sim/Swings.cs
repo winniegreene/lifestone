@@ -9,6 +9,7 @@ using ACE.Server.Entity;
 using ACE.Server.Managers;
 using ACE.Server.Physics.Animation;
 using ACE.Server.WorldObjects;
+using SwingChoice = Lifestone.Client.Session.Fighter.SwingChoice;
 
 namespace Lifestone.FightSim;
 
@@ -132,7 +133,7 @@ internal sealed class SwingsOn : IDisposable
         Regen = Commands.RegenPerTick(monster);
         All = [.. Swings.Heights.SelectMany(h => Swings.PowersWith(options.Power).Select(p => new Swing(this, h, p))).Where(s => s.Motion(false).Strikes.Count > 0)];
         Best = All.Where(s => s.Damage > 0).MaxBy(s => s.DamagePerSecond);
-        Cheaper = Best is null ? null : All.Where(s => s.Motion(false).Stamina < Best.Motion(false).Stamina && Best.DamagePerSecond < Swings.CheaperWithin * s.DamagePerSecond)
+        Cheaper = Best is null ? null : All.Where(s => s.Motion(false).Stamina < Best.Motion(false).Stamina && Best.DamagePerSecond < SwingChoice.Margin * s.DamagePerSecond)
             .OrderBy(s => s.Motion(false).Stamina).ThenByDescending(s => s.DamagePerSecond).FirstOrDefault();
         With = Best ?? All.FirstOrDefault() ?? new Swing(this, AttackHeight.Medium, 1.0f);
     }
@@ -160,7 +161,7 @@ internal sealed class SwingsOn : IDisposable
     /// <summary>The swing he fights it with: the best one, or another when none hurts it.</summary>
     public Swing With { get; }
 
-    /// <summary>The swing that costs the least stamina of those the best one beats by less than <see cref="Swings.CheaperWithin"/>; null when none costs less than the best.</summary>
+    /// <summary>The swing that costs the least stamina of those the best one beats by less than <see cref="SwingChoice.Margin"/>; null when none costs less than the best.</summary>
     public Swing? Cheaper { get; }
 
     /// <summary>The swing as ACE starts it in his stance (DoSwingMotion's reads).</summary>
@@ -302,9 +303,6 @@ internal static class Swings
     public static IEnumerable<float> PowersWith(float? more) => Powers.Concat(more is { } power ? [power] : []).Distinct().Order();
 
     public static IReadOnlyList<AttackHeight> Heights { get; } = [AttackHeight.High, AttackHeight.Medium, AttackHeight.Low];
-
-    /// <summary>The cheaper swing is marked when the best one's damage a second is under this many times its own. Lifestone's own mark, not a rule of ACE's.</summary>
-    public const double CheaperWithin = 1.12;
 
     /// <summary>How far off the line of the creature's heading he stands, metres: ACE calls a place exactly on it the left front (WorldObject.cs GetRelativeDir), and a fight's places fall on either side of it.</summary>
     public const float Aside = 0.01f;

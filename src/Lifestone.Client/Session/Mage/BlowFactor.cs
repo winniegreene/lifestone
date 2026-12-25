@@ -30,7 +30,7 @@ internal sealed class BlowFactor
     private readonly double[] _factor; // of a blow of each type, as he stands
     private readonly ImmutableArray<EnchantmentDesc> _registry;
     private readonly double _natural;
-    private readonly double _cap;
+    private readonly double _most;
     private readonly OnPiece _now;
 
     /// <summary>The names of the pieces not examined: a blow is weighed without them.</summary>
@@ -49,7 +49,7 @@ internal sealed class BlowFactor
         _types = dealt.Length == 0 ? every : dealt;
         var skills = new QualitiesSkills(state.Self.Qualities);
         _natural = HerSheet.NaturalResistance((uint)(skills.Attribute(MageTemplate.Strength) ?? 0), (uint)(skills.Attribute(MageTemplate.Endurance) ?? 0));
-        _cap = CapOf(state.Self.Qualities);
+        _most = SwingDefence.Most(state.Self.Qualities, registry);
         foreach (var worn in SelfEquipJudge.Worn(state))
         {
             if (worn.Guid == shield || !ArmorReport.CoversLayer(worn))
@@ -118,22 +118,11 @@ internal sealed class BlowFactor
 
     private double Taken(Func<int, double> with) => Enumerable.Range(0, _types.Length).Average(type => _factor[type] - with(type));
 
-    /// <summary>The most the server counts of a shield (Creature_Combat.cs 703-708): the Shield skill, or half of it while it is not specialized.</summary>
-    private static double CapOf(PlayerQualities q)
-    {
-        if (RoleHands.FormulaOf(FighterTemplate.Shield) is not { } f || !q.TryGetSkill(FighterTemplate.Shield, out var skill) || !SkillRules.TryCurrent(q, FighterTemplate.Shield, in f.Formula, f.MinLevel, out var current))
-        {
-            return 0;
-        }
-
-        return skill.AdvancementClass == SkillRules.SpecializedClass ? current : Math.Round(current / 2.0);
-    }
-
     /// <summary>What a blow of the type keeps of its damage under <paramref name="registry"/>, with <paramref name="value"/> at <paramref name="key"/> on the shield or on every worn piece where less stands there.</summary>
     private double Factor(int type, ImmutableArray<EnchantmentDesc> registry, uint key, double value, bool onShield)
     {
         var armour = ArmorReport.ArmourFactor([.. _pieces.Select(p => With(p, type, onShield ? 0 : key, value))], FightLines.BodyArmour(registry), 0, 0);
-        var shield = _shield is { } held ? ArmorReport.FactorOf(Math.Min(ArmorReport.PartArmourLevel([With(held, type, onShield ? key : 0, value)], ShieldPart, 0, 0, 0), _cap)) : 1.0;
+        var shield = _shield is { } held ? ArmorReport.FactorOf(SwingDefence.LevelOf(With(held, type, onShield ? key : 0, value), default, _most)) : 1.0;
         return armour * shield * HerSheet.ResistanceOn(FightLines.ResistanceMod(registry, FightLines.ResistanceKey(_types[type])), _natural);
     }
 

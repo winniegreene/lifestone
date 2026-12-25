@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Vitals;
@@ -38,7 +39,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
     // The rows of an item the growth reads: PropertyInt 5 EncumbranceVal (a stack's whole burden) and 36 ResistMagic (9999 and over: not enchantable, WorldObject_Weapon.cs:532), and WeenieType 2 Clothing
     // (PropertyInt.cs and WeenieType.cs @95ef426d). ACE charges an armour line for each enchantable Clothing piece and shield worn (Creature_Magic.cs CalculateManaUsage).
     private const ushort EncumbranceInt = 5, ResistMagicInt = 36;
-    private const int Clothing = 2, Unenchantable = 9999;
+    private const int Clothing = 2;
 
     /// <summary>
     /// What the creation teaches with each school it trains, and more to a specialist (<c>starterGear.json</c>, read by PlayerFactory.cs:225-332 @95ef426d). No later level gives them, so they stand beside the learn plan's.
@@ -76,7 +77,7 @@ public sealed record DoraGrow(DoraCopySheet Source, DoraCopySheet Sheet, GrownBu
 
         var trained = source.Skills.Where(s => s.Class >= HeadlessCharacter.TrainedSkill).Select(s => s.Id).ToHashSet();
         // Not the shield, as ArmourBuffLedger.PiecesCharged: it lies in the pack while the wand is in the hand.
-        var worn = source.Items.Where(i => i.Place == CharacterItemPlace.Worn && i.WeenieType == Clothing && i.Int(ResistMagicInt) < Unenchantable);
+        var worn = source.Items.Where(i => i.Place == CharacterItemPlace.Worn && i.WeenieType == Clothing && i.Int(ResistMagicInt) < HeldWeapon.TakesNoSpell);
         var prices = new CastPrices(SpellTableData.Load(dats).Spells.GetValueOrDefault, worn.Count());
         var burden = source.Items.Sum(i => i.Int(EncumbranceInt));
         var strength = Math.Max((int)build.Start[MageTemplate.Strength], StrengthFloor.Want(burden, 0, StrengthFloor.LinePercent(ground.Supplies.BurdenTripPercent)));
