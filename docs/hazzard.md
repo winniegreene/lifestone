@@ -379,7 +379,8 @@ Defense that is left at 125% (`fight-sim packs --set`):
 **What a creature does to him** is a mage's read (`LiveFightLine`) with what he holds in it (`SwingDefence`): his weapon's
 share of his Melee Defense, and his shield. A shield's level counts up to half his Shield skill, or all of it when that is
 specialised (`Creature.GetShieldMod`). Some creatures and some weapons pass it, in part or whole: the creature tables say
-which (`IgnoreShield`). It covers his front half alone, and a blow from behind is not counted here, nor in the simulator.
+which (`IgnoreShield`). It covers his front half alone, and a blow from behind is not counted here. The simulator puts the
+attacker behind him with `--behind` ([fight-sim.md](fight-sim.md)).
 
 **A swing carries him.** Its motion holds the target (`Player_Melee.cs` 420, `StickToObject`), and the client glides his body
 up to it, as retail's does. A swing from 4 m at a creature inside a cell the walk may not enter would carry him in. So one
