@@ -113,6 +113,13 @@ internal sealed partial class SwordsmanHour
     /// <summary>One blow more of the creature that is on him.</summary>
     public void Smite(int blow) => Lands(_creatures.Values.First(c => !c.Dead && !c.Asleep), blow);
 
+    /// <summary>A blow of something he cannot see, so nothing says how long it takes to fell.</summary>
+    public void StrikesUnseen(int blow)
+    {
+        _r.Server((p, s) => AceM3Writers.DefenderNotification(p, s, "Unseen One", 4, 0.1, (uint)blow, 4, false, 0));
+        Health(-blow);
+    }
+
     /// <summary>Another of the kind that stands so far off and does nothing until he strikes it.</summary>
     public void Sleeper(double metres) => Stands(metres, 0, leaves: false).Asleep = true;
 

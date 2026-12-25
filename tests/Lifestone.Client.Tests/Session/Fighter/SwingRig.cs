@@ -252,6 +252,9 @@ internal sealed class SwingRig
             null));
 
     /// <summary>The server's answer to an appraisal of armour with no enchantment on it: its level, its protections and the spells it casts.</summary>
+    /// <summary>His shield is one of this armour level, the same against every blow.</summary>
+    public void ShowsShield(int level) => ShowsArmour(Shield, level, new(1, 1, 1, 1, 1, 1, 0, 1));
+
     private void ShowsArmour(uint guid, int level, AppraisalArmorProfile protections, params uint[] casts) =>
         _h.Reducer.OnIdentifyResponse(_h.Context, Header(GameEventTypes.IdentifyObjectResponse), new IdentifyResponseMsg(
             guid,

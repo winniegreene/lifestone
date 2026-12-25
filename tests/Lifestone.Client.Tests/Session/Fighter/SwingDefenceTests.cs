@@ -24,6 +24,21 @@ public sealed class SwingDefenceTests(DatSetFixture fixture) : IClassFixture<Dat
         Assert.Equal(0, SwingDefence.ShieldLevel(new SwingRig(fixture.Dats).State, 1, Now, bare: false)); // none in his hand
     }
 
+    /// <summary>A shield counts up to half his Shield skill, which is trained and not specialised: 214 and 328 under the bot's round (<c>tools/fight-sim.ps1 her</c>, "lets it count to 107", "to 164").</summary>
+    [RequiresDatsTheory] // level, the shield's armour level, what counts of it
+    [InlineData(12, 100, 100)]
+    [InlineData(12, 200, 107)]
+    [InlineData(35, 160, 160)]
+    [InlineData(35, 400, 164)]
+    public void His_shield_counts_up_to_half_his_skill(int level, int shield, double counts)
+    {
+        var rig = new SwingRig(fixture.Dats);
+        rig.IsWhole(level, staminaRanks: false);
+        rig.ShowsShield(shield);
+
+        Assert.Equal(counts, SwingDefence.ShieldLevel(rig.State, 1, Now, bare: false));
+    }
+
     /// <summary>
     /// Over what he can carry the server takes the load off both, in peace mode too: 2 less the load of them is left (<c>Player.GetBurdenMod</c>), here of a Melee Defense of 188, times 1.2 for the weapon in a fight, and a Missile Defense of 90.
     /// A mage's read counts none of it.
