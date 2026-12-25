@@ -113,6 +113,20 @@ public readonly record struct GroupRating(
 
     public bool Won => Verdict != FightVerdict.Lose;
 
+    /// <summary><see cref="Reason"/> in a reader's words: one who swings has a weapon, stamina and what he carries where a mage has bolts, mana and presses.</summary>
+    /// <param name="her">The sheet the fight was rated on.</param>
+    public string ReasonFor(HerSheet her)
+    {
+        ArgumentNullException.ThrowIfNull(her);
+        return her.Swing is null ? Reason : Reason switch
+        {
+            HealsReason => "won with heals: what he carries pays them, and the chance that he dies in it is within the bar",
+            UnkillableReason => "lost: one of them he cannot kill (his weapon does nothing to it, or the armour or shield it may hold is not known)",
+            TailReason => "lost: the chance is over the bar that he dies between two heals of what he carries",
+            _ => Reason,
+        };
+    }
+
     /// <summary>What the kills leave of his stamina, for one who swings; 0 for one who casts.</summary>
     public double StaminaLeft { get; init; }
 

@@ -36,7 +36,7 @@ public sealed partial class McpTools
 
     private readonly Lock _rateGate = new();
     private DatSet? _rateDats;
-    private (CreatureAttackTimes Times, CreaturePaces Paces)? _rateTables;
+    private (CreatureAttackTimes Times, CreaturePaces Paces, HerTables Hers)? _rateTables;
     private SimulateJob? _simulate;
 
     /// <summary>The dats' folder the rating reads; null: the default one (<see cref="DatSet.ResolveDirectory(string?)"/>).</summary>
@@ -96,8 +96,8 @@ public sealed partial class McpTools
         {
             _rateDats ??= DatSet.Open(RateDatDirectory);
             var source = new DatAnimationSource(_rateDats);
-            _rateTables ??= (CreatureAttackTimes.For(_rateDats), CreaturePaces.FromDats(source));
-            var read = Sheet(args, _rateDats);
+            _rateTables ??= (CreatureAttackTimes.For(_rateDats), CreaturePaces.FromDats(source), HerTables.FromDats(_rateDats, string.Empty));
+            var read = Sheet(args, _rateTables.Value.Hers);
             if (read.Sheet is not { } sheet)
             {
                 return ToolAnswer.Refused(read.Refusal!);
@@ -155,7 +155,7 @@ public sealed partial class McpTools
                 {
                     ["against"] = string.Join(", ", pack.Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.Count} {m.Kind.Identity.Name}"))),
                     ["verdict"] = fight.Verdict.ToString(),
-                    ["reason"] = fight.Reason,
+                    ["reason"] = fight.ReasonFor(sheet),
                     ["seconds"] = Round(fight.Seconds),
                     ["health_lost"] = Round(fight.HealthLost),
                     ["death_chance_no_heal"] = Round(fight.DeathTail, 5),
@@ -169,6 +169,15 @@ public sealed partial class McpTools
                 ["todos"] = new JsonArray([.. sheet.Todos.Concat(pack.Select(m => m.Incoming.Todo).OfType<string>()).Concat(pack.Select(m => m.Rating.Unrated).OfType<string>()).Distinct().Select(t => (JsonNode)t)]),
                 ["check"] = "the simulate tool runs the fight simulator on the same question; where the two disagree, say both numbers",
             };
+            if (sheet.Swing is not null)
+            {
+                var his = body["fight"]!.AsObject();
+                his.Remove("mana_for_kills");
+                his.Remove("mana_left");
+                his["stamina_left"] = Round(fight.StaminaLeft);
+                his["source"] = "GroupRating.Of from full health and stamina, no retreat line, at the spot ranking's bar (docs/rating.md, \"A swing\")";
+            }
+
             return new ToolAnswer(CleanTree(body));
         }
     }
@@ -257,7 +266,7 @@ public sealed partial class McpTools
             : Bestiary.All.Where(k => string.Equals(k.Identity.Name, name, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Wcid).FirstOrDefault();
 
     // Her sheet for a rate call: the game's last write of her live sheet, or the saved sheet.json the call names.
-    private (HerSheet? Sheet, string Source, string? Refusal) Sheet(JsonObject args, DatSet dats)
+    private (HerSheet? Sheet, string Source, string? Refusal) Sheet(JsonObject args, HerTables tables)
     {
         if (Arg(args, "sheet_file") is { } file)
         {
@@ -269,7 +278,7 @@ public sealed partial class McpTools
             try
             {
                 var json = File.ReadAllText(file);
-                return (HerSheetFile.FromJson(json, HerTables.FromDats(dats, string.Empty)), "the saved sheet.json the call named (HerSheetFile.FromJson)", null);
+                return (HerSheetFile.FromJson(json, tables), "the saved sheet.json the call named (HerSheetFile.FromJson)", null);
             }
             catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IOException)
             {
@@ -286,7 +295,7 @@ public sealed partial class McpTools
         try
         {
             var age = _clock.GetUtcNow() - File.GetLastWriteTimeUtc(live);
-            return (HerSheetJson.Read(File.ReadAllText(live), HerTables.FromDats(dats, string.Empty)), string.Create(CultureInfo.InvariantCulture, $"her live sheet as the game wrote it at her last rated buff cycle, {Math.Max(0, age.TotalMinutes):0} minutes ago ({RatingPlay.SheetFileName}; HerSheetLive.FromState)"), null);
+            return (HerSheetJson.Read(File.ReadAllText(live), tables), string.Create(CultureInfo.InvariantCulture, $"her live sheet as the game wrote it at her last rated buff cycle, {Math.Max(0, age.TotalMinutes):0} minutes ago ({RatingPlay.SheetFileName}; HerSheetLive.FromState)"), null);
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException)
         {

@@ -265,7 +265,7 @@ public static class RatedSpotHer
 
     /// <summary>What gave the numbers, with every gap named.</summary>
     private static string Source(HerSheet her, RatedSpotOptions options) =>
-        $"the rating (KindRating, Incoming, GroupRating) on {her.Name}'s sheet; " + (options.RestManaPerSecond is not null ? "her mana a second at rest given by the caller" : her.Presses.IsDefaultOrEmpty ? HerSheet.ManaDrinksTodo : "her mana a second at rest is her regeneration and her stamina-to-mana presses (RestMana)");
+        $"the rating (KindRating, Incoming, GroupRating) on {her.Name}'s sheet; " + (her.Swing is not null ? "his rests and his heals as he carries and takes them (SheetSwing)" : options.RestManaPerSecond is not null ? "her mana a second at rest given by the caller" : her.Presses.IsDefaultOrEmpty ? HerSheet.ManaDrinksTodo : "her mana a second at rest is her regeneration and her stamina-to-mana presses (RestMana)");
 
     /// <summary>One kind's numbers as the ranking reads them.</summary>
     public static SpotKill Kill(HerSheet her, RatedBody body, in GroupMember member, HerTables tables, double deathBar, RatedSpotOptions? options = null, CreatureAttackTimes? times = null, CreaturePaces? paces = null)

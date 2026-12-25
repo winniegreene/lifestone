@@ -1800,7 +1800,8 @@ On Dora: `pwsh -File tools\dora.ps1 -SkipBuild -OwnMinutes <n> -Rating on` plays
 **The files for the MCP.** With a steer folder, each pass writes `rating-sheet.json` (her built sheet,
 `HerSheetJson`) and `rating-pick.json` (every ground's row, the pick and the named gaps) there. The MCP's `rate` reads
 them ([instructions.md](instructions.md), section 7). Of one who swings the sheet's file holds his part too, and `rate`
-names his weapon, his attack skill and his stamina, with `his_swing` in place of her bolt.
+names his weapon, his attack skill and his stamina, with `his_swing` in place of her bolt. His fight has the stamina it
+leaves in place of the mana, and its reason in his own words (`GroupRating.ReasonFor`).
 
 **Generated grounds.** `tools\auto-ground.ps1 -Rating` takes her numbers from the rating on the run's `sheet.json`
 (`AutoGroundHost.RatedOf`), and the run's `kills.json` and `packs.json` are not read; without the switch the

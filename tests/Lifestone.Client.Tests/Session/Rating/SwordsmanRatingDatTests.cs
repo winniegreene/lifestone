@@ -1,3 +1,4 @@
+using System.Reflection;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
@@ -32,6 +33,25 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
     private HerTables Tables => HerTables.FromDats(fixture.Dats, string.Empty);
 
     private HerSheet Him(int level) => SwordsmanSheet.At(level, fixture.Dats);
+
+    /// <summary>No verdict of a fight of his is told in a mage's words, and hers are told as they stand.</summary>
+    [RequiresDatsFact]
+    public void The_reason_of_a_fight_of_his_names_no_bolt_and_no_mana()
+    {
+        var him = Him(20);
+        var reasons = typeof(GroupRating).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral && f.Name.EndsWith("Reason", StringComparison.Ordinal)).Select(f => (string)f.GetRawConstantValue()!).ToList();
+
+        Assert.Contains(GroupRating.TailReason, reasons);
+        Assert.All(reasons, reason =>
+        {
+            var fight = default(GroupRating) with { Reason = reason };
+            Assert.Equal(reason, fight.ReasonFor(him with { Swing = null }));
+            if (reason != GroupRating.ManaReason) // no kill of his takes any
+            {
+                Assert.DoesNotMatch("mana|bolt|press", fight.ReasonFor(him));
+            }
+        });
+    }
 
     /// <summary>Him as the simulator plays him.</summary>
     private HerSheet Simulated(int level) => With(Him(level), s => s with { Margin = 1 });

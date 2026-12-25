@@ -148,6 +148,13 @@ public sealed class RateToolTests : IDisposable
         Assert.InRange(row["his_swing"]!["land_chance"]!.GetValue<double>(), 0.9, 1);
         Assert.InRange(row["his_swing"]!["stamina_per_kill"]!.GetValue<double>(), 1, 10);
         Assert.InRange(row["his_swing"]!["seconds_per_kill"]!.GetValue<double>(), 1, 10);
+        var fight = body["fight"]!.AsObject();
+        Assert.InRange(fight["stamina_left"]!.GetValue<double>(), 1, 299);
+        Assert.False(fight.ContainsKey("mana_for_kills") || fight.ContainsKey("mana_left"));
+
+        const string Bandit = "11499"; // it may hold armour or a shield
+        var lost = (await Tool(run, "rate").Run(new JsonObject { ["kind"] = Bandit }, CancellationToken.None)).Body!["fight"]!;
+        Assert.StartsWith("lost: one of them he cannot kill (his weapon ", lost["reason"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     [Fact]
