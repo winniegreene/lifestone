@@ -109,7 +109,7 @@ public sealed class RatingPlay
     private volatile Report? _report;
 
     public GroundExperience? Experience { get; init; }
-    private readonly record struct Inputs(int Level, string Ground, long Spent, int Book, ImmutableArray<EnchantmentDesc> Buffs, ImmutableDictionary<string, GroundExperience.Sample>? Recent, HandsSeen Hands);
+    private readonly record struct Inputs(int Level, string Ground, long Spent, int Book, ImmutableArray<EnchantmentDesc> Buffs, ImmutableDictionary<string, GroundExperience.Sample>? Recent, HandsSeen Hands, int Ending);
     private Inputs? _inputs;
     private EquippedItem[] _worn = [];
     private bool _wasHome;
@@ -140,6 +140,16 @@ public sealed class RatingPlay
     /// <summary>Her settings file's <c>gates = ignore</c> (<see cref="GroundPickRule.Decide"/>'s <c>gatesIgnored</c>): no survive verdict and no portal limit passes a ground over.</summary>
     public bool GatesIgnored { get; init; }
 
+    /// <summary>The run's buff options, for the two margins of <see cref="LineMargin"/>.</summary>
+    public BuffOptions Buff { get; init; } = new();
+
+    /// <summary>
+    /// The seconds a line another cast has to last to count in the sheet a hunt is picked by. In town he sets off for a hunt that outlasts one under the re-buff margin; in his ground it serves him until the margin at which a fight
+    /// recasts without a lull. 0, every line counts, for a role that casts: her own pass renews at her own level.
+    /// </summary>
+    private double LineMargin(bool swings, bool settingOff) => !swings ? 0 : settingOff ? Buff.RebuffMarginSeconds : Buff.HardMarginSeconds;
+
+    private int _toldEnding;
     private int _passes;
     private bool _again;
 
@@ -217,11 +227,13 @@ public sealed class RatingPlay
 
         var q = state.Self.Qualities;
         var hands = SwingSheetLive.SeenOf(state);
+        var margin = LineMargin(hands.Swings, settingOff);
+        var ending = HerSheetLive.Ending(state, now, margin);
         if (_mode == RatingPlayMode.On && q.IsKnown)
         {
             // The immutable registry changes on a replacement enchantment too.
             // Do not start a map pass per spell while a buff service is casting.
-            var inputs = new Inputs(q.Level, today, q.TotalExperience - q.AvailableExperience, state.Self.Spellbook.Count, q.Enchantments, Experience?.Recent, hands);
+            var inputs = new Inputs(q.Level, today, q.TotalExperience - q.AvailableExperience, state.Self.Spellbook.Count, q.Enchantments, Experience?.Recent, hands, ending);
             var equipped = state.Self.Inventory.Equipped;
             var changedGear = settingOff && !EquipmentMatches(equipped);
             if (changedGear)
@@ -231,7 +243,7 @@ public sealed class RatingPlay
             if (_inputs is { } previous && _passes > 0 && (previous != inputs || changedGear || (settingOff && !_wasHome)))
             {
                 _again = true;
-                _settleUntil = previous.Buffs != inputs.Buffs || previous.Hands != inputs.Hands || changedGear ? now + 1 : now;
+                _settleUntil = previous.Buffs != inputs.Buffs || previous.Hands != inputs.Hands || previous.Ending != inputs.Ending || changedGear ? now + 1 : now;
             }
             _inputs = inputs;
             _wasHome = settingOff;
@@ -278,7 +290,13 @@ public sealed class RatingPlay
             var at = buffCycles > _ratedCycle ? AtBuffCycle : start ? AtRunStart : AtAskedAgain;
             (_again, _ahead, _last) = (false, null, null);
             var started = _clock.GetTimestamp();
-            var sheet = HerSheetLive.FromState(state, tables.Tables, now);
+            if (ending != _toldEnding)
+            {
+                _toldEnding = ending;
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"rating-pick: {ending} of the {q.Enchantments.Length} lines on him are another's and end within {margin:0} s: this pick counts none of them"));
+            }
+
+            var sheet = HerSheetLive.FromState(state, tables.Tables, now, ending > 0 ? HerSheetLive.Lasting(state, now, margin) : null);
             var grounds = _grounds();
             var held = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var g in grounds)

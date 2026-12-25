@@ -1,3 +1,4 @@
+using System.Globalization;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session;
 using Lifestone.Client.Session.Actions;
@@ -88,6 +89,45 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         Assert.Equal(2, his.Passes); // the start's and the one after his sword was back
     }
 
+    /// <summary>
+    /// The bot's round near its end. In town a hunt outlasts what is under the re-buff margin, so he is rated without it, and on nothing the Cave is no hunt for him at this level. In the Cave it serves him to the margin at which a
+    /// fight recasts without a lull. A line by his own hand counts to its end: his pass renews it.
+    /// </summary>
+    [RequiresDatsTheory]
+    [InlineData(true, 60, false, false)]
+    [InlineData(true, 400, false, true)]
+    [InlineData(true, 60, true, true)]
+    [InlineData(false, 60, false, true)]
+    [InlineData(false, 20, false, false)]
+    public void A_round_about_to_end_is_no_part_of_his_pick(bool atHome, double left, bool oneOfHisOwn, bool hunts)
+    {
+        var his = new Selection(fixture.Dats, output, atHome);
+        his.Ticks(5);
+        var before = his.Hunt!;
+        Assert.NotEmpty(before);
+
+        his.Round(left, oneOfHisOwn);
+        his.Ticks(5);
+        Assert.Equal(2, his.Passes);
+        Assert.Equal(hunts ? before : null, his.Hunt);
+        Assert.Equal(hunts ? 0 : 1, his.Lines.Count(l => l.Contains(string.Create(CultureInfo.InvariantCulture, $"are another's and end within {(atHome ? 300 : 30)} s: this pick counts none of them"), StringComparison.Ordinal)));
+    }
+
+    /// <summary>Nothing on him changes but the time the round has left: he is rated again when it comes under the margin, and leaves while it still stands.</summary>
+    [RequiresDatsFact]
+    public void A_round_that_runs_down_in_his_ground_ends_the_hunt_before_it_is_gone()
+    {
+        var his = new Selection(fixture.Dats, output);
+        his.Ticks(5);
+        his.Round(35, oneOfHisOwn: false);
+        his.Ticks(3);
+        Assert.NotEmpty(his.Hunt!);
+        var passes = his.Passes;
+
+        his.Ticks(6);
+        Assert.Equal((passes + 1, null), (his.Passes, his.Hunt));
+    }
+
     /// <summary>His sword is never shown: the wait ends by name, he is rated as he stands, and the answer that comes after all rates him again.</summary>
     [RequiresDatsFact]
     public void A_sword_that_is_never_shown_ends_the_wait_by_name()
@@ -115,10 +155,10 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
         private readonly LiveHuntSelection _selection;
         private readonly View _view;
 
-        public Selection(DatSet dats, ITestOutputHelper output)
+        public Selection(DatSet dats, ITestOutputHelper output, bool atHome = false)
         {
             _output = output;
-            var world = new AutopilotRig.ApWorld(Cave, output, atHome: false);
+            var world = new AutopilotRig.ApWorld(Cave, output, atHome: atHome);
             var settings = AutopilotSettingsFile.Parse($"[Settings]\nplays_as = fighter\n[Grounds]\n{string.Join('\n', GroundCatalog.All.Select(g => $"{g.Key} = {(g.Key == Cave ? "auto" : "never")}"))}\n").Settings;
             var rules = AutopilotGroundRules.Of("Autopilot-Test.ini", settings);
             _options = new AutopilotOptions { CharacterPolicy = rules.Policy, Job = AutopilotJob.LevelUp, SelfBuffCutover = SelfBuffCutover.Off, GroundRules = rules };
@@ -132,11 +172,17 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
             _view = new View(State);
             var desk = new RatingDesk(dats, s_maps, string.Empty, this, (_, _) => throw new InvalidOperationException("no outfit search here"), TimeProvider.System, (_, work) => { work(); return Task.CompletedTask; });
             _selection = new LiveHuntSelection(_options, logic, desk, this, TimeProvider.System);
+            if (atHome)
+            {
+                _options.FirstPick.Hold(Now, Cave); // the first departure from town asks the first pick
+            }
         }
 
         public SwingRig Rig { get; }
 
         public GameState State => Rig.State;
+
+        public double Now => _view.Clock.Now;
 
         public List<string> Lines { get; } = [];
 
@@ -145,6 +191,13 @@ public sealed class SwordsmanSelectionDatTests(DatSetFixture fixture, ITestOutpu
 
         /// <summary>How many passes were made to their end.</summary>
         public int Passes => Lines.Count(l => l.StartsWith("rating-pick: candidates: ", StringComparison.Ordinal));
+
+        /// <summary>Every line on him has this long left; with <paramref name="oneOfHisOwn"/> only the first has, by his own hand.</summary>
+        public void Round(double left, bool oneOfHisOwn)
+        {
+            var q = State.Self.Qualities;
+            q.SetActiveEnchantments([.. q.ActiveEnchantments.Select((a, i) => oneOfHisOwn && i > 0 ? a : new ActiveEnchantment(oneOfHisOwn ? a.Enchantment with { Caster = State.Self.Guid } : a.Enchantment, Now + left - a.Enchantment.Duration))]);
+        }
 
         public void Ticks(double seconds)
         {

@@ -16,8 +16,8 @@ public static class HerSheetLive
 
     public const string CasterUnreadTodo = "TODO(m6-bolt-element-caster-unread): the caster in her hands is not appraised yet; it counts as a plain one she has not mastered";
 
-    /// <summary>Her sheet now, its fallback bolt seconds read from the session's cast cycle meter (<see cref="HerTables.WithBoltCycle"/>). <paramref name="now"/> is the session clock, for the armour lines the ledger holds (<see cref="ArmourBuffLedger.Remaining"/>).</summary>
-    public static HerSheet FromState(GameState state, HerTables tables, double now)
+    /// <summary>Her sheet now, its fallback bolt seconds read from the session's cast cycle meter (<see cref="HerTables.WithBoltCycle"/>). <paramref name="now"/> is the session clock, for the armour lines the ledger holds (<see cref="ArmourBuffLedger.Remaining"/>); <paramref name="standing"/> the registry it is read by, or null for the live one.</summary>
+    public static HerSheet FromState(GameState state, HerTables tables, double now, ImmutableArray<EnchantmentDesc>? standing = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(tables);
@@ -33,12 +33,37 @@ public static class HerSheetLive
             }
         }
 
-        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q), q.Enchantments, tables.Skills) with
+        var read = ReadOf(frame, frame.WornNow, new QualitiesSkills(q, standing), standing ?? q.Enchantments, tables.Skills) with
         {
             LifeComponents = LevelFloor.HeldForAccount(state, DatReaderWriter.Enums.MagicSchool.LifeMagic, tables.Account),
             CastCycles = cycles.ToImmutable(),
         };
         return HerSheet.Build(read, tables.WithBoltCycle(state) with { FightCastChance = frame.KeepCastChance });
+    }
+
+    /// <summary>
+    /// True for a line another cast that ends within <paramref name="seconds"/>. One of the character's own is never that: his pass renews it. Under another's that is about to end the pass lays his own, and the server keeps both
+    /// (<c>EnchantmentManager.Add</c>, EnchantmentManager.cs:134-204 @95ef426d), so his own is what then counts.
+    /// </summary>
+    private static bool EndsSoon(in ActiveEnchantment line, uint self, double now, double seconds) => line.Enchantment.Caster != self && line.RemainingSeconds(now) < seconds;
+
+    /// <summary>How many lines <see cref="EndsSoon"/> is true of. Read each frame, so it allocates nothing.</summary>
+    internal static int Ending(GameState state, double now, double seconds)
+    {
+        var (active, self, count) = (state.Self.Qualities.ActiveEnchantments, state.Self.Guid, 0);
+        foreach (var line in active)
+        {
+            count += EndsSoon(in line, self, now, seconds) ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    /// <summary>The registry less the lines that end within <paramref name="seconds"/> (<see cref="EndsSoon"/>).</summary>
+    internal static ImmutableArray<EnchantmentDesc> Lasting(GameState state, double now, double seconds)
+    {
+        var self = state.Self.Guid;
+        return [.. state.Self.Qualities.ActiveEnchantments.Where(line => !EndsSoon(in line, self, now, seconds)).Select(line => line.Enchantment)];
     }
 
     /// <summary>

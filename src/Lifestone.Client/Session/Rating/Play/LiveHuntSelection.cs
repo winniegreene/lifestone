@@ -33,6 +33,7 @@ public sealed class LiveHuntSelection
             Experience = job.GroundExperience,
             GeneratedGiven = GeneratedGrounds.Available,
             GatesIgnored = ignored,
+            Buff = job.Buff ?? new Mage.BuffOptions(),
             Held = (key, level) => _logic.Scenario?.RatingRefusal(key, level),
         };
         _switch = new RatedSwitch(mode, job.Leases, log) { GatesIgnored = ignored };

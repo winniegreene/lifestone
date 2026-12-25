@@ -2309,6 +2309,16 @@ a war mage's and no number of hers is touched: `WarMageRatingRecordDatTests` hol
 | what he heals with | the kits and the drinks he carries (`Remedies.Held`), and his Healing | `Healer.cs:118-300`, `Food.cs` |
 | his rest's lines, his way home, his swing's margin and how far he looks for a target (`SwingFigures`) | his role and his settings file; a saved sheet has his role's | |
 
+**What another cast on him counts while the hunt can use it** (`HerSheetLive.Lasting`), so that a round about to end
+sends him to no ground he needs it for:
+
+- **In town** a line with less left than the re-buff margin (`rebuff_margin_seconds`, 300) is no part of the sheet a
+  hunt is picked by. His pass at home lays his own line under it first: the server keeps both, and the stronger one
+  counts.
+- **In his ground** it counts until the margin at which a fight recasts without a lull (`--buff-hard-margin-s`, 30).
+  Then he is rated again, with nothing else changed, and he leaves while the rest of the round still stands.
+- **A line of his own** counts to its end, since his pass renews it. A war mage's sheet counts every line that stands.
+
 ### His swing at a kind
 
 `SwingBook` holds his swing at each kind, worked out once for the figures he has. The swing is the one his fight sends
