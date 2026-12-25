@@ -561,7 +561,7 @@ public sealed class IndoorOutdoorPathSource : INavPathSource, INavCellAvoider, I
                 continue;
             }
 
-            var lanePoints = IndoorOutdoorRoute.LanePoints(tile, lane);
+            var lanePoints = IndoorOutdoorRoute.LanePoints(tile, lane, scars);
             if (lanePoints.Count < 2)
             {
                 continue;
