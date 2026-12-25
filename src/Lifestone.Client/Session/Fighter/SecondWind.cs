@@ -681,11 +681,11 @@ public sealed class SecondWind
         }
     }
 
-    // The uses his kits have left, and those the spell may spend: in a fight all of them. Between fights what is over half of a full kit, so that he never goes without a heal in a fight for the sake of his stamina
+    // The uses his kits have left, and those the spell may spend: in a fight all of them, between fights what is over the uses kept for his fights
     private (int Left, int Free) Uses(GameState state, bool inFight)
     {
         var (left, full) = Remedies.KitUses(state, _scratch, _held);
-        return (left, inFight ? left : Math.Max(0, left - ((full + 1) / 2)));
+        return (left, inFight ? left : Math.Max(0, left - RemedyPick.KeptForFights(full)));
     }
 
     // What a point of health costs him to heal, and how much he can heal so: with the best kit he holds, else with Heal Self while the mana pays. What is over that comes back lying down

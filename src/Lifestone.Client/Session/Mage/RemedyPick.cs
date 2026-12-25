@@ -65,11 +65,15 @@ public static class RemedyPick
         return ware.IsKit ? FieldHeal.Kit(in ware, in at) : FieldHeal.Drink(in ware, in at);
     }
 
+    /// <summary>The uses of a kit that stay for his fights: with fewer left a trip is due (<see cref="HeldIn"/>), and between fights his stamina spell spends none of them.</summary>
+    /// <param name="full">The uses of a full one.</param>
+    public static int KeptForFights(int full) => (full + 1) / 2;
+
     /// <summary>What <paramref name="amount"/> (uses of kits, points of drinks) comes to in <paramref name="ware"/>. A kit under half its uses counts for none, so the last one calls the trip before it is empty.</summary>
     public static int HeldIn(RemedyWare ware, long amount)
     {
         ArgumentNullException.ThrowIfNull(ware);
-        return (int)Math.Min(int.MaxValue, ware.Kind == RemedyKind.Kit ? (amount + (ware.Uses / 2)) / ware.Uses : amount / ware.Boost);
+        return (int)Math.Min(int.MaxValue, ware.Kind == RemedyKind.Kit ? (amount + ware.Uses - KeptForFights(ware.Uses)) / ware.Uses : amount / ware.Boost);
     }
 
     /// <summary>
