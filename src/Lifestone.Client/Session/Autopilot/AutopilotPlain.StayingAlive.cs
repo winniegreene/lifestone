@@ -77,9 +77,14 @@ public static partial class AutopilotPlain
     /// <param name="creature">The creature's name.</param>
     /// <param name="count">How many come together, it among them.</param>
     /// <param name="role">Whose words they are.</param>
-    public static string LeavesThemAlone(string creature, int count, CharacterRole role) => count == 1
-        ? $"{Upper(Article(creature))} is more than {His(role)} health and stamina hold right now: leaving it alone."
-        : string.Create(CultureInfo.InvariantCulture, $"A group of {count} with {Article(creature)} in it is more than {His(role)} health and stamina hold right now: leaving it alone.");
+    /// <param name="forNow">False when one of them would beat him with full bars too.</param>
+    public static string LeavesThemAlone(string creature, int count, CharacterRole role, bool forNow = true)
+    {
+        var them = count == 1 ? Upper(Article(creature)) : string.Create(CultureInfo.InvariantCulture, $"A group of {count} with {Article(creature)} in it");
+        return forNow
+            ? $"{them} is more than {His(role)} health and stamina hold right now: leaving it alone."
+            : $"{them} {(count == 1 ? "is" : "has")} one {He(role)} could not beat with full health and stamina either: leaving it alone.";
+    }
 
     private static string He(CharacterRole? role) => (role ?? CharacterRole.WarMage).Pronoun;
 

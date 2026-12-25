@@ -41,6 +41,7 @@ public sealed class AutopilotPlainStayingAliveTests
             (AutopilotPlain.GoesHomeAnyway(fought: true, him), "Fighting back did not help: taking the lifestone command, though his health may not last it."),
             (AutopilotPlain.WalksOutUnderAttack("the Redoubt", him), "Under attack, and his health would not last the lifestone command: walking out of the Redoubt instead."),
             (AutopilotPlain.LeavesThemAlone("Armored Tusker", 1, him), "An Armored Tusker is more than his health and stamina hold right now: leaving it alone."),
+            (AutopilotPlain.LeavesThemAlone("Tusker Guard", 1, him, forNow: false), "A Tusker Guard is one he could not beat with full health and stamina either: leaving it alone."),
             (AutopilotPlain.LeavesThemAlone("Tusker Guard", 3, him), "A group of 3 with a Tusker Guard in it is more than his health and stamina hold right now: leaving it alone."),
         ];
 

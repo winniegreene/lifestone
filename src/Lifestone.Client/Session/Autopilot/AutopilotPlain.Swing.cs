@@ -45,7 +45,7 @@ public static partial class AutopilotPlain
             FightCause.InTheWay => $"{Upper(it)} stands in the way",
             FightCause.TheQuest => $"The quest asks for {it}",
             FightCause.InSight => $"Hunting on the quest's way, and {it} is in sight",
-            _ => $"Stopped to fight {it}",
+            _ => $"Attacked by {it}",
         };
         return $"{why}: {(walksUp ? "walking up to it, to swing at it." : "swinging at it, then going on.")}";
     }

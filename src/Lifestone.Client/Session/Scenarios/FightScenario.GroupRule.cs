@@ -55,7 +55,7 @@ public sealed partial class FightScenario : IStationSays
             if (Leaves(call) != (known && Leaves(last.Call)))
             {
                 _log.Info(LogCategory, $"group: {c.Name} 0x{c.Guid:X8}, {_groupMembers.Count} together: {(Leaves(call) ? "he leaves it alone as he is now" : "he takes them on")}: {answer?.Why ?? "he is not read"}");
-                _said = Leaves(call) ? (clock, AutopilotPlain.LeavesThemAlone(c.Name, _groupMembers.Count, session.State.Policy.Role)) : _said;
+                _said = Leaves(call) ? (clock, AutopilotPlain.LeavesThemAlone(c.Name, _groupMembers.Count, session.State.Policy.Role, call != PullCall.Deadly)) : _said;
             }
         }
 
