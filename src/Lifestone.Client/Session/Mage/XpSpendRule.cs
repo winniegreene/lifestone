@@ -44,7 +44,7 @@ public enum XpSpendEnd
 /// <see cref="Fields"/> (<c>spent_xp=&lt;sum&gt; raises=&lt;n&gt;</c>).
 /// </summary>
 /// <remarks>
-/// <para><b>The order.</b> The planner (<see cref="MageSpendingPlanner.Compute"/>) turns an amount of experience into target ranks, listed in the order of the character's split (<see cref="SpendSplit"/>): a mage's is the four magic skills,
+/// <para><b>The order.</b> The planner (<see cref="MageSpendingPlanner.Compute"/>) turns an amount of experience into target ranks, listed in the order of the character's split (<see cref="SpendSplit"/>): a mage's is the magic schools with her defenses,
 /// Focus and Self, Mana Conversion, Max Mana, then the pool of the rest; the swordsman's is on his role. The rule computes the plan for <i>all</i> the experience the character has earned (<c>TotalExperience</c>: what is spent on stats plus the unassigned pool; ACE spends only the available part), so the
 /// plan is the character as the planner would have built it from nothing. Walking the plan in its order, the first stat whose ranks are under its target is the one raised next, by one rank, for exactly that rank's
 /// cost (the rank's cumulative XpTable entry less the experience already spent on it). The price list is the stat's own class (a specialised skill's list prices a specialised skill). A stat whose next rank the pool does not
@@ -495,13 +495,14 @@ public sealed class XpSpendRule
 
         IReadOnlyList<StatTarget>? first = _buffTargets.Count > 0 ? _buffTargets : null;
         var spentByStat = SpentByStat(q);
+        var untrained = _split.OutWhileUntrained.Where(id => !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < HeadlessCharacter.TrainedSkill).ToArray();
         var skillFloor = _everySkill && cap is not null ? TrainedSkills(q) : null;
         var earned = (ulong)Math.Max(0, q.TotalExperience);
         var held = _split.CountsFreeRanks ? spentByStat.Values.Aggregate((ulong)Math.Max(0, q.AvailableExperience), static (sum, xp) => sum + xp) : earned;
         SpendingPlan Compute(IReadOnlyList<SkillPush> push) => MageSpendingPlanner.Compute(
             _table,
             held,
-            [.. _split.TrainedLater.Where(id => !q.TryGetSkill(id, out var skill) || skill.AdvancementClass < HeadlessCharacter.TrainedSkill)],
+            untrained,
             strengthFloorRanks: floor,
             healthFloor: health,
             push: push,
@@ -519,7 +520,7 @@ public sealed class XpSpendRule
         if (_ladder is not null && _loreFacts?.Invoke() is { } lore)
         {
             // M6 14 (m6-lore-spend): the Arcane Lore toward a held piece's ItemDifficulty, after the floors (their owed experience comes off this allocation first) and before every share; the caster's points after it.
-            var decision = LoreSpend.Decide(_table, q, lore, q.AvailableExperience, FloorsOwed(q, plan), _split.Skills);
+            var decision = LoreSpend.Decide(_table, q, lore, q.AvailableExperience, FloorsOwed(q, plan), _split.Weighed);
             LoreDecision = decision;
             SayDecision("lore", q, decision.Line, decision.Loud);
             foreach (var other in decision.Others)
@@ -615,7 +616,7 @@ public sealed class XpSpendRule
             // Run and Quickness by the walking minutes an hour a rank saves, against the same experience on her magic skills; after the floors, the lore, the caster and the roll, before every share.
             var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0) + (WieldDecision?.Targets?.Sum(t => Owed(q, t)) ?? 0);
             var capacity = _view is { } seen ? Fighter.LootContext.CapacityOf(seen.State, buffed: true) : 0; // her live load, as the client's run reads it
-            var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)), _split.Skills);
+            var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)), _split.Weighed);
             RunDecision = decision;
             _allocationRun = decision.Loud ? null : decision; // a decision that measured nothing is made again at the next call
             SayDecision("run", q, decision.Line, decision.Loud);
@@ -857,7 +858,7 @@ public sealed class XpSpendRule
     /// </summary>
     private void SayDecision(string rule, PlayerQualities q, string line, bool loud)
     {
-        if (loud && LoreSpend.Unweighed(q, _split.Skills) is { } gap && line.Contains(gap, StringComparison.Ordinal))
+        if (loud && LoreSpend.Unweighed(q, _split.Weighed) is { } gap && line.Contains(gap, StringComparison.Ordinal))
         {
             loud = _view is not { } view || SpendNotes.For(view.State).First(rule + ": " + gap);
         }
@@ -1039,6 +1040,17 @@ public sealed class XpSpendRule
         PlanReached,
     }
 
+    // Recheck after each confirmed rank. A small allocation should bring up the least funded skill
+    // first, even when it cannot buy the whole plan. Floors and explicit spell requests keep priority.
+    private static IEnumerable<StatTarget> SpendOrder(SpendingPlan plan, PlayerQualities q)
+    {
+        var (start, count) = plan.BalancedSkills;
+        if (count == 0) return plan.Targets;
+        var skills = plan.Targets.Skip(start).Take(count)
+            .OrderBy(t => q.TryGetSkill(t.Id, out var skill) ? skill.Experience : uint.MaxValue);
+        return plan.Targets.Take(start).Concat(skills).Concat(plan.Targets.Skip(start + count));
+    }
+
     /// <summary>
     /// The first stat of the plan, in its order, whose ranks are under its target, that can be raised and whose next rank the pool covers: that rank's price. Skips (and counts) a stat that cannot be raised, and names (once)
     /// a stat the pool does not cover, going on down the order. The cheapest next rank of the stats not covered is kept for <see cref="PoolNote"/>.
@@ -1048,7 +1060,7 @@ public sealed class XpSpendRule
         var pool = q.AvailableExperience;
         var under = 0;
         _cheapest = null;
-        foreach (var t in _plan!.Targets)
+        foreach (var t in SpendOrder(_plan!, q))
         {
             if (!Read(q, t, out ranks, out var spent, out var list, out var why))
             {

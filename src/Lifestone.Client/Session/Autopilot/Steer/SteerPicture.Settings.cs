@@ -9,7 +9,7 @@ public static partial class SteerPicture
     public const string SettingsSection = "settings";
 
     /// <summary>
-    /// The file read now: <c>file</c>, <c>revision</c> (the desk's writes this process) and <c>read_revision</c> (the one her last safe point read), the settings, the display values (<c>display</c>), each ground's word or level range, the bands the
+    /// The file read now: <c>file</c>, <c>revision</c> (the latest accepted desk or local revision) and <c>read_revision</c> (the one her last safe point read), the settings, the display values (<c>display</c>), each ground's word or level range, the bands the
     /// ranges make in level order (<c>ladder</c>: the levels where the same grounds' ranges hold, the first her ground and the rest its alternates), each item's
     /// word, each quest's word in force (<c>quests</c>: the file's word, level or range, or today's word for a quest it does not list), and every line kept out (<c>problems</c>: line, kind, text). With no file read by this run's host, <c>file</c> is null and a note says why.
     /// </summary>

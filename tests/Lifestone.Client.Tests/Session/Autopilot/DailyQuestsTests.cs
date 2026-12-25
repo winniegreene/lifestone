@@ -40,7 +40,7 @@ public sealed class DailyQuestsTests(ITestOutputHelper output)
     [InlineData(Zahir, 33967u, "Zahir", 25, 5712u, "Inferno|Caustic|Hyem|Synnast", "stonehold", 30_000_000L, Tabernacle, 45)]
     [InlineData(Massein, 35606u, "Corporal Massein", 40, 35389u, "Mosswart Townsfolk", "kryst", 15_000_000L, Holding, 35)]
     [InlineData(Rothe, 32650u, "Lieutenant Rothe", 25, 227u, "Tumerok Gladiator", "dryreach", null, Siege, 40)]
-    [InlineData("oorjit-crystalline-wisp-kill-task", 40103u, "Oorjit", 100, 40127u, "Shivering Crystalline Wisp|Corroding Crystalline Wisp|Voltaic Crystalline Wisp|Crystalline Wisp|Incalescent Crystalline Wisp", "crystalline-crag", null, "crystalline-crag", 80)]
+    [InlineData("oorjit-crystalline-wisp-kill-task", 40103u, "Oorjit", 100, 40127u, "Shivering Crystalline Wisp|Corroding Crystalline Wisp|Voltaic Crystalline Wisp|Crystalline Wisp|Incalescent Crystalline Wisp", "crystalline-crag", null, "crystalline-portal-70", 80)]
     public void Each_daily_file_loads_and_its_steps_resolve(string key, uint giver, string giverName, int count, uint target, string counted, string? place, long? fixedXp, string ground, int floor)
     {
         var q = QuestCatalog.Get(key);

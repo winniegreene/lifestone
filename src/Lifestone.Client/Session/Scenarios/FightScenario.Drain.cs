@@ -508,7 +508,9 @@ internal sealed class FightDrain
     public int UnderPercent { get; }
 
     /// <summary>The health share at which it ends, in percent.</summary>
-    public int UntilPercent { get; }
+    public int UntilPercent { get; private set; }
+
+    internal void Retune(int until) => UntilPercent = Math.Max(UnderPercent, until);
 
     /// <summary>M6 16 E3.0: true while a run of the rule stands (started at or under <see cref="UnderPercent"/>, not yet at <see cref="UntilPercent"/>): the hysteresis as <see cref="Wanted"/> last left it. A read: it moves nothing.</summary>
     public bool Active => _active;

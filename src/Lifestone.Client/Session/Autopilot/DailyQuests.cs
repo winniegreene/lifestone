@@ -178,7 +178,11 @@ public static partial class DailyQuests
     public static TimeSpan? TimeLeft(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var m = TimeLeftPattern().Match(text);
+        return Duration(TimeLeftPattern().Match(text));
+    }
+
+    internal static TimeSpan? Duration(Match m)
+    {
         if (!m.Success)
         {
             return null;

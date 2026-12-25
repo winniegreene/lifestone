@@ -168,6 +168,9 @@ public sealed record TownTripCandidate(string Town, string Name, uint Wcid, Scri
 /// <param name="HomeIsTravelStart">The ground's home town is the travel file's start (the portals' way home ends there).</param>
 public sealed record TownTripInput(string? StartPlace, int Level, bool KnowsLifestoneRecall, bool HomeIsTravelStart)
 {
+    /// <summary>The caller handles the way home with the built-in /lifestone action, independent of spells.</summary>
+    internal bool ReturnByCommand { get; init; }
+
     /// <summary>The other places that hold her landblock (two quest places of one island list 0xB4EE), tried after <see cref="StartPlace"/> when no edge leads from it; empty when none.</summary>
     public IReadOnlyList<string> AlsoStart { get; init; } = [];
 
@@ -177,11 +180,11 @@ public sealed record TownTripInput(string? StartPlace, int Level, bool KnowsLife
     // A record compares a list member by reference; two inputs naming the same places in the same order are the same input.
     public bool Equals(TownTripInput? other) =>
         other is not null && StartPlace == other.StartPlace && Level == other.Level && KnowsLifestoneRecall == other.KnowsLifestoneRecall
-        && HomeIsTravelStart == other.HomeIsTravelStart && AlsoStart.SequenceEqual(other.AlsoStart) && QuestsHeld.SetEquals(other.QuestsHeld);
+        && ReturnByCommand == other.ReturnByCommand && HomeIsTravelStart == other.HomeIsTravelStart && AlsoStart.SequenceEqual(other.AlsoStart) && QuestsHeld.SetEquals(other.QuestsHeld);
 
     public override int GetHashCode()
     {
-        var hash = HashCode.Combine(StartPlace, Level, KnowsLifestoneRecall, HomeIsTravelStart, QuestsHeld.Count);
+        var hash = HashCode.Combine(StartPlace, Level, KnowsLifestoneRecall, ReturnByCommand, HomeIsTravelStart, QuestsHeld.Count);
         foreach (var place in AlsoStart)
         {
             hash = HashCode.Combine(hash, place);
@@ -371,22 +374,23 @@ public static class TownNetworkTrip
             }
         }
 
+        var recalls = input.ReturnByCommand || input.KnowsLifestoneRecall;
         var back = routes.WayHomeFrom(place.Key, input.Level);
         var toStart = place.Key == routes.StartPlace; // M6 8 B2c: a trip to the start place needs no way back from it (a low-level fetch's last go home, TownNetworkWalkDatTests.Fetch)
-        if (back.Outcome != TravelOutcome.Admitted && !input.KnowsLifestoneRecall && !toStart)
+        if (back.Outcome != TravelOutcome.Admitted && !recalls && !toStart)
         {
             // M6 8 B1: a place with no portal way back (the stone cave's run from Yinar) is still a trip for a book that holds Lifestone Recall, the way home the plan names below.
             return new(candidate, null, "no-way-back", $"{place.Key} has no way back in {TravelRoutes.FileName} ({back.Stop})");
         }
 
-        if (!input.KnowsLifestoneRecall && !input.HomeIsTravelStart)
+        if (!recalls && !input.HomeIsTravelStart)
         {
             return new(candidate, null, "no-way-home", $"the book lacks Lifestone Recall and the portals' way home leads to {routes.StartPlace}, not the ground's home");
         }
 
         var walked = new List<(uint Guid, string What)> { (candidate.Vendor.Guid, candidate.Name) };
         walked.AddRange(hops.Select(h => (h.Guid, h.Name)));
-        if (!input.KnowsLifestoneRecall && !toStart)
+        if (!recalls && !toStart)
         {
             walked.Add((back.WayHome!.Steps[0].Edge.Guid, "the way back's first portal, " + back.WayHome.Steps[0].Edge.Name));
         }
@@ -401,7 +405,7 @@ public static class TownNetworkTrip
 
         var (dropCell, dropOrigin) = hops.Count == 0 ? (candidate.Vendor.Cell, candidate.Vendor.Point) : (routes.Edges.First(e => e.Key == hops[^1].Key).DestCell, routes.Edges.First(e => e.Key == hops[^1].Key).DestOrigin);
         var metres = Vector2.Distance(ResupplyPlanner.WorldMetres(dropCell, dropOrigin), ResupplyPlanner.WorldMetres(candidate.Vendor.Cell, candidate.Vendor.Point));
-        var home = input.KnowsLifestoneRecall ? HomeByRecall : toStart ? "here" : "portals:" + back.WayHome!.Key;
+        var home = input.ReturnByCommand ? "/lifestone" : input.KnowsLifestoneRecall ? HomeByRecall : toStart ? "here" : "portals:" + back.WayHome!.Key;
         var plan = new TownTripPlan(candidate, place, hops, dropCell, dropOrigin, metres, home);
         return new(candidate, plan, null, string.Create(c, $"{candidate.Name} in {candidate.Town}: hops {plan.HopKeys}, the drop 0x{dropCell:X8} {metres:0} m from him, home by {home}"));
     }

@@ -785,6 +785,9 @@ public sealed partial class NavRunner : IDisposable
     /// <summary>Report a blocked lane as soon as planning confirms that a body closes it, without waiting to replan.</summary>
     public bool SkipNpcLaneWait { get; set; }
 
+    /// <summary>Short walks for a firing position must leave jumps and drops to the calling route.</summary>
+    public bool WalkOnly { get; set; }
+
     /// <summary>Keep the client's walk pace through the rooms of a crowded building.</summary>
     public bool WalkIndoors { get; set; }
 
@@ -2762,6 +2765,14 @@ public sealed partial class NavRunner : IDisposable
 
             // An empty path is a named failure, never an exception (m5-nav-one-waypoint: the sibling edge of the one-waypoint route).
             End(NavRunState.Blocked, "no path: " + (path.Reason ?? "empty-path (the path source returned no waypoints)") + (path.WorldRouteNote is { } note ? " (world route: " + note + ")" : string.Empty) + CreatureWallsNote() + gaveUp, now);
+            return false;
+        }
+
+        // The room graph can reuse a previously discovered drop on a replan.
+        // Check every proposed route before playing any part of it.
+        if (WalkOnly && path.Waypoints.Any(w => w.Leg is not null || w.Jump is not null))
+        {
+            End(NavRunState.Blocked, "walk-only: reaching the firing position requires a jump or drop", now);
             return false;
         }
 

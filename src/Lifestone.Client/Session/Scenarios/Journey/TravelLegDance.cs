@@ -136,7 +136,7 @@ internal abstract partial class TravelLeg
     /// M6 the dance before running on (rule a; the class's summary): whether she may dance now. Open in a lull (no creature on her, <see cref="AttackerOnHer"/>); under fire, open only when the nearest attacker on her stands beyond the run
     /// past's melee reach (<see cref="RunPast.MeleeReachMetres"/>; the nearest, so none is nearer) and the vitals guard's race reads held (<see cref="RaceHeld"/>). Closed otherwise, with why: the walk goes on.
     /// </summary>
-    protected DanceGateRead DanceGate()
+    protected DanceGateRead DanceGate(bool starting = false)
     {
         var c = CultureInfo.InvariantCulture;
         if (!AttackerOnHer(out var guid, out var name, out var metres))
@@ -151,7 +151,21 @@ internal abstract partial class TravelLeg
         }
 
         var held = RaceHeld(out var race);
+        if (starting && held && _runVerdicts.GetValueOrDefault(guid) == "passing" && CanDeferTopOff())
+        {
+            return new(false, true, who, "she can run clear of this ranged attack with her current bars, so the optional top-off waits for cover");
+        }
+
         return new(held, true, who, string.Create(c, $"it stands beyond the {RunPast.MeleeReachMetres:0} m of melee (the run past's reach, D137){(held ? " and " : ", but ")}{race}"));
+    }
+
+    private bool CanDeferTopOff()
+    {
+        var q = S.State.Self.Qualities;
+        return q.TryGetVitalLevels(MageTemplate.MaxHealth, out var hp, out var maxHp) && maxHp > 0 && hp >= maxHp * 0.90 &&
+            q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var maxMana) && maxMana > 0 && mana >= maxMana * 0.80 &&
+            q.TryGetVitalLevels(MageTemplate.MaxStamina, out var stamina, out var maxStamina) && maxStamina > 0 && stamina >= maxStamina * 0.50 &&
+            !(CrossingDanceDue() is { } due && mana < due.Line);
     }
 
     /// <summary>
@@ -180,7 +194,7 @@ internal abstract partial class TravelLeg
     {
         // M6 14 caught on the run (the owner's ruling, 2026-11-15: she is not in a lull while she is under attack): a lull is no creature on her, whatever list it is on (left as beyond the cast range, one the run past runs from); M6 the
         // dance before running on (the owner, 2026-11-21): under chip hits her sustain covers, from beyond melee, she dances too; else the walk goes on and the dance is owed
-        var gate = DanceGate();
+        var gate = DanceGate(starting: true);
         if (!gate.Open)
         {
             (_danceOwed, _lullAfter) = ((line, why), double.NaN); // owed: the walk reads the lull afresh from its next frame
@@ -252,7 +266,7 @@ internal abstract partial class TravelLeg
             return null;
         }
 
-        var gate = DanceGate();
+        var gate = DanceGate(starting: true);
         if (!gate.Open)
         {
             Log($"walk dance: a lull on the walk ({quietWord}; {_lull.Why}), the dance due to {due.Line}, but she is under attack: {gate.Who}: {gate.Why}: the walk goes on and the dance stays owed ({due.Why})");

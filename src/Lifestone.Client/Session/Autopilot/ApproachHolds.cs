@@ -53,7 +53,7 @@ public sealed class ApproachHolds
         {
             _overReport.TryRemove(groundKey, out _); // a lapsed give-up's mark does not ride on this one
             _givenUp[groundKey] = new GiveUpRecord(why, Clock() + SetAsides.CycleSeconds, kind);
-            if (!_launch.ContainsKey(groundKey))
+            if (LaunchHeldOf(groundKey) is null)
             {
                 _news.Enqueue(groundKey);
             }
@@ -120,7 +120,7 @@ public sealed class ApproachHolds
             if (now >= a.Until && _givenUp.TryRemove(ground, out _))
             {
                 _overReport.TryRemove(ground, out _);
-                if (!_launch.ContainsKey(ground))
+                if (LaunchHeldOf(ground) is null)
                 {
                     (back ??= []).Add((ground, a.Why, a.Kind));
                 }
@@ -131,6 +131,10 @@ public sealed class ApproachHolds
     }
 
     private readonly ConcurrentDictionary<string, string> _launch = new(StringComparer.Ordinal);
+    private volatile IReadOnlyDictionary<string, string> _fileHolds = new Dictionary<string, string>();
+
+    // Replacing just the file's restrictions preserves launch switches and failures in the world.
+    internal void SetFileHolds(IReadOnlyDictionary<string, string> holds) => _fileHolds = holds;
 
     /// <summary>
     /// A ground held for the process by <c>--autopilot-hold-grounds</c> or her settings file: an order, not a judgement, with no end, so it binds at every way out under <c>gates = ignore</c> too
@@ -142,7 +146,7 @@ public sealed class ApproachHolds
 
     /// <summary>Why <paramref name="groundKey"/> is held for the process by <c>--autopilot-hold-grounds</c> (<see cref="NoteLaunch"/>), or null.</summary>
     /// <param name="groundKey">The ground.</param>
-    public string? LaunchHeldOf(string groundKey) => _launch.TryGetValue(groundKey, out var why) ? why : null;
+    public string? LaunchHeldOf(string groundKey) => _launch.TryGetValue(groundKey, out var why) ? why : _fileHolds.GetValueOrDefault(groundKey);
 
     private readonly ConcurrentDictionary<string, string> _overReport = new(StringComparer.Ordinal);
 
@@ -201,5 +205,6 @@ public sealed class ApproachHolds
         _news.Clear();
         _overReport.Clear();
         _launch.Clear();
+        _fileHolds = new Dictionary<string, string>();
     }
 }

@@ -30,6 +30,9 @@ public sealed class QuestMaterials
         var map = new Dictionary<uint, string>();
         foreach (var quest in quests)
         {
+            if (quest.Key == WhisperingBlade.Key)
+                foreach (var item in WhisperingBlade.Protected) map.TryAdd(item, quest.Key);
+
             foreach (var wcid in QuestResume.Uses(quest, running: quest.Key == runningKey))
             {
                 map.TryAdd(wcid, quest.Key);

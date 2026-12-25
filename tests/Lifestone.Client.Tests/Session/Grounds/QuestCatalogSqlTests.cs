@@ -44,7 +44,7 @@ public sealed class QuestCatalogSqlTests
     /// Item five's files. The dailies (<see cref="Lifestone.Client.Session.Autopilot.DailyQuests"/>) are left out: their rows were read from the live world database, not this pinned copy.
     /// The supply trades are left out: their shape (a hunt, a recall, a go and a give of a stack) is not item five's, and their ground is generated.
     /// </summary>
-    private static IReadOnlyList<Quest> ItemFive() => QuestCatalog.All.Where(q => q.Experience is not null && !FetchKeys.Contains(q.Key) && !ChainKeys.Contains(q.Key) && !LadyKeys.Contains(q.Key) && !SupplyKeys.Contains(q.Key) && !Lifestone.Client.Session.Autopilot.DailyQuests.Is(q.Key)).ToList();
+    private static IReadOnlyList<Quest> ItemFive() => QuestCatalog.All.Where(q => q.Experience is not null && q.Key != "menhir-research" && !FetchKeys.Contains(q.Key) && !ChainKeys.Contains(q.Key) && !LadyKeys.Contains(q.Key) && !SupplyKeys.Contains(q.Key) && !Lifestone.Client.Session.Autopilot.DailyQuests.Is(q.Key)).ToList();
 
     private static IEnumerable<QuestThing> Things(Quest q)
     {

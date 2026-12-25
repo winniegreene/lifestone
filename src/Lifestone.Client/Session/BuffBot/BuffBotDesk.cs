@@ -128,7 +128,7 @@ public sealed record BuffBotRound(BuffBotCaller Caller, BuffBotProfile Profile, 
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item><b>The fee.</b> A word from a teller of <see cref="BuffBotWire.FeeLevel"/> or more takes one credit (<see cref="BuffBotWire.Spent"/>) or, with none, is answered <see cref="BuffBotWire.NeedCredit"/> and casts nothing; under it a round is free.</item>
+/// <item><b>The fee.</b> From <see cref="BuffBotWire.FeeLevel"/> a round takes one credit unless <see cref="BuffBotWire.WaivesFee"/> applies. Without the required credit the bot answers <see cref="BuffBotWire.NeedCredit"/> and casts nothing.</item>
 /// <item><b>Credits.</b> A Platinum Scarab given is one credit and one scarab in the pack, in any phase (ACE has taken it). The credit word is answered with the count.</item>
 /// <item><b>The bank.</b> An item given that is not the fee's ware is banked at once, in any phase (ACE has moved it into the bot's pack). A bank word is answered at once when the bot is free;
 /// in a round it is answered <see cref="BuffBotWire.Busy"/> and kept for the round's end, and while the bot is away <see cref="BuffBotWire.AwayTell"/> and kept for its return (a give-back walks, so it never
@@ -430,9 +430,8 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         var c = CultureInfo.InvariantCulture;
         acts.Add(new(BuffBotActKind.Turn, caller.Guid));
         var charged = false;
-        var workshop = caller.Name == Credentials.TestAccounts.WrenCharacter &&
-            BuffBotWire.WorkshopProfiles.Contains(profile);
-        if (!workshop && caller.Level >= BuffBotWire.FeeLevel)
+        var waived = BuffBotWire.WaivesFee(caller.Name, profile);
+        if (!waived && caller.Level >= BuffBotWire.FeeLevel)
         {
             if (!ledger.TakeCredit(caller.Guid, caller.Name, out var left))
             {
@@ -449,7 +448,7 @@ public sealed class BuffBotDesk(BuffBotLedger ledger)
         profile = BuffBotWire.ForRecipient(profile, caller.Name);
         Round = new BuffBotRound(caller, profile, charged);
         Phase = BuffBotPhase.Round;
-        acts.Add(Log(string.Create(c, $"round: '{profile.Key}' ({profile.Lines.Count} lines) for {caller.Name} (level {caller.Level}): {(charged ? $"one credit, {ledger.CreditsOf(caller.Guid)} left" : workshop ? "Wren workshop" : $"free under level {BuffBotWire.FeeLevel}")}")));
+        acts.Add(Log(string.Create(c, $"round: '{profile.Key}' ({profile.Lines.Count} lines) for {caller.Name} (level {caller.Level}): {(charged ? $"one credit, {ledger.CreditsOf(caller.Guid)} left" : waived ? "fee waived for Wren" : $"free under level {BuffBotWire.FeeLevel}")}")));
         acts.Add(new(BuffBotActKind.Tell, caller.Guid, BuffBotWire.Begins(profile)));
         acts.Add(new(BuffBotActKind.Round, caller.Guid, Profile: profile));
     }

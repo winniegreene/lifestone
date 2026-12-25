@@ -329,7 +329,8 @@ public sealed class MageLootRules
                 var read = state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null;
                 var loot = ItemFor(item, read, state.Self.Inventory.Find(entry.Guid).Held, Pick, cantrips);
                 if (!loot.Held && Scenarios.WrenCasters.Wanted(state, item, read))
-                    loot = loot with { KeepAside = loot.KeepAside ?? "Wren: Fire Rending", Look = true };
+                    loot = loot with { KeepAside = loot.KeepAside ?? (read?.Int(SelfEquipJudge.DamageTypeInt) == Scenarios.WrenCasters.Bludgeon
+                        ? "Wren: Bludgeon Rending" : "Wren: Fire Rending"), Look = true };
                 if (!loot.Held && read != null && Scenarios.WrenArmor.Wanted(state, item, read))
                     loot = Scenarios.WrenArmor.Mark(loot, read);
                 items.Add(loot);

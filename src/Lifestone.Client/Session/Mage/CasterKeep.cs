@@ -48,7 +48,11 @@ public readonly record struct HeldCasterFacts(uint Guid, string Name, bool Wield
 /// <param name="Name">Its name.</param>
 /// <param name="KeptFor">Why her gear rules need it, or null: it is sell loot.</param>
 /// <param name="Line">The verdict as the log prints it, with its numbers.</param>
-public readonly record struct CasterKeepVerdict(uint Guid, string Name, string? KeptFor, string Line);
+public readonly record struct CasterKeepVerdict(uint Guid, string Name, string? KeptFor, string Line)
+{
+    /// <summary>Selected to fight with, independently of the first reason to keep it.</summary>
+    public bool CombatPick { get; init; }
+}
 
 /// <summary>
 /// M6 14 (the owner's ruling, 2026-11-16: drop the loot casters too; her cycle line read casters=14): the casters she carries are only the ones her gear rules need, derived live each time it is asked; every other caster is sell loot, ranked like
@@ -139,18 +143,32 @@ public static class CasterKeep
         }
 
         var verdicts = Choose(facts, elements, floorElement, Score, spend, state.Policy.Role.CastersWanted);
-        if (WrenCasters.Active(state))
+        if (!WrenCasters.Active(state)) return verdicts;
+        foreach (var element in new[] { WrenCasters.Fire, WrenCasters.Bludgeon })
         {
-            // The wielded caster normally claims its element. Keep a better fire implement
+            // The wielded caster normally claims its element. Keep a better implement
             // through the next equip review, including a freshly returned imbue.
-            var best = facts.Where(x => x.Read && x.Usable && (x.Element == WrenCasters.Fire ||
-                WarFactor.RendsFire(held.First(h => h.Item.Guid == x.Guid).Appraisal!)))
-                .OrderByDescending(x => Score(WrenCasters.Fire, x.Guid)).ThenByDescending(x => x.Wielded).ThenBy(x => x.Guid).FirstOrDefault();
-            var index = verdicts.FindIndex(v => v.Guid == best.Guid && v.KeptFor == null);
-            if (index >= 0)
+            var ranked = facts.Where(x => x.Read && ((x.Usable && x.Element == element) ||
+                WarFactor.Rends(held.First(h => h.Item.Guid == x.Guid).Appraisal!, element)))
+                .OrderByDescending(x => Score(element, x.Guid)).ThenByDescending(x => x.Wielded).ThenBy(x => x.Guid);
+            // The current ground's spending plan may not cover a returned off-element
+            // upgrade. Save the leading rend until she can wield it, plus a usable backup.
+            foreach (var best in ranked.DistinctBy(x => x.Usable))
             {
-                const string reason = "best usable fire caster for review";
-                verdicts[index] = verdicts[index] with { KeptFor = reason, Line = $"'{best.Name}' 0x{best.Guid:X8}: {reason}" };
+                var index = verdicts.FindIndex(v => v.Guid == best.Guid);
+                // A usable returned rend is part of the loadout even before visiting its ground.
+                // A blank held for the workshop, or a future upgrade, is not a combat pick.
+                if (best.Usable && WarFactor.Rends(held.First(h => h.Item.Guid == best.Guid).Appraisal!, element))
+                {
+                    verdicts[index] = verdicts[index] with { CombatPick = true };
+                }
+                if (verdicts[index].KeptFor is null)
+                {
+                    var reason = best.Usable ? $"best usable {CasterTerms.ElementName(element)} caster for review"
+                        : $"stronger {CasterTerms.ElementName(element)} rending caster awaiting wield requirements";
+                    verdicts[index] = verdicts[index] with { KeptFor = reason, Line = $"'{best.Name}' 0x{best.Guid:X8}: {reason}" };
+                }
+                if (best.Usable) break;
             }
         }
         return verdicts;
@@ -174,6 +192,7 @@ public static class CasterKeep
         ArgumentNullException.ThrowIfNull(spend);
         var c = CultureInfo.InvariantCulture;
         var kept = new Dictionary<uint, string>();
+        var combat = new HashSet<uint>();
         var byGuid = new Dictionary<uint, HeldCasterFacts>();
         foreach (var x in casters)
         {
@@ -232,6 +251,7 @@ public static class CasterKeep
         {
             if (Best(bits, g => !Free(g), out var s) is { } g)
             {
+                combat.Add(g);
                 Keep(g, string.Create(c, $"the best caster for the {name} line the fight uses (score {s:0.##})"));
             }
         }
@@ -280,7 +300,7 @@ public static class CasterKeep
             var line = why is null
                 ? string.Create(c, $"'{x.Name}' 0x{x.Guid:X8}: sell loot (not the wielded, no useful great cantrip, not the best for any of the {elements.Count} element(s) the fight's line uses ({names}), not the floor's spare nor the charged spare{(x.Usable ? string.Empty : ", short of a wield requirement the spend does not work toward")}{(x.Read && claimed.TryGetValue(x.Element, out var holder) && holder != x.Guid ? string.Create(c, $", one caster an element: its element 0x{x.Element:X} is kept by '{byGuid[holder].Name}' 0x{holder:X8}") : string.Empty)})")
                 : string.Create(c, $"'{x.Name}' 0x{x.Guid:X8}: kept: {why}");
-            verdicts.Add(new CasterKeepVerdict(x.Guid, x.Name, why, line));
+            verdicts.Add(new CasterKeepVerdict(x.Guid, x.Name, why, line) { CombatPick = combat.Contains(x.Guid) });
         }
 
         return verdicts;

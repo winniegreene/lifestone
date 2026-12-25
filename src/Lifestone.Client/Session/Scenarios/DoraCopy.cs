@@ -327,7 +327,8 @@ public static class DoraCopy
     /// <param name="creation">Her creation: the climber's (<see cref="DoraBuild.Intent"/> creates her with it).</param>
     /// <param name="attributeCredits">The heritage's attribute credits (the CharGen dat's).</param>
     /// <param name="groundKey">The ground of her run: its home town is her bind.</param>
-    public static DoraBuildPlan Plan(DoraCopySheet sheet, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, string groundKey)
+    /// <param name="trainedCost">The heritage's training price for skills learned outside the climber's ordinary credit plan.</param>
+    public static DoraBuildPlan Plan(DoraCopySheet sheet, MageTemplate.ClimberCreationPlan creation, uint attributeCredits, string groundKey, Func<uint, int>? trainedCost = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(creation);
@@ -360,8 +361,23 @@ public static class DoraCopy
 
         var trained = sheet.Skills.Where(s => s.Class >= HeadlessCharacter.TrainedSkill).ToArray();
         var costs = creation.Unpaid.Where(u => u.WantedClass == HeadlessCharacter.TrainedSkill).Select(u => new CreditLine(u.Skill, u.Cost)).Concat(creation.Last ?? []).GroupBy(l => l.Skill).ToDictionary(g => g.Key, g => g.First().Cost);
-        // A skill the creation does not buy is trained with credits at the SkillTable's cost the creation read; one with no cost read stays untrained and its raise fails by name.
-        var train = trained.Where(s => creation.ClassOf(s.Id) is null && costs.ContainsKey(s.Id)).Select(s => new CreditLine(s.Id, costs[s.Id])).ToArray();
+        // A saved climber can have trained extra skills after creation, such as Melee Defense following an Alchemy reset.
+        // DoraBuildSteps checks each line against the live character before spending any credits.
+        var train = new List<CreditLine>();
+        foreach (var skill in trained)
+        {
+            if (creation.ClassOf(skill.Id) is not null)
+            {
+                continue;
+            }
+
+            var price = costs.TryGetValue(skill.Id, out var planned) ? planned : trainedCost?.Invoke(skill.Id);
+            if (price is > 0)
+            {
+                train.Add(new CreditLine(skill.Id, price.Value));
+            }
+        }
+
         var raises = new List<StatTarget>();
         var spent = new Dictionary<(MageStatKind Kind, uint Id), uint>();
         void Add(MageStatKind kind, DoraCopyStat stat, string name, bool specialised = false)

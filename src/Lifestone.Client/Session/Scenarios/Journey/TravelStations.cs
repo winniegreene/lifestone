@@ -328,7 +328,7 @@ internal abstract partial class TravelLeg(string name, JourneyContext context) :
         var status = TravelStatus.Running;
         while ((status = leg.Step(S, S.Clock.Now)) == TravelStatus.Running)
         {
-            if (stopWhen?.Invoke() is { } stop)
+            if (!leg.JumpCommitted && stopWhen?.Invoke() is { } stop)
             {
                 WalkInterrupted = stop;
                 Log($"travel {what}: the walk is stopped: {stop}");

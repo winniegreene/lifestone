@@ -118,7 +118,7 @@ public sealed class RatingPlay
     public (int Maps, double Milliseconds) Built => _rating.Built;
 
     /// <summary>True when the run was given a grounds folder (<see cref="GeneratedGrounds.Option"/>): without one only hand-written grounds are candidates.</summary>
-    public bool GeneratedGiven { get; init; }
+    public bool GeneratedGiven { get; set; }
 
     /// <summary>Why a ground may not be picked now, by its key and her level (<see cref="GroundPickRule.Decide"/>'s <c>held</c>), read on the game thread when a pass starts; null: none is held.</summary>
     public Func<string, int, string?>? Held { get; init; }
@@ -130,7 +130,7 @@ public sealed class RatingPlay
     internal static string? HeldWhy(Func<string, int, string?>? held, HuntingGround ground, int level) => held?.Invoke(ground.Key, level) ?? GroundSwitches.Laid.Refusal(ground);
 
     /// <summary>Her settings file's <c>gates = ignore</c> (<see cref="GroundPickRule.Decide"/>'s <c>gatesIgnored</c>): no survive verdict and no portal limit passes a ground over.</summary>
-    public bool GatesIgnored { get; init; }
+    public bool GatesIgnored { get; set; }
 
     private int _passes;
     private bool _again;

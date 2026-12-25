@@ -630,6 +630,7 @@ public sealed class AutopilotKeeperFightTests(ITestOutputHelper output)
         w.Quests = new QuestTimers("Keeper");
         w.Quests.Complete(QuestCatalog.Get("worcer-heirlooms"), DateTimeOffset.UnixEpoch, QuestTimers.HowReply); // M6 8 B2a: level 5 is in the band of the first two ladder errands (worcer-heirlooms, nen-ai-pet-drudge); recorded done, as this rig has no quest station (the errand is LadderErrandTests' subject)
         w.Quests.Complete(QuestCatalog.Get("nen-ai-pet-drudge"), DateTimeOffset.UnixEpoch, QuestTimers.HowReply);
+        w.Quests.Complete(QuestCatalog.Get("monroe-stipend"), w.Trip.View.Clock.Time.GetUtcNow(), QuestTimers.HowItem);
         var book = w.Trip.Vendor.State.Self.Spellbook;
         book.IsKnown = true;
         foreach (var spell in ScrivenerCatalog.Default.Spells)

@@ -318,6 +318,19 @@ public sealed class CycleLoad
     /// <summary>The settings of the cycle (set at <see cref="Begin"/>).</summary>
     public CycleLoadSettings Settings { get; private set; } = new(On: false);
 
+    // Keep the original departure clock, burden, and the record of a trip already called.
+    internal void SetEnabled(bool on)
+    {
+        if (Begun && Settings.On != on)
+        {
+            Settings = Settings with { On = on };
+            if (!Latched)
+            {
+                (InForce, InForceWhy) = on ? (ComfortKind.Unread, "not read yet") : (ComfortKind.Off, "the settings are off");
+            }
+        }
+    }
+
     /// <summary>True between <see cref="Begin"/> and <see cref="End"/>.</summary>
     public bool Begun { get; private set; }
 

@@ -126,14 +126,20 @@ public static class AutopilotSettingsHost
         read ??= Load(store, name);
         var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var file = AutopilotSettingsFile.FileName(name);
-        var policy = CharacterPolicy.Of(read.Settings); // read once, at the start: a line changed in play acts at her next start
-        if (catalog.Any(k => !read.Settings.Grounds.ContainsKey(k)) || AutopilotSettingsFile.QuestDefaults(policy.Role).Any(q => !read.Settings.Quests.ContainsKey(q.Key)) || AutopilotSettingsFile.LacksSalvage(store.Read(file)))
+        if (catalog.Any(k => !read.Settings.Grounds.ContainsKey(k)) || AutopilotSettingsFile.QuestDefaults(CharacterPolicy.Of(read.Settings).Role).Any(q => !read.Settings.Quests.ContainsKey(q.Key)) || AutopilotSettingsFile.LacksSalvage(store.Read(file)))
         {
             Save(store, name, read.Settings);
         }
 
         var questOverride = options.QuestsGiven ? options.Quests.Text : null;
-        var rules = AutopilotGroundRules.Of(file, read.Settings, options.HoldGrounds, policy, questOverride);
+        // The live holder pins launch-only keys before rebuilding, so loot floors can change with identity intact.
+        AutopilotGroundRules Build(AutopilotSettings settings, IReadOnlySet<string> keys)
+        {
+            var plays = CharacterPolicy.Of(settings);
+            return AutopilotGroundRules.Of(file, settings, LadderLoader.For(plays.Role), keys, options.HoldGrounds, plays, questOverride);
+        }
+
+        var rules = Build(read.Settings, catalog);
         foreach (var note in rules.Notes)
         {
             Log.Warn("autopilot", "autopilot settings: " + note, ("file", rules.File));
@@ -148,7 +154,13 @@ public static class AutopilotSettingsHost
         Log.Info("autopilot", "autopilot settings: where she may hunt", ("file", rules.File), ("ladder_held", noted.Count == 0 ? "none" : string.Join(",", noted)),
             ("never", string.Join(",", read.Settings.Grounds.Where(g => g.Value == AutopilotGroundUse.Never).Select(g => g.Key)) is { Length: > 0 } never ? never : "none"),
             ("ranges_over_rungs", !ReferenceEquals(rules.Ladder, LadderLoader.For(rules.Policy.Role))));
-        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, settings => AutopilotGroundRules.Of(file, settings, options.HoldGrounds, policy, questOverride), rules);
+        return new AutopilotSettingsLive(file, () => store.Read(file), text => store.Write(file, text), catalog, Build, rules,
+            store is RetailUi.GodotScreenLayoutStore ? Sessions.GeneratedGroundsHost.Read : null)
+        {
+            LaunchOptions = store is RetailUi.GodotScreenLayoutStore
+                ? Lifestone.Client.Options.CommandLineArgument.ParseAll(Godot.OS.GetCmdlineUserArgs()).Select(a => a.Name).ToHashSet(StringComparer.Ordinal)
+                : null,
+        };
     }
 
     /// <summary>

@@ -370,7 +370,15 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         var best = double.PositiveInfinity;
         foreach (var m in pull.Group.Members)
         {
-            if ((skip is not null && skip(m.Guid)) || !state.Objects.TryGet(m.Guid, out var o) || !HostileReach.LivingCreature(state, o) || !Chasing(o, self) || !At(m.Guid, her, out var g, out var n, out var d) || d >= best)
+            if ((skip is not null && skip(m.Guid)) || !state.Objects.TryGet(m.Guid, out var o) || !HostileReach.LivingCreature(state, o) ||
+                !At(m.Guid, her, out var g, out var n, out var d) || d >= best)
+            {
+                continue;
+            }
+
+            // Damage can arrive before the chase motion. Keep the wounded
+            // opener in reach until the next shot, even across that gap.
+            if (!Chasing(o, self) && !(m.Guid == pull.Group.Waker.Guid && o.Health is > 0f and < 1f && d <= host.OpeningReach(m.Wcid, out _)))
             {
                 continue;
             }

@@ -253,10 +253,22 @@ public sealed partial class AutopilotScenario
 
     private enum RetreatAction { Continue, Wait, Leave }
 
+    private FightScenario.LostRoom? _lostRoom;
+
     // One decision for a hunt or a quest combat. Waiting on recall payment also prevents
     // a lower-priority trip or turn-in from taking over the fight on this frame.
     private RetreatAction FightRetreat(IGameSessionView session, IStoppableFight fight, FightScenario? sub = null)
     {
+        if (_lostRoom is { } room && fight is FightScenario retry)
+        {
+            if (room.Used || _clock >= room.Until)
+            {
+                _lostRoom = null;
+            }
+
+            retry.RetryRoom = _lostRoom;
+        }
+
         var due = RetreatDue(session, sub is null ? "fight" : SubFightWhere, sub: sub, combat: fight);
         if (sub is not null)
         {
@@ -274,6 +286,11 @@ public sealed partial class AutopilotScenario
         }
 
         var leave = sub is null ? RetreatLeavesNow(session, fight) : SubFightLeavesNow(session, sub);
+        if (leave && _retreatToken == RaceToken && fight is FightScenario lost)
+        {
+            _lostRoom = lost.RecordLostRoom(session);
+        }
+
         return leave ? RetreatAction.Leave : RetreatAction.Wait;
     }
 

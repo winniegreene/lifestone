@@ -3,6 +3,8 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
 
 namespace Lifestone.Client.Session.Autopilot;
@@ -15,23 +17,102 @@ public sealed partial class AutopilotScenario
 {
     private RestockGrant? _restockGrant;
 
-    /// <summary>
-    /// At the known state: when the steer desk wrote her settings file since the last read (<see cref="AutopilotSettingsLive.TakeChange"/>), its new rules are in force from here: the run's ladder is their bands', and the
-    /// ladder grounds they no longer allow are held for the process as the start held them (<see cref="AutopilotGroundRules.NoteHolds"/>). A hold noted earlier in the process stays.
-    /// </summary>
-    internal void ReadSettings()
+    private void SetJourneySettings()
     {
-        if (_options.SettingsLive?.TakeChange(_log, LogCategory) is not { } rules)
+        var settings = _options.GroundRules?.Settings;
+        _context.Facts.KojiPortals = KojiPortalRule.On(_options.KojiPortals, settings?.KojiPortals);
+        _context.Facts.IndoorTargetBand = settings?.IndoorTargetBand ?? IndoorTargetBandMode.Off;
+        _context.Facts.PackSlotsKeptFree = settings?.PackSlotsKeptFree;
+        _context.Facts.ApproachReportOnly = _options.RungHoldsReportOnly;
+    }
+
+    private void SetSessionSettings(GameState state)
+    {
+        if (_options.CharacterPolicy is { } policy)
         {
-            return;
+            state.Policy = policy;
         }
 
+        if (_options.GroundRules is { } rules)
+        {
+            state.OwnerFigures = rules.Figures;
+            var level = state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var at) ? at : 0;
+            SalvageGoals.For(state).State(SalvageGoals.ModeAt(rules.Settings.Salvage, rules.Settings.SalvageFromLevel, level), rules.SalvageWants);
+        }
+    }
+
+    private void ApplyTuning(AutopilotTuning tuning, FightScenario? active)
+    {
+        var buff = tuning.Apply(_options.Buff!);
+        var load = _options.HourLoad with { On = tuning.For(AutopilotSettingsFile.HourLoadKey)?.HourLoad ?? _options.HourLoad.On };
+        _options = _options with { Buff = buff, HourLoad = load };
+        _context.Facts.Buff = _buffOptions = buff;
+        if (_session is { } session)
+        {
+            BuffPasses.For(session.State).Retune(tuning);
+        }
+        JourneyStations.Retune(_factory, tuning);
+        _context.Facts.Retune(tuning);
+        _context.Keeper?.Retune(tuning);
+        _context.Facts.KillLoot = _options.LootOn ? Lifestone.Client.Session.Fighter.LootRules.Default : null;
+        _context.Facts.VisitScrolls = _options.VisitScrolls && _options.Job == AutopilotJob.LevelUp;
+        _context.Facts.LightTownStock = _options.LightTownStock;
+        _manaWatch.Memory.ChargesAtOnce = _options.ManaChargesAtOnce;
+        HourLoad?.SetEnabled(load.On);
+        active?.Retune(tuning);
+    }
+
+    private bool ReadBetweenFights(IGameSessionView session, FightScenario fight) =>
+        !_deathSeen && _stopAsked is null && _finalStop is null && _keeperBack is null &&
+        !_survivalHeld && !_survivalKeeper && !_survivalModeBack && _context.Keeper?.Busy != true &&
+        session.State.Self.Travel == SelfTravel.Present && ReadSettings(session, lull: true, active: fight);
+
+    // Refresh all consumers in the same decision, without replacing the current station or job.
+    private bool ReadSettings(IGameSessionView session, bool lull = false, FightScenario? active = null)
+    {
+        var previous = _options.SettingsLive?.Tuning;
+        if (_options.SettingsLive is not { HasPending: true } live ||
+            live.ApplyPending(_log, LogCategory, lull, out var fromChat, _ground.Key,
+                atHome: !lull && !_deathSeen && session.State.Self.Travel == SelfTravel.Present && Classify(session.State, _ground) == AutopilotPlace.Home) is not { } rules)
+        {
+            return false;
+        }
+
+        if (live.Tuning is { } tuning && !ReferenceEquals(previous, tuning))
+        {
+            if (previous?.For(AutopilotSettingsFile.StopAtLevelKey)?.StopAtLevel != tuning.For(AutopilotSettingsFile.StopAtLevelKey)?.StopAtLevel)
+            {
+                _levelStopDue = false;
+                _finishStartRead = false;
+                _finish = null;
+            }
+
+            ApplyTuning(tuning, active);
+            _wardrobeState = null;
+            BindWardrobe(session);
+        }
+
+        _options.FirstPick.Invalidate();
         _ladder = rules.Ladder;
+        SetJourneySettings();
+        SetSessionSettings(session.State);
+        if (FightCastChance(_options) is { } cast)
+        {
+            Wardrobe.For(session.State).StateKeepCastChance(cast.Chance, cast.Source);
+        }
+
         var noted = rules.NoteHolds(_options.ApproachHolds);
         if (noted.Count > 0)
         {
-            _log.Info(LogCategory, $"autopilot settings: held for the process from now: {string.Join(",", noted)} ({rules.File})");
+            _log.Info(LogCategory, $"autopilot settings: grounds held by {rules.File}: {string.Join(",", noted)}");
         }
+
+        if (fromChat)
+        {
+            live.ConfirmReload();
+        }
+
+        return true;
     }
 
     /// <summary>The grant in place running now, or null (the tests).</summary>

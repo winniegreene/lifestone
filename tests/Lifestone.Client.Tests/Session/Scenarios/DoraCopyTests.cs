@@ -73,6 +73,29 @@ public sealed class DoraCopyTests
         Assert.Contains("a copy of Qwinnie (0x50000184): 5 items built from the file's rows (2 worn: Minor Smoldering Atlan Wand at 0x1000000, Bordered Cloak at 0x8000000)", plan.Describe(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_copy_trains_skills_learned_outside_the_creation_plan_before_spending_the_saved_xp()
+    {
+        var sheet = Source with
+        {
+            Skills = [.. Source.Skills,
+                new DoraCopyStat(MageTemplate.MeleeDefense, 5, 120, 12_345_678, 2),
+                new DoraCopyStat(MageTemplate.Lockpick, 5, 0, 0, 2),
+                new DoraCopyStat(MageTemplate.Alchemy, 0, 0, 0, 1)],
+        };
+        var plan = DoraCopy.Plan(sheet, Creation, 330, "tusker-armory", id => id switch
+        {
+            MageTemplate.MeleeDefense => 10,
+            MageTemplate.Lockpick => 6,
+            _ => throw new InvalidOperationException("Only additional trained skills need a price."),
+        });
+
+        Assert.Equal([new CreditLine(MageTemplate.ItemEnchantment, 8), new CreditLine(MageTemplate.MeleeDefense, 10),
+            new CreditLine(MageTemplate.Lockpick, 6)], plan.Train);
+        Assert.Equal(12_345_678u, plan.Spent![(MageStatKind.Skill, MageTemplate.MeleeDefense)]);
+        Assert.Contains(MageTemplate.Alchemy, plan.Untrained);
+    }
+
     public static TheoryData<string, string> Refusals() => new()
     {
         { "specialised", "TODO(dora-copy-specialise)" },

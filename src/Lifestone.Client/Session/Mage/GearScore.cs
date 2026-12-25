@@ -454,7 +454,8 @@ public static class GearScore
         if (cleaves || tough)
         {
             war = (((1.0 + (war / 100.0)) * cleave * (tough ? 1.0 / MasteryBonus : 1.0)) - 1.0) * 100.0;
-            var effect = context.Element == 16 && WarFactor.RendsFire(a) ? "Fire Rending" : "resistance cleaving";
+            var effect = !WarFactor.Rends(a, context.Element) ? "resistance cleaving"
+                : context.Element == 4 ? "Bludgeon Rending" : "Fire Rending";
             warNote += (cleaves ? string.Create(CultureInfo.InvariantCulture, $"; {effect} x{cleave:0.###} on it (a target under a larger vulnerability takes that instead: not read, TODO(m6-caster-cleave-under-vuln))") : string.Empty)
                 + (tough ? string.Create(CultureInfo.InvariantCulture, $"; tough to master: no x{MasteryBonus:0.##} mastery bonus, which every other caster has") : string.Empty);
         }
