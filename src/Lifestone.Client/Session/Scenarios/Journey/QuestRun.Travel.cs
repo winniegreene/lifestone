@@ -62,7 +62,34 @@ public sealed partial class QuestRun
         if (Arrived()) yield break;
         var guid = NearestOfWcid(portal);
         if (guid == 0) Stop($"{TrailName}:portal-missing", origin.Name);
-        yield return S.Actions.Use(guid, ActSource);
+        // A cancelled walk-to-use may still produce a confirmed Use. Only a new
+        // movement stall at this entrance warrants another approach.
+        bool AtEntrance() => S.State.Self.Travel == SelfTravel.Present && !Arrived() &&
+            S.State.Self.Position is { } at && at.CellId >> 16 == origin.Cell >> 16;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var before = S.Actions.Move.ServerMoveToStuckEnds;
+            yield return S.Actions.Use(guid, ActSource);
+            // The movement and Use completions can arrive in either order.
+            foreach (var h in Until(() => Arrived() || S.Actions.Move.ServerMoveToStuckEnds > before, PortalSeconds)) yield return h;
+            if (Arrived()) yield break;
+            if (S.Actions.Move.ServerMoveToStuckEnds <= before)
+                Stop($"{TrailName}:portal", $"{origin.Name}: expected 0x{dest:X8}, got {Here()}");
+            foreach (var h in Until(() => !AtEntrance(), 1)) yield return h;
+            if (!AtEntrance()) break;
+            if (attempt != 0) Stop($"{TrailName}:portal", $"{origin.Name}: walk-to-use blocked twice at {Here()}");
+
+            Log($"{TrailName}:portal: blocked walking into {origin.Name}, approaching on foot once");
+            if (LiveAttacker() != 0)
+                foreach (var h in DefendIfAttacked()) yield return h;
+            if (!AtEntrance() || NearestOfWcid(portal) == 0) break;
+            foreach (var h in WalkToPlace(origin, 0.75f, Arrived)) yield return h;
+            if (!AtEntrance()) break;
+            foreach (var h in PeaceMode()) yield return h;
+            if (!AtEntrance()) break;
+            guid = NearestOfWcid(portal);
+            if (guid == 0) Stop($"{TrailName}:portal-missing", origin.Name);
+        }
         foreach (var h in Until(Arrived, PortalSeconds)) yield return h;
         if (!Arrived()) Stop($"{TrailName}:portal", $"{origin.Name}: expected 0x{dest:X8}, got {Here()}");
     }

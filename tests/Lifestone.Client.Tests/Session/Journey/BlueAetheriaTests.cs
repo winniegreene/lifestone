@@ -46,6 +46,51 @@ public sealed class BlueAetheriaTests
         return run;
     }
 
+    [Theory]
+    [InlineData(1, 2, true, false)]  // Confirmed Use, blocked walk, then a clean second use.
+    [InlineData(2, 2, false, false)] // Repeated obstruction must stop.
+    [InlineData(1, 1, true, false)]  // The teleport was already on its way.
+    [InlineData(0, 1, false, false)] // A silent portal without a movement stall.
+    [InlineData(1, 1, true, true)]   // Walking closer takes the portal on contact.
+    public void Upper_portal_only_retries_a_new_stalled_walk(int stalls, int expectedUses, bool lands, bool contact)
+    {
+        const uint portal = 0x7254500E;
+        var body = new StuckMoveBody { Stuck = 1 };
+        _rig.R.H.Api.Move.Bind(body, runByDefault: false);
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(0x2545002E, new(128.639f, 127.129f, 0.005f));
+        _rig.Npc(portal, "Empyrean Facility Upper Level", 42711, 0x2545002E, new(130.006f, 129.677f, -0.063f));
+        foreach (var f in QuestRun.BlueFields) _flags.Add(f.Stamp);
+        var uses = 0;
+        void Land() => _rig.Teleport(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        _rig.Travel.TakenOnContact = request =>
+        {
+            if (!contact || uses == 0 || request.Destination.Location.Position.CellId != 0x2545002E) return false;
+            Assert.True(request.Range < 1);
+            Land();
+            return true;
+        };
+        void UsePortal()
+        {
+            if (++uses <= stalls) body.Stuck++;
+            if (lands && !contact && uses == expectedUses) _rig.After(0.5, Land);
+        }
+        // Simulate both event orders. The live blocked walk was cancelled just
+        // before UseDone, whereas the rig's normal OnUse runs after UseDone.
+        if (contact) _rig.OnOpen[portal] = () => { UsePortal(); _rig.R.UseDone(); };
+        else _rig.OnUse[portal] = UsePortal;
+        _rig.OnUse[Aligned] = () =>
+        {
+            _flags.Add(QuestRun.BlueCenter.Stamp);
+            _rig.R.PrivateInt(322, 1);
+            _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        };
+        var run = Run();
+        Assert.Equal(expectedUses, uses);
+        if (lands) Assert.True(run.QuestDone, run.VerdictFields() + string.Join('\n', _rig.R.H.Log.Lines.TakeLast(12)));
+        else Assert.Equal("blue:portal", run.FailName);
+    }
+
     [Fact]
     public void A_restart_after_three_fields_visits_only_the_last_direction_and_center()
     {
