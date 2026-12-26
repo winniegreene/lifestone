@@ -263,6 +263,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         switch (answer.Call)
         {
             case PullCall.Pull:
+                if (Mode == TravelAggroMode.Pull && group.Members.Any(ResistsTravelSpells))
+                {
+                    return BypassResistant(group);
+                }
+
                 return PullAtSpot(plan, group, her, of: null);
             case PullCall.TooMany:
                 return TooMany(plan, group, answer, her);
@@ -276,6 +281,43 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
                 return null;
         }
+    }
+
+    // Winning the health race doesn't mean the kill fits the walk's fight clock.
+    // A Crystal Golem on the Desert March approach still had over half its health
+    // after three minutes. Only bypass sleeping groups, never a pursuit or quest target.
+    private static bool ResistsTravelSpells(WakeCreature creature) =>
+        Bestiary.Find(creature.Wcid)?.Defence is { HealthDrainResist: <= 0, Resists: { Count: 7 } resists }
+        && resists.All(r => r <= 0.05);
+
+    private string? BypassResistant(WakeGroup group)
+    {
+        var w = group.Waker;
+        if (!RerouteOpen(group, out _))
+        {
+            if (Once("resistant:" + group.Key, $"aggro: no further detour around '{w.Name}': no elective pull, running past"))
+            {
+                _tally.RanPast++;
+            }
+
+            return null;
+        }
+
+        var board = S.State.Objects.WalkAwareness;
+        foreach (var member in group.Members)
+        {
+            _reroutedMembers.Add(member.Guid);
+        }
+
+        board.AvoidHarder(group.Members.Select(m => m.Guid));
+        board.Wall(group.Members.Select(m => (m.Guid, m.Disc(NavCreatures.PlayerRadiusMetres))));
+        _tally.Reroutes++;
+        _tally.Walls++;
+        Stop = WakeStop.Reroute;
+        var words = $"aggro: reroute: '{w.Name}' 0x{w.Guid:X8} group resists all seven elements and health drain, skipping elective pull";
+        host.Say(Autopilot.AutopilotPlain.GoesRoundGroup(w.Name, group.Count, group.Members.All(m => m.Name == w.Name)));
+        _pendingStop = (Stop, words);
+        return words;
     }
 
     /// <summary>Consume only the interruption issued by this walk. Door, rest and quest

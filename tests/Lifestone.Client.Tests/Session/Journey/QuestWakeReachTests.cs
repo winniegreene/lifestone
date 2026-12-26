@@ -29,7 +29,7 @@ public sealed class QuestWakeReachTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static (QuestRig Rig, QuestRun Run) Rig(double incoming, uint? indoors = null, Action<QuestRig>? more = null)
+    private static (QuestRig Rig, QuestRun Run) Rig(double incoming, uint? indoors = null, Action<QuestRig>? more = null, uint wcid = 11540)
     {
         var rig = new QuestRig();
         if (indoors is { } cell)
@@ -57,7 +57,7 @@ public sealed class QuestWakeReachTests
             var here = rig.R.H.State.Self.Position!.Value;
             var end = new CellFrame(here.CellId, new AcFrame(here.Origin + new Vector3(80f, 0, 0), Quaternion.Identity));
             rig.R.H.State.Objects.WalkAwareness.PublishRoute(owner, new NavPath(NavPathStatus.Found, [new NavWaypoint(here, false), new NavWaypoint(end, false)], null, []));
-            rig.Creature(Tusker, "Armored Tusker", 40f, wcid: 11540);
+            rig.Creature(Tusker, wcid == 14800 ? "Crystal Golem" : "Armored Tusker", 40f, wcid: wcid);
             more?.Invoke(rig);
             return 200; // a walk of 200 steps that the pull stops, else arrives
         };
@@ -194,6 +194,19 @@ public sealed class QuestWakeReachTests
         var from = MathF.Sqrt((at * at) + (Off * Off));
         Assert.True(from > disc + NavCreatures.SampleMetres + NavRunner.CrossTrackMetres, $"her spot {at:0.0} m along, {from - disc:0.00} m outside the Zefir's disc: {trace}");
         Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80001991", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_sleeping_crystal_golem_is_walked_round_even_when_she_wins_the_health_race()
+    {
+        var (rig, run) = Rig(incoming: 14.8 / 5, wcid: 14800);
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("the walk is stopped: aggro: reroute: 'Crystal Golem'"));
+        Assert.Single(rig.Lines("aggro: reroute: the walk to to Brighteyes is walked again from cell 0x"));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80001990", StringComparison.Ordinal));
+        Assert.Empty(rig.Lines("walk fight-back 1: check before"));
     }
 
     /// <summary>A tusker she does not take (30 a second against her heal of 9.4): walked round, no fight, not counted toward the walk's fight-back cap; the same walk goes on.</summary>
