@@ -353,6 +353,10 @@ internal sealed partial class AutopilotVitalsGuard
             TrendPerSecond = trend,
             IncomingAllPerSecond = _watch.AverageOfAll(clock),
             HitsPerSecond = read.PerSecond,
+            RecoverableHealth = choice == HealPick.HealSelf && _aCanSelf && _aSelf.Chance >= 0.95 &&
+                _spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var recall) &&
+                session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var maxMana) &&
+                mana >= _aSelf.Mana + ManaWayOut.RecallNeed(recall, maxMana) ? _aSelf.Heal * _aSelf.Chance : 0,
             IncomingWhy = why,
             Attackers = attackers,
             AttackersHealth = killUnknown is null ? remaining : null,
@@ -787,7 +791,7 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
-            _kills.NoteKill(at, before, name);
+            _kills.NoteKill(at, before, name, known.MaxHealth);
             _watch.NoteKilled(target);
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {StateWord}: killing blow \"{text}\" by her {spellName} at '{name}' 0x{target:X8}: counted as a landed bolt of at least {before} ({PictureHealth.Words(known, before, in read, state)}); it is dead for the incoming from this line (M6 14 the losing race, the kill side)"));
         }

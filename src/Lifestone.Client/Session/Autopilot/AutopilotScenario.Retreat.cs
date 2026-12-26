@@ -204,6 +204,10 @@ public sealed partial class AutopilotScenario
         var share = health * 100.0 / max;
         var raceHeld = false;
         var losing = raceLost || (inFight && FightRaceLost(session, health, sub is null && walk is null, out _, out raceHeld));
+        if (combat is FightScenario active)
+        {
+            active.RaceHeal = raceHeld && _raceHeldRead?.Answer.HealFirst == true;
+        }
         var under = (line > 0 && share < line) || losing;
         if (!under && !_retreatUnder)
         {

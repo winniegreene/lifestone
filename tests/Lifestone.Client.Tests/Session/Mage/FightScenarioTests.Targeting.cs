@@ -174,6 +174,25 @@ public sealed partial class FightScenarioTests
     }
 
     [Fact]
+    public void A_line_spot_inside_the_walk_stop_radius_does_not_use_up_both_attempts_and_force_Harm()
+    {
+        var r = new Rig(known: BoltsAndHarm(), life: true);
+        r.Add(TuskerGuid, TuskerSlave, OtherFloorCell, 45);
+        var enemy = r.Add(VirindiGuid, Virindi, FloorCell, 30, "Virindi");
+        var walk = new FakeWalk { BlockedCell = FloorCell, TicksPerLeg = 3, TraceCells = [Den, OtherFloorCell, FloorCell] };
+        var spot = SpotAt(OtherFloorCell, 26);
+        walk.Floor.Add(SpotAt(OtherFloorCell, 20.8f));
+        walk.Floor.Add(spot);
+        walk.ClearFromCells.Add(OtherFloorCell);
+        var scenario = ToTheFight(r, r.Scenario(walk));
+        SpellAttack(r);
+        Assert.Equal(ScenarioStatus.Succeeded, r.Run(scenario));
+        Assert.True(enemy.Dead);
+        Assert.Equal([spot], walk.Spots);
+        Assert.DoesNotContain(HarmFour, r.CastSpells);
+    }
+
+    [Fact]
     public void M6_targeting_an_attacker_10_m_off_with_no_line_is_walked_to_a_spot_with_a_line_before_any_Harm_Other()
     {
         var r = new Rig(known: BoltsAndHarm(), life: true);

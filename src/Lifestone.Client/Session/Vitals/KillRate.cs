@@ -157,7 +157,9 @@ public sealed class KillRate
     /// <param name="at">The session clock of the death line.</param>
     /// <param name="healthBefore">The creature's known health before the blow.</param>
     /// <param name="kind">The creature's name.</param>
-    public void NoteKill(double at, double healthBefore, string kind) => NoteLanded(at, healthBefore, kind, kill: true);
+    /// <param name="maxHealth">When known, a wounded victim proves a hit but cannot measure a full bolt against the next victim.</param>
+    public void NoteKill(double at, double healthBefore, string kind, double? maxHealth = null) =>
+        NoteLanded(at, healthBefore < maxHealth ? double.NaN : healthBefore, kind, kill: true);
 
     /// <summary>
     /// M6 14 the losing race, the killing blow: true when her latest cast that ended at or before <paramref name="at"/> was War Magic: <paramref name="target"/> is its target (0 when the summary named none), <paramref name="spell"/>
@@ -303,7 +305,7 @@ public sealed class KillRate
                 (casts, seconds) = (casts + 1, seconds + _castSeconds[i]);
             }
 
-            if (now - _hitAt[i] <= WindowSeconds)
+            if (now - _hitAt[i] <= WindowSeconds && !double.IsNaN(_hitDamage[i]))
             {
                 (hits, damage) = (hits + 1, damage + _hitDamage[i]);
             }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
@@ -137,6 +138,7 @@ public sealed partial class FightScenario
 
         /// <summary>M6 6 B2 (<c>m5-defend-walk-to</c>): the legs walked (or tried) toward this attacker (at most <see cref="MaxDefenceWalksTo"/>).</summary>
         public int WalksTo { get; set; }
+        public CellFrame? LastLineGoal { get; set; }
 
         /// <summary>M6 6 B2: true once the fall back to the tour's leg after the bound was logged for this attacker.</summary>
         public bool WalkToBoundLogged { get; set; }
@@ -614,7 +616,8 @@ public sealed partial class FightScenario
                 continue; // the walk phase's check answers as the pick does: the pick leaves an attacker under a standing shot drop alone, so it drops no walk (DefenceDropsWalk)
             }
 
-            if (distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) || StruckProof(a, clock, distance, in here, in p)))
+            if (distance <= _range && (_options.IgnoreLine || LineIsClear(session, in here, a.Guid) ||
+                (!AtCover(session, here, a.Guid) && StruckProof(a, clock, distance, in here, in p))))
             {
                 a.HoldSince = double.NaN;
                 if (announce)
@@ -863,8 +866,8 @@ public sealed partial class FightScenario
         }
 
         who.WalksTo++;
-        var side = SidestepSpot(who, in here, in it);
-        var line = side is null ? null : WalkToSpot(who, in here, in it);
+        var side = RangedLineStep(session, who, here, it) ? null : SidestepSpot(who, in here, in it);
+        var line = side is null ? null : WalkToSpot(session, who, in here, in it);
         if (side is null || line is null)
         {
             LineSpotsFound++;
@@ -922,6 +925,7 @@ public sealed partial class FightScenario
             }
 
             _walkToReady = 0;
+            who.LastLineGoal = _walkToSpot;
             if (_walk.BeginLegTo(session, clock, in _walkToSpot, out var leg))
             {
                 _walks++;
@@ -1020,7 +1024,7 @@ public sealed partial class FightScenario
     /// from the mage, and in each the floor's room middles (<see cref="IFightWalk.FloorSpots"/>) on a walkable cell off the no-go cells; the first within the cast range of it whose line to it is clear (at most
     /// <see cref="DefendStepLineTests"/> lines swept) is the last spot, coming from the attacker, with range and a line: the shortest walk that lets the bolt fly. Null with <see cref="_walkToSpot"/> and its note set; else why none.
     /// </summary>
-    private string? WalkToSpot(Attacker who, in CellFrame here, in CellFrame it)
+    private string? WalkToSpot(IGameSessionView session, Attacker who, in CellFrame here, in CellFrame it)
     {
         var trace = _walk!.CellsOnLine(in here, in it, _walkToCells);
         if (trace == LineTrace.NotTraced)
@@ -1053,7 +1057,7 @@ public sealed partial class FightScenario
                 }
 
                 var away = s.ToGlobal().DistanceTo(target);
-                if (away > _range)
+                if (away > _range || s.ToGlobal().DistanceTo(origin) <= _ground.Walk.StopWithinMetres)
                 {
                     continue;
                 }
@@ -1064,7 +1068,8 @@ public sealed partial class FightScenario
                 }
 
                 swept++;
-                if (!_options.IgnoreLine && !LineIsClearTo(in s, in it))
+                if (!_options.IgnoreLine && (!LineIsClearTo(in s, in it) ||
+                    session.Actions.Shots is PhysicsShotCheck shots && shots.CheckFrom(session, SpellId, who.Guid, s).Answer == ShotAnswer.Blocked))
                 {
                     continue;
                 }
@@ -1082,7 +1087,28 @@ public sealed partial class FightScenario
         return string.Create(CultureInfo.InvariantCulture, $"no floor spot in the {_walkToCells.Count} cell(s) on the line to it is within the cast range {_range:0.#} m with a clear line ({swept} line(s) swept){stopped}");
     }
 
-    /// <summary>M6 14 (the sidestep): the farthest an attacker may stand, by the position the fight takes it at, for a sidestep to be tried (Lifestone's own: melee's reach and a body's width; farther off, the walk toward it is the answer).</summary>
+    private bool RangedLineStep(IGameSessionView session, Attacker who, CellFrame here, CellFrame it)
+    {
+        if (_ground.Kind != GroundKind.Dungeon || _options.IgnoreLine || _options.ArenaHere ||
+            !_ground.IsWalkable(here.CellId) || _ground.IsNoGo(here.CellId) ||
+            Metres(here, it) <= SidestepReachMetres || Metres(here, it) > _range + 5 ||
+            session.Actions.Shots is not PhysicsShotCheck shots ||
+            shots.FiringStep(session, here, SpellId, who.Guid, _ground.Walk.StopWithinMetres, who.LastLineGoal,
+                cell => _ground.IsWalkable(cell) && !_ground.IsNoGo(cell) && _ground.StoreyOf(cell) == _ground.StoreyOf(here.CellId),
+                p => Metres(p, it) <= _range && LineIsClearTo(p, it)) is not { } goal)
+        {
+            return false;
+        }
+
+        Sidesteps++;
+        _walkToSpot = goal;
+        _walkToNote = string.Create(CultureInfo.InvariantCulture,
+            $"a firing step for {who.Name} 0x{who.Guid:X8}, {Metres(here, goal):0.0} m to [{goal.Origin.X:0.0} {goal.Origin.Y:0.0} {goal.Origin.Z:0.0}], bolt clear at arrival and goal");
+        _log.Info(LogCategory, $"self-defence: {_walkToNote}");
+        return true;
+    }
+
+    /// <summary>The farthest attacker for the close sidestep search. Ranged casters use a checked firing step first.</summary>
     public const double SidestepReachMetres = 6;
 
     /// <summary>M6 14 (the sidestep): the directions round the mage a sidestep probes at each radius (Lifestone's own: every 45 degrees).</summary>

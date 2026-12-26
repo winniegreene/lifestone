@@ -22,6 +22,88 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 public sealed class LosingRaceTests
 {
     [Fact]
+    public void A_finishing_blow_on_a_two_percent_Wisp_counts_as_a_hit_without_sizing_the_next_bolt()
+    {
+        var rate = new KillRate(new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        rate.NoteCast(10, 3);
+        rate.NoteKill(11, 14, "Wisp", 720);
+        Assert.Equal((1, 0), rate.Of("Wisp"));
+        Assert.Equal(1, rate.KillsIn(12));
+        Assert.False(rate.TryBolt(12, out _, out _, out _, out _));
+        rate.NoteHit(13, 400, "Wisp");
+        Assert.True(rate.TryBolt(14, out var damage, out _, out _, out _));
+        Assert.Equal(400, damage);
+    }
+
+    [Fact]
+    public void Crag_burst_with_low_measured_loss_can_buy_a_safe_direct_heal_but_never_an_extra_bolt()
+    {
+        var crag = new LosingRaceInput(201, 21.1, 24, 12.1, 3.2, 5.28)
+        {
+            TrendPerSecond = -0.8, HitsPerSecond = 24, IncomingAllPerSecond = 2.4,
+            Attackers = 4, AttackersHealth = 2605, KillPerSecond = 215.4, RecoverableHealth = 90,
+        };
+        Assert.True(LosingRace.Forecast(crag).Lost);
+        var decision = LosingRace.Decide(crag);
+        Assert.False(decision.Lost);
+        Assert.False(decision.FightsOn);
+        Assert.True(decision.HealFirst);
+        Assert.True(decision.Held);
+        Assert.True(LosingRace.Decide(crag with { RecoverableHealth = 0 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Health = 148 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { TrendPerSecond = -13 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { IncomingAllPerSecond = 14 }).Lost);
+
+        // The slow recall allowance is already in the escape checks. Only the heal's
+        // own 3.3 seconds of damage need to be covered by the 76 missing health.
+        var secondRoom = crag with { Health = 215, BiggestHit = 48, NextCastSeconds = 3.3,
+            WayOutSeconds = 5.07, BusySeconds = 0.62, TrendPerSecond = -3.6, IncomingAllPerSecond = 7.6,
+            RecoverableHealth = 76 };
+        Assert.True(LosingRace.Forecast(secondRoom).Lost);
+        Assert.False(LosingRace.Decide(secondRoom).Lost);
+        Assert.True(LosingRace.Decide(secondRoom with { RecoverableHealth = 69 }).Lost);
+    }
+
+    [Fact]
+    public void Crag_at_165_finishes_the_direct_heal_when_it_can_outlast_both_remaining_Wisps()
+    {
+        var crag = new LosingRaceInput(165, 13.4, 72, 12.2, 3.2, RecallWayOut.Seconds)
+        {
+            TrendPerSecond = -14, HitsPerSecond = 33.4, IncomingAllPerSecond = 14.4,
+            Attackers = 2, AttackersHealth = 1440, KillPerSecond = 179.2, RecoverableHealth = 80,
+        };
+        Assert.True(LosingRace.Forecast(crag).Lost);
+        var decision = LosingRace.Decide(crag);
+        Assert.True(decision.HealFirst);
+        Assert.False(decision.Lost);
+        Assert.False(decision.FightsOn);
+        Assert.True(LosingRace.Decide(crag with { KillPerSecond = null }).Lost);
+        Assert.True(LosingRace.Decide(crag with { KillPerSecond = 90 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { RecoverableHealth = 44 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Health = 140 }).Lost);
+    }
+
+    [Fact]
+    public void Crag_rechecks_the_uninterruptible_cast_without_presuming_a_kill_or_spending_recall_mana()
+    {
+        var busy = new LosingRaceInput(198, 23, 43, 12, 3.3, RecallWayOut.Seconds + 2.74)
+        {
+            BusySeconds = 2.74, TrendPerSecond = -9.6, HitsPerSecond = 25, IncomingAllPerSecond = 9.3,
+            Attackers = 4, AttackersHealth = 2605, KillPerSecond = 215, RecoverableHealth = 92,
+            CommittedBoltTarget = 91,
+        };
+        Assert.True(LosingRace.Forecast(busy).Lost);
+        var waiting = LosingRace.Decide(busy);
+        Assert.True(waiting.AwaitingBolt);
+        Assert.False(waiting.FightsOn);
+        Assert.False(waiting.Lost);
+        Assert.True(LosingRace.Decide(busy with { Health = 119 }).Lost);
+        Assert.True(LosingRace.Decide(busy with { RecoverableHealth = 0 }).Lost);
+        Assert.True(LosingRace.Decide(busy with { CommittedBoltTarget = 0, BusySeconds = 0,
+            WayOutSeconds = RecallWayOut.Seconds, IncomingAllPerSecond = 18 }).Lost);
+    }
+
+    [Fact]
     public void Committed_bolt_rechecks_a_Pillar_while_recall_cannot_start_without_granting_a_kill_or_another_cast()
     {
         var pillar = new RaceAttacker(1, "Shivering Pillar", 71, 0, 402, 8.8);

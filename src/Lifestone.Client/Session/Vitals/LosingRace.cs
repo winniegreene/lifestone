@@ -126,6 +126,9 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// </summary>
     public double HitsPerSecond { get; init; } = double.NaN;
 
+    /// <summary>Expected immediate health from a reliable, selected Heal Self with the recall mana left over.</summary>
+    public double RecoverableHealth { get; init; }
+
     /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
     public ReadOnlyMemory<RaceAttacker> Each { get; init; }
 
@@ -220,6 +223,9 @@ public readonly record struct LosingRaceAnswer(bool Losing, bool Lost, double Se
     /// <summary>Recheck a possible finishing hit while recall cannot start. This grants no extra cast.</summary>
     public bool AwaitingBolt { get; init; }
 
+    /// <summary>Spend this decision on the affordable direct heal, never a fresh attack.</summary>
+    public bool HealFirst { get; init; }
+
     /// <summary>Losing, but she kills first, or the race is held and the next bolt fits: the guard lets the fight go on rather than heal.</summary>
     public bool FightsOn => Losing && (KillsFirst || (Held && BoltFits));
 
@@ -256,6 +262,17 @@ public static class LosingRace
     public static LosingRaceAnswer Decide(in LosingRaceInput i)
     {
         var a = Forecast(in i);
+        // ACE cannot start recall until the current cast releases her hands. A finisher's
+        // damage can be unknown and its target may already have vanished from Each.
+        // Keep reevaluating while locked, without assuming a hit or queuing another bolt.
+        // Leave immediately if the remaining lock itself threatens survival.
+        var pressure = Loss(i.IncomingPerSecond, i.TrendPerSecond);
+        if (a.Lost && i.CommittedBoltTarget != 0 && i.BusySeconds > 0 && i.HealPaid &&
+            i.WayOutSeconds >= RecallWayOut.Seconds + i.BusySeconds && i.HealInFlight == 0 &&
+            i.RecoverableHealth > 0 && i.Health > i.BiggestHit + pressure * (i.BusySeconds + RecallWayOut.SpreadSeconds))
+        {
+            return a with { Lost = false, NotYet = true, AwaitingBolt = true, BoltFits = false };
+        }
         // At the Crag a Pillar died before the cast even freed her hands. Do not latch a recall
         // during that interval if even a miss leaves the full escape, largest hit and a second
         // of incoming covered. Check afresh every tick. Never advance the speculative forecast.
@@ -273,6 +290,24 @@ public static class LosingRace
         }
 
         var hits = double.IsNaN(i.HitsPerSecond) ? i.IncomingPerSecond : i.HitsPerSecond;
+        // Two almost simultaneous hits can open the short-interval gate while most of the
+        // forecast is still inferred. If a direct heal beats the full loss over its cast and
+        // leaves the entire escape margin, take that heal and measure again before a recall.
+        // At 165/291 the Crag's two Wisps were already beatable at the net loss.
+        // A heal queued behind recoil was still one frame short of showing as in flight.
+        // When we know the remaining kill time, budget this cast as well as those kills.
+        var canFinish = double.IsFinite(a.KillSeconds) && a.NetSeconds > a.KillSeconds + i.NextCastSeconds &&
+            i.Health > i.BiggestHit + pressure * (i.BusySeconds + i.NextCastSeconds + RecallWayOut.SpreadSeconds);
+        if (a.Lost && i.HealPaid && i.RecoverableHealth > 0 && i.HealInFlight == 0 && i.NextCastSeconds > 0 &&
+            i.IncomingAllPerSecond > 0 && i.TrendPerSecond.HasValue &&
+            (Loss(i.IncomingAllPerSecond, i.TrendPerSecond) < i.HealPerSecond || canFinish) &&
+            i.IncomingPerSecond > i.HealPerSecond && a.LiveSeconds > RecallWayOut.SpreadSeconds &&
+            i.RecoverableHealth > pressure * i.NextCastSeconds &&
+            i.Health + i.RecoverableHealth > a.LeaveLine)
+        {
+            return a with { Lost = false, NotYet = true, Held = true, BoltFits = false, HealFirst = true };
+        }
+
         return a.Lost && !RecallWayOut.MayMatter(i.Health, Loss(hits, i.TrendPerSecond), i.BiggestHit, i.BusySeconds)
             ? a with { Lost = false, NotYet = true, Held = a.Losing && !a.KillsFirst }
             : a;

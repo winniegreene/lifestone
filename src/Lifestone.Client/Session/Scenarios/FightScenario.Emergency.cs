@@ -103,6 +103,8 @@ public sealed partial class FightScenario
         return _emergencyPreempt.Step("the emergency's drink or heal", clock);
     }
 
+    internal bool RaceHeal { get; set; }
+
     private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax)
     {
         health = healthMax = 0;
@@ -118,7 +120,7 @@ public sealed partial class FightScenario
             _log.Info(LogCategory, note);
         }
 
-        return wanted;
+        return wanted || (RaceHeal && health < healthMax && !_emergency.AsideNow(clock));
     }
 
     /// <summary>
@@ -148,6 +150,18 @@ public sealed partial class FightScenario
         if (!q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || !q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
         {
             return false;
+        }
+
+        if (RaceHeal && _drain.HasHeal && mana >= _drain.HealCeiling && !_emergency.AsideNow(clock))
+        {
+            RaceHeal = false;
+            _log.Info(LogCategory, $"emergency: heal before recall, {_drain.HealName} at health {health}/{healthMax}, mana {mana}");
+            _emergencyCasting = true;
+            _emergencyCastAt = clock;
+            _drain.StartHeal(session, clock);
+            NoteDrainStart(session, clock);
+            _phase = Phase.Drain;
+            return true;
         }
 
         var levels = _drain.Levels;
