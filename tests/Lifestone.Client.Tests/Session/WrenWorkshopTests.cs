@@ -585,6 +585,9 @@ public sealed class WrenWorkshopTests : IDisposable
     [InlineData("attempted")]
     [InlineData("job changed")]
     [InlineData("released")]
+    [InlineData("reach only")]
+    [InlineData("high work")]
+    [InlineData("dark")]
     public void Only_the_winning_verified_bank_spare_goes_to_Wren(string scenario)
     {
         var rig = PairedMage();
@@ -609,7 +612,16 @@ public sealed class WrenWorkshopTests : IDisposable
         {
             rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, guid, new AceAppraisal
             {
-                Success = true, Ints = new Dictionary<uint, int> { [AppraisalIds.ArmorLevel] = armor, [AppraisalIds.Workmanship] = 4 }
+                Success = true,
+                Ints = new Dictionary<uint, int>
+                {
+                    [AppraisalIds.ArmorLevel] = armor,
+                    [AppraisalIds.Workmanship] = guid == id && scenario == "high work" ? 9 : 4,
+                    [AppraisalIds.ArcaneLore] = guid == id && scenario == "dark" ? 320 : 0,
+                    [AppraisalIds.ManaCurrent] = 100,
+                    [AppraisalIds.ManaMax] = 100
+                },
+                SpellBook = guid == id && scenario == "dark" ? [2525u] : []
             }));
             rig.Tick();
         }
@@ -624,6 +636,8 @@ public sealed class WrenWorkshopTests : IDisposable
         static GearKeepPiece Spare(OwnedArmour item, int gain) =>
             new(item, true, GearKeepReason.Spare, 1, "", GearLetGo.Worth, 1, "spare") { Peridot = new("now", gain, 4) };
         var stored = Spare(new(bank.Candidate(), ArmourPlace.Koji, bank.Number), 5);
+        if (scenario == "reach only") stored = stored with { Peridot = new("reach", 50, 4) };
+        if (scenario == "high work") stored = stored with { Peridot = new("now", 50, 9) };
         var packed = Spare(new(SelfEquipJudge.CandidateOf(state, carried), ArmourPlace.Pack), scenario == "pack wins" ? 6 : 2);
         var plan = new GearKeepPlan([stored, packed], "", [], report: false);
         GearKeepMemory.For(state).Plan = plan;
@@ -644,10 +658,11 @@ public sealed class WrenWorkshopTests : IDisposable
         BankBook.Shared.Add(bank);
         try
         {
-            Assert.Equal(scenario != "released", WrenWorkshop.BankUpgradeDue(state, plan));
+            var unavailable = scenario is "released" or "reach only" or "high work" or "dark";
+            Assert.Equal(!unavailable, WrenWorkshop.BankUpgradeDue(state, plan));
             using var visit = WrenWorkshop.Service(new J3aView(rig.R), MonarchId, true, retrieve: Retrieve).GetEnumerator();
             var active = visit.MoveNext();
-            if (scenario is "pack wins" or "released")
+            if (scenario == "pack wins" || unavailable)
             {
                 Assert.Equal(0, calls);
                 Assert.True(active);
@@ -689,9 +704,11 @@ public sealed class WrenWorkshopTests : IDisposable
             new OwnedArmour(new GearCandidate(id, "helm", VendorRig.ArmorType, 1, 1, 1, null), ArmourPlace.Pack),
             true, GearKeepReason.Spare, id, "", GearLetGo.Spare, 1, "spare") { Peridot = new("now", gain, work) };
         var easy = Spare(1, 4, 5);
-        var hard = Spare(2, 10, 10);
+        var hard = Spare(2, 5, 6);
         GearKeepPiece[] pool = [hard, easy, Spare(3, 2, 100) with { Peridot = null }, Spare(4, 1, 0)];
-        Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 369 7.05", _ => true, null));
+        Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 220 7.05", _ => true, null));
+        Assert.Equal(0u, WrenWorkshop.BestSpare([Spare(5, 6, 100), Spare(6, 9, 100),
+            Spare(7, 4, 100) with { Peridot = new("reach", 100, 4) }], "spare 550 10", _ => true, null));
         Assert.Equal(2u, WrenWorkshop.BestSpare(pool, "spare 550 7.05", _ => true, null));
         Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 550 7.05", p => p.Guid != 2, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 0", _ => true, null));

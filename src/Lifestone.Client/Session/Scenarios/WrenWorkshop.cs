@@ -69,8 +69,12 @@ internal sealed class WrenWorkshop(ILogSink log)
                 line.Text.EndsWith(" The target is destroyed.", StringComparison.OrdinalIgnoreCase)) ||
              line.Text.Contains("destroy the target", StringComparison.OrdinalIgnoreCase)));
 
-    private static bool Eligible(Appraisal a) => a.Success && a.ArmorLevel is > 0 && a.Workmanship is > 0 &&
-        (a.Int(114) ?? 0) == 0 && (a.Int(171) ?? 0) == 0 && (a.Int(179) ?? 0) == 0;
+    private static bool WearableNow(GameState state, Appraisal face)
+    {
+        var skills = new QualitiesSkills(state.Self.Qualities);
+        return PeridotUpgrade.Eligible(face) && SelfEquipJudge.WieldUnmet(face, skills) == null &&
+            WearScore.SpellsOff(face, skills) == null;
+    }
 
     private readonly WrenStorage _storage = new(log);
 
@@ -249,7 +253,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 ? candidate != null && WrenCasters.Matches(candidate, _element, face) && WrenCasters.Untouched(face) && face.Workmanship == candidate.Work &&
                     state.Objects.TryGet(item, out var caster) && caster.Weenie.WeenieClassId == candidate.Wcid &&
                     (caster.ItemType & SelfEquipJudge.CasterType) != 0 && !inv.TryGetEquipped(item, out _)
-                : Eligible(face));
+                : PeridotUpgrade.Eligible(face));
             if (_recipe == null && valid && WrenOffice.Read(key) == null)
             {
                 var rend = _casterJob ? WrenCasters.BestBag(stock, _element) : default;
@@ -558,13 +562,14 @@ internal sealed class WrenWorkshop(ILogSink log)
     // A bank number is only a planning ID. Never send it to Wren or use it as an attempt ID.
     private static BankedPiece? BankSpare(GameState state, GearKeepPiece p)
     {
-        if (p.Piece.Place != ArmourPlace.Koji || !p.Held || !p.IsSpare || p.Peridot is not { Gain: > 0 } gain ||
+        if (p.Piece.Place != ArmourPlace.Koji || !p.Held || !p.IsSpare || p.Peridot is not { WorthDoing: true } gain ||
             !state.Policy.BanksWithBuffBot || !WrenOffice.Paired(state) ||
             !GearKeepMemory.For(state).Acts(OutfitScoreDesk.For(state).KeepMode) ||
             GearKeepMemory.For(state).Released.Contains(p.Guid) || Wardrobe.For(state).IsPinned(p.Guid) ||
             ArmourSetMemory.For(state).Plan.At(ArmourPlace.Koji).Any(w => w.BankNumber == p.Piece.BankNumber) ||
             BankBook.Shared.Find(p.Piece.BankNumber) is not { Whole: true } bank || bank.Guid != p.Guid ||
-            !SameArmor(p.Piece.Piece, bank.Candidate()) || bank.Appraisal().Workmanship != gain.Work) return null;
+            !SameArmor(p.Piece.Piece, bank.Candidate()) || p.Piece.Piece.Appraisal is not { } face ||
+            face.Workmanship != gain.Work || !WearableNow(state, face)) return null;
         var load = LootContext.Of(state);
         return GearKeep.TakesBack(PackView.ReceiveRoom(state), state.Self.Inventory.Burden is null ? null : load.Burden,
             load.Capacity, bank.Burden, out _) ? bank : null;
@@ -573,7 +578,7 @@ internal sealed class WrenWorkshop(ILogSink log)
     private static bool SameArmor(GearCandidate planned, GearCandidate actual) =>
         planned.Name == actual.Name && planned.ItemType == actual.ItemType && planned.Coverage == actual.Coverage &&
         planned.ValidLocations == actual.ValidLocations && planned.Appraisal is { } a && actual.Appraisal is { } b &&
-        Eligible(a) && Eligible(b) && a.Workmanship == b.Workmanship && a.ArmorLevel == b.ArmorLevel &&
+        PeridotUpgrade.Eligible(a) && PeridotUpgrade.Eligible(b) && a.Workmanship == b.Workmanship && a.ArmorLevel == b.ArmorLevel &&
         a.Int(AppraisalIds.ArcaneLore) == b.Int(AppraisalIds.ArcaneLore) && a.WieldRequirements.SequenceEqual(b.WieldRequirements) &&
         a.Spells.Order().SequenceEqual(b.Spells.Order()) &&
         Enumerable.Range(13, 7).All(id => a.Float((uint)id) == b.Float((uint)id)); // ACE ArmorModVs protections
@@ -591,7 +596,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             !float.TryParse(bagText, NumberStyles.Float, CultureInfo.InvariantCulture, out var bag)) return 0;
 
         var spares = pieces.Where(p => p.Held && p.IsSpare).ToList();
-        var upgrades = spares.Where(p => p.Peridot is { Gain: > 0 }).ToList();
+        var upgrades = spares.Where(p => p.Peridot is { WorthDoing: true }).ToList();
         var best = upgrades.Where(available)
             .Select(p => (Piece: p, Chance: WrenCasters.Chance(skill, p.Peridot!.Work, bag)))
             .Where(x => x.Chance > 0)
@@ -661,7 +666,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 {
                     foreach (var worn in inv.Equipped)
                     {
-                        if (wardrobe.IsPinned(worn.Guid) || !session.TryGetAppraisal(worn.Guid, out var a) || !Eligible(a) ||
+                        if (wardrobe.IsPinned(worn.Guid) || !session.TryGetAppraisal(worn.Guid, out var a) || !WearableNow(state, a) ||
                             WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, worn.Guid)) != null) continue;
                         item = worn.Guid;
                         slot = worn.Location;
@@ -675,7 +680,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                     bool Available(uint id, int work) => !keep.Released.Contains(id) && inv.Contains(id) &&
                         !inv.TryGetEquipped(id, out _) && !wardrobe.IsPinned(id) &&
                         state.Objects.TryGet(id, out var piece) && !WrenArmor.Held(state, piece) &&
-                        session.TryGetAppraisal(id, out var a) && Eligible(a) && a.Workmanship == work &&
+                        session.TryGetAppraisal(id, out var a) && WearableNow(state, a) && a.Workmanship == work &&
                         WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, id)) == null;
 
                     var winner = BestSpare(plan.Pieces, offer, p => p.Piece.Place == ArmourPlace.Pack
