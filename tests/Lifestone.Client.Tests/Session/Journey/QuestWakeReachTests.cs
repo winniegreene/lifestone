@@ -197,6 +197,24 @@ public sealed class QuestWakeReachTests
     }
 
     [Fact]
+    public void A_quest_pull_across_the_landblock_edge_uses_the_world_distance_for_flight()
+    {
+        var (rig, run) = Rig(incoming: 14.8 / 5, more: r =>
+        {
+            // She is 12 m west of the boundary and the tusker is 28 m east of it.
+            var here = r.R.H.State.Self.Position!.Value;
+            r.Put(0xAAB40009, new Vector3(28, here.Origin.Y, here.Origin.Z));
+            r.Creature(Tusker, "Armored Tusker", 0, wcid: 11540);
+            r.Put(here.CellId, here.Origin);
+        });
+        rig.Put(0xA9B40039, new Vector3(180, 7.7f, 94));
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Contains("0x80001990 (40.0 m)", Assert.Single(rig.Lines("fight-back: cast ")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_sleeping_crystal_golem_is_walked_round_even_when_she_wins_the_health_race()
     {
         var (rig, run) = Rig(incoming: 14.8 / 5, wcid: 14800);

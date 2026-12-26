@@ -3,6 +3,7 @@ using System.Numerics;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Tools;
 using Lifestone.Data.Magic;
 using Lifestone.Data.World;
 
@@ -204,7 +205,10 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         }
 
         name = NameOf(guid);
-        metres = Distance(guid);
+        // The quest interaction distance is local to one landblock. A pull can
+        // cross its edge, so use the same world distance as NearestAttacker.
+        metres = S.State.Self.Position is { } here && S.State.Objects.TryGet(guid, out var o) && S.Live.At(o) is { } at
+            ? PositionAgreement.DistanceMetres(in here, in at) : double.NaN;
         return true;
     }
 

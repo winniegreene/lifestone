@@ -78,11 +78,14 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// The seconds to wait for a bolt's answer: its flight, <paramref name="metres"/> over the spell's projectile speed (<see cref="WarSpellData"/>, the weenie's MaximumVelocity; ACE's <c>GetProjectileSpeed</c>,
     /// WorldObject_Magic.cs:1898 @95ef426d), then <see cref="BoltWaitSeconds"/>. Live m6r7h 10:32:19.368 a Frost Bolt created for Gout 35.7 m off killed it at 10:32:21.601 (2.2 s on), after the 2 s wait had called it a
     /// bolt that came to nothing; 65.4 m takes 4.4 s. A spell with no projectile row waits the bound alone.
+    /// Cap a missing projectile's wait like a tracked bolt. A distance sentinel must never stall the fight.
     /// </summary>
     /// <param name="spellId">The bolt's spell.</param>
     /// <param name="metres">The distance to the target when the bolt was made.</param>
     internal static double BoltWaitFor(uint spellId, double metres) =>
-        WarSpellData.TryGet(spellId, out var row) && row.SpeedMetresPerSecond > 0 && metres > 0 ? (metres / row.SpeedMetresPerSecond) + BoltWaitSeconds : BoltWaitSeconds;
+        WarSpellData.TryGet(spellId, out var row) && row.SpeedMetresPerSecond > 0 && metres > 0
+            ? Math.Min((metres / row.SpeedMetresPerSecond) + BoltWaitSeconds, FightScenario.HitWaitMaxSeconds)
+            : BoltWaitSeconds;
 
     /// <summary>
     /// M6 14 bolt wait: after the bolt's damage or resist line, the seconds the kill notice is given to follow it (ACE sends the death's motion and the kill text in the same tick as the killing blow's damage line or the next; Lifestone's own
