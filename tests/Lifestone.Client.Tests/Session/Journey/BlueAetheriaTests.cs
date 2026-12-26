@@ -92,6 +92,39 @@ public sealed class BlueAetheriaTests
     }
 
     [Fact]
+    public void A_Gotrok_covering_the_west_bend_does_not_end_the_quest_or_skip_the_portal()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(0x2E43000C, new(33, 80, 7.5f));
+        foreach (var f in QuestRun.BlueFields) _flags.Add(f.Stamp);
+        var blocked = 0;
+        var passedRidge = false;
+        var portal = 0;
+        _rig.Travel.Refuse = request =>
+        {
+            var cell = request.Destination.Location.Position.CellId;
+            if (cell == 0x24430036)
+            {
+                blocked++;
+                return "travel:run:blocked: plan 2 rung 0: no path: goal-scarred (creature walls: 1: 0x800022EB 25.8 m)";
+            }
+            if (cell == 0x2444002E) passedRidge = true;
+            if (cell == 0x2545002E)
+            {
+                portal++;
+                return "travel:run:blocked: no path: goal-scarred";
+            }
+            return null;
+        };
+        var run = Run();
+        Assert.Equal(1, blocked);
+        Assert.True(passedRidge);
+        Assert.Equal(2, portal); // The actual portal remains mandatory, with normal step-away recovery.
+        Assert.False(run.QuestDone);
+        Assert.DoesNotContain(QuestRun.BlueCenter.Stamp, _flags);
+    }
+
+    [Fact]
     public void A_restart_after_three_fields_visits_only_the_last_direction_and_center()
     {
         _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
@@ -322,6 +355,30 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
             }
             start = stop.Cell;
             origin = stop.Point!.Value;
+        }
+    }
+
+    [RequiresDatsFact]
+    public void The_west_ridge_remains_reachable_from_the_stop_when_a_Gotrok_covers_the_bend()
+    {
+        var map = new NavMap();
+        var collision = new LandblockCollisionBuilder(fixture.Dats);
+        foreach (var x in new byte[] { 0x24, 0x25 })
+        foreach (var y in new byte[] { 0x43, 0x44 })
+            map.Attach(NavTileBuilder.Build(collision.Build(new LandblockCoord(x, y))));
+        var scars = new NavScars();
+        var bend = QuestRun.RimApproach[^2];
+        var covered = new NavPoint(bend.Cell & 0xFFFF0000u, bend.Point!.Value);
+        scars.Add(covered, 25.8f, TimeSpan.FromHours(1));
+        var origin = new Vector3(23.5f, 100.87f, 0);
+        var previous = new NavPoint(0x25430000, origin).Global;
+        foreach (var point in Walk(0x25430005, origin, QuestRun.RimApproach[^1], map, scars).Waypoints)
+        {
+            var next = new NavPoint(point.At.CellId, point.At.Origin).Global;
+            var leg = next - previous;
+            var t = leg.LengthSquared() == 0 ? 0 : Math.Clamp(Vector2.Dot(covered.Global - previous, leg) / leg.LengthSquared(), 0, 1);
+            Assert.True(Vector2.Distance(previous + t * leg, covered.Global) >= 25.8f);
+            previous = next;
         }
     }
 

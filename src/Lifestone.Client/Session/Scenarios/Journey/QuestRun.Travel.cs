@@ -37,14 +37,14 @@ public sealed partial class QuestRun
             foreach (var h in leg) yield return h;
     }
 
-    private IEnumerable<ActionHandle?> WalkToPlace(QuestPlace spot, float range = 3, Func<bool>? arrived = null, uint? target = null)
+    private IEnumerable<ActionHandle?> WalkToPlace(QuestPlace spot, float range = 3, Func<bool>? arrived = null, uint? target = null, bool via = false)
     {
         LastPlace = spot;
         var walk = new TravelRequest(Destination(spot.Name, spot.Cell, spot.Point!.Value), TravelPurpose.Cell, Range: range)
         {
             InteractionTarget = target is { } id ? (id, null) : null
         };
-        foreach (var h in WalkWithRecovery(walk, spot.Name, portalArrived: arrived)) yield return h;
+        foreach (var h in WalkWithRecovery(walk, spot.Name, portalArrived: arrived, via: via)) yield return h;
     }
 
     private IEnumerable<ActionHandle?> Through(uint portal, QuestPlace? entrance = null, uint drop = 0)

@@ -126,7 +126,7 @@ public sealed partial class QuestRun
             foreach (var h in BluePortal(7210, 0x02AA)) yield return h;
         if (Here().CellId >> 16 != 0x2545)
             foreach (var bend in RimApproach)
-                foreach (var h in WalkToPlace(bend, 5)) yield return h;
+                foreach (var h in WalkToPlace(bend, 5, via: true)) yield return h;
         foreach (var h in BluePortal(42711, 0x2545)) yield return h;
         if (!InUpperFacility() || Vector3.Distance(Here().Origin, new(50, 0, 23.5124f)) > 6)
             Stop("blue:arrival", $"Expected the Upper Level entrance after the portal, got {Here()}");

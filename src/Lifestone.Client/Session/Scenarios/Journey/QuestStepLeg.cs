@@ -965,9 +965,12 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="targetMetres">How far the step's person stands from her now, null when unseen or when the step has none. Long round 4: the go to Worcer aimed at his own standing point, and his body stopped her 2.1 m short, three plans running:
     /// a refused walk that left her within <see cref="UseReachMetres"/> of the person is in reach (the give that follows lets the server's move-to walk the rest), not a failed step.</param>
     /// <param name="portalArrived">For an approach to a portal, checks the expected landing after a server move.</param>
-    protected IEnumerable<ActionHandle?> WalkWithRecovery(TravelRequest request, string what, Func<double?>? targetMetres = null, Func<bool>? portalArrived = null)
+    /// <param name="via">An intermediate bend only. If its exact point is unsafe, plan the next leg from here.</param>
+    protected IEnumerable<ActionHandle?> WalkWithRecovery(TravelRequest request, string what, Func<double?>? targetMetres = null, Func<bool>? portalArrived = null, bool via = false)
     {
-        foreach (var h in TravelFightingBack(request, what, optional: true)) { yield return h; }
+        var skipped = false;
+        foreach (var h in TravelFightingBack(request, what, optional: true, onScarredBend: via ? () => skipped = true : null)) { yield return h; }
+        if (skipped) yield break;
 
         if (LastTravelFailure is { } firstFailure && LandingPending(firstFailure))
         {
@@ -1050,7 +1053,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="what">The walk in words (logged).</param>
     /// <param name="optional">As <see cref="StationLeg.TravelTo"/>.</param>
     /// <param name="finished">Only for detours. A live attacker still gets the walk's defence first.</param>
-    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false, Func<bool>? finished = null)
+    /// <param name="onScarredBend">Let a route bypass a covered intermediate point without entering its exclusion zone.</param>
+    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false, Func<bool>? finished = null, Action? onScarredBend = null)
     {
         if (!WalksFightBack)
         {
@@ -1089,6 +1093,16 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     fights++;
                     lane++;
                     continue;
+                }
+
+                // A roaming creature can cover the exact bend even when the next destination
+                // has a safe approach. The next leg still plans against all live creature walls.
+                if (onScarredBend is not null && TravelInterrupted is null &&
+                    LastTravelFailure?.Contains("no path: goal-scarred", StringComparison.Ordinal) == true && LiveAttacker() == 0)
+                {
+                    Log($"travel to {what}: the bend is covered, planning to the next destination from here");
+                    onScarredBend();
+                    yield break;
                 }
 
                 if (TravelInterrupted is null && LastTravelFailure is { } walledIn && Wake.DeadlyNoWay(walledIn, $"the quest walk to {what}") is { } walled)
