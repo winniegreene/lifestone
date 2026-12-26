@@ -173,6 +173,16 @@ public sealed class BlueAetheriaTests
     }
 
     [Fact]
+    public void The_wisp_approach_uses_the_same_health_check_before_the_portal()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(0x2545002E, new(128.639f, 127.129f, 0.005f));
+        _rig.Caster.SetHealth(100);
+        Assert.Equal("blue:health", Run().FailName);
+        Assert.DoesNotContain($"use:{Aligned:X8}", _rig.Events);
+    }
+
+    [Fact]
     public void A_low_health_mage_without_a_heal_stays_out_of_the_next_group()
     {
         _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");

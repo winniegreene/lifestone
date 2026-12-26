@@ -127,6 +127,7 @@ public sealed partial class QuestRun
         if (Here().CellId >> 16 != 0x2545)
             foreach (var bend in RimApproach)
                 foreach (var h in WalkToPlace(bend, 5, via: true)) yield return h;
+        foreach (var h in PrepareBlueGroup()) yield return h;
         foreach (var h in BluePortal(42711, 0x2545)) yield return h;
         if (!InUpperFacility() || Vector3.Distance(Here().Origin, new(50, 0, 23.5124f)) > 6)
             Stop("blue:arrival", $"Expected the Upper Level entrance after the portal, got {Here()}");
@@ -136,7 +137,9 @@ public sealed partial class QuestRun
     // field's recovery. Check again before continuing from that fight.
     protected override IEnumerable<ActionHandle?> AfterWalkFight() => _quest.Key switch
     {
-        MageMilestones.Blue when InUpperFacility() => PrepareBlueGroup(),
+        // The Chaos Wisps outside the Upper Level can land two VI bolts before
+        // the next cast. Restore health after every group on the way in too.
+        MageMilestones.Blue => PrepareBlueGroup(),
         MageMilestones.Yellow when InMiddleFacility() => PrepareYellowGroup(),
         _ => []
     };
