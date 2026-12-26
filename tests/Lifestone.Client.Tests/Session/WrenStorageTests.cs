@@ -51,22 +51,18 @@ public sealed class WrenStorageTests
     }
 
     [Theory]
-    [InlineData(31823, 16, 6, 1, 0, 0, 0, true)]
-    [InlineData(31821, 4, 5, 1, 0, 0, 0, true)]
-    [InlineData(29260, 4, 5, 3, 0, 0, 0, true)]
+    [InlineData(31823, 16, 6, 9, 10, 8, 1, false)]
+    [InlineData(31821, 4, 5, 4, 0, 0, 0, true)]
+    [InlineData(29260, 4, 5, 3, 10, 8, 1, false)]
     [InlineData(37225, 4, 5, 7, 0, 0, 0, true)]
     [InlineData(37225, 4, 5, 6, 0, 0, 0, false)]
     [InlineData(31821, 16, 5, 4, 8, 6, 0, false)]
     [InlineData(31823, 4, 5, 4, 8, 6, 0, false)]
     [InlineData(29262, 16, 1, 0, 8, 6, 1, false)]
-    [InlineData(29262, 16, 7, 3, 7, 5, 0, true)]
-    [InlineData(31823, 16, 7, 2, 7, 6, 0, false)]
-    [InlineData(31823, 16, 8, 2, 8, 6, 0, true)]
-    [InlineData(31823, 16, 8, 2, 7, 6, 1, true)]
-    [InlineData(31823, 16, 9, 6, 10, 8, 1, false)]
-    [InlineData(37220, 16, 10, 7, 8, 6, 0, true)]
+    [InlineData(29262, 16, 5, 4, 7, 5, 0, true)]
+    [InlineData(37220, 16, 5, 7, 8, 6, 0, true)]
     [InlineData(37220, 16, 1, 6, 10, 8, 1, false)]
-    [InlineData(2472, 0, 5, 0, 10, 8, 0, true)]
+    [InlineData(2472, 0, 5, 0, 10, 8, 0, false)]
     [InlineData(2472, 0, 6, 0, 10, 8, 0, false)]
     [InlineData(2472, 32, 2, 0, 10, 8, 0, false)]
     [InlineData(12748, 0, 2, 0, 10, 8, 0, false)]
@@ -76,14 +72,14 @@ public sealed class WrenStorageTests
     }
 
     [Fact]
-    public void Blunt_spares_can_displace_fire_even_when_the_fire_shortlist_is_full()
+    public void Each_element_has_three_slots_even_when_the_other_is_empty()
     {
         var fire = Enumerable.Range(1, 10).Select(i => WrenCasters.Rate((uint)i, 31823, 16, 3, 8, 8, 6, 1)!);
-        var blunt = Enumerable.Range(11, 10).Select(i => WrenCasters.Rate((uint)i, 31821, 4, 5, 2, 2, 1, 0)!);
+        var blunt = Enumerable.Range(11, 10).Select(i => WrenCasters.Rate((uint)i, 31821, 4, 5, 4, 2, 1, 0)!);
         var mixed = WrenCasters.Best(fire.Concat(blunt));
-        Assert.Equal(10, mixed.Count);
-        Assert.Equal(5, mixed.Count(c => c.Element == WrenCasters.Bludgeon));
-        Assert.Equal(9, WrenCasters.Best(fire.Append(blunt.First())).Count(c => c.Element == WrenCasters.Fire));
+        Assert.Equal(6, mixed.Count);
+        Assert.Equal(3, mixed.Count(c => c.Element == WrenCasters.Bludgeon));
+        Assert.Equal(3, WrenCasters.Best(fire.Append(blunt.First())).Count(c => c.Element == WrenCasters.Fire));
         Assert.Equal(mixed, WrenCasters.Best(blunt.Concat(fire)));
     }
 
@@ -100,7 +96,7 @@ public sealed class WrenStorageTests
     }
 
     [Fact]
-    public void Only_the_best_ten_distinct_casters_go_into_the_sixth_pack_in_score_order()
+    public void Only_the_best_three_distinct_fire_casters_go_into_the_sixth_pack_in_score_order()
     {
         var rig = new VendorRig();
         for (var i = 0; i < 5; i++) Pack(rig);
@@ -110,21 +106,21 @@ public sealed class WrenStorageTests
             var id = rig.NextGuid();
             rig.Arrive(id, "Fire Baton", 31823, 32768, 1);
             rig.Put(id);
-            roster.Add(WrenCasters.Rate(id, 31823, 16, 5, i, 8, 6, 0)!);
+            roster.Add(WrenCasters.Rate(id, 31823, 16, 5, 4, i, 6, 0)!);
         }
         rig.Tick();
         var state = rig.State;
         Assert.Null(WrenCasters.File(state, roster));
         Pack(rig);
         var sixth = PackLayout.SidePacks(state)[5].Guid;
-        var expected = roster.Skip(2).Reverse().Select(c => c.Id).ToList();
+        var expected = roster.Skip(9).Reverse().Select(c => c.Id).ToList();
         roster.Add(roster[^1]);
         Assert.Equal(expected, WrenCasters.Best(roster).Select(c => c.Id));
         var inv = state.Self.Inventory;
         var moves = 0;
         while (WrenCasters.File(state, roster) is { } move)
         {
-            Assert.True(++moves <= 10);
+            Assert.True(++moves <= 3);
             Assert.Equal(sixth, move.Container);
             inv.PutInContainer(move.Item, 0, move.Container, (int)move.Slot);
         }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
@@ -42,12 +43,108 @@ public sealed class WrenWorkshopTests : IDisposable
 
     private static readonly WrenGreen Order = new(1, 2, 101, 31823, 6, 4, 201, 202, 0.99899, 0.99737);
 
+    private static VendorRig PairedMage()
+    {
+        var rig = new VendorRig();
+        rig.State.Self.Name = "Qwinnie";
+        rig.State.Self.Qualities.Ints[PlayerQualities.LevelProperty] = 106;
+        return rig;
+    }
+
+    private static uint FireBaton(VendorRig rig, int bonus, bool imbued = false)
+    {
+        var id = rig.NextGuid();
+        rig.Arrive(id, "Fire Baton", 31823, SelfEquipJudge.CasterType, 1);
+        rig.Put(id);
+        rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id, new AceAppraisal
+        {
+            Success = true,
+            Ints = new Dictionary<uint, int> { [45] = 16, [105] = 4, [179] = imbued ? 512 : 0 },
+            Floats = new Dictionary<uint, double> { [AppraisalIds.ElementalDamageMod] = 1 + bonus / 100.0 }
+        }));
+        rig.Tick();
+        return id;
+    }
+
+    [Fact]
+    public void A_short_roster_does_not_protect_every_caster_in_the_sale()
+    {
+        var rig = PairedMage();
+        var state = rig.State;
+        var stored = WrenCasters.Rate(101, 31823, 16, 1, 9, 8, 7, 0)!;
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { stored }));
+        var held = Enumerable.Range(1, 45).Select(i => FireBaton(rig, i < 44 ? 4 : 6)).ToArray();
+        var book = SaleDesk.For(state).BookOn(GroundCatalog.Get("tusker-armory"));
+        Assert.Equal(held[^2..], held.Where(id => state.Objects.TryGet(id, out var item) && book.FireReserve(item)).ToArray());
+        var find = WrenCasters.Rate(102, 31823, 16, 2, 7, 0, 0, 0)!;
+        Assert.Equal(new[] { stored.Id, find.Id, held[^2] }, WrenCasters.Shortlist(state, [find]).Select(c => c.Id));
+        _desk.Publish(WrenCasters.Attempt(VendorRig.Player, find.Id), "started");
+        Assert.DoesNotContain(WrenCasters.Shortlist(state, [find]), c => c.Id == find.Id);
+    }
+
+    [Fact]
+    public void A_workshop_only_pick_can_lose_its_place_at_sale()
+    {
+        MageLootItem Pick(uint id, string why) => new(id, "Baton", SelfEquipJudge.CasterType, 100, 1, KeepAside: why);
+        var plan = new MageLootRules().Plan("Corpse of Tusker", "Qwinnie",
+            [Pick(1, MageLootRules.FireReserve), Pick(2, MageLootRules.BludgeonReserve), Pick(3, "cantrip")],
+            burden: 0, capacity: 20000, freeSlots: 50);
+        Assert.Equal(3, plan.Kept.Count);
+        Assert.Equal(3u, Assert.Single(plan.KeptAsideGuids));
+    }
+
+    [Fact]
+    public void Obsolete_casters_stay_registered_until_each_return_is_confirmed()
+    {
+        var rig = PairedMage();
+        var old = new WrenCasters.Candidate(101, 31823, 8, 2, 9, 8, 0, 2000);
+        var other = old with { Id = 102, Work = 5 };
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { old, other }));
+        _desk.Publish("caster-pack", "2");
+        using var visit = WrenCasters.Deposit(new J3aView(rig.R), 2, GroundCatalog.Get("tusker-armory")).GetEnumerator();
+        Assert.True(visit.MoveNext());
+        Assert.Equal($"{VendorRig.Player} 101 return", _desk.Read("job"));
+        Assert.Equal(2, WrenCasters.Roster().Count);
+        rig.Arrive(101, "Fire Baton", 31823, SelfEquipJudge.CasterType, 1);
+        rig.Put(101);
+        rig.Tick();
+        Assert.True(visit.MoveNext());
+        Assert.Equal($"{VendorRig.Player} 102 return", _desk.Read("job"));
+        rig.Tick(11);
+        Assert.False(visit.MoveNext());
+        Assert.Equal(other, Assert.Single(WrenCasters.Roster()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Peridot_beats_a_duplicate_rend_but_leaves_first_coverage_first(bool alreadyRends)
+    {
+        var rig = PairedMage();
+        FireBaton(rig, 6, alreadyRends);
+        var next = WrenCasters.Rate(101, 31823, 16, 4, 7, 9, 7, 0)!;
+        _desk.Publish("casters", JsonSerializer.Serialize(new[] { next }));
+        _desk.Publish("fire-next", "101");
+        var id = rig.NextGuid();
+        rig.Own(id, "Bracers", VendorRig.ArmorType, 1);
+        rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, id,
+            new AceAppraisal { Success = true, Ints = new Dictionary<uint, int> { [AppraisalIds.ArmorLevel] = 20, [AppraisalIds.Workmanship] = 5 } }));
+        rig.Tick();
+        var piece = new OwnedArmour(new GearCandidate(id, "Bracers", VendorRig.ArmorType, 1, 1, 1, null), ArmourPlace.Pack);
+        GearKeepMemory.For(rig.State).Plan = new GearKeepPlan(
+            [new GearKeepPiece(piece, true, GearKeepReason.Spare, 1, "", GearLetGo.Worth, 1, "spare") { Peridot = new("now", 2, 5) }], "", [], report: false);
+        _desk.Publish("offer", "spare 369 7.05");
+        using var visit = WrenWorkshop.Service(new J3aView(rig.R), VendorRig.Thelnoth, true).GetEnumerator();
+        Assert.True(visit.MoveNext());
+        Assert.Equal(alreadyRends ? $"{VendorRig.Player} {id} spare" : $"{VendorRig.Player} 101 fire", _desk.Read("job"));
+    }
+
     [Fact]
     public void A_new_white_sapphire_delivery_can_get_its_offer_before_a_fire_job_wins_the_visit()
     {
         var rig = new VendorRig();
         var session = new J3aView(rig.R);
-        var blunt = WrenCasters.Rate(101, 29260, 4, 3, 3, 9, 7, 0)!;
+        var blunt = WrenCasters.Rate(101, 29260, 4, 3, 4, 9, 7, 0)!;
         var fire = WrenCasters.Rate(102, 31823, 16, 4, 7, 9, 7, 0)!;
         _desk.Publish("casters", System.Text.Json.JsonSerializer.Serialize(new[] { blunt, fire }));
         _desk.Publish("fire-next", "102");
@@ -88,7 +185,7 @@ public sealed class WrenWorkshopTests : IDisposable
     public void Blunt_offers_need_a_blunt_backup_and_never_hijack_a_fire_job()
     {
         var rig = new VendorRig();
-        var blunt = WrenCasters.Rate(101, 31821, 4, 5, 3, 6, 7, 0)!;
+        var blunt = WrenCasters.Rate(101, 31821, 4, 5, 4, 6, 7, 0)!;
         var fire = WrenCasters.Rate(102, 31823, 16, 5, 6, 8, 6, 1)!;
         _desk.Publish("casters", System.Text.Json.JsonSerializer.Serialize(new[] { blunt, fire }));
         _desk.Publish("bludgeon-next", "101");
@@ -491,7 +588,9 @@ public sealed class WrenWorkshopTests : IDisposable
         Assert.Equal(1u, WrenWorkshop.BestSpare(pool, "spare 550 7.05", p => p.Guid != 2, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 0", _ => true, null));
         Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare", _ => true, null));
-        Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 7", _ => false, null));
+        var notes = new List<string>();
+        Assert.Equal(0u, WrenWorkshop.BestSpare(pool, "spare 369 7", _ => false, notes.Add));
+        Assert.Contains("4 kept spares, 2 projected outfit upgrades", Assert.Single(notes));
     }
 
     [Fact]

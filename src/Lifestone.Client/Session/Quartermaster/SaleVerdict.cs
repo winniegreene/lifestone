@@ -238,6 +238,7 @@ public sealed record SaleContext
                 saleBurden,
                 (guid, item) => !book.Memory.KeptAside.Contains(guid) && book.OrderKept(item.Weenie.WeenieClassId) is null && !book.OrderPinned(guid) && SaleVerdict.Unsellable(guid, item, noCasters) is null); // a kept or pinned drink is no surplus: the trip skips its cut too
         });
+        var reserve = new Lazy<HashSet<uint>>(() => Scenarios.WrenCasters.Shortlist(state).Select(c => c.Id).ToHashSet());
         plain = new SaleContext
         {
             Ground = ground,
@@ -246,7 +247,8 @@ public sealed record SaleContext
             SpellName = id => spells.TryGetValue(id, out var info) ? info.Name : null,
             Cantrips = CantripJudge.Of(state),
             CasterNeed = guid => keeps.Value.Casters(guid),
-            FireReserve = item => Scenarios.WrenCasters.Held(state, item),
+            FireReserve = item => (item.ItemType & SelfEquipJudge.CasterType) != 0 &&
+                Scenarios.WrenCasters.Active(state) && reserve.Value.Contains(item.Guid),
             CombatCloak = item => state.Policy.WarLadder && GrowingEquipment.KeepsCloak(state, item),
             WorkArmor = item => Scenarios.WrenArmor.Held(state, item),
             StoneKept = guid => keeps.Value.Stones(guid),

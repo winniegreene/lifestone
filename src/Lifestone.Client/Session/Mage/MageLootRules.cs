@@ -317,6 +317,8 @@ public sealed class MageLootRules
     internal List<MageLootItem> ReadCorpse(GameState state, ContainerView view, Func<SelfEquipJudge> judge, Action<WorldObject, Appraisal?, CantripJudge>? note = null)
     {
         var items = new List<MageLootItem>(view.Entries.Count);
+        var finds = new List<Scenarios.WrenCasters.Candidate>();
+        var reserve = Scenarios.WrenCasters.Active(state);
         var cantrips = CantripJudge.Of(state);
         var skills = new QualitiesSkills(state.Self.Qualities);
         SelfEquipJudge? wear = null;
@@ -337,9 +339,8 @@ public sealed class MageLootRules
                     else if (GrowingEquipment.KeepsCloak(state, item))
                         loot = loot with { KeepAside = "combat cloak", Look = true };
                 }
-                if (!loot.Held && Scenarios.WrenCasters.Wanted(state, item, read))
-                    loot = loot with { KeepAside = loot.KeepAside ?? (read?.Int(SelfEquipJudge.DamageTypeInt) == Scenarios.WrenCasters.Bludgeon
-                        ? "Wren: Bludgeon Rending" : "Wren: Fire Rending"), Look = true };
+                if (reserve && !loot.Held && Scenarios.WrenCasters.Read(state, item, read) is { } candidate)
+                    finds.Add(candidate);
                 if (!loot.Held && read != null && Scenarios.WrenArmor.Wanted(state, item, read))
                     loot = Scenarios.WrenArmor.Mark(loot, read);
                 items.Add(loot);
@@ -347,8 +348,22 @@ public sealed class MageLootRules
             }
         }
 
+        if (finds.Count > 0)
+        {
+            var winners = Scenarios.WrenCasters.Shortlist(state, finds).ToDictionary(c => c.Id);
+            for (var i = 0; i < items.Count; i++)
+            {
+                var loot = items[i];
+                if (loot.Held || !winners.TryGetValue(loot.Guid, out var pick)) continue;
+                var reason = pick.Element == Scenarios.WrenCasters.Bludgeon ? BludgeonReserve : FireReserve;
+                items[i] = loot with { KeepAside = loot.KeepAside ?? reason, Look = true };
+            }
+        }
         return WithPackMarks(items, state);
     }
+
+    internal const string BludgeonReserve = "Wren: Bludgeon Rending";
+    internal const string FireReserve = "Wren: Fire Rending";
 
     /// <summary>A rule.</summary>
     /// <param name="thresholds">The thresholds, or null for the defaults.</param>
@@ -1611,8 +1626,9 @@ public sealed class MageLootPlan : LootRules
 
     public IEnumerable<uint> WorthALookGuids => Kept.Where(g => VerdictOf(g) == MageLootVerdict.KeepAside && Items.Any(i => i.Guid == g && i.Look));
 
-    /// <summary>M6 14 (<c>m6-lore-cantrips</c>): the guids of every item the plan keeps aside (<see cref="MageLootVerdict.KeepAside"/>: the rule's matches, the scrolls kept and the quests' wants), in the order they are taken: what the sale never offers.</summary>
-    public IEnumerable<uint> KeptAsideGuids => Kept.Where(g => VerdictOf(g) == MageLootVerdict.KeepAside);
+    /// <summary>Permanent sale holds. Wren-only picks compete again at sale after later finds.</summary>
+    public IEnumerable<uint> KeptAsideGuids => Kept.Where(g => VerdictOf(g) == MageLootVerdict.KeepAside &&
+        !Items.Any(i => i.Guid == g && i.KeepAside is MageLootRules.FireReserve or MageLootRules.BludgeonReserve));
 
     /// <summary>
     /// M5 7 F30: one line per item the keep-aside rule matched, whether the plan takes it or not: <c>loot: worth a look: '&lt;name&gt;' 0x&lt;guid&gt; (&lt;bonus or cantrips&gt;)</c>, with <c>; left: &lt;why&gt;</c> when a full pack or the load line stops it.
