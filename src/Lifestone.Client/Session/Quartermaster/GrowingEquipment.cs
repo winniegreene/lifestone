@@ -62,6 +62,69 @@ public static class GrowingEquipment
 
     internal static bool YellowUnlocked(GameState state) => SigilUnlocked(state, YellowSlot);
 
+    internal const int SigilSpares = 2;
+    internal const int ReviewBatch = 1 + SigilSpares;
+
+    internal static IEnumerable<WorldObject> PackedSigils(GameState state, uint slot)
+    {
+        var held = new List<uint>();
+        GearInventory.Collect(state, held);
+        foreach (var guid in held.Distinct())
+        {
+            if (state.Self.Inventory.Find(guid).Kind is InventoryPlaceKind.MainPack or InventoryPlaceKind.InSidePack
+                && state.Objects.TryGet(guid, out var item) && SigilSlotFor(item.Weenie.WeenieClassId) == slot)
+                yield return item;
+        }
+    }
+
+    // Before unlock, collect one starter set. Afterwards, a bounded batch of unknown
+    // rolls can challenge the worn sigil and its spares at the next gear review.
+    internal static int ReviewRoom(GameState state, uint slot)
+    {
+        var packed = PackedSigils(state, slot);
+        var pending = SigilUnlocked(state, slot) && Incumbent(state, slot).Guid != 0
+            ? packed.Count(o => o.Weenie.ValidLocations != slot || o.Name != "Aetheria")
+            : packed.Count();
+        return Math.Max(0, ReviewBatch - pending);
+    }
+
+    // A sale may release only verified, wearable rolls of a colour with a confirmed
+    // and appraised incumbent. Coalesced items and incomplete reads stay protected.
+    internal static HashSet<uint> SigilSurplus(GameState state)
+    {
+        var surplus = new HashSet<uint>();
+        foreach (var slot in new[] { BlueSlot, YellowSlot })
+        {
+            var worn = Incumbent(state, slot);
+            if (!SigilUnlocked(state, slot) || worn.Guid == 0
+                || !state.Objects.TryGet(worn.Guid, out var live) || SigilSlotFor(live.Weenie.WeenieClassId) != slot
+                || Candidate(state, worn.Guid) is not { } candidate || Read(candidate) is null)
+                continue;
+
+            var pieces = new List<Piece>();
+            foreach (var item in PackedSigils(state, slot))
+            {
+                if (item.Guid == worn.Guid || item.Name != "Aetheria" || item.Weenie.ValidLocations != slot
+                    || Candidate(state, item.Guid) is not { } c || Read(c) is not { } piece)
+                    continue;
+                pieces.Add(piece);
+            }
+
+            if (pieces.Count <= SigilSpares) continue;
+            var upgrade = Best(state, slot)?.Item.Guid;
+            foreach (var piece in Ranked(pieces, upgrade).Skip(SigilSpares))
+                surplus.Add(piece.Item.Guid);
+        }
+        return surplus;
+    }
+
+    private static IOrderedEnumerable<Piece> Ranked(IEnumerable<Piece> pieces, uint? upgrade = null) => pieces
+        .OrderByDescending(p => p.Item.Guid == upgrade)
+        .ThenByDescending(p => p.Current)
+        .ThenByDescending(p => p.Potential)
+        .ThenByDescending(p => p.Growth.TotalXp)
+        .ThenBy(p => p.Item.Guid);
+
     /// <summary>True for a cloak worth reading or protecting as an eligible or future mage upgrade.</summary>
     public static bool KeepsCloak(GameState state, WorldObject item)
     {
@@ -207,7 +270,7 @@ public static class GrowingEquipment
         var guids = new List<uint>();
         GearInventory.Collect(state, guids);
         var failed = FailedWields.GetOrCreateValue(state);
-        return guids.Where(g => g != worn.Guid && !failed.Contains(g) && state.Self.Inventory.Find(g).Kind is InventoryPlaceKind.MainPack or InventoryPlaceKind.InSidePack)
+        var choices = guids.Where(g => g != worn.Guid && !failed.Contains(g) && state.Self.Inventory.Find(g).Kind is InventoryPlaceKind.MainPack or InventoryPlaceKind.InSidePack)
             .Select(g => Candidate(state, g))
             .Where(c => c?.ValidLocations == slot && (slot == CloakSlot || state.Objects.TryGet(c.Guid, out var o) && SigilSlotFor(o.Weenie.WeenieClassId) == slot))
             .Select(c => Read(c!))
@@ -215,12 +278,8 @@ public static class GrowingEquipment
             .Where(p => !p.Ring && p.Potential > 0 && (old is null || Beats(p, old))
                 && (!linkedSigilSet || p.Set == old!.Set)
                 && (slot != CloakSlot || skills.Level >= p.Growth.Cap * 30)
-                && Eligible(p.Item.Appraisal!, skills, old))
-            .OrderByDescending(p => p.Current)
-            .ThenByDescending(p => p.Potential)
-            .ThenByDescending(p => p.Growth.TotalXp)
-            .ThenBy(p => p.Item.Guid)
-            .FirstOrDefault();
+                && Eligible(p.Item.Appraisal!, skills, old));
+        return Ranked(choices).FirstOrDefault();
     }
 
     private static bool Eligible(Appraisal appraisal, IGearSkills skills, Piece? old) =>

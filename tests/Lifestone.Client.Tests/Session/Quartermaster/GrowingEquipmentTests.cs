@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Tests.Session.Fighter;
@@ -101,6 +102,65 @@ public sealed class GrowingEquipmentTests
     }
 
     [Fact]
+    public void A_full_blue_backlog_sells_only_reviewed_extras_after_wield_in_either_pack()
+    {
+        var rig = new WorldActionRig();
+        var state = rig.H.State;
+        state.Policy = Policies.ModelClimber();
+        Stage(rig, Old, 42635, Blue, Read(Old, 35, 2, proc: 5206));
+        Stage(rig, Higher, 42635, Blue, Read(Higher, 36, 2, proc: 5206));
+        Stage(rig, Lower, 42635, Blue, Read(Lower, 35, 2, proc: 5204));
+        Stage(rig, Unread, 42635, Blue, null);
+        Stage(rig, Ring, 42635, 0, null);
+        var extras = Enumerable.Range(0, 58).Select(i => 0x80007100u + (uint)i).ToArray();
+        foreach (var id in extras) Stage(rig, id, 42635, Blue, Read(id, 37, 1, proc: 5205));
+        rig.Describe([new(Higher, 0), new(Lower, 0), new(Unread, 0), new(Ring, 0),
+            ..extras.Select(g => new ContentDesc(g, 0))], [new EquippedDesc(Old, Blue, 0)]);
+        rig.PrivateInt(25, 110);
+        Assert.Empty(GrowingEquipment.SigilSurplus(state));
+        Assert.Equal(0, GrowingEquipment.ReviewRoom(state, Blue));
+        rig.PrivateInt(322, 1);
+        Assert.Equal(2, GrowingEquipment.ReviewRoom(state, Blue));
+        Assert.Equal(3, GrowingEquipment.ReviewRoom(state, GrowingEquipment.YellowSlot));
+        Assert.True(GrowingEquipment.SigilSurplus(state).SetEquals(extras));
+        var book = SaleContext.For(state, GroundCatalog.Get("tusker-armory"), "Qwinnie",
+            new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        foreach (var guid in new[] { Old, Higher, Lower, Ring, Unread })
+            Assert.Equal(PackAction.Keep, SaleVerdict.Of(guid, Object(state, guid), false, book).Action);
+        var extra = Object(state, extras[0]);
+        Assert.DoesNotContain(CantripRoom.SellLoot(state, book), loot => loot.Guid == extra.Guid);
+        Assert.Equal(PackAction.Sell, SaleVerdict.Of(extra.Guid, extra, false, book).Action);
+        Assert.Equal(PackAction.Sell, SaleVerdict.Of(extra.Guid, extra, true, book).Action);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(extra.Guid, extra, true, book with { OrderPinned = _ => true }).Action);
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(extra.Guid, extra, false, book with { OrderKept = _ => "keep" }).Action);
+    }
+
+    [Fact]
+    public void No_sigil_sale_before_a_confirmed_equipment_review_even_with_more_than_two_spares()
+    {
+        var rig = new WorldActionRig();
+        foreach (var id in new[] { Higher, Lower, Ring })
+            Stage(rig, id, 42635, Blue, Read(id, 35, 2, proc: 5206));
+        Stage(rig, Old, 42635, Blue, null);
+        rig.Describe([new(Higher, 0), new(Lower, 0), new(Ring, 0)], []);
+        rig.PrivateInt(25, 110);
+        rig.PrivateInt(322, 1);
+        Assert.Empty(GrowingEquipment.SigilSurplus(rig.H.State));
+        rig.Describe([new(Higher, 0), new(Lower, 0), new(Ring, 0)], [new EquippedDesc(Old, Blue, 0)]);
+        Assert.Empty(GrowingEquipment.SigilSurplus(rig.H.State));
+    }
+
+    [Fact]
+    public void A_sigil_past_the_review_limit_cannot_reenter_on_quest_protection_or_coin_value()
+    {
+        var piece = new MageLootItem(Higher, "Coalesced Aetheria", 0x800, 10000, 50, KeepAside: "mage quest or growing equipment",
+            Wcid: 42635) { SigilReviewFull = true };
+        var plan = new MageLootRules().Plan("Corpse", "mage", [piece], 0, 50000, 50);
+        Assert.Equal(MageLootVerdict.SigilReviewFull, plan.VerdictOf(Higher));
+        Assert.Empty(plan.Kept);
+    }
+
+    [Fact]
     public void An_unread_incumbent_is_never_removed_for_a_known_candidate()
     {
         var rig = new WorldActionRig();
@@ -178,7 +238,9 @@ public sealed class GrowingEquipmentTests
 
     private static void Stage(WorldActionRig rig, uint guid, uint wcid, uint slot, IdentifyResponseMsg? read)
     {
-        var instance = LootRulesTests.Item(4, 1000, guid: guid, wcid: wcid);
+        var sigil = GrowingEquipment.SigilSlotFor(wcid) != 0;
+        var instance = LootRulesTests.Item(sigil ? 0x800u : 4u, 1000, guid: guid, wcid: wcid,
+            name: sigil ? (slot == 0 ? "Coalesced Aetheria" : "Aetheria") : "Thing");
         var weenie = instance.Weenie with
         {
             Header = instance.Weenie.Header | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Container,

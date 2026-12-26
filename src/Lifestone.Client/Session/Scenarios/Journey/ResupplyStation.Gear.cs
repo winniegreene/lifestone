@@ -18,6 +18,53 @@ public sealed partial class ResupplyRun
     /// <summary>The most appraisals the gear phase asks for in one visit.</summary>
     public const int GearAppraisalCap = 40;
 
+    // Run before the ordinary gear pass. A backlog can exceed its 40-item cap.
+    // Only a verified, unlocked colour is eligible, and one tool use must resolve
+    // on the same held item before another may begin.
+    internal IEnumerable<ActionHandle?> ReviewSigils()
+    {
+        var state = S.State;
+        foreach (var slot in new[] { GrowingEquipment.BlueSlot, GrowingEquipment.YellowSlot })
+        {
+            if (!GrowingEquipment.SigilUnlocked(state, slot)) continue;
+            var pieces = GrowingEquipment.PackedSigils(state, slot).ToArray();
+            if (pieces.Length == 0) continue;
+            var ids = new List<uint>();
+            GearInventory.Collect(state, ids);
+            var stone = ids.FirstOrDefault(id => state.Objects.TryGet(id, out var obj)
+                && obj.Weenie.WeenieClassId == Quests.MageMilestones.Reveal);
+            var reviewed = 0;
+            foreach (var piece in pieces)
+            {
+                var id = piece.Guid;
+                bool Revealed() => state.Self.Inventory.Find(id).Held && state.Objects.TryGet(id, out var live)
+                    && live.Name == "Aetheria" && live.Weenie.ValidLocations == slot
+                    && GrowingEquipment.SigilSlotFor(live.Weenie.WeenieClassId) == slot;
+                var reveal = piece.Name == "Coalesced Aetheria";
+                if (reveal)
+                {
+                    if (stone == 0 || !state.Self.Inventory.Contains(stone) || !state.Self.Inventory.Contains(id)
+                        || Wardrobe.For(state).IsPinned(id)) continue;
+                    yield return S.Actions.UseWithTarget(stone, id, ActionSource.Host);
+                    foreach (var h in Until(Revealed, 12)) { yield return h; }
+                    if (!Revealed())
+                    {
+                        Log($"Aetheria: reveal of 0x{id:X8} unconfirmed, deferring the rest");
+                        yield break;
+                    }
+                }
+
+                if (!Revealed()) continue;
+                if (reveal || !Appraised(id))
+                    yield return S.Actions.Identify(id, ActionSource.Host);
+                if (state.Objects.TryGet(id, out var item) && SelfEquipJudge.CandidateOf(state, item) is { } gear
+                    && GrowingEquipment.Read(gear) is not null) reviewed++;
+            }
+
+            Log($"Aetheria: reviewed {reviewed}/{pieces.Length} packed for slot 0x{slot:X8}, keeping two spares after equip");
+        }
+    }
+
     /// <summary>The items the sorts moved to their pack.</summary>
     public int PackMoves { get; private set; }
 
@@ -127,6 +174,10 @@ public sealed partial class ResupplyRun
     internal IEnumerable<ActionHandle?> GearPhase(HuntingGround ground)
     {
         Stage = "gear";
+        if (_options.Kit is null && S.State.Policy.WarLadder)
+        {
+            foreach (var h in ReviewSigils()) { yield return h; }
+        }
         OutfitScoreDesk.For(S.State).Settle(ground); // --outfit-score: its reference pack is worked out while the gear phase appraises and sorts
         foreach (var h in AppraiseGear()) { yield return h; }
 

@@ -384,6 +384,13 @@ public static class CantripRoom
                 continue;
             }
 
+            // Reviewed Aetheria goes to a buyer first, never a field space swap.
+            if (GrowingEquipment.SigilSlotFor(o.Weenie.WeenieClassId) != 0)
+            {
+                if (census is not null) Count(census, "Aetheria");
+                continue;
+            }
+
             // A wanted material is protected from drops even when gear review or a
             // missing Ust prevents a press. Count the actual hold in the pack log.
             if (SalvageGoals.For(state).Protects(state, o))

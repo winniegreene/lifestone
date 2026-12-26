@@ -28,7 +28,9 @@ held materials and missing ingredients for each spell. Stocking the ingredients 
 The [Yellow Aetheria order](mage-milestones-yellow.md) becomes available at 150 after Blue.
 It remains a manual order beyond the level 126 goal.
 
-The climber keeps blue drops, tools, quest inputs, blank gems and Mana Forge Keys through merchant visits. Cloaks and blue Aetheria use their own equipment slots. Gear shows the last appraised item XP, rank, cap, set and proc. Compare appraisals of the same equipped item before and after a hunt to measure growth.
+The climber keeps tools, quest inputs, blank gems and Mana Forge Keys through merchant visits. Cloaks and blue Aetheria use their own equipment slots. Gear shows the last appraised item XP, rank, cap, set and proc. Compare appraisals of the same equipped item before and after a hunt to measure growth.
+
+For blue and yellow Aetheria, the mage collects up to three pieces of each colour before unlock. Once she has a sigil equipped she can bring back up to three new rolls for review. At home she uses the reusable stone on each new piece of an unlocked colour and appraises it before choosing equipment. She keeps the worn piece and her two highest-ranked spares per colour. The normal gear comparison favours current bonuses, then potential and item XP. Pins, explicit keeps, incomplete appraisals and unrevealed pieces stay protected. She takes reviewed extras to a buyer and only drops confirmed unsellable extras under the merchant refusal rule.
 
 The mage prefers useful skill weaves and damage reduction on cloaks. She avoids newly equipping ring attacks. A level gate can leave a better cloak in reserve. A blue sigil and its surge are scored separately. Defense and Destruction are preferred, with extra weight for a Protection surge. These are equipment preferences. They do not grant combat credit for a surge or change pull limits.
 

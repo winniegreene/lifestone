@@ -51,6 +51,9 @@ public enum MageLootVerdict
     /// <summary>Left (the owner's ruling of 2026-11-26): a mana stone while the kit already holds its <see cref="ItemManaKeeper.StoneTarget"/>, whatever its value; a quest's want is not left by it.</summary>
     StoneKeepFull,
 
+    /// <summary>The mage is already carrying a batch of this colour for the next review.</summary>
+    SigilReviewFull,
+
     /// <summary>
     /// Left (M5 7 D149, the owner's rule: only wearable upgrades; amends F30): the keep-aside rule matched the item, but it is heavier than <see cref="MageLootThresholds.MaxItemBurden"/> and the self-equip judge
     /// (<see cref="SelfEquipJudge"/>) does not rate it a wearable upgrade (<see cref="SelfEquipChoice.IsUpgrade"/>): a requirement unmet, no free slot (the robe's coverage counted, D129), its cantrips worn already, or no gain.
@@ -267,6 +270,8 @@ public readonly record struct MageLootItem(uint Guid, string Name, uint ItemType
     /// <summary>True when the pick-up joins a held stack that has room for all of it (<see cref="MageLootRules.WithMergeRoom"/>): it then takes no main-pack slot once merged (<see cref="StackMerge.TryPlanWhole"/>).</summary>
     public bool MergesIntoHeld => MergeInto != 0 && StackSize > 0;
 
+    internal bool SigilReviewFull { get; init; }
+
     /// <summary>True for money (pyreals): the rule always takes it.</summary>
     public bool IsMoney => (ItemType & SellRules.ItemTypeMoney) != 0;
 
@@ -317,6 +322,7 @@ public sealed class MageLootRules
     internal List<MageLootItem> ReadCorpse(GameState state, ContainerView view, Func<SelfEquipJudge> judge, Action<WorldObject, Appraisal?, CantripJudge>? note = null)
     {
         var items = new List<MageLootItem>(view.Entries.Count);
+        Dictionary<uint, int>? sigilRoom = null;
         var finds = new List<Scenarios.WrenCasters.Candidate>();
         var reserve = Scenarios.WrenCasters.Active(state);
         var cantrips = CantripJudge.Of(state);
@@ -330,6 +336,15 @@ public sealed class MageLootRules
             {
                 var read = state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null;
                 var loot = ItemFor(item, read, state.Self.Inventory.Find(entry.Guid).Held, Pick, cantrips);
+                if (!loot.Held && !loot.Rare && state.Policy.WarLadder
+                    && GrowingEquipment.SigilSlotFor(loot.Wcid) is > 0 and var slot)
+                {
+                    sigilRoom ??= [];
+                    if (!sigilRoom.TryGetValue(slot, out var left))
+                        left = GrowingEquipment.ReviewRoom(state, slot);
+                    loot = loot with { SigilReviewFull = left <= 0 };
+                    sigilRoom[slot] = left - 1;
+                }
                 if (!loot.Held && state.Policy.WarLadder && loot.KeepAside is null)
                 {
                     if (MageResearch.KeepReason(loot.Wcid) is { } research)
@@ -742,6 +757,10 @@ public sealed class MageLootRules
             else if (item.Potion && (!Lifestone.Client.Session.Scenarios.Journey.DrinkDitch.IsDrink(item.Wcid) || (potionsOut && item.Wcid == Lifestone.Client.Session.Vitals.ManaPotionRule.Wcid)) && !IsQuestWant(item))
             {
                 verdicts[i] = MageLootVerdict.PotionUnused; // M6 sprint (m6-loot-potions-unused; the owner's ruling of 2026-11-22): a potion no path of hers drinks is not looted to sell
+            }
+            else if (item.SigilReviewFull && !IsQuestWant(item))
+            {
+                verdicts[i] = MageLootVerdict.SigilReviewFull;
             }
             else if (item.DefenceSkill is not null && !IsQuestWant(item))
             {
@@ -1593,6 +1612,7 @@ public sealed class MageLootPlan : LootRules
             MageLootVerdict.Load or MageLootVerdict.Slots or MageLootVerdict.TooHeavy or MageLootVerdict.HeavyNotUpgrade or MageLootVerdict.NextDrop => LootDecision.Burden,
             MageLootVerdict.AlreadyHeld => LootDecision.AlreadyHeld,
             MageLootVerdict.OwnCorpse => LootDecision.Type,
+            MageLootVerdict.SigilReviewFull => LootDecision.Type,
             MageLootVerdict.Ditched or MageLootVerdict.PotionUnused or MageLootVerdict.DefenceSkill or MageLootVerdict.UntrainedScroll or MageLootVerdict.StoneKeepFull => LootDecision.Type, // M6 sprint (m6-loot-drinks-ditched, m6-loot-potions-unused; a defence skill, 2026-11-22): left for what it is
             _ => LootDecision.NotResolved, // an item that arrived after the plan was made
         };
@@ -1703,6 +1723,7 @@ public sealed class MageLootPlan : LootRules
                 MageLootVerdict.KeepAside => ", worth a look",
                 MageLootVerdict.Rare => ", a rare find",
                 MageLootVerdict.KitStone => ", for the kit's mana stones",
+                MageLootVerdict.SigilReviewFull => ", already carrying a batch of this colour for Aetheria review",
                 MageLootVerdict.Salvage => ", for salvage",
                 MageLootVerdict.StoneKeepFull => string.Create(CultureInfo.InvariantCulture, $", a mana stone past the kit's keep of {ItemManaKeeper.StoneTarget}: no more are picked up (the owner, 2026-11-26)"),
                 MageLootVerdict.HeavyNotUpgrade => ", worth a look but heavy and not an upgrade",
