@@ -51,12 +51,15 @@ public sealed class GearRatingTests(ITestOutputHelper output)
         Assert.Equal(152, sheet.EffectiveMeleeDefence);
     }
 
-    [Fact]
-    public void Only_an_imbue_that_wins_the_outfit_swap_gets_a_projection()
+    [Theory]
+    [InlineData(ArmourPlace.Pack)]
+    [InlineData(ArmourPlace.Koji)]
+    [InlineData(ArmourPlace.Villa)]
+    public void Only_an_accessible_imbue_that_wins_the_outfit_swap_gets_a_projection(ArmourPlace place)
     {
         var current = Helm(level: 200, spells: S.MajorWar) with { Place = ArmourPlace.Worn };
         // A different useful line makes this a real spare, not a strictly inferior duplicate.
-        var alternative = Helm(level: 100, work: 4, spells: S.MajorFocus);
+        var alternative = Helm(level: 100, work: 4, spells: S.MajorFocus) with { Place = place };
         var losesWar = Helm(level: 300, work: 3, spells: S.MinorWar);
         var context = S.Context() with { Outfit = Terms() };
         WornPiece[] worn = [Worn(current)];
@@ -69,7 +72,8 @@ public sealed class GearRatingTests(ITestOutputHelper output)
         Assert.Null(plan.Of(losesWar.Guid)!.Peridot);
         var spare = plan.Of(alternative.Guid)!;
         Assert.True(spare.IsSpare, spare.Why);
-        Assert.True(spare.Peridot is { Gain: > 0, Work: 4 }, spare.Why);
+        if (place == ArmourPlace.Villa) Assert.Null(spare.Peridot);
+        else Assert.True(spare.Peridot is { Gain: > 0, Work: 4 }, spare.Why);
         var pinned = GearKeep.Build(search, owned, worn, context with { Pinned = id => id == current.Guid }, _ => null, [], false, spares)!;
         Assert.Null(pinned.Of(alternative.Guid)!.Peridot);
         var highMargin = GearKeep.Build(search, owned, worn, context, _ => null, [], false, spares with { Margin = 100 })!;

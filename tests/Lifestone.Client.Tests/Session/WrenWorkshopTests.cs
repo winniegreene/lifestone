@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
@@ -572,6 +574,112 @@ public sealed class WrenWorkshopTests : IDisposable
         _desk.Publish("tinkers-1", "{");
         Assert.False(WrenHistory.Begin(1, new(DateTimeOffset.UnixEpoch, 101, "Helm", 6, "Peridot", 7, 415, 0.32, "unconfirmed")));
         Assert.Equal("{", _desk.Read("tinkers-1"));
+    }
+
+    [Theory]
+    [InlineData("bank wins")]
+    [InlineData("pack wins")]
+    [InlineData("no receipt")]
+    [InlineData("wrong item")]
+    [InlineData("changed stats")]
+    [InlineData("attempted")]
+    [InlineData("job changed")]
+    [InlineData("released")]
+    public void Only_the_winning_verified_bank_spare_goes_to_Wren(string scenario)
+    {
+        var rig = PairedMage();
+        var state = rig.State;
+        state.Policy = Policies.Climber();
+        state.Allegiance = Profile(new AllegianceProfileMsg(2, 0, Hierarchy("",
+            new AllegianceNodeRecord(0, Record(MonarchId, TestAccounts.WrenCharacter)),
+            new AllegianceNodeRecord(MonarchId, Record(VendorRig.Player, "Qwinnie")))));
+        rig.Place(MonarchId, TestAccounts.WrenCharacter, 12, 20);
+        _desk.Publish("ready", $"{MonarchId}");
+        _desk.Publish("offer", "spare 409 7.41");
+        OutfitScoreDesk.For(state).Arm(GearJudgeMode.On, NullLogSink.Instance, () => 0, GearJudgeMode.On, GearJudgeMode.On);
+        var id = rig.NextGuid();
+        var local = rig.NextGuid();
+        void Receive(uint guid, uint wcid)
+        {
+            rig.Arrive(guid, "Bracers", wcid, VendorRig.ArmorType, 1, validLocations: 1, priority: 1);
+            rig.Put(guid);
+            rig.Tick();
+        }
+        void Identify(uint guid, int armor)
+        {
+            rig.R.Server((p, s) => AceVendorWriters.IdentifyResponse(p, s, guid, new AceAppraisal
+            {
+                Success = true, Ints = new Dictionary<uint, int> { [AppraisalIds.ArmorLevel] = armor, [AppraisalIds.Workmanship] = 4 }
+            }));
+            rig.Tick();
+        }
+        Receive(id, 123);
+        Identify(id, 100);
+        var bank = BankBook.Record(state, id, 37, BankedKind.Kept)!;
+        rig.Remove(id);
+        rig.Tick();
+        Receive(local, 124);
+        Identify(local, 100);
+        Assert.True(state.Objects.TryGet(local, out var carried));
+        static GearKeepPiece Spare(OwnedArmour item, int gain) =>
+            new(item, true, GearKeepReason.Spare, 1, "", GearLetGo.Worth, 1, "spare") { Peridot = new("now", gain, 4) };
+        var stored = Spare(new(bank.Candidate(), ArmourPlace.Koji, bank.Number), 5);
+        var packed = Spare(new(SelfEquipJudge.CandidateOf(state, carried), ArmourPlace.Pack), scenario == "pack wins" ? 6 : 2);
+        var plan = new GearKeepPlan([stored, packed], "", [], report: false);
+        GearKeepMemory.For(state).Plan = plan;
+        GearKeepMemory.For(state).Weighed.Add(id);
+        if (scenario == "released") GearKeepMemory.For(state).Released.Add(stored.Guid);
+        var calls = 0;
+        IEnumerable<ActionHandle?> Retrieve(int number, Action<uint> received)
+        {
+            calls++;
+            Assert.Equal(bank.Number, number);
+            Assert.Null(_desk.Read("job"));
+            if (scenario == "no receipt") yield break;
+            BankBook.Shared.Remove(number);
+            Receive(id, scenario == "wrong item" ? 125u : 123u);
+            received(id);
+        }
+
+        BankBook.Shared.Add(bank);
+        try
+        {
+            Assert.Equal(scenario != "released", WrenWorkshop.BankUpgradeDue(state, plan));
+            using var visit = WrenWorkshop.Service(new J3aView(rig.R), MonarchId, true, retrieve: Retrieve).GetEnumerator();
+            var active = visit.MoveNext();
+            if (scenario is "pack wins" or "released")
+            {
+                Assert.Equal(0, calls);
+                Assert.True(active);
+                Assert.Equal(ActionKind.Give, visit.Current?.Kind);
+                Assert.Equal($"{VendorRig.Player} {local} spare", _desk.Read("job"));
+                return;
+            }
+            Assert.Equal(1, calls);
+            if (scenario != "no receipt")
+            {
+                Assert.True(active);
+                Assert.Equal(ActionKind.Identify, visit.Current?.Kind);
+                rig.Tick();
+                Assert.NotNull(GearKeepMemory.For(state).Unweighed(id));
+                Identify(id, scenario == "changed stats" ? 90 : 100);
+                if (scenario == "attempted") _desk.Publish(WrenCasters.Attempt(VendorRig.Player, id), "started");
+                if (scenario == "job changed") _desk.Publish("job", "another job");
+                active = visit.MoveNext();
+            }
+            if (scenario == "bank wins")
+            {
+                Assert.True(active);
+                Assert.Equal(ActionKind.Give, visit.Current?.Kind);
+                Assert.Equal($"{VendorRig.Player} {id} spare", _desk.Read("job"));
+            }
+            else
+            {
+                Assert.False(active);
+                Assert.Equal(scenario == "job changed" ? "another job" : null, _desk.Read("job"));
+            }
+        }
+        finally { BankBook.Shared.Remove(bank.Number); }
     }
 
     [Fact]

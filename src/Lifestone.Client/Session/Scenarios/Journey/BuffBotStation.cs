@@ -532,7 +532,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                 yield return h;
             }
 
-            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon, Log))
+            foreach (var action in WrenWorkshop.Visit(S, Context.Dungeon, Log, FetchPeridot))
             {
                 yield return action;
             }
@@ -902,12 +902,15 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             foreach (var h in WearAfterBank()) { yield return h; }
         }
 
+        private IEnumerable<ActionHandle?> FetchPeridot(int number, Action<uint> received) =>
+            AskAll([(number, "Wren's Peridot upgrade")], [], [], null, received: received);
+
         /// <summary>
         /// Each ask (<c>giveback n</c>), one free pack slot each, read from the bot's gave-back line. A give lands in any pack with a free slot: ACE's <c>Player.GiveObjectToPlayer</c> asks <c>Container.CanAddToInventory</c>,
         /// which counts the side packs (<c>Container.cs</c> 411-420, <c>GetFreeInventorySlots</c>), so the room read is <see cref="PackView.ReceiveRoom"/>. A piece the gear keep asked back (<paramref name="keepAsks"/>) is no longer held: the guids it comes back under join the keep's
         /// let-go, so the sale takes it; one let go for the fill target (<paramref name="trims"/>) joins <see cref="GearKeepMemory.Trimmed"/> too, for the sale's sentence.
         /// </summary>
-        private IEnumerable<ActionHandle?> AskAll(List<(int Number, string Why)> asks, List<int> unknown, HashSet<uint> unknownBack, HashSet<int>? keepAsks, HashSet<int>? trims = null, HashSet<int>? rereads = null)
+        private IEnumerable<ActionHandle?> AskAll(List<(int Number, string Why)> asks, List<int> unknown, HashSet<uint> unknownBack, HashSet<int>? keepAsks, HashSet<int>? trims = null, HashSet<int>? rereads = null, Action<uint>? received = null)
         {
             var c = CultureInfo.InvariantCulture;
             var book = BankBook.Shared;
@@ -950,6 +953,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
                         _backs++;
                         var arrived = AllHeld().Except(before).ToList();
                         _backGuids.UnionWith(arrived);
+                        if (arrived.Count == 1) received?.Invoke(arrived[0]);
                         if (unknown.Contains(number))
                         {
                             unknownBack.UnionWith(arrived);

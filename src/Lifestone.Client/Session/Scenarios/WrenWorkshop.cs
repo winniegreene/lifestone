@@ -5,6 +5,7 @@ using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Credentials;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios.Journey;
@@ -495,7 +496,9 @@ internal sealed class WrenWorkshop(ILogSink log)
         return null;
     }
 
-    internal static IEnumerable<ActionHandle?> Visit(IGameSessionView session, HuntingGround ground, Action<string> note)
+    internal delegate IEnumerable<ActionHandle?> Retrieve(int number, Action<uint> received);
+
+    internal static IEnumerable<ActionHandle?> Visit(IGameSessionView session, HuntingGround ground, Action<string> note, Retrieve? retrieve = null)
     {
         var state = session.State;
         if (!WrenOffice.Paired(state) || !uint.TryParse(WrenOffice.Read("ready"), out var wren) ||
@@ -522,7 +525,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 foreach (var action in WrenCasters.Deposit(session, wren, ground)) yield return action;
         }
         foreach (var action in AwaitFirstBludgeonOffer(session, gaveWhite)) yield return action;
-        foreach (var action in Service(session, wren, allowCaster: true, note)) yield return action;
+        foreach (var action in Service(session, wren, allowCaster: true, note, retrieve)) yield return action;
     }
 
     // The last Give can finish on Qwinnie's client before Wren sees the bag or spare. Give
@@ -552,6 +555,34 @@ internal sealed class WrenWorkshop(ILogSink log)
         }
     }
 
+    // A bank number is only a planning ID. Never send it to Wren or use it as an attempt ID.
+    private static BankedPiece? BankSpare(GameState state, GearKeepPiece p)
+    {
+        if (p.Piece.Place != ArmourPlace.Koji || !p.Held || !p.IsSpare || p.Peridot is not { Gain: > 0 } gain ||
+            !state.Policy.BanksWithBuffBot || !WrenOffice.Paired(state) ||
+            !GearKeepMemory.For(state).Acts(OutfitScoreDesk.For(state).KeepMode) ||
+            GearKeepMemory.For(state).Released.Contains(p.Guid) || Wardrobe.For(state).IsPinned(p.Guid) ||
+            ArmourSetMemory.For(state).Plan.At(ArmourPlace.Koji).Any(w => w.BankNumber == p.Piece.BankNumber) ||
+            BankBook.Shared.Find(p.Piece.BankNumber) is not { Whole: true } bank || bank.Guid != p.Guid ||
+            !SameArmor(p.Piece.Piece, bank.Candidate()) || bank.Appraisal().Workmanship != gain.Work) return null;
+        var load = LootContext.Of(state);
+        return GearKeep.TakesBack(PackView.ReceiveRoom(state), state.Self.Inventory.Burden is null ? null : load.Burden,
+            load.Capacity, bank.Burden, out _) ? bank : null;
+    }
+
+    private static bool SameArmor(GearCandidate planned, GearCandidate actual) =>
+        planned.Name == actual.Name && planned.ItemType == actual.ItemType && planned.Coverage == actual.Coverage &&
+        planned.ValidLocations == actual.ValidLocations && planned.Appraisal is { } a && actual.Appraisal is { } b &&
+        Eligible(a) && Eligible(b) && a.Workmanship == b.Workmanship && a.ArmorLevel == b.ArmorLevel &&
+        a.Int(AppraisalIds.ArcaneLore) == b.Int(AppraisalIds.ArcaneLore) && a.WieldRequirements.SequenceEqual(b.WieldRequirements) &&
+        a.Spells.Order().SequenceEqual(b.Spells.Order()) &&
+        Enumerable.Range(13, 7).All(id => a.Float((uint)id) == b.Float((uint)id)); // ACE ArmorModVs protections
+
+    internal static bool BankUpgradeDue(GameState state, GearKeepPlan plan) =>
+        !plan.Report && WrenOffice.Paired(state) && string.IsNullOrEmpty(WrenOffice.Read("job")) &&
+        uint.TryParse(WrenOffice.Read("ready"), out var wren) && WrenOffice.Verified(state, wren) &&
+        BestSpare(plan.Pieces, WrenOffice.Read("offer"), p => BankSpare(state, p) != null, null) != 0;
+
     internal static uint BestSpare(IEnumerable<GearKeepPiece> pieces, string? offer,
         Func<GearKeepPiece, bool> available, Action<string>? note)
     {
@@ -575,7 +606,7 @@ internal sealed class WrenWorkshop(ILogSink log)
         return best.Piece.Guid;
     }
 
-    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowCaster, Action<string>? note = null)
+    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowCaster, Action<string>? note = null, Retrieve? retrieve = null)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
@@ -641,11 +672,47 @@ internal sealed class WrenWorkshop(ILogSink log)
                     note?.Invoke("Peridot skipped. Wren has no active armor offer.");
                 else if (GearKeepMemory.For(state) is { Plan: { Report: false } plan } keep)
                 {
-                    item = BestSpare(plan.Pieces, offer, p => !keep.Released.Contains(p.Guid) &&
-                        inv.Contains(p.Guid) && !inv.TryGetEquipped(p.Guid, out _) && !wardrobe.IsPinned(p.Guid) &&
-                        state.Objects.TryGet(p.Guid, out var piece) && !WrenArmor.Held(state, piece) &&
-                        session.TryGetAppraisal(p.Guid, out var a) && Eligible(a) && a.Workmanship == p.Peridot!.Work &&
-                        WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, p.Guid)) == null, note);
+                    bool Available(uint id, int work) => !keep.Released.Contains(id) && inv.Contains(id) &&
+                        !inv.TryGetEquipped(id, out _) && !wardrobe.IsPinned(id) &&
+                        state.Objects.TryGet(id, out var piece) && !WrenArmor.Held(state, piece) &&
+                        session.TryGetAppraisal(id, out var a) && Eligible(a) && a.Workmanship == work &&
+                        WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, id)) == null;
+
+                    var winner = BestSpare(plan.Pieces, offer, p => p.Piece.Place == ArmourPlace.Pack
+                        ? Available(p.Guid, p.Peridot!.Work)
+                        : retrieve != null && BankSpare(state, p) != null, note);
+                    if (plan.Of(winner) is { Piece.Place: ArmourPlace.Koji } stored)
+                    {
+                        var bank = BankSpare(state, stored);
+                        if (bank == null || retrieve == null || !WrenOffice.Verified(state, wren) ||
+                            !string.IsNullOrEmpty(WrenOffice.Read("job"))) yield break;
+
+                        uint arrived = 0;
+                        foreach (var h in retrieve(bank.Number, id => arrived = id)) yield return h;
+                        if (arrived == 0 || !inv.Contains(arrived) || BankBook.Shared.Find(bank.Number) != null)
+                        {
+                            note?.Invoke($"Peridot skipped. No confirmed return of Koji's #{bank.Number}.");
+                            yield break;
+                        }
+                        // The plan weighed a bank number. Until the next search the sale must hold the real item,
+                        // even if an earlier visit had already weighed that GUID before banking it.
+                        keep.Weighed.Remove(arrived);
+                        var check = session.Actions.Identify(arrived, ActionSource.Automation);
+                        yield return check;
+                        if (check.Result?.Appraisal is not { Success: true } fresh ||
+                            !state.Objects.TryGet(arrived, out var returned) || returned.Weenie.WeenieClassId != bank.Wcid ||
+                            !SameArmor(stored.Piece.Piece, SelfEquipJudge.CandidateOf(returned, fresh)) ||
+                            !Available(arrived, stored.Peridot!.Work) || keep.Plan != plan || keep.Released.Contains(winner) ||
+                            wardrobe.IsPinned(winner) || !keep.Acts(OutfitScoreDesk.For(state).KeepMode) ||
+                            !WrenOffice.Verified(state, wren) || WrenOffice.Read("ready") != wren.ToString(CultureInfo.InvariantCulture) ||
+                            WrenOffice.Read("offer") != offer || !string.IsNullOrEmpty(WrenOffice.Read("job")))
+                        {
+                            note?.Invoke($"Peridot skipped. Koji's #{bank.Number} or the workshop changed during retrieval.");
+                            yield break;
+                        }
+                        item = arrived;
+                    }
+                    else item = winner;
                 }
                 else note?.Invoke("Peridot skipped. No active gear review.");
             }
@@ -690,7 +757,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 {
                     WrenOffice.Publish("job", "");
                     // A hard caster can wait for skill without blocking an armor job.
-                    foreach (var action in Service(session, wren, allowCaster: false, note)) yield return action;
+                    foreach (var action in Service(session, wren, allowCaster: false, note, retrieve)) yield return action;
                     yield break;
                 }
                 poll = session.Clock.Now + 1;

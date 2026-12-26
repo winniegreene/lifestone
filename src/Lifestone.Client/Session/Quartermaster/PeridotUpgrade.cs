@@ -19,7 +19,7 @@ internal sealed record PeridotUpgrade(string Profile, double Gain, int Work)
             for (var i = 0; i < pieces.Count; i++)
             {
                 var spare = pieces[i];
-                if (!spare.Held || !spare.IsSpare || spare.Piece.Place is ArmourPlace.Koji or ArmourPlace.Villa ||
+                if (!spare.Held || !spare.IsSpare || spare.Piece.Place is not (ArmourPlace.Pack or ArmourPlace.Koji) ||
                     !vectors.TryGetValue(spare.Guid, out var vector) || vector.Jewellery ||
                     (vector.Shape & GearCoverage.Body) == 0 || pinned?.Invoke(spare.Guid) == true ||
                     spare.Piece.Piece.Appraisal is not { ArmorLevel: > 0, Workmanship: >= 1 and <= 10 } face ||
