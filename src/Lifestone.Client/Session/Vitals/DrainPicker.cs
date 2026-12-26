@@ -51,6 +51,9 @@ public enum DrainWhy
 
     /// <summary>The caster is at full health: nothing to heal.</summary>
     NothingMissing,
+
+    /// <summary>Every affordable level in range misses the healing reliability floor.</summary>
+    Unreliable,
 }
 
 /// <summary>The pick: the level's index in the offered span (-1: no drain, a bolt), the heal it expects, the chance it lands, the mana it costs and why.</summary>
@@ -166,6 +169,7 @@ public static class DrainPicker
 
         var anyRange = false;
         var anyMana = false;
+        var reliable = false;
         var bestScore = 0.0;
         for (var i = 0; i < levels.Length; i++)
         {
@@ -181,7 +185,10 @@ public static class DrainPicker
             }
 
             anyMana = true;
-            bestScore = Math.Max(bestScore, Score(in levels[i], in s, out _, out _));
+            var score = Score(in levels[i], in s, out var land, out _);
+            if (!HealPick.ReliableDrain(land)) continue;
+            reliable = true;
+            bestScore = Math.Max(bestScore, score);
         }
 
         if (!anyRange)
@@ -194,6 +201,11 @@ public static class DrainPicker
             return new DrainChoice(-1, 0, 0, 0, 0, DrainWhy.ManaShort);
         }
 
+        if (!reliable)
+        {
+            return new DrainChoice(-1, 0, 0, 0, 0, DrainWhy.Unreliable);
+        }
+
         var pick = -1;
         var pickMana = uint.MaxValue;
         var pickScore = 0.0;
@@ -204,7 +216,8 @@ public static class DrainPicker
                 continue;
             }
 
-            var score = Score(in levels[i], in s, out _, out _);
+            var score = Score(in levels[i], in s, out var land, out _);
+            if (!HealPick.ReliableDrain(land)) continue;
             var mana = GearCasts.ManaCeiling(levels[i].Info, 0);
             if (score >= bestScore * (1.0 - NearBestShare) && (mana < pickMana || (mana == pickMana && score > pickScore)))
             {
@@ -237,6 +250,7 @@ public static class DrainPicker
         DrainWhy.ManaShort => "the mana pays no level; a bolt instead",
         DrainWhy.OutOfRange => "the target is out of range of every level; a bolt instead",
         DrainWhy.NoLevels => "no level is known and paid for by the pack",
+        DrainWhy.Unreliable => "no health drain has a 95% chance to land",
         _ => "the health is full",
     };
 

@@ -59,6 +59,23 @@ public sealed class ResistRollTests
         }
     }
 
+    [Theory]
+    [InlineData(408u, false)]
+    [InlineData(414u, true)]
+    public void The_same_Crag_wisp_can_cross_the_healing_cutoff_as_Life_Magic_improves(uint life, bool eligible)
+    {
+        var wisp = Bestiary.Find(40127)!;
+        var defence = Assert.IsType<int>(wisp.Defence.MagicDefence);
+        Assert.Equal(314, defence);
+        var spell = WorldActionRig.Spell(1237, SpellType.Transfer, SpellFlags.Resistable | SpellFlags.Reversed)
+            with { Name = "Drain Health Other I", School = MagicSchool.LifeMagic, Power = 38, BaseMana = 10, BaseRangeConstant = 33f, BaseRangeMod = 0f };
+        var level = new DrainLevel(spell, DrainPicker.RowOf(1237)!.Value, 1.0);
+        var situation = new DrainSituation(100, 289, 400, life, 190, 620, (uint)defence, 3);
+        var choice = DrainPicker.Pick([level], [10u], in situation);
+        Assert.Equal(eligible ? DrainWhy.Best : DrainWhy.Unreliable, choice.Why);
+        Assert.Equal(eligible ? 0 : -1, choice.Index);
+    }
+
     [Fact]
     public void A_drain_at_a_target_of_Magic_Defense_0_is_priced_at_its_cast_chance_not_at_half_of_it()
     {

@@ -221,6 +221,13 @@ public sealed partial class StorageTripStation(IReadOnlyList<uint> items, bool b
                 var keep = new List<KeepItem>();
                 foreach (var guid in items)
                 {
+                    if (S.State.Objects.TryGet(guid, out var heldResearch) && MageResearch.KeepReason(heldResearch.Weenie.WeenieClassId) is { } reason)
+                    {
+                        _refused.Add("research-reserve");
+                        Log($"storage: '{heldResearch.Name}' 0x{guid:X8} stays in the packs: {reason}");
+                        continue;
+                    }
+
                     var item = ItemOf(guid);
                     if (item.QuestKey is null && S.State.Self.Inventory.Contains(guid) && !S.TryGetAppraisal(guid, out _))
                     {
@@ -241,7 +248,7 @@ public sealed partial class StorageTripStation(IReadOnlyList<uint> items, bool b
 
                 var wanted = house.Chests.Where(ch => FetchWants(ch) || TakeWants(ch) || WantsPack(ch)).ToList();
                 var ordered = take.Count == 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"; an order takes {take.Count} piece(s) out ({string.Join(", ", take.Select(g => $"0x{g:X8}"))})");
-                Log(string.Create(CultureInfo.InvariantCulture, $"storage: check before: {planned.Count} of {items.Count} items may go into a chest of house {house.HouseId}; {refusedEarly.Count} stay; {(fetch ? $"a fetch of quest materials asks {wanted.Count} of its {house.Chests.Count} chests ({materials.Count} weenie classes kept)" : "no fetch asked")}{ordered}; {wanted.Count} of its {house.Chests.Count} chests to open for them"));
+                Log(string.Create(CultureInfo.InvariantCulture, $"storage: check before: {planned.Count} of {items.Count} items may go into a chest of house {house.HouseId}; {items.Count - planned.Count} stay; {(fetch ? $"a fetch of quest materials asks {wanted.Count} of its {house.Chests.Count} chests ({materials.Count} weenie classes kept)" : "no fetch asked")}{ordered}; {wanted.Count} of its {house.Chests.Count} chests to open for them"));
                 if (planned.Count == 0 && wanted.Count == 0)
                 {
                     _left = [];

@@ -2617,6 +2617,7 @@ public sealed partial class AutopilotScenario
     {
         var quest = QuestCatalog.All.FirstOrDefault(q => q.Key == key);
         if (key == WhisperingBlade.Key) return 7200; // multiple portal trips and material hunts
+        if (key is MageMilestones.Blue or MageMilestones.Yellow or MageMilestones.Oswald or MageMilestones.Bellas) return 7200;
         if (key == QuestRun.Menhir) return 5400; // ten field trips, return and both openings, with fights
         var timed = quest?.TimedPart?.Seconds ?? 0;
         return quest is { Ladder: not null }

@@ -16,6 +16,7 @@ internal sealed class ReserveGear
     {
         if (piece is not { Held: true, NeverLetGo: false } || state.Self.Inventory.TryGetEquipped(item.Guid, out _) ||
             item.WielderId is > 0 || QuestUseHolds.For(state).Materials.QuestOf(item.Weenie.WeenieClassId) != null ||
+            Quests.MageMilestones.Reserves.Contains(item.Weenie.WeenieClassId) || (state.Policy.WarLadder && GrowingEquipment.KeepsCloak(state, item)) ||
             !state.Appraisals.TryGet(item.Guid, out var a) || !a.Success || GearScore.Attuned(a) || GearScore.Bonded(a) ||
             VendorStock.Retained(item, a)) return false;
         if (great) return true;

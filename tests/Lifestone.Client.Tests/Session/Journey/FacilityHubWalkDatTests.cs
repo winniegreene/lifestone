@@ -216,14 +216,16 @@ public sealed class FacilityHubWalkDatTests(DatSetFixture fixture, ITestOutputHe
         /// <param name="start">Where the body is placed.</param>
         /// <param name="runSkill">The body's Run skill.</param>
         /// <param name="runByDefault">The character's ToggleRun option (<see cref="PlayerMovementController.SetRunByDefault"/>): true runs with the run key up, as a live character with retail's default does.</param>
-        public Rig(DatSet dats, in CellFrame start, int runSkill = 230, bool runByDefault = false)
+        /// <param name="jumpSkill">The body's Jump skill.</param>
+        public Rig(DatSet dats, in CellFrame start, int runSkill = 230, bool runByDefault = false, int jumpSkill = OfflinePlayerWeenie.PlaceholderJumpSkill, bool steady = false)
         {
             Map = new NavMap();
             Planner = new JourneyLegPlanner(dats);
             _streamer = new HeadlessStreamer(dats, null, _world, Map, NullLogSink.Instance);
             _streamer.EnsureNow(start.CellId);
             _audit = new MovementAudit(new RecordingMovementSink(), _h.R.Bus, () => _now, "hub");
-            _walker = OfflineWalker.Create(dats, _world, NullLogSink.Instance, new OfflinePlayerWeenie(runSkill), sink: _audit);
+            var movement = steady ? new MovementOptions { SteadyStepSeconds = MovementOptions.SteadyStep } : null;
+            _walker = OfflineWalker.Create(dats, _world, NullLogSink.Instance, new OfflinePlayerWeenie(runSkill, jumpSkill), sink: _audit, options: movement);
             _walker.Controller.SetRunByDefault(runByDefault);
             _h.Api.Move.Bind(_walker.Controller, _walker.Controller.Options.RunByDefault);
             _world.UseTime(0.0);

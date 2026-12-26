@@ -20,6 +20,12 @@ public readonly record struct HealCandidate(string Name, uint Target, double Hea
 /// </summary>
 public static class HealPick
 {
+    /// <summary>A health drain must both cast and beat the target's Magic Defense.
+    /// Apply this before comparing speed or damage, even if the self heal is unaffordable.</summary>
+    public const double MinimumDrainChance = 0.95;
+
+    public static bool ReliableDrain(double chance) => chance >= MinimumDrainChance;
+
     /// <summary>
     /// The share of the damage a drain does to its target that counts as health a second (Lifestone's own, registered as <c>--fight-heal-damage-weight</c>): a target brought nearer its death is worth a little, never as much as
     /// health the mage gains.
@@ -74,6 +80,7 @@ public static class HealPick
         (bestDrain, bestRate) = (-1, 0.0);
         for (var i = 0; i < drains.Length; i++)
         {
+            if (!ReliableDrain(drains[i].Chance)) continue;
             var rate = Sustained(in drains[i]);
             if (bestDrain < 0 || rate > bestRate)
             {
@@ -107,6 +114,7 @@ public static class HealPick
         (bestDrain, bestRate) = (-1, 0.0);
         for (var i = 0; i < drains.Length; i++)
         {
+            if (!ReliableDrain(drains[i].Chance)) continue;
             var rate = PerSecond(in drains[i], secondsPerMana, damageWeight);
             if (bestDrain < 0 || rate > bestRate)
             {

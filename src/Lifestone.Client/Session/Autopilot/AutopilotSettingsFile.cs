@@ -1447,7 +1447,7 @@ public static partial class AutopilotSettingsFile
         string written;
         try
         {
-            written = Write(text, settings);
+            written = Write(text, settings, knownGrounds);
         }
         catch (ArgumentException e)
         {
@@ -1662,11 +1662,13 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     /// <exception cref="ArgumentException">A value the file cannot hold: a ground name that is not a key, an item name with '=', a line break or a leading '[', ';' or '#', a bad level range, or a negative
     /// count.</exception>
-    public static string Write(string? text, AutopilotSettings settings)
+    public static string Write(string? text, AutopilotSettings settings, IReadOnlySet<string>? knownGrounds = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         Check(settings);
-        var lines = Scan(text ?? Template, null, []);
+        // A generated ground can disappear for one launch while its walk is being
+        // re-proved. Preserve the same inactive lines that Parse left out of play.
+        var lines = Scan(text ?? Template, text is null ? null : knownGrounds, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
         var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults);
         var written = new HashSet<(string Section, string Key)>();
@@ -1742,8 +1744,9 @@ public static partial class AutopilotSettingsFile
     public static string? WithCatalog(string? text, AutopilotSettings settings, IEnumerable<string> catalog, IEnumerable<KeyValuePair<string, AutopilotQuestUse>>? quests = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var added = settings.AddMissingGrounds(catalog) + (quests is null ? 0 : settings.AddMissingQuests(quests));
-        return added == 0 ? null : Write(text, settings);
+        var keys = catalog as IReadOnlySet<string> ?? catalog.ToHashSet(StringComparer.Ordinal);
+        var added = settings.AddMissingGrounds(keys) + (quests is null ? 0 : settings.AddMissingQuests(quests));
+        return added == 0 ? null : Write(text, settings, keys);
     }
 
     /// <summary>True for a file with no <c>[Salvage]</c> section, one written before it: the start saves it, so its materials and the <c>salvage</c> key are there to edit.</summary>

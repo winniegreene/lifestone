@@ -1,0 +1,22 @@
+{
+  "key": "yellow-aetheria",
+  "name": "Yellow Aetheria",
+  "giver": null,
+  "start": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Reconcile the Middle Level fields and unlock the yellow slot",
+      "place": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "ACE World v0.9.296 Middle portal 42713 and fields 70125, 70130, 70135, 70140, 70141.",
+      "todo": null
+    }
+  ],
+  "level": { "min": 150, "max": null },
+  "timer_seconds": 0,
+  "done": { "stamp": "EFMLCenterManaFieldUsed", "reply": null, "item": null },
+  "sources": ["ACE World v0.9.296. The Middle center requires the blue slot and grants the permanent yellow bit. It does not grant another reusable reveal stone."]
+}

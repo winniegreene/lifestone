@@ -806,7 +806,8 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             Resume(); // M6 14 the Atlan wand: a crafted chain starts after what she holds of it
         }
 
-        if (!_quest.Compiled && !Context.QuestTimersInUse.IsDue(_quest, now))
+        if (!_quest.Compiled && _quest.Key is not (MageMilestones.Bellas or MageMilestones.Oswald)
+            && !Context.QuestTimersInUse.IsDue(_quest, now))
         {
             // M6 5 F1 (review 5-R7): the client's own timer says not yet; named, before any walk (the server still gates the quest itself).
             Stop("start:not-due", $"the quest's timer says it is not due ({Context.QuestTimersInUse.Line(_quest, now)})");
@@ -900,6 +901,10 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
     {
         _ when _quest.Key == WhisperingBlade.Key => BladeJourney(),
+        _ when _quest.Key == MageMilestones.Blue => BlueJourney(),
+        _ when _quest.Key == MageMilestones.Yellow => YellowJourney(),
+        _ when _quest.Key == MageMilestones.Oswald => OswaldJourney(),
+        _ when _quest.Key == MageMilestones.Bellas => BellasJourney(),
         _ when _quest.Key == "golden-chest" => GoldenChestStep(step),
         _ when _quest.Key == Menhir => ResearchStep(step, index, mark),
         QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
@@ -934,6 +939,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private void DoneBeforeTheFailure()
     {
+        if (_quest.Key is MageMilestones.Bellas or MageMilestones.Oswald or MageMilestones.Blue or MageMilestones.Yellow) return;
         if (_quest.Compiled)
         {
             return; // M7 S5: a compiled errand has no done evidence of its own and records nothing; its order reads which steps passed (steps= and fail=)
@@ -956,6 +962,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> DoneCheck()
     {
+        // These two routes verify payment and write their own receipt before recalling.
+        if (_quest.Key is MageMilestones.Bellas or MageMilestones.Oswald)
+        {
+            if (!QuestDone) Stop("done:unconfirmed", $"No verified reward for {_quest.Key}");
+            yield break;
+        }
         if (_quest.Key == WhisperingBlade.Key)
         {
             // Each completed milestone is already committed separately, including a final turn-in before a lost connection.

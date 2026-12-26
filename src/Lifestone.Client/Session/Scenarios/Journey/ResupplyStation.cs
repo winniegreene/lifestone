@@ -1954,6 +1954,8 @@ public sealed partial class ResupplyRun : ShopLeg
     // The Agent's XP gem is random chest loot, so it never appears in a quest's required rewards.
     private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf)
         .Concat(Quests.CrystallineCrag.Shards)
+        .Concat(Quests.MageMilestones.Reserves)
+        .Concat(MageResearch.Reserves)
         .Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid, Housing.KnowledgeGemHandIn.GemWcid]).ToHashSet());
 
     /// <summary>The wcids of one quest file the sale keeps: its hunt-until items, the expected items of its steps and its done item.</summary>
@@ -1972,6 +1974,17 @@ public sealed partial class ResupplyRun : ShopLeg
     internal static string? QuestKeepReason(WorldObject item, Appraisal? appraisal, IReadOnlySet<uint> questItems)
     {
         var wcid = item.Weenie.WeenieClassId;
+        if (questItems.Contains(wcid) && MageResearch.KeepReason(wcid) is { } research)
+            return research;
+        if (questItems.Contains(wcid) && Quests.MageMilestones.Reserves.Contains(wcid))
+            return wcid switch
+            {
+                Quests.MageMilestones.BlueSigil => "blue Aetheria for reveal and equipment review",
+                Quests.MageMilestones.YellowSigil => "yellow Aetheria for reveal and equipment review",
+                Quests.MageMilestones.Aligned or Quests.MageMilestones.Reveal => "Aetheria quest tool",
+                Quests.BellasAugmentation.Jaw or Quests.BellasAugmentation.Gem => "Bellas access or blank augmentation gem",
+                _ => "Chasing Oswald quest item",
+            };
         if (questItems is QuestKeptWcids materials && materials.ReasonOf(wcid) is { } used)
         {
             return used;

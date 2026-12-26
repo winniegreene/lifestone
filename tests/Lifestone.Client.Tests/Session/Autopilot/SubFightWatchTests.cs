@@ -128,7 +128,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
     }
 
     /// <summary>The climber at the Lodge's level with the start quest due, the fight rig's caster over the same world, Lifestone Recall in her book and the table (50 mana, as the way out's own tests).</summary>
-    private World Climber(FightOptions? fight = null, bool walk = false, bool keeper = false, RecallDanceMode? dance = null, int potions = 1, AutopilotSettingsLive? live = null)
+    private World Climber(FightOptions? fight = null, bool walk = false, bool keeper = false, RecallDanceMode? dance = null, int potions = 1, AutopilotSettingsLive? live = null, uint lifeMagicRanks = 0)
     {
         FightManaTests.Rig? rig = null;
         World? world = null;
@@ -150,7 +150,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
                 // the caster's description replaces the player's: the pack the logistics world gave her is put back, without its drinks (the scripted caster answers only its own potion stacks, and these fights are about her spells)
                 var state = made.Trip.View.State;
                 var held = state.Self.Inventory.Pack.Select(e => e.Guid).Where(g => !state.Objects.TryGet(g, out var o) || !Drinks.Any(d => (o.Name ?? string.Empty).Contains(d, StringComparison.Ordinal))).ToList();
-                rig = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, fight: fight, world: made.Trip.Vendor.R, manaPotions: (uint)potions) { HitsToKill = 400, TuskerFlags = WorldObjectTable.AttackableFlag }; // the way out's kept Mana Potion (the owner's ruling of 2026-11-24): held, so no start trip or start buy is called for it
+                rig = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, fight: fight, world: made.Trip.Vendor.R, manaPotions: (uint)potions, lifeMagicRanks: lifeMagicRanks) { HitsToKill = 400, TuskerFlags = WorldObjectTable.AttackableFlag }; // the way out's kept Mana Potion (the owner's ruling of 2026-11-24): held, so no start trip or start buy is called for it
                 foreach (var guid in held)
                 {
                     made.Trip.Vendor.Put(guid);
@@ -285,7 +285,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
     [Fact]
     public void The_vitals_guard_does_not_hold_a_running_sub_fight_which_is_stepped_every_frame_and_heals_by_its_own_emergency()
     {
-        var x = Climber();
+        var x = Climber(lifeMagicRanks: 400);
         ToTheFight(x);
         var from = x.W.Lines.Count();
         Hit(x, 3);
@@ -309,7 +309,7 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
         var stood = Assert.Single(x.W.Lines, l => l.StartsWith("survival: trip: stand-down: the quest station steps a fight on " + FightOptions.DefaultGround + " that keeps her bars (its emergency line is ", StringComparison.Ordinal));
         Assert.Contains("the vitals guard and the layer's wait stand down over it as over a ground fight", stood, StringComparison.Ordinal);
         Assert.Contains(x.W.Lines.Skip(from), l => l.StartsWith("emergency: Drain Health Other ", StringComparison.Ordinal) && l.Contains(" at health 80/170 ", StringComparison.Ordinal)); // the fight's own emergency chose the heal
-        Assert.Contains(x.Casts.Skip(casts), c => ScriptedCaster.DrainLine.Spells.Any(s => s.Id == c) || VitalsMeans.HealSelf.Contains(c));
+        Assert.Contains(x.Casts.Skip(casts), c => DrainPicker.Ids.Contains(c));
         Assert.True(x.Rig.Caster.Health > 80, $"health {x.Rig.Caster.Health}: {Tail(x, from)}");
     }
 

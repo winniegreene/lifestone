@@ -1,0 +1,212 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using Lifestone.Client.Session.Autopilot.Steer;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Tests.Session.Fighter;
+using Lifestone.Client.Tests.Session.Journey;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
+using Lifestone.Tests.Shared.Net;
+
+namespace Lifestone.Client.Tests.Session.Quartermaster;
+
+public sealed class GrowingEquipmentTests
+{
+    private const uint Old = 0x80001701, Higher = 0x80001702, Lower = 0x80001703, Ring = 0x80001704, Unread = 0x80001705;
+    private const uint Back = (uint)EquipMask.Cloak, Blue = (uint)EquipMask.SigilOne;
+    private const long Billion = 1_000_000_000;
+
+    [Fact]
+    public void Keeps_the_incumbent_when_the_combat_cloak_requires_a_higher_character_level()
+    {
+        var rig = new WorldActionRig();
+        Stage(rig, Old, 44850, Back, Read(Old, 55, 2, 155_590_747, proc: 1784));
+        Stage(rig, Higher, 44850, Back, Read(Higher, 81, 4, reduction: true));
+        Stage(rig, Lower, 44850, Back, Read(Lower, 68, 3, reduction: true));
+        Stage(rig, Ring, 44850, Back, Read(Ring, 81, 3, proc: 1784));
+        rig.Describe([new ContentDesc(Higher, 0), new ContentDesc(Lower, 0), new ContentDesc(Ring, 0)],
+            [new EquippedDesc(Old, Back, 0)]);
+        rig.PrivateInt(25, 94);
+
+        var state = rig.H.State;
+        Assert.Equal(Lower, GrowingEquipment.Best(state, Back)?.Item.Guid);
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Old)));
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Higher)));
+        Assert.False(GrowingEquipment.KeepsCloak(state, Object(state, Ring)));
+        Assert.False(ArmourStore.IsWeighed(new GearCandidate(Old, "cloak", 4, Back, 1, 0, null)));
+
+        rig.PrivateInt(25, 120);
+        Assert.Equal(Higher, GrowingEquipment.Best(state, Back)?.Item.Guid);
+    }
+
+    [Fact]
+    public void Protects_ranked_combat_bonuses_and_does_not_rotate_equal_cloaks()
+    {
+        var worn = Piece(Old, Back, Read(Old, 68, 2, Billion, reduction: true));
+        var equal = Piece(Lower, Back, Read(Lower, 68, 2, Billion, reduction: true));
+        var unranked = Piece(Higher, Back, Read(Higher, 68, 5, reduction: true));
+        var higher = Piece(Higher, Back, Read(Higher, 68, 5, Billion, reduction: true));
+        var changedDefense = Piece(Higher, Back, Read(Higher, 81, 5, 2 * Billion, reduction: true));
+
+        Assert.False(GrowingEquipment.Beats(equal, worn));
+        Assert.False(GrowingEquipment.Beats(unranked, worn));
+        Assert.False(GrowingEquipment.Beats(changedDefense, worn));
+        Assert.True(GrowingEquipment.Beats(higher, worn));
+        Assert.Equal((1, 5, (ulong)Billion, 3 * (ulong)Billion), (higher.Growth.Rank, higher.Growth.Cap, higher.Growth.TotalXp, higher.Growth.NextXp));
+
+        var activeLore = Piece(Old, Back, Read(Old, 50, 2, 3 * Billion, proc: 5753));
+        var saferButLessLore = Piece(Higher, Back, Read(Higher, 50, 3, Billion, reduction: true));
+        Assert.False(GrowingEquipment.Beats(saferButLessLore, activeLore));
+    }
+
+    [Fact]
+    public void Blue_needs_level_slot_unlock_and_revealed_appraisal()
+    {
+        var rig = new WorldActionRig();
+        Stage(rig, Higher, 42635, Blue, Read(Higher, 35, 2, proc: 5206));
+        Stage(rig, Lower, 42635, Blue, Read(Lower, 37, 2, proc: 5205));
+        Stage(rig, Unread, 42635, 0, Read(Unread, 35, 5, proc: 5206));
+        rig.Describe([new ContentDesc(Higher, 0), new ContentDesc(Lower, 0), new ContentDesc(Unread, 0)]);
+        rig.PrivateInt(25, 74);
+        rig.PrivateInt(322, 1);
+
+        Assert.Null(GrowingEquipment.Best(rig.H.State, Blue));
+        rig.PrivateInt(25, 94);
+        rig.PrivateInt(322, 2);
+        Assert.Null(GrowingEquipment.Best(rig.H.State, Blue));
+        rig.PrivateInt(322, 3);
+        Assert.Equal(Higher, GrowingEquipment.Best(rig.H.State, Blue)?.Item.Guid);
+    }
+
+    [Fact]
+    public void Yellow_selects_its_own_revealed_color_and_checks_level_150_and_bit_two()
+    {
+        const uint yellow = (uint)EquipMask.SigilTwo;
+        var rig = new WorldActionRig();
+        Stage(rig, Higher, 42637, yellow, Read(Higher, 35, 2, proc: 5206));
+        Stage(rig, Lower, 42636, yellow, Read(Lower, 35, 5, proc: 5206));
+        Stage(rig, Unread, 42637, 0, Read(Unread, 35, 5, proc: 5206));
+        rig.Describe([new ContentDesc(Higher, 0), new ContentDesc(Lower, 0), new ContentDesc(Unread, 0)]);
+        rig.PrivateInt(25, 149);
+        rig.PrivateInt(322, 2);
+
+        Assert.Null(GrowingEquipment.Best(rig.H.State, yellow));
+        rig.PrivateInt(25, 150);
+        rig.PrivateInt(322, 1);
+        Assert.Null(GrowingEquipment.Best(rig.H.State, yellow));
+        rig.PrivateInt(322, 3);
+        Assert.Equal(Higher, GrowingEquipment.Best(rig.H.State, yellow)?.Item.Guid);
+    }
+
+    [Fact]
+    public void An_unread_incumbent_is_never_removed_for_a_known_candidate()
+    {
+        var rig = new WorldActionRig();
+        Stage(rig, Unread, 44850, Back, null);
+        Stage(rig, Higher, 44850, Back, Read(Higher, 81, 2, reduction: true));
+        rig.Describe([new ContentDesc(Higher, 0)], [new EquippedDesc(Unread, Back, 0)]);
+        rig.PrivateInt(25, 94);
+
+        Assert.Null(GrowingEquipment.Best(rig.H.State, Back));
+        Assert.True(GrowingEquipment.KeepsCloak(rig.H.State, Object(rig.H.State, Higher)));
+    }
+
+    [Fact]
+    public void A_failed_sigil_wield_restores_the_old_piece_and_does_not_repeat_the_swap()
+    {
+        var rig = new WorldActionRig();
+        Stage(rig, Old, 42635, Blue, Read(Old, 37, 2, proc: 5205));
+        Stage(rig, Higher, 42635, Blue, Read(Higher, 35, 2, proc: 5206));
+        rig.Describe([new ContentDesc(Higher, 0)], [new EquippedDesc(Old, Blue, 0)]);
+        rig.PrivateInt(25, 94);
+        rig.PrivateInt(322, 1);
+        var lines = new List<string>();
+        var session = new J3aView(rig);
+
+        using var swap = GrowingEquipment.WearBestBlue(session, lines.Add).GetEnumerator();
+        Assert.True(swap.MoveNext());
+        rig.Tick();
+        Assert.Equal(Old, Assert.Single(rig.H.Net.Of(FakeSendKind.PutItemInContainer)).Guid);
+        rig.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, Old, WorldActionRig.Player, 0, 0));
+        rig.Tick();
+
+        Assert.True(swap.MoveNext());
+        rig.Tick();
+        Assert.Equal(Higher, Assert.Single(rig.H.Net.Of(FakeSendKind.GetAndWieldItem)).Guid);
+        rig.Server((p, s) => AceM3Writers.InventoryServerSaysFailed(p, s, Higher, 0));
+        rig.Tick();
+
+        Assert.True(swap.MoveNext());
+        Assert.Null(swap.Current); // bounded wait for a possible late equip event
+        rig.Tick(1.1);
+        Assert.True(swap.MoveNext());
+        rig.Tick();
+        Assert.Equal([Higher, Old], rig.H.Net.Of(FakeSendKind.GetAndWieldItem).Select(s => s.Guid));
+        rig.Server((p, s) => AceM3Writers.WieldObject(p, s, Old, (int)Blue));
+        rig.Tick();
+
+        Assert.False(swap.MoveNext());
+        Assert.Equal(Blue, rig.H.State.Self.Inventory.Find(Old).Location);
+        Assert.Contains(lines, l => l.StartsWith("growing gear recovery:", StringComparison.Ordinal));
+        Assert.Empty(GrowingEquipment.WearBestBlue(session, lines.Add));
+    }
+
+    [Fact]
+    public void The_gear_sheet_reports_appraised_xp_and_marks_a_coalesced_sigil_unwearable()
+    {
+        var rig = new WorldActionRig();
+        Stage(rig, Old, 44850, Back, Read(Old, 55, 2, 155_590_747, proc: 1784));
+        Stage(rig, Unread, 42635, 0, Read(Unread, 0, 2));
+        rig.Describe([new ContentDesc(Unread, 0)], [new EquippedDesc(Old, Back, 0)]);
+        rig.PrivateInt(25, 94);
+
+        using var json = JsonDocument.Parse(SteerPicture.Sheet(SteerPicture.ArmourSection, new J3aView(rig), null));
+        var cloak = Assert.Single(json.RootElement.GetProperty("worn").EnumerateArray()).GetProperty("growth");
+        Assert.Equal("Weave of Cooking", cloak.GetProperty("set").GetString());
+        Assert.Equal((0, 2, 155_590_747L, Billion),
+            (cloak.GetProperty("rank").GetInt32(), cloak.GetProperty("cap").GetInt32(),
+                cloak.GetProperty("xp").GetInt64(), cloak.GetProperty("next_xp").GetInt64()));
+        var sigil = Assert.Single(json.RootElement.GetProperty("carried").EnumerateArray());
+        Assert.True(sigil.GetProperty("growth").GetProperty("coalesced").GetBoolean());
+        Assert.False(sigil.GetProperty("wearable").GetProperty("ok").GetBoolean());
+    }
+
+    private static WorldObject Object(GameState state, uint guid) =>
+        state.Objects.TryGet(guid, out var item) ? item : throw new InvalidOperationException("Missing gear");
+
+    private static void Stage(WorldActionRig rig, uint guid, uint wcid, uint slot, IdentifyResponseMsg? read)
+    {
+        var instance = LootRulesTests.Item(4, 1000, guid: guid, wcid: wcid);
+        var weenie = instance.Weenie with
+        {
+            Header = instance.Weenie.Header | WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Container,
+            ContainerId = WorldActionRig.Player,
+            ValidLocations = slot,
+        };
+        rig.H.R.Reducer.OnCreateObject(rig.H.R.Context, instance.Created with { Weenie = weenie }, isUpdate: false);
+        if (read is not null)
+        {
+            rig.H.State.Appraisals.Add(read, 0);
+        }
+    }
+
+    private static GrowingEquipment.Piece Piece(uint guid, uint slot, IdentifyResponseMsg read) =>
+        GrowingEquipment.Read(new GearCandidate(guid, "gear", 4, slot, 0, 0, new Appraisal(read, 1, 0)))
+        ?? throw new InvalidOperationException("Failed to appraise gear");
+
+    internal static IdentifyResponseMsg Read(uint guid, int set, int cap, long xp = 0, uint proc = 0, bool reduction = false)
+    {
+        return new IdentifyResponseMsg(guid,
+            IdentifyResponseFlags.IntStatsTable | IdentifyResponseFlags.Int64StatsTable | IdentifyResponseFlags.DidStatsTable,
+            true,
+            new Dictionary<uint, int> { [265] = set, [319] = cap, [320] = 2, [352] = reduction ? 2 : 1 }.ToImmutableDictionary(),
+            new Dictionary<uint, long> { [4] = xp, [5] = Billion }.ToImmutableDictionary(),
+            ImmutableDictionary<uint, bool>.Empty,
+            ImmutableDictionary<uint, double>.Empty,
+            ImmutableDictionary<uint, string>.Empty,
+            proc == 0 ? ImmutableDictionary<uint, uint>.Empty : ImmutableDictionary<uint, uint>.Empty.Add(55, proc),
+            [], null, null, null, null, null, null, null, null);
+    }
+}

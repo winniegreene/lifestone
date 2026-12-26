@@ -143,9 +143,12 @@ public static class CasterKeep
         }
 
         var verdicts = Choose(facts, elements, floorElement, Score, spend);
-        if (!WrenCasters.Active(state)) return verdicts;
+        var workshop = WrenCasters.Active(state);
         foreach (var element in new[] { WrenCasters.Fire, WrenCasters.Bludgeon })
         {
+            // A completed rend travels with its owner, including a solo level copy.
+            // Only the workshop needs to reserve ordinary candidates before an imbue.
+            if (!workshop && !held.Any(h => h.Appraisal is { } a && WarFactor.Rends(a, element))) continue;
             // The wielded caster normally claims its element. Keep a better implement
             // through the next equip review, including a freshly returned imbue.
             var ranked = facts.Where(x => x.Read && ((x.Usable && x.Element == element) ||

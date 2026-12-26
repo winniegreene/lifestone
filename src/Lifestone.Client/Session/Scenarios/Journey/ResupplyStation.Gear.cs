@@ -156,6 +156,7 @@ public sealed partial class ResupplyRun
 
     private SelfEquipJudge? _judge;
     private GearScoreNotes? _gearNotes;
+    private readonly Dictionary<uint, bool> _growingAppraised = [];
 
     /// <summary>
     /// The self-equip's judge for the ground's plan: its war element and the keep-aside block's useful cantrips, made once a run. M6 2 b (<c>m5-self-equip-element</c>, slice a's <see cref="SelfEquipJudge.ElementOf(string?, string?, out string)"/>):
@@ -181,29 +182,50 @@ public sealed partial class ResupplyRun
     private IEnumerable<ActionHandle?> AppraiseGear()
     {
         var asked = 0;
-        var wanted = new List<uint>();
+        var wanted = new List<(uint Guid, bool GrowingWorn)>();
         foreach (var e in S.State.Self.Inventory.Equipped)
         {
-            wanted.Add(e.Guid);
+            wanted.Add((e.Guid, _options.Kit is null && GrowingEquipment.OwnsSlot(e.Location)));
         }
 
-        foreach (var item in PackLayout.Items(S.State))
+        var packItems = PackLayout.Items(S.State);
+        foreach (var item in packItems)
         {
-            if (KeepAsideRule.NeedsAppraisal(item.ItemType) || (item.ItemType & PackRules.ManaStoneType) != 0)
+            if (S.State.Objects.TryGet(item.Guid, out var obj) && GrowingEquipment.OwnsSlot(obj.Weenie.ValidLocations ?? 0))
             {
-                wanted.Add(item.Guid);
+                wanted.Add((item.Guid, false));
             }
         }
 
-        foreach (var guid in wanted)
+        foreach (var item in packItems)
         {
-            if (asked >= GearAppraisalCap || Appraised(guid))
+            if (KeepAsideRule.NeedsAppraisal(item.ItemType) || (item.ItemType & PackRules.ManaStoneType) != 0)
+            {
+                wanted.Add((item.Guid, false));
+            }
+        }
+
+        foreach (var (guid, growingWorn) in wanted.DistinctBy(w => w.Guid))
+        {
+            if (asked >= GearAppraisalCap)
+            {
+                break;
+            }
+
+            var refresh = growingWorn && _growingAppraised.TryAdd(guid, false);
+            if (!refresh && Appraised(guid))
             {
                 continue;
             }
 
             asked++;
-            yield return S.Actions.Identify(guid, ActionSource.Host);
+            var identify = S.Actions.Identify(guid, ActionSource.Host);
+            yield return identify;
+            if (refresh && GrowingEquipment.Growth.Read(identify.Result?.Appraisal) is { } growth)
+            {
+                _growingAppraised[guid] = true;
+                Log(Text($"growing gear: worn 0x{guid:X8}, item rank {growth.Rank}/{growth.Cap}, {growth.TotalXp} item XP at appraisal"));
+            }
         }
 
         Log(Text($"gear: appraised {asked} worn or held piece(s) (at most {GearAppraisalCap} a visit)"));
@@ -273,7 +295,8 @@ public sealed partial class ResupplyRun
         judge = WithWearTerms(ground, judge, "the gear phase");
         foreach (var candidate in HeldCandidates())
         {
-            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped)
+            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped
+                || GrowingEquipment.OwnsSlot(candidate.ValidLocations))
             {
                 continue;
             }
@@ -343,6 +366,42 @@ public sealed partial class ResupplyRun
                     Log(Text($"gear: '{candidate.Name}' 0x{candidate.Guid:X8} to the review pack 0x{pack.Guid:X8}: {Describe(move)}"));
                 }
             }
+        }
+
+        foreach (var h in GrowEquipment()) { yield return h; }
+    }
+
+    private IEnumerable<ActionHandle?> GrowEquipment()
+    {
+        if (_options.Kit is not null)
+        {
+            yield break;
+        }
+
+        foreach (var slot in new[] { GrowingEquipment.CloakSlot, GrowingEquipment.BlueSlot, GrowingEquipment.YellowSlot })
+        {
+            if (S.State.Self.Inventory.Equipped.Any(e => (e.Location & slot) != 0 && !_growingAppraised.GetValueOrDefault(e.Guid)))
+            {
+                Log(Text($"growing gear: keeping the item at 0x{slot:X8} until its growth is appraised"));
+                continue;
+            }
+
+            foreach (var h in GrowingEquipment.WearBest(S, slot, Log, Worn)) { yield return h; }
+        }
+
+        void Worn(bool replaced)
+        {
+            if (replaced)
+            {
+                EquipReplaced++;
+            }
+            else
+            {
+                EquipWorn++;
+            }
+
+            SelfEquips++;
+            PackTally.AddEquip();
         }
     }
 
@@ -935,7 +994,8 @@ public sealed partial class ResupplyRun
         var skills = OutfitSkills();
         foreach (var candidate in HeldCandidates())
         {
-            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped || (candidate.ItemType & SelfEquipJudge.CasterType) != 0)
+            if (!S.State.Self.Inventory.Contains(candidate.Guid) || S.State.Self.Inventory.Find(candidate.Guid).Kind == InventoryPlaceKind.Equipped
+                || (candidate.ItemType & SelfEquipJudge.CasterType) != 0 || GrowingEquipment.OwnsSlot(candidate.ValidLocations))
             {
                 continue; // a caster is the one pick's (above)
             }
@@ -1014,6 +1074,8 @@ public sealed partial class ResupplyRun
         }
 
         foreach (var h in ArmourSetPass(ground, judge)) { yield return h; } // the whole-set search over everything she owns, and the swap when the set is in her packs (ResupplyStation.ArmourSet.cs)
+
+        foreach (var h in GrowEquipment()) { yield return h; }
 
         if (!HeldCaster.Held(S.State) && _noCaster is null)
         {

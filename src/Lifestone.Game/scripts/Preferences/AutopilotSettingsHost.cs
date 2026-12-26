@@ -164,7 +164,8 @@ public static class AutopilotSettingsHost
         var name = AutopilotSettingsFile.FileName(character);
         var text = store.Read(name);
         var (grounds, quests) = (settings.Grounds.Count, settings.Quests.Count);
-        store.Write(name, AutopilotSettingsFile.WithCatalog(text, settings, GroundCatalog.All.Select(g => g.Key), AutopilotSettingsFile.QuestDefaults()) ?? AutopilotSettingsFile.Write(text, settings));
+        var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        store.Write(name, AutopilotSettingsFile.WithCatalog(text, settings, catalog, AutopilotSettingsFile.QuestDefaults()) ?? AutopilotSettingsFile.Write(text, settings, catalog));
         Log.Info("autopilot", "autopilot settings saved", ("file", name), ("grounds_added", settings.Grounds.Count - grounds), ("quests_added", settings.Quests.Count - quests));
     }
 }

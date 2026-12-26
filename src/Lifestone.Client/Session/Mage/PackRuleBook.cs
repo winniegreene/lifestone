@@ -116,6 +116,7 @@ public static class PackRuleBook
         new("work-armor", PackClass.Gear, PackAction.Keep, "tinkering cantrip armor reserved for Wren to wear"),
         new("fire-reserve", PackClass.Gear, PackAction.Keep, "a spare caster reserved for Wren's Fire or Bludgeon Rending attempts"),
         new("kept-aside-match", PackClass.KeptAside, PackAction.Keep, "the keep-aside rule matches its appraisal (KeepAsideRule: a useful great cantrip, or the bonus the rule names): worth a look, never offered"),
+        new("combat-cloak", PackClass.KeptAside, PackAction.Keep, "a growing combat cloak reserved for the mage's outfit review"),
         new("scrolls-kept", PackClass.Scrolls, PackAction.Keep, "a scroll the scroll rule keeps (ScrollKeepRule: her book can use it at her rung; the every-spell rule's bought, refused and wanted scrolls)"),
         new("kept-aside-noted", PackClass.KeptAside, PackAction.Keep, "noted by the loot step (SaleMemory.KeptAside): a find kept aside in the field, a scroll kept to read, a quest's want; the note lasts the session"),
         new("armour-set-saved", PackClass.KeptAside, PackAction.Keep, "while she wears a robe, cantrip armour among the best few of its shape she owns (ArmourStore.Saves): saved for a full set, and handed to the buff bot's bank or the villa's chests at the trip's later stops"),

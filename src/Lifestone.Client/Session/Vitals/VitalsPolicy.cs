@@ -564,6 +564,7 @@ public static partial class VitalsPolicy
         var drainSeconds = 0.0;
         foreach (var d in drains)
         {
+            if (!ReliableHealthDrain(in d)) continue;
             dearestDrain = Math.Max(dearestDrain, d.BaseMana);
             drainSeconds = Math.Max(drainSeconds, d.Seconds);
         }
@@ -726,6 +727,19 @@ public static partial class VitalsPolicy
     /// <param name="f">The facts.</param>
     public static bool HealthTopUpWaits(in VitalsPolicyFacts f) => f.Attackers > 1;
 
+    // When a heal is due, filtering the last drain must not hand the turn back
+    // to a bolt or a conversion. The live caster checks the book and mana.
+    private static bool ReliableHealthDrain(in FillLevel level) =>
+        HealPick.ReliableDrain(Math.Clamp(level.Chance, 0, 1) * Math.Clamp(level.Lands, 0, 1));
+
+    internal static bool NeedsDirectHeal(in VitalsPolicyFacts f, uint healthFloor)
+    {
+        if (f.Health >= healthFloor || f.FullestHealth <= 0 || f.HealthDrains.IsEmpty) return false;
+        foreach (var level in f.HealthDrains.Span)
+            if (ReliableHealthDrain(in level)) return false;
+        return true;
+    }
+
     private static VitalsChoice Choose(in VitalsPolicyFacts f, in VitalsBudget budget, in VitalsPrices prices, in VitalsLines lines, LadderVitalsPolicy rules, double nextKills)
     {
         var healthMissing = f.HealthMax > f.Health ? f.HealthMax - f.Health : 0;
@@ -857,6 +871,7 @@ public static partial class VitalsPolicy
             // M6 heal spend: at the chance it lands (FillLevel.Chance, Lands): the give and take as expected; the cost a cast's expected cost (resisted or not) or a fizzle's 5 (Player_Magic.cs 566-572).
             var chance = Math.Min(1, level.Chance);
             var landed = chance * Math.Clamp(level.Lands, 0, 1);
+            if (health && !ReliableHealthDrain(in level)) continue;
             var cost = (chance * ManaConversionModel.ExpectedCost(level.BaseMana, level.Power, manaConversion)) + ((1 - chance) * ManaConversionModel.FizzleMana);
             var takenExpected = landed * taken;
             var seconds = level.Seconds + (health ? -damagePrice * takenExpected : staminaPrice * takenExpected) + (mana ? 0 : manaPrice * cost);

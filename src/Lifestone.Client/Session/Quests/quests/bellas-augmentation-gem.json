@@ -1,0 +1,22 @@
+{
+  "key": "bellas-augmentation-gem",
+  "name": "Sir Bellas's Blank Augmentation Gem",
+  "giver": { "wcid": 28698, "name": "Fiun Rehlyun" },
+  "start": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+  "steps": [
+    {
+      "kind": "go",
+      "what": "Enter the Augmentation Realm, defeat Sir Bellas, and bring one blank gem home",
+      "place": { "cell": "0xA9B40019", "point": [84, 7.7, 94], "name": "Holtburg lifestone" },
+      "target": null,
+      "item": null,
+      "expect": { "reply": null, "stamp": null, "item": null },
+      "source": "QuestRun.Bellas reads realm access and pickup stamps from ACE and resumes from the current stage.",
+      "todo": null
+    }
+  ],
+  "level": { "min": 125, "max": null },
+  "timer_seconds": 518400,
+  "done": { "stamp": "AugmentationBlankGemAcquired", "reply": null, "item": { "wcid": 29295, "name": "Blank Augmentation Gem" } },
+  "sources": ["ACE World v0.9.296 portal positions, Fiun Rehlyun emotes 39547–39550, Sir Bellas corpse loot, and gem pickup emote 86115."]
+}

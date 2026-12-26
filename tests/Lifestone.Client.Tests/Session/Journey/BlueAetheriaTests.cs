@@ -1,0 +1,295 @@
+using System.Numerics;
+using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Movement.Wayfinding;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Session.Quests;
+using Lifestone.Client.Session.Scenarios;
+using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Quartermaster;
+using Lifestone.Data.Animation;
+using Lifestone.Data.Physics.World;
+using Lifestone.Data.Terrain;
+using Lifestone.Data.Tests;
+using Lifestone.Data.World;
+using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
+using Lifestone.ServerTools;
+
+namespace Lifestone.Client.Tests.Session.Journey;
+
+public sealed class BlueAetheriaTests
+{
+    private const uint Aligned = 0x80000101, Tool = 0x80000102;
+    private readonly QuestRig _rig = new(level: 94) { RecallTo = (QuestRig.HomeCell, new(84, 7.7f, 94)) };
+    private readonly HashSet<string> _flags = [];
+    private int _seen;
+
+    private QuestRun Run(Action? extra = null)
+    {
+        var run = new QuestRun(_rig.Context(), QuestCatalog.Get(MageMilestones.Blue), JourneyPlans.FromHome, null);
+        _rig.Run(run, pump: () =>
+        {
+            extra?.Invoke();
+            var requests = _rig.R.H.Net.ToolRequests();
+            for (; _seen < requests.Count; _seen++)
+            {
+                if (!ToolsWire.TryParseRequest(requests[_seen]!["@lifestone ".Length..], out var request, out _) ||
+                    request is not QuestRequest quest) continue;
+                Assert.Equal(QuestAction.Has, quest.Action);
+                var held = _flags.Contains(quest.Name);
+                var data = new QuestData("has", quest.Name, held, held ? 1 : 0, held, held ? 1 : 0);
+                _rig.R.H.ServerMessage(ToolsWire.Reply(ToolReply.Success(quest.Id, ToolVerbs.Quest, data), data.Describe()));
+            }
+        });
+        return run;
+    }
+
+    [Fact]
+    public void A_restart_after_three_fields_visits_only_the_last_direction_and_center()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        foreach (var f in QuestRun.BlueFields.Take(3)) _flags.Add(f.Stamp);
+        var uses = 0;
+        _rig.OnUse[Aligned] = () =>
+        {
+            var expected = uses++ == 0 ? QuestRun.BlueFields[^1] : QuestRun.BlueCenter;
+            Assert.Equal(expected.Cell, _rig.R.H.State.Self.Position!.Value.CellId);
+            _flags.Add(expected.Stamp);
+            if (expected == QuestRun.BlueCenter)
+            {
+                _rig.R.PrivateInt(322, 1);
+                _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+            }
+        };
+        var run = Run();
+        Assert.True(run.QuestDone, run.VerdictFields() + string.Join('\n', _rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.Equal(2, uses);
+        Assert.Equal(5, _flags.Count);
+    }
+
+    [Fact]
+    public void The_center_waits_for_the_slot_and_delayed_tool_before_using_the_stone_again()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        foreach (var f in QuestRun.BlueFields) _flags.Add(f.Stamp);
+        var ticks = 0;
+        var uses = 0;
+        _rig.OnUse[Aligned] = () => uses++;
+        var run = Run(() =>
+        {
+            if (uses == 0) return;
+            // The rig's clock advances in quarter seconds.
+            if (++ticks == 18)
+            {
+                _flags.Add(QuestRun.BlueCenter.Stamp);
+                _rig.R.PrivateInt(322, 1);
+            }
+            if (ticks == 30) _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        });
+        Assert.True(run.QuestDone, run.VerdictFields());
+        Assert.Equal(1, uses);
+    }
+
+    [Fact]
+    public void A_low_health_mage_without_a_heal_stays_out_of_the_next_group()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        _flags.Add(QuestRun.BlueFields[0].Stamp);
+        _rig.Caster.SetHealth(100);
+        Assert.Equal("blue:health", Run().FailName);
+        Assert.DoesNotContain($"use:{Aligned:X8}", _rig.Events);
+    }
+
+    [Fact]
+    public void An_uncredited_field_cannot_advance_the_route()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        Assert.False(Run().QuestDone);
+        Assert.Equal(2, _rig.Events.Count(e => e == $"use:{Aligned:X8}"));
+        Assert.Empty(_flags);
+    }
+
+    [Fact]
+    public void An_unconfirmed_reveal_never_spends_a_second_item_or_replays_the_facility()
+    {
+        _rig.R.PrivateInt(322, 1);
+        _flags.Add(QuestRun.BlueCenter.Stamp);
+        _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        _rig.PackItem(0x800009B2, MageMilestones.BlueSigil, "Coalesced Aetheria");
+        _rig.PackItem(0x800009C0, MageMilestones.BlueSigil, "Coalesced Aetheria");
+        var uses = 0;
+        _rig.OnRecipe = (source, _) => { Assert.Equal(Tool, source); uses++; _rig.R.UseDone(); };
+        var run = Run();
+        Assert.False(run.QuestDone);
+        Assert.Equal(1, uses);
+        Assert.Equal(QuestRig.HomeCell, _rig.R.H.State.Self.Position!.Value.CellId);
+    }
+
+    [Fact]
+    public void Two_drops_are_revealed_in_place_and_the_better_one_is_worn()
+    {
+        const uint first = 0x800009B2, second = 0x800009C0;
+        _rig.R.PrivateInt(322, 1);
+        _flags.Add(QuestRun.BlueCenter.Stamp);
+        _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        _rig.PackItem(first, MageMilestones.BlueSigil, "Coalesced Aetheria");
+        _rig.PackItem(second, MageMilestones.BlueSigil, "Coalesced Aetheria");
+        var r = _rig.R;
+        var revealed = new HashSet<uint>();
+        _rig.OnRecipe = (source, target) =>
+        {
+            Assert.Equal(Tool, source);
+            Assert.True(revealed.Add(target));
+            var basis = ReducerHarness.Create(target, ReducerHarness.Stamps(), null, name: "Aetheria");
+            r.H.R.Reducer.OnCreateObject(r.H.R.Context, basis with { Weenie = basis.Weenie with {
+                Name = "Aetheria", WeenieClassId = MageMilestones.BlueSigil, ItemType = 0x800,
+                Header = WeenieHeaderFlags.ValidLocations | WeenieHeaderFlags.Container, ContainerId = WorldActionRig.Player,
+                ValidLocations = GrowingEquipment.BlueSlot,
+            } }, isUpdate: true);
+            r.UseDone();
+        };
+        var n = 0;
+        uint sequence = 1000;
+        var run = Run(() =>
+        {
+            while (n < r.H.Net.Sends.Count)
+            {
+                var s = r.H.Net.Sends[n++];
+                if (s.Kind == FakeSendKind.Identify)
+                {
+                    var best = s.Guid == second;
+                    var report = GrowingEquipmentTests.Read(s.Guid, best ? 35 : 37, 2, proc: best ? 5206u : 5205u);
+                    r.H.R.Reducer.OnIdentifyResponse(r.H.R.Context, new GameEventHeader(WorldActionRig.Player, sequence++, 0x00C9), report);
+                }
+                if (s.Kind == FakeSendKind.GetAndWieldItem)
+                {
+                    Assert.Equal(second, s.Guid);
+                    r.H.R.Reducer.OnWieldObject(r.H.R.Context, new GameEventHeader(WorldActionRig.Player, sequence++, GameEventTypes.WieldObject),
+                        new WieldObjectEvent(s.Guid, GrowingEquipment.BlueSlot));
+                }
+            }
+        });
+        Assert.True(run.QuestDone, run.VerdictFields() + string.Join('\n', r.H.Log.Lines.TakeLast(10)));
+        Assert.Equal(2, revealed.Count);
+        Assert.Contains(r.H.State.Self.Inventory.Equipped, e => e.Guid == second && e.Location == GrowingEquipment.BlueSlot);
+        Assert.True(r.H.State.Self.Inventory.Find(Tool).Held);
+    }
+
+    [Fact]
+    public void The_center_stamp_alone_is_not_the_blue_slot()
+    {
+        _flags.Add(QuestRun.BlueCenter.Stamp);
+        Assert.Equal("blue:slot-mismatch", Run().FailName);
+    }
+
+    [Theory]
+    [InlineData(MageMilestones.Blue, 75)]
+    [InlineData(MageMilestones.Oswald, 90)]
+    [InlineData(MageMilestones.Bellas, 125)]
+    public void Trials_require_commands_and_keep_their_materials(string key, int level)
+    {
+        var quest = QuestCatalog.Get(key);
+        Assert.Equal(level, quest.Level!.Min);
+        Assert.Equal(AutopilotQuestUse.Command, AutopilotSettingsFile.Sprint().QuestUseAt(key, level));
+        var materials = QuestMaterials.Of([quest]);
+        foreach (var wcid in MageMilestones.Materials(key))
+        {
+            Assert.Contains(wcid, ResupplyRun.QuestItemWcids);
+            Assert.Equal(key, materials.QuestOf(wcid));
+        }
+        Assert.Contains(MageMilestones.ManaForgeKey, ResupplyRun.QuestItemWcids);
+    }
+}
+
+public sealed partial class TownNetworkWalkDatTests
+{
+    [RequiresDatsFact]
+    public void BlueRoute_the_portal_platform_reaches_the_north_field()
+    {
+        var landing = new CellFrame(QuestRun.BlueEntrance, new AcFrame(new(50, 0, 23.5124f), Quaternion.Identity));
+        using var rig = Rig(landing);
+        var field = QuestRun.BlueFields[0].Place;
+        var walk = Walk(rig, landing, rig.PointGoal(field.Cell, field.Point!.Value));
+        Assert.True(walk.Ok, walk.Why);
+    }
+}
+
+public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
+{
+    [RequiresDatsFact]
+    public void The_upper_floor_connects_all_directions_then_center()
+    {
+        var start = QuestRun.BlueEntrance;
+        var point = new Vector3(50, 0, 23.5124f);
+        foreach (var f in QuestRun.BlueFields.Append(QuestRun.BlueCenter))
+        {
+            Walk(start, point, f.Place, new NavMap());
+            start = f.Cell;
+            point = f.Place.Point!.Value;
+        }
+    }
+
+    [RequiresDatsFact]
+    public void Desert_March_reaches_Obsidian_Rim() =>
+        Walk(0x02AA022F, new(50, -500, 30), new(0x02AA014D, new(300, -30, 0.005f), "Obsidian Rim"), new NavMap());
+
+    [RequiresDatsFact]
+    public void The_southern_pass_reaches_the_portal_with_a_limited_map()
+    {
+        var start = 0x2E43000Cu;
+        var origin = new Vector3(33, 80, 7.5f);
+        var retreat = new NavPoint(0x27430000, new(82.22f, 108.98f, 0)).Global;
+        var collision = new LandblockCollisionBuilder(fixture.Dats);
+        foreach (var stop in QuestRun.RimApproach.Append(new QuestPlace(0x2545002E, new(130.006f, 129.677f, -0.063f), "Upper Level")))
+        {
+            var map = new NavMap();
+            var a = LandblockCoord.FromId(start);
+            var b = LandblockCoord.FromId(stop.Cell);
+            for (var x = Math.Min((int)a.X, b.X); x <= Math.Max((int)a.X, b.X); x++)
+            for (var y = Math.Min((int)a.Y, b.Y); y <= Math.Max((int)a.Y, b.Y); y++)
+                map.Attach(NavTileBuilder.Build(collision.Build(new LandblockCoord((byte)x, (byte)y))));
+            var previous = new NavPoint(start, origin).Global;
+            foreach (var point in Walk(start, origin, stop, map).Waypoints)
+            {
+                // Test each segment, including long shortcuts across landblock boundaries.
+                var next = new NavPoint(point.At.CellId, point.At.Origin).Global;
+                var leg = next - previous;
+                var t = leg.LengthSquared() == 0 ? 0 : Math.Clamp(Vector2.Dot(retreat - previous, leg) / leg.LengthSquared(), 0, 1);
+                Assert.True(Vector2.Distance(previous + t * leg, retreat) >= 60, stop.Name);
+                previous = next;
+            }
+            start = stop.Cell;
+            origin = stop.Point!.Value;
+        }
+    }
+
+    [RequiresDatsFact]
+    public void The_Xarabydun_landing_reaches_Cypher()
+    {
+        var map = new NavMap();
+        map.Attach(NavTileBuilder.Build(new LandblockCollisionBuilder(fixture.Dats).Build(new LandblockCoord(0x93, 0x4B))));
+        Walk(0x934B0021, new(108.3f, 6.1f, 18.1f), new(0x934B012E, new(35.5683f, 28.648f, 17.205f), "Cypher"), map);
+    }
+
+    private NavPath Walk(uint cell, Vector3 origin, QuestPlace spot, NavMap map)
+    {
+        var planner = new JourneyLegPlanner(fixture.Dats);
+        var start = new CellFrame(cell, new AcFrame(origin, Quaternion.Identity));
+        var goal = NavGoal.ToPoint(new NavPoint(spot.Cell & 0xFFFF0000u, spot.Point!.Value), LandDefs.IsOutdoorCell(spot.Cell) ? null : spot.Cell);
+        var source = planner.SourceFor(cell, spot.Cell, map);
+        if (cell >> 16 == QuestRun.BlueEntrance >> 16)
+            Assert.NotNull(planner.GiveDungeonLegs(source, cell, spot.Cell, () => (200, 200), NullLogSink.Instance, "blue-test"));
+        if (cell == QuestRun.BlueEntrance)
+            Assert.Null(Assert.IsType<IndoorOutdoorPathSource>(source).Rooms.LegSource);
+        var path = source.Plan(start, goal, new NavScars());
+        Assert.True(path.Status == NavPathStatus.Found, $"Walk to {spot.Name}: {path.Status} {path.Reason}");
+        Assert.InRange(Vector3.Distance(path.Waypoints[^1].At.Origin, spot.Point!.Value), 0, 4);
+        return path;
+    }
+}

@@ -31,6 +31,8 @@ intact. Removing an INI key restores its normal fallback. Launch options still t
 
 ## Orders
 
+See [mage equipment and quests through 126](mage-milestones.md) for the Blue Aetheria, Chasing Oswald and Sir Bellas orders.
+
 On the way out to hunt, a queued trip or an order that needs home can turn her around
 between route legs or after approaching a portal, before she uses it. She waits for a
 settled position, no nearby threats, ten seconds without a hit and a known way home.

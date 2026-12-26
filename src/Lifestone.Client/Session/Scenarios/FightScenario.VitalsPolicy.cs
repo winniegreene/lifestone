@@ -72,6 +72,17 @@ public sealed partial class FightScenario
     /// </summary>
     private bool StartPolicyMove(IGameSessionView session, double clock, in VitalsPlan plan, in VitalsPolicyFacts facts, in PolicyReads reads, uint mana, uint manaMax, uint stamina, uint staminaMax)
     {
+        if (reads.HealthGuid != 0 && VitalsPolicy.NeedsDirectHeal(in facts, plan.Lines.HealthFloor) &&
+            _drain.HasHeal && FitHeal(session, clock, mana))
+        {
+            _log.Info(LogCategory, $"health: heal: {_drain.HealName} under the health floor, {DrainPicker.Name(DrainWhy.Unreliable)}");
+            _killMark = _tally.Kills;
+            _targetKillMark = _tally.TargetKills;
+            _drain.StartHeal(session, clock);
+            _phase = Phase.Drain;
+            return true;
+        }
+
         var choice = plan.Choice;
         switch (choice.Move)
         {

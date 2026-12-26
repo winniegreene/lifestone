@@ -44,7 +44,7 @@ public sealed class DrainResistTests
     private static int Pick(double resist, out HealCandidate[] drains)
     {
         // health 75 of 200 (125 missing), Life Magic 300 at level 65; the Armored Tusker at its full 435 with Magic Defense 275 (tusker-armory.json); Drain Health Other I, III and IV offered, as live
-        var s = new DrainSituation(75, 200, 400, 300, 300, 435, 275, 3, resist);
+        var s = new DrainSituation(75, 200, 400, 410, 300, 435, 275, 3, resist);
         var heals = new MeasuredHeals();
         drains = [.. new uint[] { 1237, 1239, 1240 }.Select(id => Level(id)).Select(l => FightHealPick.DrainCandidate(in l, in s, 0x80006905, heals, out _))];
         var self = HealSelfVI(125);
@@ -175,7 +175,7 @@ public sealed class DrainResistMeasuredTests
         try
         {
             // the ladder's character (m6-assume-health: no ask first), under the emergency line, one full Tusker Slave in reach; ACE's answer to every drain is "You gain 0 points of health ..."
-            var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+            var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 400 };
             r.R.H.State.Self.Name = MageTemplate.ClimberName;
             r.R.H.State.Policy = Policies.Climber();
             r.Caster.ManaRegenPerSecond = 20;

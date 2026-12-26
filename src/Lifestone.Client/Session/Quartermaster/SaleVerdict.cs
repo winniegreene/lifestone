@@ -95,6 +95,7 @@ public sealed record SaleContext
 
     /// <summary>A rending spare for Wren. The handoff checks all other sale rules independently.</summary>
     public Func<WorldObject, bool> FireReserve { get; init; } = static _ => false;
+    internal Func<WorldObject, bool> CombatCloak { get; init; } = static _ => false;
 
     /// <summary>Armor for Wren to wear while tinkering, after Qwinnie's own wardrobe has first choice.</summary>
     public Func<WorldObject, bool> WorkArmor { get; init; } = static _ => false;
@@ -246,6 +247,7 @@ public sealed record SaleContext
             Cantrips = CantripJudge.Of(state),
             CasterNeed = guid => keeps.Value.Casters(guid),
             FireReserve = item => Scenarios.WrenCasters.Held(state, item),
+            CombatCloak = item => state.Policy.WarLadder && GrowingEquipment.KeepsCloak(state, item),
             WorkArmor = item => Scenarios.WrenArmor.Held(state, item),
             StoneKept = guid => keeps.Value.Stones(guid),
             FloorCaster = guid => keeps.Value.Kept.Contains(guid),
@@ -536,6 +538,9 @@ public static class SaleVerdict
             {
                 return Row("quest-item", SaleStep.KeptAside, quest);
             }
+
+            if (book.CombatCloak(item))
+                return Row("combat-cloak", SaleStep.KeptAside, "Growing combat cloak retained for outfit review");
 
             if (book.ScrollKeep(item) is { } scroll)
             {

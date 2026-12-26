@@ -146,6 +146,11 @@ section of [session.md](session.md).
 - **Low health in a fight.** Hunting and the travel guard use the same emergency and safe lines. They check
   for a usable health drink, then compare Heal Self with affordable drain levels on the fullest reachable
   creature with a clear line. Among creatures within one percentage point of each other, the nearer one wins.
+  Each health drain needs at least a **95% chance to land** on that creature. She multiplies the chance
+  of casting that spell level by the chance of beating its Magic Defense. If no drain qualifies when she
+  needs health she uses an affordable self-heal. This also applies to quest fights and optional health
+  drains between bolts. An emergency drain must pass the observed success check as well. The creature's
+  health drain resistance affects the amount she gets back. Stamina transfers have their own rules.
   The choice accounts for time until the next hit, missing health, drain resistance, spell speed and observed
   success. A finishing bolt can take priority when it will stop the only attacker in time or no heal can save her.
 - **She answers every attacker** (M5 D88), even a creature the ground marks as avoided. Travel decides when

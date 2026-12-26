@@ -10,6 +10,7 @@ using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Mage;
 using Lifestone.Data.Animation;
 using Lifestone.Data.World;
+using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Tests.Session.Journey;
 
@@ -81,6 +82,87 @@ public sealed class QuestWakeReachTests
         Assert.Single(rig.Lines("walk fight-back 1: the pull is over; the same walk to to Brighteyes goes on"));
         Assert.Contains("mode=pull bypassed=0 groups=1 pulls=1 splits=0 pull_kills=1", Assert.Single(rig.Lines("aggro: the quest walk to to Brighteyes: ")), StringComparison.Ordinal);
         Assert.Equal(CombatModes.NonCombat, rig.R.H.State.Self.Qualities.CombatMode); // the walk goes on in peace
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void An_active_nearby_creature_holds_the_pull_until_it_leaves(bool turning, bool leaves)
+    {
+        const uint wisp = 0x80003B1A;
+        var (rig, run) = Rig(incoming: 14.8 / 5, more: r =>
+        {
+            r.Creature(wisp, "Affliction Wisp", turning ? -36f : 23.7f, wcid: 7125);
+            Assert.True(r.R.H.State.Objects.TryGet(wisp, out var creature));
+            var self = r.R.H.State.Self.Guid;
+            creature.Motion = turning
+                ? new ServerMotionState { MovementType = MovementType.TurnToObject, TurnTo = new(self, null, default) }
+                : new ServerMotionState { MovementType = MovementType.MoveToObject, MoveTo = new(self, 0, Vector3.Zero, default, 2.375f) };
+            if (leaves) r.After(1, () => r.Kill(wisp));
+        });
+
+        var (_, status) = rig.Run(run);
+
+        Assert.True(status == ScenarioStatus.Succeeded, string.Join(" | ", rig.R.H.Log.Lines.TakeLast(14)));
+        Assert.Single(rig.Lines("holding the pull on 'Armored Tusker' 0x80001990 while 'Affliction Wisp' 0x80003B1A is on her"));
+        Assert.DoesNotContain(rig.Events, e => e.EndsWith("@80003B1A", StringComparison.Ordinal));
+        Assert.Equal(leaves ? 1 : 0, rig.Events.Count(e => e.EndsWith("@80001990", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_creature_that_wakes_after_the_walk_stops_cancels_the_sleeping_opener()
+    {
+        const uint wisp = 0x80003B1A;
+        var rig = new QuestRig();
+        var host = new PendingPullHost(rig);
+        var wake = new WakeReachWalk(host);
+        wake.Begin("to the vault");
+        var here = rig.R.H.State.Self.Position!.Value;
+        var end = new CellFrame(here.CellId, here.Frame with { Origin = here.Origin + new Vector3(80, 0, 0) });
+        rig.R.H.State.Objects.WalkAwareness.PublishRoute(host, new NavPath(NavPathStatus.Found, [new NavWaypoint(here, false), new NavWaypoint(end, false)], null, []));
+        rig.Creature(Tusker, "Armored Tusker", 40, wcid: 11540);
+        Assert.Contains("aggro: pull:", wake.Stops(retreating: false), StringComparison.Ordinal);
+        Assert.True(wake.PullTarget(null, out var target, out _, out _));
+        Assert.Equal(Tusker, target);
+
+        rig.Creature(wisp, "Affliction Wisp", 23.7f, wcid: 7125);
+        Assert.True(rig.R.H.State.Objects.TryGet(wisp, out var creature));
+        creature.Motion = new ServerMotionState
+        {
+            MovementType = MovementType.MoveToObject,
+            MoveTo = new(rig.R.H.State.Self.Guid, 0, Vector3.Zero, default, 2.375f)
+        };
+
+        Assert.False(wake.PullTarget(null, out _, out _, out _));
+        Assert.Single(host.Lines, l => l.Contains("holding the pull on 'Armored Tusker' 0x80001990 while 'Affliction Wisp' 0x80003B1A is on her", StringComparison.Ordinal));
+    }
+
+    private sealed class PendingPullHost : IWakeReachHost
+    {
+        public PendingPullHost(QuestRig rig)
+        {
+            Session = rig.Session;
+            Context = rig.Context();
+            var race = new LosingRaceInput(245, 0, 0, 9.4, 3.8, RecallWayOut.Seconds) { KillUnknown = "no attacker read on her" };
+            Context.Facts.WakeRace = (_, _) => (race, LosingRace.Decide(in race));
+            Context.Facts.WakeRead = (_, _, guid, at, heard, why) => new ComingCreature(guid, "Armored Tusker", at, heard, 3, 11, 517, 22.6, why);
+        }
+
+        public List<string> Lines { get; } = [];
+        public IGameSessionView Session { get; }
+        public JourneyContext Context { get; }
+        public int Casts => 0;
+        public int Kills => 0;
+        public CellFrame? WhereSheStands() => Session.State.Self.Position;
+        public bool OnHer(uint guid) => false;
+        public float OpeningReach(uint wcid, out string why)
+        {
+            why = "fixture reach";
+            return 70;
+        }
+        public void Log(string text) => Lines.Add(text);
+        public void Say(string sentence) { }
     }
 
     /// <summary>

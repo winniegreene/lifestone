@@ -232,7 +232,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
     /// The kill of one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the defence against the attackers only, with the skirmish casting (see the class). Each turn: an attacker on her is fought first; else
     /// the step's creature is found, walked to and handed over for the shot check; the skirmish fights until none is left to fight or its way out is due (the step's failure by name).
     /// </summary>
-    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim)
+    private IEnumerable<ActionHandle?> KillBySkirmish(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds)
     {
         foreach (var h in ReadyMagic()) { yield return h; }
 
@@ -240,7 +240,7 @@ public abstract partial class QuestStepLeg : ISkirmishHost
         Require(Verify(lack != BoltLack.NoComponents, $"kill: no-components: {bolt}"), "kill: no components");
         Require(Verify(spell is not null, "kill: the spellbook holds no War Magic projectile (TODO(m6-academy-war-spell))"), "kill: no war spell");
         Log($"kill: the war spell is {spell!.Name} ({spell.Id}): {bolt}; the skirmish casts (M6 16 Q8; the bolt is chosen again for each target)");
-        var deadline = S.Clock.Now + KillSeconds;
+        var deadline = S.Clock.Now + seconds;
         var heldAtStart = HeldSeconds; // M6 8 (m6-survival-kill-clock): a hold by the survival layer does not count against the kill's bound
         var restedForMana = new ManaRest(); // the one rest for mana this kill or defence may take
         (_killWcid, _victim, _armed, _fightRest) = (wcid, wcid == 0 ? null : victim, 0, restedForMana);

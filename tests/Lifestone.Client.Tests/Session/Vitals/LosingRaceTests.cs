@@ -21,6 +21,40 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// </summary>
 public sealed class LosingRaceTests
 {
+    [Fact]
+    public void Committed_bolt_rechecks_a_Pillar_while_recall_cannot_start_without_granting_a_kill_or_another_cast()
+    {
+        var pillar = new RaceAttacker(1, "Shivering Pillar", 71, 0, 402, 8.8);
+        var wisp = new RaceAttacker(2, "Crystalline Wisp", 720, 0, 417, 4);
+        var crag = new LosingRaceInput(200, 16.8, 37, 10.9, 4.2, RecallWayOut.Seconds + 3.37)
+        {
+            BusySeconds = 3.37, TrendPerSecond = -11.8, HitsPerSecond = 15.9, IncomingAllPerSecond = 9,
+            Attackers = 3, AttackersHealth = 1511, KillPerSecond = 125.2, BoltSeconds = 3.37,
+            Each = new[] { pillar, wisp, wisp with { Guid = 3 } },
+            CommittedBoltTarget = 1,
+        };
+        var forecast = LosingRace.Forecast(crag);
+        Assert.True(forecast.Lost);
+        var during = LosingRace.Decide(crag);
+        Assert.True(during.AwaitingBolt);
+        Assert.False(during.Lost);
+        Assert.False(during.FightsOn);
+        Assert.Equal(0, during.NearKills);
+        Assert.Equal(forecast.Need, during.Need);
+        Assert.Contains("awaiting-bolt", LosingRace.Words(crag, during), StringComparison.Ordinal);
+
+        Assert.True(LosingRace.Decide(crag with { CommittedBoltTarget = 0 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { CommittedBoltTarget = 2 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { CommittedBoltTarget = 4 }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Health = 185 }).Lost); // less than one second of margin
+        Assert.True(LosingRace.Decide(crag with { HealPaid = false }).Lost);
+        Assert.True(LosingRace.Decide(crag with { Each = default }).Lost);
+        var miss = crag with { Health = 144, BusySeconds = 0, WayOutSeconds = RecallWayOut.Seconds };
+        Assert.True(LosingRace.Decide(miss).Lost);
+        Assert.False(LosingRace.Decide(miss with { IncomingPerSecond = 8, TrendPerSecond = -8,
+            Attackers = 2, AttackersHealth = 1440, Each = crag.Each[1..] }).Lost);
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(1, 1)]
@@ -525,7 +559,7 @@ public sealed class LosingRaceTests
     [Fact]
     public void The_guard_measures_its_drain_s_gain_and_tells_the_target_the_take()
     {
-        var (rig, watch) = Shape(health: 80);
+        var (rig, watch) = Shape(health: 80, lifeMagicRanks: 400);
         using (watch)
         {
             var here = rig.R.H.State.Self.Position!.Value;
@@ -726,7 +760,7 @@ public sealed class LosingRaceTests
     [Fact]
     public void The_guard_drains_a_full_Tuskie_Gunner_heard_attacking_her_over_the_Assailer_drained_to_a_few_points()
     {
-        var (rig, watch) = Shape(health: 80);
+        var (rig, watch) = Shape(health: 80, lifeMagicRanks: 400);
         using (watch)
         {
             var here = rig.R.H.State.Self.Position!.Value;
@@ -1641,9 +1675,9 @@ public sealed class LosingRaceTests
         Assert.Equal(default, r.Api.CastHandsNow(null));
     }
 
-    private static (FightManaTests.Rig Rig, HostileWatch Watch) Shape(uint health)
+    private static (FightManaTests.Rig Rig, HostileWatch Watch) Shape(uint health, uint lifeMagicRanks = 0)
     {
-        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true);
+        var rig = new FightManaTests.Rig(mana: 300, stamina: 200, knowsDrain: true, lifeMagicRanks: lifeMagicRanks);
         rig.Caster.ManaRegenPerSecond = 0;
         AutopilotF30Tests.Settle(rig);
         rig.Caster.SetHealth(health);

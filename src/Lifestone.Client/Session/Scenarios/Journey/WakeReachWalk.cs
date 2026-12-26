@@ -364,7 +364,8 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
         if (pull.Waker != 0)
         {
-            return (skip is null || !skip(pull.Waker)) && At(pull.Waker, her, out guid, out name, out metres);
+            return (skip is null || !skip(pull.Waker)) && !PullHeldByAttacker(pull.Group.Waker, her)
+                && At(pull.Waker, her, out guid, out name, out metres);
         }
 
         var best = double.PositiveInfinity;
@@ -561,6 +562,11 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
         if (ahead > SpotArriveMetres)
         {
             return null; // she walks on to the spot
+        }
+
+        if (Mode == TravelAggroMode.Pull && PullHeldByAttacker(group.Waker, her))
+        {
+            return null;
         }
 
         if (spot.Clear && _line is { } line && !line(new WakePoint(her), group.Waker))
@@ -1169,6 +1175,34 @@ internal sealed class WakeReachWalk(IWakeReachHost host)
 
     /// <summary>True when <paramref name="o"/> chases her: the server's order to move to her (a MoveToObject naming her guid, ACE's <c>Monster_Navigation.StartTurn</c>).</summary>
     internal static bool Chasing(WorldObject o, uint self) => o.Motion is { MovementType: MovementType.MoveToObject, MoveTo: { TargetGuid: { } target } } && target == self;
+
+    // The route forecast leaves out creatures already on her. Re-read the live objects before
+    // committing a pull and again before its opener because a creature can wake between the two.
+    private bool PullHeldByAttacker(WakeCreature waker, Vector2 her)
+    {
+        var state = S.State;
+        var self = state.Self.Guid;
+        foreach (var creature in state.Objects.All)
+        {
+            if (!HostileCreatureFeed.IsHostile(creature, self)
+                || (!HostileReach.Names(creature.Motion, self) && !host.OnHer(creature.Guid))
+                || S.Live.At(creature) is not { } body)
+            {
+                continue;
+            }
+
+            var pos = body.ToGlobal();
+            var distance = Vector2.Distance(her, new Vector2((float)pos.X, (float)pos.Y));
+            if (distance <= HostileReach.DefaultMetres)
+            {
+                Once($"pull-held:{waker.Guid}:{creature.Guid}", string.Create(CultureInfo.InvariantCulture,
+                    $"aggro: holding the pull on '{waker.Name}' 0x{waker.Guid:X8} while '{creature.Name}' 0x{creature.Guid:X8} is on her {distance:0.0} m away"));
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The creature <paramref name="guid"/> where the client draws it, its name and its planar distance from <paramref name="her"/>; false when it is not drawn.</summary>
     private bool At(uint guid, Vector2 her, out uint found, out string name, out double metres)

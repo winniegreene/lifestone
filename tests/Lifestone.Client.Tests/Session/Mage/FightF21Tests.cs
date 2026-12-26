@@ -51,12 +51,29 @@ public sealed class FightF21Tests
         Assert.Equal(0.5 * 60 / (1.6 + (10 * SecondsPerMana)), HealPick.PerSecond(in drain, SecondsPerMana, 0), 9);
     }
 
+    [Theory]
+    [InlineData(0.949999, true, HealPick.HealSelf)]
+    [InlineData(0.949999, false, HealPick.Nothing)]
+    [InlineData(0.95, true, 0)]
+    [InlineData(0.95, false, 0)]
+    public void Healing_drains_require_at_least_95_percent_even_with_a_large_damage_bonus(double land, bool canSelf, int expected)
+    {
+        var self = HealSelfVI(100);
+        HealCandidate[] drains = [new("Drain", 1, 100, 500, land, 5, 1)];
+        Assert.Equal(expected, HealPick.Choose(in self, canSelf, drains, SecondsPerMana, Weight, out _, out _, out _));
+        Assert.Equal(expected, HealPick.ChooseNow(in self, canSelf, drains, out _, out _, out _));
+
+        HealCandidate[] mixed = [drains[0] with { Chance = 0.92 }, drains[0] with { Chance = 0.95, Heal = 60, Damage = 0 }];
+        Assert.Equal(1, HealPick.Choose(in self, canSelf, mixed, SecondsPerMana, Weight, out _, out _, out _));
+        Assert.Equal(1, HealPick.ChooseNow(in self, canSelf, mixed, out _, out _, out _));
+    }
+
     [Fact]
     public void A_near_dead_target_loses_to_Heal_Self()
     {
         // a Slave with 4 health left, the mage missing 100: level I takes round(4 x 0.25) = 1 and its loss of -1 doubles it: 2
-        var one = Drain(1237, "Drain Health Other I", 4, 100, 0.9, 20, 1.6);
-        var six = Drain(1242, "Drain Health Other VI", 4, 100, 0.9, 45, 3.0);
+        var one = Drain(1237, "Drain Health Other I", 4, 100, 0.97, 20, 1.6);
+        var six = Drain(1242, "Drain Health Other VI", 4, 100, 0.97, 45, 3.0);
         Assert.True(one.Heal <= 2 && six.Heal <= 2, $"I gives {one.Heal}, VI {six.Heal}");
         var self = HealSelfVI(100);
 
@@ -71,8 +88,8 @@ public sealed class FightF21Tests
     public void A_full_Slave_with_the_mage_missing_60_picks_Drain_I_by_the_numbers()
     {
         // a 400-health Slave at full health, the mage missing 60: level I takes 60 (the cap) and gives min(60 x 2, 60) = 60 in one 1.6 s gesture; Heal Self VI's 87.5 is cut to 60 in 3.0 s
-        var one = Drain(1237, "Drain Health Other I", 400, 60, 0.9, 20, OldDrainSeedI);
-        var six = Drain(1242, "Drain Health Other VI", 400, 60, 0.9, 45, OldDrainSeedVI);
+        var one = Drain(1237, "Drain Health Other I", 400, 60, 0.97, 20, OldDrainSeedI);
+        var six = Drain(1242, "Drain Health Other VI", 400, 60, 0.97, 45, OldDrainSeedVI);
         Assert.Equal(60, one.Heal);
         Assert.Equal(30, one.Damage); // ACE scales what the target loses with the cut: 60 taken doubled to 120, cut to 60, so 30 taken
         Assert.Equal(60, six.Heal);
@@ -92,8 +109,8 @@ public sealed class FightF21Tests
     [Fact]
     public void A_tie_goes_to_Heal_Self_and_a_drain_just_over_it_wins()
     {
-        var self = new HealCandidate("Heal Self VI", 0, 60, 0, 0.9, 45, 3.0);
-        var tie = new HealCandidate("Drain Health Other I", 1, 60, 0, 0.9, 45, 3.0); // the same chance, heal, mana and seconds, no damage credit
+        var self = new HealCandidate("Heal Self VI", 0, 60, 0, 0.97, 45, 3.0);
+        var tie = new HealCandidate("Drain Health Other I", 1, 60, 0, 0.97, 45, 3.0); // the same chance, heal, mana and seconds, no damage credit
         Assert.Equal(HealPick.HealSelf, HealPick.Choose(in self, true, new[] { tie }, SecondsPerMana, Weight, out var selfRate, out _, out var bestRate));
         Assert.Equal(selfRate, bestRate);
 
@@ -106,7 +123,7 @@ public sealed class FightF21Tests
     public void With_no_Heal_Self_the_best_drain_is_cast_and_with_neither_nothing()
     {
         var self = HealSelfVI(60);
-        var drain = new HealCandidate("Drain Health Other I", 1, 1, 0, 0.9, 20, 1.6);
+        var drain = new HealCandidate("Drain Health Other I", 1, 1, 0, 0.97, 20, 1.6);
         Assert.Equal(0, HealPick.Choose(in self, false, new[] { drain }, SecondsPerMana, Weight, out var selfRate, out _, out _));
         Assert.Equal(0, selfRate);
         Assert.Equal(HealPick.Nothing, HealPick.Choose(in self, false, [], SecondsPerMana, Weight, out _, out _, out _));
@@ -118,7 +135,7 @@ public sealed class FightF21Tests
     public void The_pick_line_carries_both_scores_and_the_best_drain()
     {
         var self = HealSelfVI(100);
-        HealCandidate[] drains = [new("Drain Health Other I", 0x800051D0, 2, 1, 0.9, 20, 1.6), new("Drain Health Other VI", 0x800051D0, 2, 1, 0.9, 45, 3.0)];
+        HealCandidate[] drains = [new("Drain Health Other I", 0x800051D0, 2, 1, 0.97, 20, 1.6), new("Drain Health Other VI", 0x800051D0, 2, 1, 0.97, 45, 3.0)];
         var choice = HealPick.Choose(in self, true, drains, SecondsPerMana, Weight, out var selfRate, out var best, out var bestRate);
         var line = HealPick.Line(choice, in self, selfRate, drains, best, bestRate);
         var heal = selfRate.ToString("0.###", CultureInfo.InvariantCulture);
@@ -144,7 +161,7 @@ public sealed class FightF21Tests
     public void In_the_fight_a_near_dead_Slave_gets_Heal_Self_and_a_full_Slave_a_drain_exactly_when_the_logged_scores_say_so()
     {
         // the near-dead Slave: four points of a 400-health Slave
-        var dead = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+        var dead = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 400 };
         dead.Caster.HealthPerCast = 20;
         dead.Caster.ManaRegenPerSecond = 20;
         var weak = dead.AddTusker(40);
@@ -158,11 +175,11 @@ public sealed class FightF21Tests
         Assert.Contains(dead.Caster.Answered, a => VitalsMeans.HealSelf.Contains(a.Spell));
         Assert.DoesNotContain(dead.Caster.Answered, a => DrainPicker.Ids.Contains(a.Spell));
         var deadLine = dead.Log.Lines.First(l => l.Contains("emergency: heal pick:", StringComparison.Ordinal));
-        Assert.Contains("heal pick: Heal Self", deadLine, StringComparison.Ordinal);
+        Assert.Contains("heal pick: Adja's Intervention", deadLine, StringComparison.Ordinal);
         Assert.Matches(new Regex(@"best drain Drain Health Other \w+ on 0x" + weak.ToString("X8", CultureInfo.InvariantCulture) + @" h/s=[\d.]+\)"), deadLine);
 
         // a full Slave, the mage missing 60: the cast follows the scores the line carries
-        var full = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+        var full = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 400 };
         full.Caster.HealthPerCast = 20;
         full.Caster.ManaRegenPerSecond = 20;
         var slave = full.AddTusker(40);

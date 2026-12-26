@@ -183,7 +183,7 @@ public sealed partial class FightScenario
                 _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"health: {health} of {healthMax} but no drain: {DrainPicker.Name(choice.Why)} (mana {mana}, Life Magic {life}, target health {targetHealth}{(known ? string.Empty : " assumed")})"));
             }
 
-            return false;
+            return choice.Why == DrainWhy.Unreliable && HealDecide(session, clock, DrainPicker.Name(choice.Why));
         }
 
         _drainNoted = DrainWhy.Best;

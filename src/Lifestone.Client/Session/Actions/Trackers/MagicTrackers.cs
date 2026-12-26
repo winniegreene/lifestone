@@ -100,6 +100,8 @@ internal sealed class CastTracker(ActionHandle handle, uint spellId, uint target
     /// <summary>The spell the cast is of.</summary>
     internal uint SpellId => spellId;
 
+    internal uint TargetGuid => target;
+
     /// <summary>The target the cast went out with (<see cref="SendTarget"/>), once sent.</summary>
     private uint _sentAt;
 

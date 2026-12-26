@@ -90,6 +90,12 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
     /// <summary>A sidestep for a shot must not take the fighter down a different shaft.</summary>
     public bool WalkOnly { get; init; }
 
+    /// <summary>Additional, offline-checked transitions for this dungeon walk. Live movement still proves each before taking it.</summary>
+    internal IReadOnlyList<PilotLeg> SupplementalLegs { get; init; } = [];
+
+    /// <summary>One exact authored crossing, checked and driven by the ordinary movement runner.</summary>
+    internal PilotLeg? AuthoredCrossing { get; init; }
+
     /// <summary>The object a quest will work on at this point. It may only come into view along the way.</summary>
     public (uint Wcid, uint? Guid)? InteractionTarget { get; init; }
 }

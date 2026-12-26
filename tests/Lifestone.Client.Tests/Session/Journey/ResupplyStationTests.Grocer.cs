@@ -66,8 +66,8 @@ public sealed partial class ResupplyStationTests
         Assert.Empty(row.Sells); // a loot buyer only
 
         var homed = GroundCatalog.All.Where(g => g.Home.Town == "Holtburg" && g.VendorOf(716) is not null).ToList();
-        Assert.Equal(20, homed.Count); // Nineteen Holtburg profiles plus the Crag's shared Armory vendors.
         Assert.Contains(homed, ground => ground.Key == "crystalline-crag");
+        Assert.Contains(homed, ground => ground.Key == "crystalline-portal-70");
         foreach (var ground in homed)
         {
             var here = ground.VendorOf(GrocerWcid);

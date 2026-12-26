@@ -52,7 +52,7 @@ public sealed class DrainSourceTests(ITestOutputHelper output)
 
         // The rig's tusker stands 20 m off (FightManaTests.PlayerY 20, the tusker at 40). Level I reaches 10 m; the other levels reach 33 m in the second row and 10 m in the third.
         const float TuskerMetres = 20;
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 400 };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 400) { HitsToKill = 400 };
         r.R.H.State.Self.Name = MageTemplate.ClimberName;
         r.R.H.State.Policy = Policies.Climber();
         r.Caster.ManaRegenPerSecond = 20;

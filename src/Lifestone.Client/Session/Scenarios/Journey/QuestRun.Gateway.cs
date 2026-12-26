@@ -110,7 +110,7 @@ public sealed partial class QuestRun
         QuestDrop = item;
         foreach (var spot in circuit)
         {
-            foreach (var h in WalkBlade(spot, 8)) yield return h;
+            foreach (var h in WalkToPlace(spot, 8)) yield return h;
             for (var count = 0; count < 12 && !Have(item); count++)
             {
                 var here = Here();
@@ -215,16 +215,16 @@ public sealed partial class QuestRun
         for (int attempt = 0; attempt < 6; attempt++)
         {
             foreach (var h in ReadFlags(counter)) yield return h;
-            if (_bladeFlags.GetValueOrDefault(counter) >= 5) break;
+            if (_serverFlags.GetValueOrDefault(counter) >= 5) break;
             var here = Here();
             if (NearestLiving(golem, here.CellId, here.Origin) == 0)
             {
                 var centre = fire ? new QuestPlace(0x1E090035, new(159,99,17), "Fire Golems")
                     : new QuestPlace(0x2DAF0035, new(166,113,22), "Water Golems");
-                foreach (var h in WalkBlade(centre, 8)) yield return h;
+                foreach (var h in WalkToPlace(centre, 8)) yield return h;
                 here = Here();
                 foreach (var h in ReadFlags(counter)) yield return h;
-                if (_bladeFlags.GetValueOrDefault(counter) >= 5) break;
+                if (_serverFlags.GetValueOrDefault(counter) >= 5) break;
             }
             foreach (var h in KillOne(golem, element + " Golem", here.CellId, here.Origin, new Victim())) yield return h;
         }

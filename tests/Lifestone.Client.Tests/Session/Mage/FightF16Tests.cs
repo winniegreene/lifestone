@@ -20,7 +20,7 @@ public sealed class FightF16Tests
 
     private static FightManaTests.Rig Rig(int healthPercent, int tuskers, out uint[] guids, FightOptions? fight = null, double castSeconds = 0)
     {
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, fight: fight) { HitsToKill = 400 };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300, fight: fight) { HitsToKill = 400 };
         r.Caster.HealthPerCast = 20;
         r.Caster.ManaRegenPerSecond = 20;
         r.Caster.CastSeconds = castSeconds;

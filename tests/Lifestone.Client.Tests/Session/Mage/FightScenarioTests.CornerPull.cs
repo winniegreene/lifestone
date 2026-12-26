@@ -1,3 +1,4 @@
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
 using Xunit;
@@ -60,6 +61,33 @@ public sealed partial class FightScenarioTests
         Assert.False(loss.Applies(loss.Player, 90, loss.Ground with { Key = "elsewhere" }, 0));
         loss.Used = true;
         Assert.False(loss.Applies(loss.Player, 90, loss.Ground, 0));
+    }
+
+    [Fact]
+    public void CornerPull_remembers_one_lost_room_through_the_ground_hold_and_rung_change_only_this_launch()
+    {
+        var loss = PreviousLoss()! with { Cell = FloorCell };
+        var options = new AutopilotOptions();
+        var now = 0.0;
+        var holds = options.ApproachHolds;
+        holds.Clock = () => now;
+        holds.GiveUp(loss.Ground.Key, "lost race", kind: GroundFailure.FightRetreat);
+        holds.RememberLostRoom(loss);
+        var next = options with { };
+        Assert.Null(new AutopilotOptions().ApproachHolds.RetryRoom());
+        now = SetAsides.CycleSeconds - 1;
+        Assert.NotNull(next.ApproachHolds.GivenUpOf(loss.Ground.Key));
+        now += 121;
+        Assert.Null(next.ApproachHolds.GivenUpOf(loss.Ground.Key));
+        var carried = Assert.IsType<FightScenario.LostRoom>(next.ApproachHolds.RetryRoom());
+        Assert.True(carried.Applies(loss.Player, loss.Level, loss.Ground, now));
+        var (_, _, walk) = ApproachCorner(carried);
+        Assert.Single(walk.Spots);
+        Assert.Null(holds.RetryRoom());
+        var unused = PreviousLoss()!;
+        holds.RememberLostRoom(unused);
+        now = unused.Until;
+        Assert.Null(holds.RetryRoom());
     }
 
     private (Rig Rig, FightScenario Fight, FakeWalk Walk) ApproachCorner(FightScenario.LostRoom? loss, bool second = true,

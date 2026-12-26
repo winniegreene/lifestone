@@ -328,6 +328,15 @@ public sealed class MageLootRules
             {
                 var read = state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null;
                 var loot = ItemFor(item, read, state.Self.Inventory.Find(entry.Guid).Held, Pick, cantrips);
+                if (!loot.Held && state.Policy.WarLadder && loot.KeepAside is null)
+                {
+                    if (MageResearch.KeepReason(loot.Wcid) is { } research)
+                        loot = loot with { KeepAside = research };
+                    else if (Quests.MageMilestones.Reserves.Contains(loot.Wcid))
+                        loot = loot with { KeepAside = "mage quest or growing equipment" };
+                    else if (GrowingEquipment.KeepsCloak(state, item))
+                        loot = loot with { KeepAside = "combat cloak", Look = true };
+                }
                 if (!loot.Held && Scenarios.WrenCasters.Wanted(state, item, read))
                     loot = loot with { KeepAside = loot.KeepAside ?? (read?.Int(SelfEquipJudge.DamageTypeInt) == Scenarios.WrenCasters.Bludgeon
                         ? "Wren: Bludgeon Rending" : "Wren: Fire Rending"), Look = true };

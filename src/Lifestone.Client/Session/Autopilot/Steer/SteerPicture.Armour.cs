@@ -4,10 +4,12 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.RetailUi.Panels;
 using Lifestone.Client.Session.Autopilot.Instructions;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Mage;
+using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios.Journey;
 using Lifestone.Client.Session.Vitals;
 using Lifestone.Net.Messages;
@@ -119,6 +121,43 @@ public static partial class SteerPicture
         }
 
         w.WriteEndArray();
+        if (state.Policy.WarLadder)
+        {
+            WriteMageResearch(w, MageResearch.Read(state));
+        }
+    }
+
+    private static void WriteMageResearch(Utf8JsonWriter w, MageResearch.Report report)
+    {
+        w.WriteStartObject("research");
+        w.WriteBoolean("pack_known", report.PackKnown);
+        w.WriteBoolean("book_known", report.BookKnown);
+        w.WriteNumber("mana_scarabs", report.Scarabs);
+        w.WriteStartArray("keys");
+        foreach (var key in report.Keys)
+        {
+            w.WriteStartObject();
+            w.WriteString("guid", SteerJson.Guid(key.Guid));
+            w.WriteNumber("wcid", key.Wcid);
+            w.WriteString("name", key.Name);
+            WriteNullable(w, "charges", key.Uses);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteStartArray("spells");
+        foreach (var spell in report.Spells)
+        {
+            w.WriteStartObject();
+            w.WriteString("name", spell.Recipe.Name);
+            w.WriteString("status", spell.Status);
+            w.WriteStartArray("missing");
+            foreach (var missing in spell.Missing)
+                w.WriteStringValue(missing.Name);
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        w.WriteEndObject();
     }
 
     /// <summary>Each part of the body (<see cref="ArmorReport.HitShares"/>' order) against each damage type (<see cref="ArmourSheet.DamageTypes"/>' order).</summary>
@@ -154,8 +193,10 @@ public static partial class SteerPicture
         }
 
         w.WriteEndArray();
-        w.WriteString("slot", string.Join('|', SlotsOf(piece.Location)));
-        if (session.State.Objects.TryGet(piece.Guid, out var item))
+        session.State.Objects.TryGet(piece.Guid, out var item);
+        var coalescedSlot = piece.Location == 0 ? GrowingEquipment.SigilSlotFor(item?.Weenie.WeenieClassId ?? 0) : 0;
+        w.WriteString("slot", string.Join('|', SlotsOf(coalescedSlot != 0 ? coalescedSlot : piece.Location)));
+        if (item is not null)
         {
             var icon = item.ItemFields();
             w.WriteStartObject("icon");
@@ -172,6 +213,11 @@ public static partial class SteerPicture
         }
 
         WriteNullable(w, "burden", piece.Appraisal?.Burden ?? item?.Weenie.Burden);
+        if (GrowingEquipment.OwnsSlot(piece.Location) || coalescedSlot != 0)
+        {
+            WriteGrowth(w, session, piece.Appraisal, coalescedSlot != 0);
+        }
+
         var examined = ArmourSheet.Examined(piece);
         w.WriteBoolean("examined", examined);
         if (!examined)
@@ -239,6 +285,39 @@ public static partial class SteerPicture
         w.WriteNumber("major", tiers[2]);
         w.WriteNumber("epic", tiers[3]);
         w.WriteNumber("legendary", tiers[4]);
+        w.WriteEndObject();
+    }
+
+    private static void WriteGrowth(Utf8JsonWriter w, IGameSessionView session, Appraisal? a, bool coalesced)
+    {
+        w.WriteStartObject("growth");
+        if (coalesced)
+        {
+            w.WriteBoolean("coalesced", true);
+        }
+
+        if (GrowingEquipment.Growth.Read(a) is { } growth)
+        {
+            w.WriteNumber("rank", growth.Rank);
+            w.WriteNumber("cap", growth.Cap);
+            w.WriteNumber("xp", growth.TotalXp);
+            w.WriteNumber("next_xp", growth.NextXp);
+        }
+
+        if (a?.Int(GrowingEquipment.SetId) is { } set && ExamineSetLines.SetName(set) is { } setName)
+        {
+            w.WriteString("set", setName);
+        }
+
+        if (a?.Int(GrowingEquipment.CloakWeaveProc) == 2)
+        {
+            w.WriteString("proc", "Chance to reduce a hit by 200");
+        }
+        else if (a?.DataId(GrowingEquipment.ProcSpell) is { } spell)
+        {
+            w.WriteString("proc", session.Spell(spell)?.Name ?? $"Spell {spell}");
+        }
+
         w.WriteEndObject();
     }
 
@@ -343,7 +422,8 @@ public static partial class SteerPicture
 
         var valid = item.Weenie.ValidLocations ?? 0;
         var coverage = item.Weenie.Priority ?? 0;
-        if (GearScore.SlotOf(item.ItemType, coverage, valid) is not (GearSlot.Armour or GearSlot.Jewellery))
+        if (!GrowingEquipment.OwnsSlot(valid) && GrowingEquipment.SigilSlotFor(item.Weenie.WeenieClassId) == 0
+            && GearScore.SlotOf(item.ItemType, coverage, valid) is not (GearSlot.Armour or GearSlot.Jewellery))
         {
             return;
         }
@@ -387,7 +467,11 @@ public static partial class SteerPicture
         var a = piece.Appraisal!;
         var q = state.Self.Qualities;
         var skills = new QualitiesSkills(q);
-        var wieldUnmet = SelfEquipJudge.WieldUnmetNamed(a, skills, out _);
+        var wieldUnmet = GrowingEquipment.SigilLevel(valid) is > 0 and var level && !GrowingEquipment.SigilUnlocked(state, valid)
+            ? $"The Aetheria slot is locked or requires level {level}"
+            : valid == 0 && state.Objects.TryGet(guid, out var item) && GrowingEquipment.SigilSlotFor(item.Weenie.WeenieClassId) != 0
+                ? "The sigil must be revealed"
+                : SelfEquipJudge.WieldUnmetNamed(a, skills, out _);
         w.WriteStartObject("wearable");
         w.WriteBoolean("ok", wieldUnmet is null);
         w.WriteString("why", wieldUnmet ?? string.Empty);

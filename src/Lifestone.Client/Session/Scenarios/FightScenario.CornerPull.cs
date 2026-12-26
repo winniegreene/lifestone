@@ -1,5 +1,6 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.World;
@@ -71,7 +72,9 @@ public sealed partial class FightScenario
         }
 
         _log.Info(LogCategory, $"corner: lost the race in {_ground.Key} 0x{here.CellId:X8} against {group.Count} creatures. Check for cover on the next approach.");
-        return new(self.Guid, self.Qualities.Level, _ground, here.CellId, group, session.Clock.Now + 900);
+        // GroundFailed holds the approach for one buff cycle. Leave fifteen minutes
+        // for the next walk after that hold, without shortening or overriding it.
+        return new(self.Guid, self.Qualities.Level, _ground, here.CellId, group, session.Clock.Now + SetAsides.CycleSeconds + 900);
     }
 
     // Called only on the normal tour's first clear shot. Preserve its exact pick when there is no pull.

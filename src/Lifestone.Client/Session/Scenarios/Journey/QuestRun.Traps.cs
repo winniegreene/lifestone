@@ -95,7 +95,7 @@ public sealed partial class QuestRun
         switch (stop)
         {
             case QuestTrapStop.Heal:
-                foreach (var h in TrapHeal()) { yield return h; }
+                foreach (var h in HealForQuestLeg("trap")) { yield return h; }
 
                 break;
             case QuestTrapStop.Mana:
@@ -113,7 +113,7 @@ public sealed partial class QuestRun
     }
 
     /// <summary>Heal Self to full (<see cref="HealTopOff"/>): each cast checked by her health rising; a heal the mana cannot pay waits for the mana first; not full after <see cref="MaxTrapHeals"/> casts stops by name.</summary>
-    private IEnumerable<ActionHandle?> TrapHeal()
+    private IEnumerable<ActionHandle?> HealForQuestLeg(string stage, int targetPercent = 100)
     {
         var c = CultureInfo.InvariantCulture;
         for (var cast = 0; ; cast++)
@@ -121,9 +121,11 @@ public sealed partial class QuestRun
             var levels = HealTopOff.Levels(S.State, Context.Spells, out var levelsWhy);
             var q = S.State.Self.Qualities;
             q.TryGetVitalLevels(MageTemplate.MaxHealth, out var health, out var healthMax);
+            if (targetPercent < 100 && (health * 100 >= healthMax * targetPercent || LiveAttacker() != 0))
+                yield break;
             q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _);
             var next = HealTopOff.Next(health, healthMax, mana, levels);
-            Log($"trap: heal: {next.Why}{(levels.Length == 0 ? " (" + levelsWhy + ")" : string.Empty)}");
+            Log($"{stage}: heal: {next.Why}{(levels.Length == 0 ? " (" + levelsWhy + ")" : string.Empty)}");
             if (next.Move == HealMove.Full)
             {
                 yield break;
@@ -131,7 +133,7 @@ public sealed partial class QuestRun
 
             if (cast >= MaxTrapHeals)
             {
-                Stop("trap-stop:heal-short", string.Create(c, $"health {health} of {healthMax} after {MaxTrapHeals} Heal Self casts: she does not walk on hurt past the plate"));
+                Stop($"{stage}-stop:heal-short", string.Create(c, $"health {health} of {healthMax} after {MaxTrapHeals} Heal Self casts: she does not walk on hurt"));
                 yield break;
             }
 
@@ -150,7 +152,7 @@ public sealed partial class QuestRun
             foreach (var h in Until(() => S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var now, out _) && now > health, AfterSeconds)) { yield return h; }
 
             S.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxHealth, out var after, out _);
-            Log(string.Create(c, $"trap: heal: {levels[next.Level].Name}: {Describe(sent)}; health {health} -> {after}"));
+            Log(string.Create(c, $"{stage}: heal: {levels[next.Level].Name}: {Describe(sent)}; health {health} -> {after}"));
         }
     }
 

@@ -375,7 +375,7 @@ public sealed class JourneyLegPlanner
     }
 
     /// <summary>
-    /// Whether a walk in a dungeon that is no hunting ground (a quest's, a house errand's) takes the dungeon's ways that are no walk (<see cref="GiveDungeonLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string)"/>). Default on with the dats; off: those walks take none, as a
+    /// Whether a walk in a dungeon that is no hunting ground (a quest's, a house errand's) takes the dungeon's ways that are no walk (<see cref="GiveDungeonLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string, IReadOnlyList{PilotLeg})"/>). Default on with the dats; off: those walks take none, as a
     /// hunting ground's.
     /// </summary>
     public bool GivesDungeonLegs { get; init; } = true;
@@ -396,10 +396,11 @@ public sealed class JourneyLegPlanner
     /// <param name="session">The session (her skills).</param>
     /// <param name="log">The log, for the legs' line when they are worked out.</param>
     /// <param name="category">The log category.</param>
-    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, IGameSessionView session, ILogSink log, string category)
+    /// <param name="supplemental">Offline-checked legs scoped to the current travel request.</param>
+    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, IGameSessionView session, ILogSink log, string category, IReadOnlyList<PilotLeg>? supplemental = null)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category);
+        return GiveDungeonLegs(source, fromCell, toCell, () => HerSkills(session, log), log, category, supplemental);
     }
 
     /// <summary>Her Run and Jump now, buffs counted (the session's <see cref="QualitiesWeenie"/> over the dats' SkillTable rows, as the runner's body reads them); 0 for a skill not read yet.</summary>
@@ -410,14 +411,15 @@ public sealed class JourneyLegPlanner
         return (her.RunSkill, her.JumpSkill);
     }
 
-    /// <summary><see cref="GiveDungeonLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string)"/> with her Run and Jump read by <paramref name="her"/> (only when the walk is one that takes legs).</summary>
+    /// <summary><see cref="GiveDungeonLegs(INavPathSource, uint, uint, IGameSessionView, ILogSink, string, IReadOnlyList{PilotLeg})"/> with her Run and Jump read by <paramref name="her"/> (only when the walk is one that takes legs).</summary>
     /// <param name="source">The leg's path source.</param>
     /// <param name="fromCell">The body's cell.</param>
     /// <param name="toCell">The goal's cell.</param>
     /// <param name="her">Her Run and Jump, buffs counted.</param>
     /// <param name="log">The log, for the legs' line when they are worked out.</param>
     /// <param name="category">The log category.</param>
-    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category)
+    /// <param name="supplemental">Offline-checked legs scoped to the current travel request.</param>
+    public string? GiveDungeonLegs(INavPathSource source, uint fromCell, uint toCell, Func<(int Run, int Jump)> her, ILogSink log, string category, IReadOnlyList<PilotLeg>? supplemental = null)
     {
         ArgumentNullException.ThrowIfNull(her);
         ArgumentNullException.ThrowIfNull(log);
@@ -431,6 +433,16 @@ public sealed class JourneyLegPlanner
         if (_buildings.Contains(fromCell) || _buildings.Contains(toCell))
         {
             return null; // a building's rooms: no dungeon's
+        }
+
+        // The room planner tries every generated jump and drop before its way-out fallback.
+        // On a static portal landing that can mean mapping the whole dungeon just to take a
+        // short bridge. Leave the ordinary walk and its authored exit available on this leg.
+        if (supplemental is not { Count: > 0 } &&
+            indoors.WaysOut.FirstOrDefault(w => w.Rooms.Contains(fromCell) && !w.Rooms.Contains(toCell)) is { } exit)
+        {
+            indoors.Rooms.LegSource = null;
+            return $"walk from {exit.Key} without generating dungeon jumps and drops";
         }
 
         var (run, jump) = her();
@@ -447,7 +459,9 @@ public sealed class JourneyLegPlanner
             {
                 var found = legs.For(landblock, run, jump, out var line);
                 log.Info(category, "dungeon legs: worked out for a walk no walk reaches", new LogField("legs", found.Count), new LogField("how", line));
-                return found;
+                return supplemental is { Count: > 0 }
+                    ? [.. found, .. supplemental.Where(leg => leg.FromCell >> 16 == landblock && leg.Last().ToCell >> 16 == landblock)]
+                    : found;
             }
             catch (InvalidOperationException e)
             {

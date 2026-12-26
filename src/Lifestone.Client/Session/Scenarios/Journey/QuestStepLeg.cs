@@ -132,6 +132,9 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// </summary>
     protected virtual bool WalksFightBack => false;
 
+    /// <summary>A cleared interruption can leave the player hurt before the next group on the same leg.</summary>
+    protected virtual IEnumerable<ActionHandle?> AfterWalkFight() => [];
+
     /// <summary>A move's sentence for the HUD's story (<see cref="IStationSays"/>): nothing by default; the quest station tells it.</summary>
     /// <param name="sentence">The sentence, in a player's words (<c>AutopilotPlain</c>).</param>
     protected virtual void Say(string sentence)
@@ -495,24 +498,25 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// Kills one creature of <paramref name="wcid"/> near the go step's point, or (wcid 0) the attackers only: each cast is check (the target alive, in range, the mana for the spell), act (the targeted cast), check (the outcome, then the target's death within 2 s). An attacker is the target first
     /// (M5 D88). A fizzle is cast again; a busy answer waits a second; a components refusal fails the station by name.
     /// </summary>
-    protected IEnumerable<ActionHandle?> KillOne(uint wcid, string name, uint cell, Vector3 near, Victim victim)
+    protected IEnumerable<ActionHandle?> KillOne(uint wcid, string name, uint cell, Vector3 near, Victim victim, double seconds = KillSeconds, bool lootSlain = true)
     {
         _killing++;
         try
         {
             // M6 16 Q8: the casting and the staying alive are the skirmish's (QuestStepLeg.Skirmish.cs)
-            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim)) { yield return h; }
+            foreach (var h in KillBySkirmish(wcid, name, cell, near, victim, seconds)) { yield return h; }
         }
         finally
         {
             _killing--;
         }
 
-        foreach (var h in LootSlain()) { yield return h; }
+        if (lootSlain)
+            foreach (var h in LootSlain()) { yield return h; }
     }
 
     /// <summary>The corpse of <paramref name="victim"/>: check (it shows near where the creature died), act (walk up, open it, pick the item up), check (the item is in the pack), with one recovery (another PickUp).</summary>
-    protected IEnumerable<ActionHandle?> Loot(Victim victim, QuestThing item)
+    protected IEnumerable<ActionHandle?> Loot(Victim victim, QuestThing item, int before = 0, Func<long, bool>? refused = null)
     {
         var wcid = item.Wcid!.Value;
         var killedAt = victim.KilledAt ?? S.Clock.Now;
@@ -554,7 +558,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
         var inside = InContainer(wcid, corpse);
         if (Verify(inside != 0, $"loot: {corpseName} does not hold {item.Name} ({wcid}); it holds {Contents(corpse)}"))
         {
-            for (var attempt = 0; attempt < 2 && InPack(wcid).Count == 0; attempt++)
+            for (var attempt = 0; attempt < 2 && CountHeld(wcid) <= before; attempt++)
             {
                 if (attempt == 1)
                 {
@@ -566,10 +570,11 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 var take = S.Actions.PickUp(inside, 0, 0, ActionSource.Host);
                 yield return take;
                 Log($"loot: PickUp {item.Name} (0x{inside:X8}) from {corpseName}: {Describe(take)}");
-                foreach (var h in Until(() => InPack(wcid).Count > 0, AfterSeconds)) { yield return h; }
+                foreach (var h in Until(() => CountHeld(wcid) > before, AfterSeconds)) { yield return h; }
 
-                if (InPack(wcid).Count == 0)
+                if (CountHeld(wcid) <= before)
                 {
+                    if (refused?.Invoke(mark) == true) break;
                     Warn(Stage, $"loot: {item.Name} is not in the pack after the PickUp ({Describe(take)})", inside, mark);
                     foreach (var h in FreeRoomForPickUp(item.Name, inside, mark, take)) { yield return h; }
                 }
@@ -959,9 +964,16 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="what">The step's words for the log.</param>
     /// <param name="targetMetres">How far the step's person stands from her now, null when unseen or when the step has none. Long round 4: the go to Worcer aimed at his own standing point, and his body stopped her 2.1 m short, three plans running:
     /// a refused walk that left her within <see cref="UseReachMetres"/> of the person is in reach (the give that follows lets the server's move-to walk the rest), not a failed step.</param>
-    protected IEnumerable<ActionHandle?> WalkWithRecovery(TravelRequest request, string what, Func<double?>? targetMetres = null)
+    /// <param name="portalArrived">For an approach to a portal, checks the expected landing after a server move.</param>
+    protected IEnumerable<ActionHandle?> WalkWithRecovery(TravelRequest request, string what, Func<double?>? targetMetres = null, Func<bool>? portalArrived = null)
     {
         foreach (var h in TravelFightingBack(request, what, optional: true)) { yield return h; }
+
+        if (LastTravelFailure is { } firstFailure && LandingPending(firstFailure))
+        {
+            foreach (var h in ConfirmLanding()) yield return h;
+            yield break;
+        }
 
         if (LastTravelFailure is null)
         {
@@ -995,9 +1007,28 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             Log($"recovery=step-away: the walk to {what} was refused ({refused}); no probed walkable point 1.0 m or more away on record: planning again from where the player stands");
         }
 
-        foreach (var h in TravelFightingBack(request, what)) { yield return h; } // refused again: the step fails by name (CHECK FAILED, travel to ...)
+        foreach (var h in TravelFightingBack(request, what, optional: portalArrived is not null)) { yield return h; }
+        if (portalArrived is not null && LastTravelFailure is { } failure)
+        {
+            if (!LandingPending(failure))
+                Require(Verify(false, $"travel to {what}: {failure}"), $"travel to {what}");
+            foreach (var h in ConfirmLanding()) yield return h;
+            yield break;
+        }
 
         RememberWalkable();
+
+        // Contact can start a teleport before the walk reaches its stopping radius. The destination
+        // arrives several seconds later. Never plan a walk back to the entrance from the far side.
+        bool LandingPending(string failure) => portalArrived is not null &&
+            (portalArrived() || failure.StartsWith("travel:run:moved", StringComparison.Ordinal));
+
+        IEnumerable<ActionHandle?> ConfirmLanding()
+        {
+            foreach (var h in Until(portalArrived!, PortalSeconds)) yield return h;
+            Require(Verify(portalArrived!(), $"travel to {what}: portal landing during approach"), $"travel to {what}: unexpected landing");
+            RememberWalkable();
+        }
     }
 
     /// <summary>A go step's words as the walk's name: the travel lines say "to" themselves, so a step written "to the Minor Sparking Stone" is not logged "travel to to the ...".</summary>
@@ -1041,6 +1072,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             _laneFought.Clear();
             while (true)
             {
+                if (fights > 0 && finished is null)
+                    foreach (var h in AfterWalkFight()) yield return h;
                 var blocker = 0u;
                 foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
 

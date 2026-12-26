@@ -57,6 +57,18 @@ public sealed class SaleVerdictTests
     }
 
     [Fact]
+    public void Combat_cloak_review_resolves_a_keep_rule_even_when_appraising_a_different_drop()
+    {
+        var trip = new Trip();
+        var cloak = Item(2, 44850, "Chevron Cloak", 4, 10000);
+        var book = trip.Book with { CombatCloak = o => o.Guid == cloak.Guid };
+        Assert.Equal("combat-cloak", SaleVerdict.Of(2, cloak, false, book).Rule);
+        trip.Salvage[2] = (SalvageGoals.HeldRow, "material");
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(2, cloak, true, book).Action);
+        Assert.False(SaleVerdict.WillSell(2, cloak, false, book));
+    }
+
+    [Fact]
     public void A_fire_spare_survives_sale_and_immediate_salvage_and_a_gear_claim_wins_first()
     {
         var trip = new Trip();
@@ -107,6 +119,7 @@ public sealed class SaleVerdictTests
         public Dictionary<uint, Appraisal> Appraisals { get; } = [];
 
         public HashSet<uint> WorkArmor { get; } = [];
+        public HashSet<uint> CombatCloaks { get; } = [];
 
         public HashSet<uint> FireSpares { get; } = [];
 
@@ -154,6 +167,7 @@ public sealed class SaleVerdictTests
             CasterNeed = g => CasterNeeds.GetValueOrDefault(g),
             FireReserve = o => FireSpares.Contains(o.Guid),
             WorkArmor = o => WorkArmor.Contains(o.Guid),
+            CombatCloak = o => CombatCloaks.Contains(o.Guid),
             StoneKept = StonesKept.Contains,
             FloorCaster = FloorCasters.Contains,
             QuestItems = ResupplyRun.QuestItemWcids,
@@ -218,6 +232,7 @@ public sealed class SaleVerdictTests
         new("fire-reserve", PackAction.Keep, SaleStep.KeptAside, t => { t.FireSpares.Add(54); return Item(54, 29262, "Fire Sceptre", Caster, 500); }),
         new("kept-aside-match", PackAction.Keep, SaleStep.KeptAside, t => { t.Appraisals[3] = Appraised(3, spells: MajorFocus); return Item(3, 9003, "Ring of Focus", Jewelry, 700); }),
         new("quest-item", PackAction.Keep, SaleStep.KeptAside, _ => Item(4, QuestWcid, "Quest Thing", Misc, 100), Detail: "quest item: a hunt-until, expected or done item of a quest file"),
+        new("combat-cloak", PackAction.Keep, SaleStep.KeptAside, t => { t.CombatCloaks.Add(56); return Item(56, 44850, "Chevron Cloak", 4, 10000); }),
         new("scrolls-kept", PackAction.Keep, SaleStep.KeptAside, t => { t.Scrolls[5] = "her book can use it"; return Item(5, 9005, "Scroll of Infernae", Writable, 2000); }, Detail: "her book can use it"),
         new("gear-review", PackAction.Keep, SaleStep.KeptAside, t => { t.Packs.WearReview.Add(6); return Item(6, 9006, "Covenant Sollerets", Armor, 9000); }, Detail: "the wear pick keeps it for the next visit's review (pack rule gear-review)"),
         new("kept-aside-noted", PackAction.Keep, SaleStep.KeptAside, t => { t.Memory.KeptAside.Add(7); return Item(7, 9007, "Odd Find", Misc, 300); }, Detail: "noted by the loot step"),

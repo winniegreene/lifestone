@@ -147,6 +147,7 @@ public sealed partial class FightScenarioTests
     {
         // Drains apart (the owner's ruling of 2026-11-21): the emergency's Drain Health Other keeps its own source pick (FightEmergency.Fullest), and the drain's moving the selected target does not move her bolts.
         var (r, scenario, _, t) = Engaged(tuskers: 2, y: 25, fight: new FightOptions { DefendForgetSeconds = 60 }); // her bolt at the nearer, 5 m off; the other 15 m; both stay attackers through the drains
+        MakeHealingDrainReliable(r);
         foreach (var guid in t)
         {
             r.R.H.R.Reducer.OnUpdateMotion(r.R.H.R.Context, new UpdateMotionMsg(guid, 1, 2, 1, false, new ServerMotionState { MovementType = MovementType.Interpreted, Stance = 0x003C, Forward = 0x0062, StickyGuid = Lifestone.Client.Tests.Session.ActionHarness.Amy }));
