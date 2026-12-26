@@ -62,6 +62,16 @@ public static class GrowingEquipment
 
     internal static bool YellowUnlocked(GameState state) => SigilUnlocked(state, YellowSlot);
 
+    internal static string CloakReview(GameState state, WorldObject item)
+    {
+        var c = SelfEquipJudge.CandidateOf(state, item);
+        var p = Read(c);
+        var decision = p is null ? "unread or unsupported" : p.Ring ? "ring attack" : p.Potential == 0 ? "no mage bonus"
+            : !KeepsCloak(state, item) ? "no upgrade"
+            : state.Self.Qualities.Level < p.Growth.Cap * 30 ? "keep for later level" : "keep for outfit review";
+        return $"cloak review: '{item.Name}' 0x{item.Guid:X8} set={c.Appraisal?.Int(SetId)} proc={c.Appraisal?.DataId(ProcSpell)} reduction={c.Appraisal?.Int(CloakWeaveProc) == 2} rank={p?.Growth.Rank}/{p?.Growth.Cap} worn=0x{Incumbent(state, CloakSlot).Guid:X8} decision={decision}";
+    }
+
     internal const int SigilSpares = 2;
     internal const int ReviewBatch = 1 + SigilSpares;
 
@@ -120,6 +130,8 @@ public static class GrowingEquipment
 
     private static IOrderedEnumerable<Piece> Ranked(IEnumerable<Piece> pieces, uint? upgrade = null) => pieces
         .OrderByDescending(p => p.Item.Guid == upgrade)
+        .ThenByDescending(p => p.Item.ValidLocations == CloakSlot && p.Effect == 4)
+        .ThenByDescending(p => p.Item.ValidLocations == CloakSlot && p.DefensiveProc)
         .ThenByDescending(p => p.Current)
         .ThenByDescending(p => p.Potential)
         .ThenByDescending(p => p.Growth.TotalXp)
@@ -239,7 +251,8 @@ public static class GrowingEquipment
     }
 
     private static bool PreservesItemBonuses(Piece pick, Piece old) =>
-        old.Item.Appraisal!.Spells.All(pick.Item.Appraisal!.Spells.Contains)
+        old.Item.Appraisal!.Spells.All(spell => (old.Ring && old.Item.ValidLocations == CloakSlot
+                && spell == old.Item.Appraisal.DataId(ProcSpell)) || pick.Item.Appraisal!.Spells.Contains(spell))
         && ArmourBase.Level(pick.Item.Appraisal!) >= ArmourBase.Level(old.Item.Appraisal!)
         && RatingIds.All(id => (pick.Item.Appraisal!.Int(id) ?? 0) >= (old.Item.Appraisal!.Int(id) ?? 0));
 

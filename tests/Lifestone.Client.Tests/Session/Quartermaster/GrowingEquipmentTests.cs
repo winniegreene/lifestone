@@ -161,6 +161,31 @@ public sealed class GrowingEquipmentTests
     }
 
     [Fact]
+    public void Ranked_cooking_and_horizons_blades_do_not_lock_out_a_fresh_combat_cloak()
+    {
+        const uint cooking = 0x80005BDC;
+        var rig = new WorldActionRig();
+        var state = rig.H.State;
+        state.Policy = Policies.ModelClimber();
+        Stage(rig, cooking, 44850, Back, Read(cooking, 55, 2, 1344006223, 1784) with { SpellBook = [1784] });
+        Stage(rig, Lower, 44850, Back, Read(Lower, 68, 1, proc: 5754));
+        Stage(rig, Higher, 44850, Back, Read(Higher, 81, 1, reduction: true));
+        Stage(rig, Ring, 44850, Back, Read(Ring, 71, 3, proc: 1783));
+        rig.Describe([new(Lower, 0), new(Higher, 0), new(Ring, 0)], [new EquippedDesc(cooking, Back, 0)]);
+        rig.PrivateInt(25, 110);
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Lower)));
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Higher)));
+        Assert.False(GrowingEquipment.KeepsCloak(state, Object(state, Ring)));
+        Assert.Equal(Higher, GrowingEquipment.Best(state, Back)?.Item.Guid);
+        var book = SaleContext.For(state, GroundCatalog.Get("tusker-armory"), "Qwinnie",
+            new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        Assert.Equal(PackAction.Keep, SaleVerdict.Of(Higher, Object(state, Higher), false, book).Action);
+        Assert.Contains("decision=keep for outfit review", GrowingEquipment.CloakReview(state, Object(state, Lower)), StringComparison.Ordinal);
+        var protectedBonus = Piece(cooking, Back, Read(cooking, 55, 2, Billion, 1784) with { SpellBook = [1784, 1234] });
+        Assert.False(GrowingEquipment.Beats(Piece(Higher, Back, Read(Higher, 81, 1, reduction: true)), protectedBonus));
+    }
+
+    [Fact]
     public void An_unread_incumbent_is_never_removed_for_a_known_candidate()
     {
         var rig = new WorldActionRig();

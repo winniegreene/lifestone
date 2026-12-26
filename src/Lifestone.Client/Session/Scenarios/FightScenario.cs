@@ -5715,6 +5715,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             var items = rules.ReadCorpse(state, view, () => LootJudge(session), (item, appraised, cantrips) =>
             {
+                if (item.Weenie.ValidLocations == Quartermaster.GrowingEquipment.CloakSlot && state.Policy.WarLadder)
+                    log.Info(LogCategory, Quartermaster.GrowingEquipment.CloakReview(state, item));
                 if ((item.ItemType & SelfEquipJudge.CasterType) != 0 && Scenarios.WrenCasters.Active(state))
                 {
                     var candidate = Scenarios.WrenCasters.Read(state, item, appraised);

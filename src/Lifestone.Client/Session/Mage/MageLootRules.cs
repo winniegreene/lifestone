@@ -335,7 +335,8 @@ public sealed class MageLootRules
             if (entry.Resolved && state.Objects.TryGet(entry.Guid, out var item))
             {
                 var read = state.Appraisals.TryGet(entry.Guid, out var appraisal) ? appraisal : null;
-                var loot = ItemFor(item, read, state.Self.Inventory.Find(entry.Guid).Held, Pick, cantrips);
+                var cloak = state.Policy.WarLadder && item.Weenie.ValidLocations == GrowingEquipment.CloakSlot;
+                var loot = ItemFor(item, read, state.Self.Inventory.Find(entry.Guid).Held, cloak ? null : Pick, cantrips);
                 if (!loot.Held && !loot.Rare && state.Policy.WarLadder
                     && GrowingEquipment.SigilSlotFor(loot.Wcid) is > 0 and var slot)
                 {

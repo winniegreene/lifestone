@@ -363,7 +363,12 @@ public abstract partial class QuestStepLeg
         var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells)
             .WithLiveFloors(state, actual?.Key, quest: true);
 
-        var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _));
+        var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _),
+            (item, _, _) =>
+            {
+                if (item.Weenie.ValidLocations == GrowingEquipment.CloakSlot && state.Policy.WarLadder)
+                    Log(GrowingEquipment.CloakReview(state, item));
+            });
         if (QuestDrop is { } want)
         {
             if (Context.Facts.KillLoot is null) items.RemoveAll(i => i.Wcid != want);
