@@ -33,8 +33,9 @@ public sealed partial class QuestRun
     internal static readonly QuestPlace[] RimApproach =
     [
         new(0x29430014, new(55.5f, 77.5f, 19.83f), "Obsidian Rim south trail"),
-        // Stay south of the overlapping Tusker and Virindi groups at (82,109).
-        new(0x27430019, new(82.5f, 20.5f, 7.79f), "Obsidian Rim south bend"),
+        // The northern groups cover (82,109). A wandering Gotrok can also
+        // cover the old bend at (82,20), which makes that destination unreachable.
+        new(0x27420017, new(61.5f, 150.5f, 19.42f), "Obsidian Rim south bend"),
         new(0x26430015, new(71.5f, 119.5f, 0), "Empyrean Facility south pass"),
         new(0x24430036, new(160.5f, 131.5f, 0.96f), "Empyrean Facility west approach"),
         new(0x2444002E, new(128.5f, 120.5f, 10.46f), "Empyrean Facility west ridge")

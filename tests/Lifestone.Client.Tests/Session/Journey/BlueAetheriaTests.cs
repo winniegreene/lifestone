@@ -285,11 +285,20 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
         Walk(0x02AA022F, new(50, -500, 30), new(0x02AA014D, new(300, -30, 0.005f), "Obsidian Rim"), new NavMap());
 
     [RequiresDatsFact]
-    public void The_southern_pass_reaches_the_portal_with_a_limited_map()
+    public void The_southern_pass_reaches_the_portal_with_a_limited_map() => SouthernPass(false);
+
+    [RequiresDatsFact]
+    public void The_southern_pass_avoids_a_Gotrok_covering_the_old_bend() => SouthernPass(true);
+
+    private void SouthernPass(bool blocked)
     {
         var start = 0x2E43000Cu;
         var origin = new Vector3(33, 80, 7.5f);
         var retreat = new NavPoint(0x27430000, new(82.22f, 108.98f, 0)).Global;
+        var scars = new NavScars();
+        // The stalled walk was 79 m east of the creature. Its 25.8 m wall
+        // included the old goal. Reproduce that geometry without a live spawn.
+        if (blocked) scars.Add(new NavPoint(0x27430000, new(60.5f, 23.5f, 0)), 25.8f, TimeSpan.FromHours(1));
         var collision = new LandblockCollisionBuilder(fixture.Dats);
         foreach (var stop in QuestRun.RimApproach.Append(new QuestPlace(0x2545002E, new(130.006f, 129.677f, -0.063f), "Upper Level")))
         {
@@ -300,7 +309,9 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
             for (var y = Math.Min((int)a.Y, b.Y); y <= Math.Max((int)a.Y, b.Y); y++)
                 map.Attach(NavTileBuilder.Build(collision.Build(new LandblockCoord((byte)x, (byte)y))));
             var previous = new NavPoint(start, origin).Global;
-            foreach (var point in Walk(start, origin, stop, map).Waypoints)
+            Assert.True(map.TryGetNode(new NavPoint(stop.Cell & 0xFFFF0000u, stop.Point!.Value), out var node));
+            Assert.True(Math.Abs(node.Z - stop.Point.Value.Z) < 2, $"{stop.Name} elevation {node.Z}");
+            foreach (var point in Walk(start, origin, stop, map, scars).Waypoints)
             {
                 // Test each segment, including long shortcuts across landblock boundaries.
                 var next = new NavPoint(point.At.CellId, point.At.Origin).Global;
@@ -322,7 +333,7 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
         Walk(0x934B0021, new(108.3f, 6.1f, 18.1f), new(0x934B012E, new(35.5683f, 28.648f, 17.205f), "Cypher"), map);
     }
 
-    private NavPath Walk(uint cell, Vector3 origin, QuestPlace spot, NavMap map)
+    private NavPath Walk(uint cell, Vector3 origin, QuestPlace spot, NavMap map, NavScars? scars = null)
     {
         var planner = new JourneyLegPlanner(fixture.Dats);
         var start = new CellFrame(cell, new AcFrame(origin, Quaternion.Identity));
@@ -332,7 +343,7 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
             Assert.NotNull(planner.GiveDungeonLegs(source, cell, spot.Cell, () => (200, 200), NullLogSink.Instance, "blue-test"));
         if (cell == QuestRun.BlueEntrance)
             Assert.Null(Assert.IsType<IndoorOutdoorPathSource>(source).Rooms.LegSource);
-        var path = source.Plan(start, goal, new NavScars());
+        var path = source.Plan(start, goal, scars ?? new NavScars());
         Assert.True(path.Status == NavPathStatus.Found, $"Walk to {spot.Name}: {path.Status} {path.Reason}");
         Assert.InRange(Vector3.Distance(path.Waypoints[^1].At.Origin, spot.Point!.Value), 0, 4);
         return path;
