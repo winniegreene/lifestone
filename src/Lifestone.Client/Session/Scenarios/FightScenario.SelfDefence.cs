@@ -842,6 +842,7 @@ public sealed partial class FightScenario
 
     /// <summary>The attacker the self-defence leg under way walks for a line to (0: none), for the check after it (<see cref="DefenceLegArrived"/>).</summary>
     private uint _defenceLegFor;
+    private CellFrame? _defenceLegTarget;
 
     /// <summary>The searches for a spot with a line that found one (report-only count, <c>m6-line-first</c>).</summary>
     public int LineSpotsFound { get; private set; }
@@ -937,6 +938,7 @@ public sealed partial class FightScenario
                 _walkBackCorpse = 0;
                 _lootWalkCorpse = 0;
                 _defenceLegFor = guid;
+                _defenceLegTarget = session.State.Objects.TryGet(guid, out var target) ? StandsAt(session, target) : null;
                 _log.Info(LogCategory, $"walking: purpose=self-defence ({_walkToNote}); D88: an attacker out of range or line is walked toward; {leg}");
                 _phase = Phase.Walk;
                 return ScenarioStatus.Running;
@@ -1195,7 +1197,7 @@ public sealed partial class FightScenario
     private void NoteDefenceDropAnswered() => (_defenceDropsInARow, _defenceDropsStoodDown) = (0, 0);
 
     /// <summary>
-    /// The walk phase's check: an attacker now in range with a clear line drops the walk, so the next frame's pick casts at it. It answers as the pick does: an attacker the shot rule's drop still holds from here is the
+    /// The walk phase's check: an attacker now in range with a clear line can interrupt a walk. A stationary ranged target keeps its own checked firing approach. An attacker the shot rule's drop still holds from here is the
     /// pick's to leave alone or move for, and drops no walk (live 2026-11-30 14:34:03 to 14:35:47 UTC, the Tusker Armory: 2,450 drops in 104 s for Armored Tusker 0x80006990, 1.7 m off, shot-dropped at 14:33:46.814, while
     /// the pick walked each time; the two sidesteps for it at 14:33:54 were dropped the same way before they began). Bounded: after <see cref="MaxDefenceDropsInARow"/> drops with no target begun between them the check
     /// stands down for that attacker, logged, until the pick begins a target.
@@ -1208,6 +1210,19 @@ public sealed partial class FightScenario
         }
 
         if (_defenceDropsStoodDown == guid)
+        {
+            return false;
+        }
+
+        // A doorway can give a line only while moving. At the Crag a pillar
+        // disappeared behind the edge between dropping the walk and picking
+        // a bolt, spending the last approach and leaving 35 casts of Harm.
+        // Finish this specific leg while its target stays put. A new threat,
+        // a closing attacker and emergency healing still interrupt normally.
+        if (guid == _defenceLegFor && ReferenceEquals(_legNote, _walkToNote) &&
+            _defenceLegTarget is { } start && session.State.Objects.TryGet(guid, out var target) &&
+            StandsAt(session, target) is { } now && Metres(start, now) <= 0.5 &&
+            Metres(here, now) > SidestepReachMetres)
         {
             return false;
         }
