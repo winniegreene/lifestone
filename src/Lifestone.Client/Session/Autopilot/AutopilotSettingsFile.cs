@@ -1087,7 +1087,7 @@ public static partial class AutopilotSettingsFile
     /// The keys a file may hold: the quest catalog less the ladder's quest rungs (the Training Academy and the Pathwarden chest, her first gear), which stay as they are. Asked before a file has said its role, so it holds
     /// every role's quests, and every role's ladder has the same quest rungs.
     /// </summary>
-    public static IReadOnlySet<string> QuestKeys() => QuestDefaults(QuestCatalog.All, LadderLoader.WarMage).Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
+    public static IReadOnlySet<string> QuestKeys() => QuestDefaults(QuestCatalog.All, LadderLoader.For(Mage.CharacterRole.Of(AutopilotPlaysAs.Other))).Select(q => q.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// True for a quest a rule of hers may pick by default: a ladder errand (a ladder band, <see cref="AutopilotQuestRule.LadderCalls"/>), a trophy turn-in (a hunt-until step on a ground,
