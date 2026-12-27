@@ -2,6 +2,7 @@ using System.Numerics;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Mage;
@@ -28,6 +29,7 @@ public sealed class BlueAetheriaTests
     private readonly QuestRig _rig = new(level: 94) { RecallTo = (QuestRig.HomeCell, new(84, 7.7f, 94)) };
     private readonly HashSet<string> _flags = [];
     private int _seen;
+    private UpperLevelReturn? _remaining;
 
     private QuestRun Run(Action? extra = null, bool loot = false, UpperLevelReturn? landing = null)
     {
@@ -49,7 +51,67 @@ public sealed class BlueAetheriaTests
                 _rig.R.H.ServerMessage(ToolsWire.Reply(ToolReply.Success(quest.Id, ToolVerbs.Quest, data), data.Describe()));
             }
         });
+        _remaining = context.Facts.UpperReturn;
         return run;
+    }
+
+    private sealed class ClosedRoom : IShotCheck
+    {
+        public bool ClearAttackLine(in CellFrame from, in CellFrame to) => false;
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) => throw new InvalidOperationException();
+    }
+
+    [Fact]
+    public void A_field_skirmish_uses_room_walls_even_without_a_hunting_walker()
+    {
+        const uint guard = 0x8000839F;
+        _rig.Put(QuestRun.BlueFields[1].Cell, new(80, -40, 24));
+        _rig.Creature(guard, "Shivering Crystalline Wisp", 36, 42670);
+        Assert.True(AutopilotVitalsGuard.ClearSkirmishLine(_rig.Session, guard));
+        _rig.R.Api.UseShots(new ClosedRoom());
+        Assert.False(AutopilotVitalsGuard.ClearSkirmishLine(_rig.Session, guard));
+        Assert.True(AutopilotVitalsGuard.ClearSkirmishLine(_rig.Session, guard + 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_second_direct_return_requires_progress_since_the_first(bool progress)
+    {
+        _rig.Armed(2645, 48);
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        var player = _rig.R.H.State.Self;
+        var landing = new UpperLevelReturn(player, player.Guid, player.TeleportAnnouncements);
+        _rig.Teleport(QuestRig.HomeCell, new(84, 7.7f, 94));
+        _flags.Add(QuestRun.BlueFields[0].Stamp);
+        _rig.OnUse[Aligned] = () => { if (progress) _flags.Add(QuestRun.BlueFields[1].Stamp); };
+        var sent = false;
+        var run = Run(() =>
+        {
+            if (sent || !_rig.R.H.Net.Sends.Any(s => s.Kind == FakeSendKind.CastUntargetedSpell && s.Guid == 2645)) return;
+            sent = true;
+            _rig.After(0.5, () =>
+            {
+                _rig.Teleport(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+                _rig.R.UseDone();
+            });
+        }, landing: landing);
+        Assert.True(sent);
+        Assert.Equal("blue:uncredited", run.FailName);
+        Assert.Equal(progress, _remaining?.Inside(player) == true);
+        _rig.Teleport(QuestRig.HomeCell, new(84, 7.7f, 94));
+        Assert.False(_remaining?.Home(player) == true); // still in portal space
+        _rig.R.Tick(1.1);
+        _rig.Pump();
+        Assert.Equal(progress, _remaining?.Home(player) == true);
+        _rig.Teleport(0x00070143, new(50, 0, 20));
+        _rig.R.Tick(1.1);
+        _rig.Pump();
+        _rig.Teleport(QuestRig.HomeCell, new(84, 7.7f, 94));
+        _rig.R.Tick(1.1);
+        _rig.Pump();
+        Assert.False(_remaining?.Home(player) == true);
     }
 
     [Theory]

@@ -38,6 +38,9 @@ public readonly record struct ShotVerdict(ShotAnswer Answer, string Why)
 /// <summary>M6 8 L: asks, before a bolt is paid for, whether it can reach its target. Both fights ask through <see cref="Actions.ActionApi.Shots"/>.</summary>
 public interface IShotCheck
 {
+    /// <summary>Static room geometry for a quest skirmish without a hunting walker. Unknown lines stay in the threat estimate.</summary>
+    bool ClearAttackLine(in CellFrame from, in CellFrame to) => true;
+
     /// <summary>Whether the bolt of <paramref name="spellId"/> can fly from the player to <paramref name="target"/> now.</summary>
     /// <param name="session">The session.</param>
     /// <param name="spellId">The bolt's spell.</param>
@@ -187,6 +190,10 @@ public sealed class PhysicsShotCheck : IShotCheck
         _dats = dats ?? throw new ArgumentNullException(nameof(dats));
         _geometry = new PhysicsGeometryLibrary(dats);
     }
+
+    /// <inheritdoc />
+    public bool ClearAttackLine(in CellFrame from, in CellFrame to) =>
+        _world() is not { } world || Scenarios.GameFightWalk.ClearLine(world, in from, in to);
 
     /// <inheritdoc />
     public ShotVerdict Check(IGameSessionView session, uint spellId, uint target)

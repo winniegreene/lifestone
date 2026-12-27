@@ -55,6 +55,8 @@ public sealed class KillRate
     private int _hitNext;
     private long _actionsSeen = -1;
     private long _chatSeen = -1;
+    private string? _cloakHit;
+    private double _cloakAt;
 
     /// <summary>The rate of the spells of <paramref name="spells"/> (their schools say which are War Magic).</summary>
     /// <param name="spells">The SpellTable's spells.</param>
@@ -110,6 +112,17 @@ public sealed class KillRate
         for (var i = chat.Count - lines; i < chat.Count; i++)
         {
             var line = chat[i];
+            // A reactive cloak can report several hits while a real bolt is
+            // still travelling. These are damage dealt, but not samples of
+            // the mage's cast damage or her chance of landing a spell.
+            const string weave = " weaves the magic of ";
+            if (line.Kind == ChatKind.System && line.ChatType == 17 &&
+                line.Text.StartsWith("The cloak of ", StringComparison.Ordinal) && line.Text.EndsWith('!') &&
+                line.Text.IndexOf(weave, StringComparison.Ordinal) is var offset && offset >= 0)
+            {
+                _cloakHit = " with " + line.Text[(offset + weave.Length)..^1] + ".";
+                _cloakAt = line.Time;
+            }
             if (line.Kind != ChatKind.System || line.ChatType != FightTally.MagicChatType)
             {
                 continue;
@@ -128,6 +141,8 @@ public sealed class KillRate
 
             if (FightTally.Classify(line.Text, out var amount, out _) == MagicLineKind.DamageDealt)
             {
+                if (_cloakHit is not null && line.Time - _cloakAt is >= 0 and <= MaxCastSeconds &&
+                    line.Text.EndsWith(_cloakHit, StringComparison.Ordinal)) continue;
                 NoteHit(line.Time, amount, TargetOf(line.Text));
             }
         }

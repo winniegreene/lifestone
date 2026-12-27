@@ -144,6 +144,8 @@ public sealed partial class QuestRun
         return Through(portal, new(cell, p.Origin, p.Name), p.DestCell);
     }
 
+    private UpperLevelReturn? _recalledLanding;
+
     private IEnumerable<ActionHandle?> UpperFacilityTrip()
     {
         var ticket = Context.Facts.UpperReturn;
@@ -164,6 +166,9 @@ public sealed partial class QuestRun
             if (recall.Status != RecallStatus.Done || !InUpperFacility() || Vector3.Distance(Here().Origin, new(50, 0, 23.5124f)) > 6)
                 Stop("blue:recall", $"Upper Level return unconfirmed: {recall.Failure} {recall.Detail}");
             Context.Facts.Recalls++;
+            // The return consumed the previous ticket. Do not permit another
+            // retry from here until the server confirms a new direction.
+            _recalledLanding = new(S.State.Self, S.State.Self.Guid, S.State.Self.TeleportAnnouncements);
             Log("blue: Portal Recall confirmed at the Upper Level entrance");
             yield break;
         }
@@ -254,7 +259,16 @@ public sealed partial class QuestRun
             }
             foreach (var h in ReadFlags(field.Stamp)) yield return h;
             Log($"blue: {field.Stamp} attempt={attempt} confirmed={Flag(field.Stamp)}{Said(mark)}");
-            if (Flag(field.Stamp)) yield break;
+            if (Flag(field.Stamp))
+            {
+                if (!center && _recalledLanding?.Inside(S.State.Self) == true)
+                {
+                    Context.Facts.UpperReturn = _recalledLanding;
+                    _recalledLanding = null;
+                    Log($"blue: new {field.Direction} credit permits one more direct return after a retreat");
+                }
+                yield break;
+            }
             if (center && GrowingEquipment.BlueUnlocked(S.State))
                 Stop("blue:slot-mismatch", "Blue is open but the center stamp is missing. Stopped before a second stone use.");
         }

@@ -427,6 +427,7 @@ section of [session.md](session.md).
   walking, while the server's answer says the tie stands. The secondary tie is not bought.
   For Blue Aetheria, buy Portal Recall (2645) for a return to the Upper Level after a retreat.
   Use it only after a confirmed Upper Level entry followed by a single trip home in this session.
+  After a confirmed return, allow one more direct return only if a new directional field was credited.
   Leave both ties alone. A further crossing or reconnect invalidates the shortcut.
 - **A gate's spells at the first town stop she can pay** (2026-12-06; session.md section 194, `--autopilot-gate-scrolls-first`,
   on by default). The spells the next ground's gate needs are bought at the first visit to town whose purse pays them, ahead

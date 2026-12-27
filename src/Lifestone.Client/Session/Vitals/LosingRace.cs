@@ -129,6 +129,9 @@ public readonly record struct LosingRaceInput(uint Health, double IncomingPerSec
     /// <summary>Expected immediate health from a reliable, selected Heal Self with the recall mana left over.</summary>
     public double RecoverableHealth { get; init; }
 
+    /// <summary>A reliable self heal remains affordable with recall reserved even when a drain is the current pick.</summary>
+    public bool SelfHealAvailable { get; init; }
+
     /// <summary>The attackers on her one by one, for the kills about to land (the owner's ruling of 2026-11-24); empty when not read.</summary>
     public ReadOnlyMemory<RaceAttacker> Each { get; init; }
 
@@ -269,7 +272,8 @@ public static class LosingRace
         var pressure = Loss(i.IncomingPerSecond, i.TrendPerSecond);
         if (a.Lost && i.CommittedBoltTarget != 0 && i.BusySeconds > 0 && i.HealPaid &&
             i.WayOutSeconds >= RecallWayOut.Seconds + i.BusySeconds && i.HealInFlight == 0 &&
-            i.RecoverableHealth > 0 && i.Health > i.BiggestHit + pressure * (i.BusySeconds + RecallWayOut.SpreadSeconds))
+            (i.RecoverableHealth > 0 || i.SelfHealAvailable) &&
+            i.Health > i.BiggestHit + pressure * (i.BusySeconds + RecallWayOut.SpreadSeconds))
         {
             return a with { Lost = false, NotYet = true, AwaitingBolt = true, BoltFits = false };
         }

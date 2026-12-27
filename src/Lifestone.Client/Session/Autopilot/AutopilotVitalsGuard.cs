@@ -342,6 +342,10 @@ internal sealed partial class AutopilotVitalsGuard
         double? trend = _trend.TryRead(clock, out var slope, out _) ? slope : null;
         var killUnknown = attackers == 0 ? "no attacker read on her" : unknown;
         var busy = HandsBusy(session, clock, out var busyWhy);
+        var selfReady = _aCanSelf && _aSelf.Chance >= 0.95 &&
+            _spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var recall) &&
+            session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var maxMana) &&
+            mana >= _aSelf.Mana + ManaWayOut.RecallNeed(recall, maxMana);
         return new LosingRaceInput(health, incoming, biggest, Math.Max(heal, _aBestSustained), next, RecallWayOut.Seconds + busy)
         {
             BusySeconds = busy,
@@ -353,10 +357,8 @@ internal sealed partial class AutopilotVitalsGuard
             TrendPerSecond = trend,
             IncomingAllPerSecond = _watch.AverageOfAll(clock),
             HitsPerSecond = read.PerSecond,
-            RecoverableHealth = choice == HealPick.HealSelf && _aCanSelf && _aSelf.Chance >= 0.95 &&
-                _spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var recall) &&
-                session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var maxMana) &&
-                mana >= _aSelf.Mana + ManaWayOut.RecallNeed(recall, maxMana) ? _aSelf.Heal * _aSelf.Chance : 0,
+            RecoverableHealth = choice == HealPick.HealSelf && selfReady ? _aSelf.Heal * _aSelf.Chance : 0,
+            SelfHealAvailable = selfReady && _aSelf.Heal > 0,
             IncomingWhy = why,
             Attackers = attackers,
             AttackersHealth = killUnknown is null ? remaining : null,
@@ -439,6 +441,14 @@ internal sealed partial class AutopilotVitalsGuard
     // The attack message gives a name. Dungeon walls can separate dozens of creatures
     // with that name. Keep every close attacker and the lower bound from the attack cadence.
     internal Func<IGameSessionView, uint, bool>? ClearAttackLine { get; init; }
+
+    // Quest legs can run their own skirmish without a nested FightScenario.
+    // Use the same wall sweep as hunting without suppressing measured hits.
+    internal static bool ClearSkirmishLine(IGameSessionView view, uint guid) =>
+        view.Actions.Shots is not { } shots || view.State.Self.Position is not { IsOutdoor: false } here ||
+        !view.State.Objects.TryGet(guid, out var target) || view.Live.At(target) is not { } at ||
+        shots.ClearAttackLine(in here, in at);
+
     private readonly HashSet<uint> _behindWall = [];
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;

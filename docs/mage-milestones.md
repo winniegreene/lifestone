@@ -14,7 +14,9 @@ Cypher the Apprentice in Xarabydun gives the Aligned Mana Stone. The trip contin
 
 Level 75 is the portal requirement. The portal and a Chaos Wisp spawn less than a metre apart. On a level-94 Dora trial, the planner refused the entrance because it estimated a 33.51% chance of death against that wisp alone. The forecast uses the live character sheet and the caster in hand. It does not simulate swapping through the whole pack. Keep this order on command until a trip from home succeeds under the normal safety rules.
 
-The route skips directions that the server has credited. Between groups the mage tries to recover to at least 90% health. At each remaining field, clear nearby Shivering Crystalline Wisps, return to the field, use the Aligned Mana Stone and check for credit. Two uncredited attempts stop the errand. The center requires all four directional flags. A center stamp alone cannot establish that the character can wear blue.
+The route skips directions that the server has credited. Between groups the mage tries to recover to at least 90% health. At each remaining field, clear nearby Shivering Crystalline Wisps and check again after coming to rest, including any guard passed during the approach. Use the Aligned Mana Stone and check for credit. The field's passive mana restoration does not prove success. Two uncredited attempts stop the errand. The center requires all four directional flags. A center stamp alone cannot establish that the character can wear blue.
+
+On a direct retreat home, the mage can cast Portal Recall after recovering if the last confirmed crossing was to the Upper Level in the same session. The client checks the landing. A subsequent return requires new directional credit since the previous recall. Both portal ties stay intact.
 
 In a separate test starting on the Upper Level landing, level-94 Dora earned North, East and South. She resumed with those credits intact. At West, Frost Bolt VI and Frost Volley VI took her from full health to 44/278 during the fight and recall. Leave West and Center for a stronger character. The reveal and equip sequence below has scripted coverage only.
 

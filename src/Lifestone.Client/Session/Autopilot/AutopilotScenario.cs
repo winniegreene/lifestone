@@ -864,7 +864,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
             ClearAttackLine = (view, guid) =>
                 ((_state == AutopilotState.Fight ? StoppableFight() : (_run as IStationSubFight)?.SubFight) as FightScenario)
-                ?.ClearAttackLine(view, guid) ?? true,
+                ?.ClearAttackLine(view, guid) ?? AutopilotVitalsGuard.ClearSkirmishLine(view, guid),
             LeaveRoad = RaceRoad,
         }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
         _guard.Sample(session, _clock); // M6 14 the losing race: her health's trend and her damage a second are read every frame, whatever the state

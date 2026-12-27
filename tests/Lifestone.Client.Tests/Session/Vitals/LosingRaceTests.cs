@@ -525,6 +525,50 @@ public sealed class LosingRaceTests
     }
 
     [Fact]
+    public void East_can_recheck_a_committed_bolt_with_a_self_heal_in_reserve_even_when_a_drain_won_the_pick()
+    {
+        var east = new LosingRaceInput(214, 14, 57, 19.5, 2.5, RecallWayOut.Seconds + 1.15)
+        {
+            TrendPerSecond = -21.9, HitsPerSecond = 14, IncomingAllPerSecond = 14,
+            Attackers = 6, AttackersHealth = 3853, KillPerSecond = 98.7, BusySeconds = 1.15,
+            CommittedBoltTarget = 0x80008534, SelfHealAvailable = true,
+        };
+        Assert.True(LosingRace.Forecast(east).Lost);
+        var decision = LosingRace.Decide(east);
+        Assert.True(decision.AwaitingBolt);
+        Assert.False(decision.Lost || decision.FightsOn || decision.HealFirst);
+        Assert.True(LosingRace.Decide(east with { SelfHealAvailable = false }).Lost);
+        Assert.True(LosingRace.Decide(east with { CommittedBoltTarget = 0 }).Lost);
+        Assert.True(LosingRace.Decide(east with { Health = 80 }).Lost);
+    }
+
+    [Fact]
+    public void West_cloak_hits_do_not_measure_the_bolt_still_in_flight()
+    {
+        var spell = WorldActionRig.Spell(2128, DatReaderWriter.Enums.SpellType.Projectile) with
+        { Name = "Disintegration", School = DatReaderWriter.Enums.MagicSchool.WarMagic };
+        var rate = new KillRate(new Dictionary<uint, Lifestone.Data.Magic.SpellInfo> { [2128] = spell });
+        var log = new ActionLog();
+        var chat = new ChatLog();
+        rate.Read(log, chat);
+        chat.Add(new ChatLine(33.889, ChatKind.System, 17, null, 0, "The cloak of Qwinnie weaves the magic of Horizon's Blades!"));
+        rate.Read(log, chat);
+        chat.Add(new ChatLine(34.272, ChatKind.System, 7, null, 0, "You cut Shivering Crystalline Wisp for 96 points with Horizon's Blades."));
+        chat.Add(new ChatLine(34.705, ChatKind.System, 7, null, 0, "You scratch Masonry Golem for 24 points with Horizon's Blades."));
+        chat.Add(new ChatLine(34.739, ChatKind.System, 7, null, 0, "You cut Shivering Crystalline Wisp for 87 points with Horizon's Blades."));
+        log.Add(new ActionLogEntry(1, ActionKind.CastSpell, ActionSource.Automation, "Cast spell=2128 target=0x8000856E",
+            new ActionOutcome(ActionOutcomeKind.Confirmed), 31.745, 34.795));
+        rate.Read(log, chat);
+        Assert.False(rate.TryBolt(34.795, out _, out _, out _, out _));
+        Assert.Equal((0, 0), rate.Of("Shivering Crystalline Wisp"));
+        chat.Add(new ChatLine(34.822, ChatKind.System, 7, null, 0, "You corrode Masonry Golem for 427 points with Disintegration."));
+        rate.Read(log, chat);
+        Assert.True(rate.TryBolt(34.83, out var mean, out _, out var hits, out var casts));
+        Assert.Equal((427d, 1, 1), (mean, hits, casts));
+        Assert.Equal((1, 0), rate.Of("Masonry Golem"));
+    }
+
+    [Fact]
     public void Her_damage_a_second_is_her_damage_lines_over_her_war_casts_seconds()
     {
         var spells = new Dictionary<uint, Lifestone.Data.Magic.SpellInfo> { [2128] = WorldActionRig.Spell(2128, DatReaderWriter.Enums.SpellType.Projectile) with { Name = "Ilservian's Flame", School = DatReaderWriter.Enums.MagicSchool.WarMagic }, [1237] = WorldActionRig.Spell(1237, DatReaderWriter.Enums.SpellType.Transfer) with { Name = "Drain Health Other I", School = DatReaderWriter.Enums.MagicSchool.LifeMagic } };
