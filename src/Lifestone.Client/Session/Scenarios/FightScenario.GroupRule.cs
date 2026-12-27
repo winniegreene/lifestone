@@ -16,7 +16,7 @@ public sealed partial class FightScenario : IStationSays
     /// <summary>The seconds an answer stands (Lifestone's own: the rest looks for a creature in sight four times in one).</summary>
     private const double GroupRuleSeconds = 1;
 
-    private readonly Dictionary<uint, (double At, PullCall Call)> _groupAnswers = [];
+    private readonly Dictionary<uint, (double At, PullCall Call, string? Why)> _groupAnswers = [];
     private readonly List<WakeCreature> _groupMembers = [];
     private bool _groupLeftForNow; // the last pick left one alone that he may hold once he is rested
     private (double At, string Text)? _said;
@@ -35,6 +35,11 @@ public sealed partial class FightScenario : IStationSays
             return false;
         }
 
+        if (_groupAnswers.TryGetValue(guid, out var last) && session.Clock.Now - last.At < GroupRuleSeconds)
+        {
+            return Leaves(last.Call);
+        }
+
         ReadPulls(session);
         var waker = _pullCreatures.FindIndex(c => c.Guid == guid);
         return waker >= 0 && LeavesAlone(session, session.Clock.Now, waker, out _);
@@ -51,16 +56,28 @@ public sealed partial class FightScenario : IStationSays
             WakeReach.PullMembers(_pullCreatures, waker, _groupMembers);
             var answer = GroupRule!(session, clock, _groupMembers);
             call = answer?.Call ?? PullCall.Unread;
-            _groupAnswers[c.Guid] = (clock, call);
-            if (Leaves(call) != (known && Leaves(last.Call)))
+            var why = $"group: {c.Name} 0x{c.Guid:X8}, {_groupMembers.Count} together: {(Leaves(call) ? "he leaves it alone as he is now" : "he takes them on")}: {answer?.Why ?? "he is not read"}";
+            var said = Leaves(call) != (known && Leaves(last.Call));
+            _groupAnswers[c.Guid] = (clock, call, said ? null : why);
+            if (said)
             {
-                _log.Info(LogCategory, $"group: {c.Name} 0x{c.Guid:X8}, {_groupMembers.Count} together: {(Leaves(call) ? "he leaves it alone as he is now" : "he takes them on")}: {answer?.Why ?? "he is not read"}");
+                _log.Info(LogCategory, why);
                 _said = Leaves(call) ? (clock, AutopilotPlain.LeavesThemAlone(c.Name, _groupMembers.Count, call != PullCall.Deadly)) : _said;
             }
         }
 
         forNow = call is PullCall.TooMany or PullCall.Losing;
         return Leaves(call);
+    }
+
+    /// <summary>Logs why he takes on the creature he goes to, where the log does not say it yet.</summary>
+    private void SayTakenOn(uint guid)
+    {
+        if (_groupAnswers.TryGetValue(guid, out var last) && last.Why is { } why)
+        {
+            _log.Info(LogCategory, why);
+            _groupAnswers[guid] = last with { Why = null };
+        }
     }
 
     // A race that is not read keeps him from no fight: a creature with no facts is met as it comes

@@ -12,6 +12,7 @@ public sealed class FieldHealTests
     private static readonly Remedy Handy = new(FieldHealRig.Kit, "Handy Healing Kit", true, Remedies.Health, 50, 1, 20);
     private static readonly Remedy Potion = new(FieldHealRig.Drink, "Potion of Healing", false, Remedies.Health, 25, 1, 3);
     private static readonly Remedy Draught = new(FieldHealRig.SmallDrink, "Health Draught", false, Remedies.Health, 10, 1, 2);
+    private static readonly Remedy Tonic = new(FieldHealRig.Tonic, "Stamina Tonic", false, Remedies.Stamina, 60, 1, 2);
 
     private static IncomingRead Hits(double perSecond, double biggest, double every = 2, double since = 0) => new(perSecond, biggest, every, since, 5, true);
 
@@ -26,6 +27,55 @@ public sealed class FieldHealTests
     {
         var pick = FieldHeal.Choose([Draught, Handy, Potion], At(health, max, Hits(perSecond, biggest), stamina));
         Assert.True(use == pick.Use?.Name && call == pick.Call, $"{what}: {pick.Use?.Name}, {pick.Words}");
+    }
+
+    /// <summary>
+    /// With 7 stamina this kit gives back 29.5 of the 40 he misses, and ACE takes a fifth of that from it (<c>Healer.GetHealAmount</c>). With 6 it gives 27.1 and leaves him 0.6. Under attack he uses none that leaves him less than a point: at 0
+    /// every attack lands. The better kit takes 7.9 of 8.
+    /// </summary>
+    [Theory] // his stamina, whether he is under attack, what he holds; what he uses
+    [InlineData(7u, true, false, false, "Handy Healing Kit")]
+    [InlineData(6u, true, false, false, null)]
+    [InlineData(6u, false, false, false, "Handy Healing Kit")]
+    [InlineData(6u, true, true, false, "Potion of Healing")]
+    [InlineData(60u, true, false, true, "Excellent Healing Kit")]
+    [InlineData(8u, true, false, true, "Handy Healing Kit")]
+    public void Under_attack_no_kit_takes_the_last_of_his_stamina(uint stamina, bool attacked, bool drink, bool better, string? use)
+    {
+        List<Remedy> held = [Handy];
+        held.AddRange(drink ? [Potion] : []);
+        held.AddRange(better ? [new Remedy(0x80000C02, "Excellent Healing Kit", true, Remedies.Health, 100, 2, 20)] : []);
+        var pick = FieldHeal.Choose(held, At(20, 60, Hits(1, 5), stamina) with { KeepsStamina = attacked });
+        Assert.True(use == pick.Use?.Name, pick.Words);
+        Assert.Equal(pick.StaminaShort, pick.Words.EndsWith("a kit would take the last of his stamina, and his defence with it", StringComparison.Ordinal));
+        Assert.Equal(use is null or "Potion of Healing", pick.StaminaShort);
+    }
+
+    /// <summary>
+    /// With 6 stamina this kit takes the last of it. A drink of stamina goes before it and before a drink of health, unless the hits outrun its motion of 2.7 s. The two together then count as the heal.
+    /// </summary>
+    [Theory] // his stamina, the damage a second, whether he is under attack, whether he holds the kit and the drink of health; what he uses
+    [InlineData(6u, 1, true, true, true, "Stamina Tonic")]
+    [InlineData(6u, 1, true, true, false, "Stamina Tonic")]
+    [InlineData(0u, 1, true, true, true, "Stamina Tonic")]
+    [InlineData(6u, 8, true, true, true, "Potion of Healing")]
+    [InlineData(6u, 8, true, true, false, null)]
+    [InlineData(6u, 1, false, true, true, "Handy Healing Kit")]
+    [InlineData(60u, 1, true, true, true, "Handy Healing Kit")]
+    [InlineData(0u, 1, true, false, true, "Potion of Healing")]
+    public void A_drink_of_stamina_goes_before_the_kit_that_waits_for_it(uint stamina, double perSecond, bool attacked, bool kit, bool drink, string? use)
+    {
+        List<Remedy> held = [.. kit ? new[] { Handy } : [], .. drink ? new[] { Potion } : []];
+        var pick = FieldHeal.Choose(held, At(20, 60, Hits(perSecond, 5), stamina) with { KeepsStamina = attacked }, Tonic);
+
+        Assert.True(use == pick.Use?.Name, pick.Words);
+        Assert.Equal(use == "Stamina Tonic", pick.StaminaFirst);
+        if (pick.StaminaFirst)
+        {
+            var rested = FieldHeal.Kit(Handy, At(20, 60, Hits(perSecond, 5)));
+            Assert.Equal((rested.Heal, rested.CastSeconds + RemedyTimes.Drink(CombatModes.Melee).Whole), (pick.Kit.Heal, pick.Kit.CastSeconds));
+            Assert.EndsWith("so a drink of stamina goes before it", pick.Words, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

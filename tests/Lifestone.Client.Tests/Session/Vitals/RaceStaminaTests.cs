@@ -56,7 +56,7 @@ public sealed class RaceStaminaTests
     public void The_spell_counts_only_where_he_falls_without_it_and_lives_with_it(double health, double atNone, int casts, int counted, double killed)
     {
         var cost = new StaminaCost(40, 0, 10, atNone) { InPeace = new BlowsInPeace(4, 10, 30), WithStamina = 1 };
-        var his = new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, casts, 3, default) };
+        var his = new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, casts, 3) };
         var walk = his.Walk(health, 10, 20, 0, 0, 1, double.IsFinite(atNone) ? 20 : Lasts); // 10 a second: read with his bar empty
 
         Assert.Equal((counted, killed), (walk.Casts, Math.Round(walk.KillSeconds, 9)));
@@ -70,12 +70,27 @@ public sealed class RaceStaminaTests
         }
     }
 
+    /// <summary>
+    /// A kit gives him 20 in 2 s and takes 4 of his stamina: he uses none under 5. At 40 health, where he takes to them, he swings 2.5 s in 5 s and is at 5. A drink then costs him 15 health and brings him to 29, the next 4 s of swings
+    /// take 8 s, and a second drink pays for the rest. If the drinks waited for his last point he would swing 2.5 s with no heal before each of them, and fall. One drink is not enough.
+    /// </summary>
+    [Theory] // the drinks; when it falls, and when he does
+    [InlineData(2, 26, Lasts)]
+    [InlineData(1, 20.5, 19.25)]
+    public void A_drink_goes_as_the_next_kit_would_take_the_last_of_his_stamina(int drinks, double killed, double falls)
+    {
+        var his = new RaceStamina(20, 100, 0, new StaminaCost(0, 2, 10, 20)) { Drinks = new StaminaDrinks(drinks, 30, 3), Heals = new HealStock(10, 20, 2, 40) };
+        var walk = his.Walk(40, 5, 5, 0, 10, 1, 10);
+
+        Assert.Equal((killed, falls), (Math.Round(walk.KillSeconds, 9), Math.Round(walk.FallsAt, 9)));
+    }
+
     /// <summary>One cast and 20 s of swings leave him 5.5 s with an empty bar, which he lives through at 10 a second from 80 health. A second cast in their place would leave him 25, and a largest hit takes 20.</summary>
     [Fact]
     public void It_counts_no_more_casts_than_he_needs()
     {
         var cost = new StaminaCost(127.5, 0, 10, 25.5) { InPeace = new BlowsInPeace(4, 10, 30), WithStamina = 1 };
-        var walk = (new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, 7, 3, default) }).Walk(230, 10, 20, 0, 0, 1, 25.5);
+        var walk = (new RaceStamina(0, 155, 0, cost) { Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, 7, 3) }).Walk(230, 10, 20, 0, 0, 1, 25.5);
 
         Assert.Equal((1, 28.5, Lasts), (walk.Casts, Math.Round(walk.KillSeconds, 9), walk.FallsAt));
     }
@@ -83,16 +98,16 @@ public sealed class RaceStaminaTests
     /// <summary>
     /// A cast takes half his health for 50 stamina, and he is at 50 with 4 a second on him: 2.5 s of swings to the 40 he heals at. From there a use, 20 health in 2 s, holds him for 3 s of swings, and after the last one he has 7.5 s.
     /// </summary>
-    [Theory] // the uses he holds, which heal nothing while he has no stamina; whether he lives, and when the last falls
+    [Theory] // the uses he holds, of which none goes while he has no stamina; whether he lives, and when the last falls
     [InlineData(0, false, 25.5)] // 13 s, and it is nearer to it than the 12 of 60 s without the cast
     [InlineData(4, false, 33.5)] // enough for 22 s of swings, and the kill takes 22.5
     [InlineData(5, true, 35.5)]
-    [InlineData(10, true, 38.833)]
+    [InlineData(10, true, 38.333)] // 5.75 of them: with 5 stamina left the next would take the last of it
     public void His_kits_heal_again_on_the_stamina_a_cast_gives(int uses, bool lives, double killed)
     {
         var cost = new StaminaCost(20, 0, 10, 60) { InPeace = new BlowsInPeace(4, 10, 30), WithStamina = 4 };
-        var his = new RaceStamina(0, 155, 0, cost) { Heals = default(HealStock), Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, 1, 3, new HealStock(uses, 20, 2, 40)) };
-        var walk = his.Walk(130, 10, 10, 0, 0, 1, 22.5);
+        var his = new RaceStamina(0, 155, 0, cost) { Heals = new HealStock(uses, 20, 2, 40), Spell = new StaminaSpell(BuffStatMods.TransferOf(1273)!.Value, 1, 3) };
+        var walk = his.Walk(130, 10, 10, 0, 10, 1, 22.5);
 
         Assert.Equal((1, lives, killed), (walk.Casts, double.IsPositiveInfinity(walk.FallsAt), Math.Round(walk.KillSeconds, 3)));
     }
@@ -119,12 +134,12 @@ public sealed class RaceStaminaTests
 
     /// <summary>
     /// Two on him, 8 a second between them, and he can fell neither with an empty bar. He swings for the 2.5 s down to the 40 he heals at. From there a second of swings takes 0.67 of a use and 3.17 stamina, by the clock
-    /// 1.67 s. When the bar is empty he lives on what he has over the hit.
+    /// 1.67 s. A use takes 4 stamina, so with 5 left he uses no more, and lives on what he has over the hit.
     /// </summary>
     [Theory] // his stamina; when it is gone, when the last falls and how long he lives
-    [InlineData(20, 12.368, Lasts, 16.118)]
-    [InlineData(62, 36.111, Lasts, 40.265)]
-    [InlineData(92, Lasts, 56.667, 67.538)] // it lasts, and would not with both of them hitting him to the end: he would fall in that fight 11 s after the last of them does
+    [InlineData(20, 19.737, Lasts, 13.487)]
+    [InlineData(62, 41.944, Lasts, 35.72)]
+    [InlineData(91, Lasts, 56.556, 56.329)] // it lasts, and would not with both of them hitting him to the end
     [InlineData(98, Lasts, 56.667, Lasts)]
     public void What_he_can_not_fell_without_stamina_leaves_him_the_seconds_his_health_lasts(int stamina, double gone, double killed, double lives)
     {
@@ -146,7 +161,7 @@ public sealed class RaceStaminaTests
     [InlineData(4, 100, Lasts)]
     [InlineData(10, 100, 5)] // as much as they take in its seconds: it holds nothing
     [InlineData(12, 100, 4.167)] // less
-    [InlineData(4, 10, 25)] // it pays for 2.5 uses, to 17.5 s, and with none a kit gives nothing: the 30 over the hit last 7.5 s more
+    [InlineData(4, 10, 18.75)] // it pays for 1.25 uses, to 11.25 s, and the next would take the last of it: the 30 over the hit last 7.5 s more
     public void A_use_is_worth_what_it_gives_over_what_its_seconds_take(double incoming, double stamina, double lives)
     {
         var his = new RaceStamina(stamina, 100, 0, new StaminaCost(0, 0, 4, 60)) { Heals = new HealStock(30, 20, 2, 40) };

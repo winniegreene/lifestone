@@ -7,6 +7,7 @@ using Lifestone.Data.CharacterCreation;
 using Lifestone.Data.Dat;
 using Lifestone.Data.Magic;
 using Lifestone.Net.Messages;
+using Lifestone.Net.Types;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
@@ -28,7 +29,8 @@ internal sealed class SpendClimb
     /// <param name="book">True: its spellbook holds every scroll of the scrivener catalog, its role's own lines among them, from the start. False (the default): an empty one.</param>
     /// <param name="trips">True: at each level it learns the scrolls the spell plan calls a trip for, as its trips do.</param>
     /// <param name="more">The pieces it wears beside its <see cref="Pieces"/>.</param>
-    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false, bool trips = false, int more = 0)
+    /// <param name="helm">True: the Pathwarden Helm (weenie 33607) casts its Focus Self II and Willpower Self II on it.</param>
+    public SpendClimb(DatSet dats, CharacterPolicy policy, BuffBotProfile? bot, bool book = false, bool trips = false, int more = 0, bool helm = false)
     {
         (_trips, _more) = (trips, more);
         Table = XpTableData.Load(dats);
@@ -57,6 +59,20 @@ internal sealed class SpendClimb
         {
             H.State.Self.Spellbook.Learn(spell.SpellId);
         }
+
+        if (helm)
+        {
+            On(1422, -1);
+            On(1446, -1);
+        }
+    }
+
+    /// <summary>A spell on the character, as ACE's 0x02C2 brings it; a worn piece's own has no end (-1 seconds).</summary>
+    public void On(uint id, double seconds)
+    {
+        var (spell, mod) = (View.Spell(id)!, BuffStatMods.BySpell[id]);
+        var on = new EnchantmentDesc((ushort)id, 1, (ushort)spell.Category, 0, spell.Power, 0, seconds, FirstPiece, 0f, 0f, 0, mod.Type, mod.Key, (float)mod.Value, 0, EnchantmentBucket.Additive);
+        H.R.Reducer.OnMagicUpdateEnchantment(H.R.Context, new GameEventHeader(ActionHarness.Amy, 1, GameEventTypes.MagicUpdateEnchantment), new MagicUpdateEnchantmentEvent(on));
     }
 
     /// <summary>

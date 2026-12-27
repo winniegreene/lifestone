@@ -137,7 +137,7 @@ internal static partial class RateCheck
             }
 
             var fight = GroupRating.Of(her, pack, FightStart.Full(her, RatedSpotHer.RetreatShare), 0.01);
-            Console.WriteLine(Line($"{fight.Verdict}: {fight.Reason}; {fight.Seconds:0.#} s, loss {fight.HealthLost:0.#} (spread {Math.Sqrt(fight.HealthLostVariance):0.#}) of her {her.HealthMax}, tail {fight.DeathTail:0.####}, healed {fight.DeathTailHealed:0.####}, heal casts {fight.HealCasts:0.##} at {her.Heal.Mana:0.#} mana, mana for kills {fight.ManaForKills:0.#}, left {fight.ManaLeft:0.#} of {her.ManaMax}"));
+            Console.WriteLine(Line($"{fight.Verdict}: {fight.ReasonFor(her)}; {fight.Seconds:0.#} s, loss {fight.HealthLost:0.#} (spread {Math.Sqrt(fight.HealthLostVariance):0.#}) of her {her.HealthMax}, tail {fight.DeathTail:0.####}, healed {fight.DeathTailHealed:0.####}, heal casts {fight.HealCasts:0.##} at {her.Heal.Mana:0.#} mana, mana for kills {fight.ManaForKills:0.#}, left {fight.ManaLeft:0.#} of {her.ManaMax}"));
             return 0;
         }
 

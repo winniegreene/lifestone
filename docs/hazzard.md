@@ -118,8 +118,9 @@ it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 1
   failed stop at the bot does not change that: a rank is never taken back, so the round counts until a whole buff cycle
   (45 minutes) has passed without it (`BuffBotCover.CountedOn`).
 - **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own Focus and
-  Willpower where it does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs`
-  543-548).
+  Willpower where it does not and he knows them, what a worn piece casts on him where that is stronger, and the 5 points
+  an Aluvian has on every skill (`PlayerFactory.cs` 543-548). The helm of his first armour casts Focus Self II and
+  Willpower Self II, 15 points each.
 - **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
   the dear one: the server charges it by the clothing and armour he wears (`Creature.CalculateManaUsage`,
   `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With seven pieces on,
@@ -135,12 +136,10 @@ The level at which he has the ranks (`SwordsmanSpendTests`):
 |---|---|---|---|
 | `sword` | Item at 5 | Item at 18 | Item at 30 |
 | `all`, `tusker` | from creation | Item at 10 | Item at 20, Creature at 26 |
-| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 33 and 34 with his own Focus and Willpower up, and Item at 35 |
+| none | Life at 10, Item at 14 | Life at 21, Item at 22, Creature at 26 | Creature at 34, Life at 35 and Item at 40, or at 33, 34 and 35 with his own Focus and Willpower up |
 
-With no round of the bot the rule reads his whole mana as his bare Self, 14 at level 9 and 27 at 17. That holds neither
-Impenetrability II (36 on four pieces) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log
-names each level that waits for mana (`xp: push: ... waits`). The helm of his first armour adds 15 (Willpower Self II), and
-the rule does not count what a worn piece casts on him (`BuffReach.TryStandingMaximum`).
+With no round of the bot it is his mana that decides: Armor Self II costs 30 and Impenetrability II 36 on four pieces, and
+the helm's 15 points are the part that pays them. The log names each level that waits for mana (`xp: push: ... waits`).
 
 **The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile
 and no other: his buffs, and the two lines that give him stamina and health ("His stamina"). A spell for a creature, a
@@ -343,9 +342,9 @@ power read 0: every attack hits him, and his kills take longer. The race is walk
 
 What his pack can heal is in it as a stock (`HealStock`): the uses left in his kits and his health drinks, each at what
 one gives on average. He takes to them at the line he heals at ("What heals him", below). Each use costs him the swings
-of its seconds, and after the last one he falls as he would without. At level 12 he takes on 4 Goldenback Tuskers with
-no kit and 5 with one use or thirty. At 60% of his health he takes on 4 Crimsonbacks with no kit, 6 with one use and 7
-with thirty (`SwingPackTests`).
+of its seconds and some stamina, and none goes that would take the last of that. After the last one he falls as he would
+without. At level 12 he takes on 4 Goldenback Tuskers with no kit and 5 with one use or thirty. At 60% of his health he
+takes on 4 Crimsonbacks with no kit, 6 with one use and 7 with thirty (`SwingPackTests`).
 
 The hunt asks it before he goes to a creature (`FightScenario.GroupRule`), for that one and those its call wakes, with his
 health and his stamina as they are then. The walks ask it for what stands in their way.
@@ -354,6 +353,9 @@ health and his stamina as they are then. The walks ask it for what stands in the
 - **What he would not outlast from a full bar either** he leaves alone, and does not rest for it.
 - **What attacks him** he fights back, whatever the rule says.
 - An answer stands for a second. The tour does not lead round what he leaves alone.
+- **On his way to one that has not seen him** he asks it again. Others may have come to it since, or come into sight. When
+  they are too much with it, he drops the walk and chooses again.
+- The log says why he goes to a creature, and why he leaves one alone.
 - `fight_group_rule = off` in the settings file turns the question off at the hunt's pick.
 
 `SwingPackTests` holds the rule with every figure read from the live state. The deaths are the simulator's (`fight-sim
@@ -419,6 +421,14 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
   when the next hit kills, or when he would not live to the end of the kit's motion. In the last two the kit still goes
   when it is likelier to save him (`FightHealPick.SaveChance`). Out of a fight a kit under `heal_kit_chance_percent` (70)
   leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
+- **Under attack no kit takes the last of his stamina** (`FieldHeal.Spares`). At none every attack lands, and that takes more
+  than the next uses give back. With 30 uses and 60% of his health at level 12, seven Crimsonbacks on him killed him in 355
+  of 1,000 fights played offline when he healed to the last of his stamina, and in 63 when he swung on.
+- **A stamina drink then goes first, and the kit after it** (`FieldHealPick.StaminaFirst`), before any health drink, where he
+  lives through its motion. A Health Draught gives 10 and a Potion of Healing 25, less than what lands on him at no stamina
+  takes meanwhile. With no stamina drink left he takes a health drink, or swings on until the spell pays for a kit. Offline,
+  with the hits that six Tusker Redeemers landed on him live, he died in 82 of 1,000 fights with the health drinks first and
+  in 5 with the stamina first.
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a
@@ -471,7 +481,7 @@ of mana holds him or sends him home (`SurvivalInput.SpendsNoMana`).
 `Creature_Combat.cs` `GetEffectiveDefenseSkill`). A swing costs 1 or more, and a hit on him 1 (`Player.TakeDamage`). An
 attack he evades costs 1 too, unless his Endurance spares him that one (`Player.OnEvade`, `SwingDefence.Spared`): in
 none at level 12 and in 9.3% at 35, by his own Endurance of 31 and 95. The forecast of a fight counts what is spared
-(`LiveFightLine`). What he needs until a drink is down does not, and counts each attack as 1 (`FieldStamina`).
+(`LiveFightLine`), and so does what he needs until a drink is down (`FieldStamina`).
 
 - **Before a pull** he rests with his stamina under 30% or his health under 50%, and stops at 75%:
   `pull_rest_stamina_percent`, `pull_rest_health_percent` and `pull_rest_until_percent` in the settings file, the third never

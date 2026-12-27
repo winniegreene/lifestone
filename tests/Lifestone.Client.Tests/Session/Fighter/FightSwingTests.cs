@@ -546,6 +546,28 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         Clean(rig);
     }
 
+    /// <summary>He sets out for one that stands alone. Two more come to it on his way, and with them it is more than he takes on: he drops the walk before they see him.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the rule takes on three as well: he goes on
+    public void A_walk_to_a_group_that_has_grown_too_big_for_him_is_dropped(bool tooMany)
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt());
+        rig.Run(15); // the arrival is over
+        rig.Fight.GroupRule = (_, _, pull) => new PullAnswer(tooMany && pull.Count > 2 ? PullCall.TooMany : PullCall.Pull, 0, pull.Count, $"as the test says of {pull.Count}", null);
+        Slave(rig, First, 24);
+        Assert.True(rig.RunUntil(() => rig.Logged("walking: purpose=swing"), 10), rig.Tail(60));
+        Assert.True(rig.Logged("1 together: he takes them on: as the test says of 1"), "why he goes to it" + rig.Tail(60));
+
+        Slave(rig, Second, 25, east: 1);
+        Slave(rig, 0x80001003, 25, east: -1);
+        rig.Run(3);
+
+        Assert.Equal(tooMany, rig.Logged("is dropped: with what stands there now it is more than he takes on"));
+        Assert.True(!tooMany == rig.RunUntil(() => rig.Attacks.Count > 0, 15), rig.Tail(60));
+        Clean(rig);
+    }
+
     /// <summary>What attacks him is fought back, whatever the rule says of it.</summary>
     [Fact]
     public void An_attacker_is_fought_back_though_the_group_rule_would_leave_it_alone()
@@ -641,6 +663,24 @@ public sealed class FightSwingTests(DatSetFixture dats, ITestOutputHelper output
         }
 
         Clean(rig);
+    }
+
+    /// <summary>His health calls for a kit when 3 points of his stamina are left: a drink of stamina goes, then the kit, and his drinks of health stay in the pack.</summary>
+    [Fact]
+    public void A_drink_of_stamina_goes_before_the_kit_that_would_take_the_last_of_it()
+    {
+        using var rig = HuntScriptRig.InAFight(Hunt(), ready: r => Slave(r, First, 3, health: 400));
+        Assert.True(rig.RunUntil(() => rig.Swings > 1, 30), rig.Tail(60));
+        rig.HasStamina(3);
+        rig.HitsHim("Tusker Slave", 70);
+
+        Assert.True(rig.RunUntil(() => rig.KitsUsed > 0, 20), rig.Tail(60));
+        Assert.True((1, 0) == (rig.StaminaDrinks, rig.Drinks), $"{rig.StaminaDrinks} of stamina, {rig.Drinks} of health" + rig.Tail(60));
+        Assert.True(rig.LineAt("so a drink of stamina goes before it") > 0, rig.Tail(60));
+
+        var status = rig.Run(120);
+        Clean(rig);
+        Assert.True(status == ScenarioStatus.Succeeded, rig.Tail(60));
     }
 
     /// <summary>A swing of the script takes 2 points, and nothing gives one back.</summary>

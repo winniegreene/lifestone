@@ -402,7 +402,7 @@ public static class LosingRace
     private static LosingRaceAnswer DecideNow(in LosingRaceInput i)
     {
         var a = Read(in i);
-        if (!a.Lost || i.Each.IsEmpty)
+        if (!a.Lost || a.LivesToTheEnd || i.Each.IsEmpty)
         {
             return a;
         }

@@ -261,7 +261,7 @@ public static class BuffReach
 
     /// <summary>
     /// The points each line adds while a character keeps its buffs up (<see cref="StandingBoost"/>): the bot's where its profile casts the line, else the highest level the book holds that the character's own bootstrap casts over what the
-    /// bot leaves standing. Without Creature Enchantment it casts none of its own.
+    /// bot leaves standing. Without Creature Enchantment it casts none of its own. A stronger cast of a worn piece stands in its place.
     /// </summary>
     /// <param name="q">The player's qualities.</param>
     /// <param name="bar">The buff bar.</param>
@@ -273,7 +273,24 @@ public static class BuffReach
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(knows);
         var standing = q.TryGetSkill(MageTemplate.CreatureEnchantment, out var creature) && creature.AdvancementClass >= SkillRules.TrainedClass ? WalkUnder(q, bar, knows, bot, innate: true) : null;
-        return line => StandingBoost(standing, bar, line, knows, bot);
+        return line => Math.Max(StandingBoost(standing, bar, line, knows, bot), Worn(q, line));
+    }
+
+    /// <summary>The points a worn piece's own cast of the line adds: it lasts while the piece is worn. Of one family the server counts the strongest spell (<c>GetEnchantmentsTopLayer</c>, PropertiesEnchantmentRegistryExtensions.cs @95ef426d).</summary>
+    private static int Worn(PlayerQualities q, string line)
+    {
+        var most = 0;
+        if (q.Enchantments.IsDefaultOrEmpty || ArenaProfile.LineNamed(line) is not { } levels)
+        {
+            return most;
+        }
+
+        foreach (var on in q.Enchantments)
+        {
+            most = on.Duration < 0 && levels.Spells.Any(s => s.Id == on.SpellId) ? Math.Max(most, (int)on.StatModValue) : most;
+        }
+
+        return most;
     }
 
     /// <summary>
