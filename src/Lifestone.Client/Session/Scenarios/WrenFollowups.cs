@@ -17,6 +17,8 @@ internal static class WrenFollowups
     // Qwinnie supplies the same bolt and known auras that her caster judge uses.
     internal sealed record Casting(uint Owner, uint Item, int Skill, uint Mana, uint Power, double Link, double Drinker)
     {
+        public Guid Review { get; init; }
+
         internal double OpalFactor(int manaBonus)
         {
             if (Skill <= 0 || Mana == 0 || Power == 0 || Link <= 0) return 1;
@@ -28,15 +30,18 @@ internal static class WrenFollowups
 
     private static string TermsKey(uint element) => element == WrenCasters.Bludgeon ? "bludgeon-terms" : "fire-terms";
 
-    internal static void PublishCasting(GameState state, uint item, uint element)
+    internal static Guid PublishCasting(GameState state, uint item, uint element)
     {
         var skills = new QualitiesSkills(state.Self.Qualities);
         var terms = CasterTerms.OfLadder(state, SaleDesk.For(state).Spells, element, out _,
             Wardrobe.For(state).KeepCastChance);
         var skill = skills.AdvancementClass(MageTemplate.ManaConversion) >= SkillRules.TrainedClass
             ? skills.Current(MageTemplate.ManaConversion) ?? 0 : 0;
+        var review = Guid.NewGuid();
         WrenOffice.Publish(TermsKey(element), JsonSerializer.Serialize(new Casting(state.Self.Guid, item, skill,
-            terms.Bolt?.BaseMana ?? 0, terms.Bolt?.Power ?? 0, terms.Auras.ManaConversionFactor, terms.Auras.ElementalAdd)));
+            terms.Bolt?.BaseMana ?? 0, terms.Bolt?.Power ?? 0, terms.Auras.ManaConversionFactor, terms.Auras.ElementalAdd)
+            { Review = review }));
+        return review;
     }
 
     internal static Casting? ReadCasting(uint owner, uint item, uint element)
@@ -86,7 +91,7 @@ internal static class WrenFollowups
             Chance(current, roll.ItemWork, roll.BagWork ?? 0, roll.Slot, roll.Material) == roll.Chance;
     }
 
-    internal sealed record Plan(WrenStorage.Bag First, double Chance, int Count, double Survival, double Expected);
+    internal sealed record Plan(WrenStorage.Bag First, double Chance, int Count, double Survival, double Expected, int Primary);
 
     internal static IEnumerable<WrenStorage.Bag> Available(IEnumerable<WrenStorage.Bag> stock, WrenGreen? order,
         IReadOnlyList<WrenHistory.Roll> history, uint target)
@@ -117,7 +122,7 @@ internal static class WrenFollowups
         var opal = bags.FirstOrDefault(b => b.Material.Name == Opal && b.Workmanship >= 8);
         var manaFactor = armor == null && opal.Guid != 0 ? casting?.OpalFactor(mana) ?? 1 : 1;
         var elemental = 1 + (bonus ?? 0) / 100.0 + (casting?.Drinker ?? 0);
-        var plans = new List<(Plan Plan, int Low, int Main)>();
+        var plans = new List<(Plan Plan, int Low)>();
         for (var n = 0; n <= Math.Min(Limit - used, high.Length + low.Length); n++)
         {
             var benefit = armor is > 0
@@ -133,7 +138,7 @@ internal static class WrenFollowups
 
         if (plans.Count == 0) return null;
         var best = plans.MaxBy(p => p.Plan.Expected);
-        return plans.Where(p => p.Main == best.Main && p.Plan.Count == best.Plan.Count &&
+        return plans.Where(p => p.Plan.Primary == best.Plan.Primary && p.Plan.Count == best.Plan.Count &&
                 p.Plan.Survival >= best.Plan.Survival - SavingTolerance)
             .OrderByDescending(p => p.Low).ThenByDescending(p => p.Plan.Expected).First().Plan;
 
@@ -154,7 +159,7 @@ internal static class WrenFollowups
             }
             var expected = chance * benefit;
             if (expected > 1)
-                plans.Add((new(first, firstChance, count, survival * chance, expected), lower, n));
+                plans.Add((new(first, firstChance, count, survival * chance, expected, n), lower));
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.BuffBot;
 using Lifestone.Client.Session.Contracts;
@@ -33,6 +34,9 @@ internal sealed class WrenWorkshop(ILogSink log)
     private uint? _fireOffer, _bludgeonOffer;
     private bool? _packReady;
     private bool _casterJob;
+    private WrenCasterReview? _preview;
+    private double _reviewUntil;
+    private string? _reviewBags;
     private uint _element;
     private SalvageMaterial RendBag => WrenCasters.MaterialFor(_element);
     private (WrenGreen Order, Appraisal Face, WrenHistory.Roll Roll)? _green;
@@ -95,6 +99,43 @@ internal sealed class WrenWorkshop(ILogSink log)
     internal static string Manifest(IEnumerable<WrenStorage.Bag> stock) => string.Join('\n',
         stock.OrderBy(b => b.Guid).Select(b => FormattableString.Invariant($"{b.Material.Id} {b.Guid} {b.Workmanship:R}")));
 
+    private static int MagicSkill(IGameSessionView session) =>
+        session.State.Self.Qualities.TryGetSkill(WrenScenario.MagicItem, out var s) &&
+        s.AdvancementClass >= SkillRules.TrainedClass ? WrenOffice.Skill(session, WrenScenario.MagicItem) ?? 0 : 0;
+
+    private bool Approved(IGameSessionView session, string bags) =>
+        _preview != null && _reviewBags == bags && _preview.Skill == MagicSkill(session) &&
+        WrenOffice.Read(WrenCasterReview.Approval) == _preview.Ticket.ToString();
+
+    private bool Review(IGameSessionView session, double now, string job, WrenCasters.Candidate candidate,
+        Appraisal face, List<WrenStorage.Bag> stock, string bags)
+    {
+        var state = session.State;
+        if (WrenOffice.Read("defer") == job || WrenOffice.Read("job") != job) return false;
+        if (_preview == null)
+        {
+            var terms = WrenFollowups.ReadCasting(_craftOwner, _crafting, _element);
+            var history = WrenHistory.Read(_craftOwner);
+            if (terms == null || terms.Review == Guid.Empty || history == null || !state.Self.Inventory.ListsComplete)
+            {
+                WrenOffice.Publish("defer", job);
+                return false;
+            }
+            var available = WrenFollowups.Available(stock, WrenGreen.Read(_craftOwner, state.Self.Guid), history, _crafting);
+            var others = WrenCasters.Best(WrenCasters.Roster()).Where(c => c.Id != _crafting &&
+                state.Self.Inventory.Contains(c.Id) && SafeRoll(state, c.Id, WrenCasters.BestBag(stock, c.Element).Guid,
+                    c.Work, WrenCasters.MaterialFor(c.Element))).Select(c => c.Id).ToArray();
+            _preview = WrenCasterReview.Create(terms, candidate, face, MagicSkill(session), available, others);
+            _reviewBags = bags;
+            _reviewUntil = now + 8;
+            WrenOffice.Publish(WrenCasterReview.Proposal, JsonSerializer.Serialize(_preview));
+            return false;
+        }
+        if (now < _reviewUntil && now - _jobStarted < 80) return Approved(session, bags);
+        WrenOffice.Publish("defer", job);
+        return false;
+    }
+
     internal ActionHandle? Step(IGameSessionView session, double now)
     {
         var state = session.State;
@@ -133,7 +174,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (_ordinary is { } follow)
                 approve &= WrenFollowups.StillSafe(session, follow, _material);
             else if (_casterJob)
-                approve &= SafeRoll(state, _crafting, _material, _work, RendBag);
+                approve &= SafeRoll(state, _crafting, _material, _work, RendBag) && Approved(session, bags);
             if (_green is { } green)
                 approve &= WrenOffice.Read("job") == _activeJob && WrenGreen.Read(_craftOwner, state.Self.Guid) == green.Order &&
                     green.Order.Plan(session, green.Face, green.Roll.Slot) is { } check &&
@@ -201,6 +242,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             _crafting = item;
             _craftOwner = qwinnie;
             _casterJob = risk is "fire" or "bludgeon";
+            _preview = null;
             _element = risk == "bludgeon" ? WrenCasters.Bludgeon : WrenCasters.Fire;
             _green = null;
             _ordinary = null;
@@ -288,6 +330,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                             WrenOffice.Publish("defer", job);
                             return null;
                         }
+                        if (!Review(session, now, job, candidate, face!, stock, bags)) return null;
                     }
                     var skillNow = _casterJob ? WrenCasters.Skill(state.Self.Qualities) : WrenOffice.Skill(session, WrenScenario.Armor);
                     var safe = tool == foolproof;
@@ -529,7 +572,7 @@ internal sealed class WrenWorkshop(ILogSink log)
                 foreach (var action in WrenCasters.Deposit(session, wren, ground)) yield return action;
         }
         foreach (var action in AwaitFirstBludgeonOffer(session, gaveWhite)) yield return action;
-        foreach (var action in Service(session, wren, allowCaster: true, note, retrieve)) yield return action;
+        foreach (var action in Service(session, wren, allowCaster: true, note, retrieve, ground)) yield return action;
     }
 
     // The last Give can finish on Qwinnie's client before Wren sees the bag or spare. Give
@@ -611,7 +654,7 @@ internal sealed class WrenWorkshop(ILogSink log)
         return best.Piece.Guid;
     }
 
-    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowCaster, Action<string>? note = null, Retrieve? retrieve = null)
+    internal static IEnumerable<ActionHandle?> Service(IGameSessionView session, uint wren, bool allowCaster, Action<string>? note = null, Retrieve? retrieve = null, HuntingGround? ground = null)
     {
         var state = session.State;
         var inv = state.Self.Inventory;
@@ -619,6 +662,19 @@ internal sealed class WrenWorkshop(ILogSink log)
         var offer = WrenOffice.Read("offer");
         var job = WrenOffice.Read("job");
         uint item = 0, slot = 0;
+        var review = Guid.Empty;
+        WrenCasters.Candidate? reviewing = null;
+        var declined = new HashSet<uint>();
+        void Request(WrenCasters.Candidate next)
+        {
+            reviewing = next;
+            item = next.Id;
+            var mode = next.Element == WrenCasters.Bludgeon ? "bludgeon" : "fire";
+            review = WrenFollowups.PublishCasting(state, item, next.Element);
+            WrenOffice.Publish("defer", "");
+            job = FormattableString.Invariant($"{state.Self.Guid} {item} {mode}");
+            WrenOffice.Publish("job", job);
+        }
         var resumed = !string.IsNullOrEmpty(job);
         var green = allowCaster && !resumed && WrenOffice.Paired(state) && WrenOffice.Verified(state, wren)
             ? WrenGreen.Read(state.Self.Guid, wren) : null;
@@ -726,12 +782,7 @@ internal sealed class WrenWorkshop(ILogSink log)
             if (item == 0)
             {
                 if (next == null) yield break;
-                item = next.Id;
-                var mode = next.Element == WrenCasters.Bludgeon ? "bludgeon" : "fire";
-                WrenFollowups.PublishCasting(state, item, next.Element);
-                WrenOffice.Publish("defer", "");
-                job = FormattableString.Invariant($"{state.Self.Guid} {item} {mode}");
-                WrenOffice.Publish("job", job);
+                Request(next);
             }
             else
             {
@@ -762,8 +813,33 @@ internal sealed class WrenWorkshop(ILogSink log)
                 {
                     WrenOffice.Publish("job", "");
                     // A hard caster can wait for skill without blocking an armor job.
-                    foreach (var action in Service(session, wren, allowCaster: false, note, retrieve)) yield return action;
+                    foreach (var action in Service(session, wren, allowCaster: false, note, retrieve, ground)) yield return action;
                     yield break;
+                }
+                if (reviewing != null && WrenCasterReview.Read(review, item) is { } preview)
+                {
+                    var accept = preview.Approve(state, reviewing, ground, out var why);
+                    note?.Invoke(FormattableString.Invariant($"Caster 0x{item:X8} {(accept ? "approved" : "skipped")}, {preview.Green} Green Garnet, {preview.Opal} Opal at Magic Item Tinkering {preview.Skill} ({preview.Survival:P2} survival). {why}"));
+                    if (WrenOffice.Read("job") != job) yield break;
+                    if (accept)
+                    {
+                        WrenOffice.Publish(WrenCasterReview.Approval, preview.Ticket.ToString());
+                        reviewing = null;
+                    }
+                    else
+                    {
+                        declined.Add(item);
+                        var other = WrenCasters.Best(WrenCasters.Roster()).FirstOrDefault(c =>
+                            preview.Alternatives.Contains(c.Id) && !declined.Contains(c.Id) && !inv.Contains(c.Id) &&
+                            WrenOffice.Read(WrenCasters.Attempt(state.Self.Guid, c.Id)) == null &&
+                            WrenCasters.HasUsable(state, c.Id, c.Element));
+                        if (other == null || session.Clock.Now >= until - 30)
+                        {
+                            WrenOffice.Publish("job", "");
+                            yield break;
+                        }
+                        Request(other);
+                    }
                 }
                 poll = session.Clock.Now + 1;
             }
