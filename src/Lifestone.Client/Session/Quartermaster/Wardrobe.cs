@@ -106,6 +106,9 @@ public sealed partial class Wardrobe
     /// </summary>
     public CasterHeldBack HeldBack { get; } = new();
 
+    /// <summary>The single previous cloak displaced by a confirmed skill cloak upgrade.</summary>
+    internal uint? CloakBackupGuid { get; set; }
+
     /// <summary>The pinned pieces in force for the session, by guid (docs/instructions.md section 4, "Pins and keeps"): empty until the run states them at a safe point. Every judge the wardrobe builds reads them (<see cref="SelfEquipJudge.Pinned"/>).</summary>
     public IReadOnlySet<uint> Pins { get; private set; } = new HashSet<uint>();
 

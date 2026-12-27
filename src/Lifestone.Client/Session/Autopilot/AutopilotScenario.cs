@@ -4987,6 +4987,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             Stop = StopName,
             Completed = StopName is not null && Ok,
             Worn = _worn.Entries(), // M5 7 S2d (M6 6 F2: the run's own memory): the worn set, for a restart's audit
+            CloakBackupGuid = _session is null ? null : Wardrobe.For(_session.State).CloakBackupGuid,
             Trained = [.. _ladderTrainedRun], // M6 1 fix (1-R11)
             TripMeanSeconds = double.IsNaN(_tripMean) ? null : _tripMean, // M6 6 ME (m6-trip-mean-resume)
             TripMeanCount = _tripMeanCount,

@@ -38,8 +38,17 @@ public static class GrowingEquipment
 
     internal sealed record Piece(GearCandidate Item, Growth Growth, int Set, int Effect, int Proc, bool Ring, bool DefensiveProc)
     {
-        internal int Current => Growth.Rank * (Effect + Proc);
-        internal int Potential => Growth.Cap * (Effect + Proc);
+        internal bool SkillCloak => Item.ValidLocations == CloakSlot && Set is 81 or 68
+            && !DefensiveProc && Item.Appraisal?.DataId(ProcSpell) == 5753;
+
+        // A cloak's passive grows each rank. Count its proc once when it turns on.
+        // These weights express preferences, not trigger odds. Sigils keep their surge weighting.
+        private int Score(int rank) => Item.ValidLocations == CloakSlot
+            ? rank * Effect + (rank > 0 ? Proc : 0)
+            : rank * (Effect + Proc);
+
+        internal int Current => Score(Growth.Rank);
+        internal int Potential => Score(Growth.Cap);
     }
 
     internal static bool OwnsSlot(uint locations) => locations is CloakSlot or BlueSlot or YellowSlot;
@@ -66,10 +75,13 @@ public static class GrowingEquipment
     {
         var c = SelfEquipJudge.CandidateOf(state, item);
         var p = Read(c);
+        var worn = Incumbent(state, CloakSlot);
+        var old = Candidate(state, worn.Guid) is { } equipped ? Read(equipped) : null;
         var decision = p is null ? "unread or unsupported" : p.Ring ? "ring attack" : p.Potential == 0 ? "no mage bonus"
+            : item.Guid == Wardrobe.For(state).CloakBackupGuid ? "keep as backup"
             : !KeepsCloak(state, item) ? "no upgrade"
             : state.Self.Qualities.Level < p.Growth.Cap * 30 ? "keep for later level" : "keep for outfit review";
-        return $"cloak review: '{item.Name}' 0x{item.Guid:X8} set={c.Appraisal?.Int(SetId)} proc={c.Appraisal?.DataId(ProcSpell)} reduction={c.Appraisal?.Int(CloakWeaveProc) == 2} rank={p?.Growth.Rank}/{p?.Growth.Cap} worn=0x{Incumbent(state, CloakSlot).Guid:X8} decision={decision}";
+        return $"cloak review: '{item.Name}' 0x{item.Guid:X8} set={c.Appraisal?.Int(SetId)} proc={c.Appraisal?.DataId(ProcSpell)} reduction={c.Appraisal?.Int(CloakWeaveProc) == 2} rank={p?.Growth.Rank}/{p?.Growth.Cap} score={p?.Current}/{p?.Potential} preferred={p?.SkillCloak} worn=0x{worn.Guid:X8} wornScore={old?.Current}/{old?.Potential} decision={decision}";
     }
 
     internal const int SigilSpares = 2;
@@ -158,8 +170,7 @@ public static class GrowingEquipment
 
     private static IOrderedEnumerable<Piece> Ranked(IEnumerable<Piece> pieces, uint? upgrade = null) => pieces
         .OrderByDescending(p => p.Item.Guid == upgrade)
-        .ThenByDescending(p => p.Item.ValidLocations == CloakSlot && p.Effect == 4)
-        .ThenByDescending(p => p.Item.ValidLocations == CloakSlot && p.DefensiveProc)
+        .ThenByDescending(p => p.SkillCloak ? p.Growth.Cap : 0)
         .ThenByDescending(p => p.Current)
         .ThenByDescending(p => p.Potential)
         .ThenByDescending(p => p.Growth.TotalXp)
@@ -174,7 +185,7 @@ public static class GrowingEquipment
         }
 
         var worn = Incumbent(state, CloakSlot);
-        if (worn.Guid == item.Guid)
+        if (worn.Guid == item.Guid || Wardrobe.For(state).CloakBackupGuid == item.Guid)
         {
             return true;
         }
@@ -201,6 +212,9 @@ public static class GrowingEquipment
         {
             return true;
         }
+
+        // Skill cloak transitions already compare caps, even if a drop isn't wearable yet.
+        if (pick.SkillCloak || current.SkillCloak) return false;
 
         // A higher cap can become useful after a character level gate, or after a future
         // manually approved swap. Keep only an objectively stronger long-term cloak.
@@ -264,7 +278,22 @@ public static class GrowingEquipment
 
     internal static bool Beats(Piece pick, Piece old)
     {
-        if (pick.Ring || pick.Potential == 0 || pick.Current < old.Current || !PreservesItemBonuses(pick, old)
+        if (pick.Ring || pick.Potential == 0 || !PreservesItemBonuses(pick, old))
+        {
+            return false;
+        }
+
+        // Deliberately level War Magic / Magic Defense with Cloaked in Skill from scratch.
+        // A ranked backup must never take the slot back while the new cloak earns its first rank.
+        if (pick.SkillCloak || old.SkillCloak)
+        {
+            if (!pick.SkillCloak) return false;
+            if (old.Ring || old.Potential == 0) return true;
+            if (pick.Growth.Cap != old.Growth.Cap) return pick.Growth.Cap > old.Growth.Cap;
+            return !old.SkillCloak || pick.Growth.TotalXp > old.Growth.TotalXp;
+        }
+
+        if (pick.Current < old.Current
             || (old.Growth.Rank > 0 && old.DefensiveProc && (!pick.DefensiveProc || pick.Growth.Rank < old.Growth.Rank))
             // Keep ranked defensive and casting-skill effects unless the replacement maintains that same effect.
             || (old.Growth.Rank > 0 && old.Set is 35 or 50 or 56 or 62 or 65 or 68 or 70 or 71 or 72 or 81
@@ -279,7 +308,7 @@ public static class GrowingEquipment
     }
 
     private static bool PreservesItemBonuses(Piece pick, Piece old) =>
-        old.Item.Appraisal!.Spells.All(spell => (old.Ring && old.Item.ValidLocations == CloakSlot
+        old.Item.Appraisal!.Spells.All(spell => ((old.Ring || pick.SkillCloak) && old.Item.ValidLocations == CloakSlot
                 && spell == old.Item.Appraisal.DataId(ProcSpell)) || pick.Item.Appraisal!.Spells.Contains(spell))
         && ArmourBase.Level(pick.Item.Appraisal!) >= ArmourBase.Level(old.Item.Appraisal!)
         && RatingIds.All(id => (pick.Item.Appraisal!.Int(id) ?? 0) >= (old.Item.Appraisal!.Int(id) ?? 0));
@@ -374,6 +403,11 @@ public static class GrowingEquipment
             $"growing gear: {item.Name} 0x{item.Guid:X8}, item rank {pick.Growth.Rank}/{pick.Growth.Cap}, {pick.Growth.TotalXp} item XP at appraisal: {result.Why}"));
         if (result.Worn)
         {
+            if (pick.SkillCloak && incumbent is not null && Read(incumbent) is { Ring: false, Potential: > 0 })
+            {
+                Wardrobe.For(state).CloakBackupGuid = incumbent.Guid;
+                log($"growing gear: keeping {incumbent.Name} 0x{incumbent.Guid:X8} as cloak backup");
+            }
             equipped?.Invoke(incumbent is not null);
             yield break;
         }

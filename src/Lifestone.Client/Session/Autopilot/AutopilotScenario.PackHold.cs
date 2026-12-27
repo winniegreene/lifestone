@@ -35,7 +35,12 @@ public sealed partial class AutopilotScenario
     /// <summary>M6 item 17: her bank's book read back before the checkpoint's load, as the pack hold is: the pieces the bot holds are the character's, not the run's.</summary>
     private void RecallBank()
     {
-        var banked = AutopilotCheckpoint.ReadBanked(_checkpoints!, _context.Character, _characterGuid, out var note);
+        var banked = AutopilotCheckpoint.ReadStoredGear(_checkpoints!, _context.Character, _characterGuid, out var cloakBackup, out var note);
+        if (cloakBackup is > 0 && _session is not null)
+        {
+            Quartermaster.Wardrobe.For(_session.State).CloakBackupGuid ??= cloakBackup;
+        }
+
         if (note is not null)
         {
             _log.Info(LogCategory, note);

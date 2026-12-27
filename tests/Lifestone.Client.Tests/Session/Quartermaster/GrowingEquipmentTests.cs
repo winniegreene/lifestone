@@ -1,23 +1,155 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Autopilot.Steer;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
+using Lifestone.Client.Tests.Session.Autopilot;
 using Lifestone.Client.Tests.Session.Fighter;
 using Lifestone.Client.Tests.Session.Journey;
 using Lifestone.Net.Messages;
 using Lifestone.Net.Types;
 using Lifestone.Tests.Shared.Net;
+using Xunit.Abstractions;
 
 namespace Lifestone.Client.Tests.Session.Quartermaster;
 
-public sealed class GrowingEquipmentTests
+public sealed class GrowingEquipmentTests(ITestOutputHelper output)
 {
     private const uint Old = 0x80001701, Higher = 0x80001702, Lower = 0x80001703, Ring = 0x80001704, Unread = 0x80001705;
     private const uint Back = (uint)EquipMask.Cloak, Blue = (uint)EquipMask.SigilOne;
     private const long Billion = 1_000_000_000;
+
+    [Theory]
+    [InlineData(81)]
+    [InlineData(68)]
+    public void Skill_cloak_must_match_the_cap_and_can_start_at_zero_even_against_an_active_weave(int set)
+    {
+        var worn = Piece(Old, Back, Read(Old, 70, 2, 3 * Billion, reduction: true));
+        var same = Piece(Higher, Back, Read(Higher, set, 2, proc: 5753));
+        var lower = Piece(Lower, Back, Read(Lower, set, 1, Billion, proc: 5753));
+        var higher = Piece(Higher, Back, Read(Higher, set, 3, proc: 5753));
+        Assert.Equal((9, 9), (worn.Current, worn.Potential));
+        Assert.Equal((0, 10), (same.Current, same.Potential));
+        Assert.Equal(14, higher.Potential);
+        Assert.True(GrowingEquipment.Beats(same, worn));
+        Assert.True(GrowingEquipment.Beats(higher, worn));
+        Assert.False(GrowingEquipment.Beats(lower, worn));
+        Assert.False(GrowingEquipment.Beats(worn, same));
+        Assert.False(GrowingEquipment.Beats(lower, same));
+        Assert.False(GrowingEquipment.Beats(same, higher));
+        Assert.False(GrowingEquipment.Beats(same, same));
+        var otherBonus = Piece(Old, Back, Read(Old, 70, 2, Billion, reduction: true) with { SpellBook = [1234] });
+        Assert.False(GrowingEquipment.Beats(higher, otherBonus));
+        Assert.False(GrowingEquipment.Beats(Piece(Higher, Back, Read(Higher, 71, 3, proc: 5753)), worn));
+    }
+
+    [Fact]
+    public void One_reduction_proc_does_not_turn_an_irrelevant_cap_three_weave_into_an_upgrade()
+    {
+        var worn = Piece(Old, Back, Read(Old, 70, 2, 111_773_500, reduction: true));
+        var offSkill = Piece(Lower, Back, Read(Lower, 76, 3, reduction: true));
+        Assert.Equal((0, 9), (worn.Current, worn.Potential));
+        Assert.Equal(5, offSkill.Potential);
+        Assert.False(GrowingEquipment.Beats(offSkill, worn));
+        var sigil = Piece(Higher, Blue, Read(Higher, 35, 2, Billion, proc: 5206));
+        Assert.Equal((9, 18), (sigil.Current, sigil.Potential));
+    }
+
+    [Fact]
+    public void Skill_cloak_priority_respects_character_level_pins_and_the_incumbent_cap()
+    {
+        const uint equalCap = 0x80001706, reduction = 0x80001707;
+        var rig = new WorldActionRig();
+        var state = rig.H.State;
+        Stage(rig, Old, 44858, Back, Read(Old, 70, 2, 111_773_500, reduction: true));
+        Stage(rig, Lower, 44850, Back, Read(Lower, 81, 1, proc: 5753));
+        Stage(rig, Higher, 44850, Back, Read(Higher, 68, 4, proc: 5753));
+        Stage(rig, equalCap, 44850, Back, Read(equalCap, 81, 2, proc: 5753));
+        Stage(rig, reduction, 44850, Back, Read(reduction, 81, 3, reduction: true));
+        rig.Describe([new(Lower, 0), new(Higher, 0), new(equalCap, 0), new(reduction, 0)], [new EquippedDesc(Old, Back, 0)]);
+        rig.PrivateInt(25, 114);
+        Assert.False(GrowingEquipment.KeepsCloak(state, Object(state, Lower)));
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Higher)));
+        Assert.Contains("keep for later level", GrowingEquipment.CloakReview(state, Object(state, Higher)), StringComparison.Ordinal);
+        Assert.Equal(equalCap, GrowingEquipment.Best(state, Back)?.Item.Guid);
+        rig.PrivateInt(25, 120);
+        Assert.Equal(Higher, GrowingEquipment.Best(state, Back)?.Item.Guid);
+        Wardrobe.For(state).StatePins(new HashSet<uint> { Old }, 1);
+        Assert.Null(GrowingEquipment.Best(state, Back));
+    }
+
+    [Theory]
+    [InlineData(81, 111_773_500)]
+    [InlineData(68, Billion)]
+    public void Confirmed_skill_cloak_swap_protects_only_the_actual_backup_at_the_merchant(int set, long xp)
+    {
+        var rig = new WorldActionRig();
+        var state = rig.H.State;
+        state.Policy = Policies.ModelClimber();
+        Stage(rig, Old, 44858, Back, Read(Old, 70, 2, xp, reduction: true));
+        Stage(rig, Lower, 44858, Back, Read(Lower, 70, 2, reduction: true));
+        Stage(rig, Higher, 44850, Back, Read(Higher, set, 2, proc: 5753));
+        rig.Describe([new(Higher, 0), new(Lower, 0)], [new EquippedDesc(Old, Back, 0)]);
+        rig.PrivateInt(25, 114);
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Higher)));
+        var lines = new List<string>();
+        using var swap = GrowingEquipment.WearBest(new J3aView(rig), Back, lines.Add).GetEnumerator();
+        Assert.True(swap.MoveNext());
+        rig.Tick();
+        rig.Server((p, s) => AceM3Writers.PutObjInContainer(p, s, Old, WorldActionRig.Player, 0, 0));
+        rig.Tick();
+        Assert.True(swap.MoveNext());
+        rig.Tick();
+        Assert.Null(Wardrobe.For(state).CloakBackupGuid);
+        rig.Server((p, s) => AceM3Writers.WieldObject(p, s, Higher, (int)Back));
+        rig.Tick();
+        Assert.False(swap.MoveNext());
+        Assert.Equal(Old, Wardrobe.For(state).CloakBackupGuid);
+        Assert.Null(GrowingEquipment.Best(state, Back));
+        Assert.True(GrowingEquipment.KeepsCloak(state, Object(state, Old)));
+        Assert.False(GrowingEquipment.KeepsCloak(state, Object(state, Lower)));
+        var book = SaleContext.For(state, GroundCatalog.Get("tusker-armory"), "Qwinnie",
+            new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        var answer = SaleVerdict.Of(Old, Object(state, Old), false, book);
+        Assert.Equal(PackAction.Keep, answer.Action);
+        Assert.Equal("combat-cloak", answer.Rule);
+    }
+
+    [Fact]
+    public void A_fresh_session_restores_the_exact_backup_before_review_even_after_a_run_tag_change()
+    {
+        var store = new MemoryCheckpointStore();
+        void Start(string tag, uint? initial)
+        {
+            var (world, model) = TrophyQuestTests.MakeClimber(output, tusk: false);
+            var wardrobe = Wardrobe.For(world.Trip.Vendor.State);
+            wardrobe.CloakBackupGuid = initial;
+            var job = world.Autopilot(new AutopilotOptions { Job = AutopilotJob.LevelUp, TripAfterKills = 1, RunTag = tag }, store);
+            job.BuffsForTest = model.BuffsForTest;
+            job.TrophyQuests = model.TrophyQuests;
+            world.Run(job, a => a.State == AutopilotState.Fight, 6000);
+            Assert.Equal(Old, wardrobe.CloakBackupGuid);
+        }
+        Start("first", Old);
+        Start("second", null);
+    }
+
+    [Fact]
+    public void Backup_survives_a_changed_run_tag_with_no_banked_items_only_for_the_same_character()
+    {
+        const uint guid = 0x500001D3;
+        var store = new MemoryCheckpointStore
+        {
+            Json = new AutopilotCheckpoint { Character = "Qwinnie", CharacterGuid = guid, RunTag = "old", Completed = true, CloakBackupGuid = Old }.ToJson(),
+        };
+        Assert.Null(AutopilotCheckpoint.ReadStoredGear(store, "Qwinnie", guid, out var backup, out _));
+        Assert.Equal(Old, backup);
+        AutopilotCheckpoint.ReadStoredGear(store, "Qwinnie", guid + 1, out var other, out _);
+        Assert.Null(other);
+    }
 
     [Fact]
     public void Keeps_the_incumbent_when_the_combat_cloak_requires_a_higher_character_level()

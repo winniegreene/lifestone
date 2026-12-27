@@ -487,6 +487,9 @@ public sealed class AutopilotCheckpoint
     /// <summary>M5 7 S2d: the worn set at the write (<see cref="Lifestone.Client.Session.Mage.WornMemory"/>: every worn piece that is no caster, by object id and location), or null in a file written before it.</summary>
     public List<Lifestone.Client.Session.Mage.WornEntry>? Worn { get; init; }
 
+    /// <summary>The character's last cloak held in reserve after a skill cloak upgrade.</summary>
+    public uint? CloakBackupGuid { get; init; }
+
     /// <summary>M6 7 AY: the big pack rule's state (<see cref="Mage.PackHold"/>: the deaths to big packs and the drop-back), or null when nothing is remembered and in a file written before it. Read back by <see cref="ReadPackHold"/> at each start, so a restart keeps it.</summary>
     public Lifestone.Client.Session.Mage.PackHold? PackHold { get; init; }
 
@@ -694,9 +697,15 @@ public sealed class AutopilotCheckpoint
     /// <param name="character">The character this run plays.</param>
     /// <param name="characterGuid">The character's guid now.</param>
     /// <param name="note">One log phrase, or null.</param>
-    public static List<BuffBot.BankedPiece>? ReadBanked(IAutopilotCheckpointStore store, string character, uint characterGuid, out string? note)
+    public static List<BuffBot.BankedPiece>? ReadBanked(IAutopilotCheckpointStore store, string character, uint characterGuid, out string? note) =>
+        ReadStoredGear(store, character, characterGuid, out _, out note);
+
+    // A change of run tag can retire the run totals. Both gear records belong to the exact character.
+    internal static List<BuffBot.BankedPiece>? ReadStoredGear(IAutopilotCheckpointStore store, string character, uint characterGuid,
+        out uint? cloakBackup, out string? note)
     {
         ArgumentNullException.ThrowIfNull(store);
+        cloakBackup = null;
         note = null;
         AutopilotCheckpoint? file;
         try
@@ -721,7 +730,7 @@ public sealed class AutopilotCheckpoint
             return null;
         }
 
-        if (file?.Banked is not { Count: > 0 } banked)
+        if (file is null || (file.Banked is not { Count: > 0 } && file.CloakBackupGuid is not > 0))
         {
             return null;
         }
@@ -732,6 +741,8 @@ public sealed class AutopilotCheckpoint
             return null;
         }
 
+        cloakBackup = file.CloakBackupGuid;
+        if (file.Banked is not { Count: > 0 } banked) return null;
         note = string.Create(CultureInfo.InvariantCulture, $"bank: carried from the checkpoint: {banked.Count} piece(s) the bot holds for her ({string.Join(", ", banked.Select(p => $"#{p.Number} {p.Name}"))})");
         return banked;
     }
