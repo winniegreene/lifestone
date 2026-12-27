@@ -590,6 +590,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _context.Facts.CoinToNotes = true; // the owner's order of 2026-11-13: the den run's trip turns the coin into notes (a death takes half the coin, no note)
             _context.Facts.DenRunRehearse = options.DenRunRehearse; // the rehearsal: the road cut short of the Desert March Portal
         }
+        else if (StartQuestKey == Quests.MageMilestones.Blue)
+        {
+            _context.Facts.LearnTravelLines = _counters.OrderLines = ScrivenerLearnPlan.UpperLevelLines;
+        }
 
         if (seed is { } given)
         {

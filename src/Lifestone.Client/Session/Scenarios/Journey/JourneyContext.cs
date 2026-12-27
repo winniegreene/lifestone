@@ -595,6 +595,8 @@ public sealed class JourneyFacts
     /// </summary>
     public IReadOnlyList<string> LearnTravelLines { get; set; } = [];
 
+    internal UpperLevelReturn? UpperReturn { get; set; }
+
     // Read at the counter so a new level, changed quest setting or completed round takes effect immediately.
     internal Func<IReadOnlyList<DailySpell>>? DailySpells { get; set; }
 

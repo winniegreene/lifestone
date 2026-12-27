@@ -424,7 +424,10 @@ section of [session.md](session.md).
 - **Her portal tie and its recall** (2026-12-10; session.md sections 68 and 76; on by default). She learns Primary
   Portal Tie and Primary Portal Recall once her Item Enchantment casts them, and uses them at once: on the way in to a
   ground whose entry portal she can tie to, she ties there, and on the way back from town she recalls to it instead of
-  walking, while the server's answer says the tie stands. Portal Recall and the secondary tie are not bought.
+  walking, while the server's answer says the tie stands. The secondary tie is not bought.
+  For Blue Aetheria, buy Portal Recall (2645) for a return to the Upper Level after a retreat.
+  Use it only after a confirmed Upper Level entry followed by a single trip home in this session.
+  Leave both ties alone. A further crossing or reconnect invalidates the shortcut.
 - **A gate's spells at the first town stop she can pay** (2026-12-06; session.md section 194, `--autopilot-gate-scrolls-first`,
   on by default). The spells the next ground's gate needs are bought at the first visit to town whose purse pays them, ahead
   of her other optional buys: the hourly trip and the minimum time in the field do not make them wait, and she buys them

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -7,6 +8,19 @@ using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Travel;
 
 namespace Lifestone.Client.Session.Scenarios.Journey;
+
+// ACE's LastPortal is private. Keep evidence only for a real Upper Level
+// crossing followed by a single return home in the same session.
+internal sealed record UpperLevelReturn(SelfState Player, uint Guid, int Crossing)
+{
+    internal bool Inside(SelfState player) => ReferenceEquals(Player, player) && Guid == player.Guid
+        && player.TeleportAnnouncements == Crossing && player.Position is { } at
+        && at.CellId >> 16 == QuestRun.BlueEntrance >> 16 && at.Origin.Z is > 20 and < 28;
+
+    internal bool Home(SelfState player) => ReferenceEquals(Player, player) && Guid == player.Guid
+        && player.TeleportAnnouncements == Crossing + 1 && player.Travel == SelfTravel.Present
+        && player.Position is { } at && at.CellId >> 16 == RecallHome.HoltburgLandblock;
+}
 
 public sealed partial class QuestRun
 {
@@ -132,6 +146,27 @@ public sealed partial class QuestRun
 
     private IEnumerable<ActionHandle?> UpperFacilityTrip()
     {
+        var ticket = Context.Facts.UpperReturn;
+        Context.Facts.UpperReturn = null;
+        if (ticket?.Home(S.State.Self) == true &&
+            RecallReadiness.PortalRecall(S.State, Context.Facts, Context.Spells, RecallHome.LastPortalRecallSpell).Castable)
+        {
+            foreach (var h in PrepareBlueGroup()) yield return h;
+            if (!ticket.Home(S.State.Self)) Stop("blue:recall-changed", "A second crossing invalidated the Upper Level return");
+            Log("blue: using Portal Recall to return to the Upper Level after a direct trip home");
+            using var recall = new RecallHome(S, null, Context.Log, BlueEntrance >> 16, RecallHome.LastPortalRecallSpell);
+            recall.Begin(S.Clock.Now);
+            while (recall.Status == RecallStatus.Running)
+            {
+                yield return null;
+                recall.Step(S.Clock.Now);
+            }
+            if (recall.Status != RecallStatus.Done || !InUpperFacility() || Vector3.Distance(Here().Origin, new(50, 0, 23.5124f)) > 6)
+                Stop("blue:recall", $"Upper Level return unconfirmed: {recall.Failure} {recall.Detail}");
+            Context.Facts.Recalls++;
+            Log("blue: Portal Recall confirmed at the Upper Level entrance");
+            yield break;
+        }
         if (Here().CellId >> 16 is not (0x02AA or 0x2E43 or 0x2545))
         {
             foreach (var h in Sequence(RecallHomeByCommand(MageMilestones.Blue), Through(43065),
@@ -146,6 +181,7 @@ public sealed partial class QuestRun
         foreach (var h in BluePortal(42711, 0x2545)) yield return h;
         if (!InUpperFacility() || Vector3.Distance(Here().Origin, new(50, 0, 23.5124f)) > 6)
             Stop("blue:arrival", $"Expected the Upper Level entrance after the portal, got {Here()}");
+        Context.Facts.UpperReturn = new(S.State.Self, S.State.Self.Guid, S.State.Self.TeleportAnnouncements);
     }
 
     // A golem can interrupt the short walk between two groups even after the previous

@@ -29,9 +29,10 @@ public sealed class BlueAetheriaTests
     private readonly HashSet<string> _flags = [];
     private int _seen;
 
-    private QuestRun Run(Action? extra = null, bool loot = false)
+    private QuestRun Run(Action? extra = null, bool loot = false, UpperLevelReturn? landing = null)
     {
         var context = _rig.Context();
+        context.Facts.UpperReturn = landing;
         if (loot) context.Facts.KillLoot = LootRules.Default;
         var run = new QuestRun(context, QuestCatalog.Get(MageMilestones.Blue), JourneyPlans.FromHome, null);
         _rig.Run(run, pump: () =>
@@ -49,6 +50,51 @@ public sealed class BlueAetheriaTests
             }
         });
         return run;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Only_a_direct_upper_level_return_uses_the_untied_recall(bool direct)
+    {
+        _rig.Armed(2645, 48);
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        var player = _rig.R.H.State.Self;
+        var landing = new UpperLevelReturn(player, player.Guid, player.TeleportAnnouncements);
+        Assert.True(landing.Inside(player));
+        Assert.False(landing.Home(player));
+        if (!direct) _rig.Teleport(0x00070143, new(50, 0, 20));
+        _rig.Teleport(QuestRig.HomeCell, new(84, 7.7f, 94));
+        foreach (var field in QuestRun.BlueFields) _flags.Add(field.Stamp);
+        var recalls = 0;
+        var seen = 0;
+        void AnswerRecall()
+        {
+            var sends = _rig.R.H.Net.Sends;
+            while (seen < sends.Count)
+            {
+                var send = sends[seen++];
+                if (send.Kind != FakeSendKind.CastUntargetedSpell) continue;
+                Assert.Equal(2645u, (uint)send.Guid);
+                recalls++;
+                _rig.After(0.5, () =>
+                {
+                    _rig.Teleport(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+                    _rig.R.UseDone();
+                });
+            }
+        }
+        _rig.Travel.Refuse = request => request.Destination.Location.Position.CellId == QuestRun.BlueCenter.Cell ? null : "walk instead";
+        _rig.OnUse[Aligned] = () =>
+        {
+            _flags.Add(QuestRun.BlueCenter.Stamp);
+            _rig.R.PrivateInt(322, 1);
+            _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        };
+        var run = Run(AnswerRecall, landing: landing);
+        Assert.True(recalls == (direct ? 1 : 0), run.VerdictFields() + string.Join('\n', _rig.R.H.Log.Lines.TakeLast(9)));
+        Assert.Equal(direct, run.QuestDone);
     }
 
     [Theory]
