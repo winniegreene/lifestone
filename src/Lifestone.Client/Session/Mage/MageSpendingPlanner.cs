@@ -296,7 +296,8 @@ public static class MageSpendingPlanner
     /// <param name="strengthCureRanks">The Strength ranks the floor keeps whatever the cap says (<see cref="StrengthFloor.CureWant"/>: the least that brings a load she cannot run under back under the run line), as far as the total pays. The one case a floor
     /// passes the cap; the spend names it each time. 0 (the default): the cap wins everywhere.</param>
     /// <param name="beforeShares">Stats bought after the floors and before every share, each to its ranks as far as the total pays (the Arcane Lore rule's target, <see cref="LoreSpend"/>), listed after the floors and not
-    /// as floors (the walk passes over one whose next rank the pool does not cover); their experience comes off the total the shares split, and a share holding the same stat buys on from its rank. Null (the default): none.</param>
+    /// as floors (the walk passes over one whose next rank the pool does not cover); their experience comes off the total the shares split, and a share holding the same stat buys on from its rank. A stat a floor or an earlier one
+    /// of them already raises costs only the ranks over it. Null (the default): none.</param>
     /// <param name="spentByStat">The experience the character has spent on each stat. What it spent on a stat no share splits (Run, Quickness, Arcane Lore, Alchemy, Strength over its floor), beyond what a floor or a before-shares target of
     /// the plan already takes for it, comes off the total the shares split: that experience is gone, and a share counting it would aim at ranks the total cannot pay. Null (the default): none is taken off.</param>
     /// <param name="everyAttribute">With a <paramref name="cap"/>: each of the six attributes is raised, after the before-shares targets and before every share, to the ranks whose cost is within the every-attribute floor
@@ -347,27 +348,28 @@ public static class MageSpendingPlanner
         healthXp += attributes[enduranceRanks];
         totalXp -= healthXp;
         var first = new List<StatTarget>();
+        int Before(MageStatKind kind, uint id) => Math.Max(
+            kind == MageStatKind.Attribute && id == MageTemplate.Strength ? floorRanks : kind == MageStatKind.Vital && id == MageTemplate.MaxHealth ? healthRanks : kind == MageStatKind.Attribute && id == MageTemplate.Endurance ? enduranceRanks : 0,
+            first.Where(f => f.Kind == kind && f.Id == id).Select(f => f.Ranks).DefaultIfEmpty(0).Max());
         ulong firstXp = 0;
         foreach (var t in beforeShares ?? [])
         {
             var list = t.XpList(table);
+            var from = Math.Min(Before(t.Kind, t.Id), list.Count - 1);
             var r = Math.Min(t.Ranks, list.Count - 1);
-            while (r > 0 && list[r] > totalXp - firstXp)
+            while (r > from && list[r] - (ulong)list[from] > totalXp - firstXp)
             {
                 r--; // as far as the total pays
             }
 
-            if (r > 0)
+            if (r > from)
             {
-                firstXp += list[r];
+                firstXp += list[r] - (ulong)list[from]; // only what the target adds: the ranks under `from` are a floor's or an earlier target's, already off the total
                 first.Add(t with { Ranks = r, Floor = false });
             }
         }
 
         totalXp -= firstXp;
-        int Before(MageStatKind kind, uint id) => Math.Max(
-            kind == MageStatKind.Attribute && id == MageTemplate.Strength ? floorRanks : kind == MageStatKind.Vital && id == MageTemplate.MaxHealth ? healthRanks : kind == MageStatKind.Attribute && id == MageTemplate.Endurance ? enduranceRanks : 0,
-            first.Where(f => f.Kind == kind && f.Id == id).Select(f => f.Ranks).DefaultIfEmpty(0).Max());
         var attributeFloors = new List<StatTarget>();
         ulong attributeFloorXp = 0, floorEach = 0;
         if (everyAttribute && cap is not null)

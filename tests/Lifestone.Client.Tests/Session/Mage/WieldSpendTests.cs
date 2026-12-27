@@ -268,6 +268,25 @@ public sealed class WieldSpendTests(DatSetFixture fixture, ITestOutputHelper out
         }
     }
 
+    /// <summary>What two goals ask of one stat, and what a floor already gives of it, is paid once: the plan is that of the greater ask, and the shares lose nothing to the smaller.</summary>
+    [RequiresDatsFact]
+    public void What_goals_and_floors_share_is_paid_once()
+    {
+        var table = XpTableData.Load(fixture.Dats);
+        static StatTarget Heavy(int ranks) => new(S, FighterTemplate.HeavyWeapons, "Heavy Weapons", false, ranks);
+        static StatTarget Of(uint attribute, int ranks) => new(MageStatKind.Attribute, attribute, attribute == MageTemplate.Strength ? "Strength" : "Endurance", false, ranks);
+        SpendingPlan Plan(int strengthFloor, HealthBuy? health, params StatTarget[] first) => MageSpendingPlanner.Compute(
+            table, table.XpForLevel(60), [], strengthFloorRanks: strengthFloor, healthFloor: health, beforeShares: first, split: SpendSplit.At(CharacterRole.Fighter, 60, capped: true, MageBuild.Traditional));
+        static string Read(SpendingPlan plan) => string.Join(", ", plan.Targets.GroupBy(t => t.Name).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Max(t => t.Ranks)}").Append($"spent {plan.Spent} of {plan.TotalXp}"));
+
+        var health = HealthBuy.None with { EnduranceRanks = 40 };
+        Assert.Equal(Read(Plan(0, null, Heavy(120))), Read(Plan(0, null, Heavy(100), Heavy(120))));
+        Assert.Equal(Read(Plan(0, null, Heavy(120))), Read(Plan(0, null, Heavy(120), Heavy(100))));
+        Assert.Equal(Read(Plan(0, null, Of(MageTemplate.Strength, 60))), Read(Plan(30, null, Of(MageTemplate.Strength, 60))));
+        Assert.Equal(Read(Plan(60, null)), Read(Plan(60, null, Of(MageTemplate.Strength, 30))));
+        Assert.Equal(Read(Plan(0, null, Of(MageTemplate.Endurance, 50))), Read(Plan(0, health, Of(MageTemplate.Endurance, 50))));
+    }
+
     /// <summary>
     /// An errand's roll is a goal of the swordsman's spend too, by the rule that buys the wand's: Alchemy is trained when the errand asks the credits for it, and its ranks bring the roll against 150 (recipe 789's difficulty, SELECT
     /// recipe) to the floor.

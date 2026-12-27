@@ -604,7 +604,7 @@ public sealed class XpSpendRule
         else if (_ladder is not null && _runFacts?.Invoke() is { } run)
         {
             // Run and Quickness by the walking minutes an hour a rank saves, against the same experience on her magic skills; after the floors, the lore, the caster and the roll, before every share.
-            var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0) + WieldTargets.Sum(t => Owed(q, t));
+            var owed = FloorsOwed(q, plan) + (LoreDecision?.Cost ?? 0) + (CasterDecision?.Cost ?? 0) + (_rollTarget is { } roll ? Owed(q, roll) : 0) + WieldOwed(q, plan);
             var capacity = _view is { } seen ? Fighter.LootContext.CapacityOf(seen.State, buffed: true) : 0; // her live load, as the client's run reads it
             var decision = RunSpend.Decide(_table, q, run, _view?.State.Self.Inventory.Burden, capacity, q.AvailableExperience, owed, cap, _allocation, _spentHere.GetValueOrDefault((MageStatKind.Attribute, MageTemplate.Quickness)), _split.Skills);
             RunDecision = decision;
@@ -662,6 +662,10 @@ public sealed class XpSpendRule
 
         return owed + _buffTargets.Sum(t => Owed(q, t));
     }
+
+    /// <summary>What the wield goals' targets still want over what a floor of <paramref name="plan"/> already takes for the same stat.</summary>
+    private long WieldOwed(PlayerQualities q, SpendingPlan plan) =>
+        WieldTargets.Sum(t => Math.Max(0, Owed(q, t) - plan.Targets.Where(f => f.Floor && f.Kind == t.Kind && f.Id == t.Id).Sum(f => Owed(q, f))));
 
     /// <summary>The experience she has spent on each attribute, vital and skill, as the server's records hold it.</summary>
     private static Dictionary<(MageStatKind Kind, uint Id), ulong> SpentByStat(PlayerQualities q)
