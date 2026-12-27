@@ -168,8 +168,11 @@ public static class BuildGrowth
                 break; // the live spend waits for the credits to cover the next line
             }
 
-            trained.Add(line.Skill);
             left -= line.Cost;
+            if (line is not GemLine)
+            {
+                trained.Add(line.Skill); // a gem's credits are kept for its errand, which no grown character has run
+            }
         }
 
         var untrained = split.TrainedLater.Where(id => creation.ClassOf(id) is null && !trained.Contains(id)).ToArray();

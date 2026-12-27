@@ -65,6 +65,7 @@ public sealed record CharacterRole
         CreditOrderWithBot = MageTemplate.ClimberCreationOrderWithBot,
         CreditOrderWhy = "--autopilot-buff-bot=off: she casts her own creature lines, so Creature Enchantment comes first after Life Magic (the order of before item 14, D43)",
         CreditOrderWithBotWhy = "--autopilot-buff-bot is on (the default): the buff bot casts her creature lines at level VII, so Item Enchantment (her armour lines and Lifestone Recall) and Mana Conversion come before Creature Enchantment, which comes after them",
+        SpecializedByGem = [],
         UntrainedAtCreation = [MageTemplate.MeleeDefense],
         TrainedAtCreation = [],
         WeaponSkill = null,
@@ -104,6 +105,7 @@ public sealed record CharacterRole
         CreditOrderWithBot = FighterCreditOrder,
         CreditOrderWhy = FighterCreditOrderWhy,
         CreditOrderWithBotWhy = FighterCreditOrderWhy,
+        SpecializedByGem = [FighterTemplate.Shield], // a shield's armour counts up to half a trained Shield and up to the whole of a specialized one (Creature_Combat.cs, GetShieldMod @95ef426d)
         UntrainedAtCreation = [],
         TrainedAtCreation = [FighterTemplate.Shield, FighterTemplate.Healing, FighterTemplate.ItemEnchantment],
         WeaponSkill = FighterTemplate.HeavyWeapons,
@@ -125,6 +127,9 @@ public sealed record CharacterRole
         BuffBotRound = BuffBotWire.Sword,
         Split = SpendSplit.Swordsman,
     };
+
+    /// <summary>Every role, for what is made for some role and looked up by all: the quests of <see cref="SpecializedByGem"/>.</summary>
+    public static IReadOnlyList<CharacterRole> All => [WarMage, Fighter];
 
     private const string FighterCreditOrderWhy = "a swordsman's order, with the buff bot or without: the shield and the healing kits come in the starter pack of a character created with those skills, Item Enchantment casts on the armour and the shield, which the buff bot does not, and the bot casts the creature lines until the credits reach Creature Enchantment";
 
@@ -157,6 +162,12 @@ public sealed record CharacterRole
 
     /// <summary>Why <see cref="CreditOrderWithBot"/> is the order, for the log.</summary>
     public required string CreditOrderWithBotWhy { get; init; }
+
+    /// <summary>
+    /// The trained skills the credits specialize once the credit order is trained, in this order, each by its warden's gem (<see cref="Quests.SpecializeSkills"/>). They come before a skill that is trained only when
+    /// a job needs it. Empty: the credits only train.
+    /// </summary>
+    public required IReadOnlyList<uint> SpecializedByGem { get; init; }
 
     /// <summary>The skills it is created without, whatever the heritage gives.</summary>
     public required IReadOnlyList<uint> UntrainedAtCreation { get; init; }

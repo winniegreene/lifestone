@@ -602,7 +602,7 @@ public static class MageTemplate
     public static string OrderLine(CharacterRole role, bool buffBot)
     {
         ArgumentNullException.ThrowIfNull(role);
-        return $"skill order: {(buffBot ? "bot" : "own")}: {string.Join(", ", role.SpecializedAtCreation.Concat(role.CreditOrderFor(buffBot)).Select(SkillName))}, then the credits bank ({string.Join(", ", ClimberCreditsOnNeed.Select(SkillName))} on a need only): "
+        return $"skill order: {(buffBot ? "bot" : "own")}: {string.Join(", ", role.SpecializedAtCreation.Concat(role.CreditOrderFor(buffBot)).Select(SkillName).Concat(role.SpecializedByGem.Select(s => SkillName(s) + " specialized by its warden's gem")))}, then the credits bank ({string.Join(", ", ClimberCreditsOnNeed.Select(SkillName))} on a need only): "
             + (buffBot ? role.CreditOrderWithBotWhy : role.CreditOrderWhy)
             + "; Alchemy is trained from the banked credits only when a job needs it (M6 14 D136, amending D132; the creation trains none)";
     }
@@ -629,6 +629,9 @@ public static class MageTemplate
     /// hand).</param>
     public sealed record ClimberCreationPlan(int Credits, IReadOnlyList<ClimberPick> Paid, IReadOnlyList<ClimberUnpaid> Unpaid, IReadOnlyList<CreditLine>? Last = null)
     {
+        /// <summary>The role's <see cref="CharacterRole.SpecializedByGem"/> with what each gem costs, specialized after the order's trained lines (<see cref="SkillCreditPlan.OrderOf"/>).</summary>
+        public IReadOnlyList<GemLine> ByGem { get; init; } = [];
+
         /// <summary>The credits the picks cost.</summary>
         public int Spent => Paid.Sum(p => p.Cost);
 
@@ -670,7 +673,8 @@ public static class MageTemplate
     /// <param name="trainedCost">The credits to train a skill.</param>
     /// <param name="specializedCost">The total credits to specialise a skill.</param>
     /// <param name="buffBot">The buff bot's option (<see cref="CharacterRole.CreditOrderFor"/>).</param>
-    public static ClimberCreationPlan PlanCreation(CharacterRole role, int heritageCredits, Func<uint, int> trainedCost, Func<uint, int> specializedCost, bool buffBot)
+    /// <param name="gemCost">What a gem that specializes a trained skill costs: the SkillTable's own difference, which no heritage changes (ACE <c>SkillAlterationDevice.ActOnUse</c> @95ef426d). Null: <paramref name="specializedCost"/> less <paramref name="trainedCost"/>.</param>
+    public static ClimberCreationPlan PlanCreation(CharacterRole role, int heritageCredits, Func<uint, int> trainedCost, Func<uint, int> specializedCost, bool buffBot, Func<uint, int>? gemCost = null)
     {
         ArgumentNullException.ThrowIfNull(role);
         ArgumentNullException.ThrowIfNull(trainedCost);
@@ -716,7 +720,10 @@ public static class MageTemplate
 
         // Alchemy is not bought at creation; its trained cost is read here, from the same SkillTable, for the line a
         // job's need adds to the credit order.
-        return new ClimberCreationPlan(heritageCredits, paid, unpaid, [.. ClimberCreditsOnNeed.Select(skill => new CreditLine(skill, Cost(trainedCost, skill)))]);
+        return new ClimberCreationPlan(heritageCredits, paid, unpaid, [.. ClimberCreditsOnNeed.Select(skill => new CreditLine(skill, Cost(trainedCost, skill)))])
+        {
+            ByGem = [.. role.SpecializedByGem.Select(skill => new GemLine(skill, Cost(gemCost ?? (id => specializedCost(id) - trainedCost(id)), skill)))],
+        };
     }
 
     /// <summary>

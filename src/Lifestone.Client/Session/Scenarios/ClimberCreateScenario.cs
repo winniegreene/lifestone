@@ -127,7 +127,8 @@ public sealed class ClimberCreateScenario : IScenario
             (int)heritage.SkillCredits,
             id => charGen.GetSkillTrainedCost(id, HeadlessCharacter.Heritage, skills),
             id => charGen.GetSkillSpecializedCost(id, HeadlessCharacter.Heritage, skills),
-            buffBot);
+            buffBot,
+            id => skills.TryGetSkill(id, out var entry) ? entry.SpecializedCost - entry.TrainedCost : -1);
     }
 
     /// <inheritdoc/>

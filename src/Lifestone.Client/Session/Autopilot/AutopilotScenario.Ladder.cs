@@ -1116,8 +1116,8 @@ public sealed partial class AutopilotScenario
                 var creation = ClimberCreateScenario.PlanOf(session.State.Policy.Role, dats, _options.BuffBot); // M6 item 14 S3: the order is the buff bot's option's (a character keeps what she trained: the plan skips it)
                 _ladderCreation = creation;
                 _ladderCreditOrder = ClimberCreditOrder(creation, session);
-                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))}"));
-                foreach (var line in _ladderCreditOrder.Where(l => session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
+                _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"ladder: credits: the creation left {creation.Left} of {creation.Credits}; the order from its unpaid lines; after it the credits bank (M6 14 D136: Alchemy only when a job needs it: a ladder errand of her band whose roll names it, LadderJobNeeds): {string.Join(", ", _ladderCreditOrder.Select(l => l.Words()))}"));
+                foreach (var line in _ladderCreditOrder.Where(l => l is not GemLine && session.State.Self.Qualities.TryGetSkill(l.Skill, out var held) && held.AdvancementClass >= SkillRules.TrainedClass))
                 {
                     _log.Info(LogCategory, $"ladder: credits: {MageTemplate.SkillName(line.Skill)} is trained already (a character keeps what she trained): the order skips it");
                 }
@@ -1133,7 +1133,7 @@ public sealed partial class AutopilotScenario
             var order = ClimberCreditOrder(plan, session);
             if (_ladderCreditOrder is null || !order.SequenceEqual(_ladderCreditOrder))
             {
-                _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => $"{MageTemplate.SkillName(l.Skill)} {l.Cost}"))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
+                _log.Info(LogCategory, $"ladder: credits: the order now: {string.Join(", ", order.Select(l => l.Words()))} (a job's need: {(_jobSkills.Count == 0 ? "none" : string.Join(", ", _jobSkills.Select(MageTemplate.SkillName)))})");
             }
 
             _ladderCreditOrder = order;
