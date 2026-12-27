@@ -18,7 +18,9 @@ The route skips directions that the server has credited. Between groups the mage
 
 On a direct retreat home, the mage can cast Portal Recall after recovering if the last confirmed crossing was to the Upper Level in the same session. The client checks the landing. A subsequent return requires new directional credit since the previous recall. Both portal ties stay intact.
 
-In a separate test starting on the Upper Level landing, level-94 Dora earned North, East and South. She resumed with those credits intact. At West, Frost Bolt VI and Frost Volley VI took her from full health to 44/278 during the fight and recall. Leave West and Center for a stronger character. The reveal and equip sequence below has scripted coverage only.
+In a separate test starting on the Upper Level landing, level-94 Dora earned North, East and South. She resumed with those credits intact. At West, Frost Bolt VI and Frost Volley VI took her from full health to 44/278 during the fight and recall. Leave West and Center for a stronger character.
+
+Level-110 Qwinnie completed the route in stages with normal retreat checks. She used Portal Recall after retreating at East. On a later trip from home she resumed with North, East and South, cleared West and unlocked the slot at Center. She revealed all 18 cap-two pieces, equipped Defense with Surge of Protection, kept two matching spares and sold 15 to Monyra for 135,000 pyreals. The full route in one trip remains unproven.
 
 Once home the reusable stone reveals held **blue** Coalesced Aetheria one at a time. Each must become a wearable Aetheria with the same item ID. A missing update or incomplete appraisal stops the operation before another stone use. Repeating the command with the slot and tool already present skips travel. Yellow and red stay untouched.
 
