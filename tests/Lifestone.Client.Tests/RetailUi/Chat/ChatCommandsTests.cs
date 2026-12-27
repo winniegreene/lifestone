@@ -389,6 +389,12 @@ public sealed class ChatCommandsTests
     {
         public List<string> Calls { get; } = [];
 
+        public IReadOnlyList<string> Settings(string action)
+        {
+            Calls.Add(action);
+            return [action + " line"];
+        }
+
         public string Stop()
         {
             Calls.Add("stop");
@@ -416,6 +422,9 @@ public sealed class ChatCommandsTests
     [InlineData("/auto", "auto", "auto line")]
     [InlineData("/Auto", "auto", "auto line")]
     [InlineData("/auto,", "auto", "auto line")]
+    [InlineData("/auto settings", "settings", "settings line")]
+    [InlineData("/AUTO   Check", "check", "check line")]
+    [InlineData("/auto reload", "reload", "reload line")]
     public void M5_7_D145_stop_and_auto_are_the_clients_own_commands_answered_with_a_local_line_and_never_sent(string line, string call, string answer)
     {
         var (commands, recorder) = Make();
@@ -452,6 +461,7 @@ public sealed class ChatCommandsTests
 
     [Theory]
     [InlineData("/auto banana")]
+    [InlineData("/auto reload other.ini")]
     [InlineData("/auto quest")] // no key
     [InlineData("/auto quest a b")]
     [InlineData("/auto errand now")]

@@ -110,6 +110,7 @@ public sealed class SalvageRuleTests
         Assert.False(rig.Session.State.Self.Inventory.Contains(mace));
         Assert.Single(lines, line => line.Contains("status=salvaged", StringComparison.Ordinal) && line.Contains($"item=0x{mace:X8}", StringComparison.Ordinal));
         Assert.Equal(1, goals.Ledger.Counts().SalvagedByMaterial[Oak]);
+        Assert.Empty(ArmourSetMemory.For(rig.Session.State).TakeSaid());
         var bag = rig.World.Pack.Single(e => e.Wcid == OakBag);
         Assert.Equal(bag.Guid, Assert.Single(SalvageGoals.HeldBags(rig.Session.State, Oak)).Guid); // done only once the new bag is read, though ACE sends it last
 
@@ -165,6 +166,7 @@ public sealed class SalvageRuleTests
         var press = SalvageRun.Begin(state, Ground, rig.Session.Clock.Now, (line, _) => lines.Add(line), releases);
         Assert.NotNull(press);
         Assert.Equal(SalvageRunState.Done, Finish(rig, press));
+        Assert.Empty(ArmourSetMemory.For(state).TakeSaid());
         Assert.False(state.Self.Inventory.Contains(rejected));
         Assert.True(state.Self.Inventory.Contains(upgrade));
         Assert.True(state.Self.Inventory.Contains(pinned));

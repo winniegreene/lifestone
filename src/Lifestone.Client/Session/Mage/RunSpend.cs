@@ -264,7 +264,7 @@ public static class RunSpend
     /// <param name="cap">The owner's caps, or null.</param>
     /// <param name="allocation">The allocation the account checks Quickness against (the unassigned experience the spend's first call found).</param>
     /// <param name="quicknessHere">What Quickness has taken of this allocation already.</param>
-    /// <param name="skills">The skills the spend raises (<see cref="SpendSplit.Skills"/>), which the ranks are weighed against. Null (the default): the war mage's.</param>
+    /// <param name="skills">The skills the ranks are weighed against (<see cref="SpendSplit.Weighed"/>). Null (the default): the war mage's.</param>
     public static RunSpendDecision Decide(XpTableData table, PlayerQualities q, RunSpendFacts facts, int? burden, int capacity, long pool, long owed, StatCap? cap, long allocation, long quicknessHere, IReadOnlyList<uint>? skills = null)
     {
         ArgumentNullException.ThrowIfNull(table);

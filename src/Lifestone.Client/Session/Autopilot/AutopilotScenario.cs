@@ -292,7 +292,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private static readonly IReadOnlyDictionary<string, string> UnattendedField = new Dictionary<string, string>(StringComparer.Ordinal) { [JourneyStations.UnattendedArgument] = "yes", [JourneyStations.FieldArgument] = "yes" }; // M5 7 F23: the driver's fight guard never holds the autopilot's own buff station; M6 14 (m6-banes): the upkeep's pass runs in the ground, so the six other banes are left to the pass at home
     private static readonly IReadOnlyDictionary<string, string> StartPass = new Dictionary<string, string>(StringComparer.Ordinal) { [JourneyStations.UnattendedArgument] = "yes", [JourneyStations.StartPassArgument] = "yes" }; // D126 (a): the start's pass recasts every line due within one buff cycle
 
-    private readonly AutopilotOptions _options;
+    private AutopilotOptions _options;
     private readonly IStationFactory _factory;
     private readonly JourneyContext _context;
 
@@ -566,17 +566,19 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.Trial = options.Job == AutopilotJob.LevelUp ? options.Trial : null; // M6 item 14: the corpse run of a death on the trial's ground reads it
         _context.Facts.Ordered = options.Job == AutopilotJob.LevelUp ? options.Leases : null; // and the corpse run of a death on the ordered hunt's ground
         _context.Facts.HubGem = options.HubGem;
-        _context.Facts.KojiPortals = KojiPortalRule.On(options.KojiPortals, options.GroundRules?.Settings.KojiPortals);
-        _context.Facts.IndoorTargetBand = options.GroundRules?.Settings.IndoorTargetBand ?? IndoorTargetBandMode.Off;
-        _context.Facts.PackSlotsKeptFree = options.GroundRules?.Settings.PackSlotsKeptFree;
+        SetJourneySettings();
         _context.Facts.DeferCorpse = DeferCorpseRule; // her body first, the vitae burnt off after a failed try (AutopilotScenario.BodyAct.cs)
         _context.Facts.EverySpell = options.EverySpell && options.Job == AutopilotJob.LevelUp; // M6 14 (the owner, 2026-11-16): the climb's trips learn every spell she can cast
         _context.Facts.VisitScrolls = options.VisitScrolls && options.Job == AutopilotJob.LevelUp;
         _context.Facts.DailySpells = DailiesOn && options.DailyQuests == DailyQuestMode.On ? DailyShopping : null;
         _context.Facts.LightTownStock = options.LightTownStock;
+        if (_options.SettingsLive?.Tuning is { } tuning)
+        {
+            ApplyTuning(tuning, null);
+        }
         _context.Facts.LearnSchool = null; // a school order belongs to the run that took it: the context a run is made over carries none of an earlier run's
+        _context.Facts.ReturnForOrder = ReturnForTravelOrder;
         _context.Facts.EverySpellVilla = options.Villa && options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job; // VillaOn's rule: the reserve holds the villa's price while its track runs
-        _context.Facts.ApproachReportOnly = options.RungHoldsReportOnly; // M6 holding at 60: the crossing's measure reports, never gives up
         _context.Facts.Race = GuardRace; // M6 the dance before running on (docs/session.md section 123): a travel leg's dance gate reads the vitals guard's own race
         _context.Facts.WalkLeave = WalkLeaves; // one leave rule for a walk and a hunt (docs/autopilot-rules.md, "Staying alive")
         _context.Facts.WayHomeShort = WayHomeShort;
@@ -841,17 +843,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         BindChests(session); // a new read model (a reconnect) carries the chests' last views (AutopilotScenario.Villa.cs)
         _context.Facts.Walls.Install(session, _context.Dats, _wallLog ??= text => _log.Info(LogCategory, text)); // every walk of the run plans round the creatures she cannot beat (a new session after a reconnect too)
         _clock = session.Clock.Now;
-        if (_options.CharacterPolicy is { } policy)
-        {
-            session.State.Policy = policy; // the character's own file's policy, as it read at the start (a host with no file leaves what it laid itself)
-        }
-
-        if (_options.GroundRules is { } rules)
-        {
-            session.State.OwnerFigures = OwnerFigures.Of(rules.Settings); // her press rule, start-only lines and taper line (GameState.OwnerFigures)
-            var salvageLevel = session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var at) ? at : 0;
-            Quartermaster.SalvageGoals.For(session.State).State(Quartermaster.SalvageGoals.ModeAt(rules.Settings.Salvage, rules.Settings.SalvageFromLevel, salvageLevel), rules.SalvageWants);
-        }
+        SetSessionSettings(session.State);
 
         RestockGrantFrame(session); // restock = grant in her settings file: a top-up in place runs whatever the state (AutopilotScenario.Settings.cs)
         if (_options.GroundRules?.TellGatesOnce() == true)
@@ -871,6 +863,9 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             FinishAvailable = (read, rate, seconds) => _context.Facts.EmergencyFinish?.Invoke(read, rate, seconds) == true,
             WalkTarget = () => _state is AutopilotState.Travel or AutopilotState.Death ? _context.Facts.FightBackTarget : null,
             NobodyOnHim = (view, clock) => ((_run as IStationSubFight)?.SubFight as FightScenario ?? LootFight())?.NobodyOnHim(view, clock),
+            ClearAttackLine = (view, guid) =>
+                ((_state == AutopilotState.Fight ? StoppableFight() : (_run as IStationSubFight)?.SubFight) as FightScenario)
+                ?.ClearAttackLine(view, guid) ?? true,
             LeaveRoad = RaceRoad,
         }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
         _guard.Sample(session, _clock); // M6 14 the losing race: her health's trend and her damage a second are read every frame, whatever the state
@@ -981,6 +976,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         }
 
         _abandoned = true;
+        if (why == AutopilotHostLogic.ChatStopReason && _options.QuestsByFile && _options.GroundRules is { } rules && _session is { } view)
+        {
+            foreach (var task in _options.KillTasks)
+            {
+                task.StopCommand(rules.QuestUse(task.Key, view.State.Self.Qualities.Level));
+            }
+        }
         _log.Info(LogCategory, $"autopilot abandoned ({JourneyVerdict.Token(why)}) in the {StateName(_state)} state, cycle {_cycle}: the fight's kills are folded in; a death's or a trip's state is kept");
         FoldInFlight();
         _phase = RunPhase.Done;
@@ -1113,7 +1115,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
     private ScenarioStatus KnownState(IGameSessionView session)
     {
         ReadPolicy(session, "known state"); // the pins and keeps, before every guard: the start audit's trip is judged with them (AutopilotScenario.Policy.cs)
-        ReadSettings(); // her settings file again when the steer desk changed it (AutopilotScenario.Settings.cs); never in a fight
+        ReadSettings(session);
         if (_deathSeen)
         {
             return UnscriptedDeath();
@@ -1696,6 +1698,12 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             return DenRunDied() ?? UnscriptedDeath(); // a death in any state: the station in progress is ended here (the real fight ends itself on it too); M6 item 14: a death on the den run ends the run, with no death station
         }
 
+        if (_options.SettingsLive is { FightReloadPending: true } &&
+            (_state == AutopilotState.Fight ? StoppableFight() : (run as IStationSubFight)?.SubFight) is FightScenario { StopReason: null } active)
+        {
+            active.BeforeNextTarget ??= ReadBetweenFights;
+        }
+
         if (ReferenceEquals(_spec, DenRunSpec))
         {
             DenRunFrame(session); // M6 item 14: where she last stood alive, and the Travel state's progress
@@ -1703,6 +1711,17 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
 
         if (_state != AutopilotState.Fight && _questTripActive)
         {
+            // A revised run limit can mature during a long quest hunt. Use the existing
+            // safe return request, which keeps the server's quest count and the loot.
+            if (_stopAsked is null && run is IStationSubFight { SubFight: { StopReason: null } } &&
+                _options.SettingsLive?.Tuning is { } tuning &&
+                ((tuning.For(AutopilotSettingsFile.StopAfterMinutesKey)?.StopAfterMinutes is not null && MinutesDue()) ||
+                 (tuning.For(AutopilotSettingsFile.StopAtLevelKey)?.StopAtLevel is not null && _options.Level > 0)) &&
+                StopDue() is { } limit)
+            {
+                RequestStop("settings-" + limit);
+            }
+
             WatchErrandFight(session); // M6 14 errand lapse: the quest station's own fight keeps her lines as every fight does, and her own lines cover the bot's
             if (OrderAtErrandLull(session) is { } cut)
             {
@@ -2442,7 +2461,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             else
             {
                 var packs = SaleDesk.For(session.State).Packs;
-                _packSorter ??= new PackSorter(new PackRules(_ground, packs), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "the start-up audit"); // the review pack: great-cantrip pieces only (the owner, 2026-11-16)
+                _packSorter ??= new PackSorter(PackRules.ForSort(session.State, _ground, packs, _context.Spells), g => CantripRoom.IsGreatPiece(session.State, g, _context.Spells), packs.Rotation.Contains, _log, LogCategory, "the start-up audit"); // the review pack: great-cantrip pieces only (the owner, 2026-11-16)
                 if (_packSorter.Step(session))
                 {
                     if (audit.BeginWait(StartupAudit.WaitPacks, _clock))
@@ -2730,6 +2749,13 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         if (!ReferenceEquals(_spec, RungOutSpec) && !AutomaticWayOut)
         {
             return null;
+        }
+
+        if (ReferenceEquals(_spec, RungOutSpec) && Token(fields, "turn_back") == "order")
+        {
+            return _order is { State: ScenarioOrderState.Waiting } waiting && Classify(_session!.State, _ground) != AutopilotPlace.Home
+                ? OrderGoHome(waiting, "travel checkpoint")
+                : EnterKnown("outward journey ended at an order checkpoint");
         }
 
         var self = _session!.State.Self;

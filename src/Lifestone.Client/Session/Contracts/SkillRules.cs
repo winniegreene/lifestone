@@ -114,13 +114,31 @@ public static class SkillRules
     public static bool TryCurrentOver(PlayerQualities q, uint skillId, in SkillTableFormula formula, uint minLevel, ImmutableArray<EnchantmentDesc> enchantments, out uint value)
     {
         ArgumentNullException.ThrowIfNull(q);
+        return TryCurrentFor(q, Record(q, skillId), in formula, minLevel, enchantments, out value);
+    }
+
+    /// <summary>Preview a trained rank with the same attributes, enchantments and vitae as the live skill.
+    /// Training starts with zero init. Already trained or specialised skills retain their class and init.</summary>
+    internal static bool TryTrainedCurrentAtRank(PlayerQualities q, SkillTableEntry entry, int rank, out uint value)
+    {
+        var skill = Record(q, entry.Id);
+        if (skill.AdvancementClass < TrainedClass)
+        {
+            skill = skill with { AdvancementClass = TrainedClass, Init = 0 };
+        }
+
+        return TryCurrentFor(q, skill with { Ranks = checked((ushort)rank) }, entry.Formula, entry.MinLevel, q.Enchantments, out value);
+    }
+
+    private static bool TryCurrentFor(PlayerQualities q, in SkillDesc skill, in SkillTableFormula formula, uint minLevel, ImmutableArray<EnchantmentDesc> enchantments, out uint value)
+    {
         value = 0;
         if (!q.IsKnown)
         {
             return false;
         }
 
-        var skill = Record(q, skillId);
+        var skillId = skill.Id;
 
         uint part = 0;
         if (skill.AdvancementClass >= minLevel)

@@ -19,7 +19,7 @@ public sealed class WrenOfficeFilesTests : IDisposable
         Assert.Equal("", first.Read("job"));
         Assert.False(File.Exists(Path.Combine(_folder.FullName, "job.tmp")));
 
-        foreach (var key in new[] { "ready", "stop", "caster-pack", "fire-next", "workshop-status" })
+        foreach (var key in new[] { "ready", "stop", "caster-pack", "fire-next", "bludgeon-next", "workshop-status" })
         {
             first.Publish(key, "first run");
             Assert.Equal("first run", File.ReadAllText(Path.Combine(_folder.FullName, $"{key}-first")));

@@ -128,13 +128,18 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
     }
 
     /// <summary>The climber at the Lodge's level with the start quest due, the fight rig's caster over the same world, Lifestone Recall in her book and the table (50 mana, as the way out's own tests).</summary>
-    private World Climber(FightOptions? fight = null, bool walk = false, bool keeper = false, RecallDanceMode? dance = null, int potions = 1)
+    private World Climber(FightOptions? fight = null, bool walk = false, bool keeper = false, RecallDanceMode? dance = null, int potions = 1, AutopilotSettingsLive? live = null)
     {
         FightManaTests.Rig? rig = null;
         World? world = null;
         var quest = Kills();
         var timers = new QuestTimers("Winnie");
         var options = new AutopilotOptions { Job = AutopilotJob.LevelUp, StartQuest = Key, GroundRules = dance is { } d ? AutopilotGroundRules.Of("Autopilot-Test.ini", AutopilotSettingsFile.Parse("[Settings]\nrecall_dance = " + d.ToString().ToLowerInvariant() + "\n").Settings) : null };
+        if (live is not null)
+        {
+            options = options.WithSettings(live);
+        }
+
         var (w, _) = TrophyQuestTests.MakeClimber(
             output,
             tusk: false,
@@ -232,6 +237,50 @@ public sealed class SubFightWatchTests(ITestOutputHelper output)
     private static string Tail(World x, int from) => string.Join(" | ", x.W.Lines.Skip(from).Where(l => l.StartsWith("survival", StringComparison.Ordinal) || l.StartsWith("guard:", StringComparison.Ordinal) || l.StartsWith("retreat", StringComparison.Ordinal) || l.StartsWith("way out", StringComparison.Ordinal) || l.StartsWith("emergency", StringComparison.Ordinal)).TakeLast(14));
 
     private static bool GuardLine(string l) => l.StartsWith("guard: trip:", StringComparison.Ordinal);
+
+    [Fact]
+    public void A_lowered_stop_level_asks_for_a_safe_return_during_a_long_quest()
+    {
+        const string start = "[Settings]\nstop_at_level = none\n";
+        var live = AutopilotReloadTests.Open(start, () => "[Settings]\nstop_at_level = 1\n");
+        var x = Climber(new FightOptions { Kills = 500 }, live: live);
+        x.Rig.HitsToKill = 2;
+        ToTheFight(x);
+        var fight = x.Run!.Fight!;
+        Assert.Contains("queued", live.Reload(false)[0], StringComparison.Ordinal);
+        x.W.Run(x.Autopilot, _ => x.W.Lines.Any(l => l.Contains("request:settings-level", StringComparison.Ordinal)), 300, _ => Pump(x));
+        Assert.Equal(1, live.ReadRevision);
+        Assert.Equal(1, fight.Tally.Kills);
+        Assert.Contains(x.W.Lines, l => l.Contains("request:settings-level", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Reload_waits_for_the_cast_and_first_kill_but_not_the_other_499_or_an_empty_radar()
+    {
+        const string start = "[Settings]\nloot = off\nopener_tries = 4\n";
+        var live = AutopilotReloadTests.Open(start, () => "[Settings]\nloot = on\nopener_tries = 2\n");
+        var x = Climber(new FightOptions { Kills = 500, Loot = false }, live: live);
+        x.Rig.HitsToKill = 2;
+        x.Rig.Respawn = true;
+        x.Rig.Caster.CastSeconds = 1;
+        x.W.Run(x.Autopilot, _ => x.Run?.Fight is not null && x.Casts.Count > 0, 20000, _ => Pump(x));
+        var fight = Assert.IsType<FightScenario>(x.Run?.Fight);
+        Assert.StartsWith("loot=off", fight.LootFields(), StringComparison.Ordinal);
+        Assert.Contains("queued", live.Reload(preview: false)[0], StringComparison.Ordinal);
+        x.W.Run(x.Autopilot, _ => x.Rig.BoltAnswers.Any(), 300, _ => Pump(x));
+        Assert.True(x.Rig.BoltAnswers.Any());
+        Assert.Equal(0, live.ReadRevision);
+        Assert.Equal(0, fight.Tally.Kills);
+        x.W.Run(x.Autopilot, _ => live.ReadRevision == 1, 300, _ => Pump(x));
+        Assert.Equal(1, live.ReadRevision);
+        Assert.Equal(1, fight.Tally.Kills);
+        Assert.Same(fight, x.Run!.SubFight);
+        Assert.Null(fight.StopReason);
+        Assert.StartsWith("loot=on", fight.LootFields(), StringComparison.Ordinal);
+        x.W.Run(x.Autopilot, _ => fight.Tally.Kills > 1, 300, _ => Pump(x));
+        Assert.Equal(2, fight.Tally.Kills);
+        Assert.Same(fight, x.Run.SubFight);
+    }
 
     [Fact]
     public void The_vitals_guard_does_not_hold_a_running_sub_fight_which_is_stepped_every_frame_and_heals_by_its_own_emergency()

@@ -1,5 +1,41 @@
 # Autopilot commands
 
+## Editing autopilot settings during play
+
+1. Type `/auto settings` in the game to see the active file's full path and revision. For Qwinnie
+   this is usually `Autopilot-Qwinnie.ini`. An isolated run or a launch with `--settings` can use a different file.
+2. Save your edits there. Use `/auto check` to see changed values, errors with line numbers and the
+   keys marked **Next launch**. Checking leaves the game and any queued revision alone.
+3. Type `/auto reload` to queue the saved settings. Chat confirms the revision when the autopilot
+   next assesses its situation or finishes a target. If stopped, it waits for you to resume.
+
+The **Gear** page offers the same preview and reload. During a hunt or a quest, the current cast,
+kill notice and pickup finish first. A 500-kill order keeps its count and continues under the
+new settings even when another target is already in range. Healing, buffs, loot, gear, supplies
+and level or time limits can change this way. Shopping choices apply at the next opportunity.
+Explicit launch switches keep precedence. A lower time limit counts time already spent.
+
+The same commands check the character's generated grounds in `user://grounds/<character>` and
+`cache/auto-ground/ready/<character>`, or the folders selected by `--autopilot-grounds-dir`.
+Save the profile, travel overlay and matching walk proof together. A new ground defaults to
+`command`. Add `<ground-key> = auto` under `[Grounds]` if you want it considered automatically.
+You can preview and reload both changes together.
+
+A revision that includes grounds or paths waits for the next decision at home. If the ground is
+in use, reload after switching away or restart. Removing a loaded ground or changing the search
+folders requires a restart. A changed path needs a new walk proof from the same walk code as the game.
+
+These local controls take no path, never send an order and leave the current job in place.
+A later save needs another reload. A missing or invalid file leaves the last accepted revision
+intact. Removing an INI key restores its normal fallback. Launch options still take precedence.
+
+## Orders
+
+On the way out to hunt, a queued trip or an order that needs home can turn her around
+between route legs or after approaching a portal, before she uses it. She waits for a
+settled position, no nearby threats, ten seconds without a hit and a known way home.
+An in-progress portal transfer finishes first. The order stays queued until she reaches home.
+
 Orders the owner gives the running autopilot (2026-11-17). One registry (`src/Lifestone.Client/Session/Autopilot/Commands/CommandRegistry.cs`) and one runner serve both ways in:
 
 - **In-game chat:** type `/trip`, `/rebuff`, `/quest atlan-wand`, `/ladder` and so on. The replies appear in her chat window. They show under `--clean-hud` too: a typed command's reply and the progress of an order typed in the chat are answers to the person, while the lines of other orders stay out of a recording's chat.

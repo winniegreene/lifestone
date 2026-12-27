@@ -19,7 +19,7 @@ public sealed partial class QuestRun
 
     /// <summary>
     /// The skill the quest needs (<see cref="Quest.NeedsSkill"/>), at the run's start before any walk: judged whole first (<see cref="QuestSkillPlan.Judge"/>), so a refusal changes nothing; then trained from her credits
-    /// (<see cref="SkillTrainStep"/>) and raised with her unassigned experience in one raise (ACE's <c>SpendSkillXp</c> sets the ranks the sum covers); after, the base reads the need's level.
+    /// (<see cref="SkillTrainStep"/>) and raised with her unassigned experience. Check the same skill basis after spending.
     /// </summary>
     private IEnumerable<ActionHandle?> SkillNeedReady()
     {
@@ -40,10 +40,13 @@ public sealed partial class QuestRun
         Require(Verify(q.IsKnown, "skill: the character's description has not arrived: her skills and credits are unknown"), "skill: unread");
         var trained = Trained(need.Skill);
         q.TryGetSkill(need.Skill, out var held);
-        var read = trained ? SkillRules.TryBase(q, need.Skill, entry!.Formula, entry.MinLevel, out var baseNow) : SkillRules.TryFormulaPart(q, entry!.Formula, out baseNow);
-        Require(Verify(read, $"skill: an attribute of {name}'s formula is not in her description"), "skill: unread");
         var list = held.AdvancementClass >= SkillRules.SpecializedClass ? table.SpecializedSkillXpList : table.TrainedSkillXpList;
-        var verdict = QuestSkillPlan.Judge(need, trained, q.AvailableSkillCredits, entry.TrainedCost, baseNow, held.Ranks, held.Experience, list, q.AvailableExperience, _quest.Name);
+        var verdict = QuestSkillPlan.ForCharacter(need, q, entry, list, _quest.Name);
+        if (verdict is null)
+        {
+            Stop("skill:unread", $"An attribute of {name}'s formula is missing. Nothing spent.");
+            yield break;
+        }
         Log($"skill: check before: {verdict.Why} ({need.Source})");
         if (verdict.Refusal is { } refusal)
         {
@@ -68,6 +71,16 @@ public sealed partial class QuestRun
                 Stop("skill:train-" + KebabCase(train.End.ToString()), $"{name}: {train.Failure ?? train.End.ToString()}");
                 yield break;
             }
+
+            // Training crossed a server round trip. Never buy extra ranks to replace a buff that just expired.
+            var confirmed = QuestSkillPlan.ForCharacter(need, S.State.Self.Qualities, entry, list, _quest.Name);
+            if (confirmed is not { Refusal: null, TrainCredits: 0 } || confirmed.XpCost > verdict.XpCost)
+            {
+                Stop("skill:changed", $"{name} changed during training. No XP spent. {confirmed?.Why}");
+                yield break;
+            }
+
+            verdict = confirmed;
         }
 
         if (verdict.XpCost > 0)
@@ -95,11 +108,14 @@ public sealed partial class QuestRun
             }
         }
 
-        var reached = SkillRules.TryBase(S.State.Self.Qualities, need.Skill, entry.Formula, entry.MinLevel, out var baseAfter) && baseAfter >= need.AtLeast && Trained(need.Skill);
-        Log(string.Create(CultureInfo.InvariantCulture, $"skill: check after: {name} trained={Yes(Trained(need.Skill))} base {baseAfter} of {need.AtLeast}; credits {S.State.Self.Qualities.AvailableSkillCredits}, unassigned {S.State.Self.Qualities.AvailableExperience:N0}"));
-        if (!reached)
+        q = S.State.Self.Qualities;
+        var read = need.Skill == MageTemplate.Lockpick
+            ? SkillRules.TryCurrent(q, need.Skill, entry.Formula, entry.MinLevel, out var afterSkill)
+            : SkillRules.TryBase(q, need.Skill, entry.Formula, entry.MinLevel, out afterSkill);
+        Log(string.Create(CultureInfo.InvariantCulture, $"skill: check after: {name} trained={Yes(Trained(need.Skill))} {afterSkill} of {need.AtLeast}; credits {q.AvailableSkillCredits}, unassigned {q.AvailableExperience:N0}"));
+        if (!read || afterSkill < need.AtLeast || !Trained(need.Skill))
         {
-            Stop("skill:short-after", string.Create(CultureInfo.InvariantCulture, $"{name}'s base is {baseAfter}, under the {need.AtLeast} the quest asks, after the train and the raise"));
+            Stop("skill:short-after", string.Create(CultureInfo.InvariantCulture, $"{name} reads {afterSkill} after training and raising. The quest requires {need.AtLeast}."));
         }
     }
 
@@ -147,11 +163,17 @@ public sealed partial class QuestRun
         }
 
         var difficulty = (uint)resist;
-        var current = LockpickCurrent();
         var used = 0;
         var tries = -1;
         for (var attempt = 0; tries < 0 || attempt < tries; attempt++)
         {
+            var current = LockpickCurrent();
+            if (_quest.NeedsSkill is { Skill: MageTemplate.Lockpick } need && current < need.AtLeast)
+            {
+                Stop("unlock:skill-short", $"Current Lockpick fell to {current} of {need.AtLeast} at {what}. Refresh buffs before trying again.");
+                yield break;
+            }
+
             var held = HeldPicks();
             if (Lockpicks.Choose(held) is not { } pick)
             {
@@ -269,7 +291,11 @@ public sealed partial class QuestRun
 
     private bool DoorOpen(uint door) => door != 0 && S.State.Objects.TryGet(door, out var d) && (d.State & PhysicsState.Ethereal) != 0;
 
-    private List<HeldPick> HeldPicks()
+    // Use the same full-pick count for resuming the quest and for topping up at the shop.
+    private int ReadyCount(uint wcid) => Lockpicks.Of(wcid) is { } pick
+        ? Lockpicks.FullCount(pick, HeldPicks(assumeFull: false)) : CountHeld(wcid);
+
+    private List<HeldPick> HeldPicks(bool assumeFull = true)
     {
         var held = new List<HeldPick>();
         foreach (var pick in Lockpicks.All)
@@ -278,7 +304,7 @@ public sealed partial class QuestRun
             {
                 var uses = S.State.Self.Inventory.TryGetInt(guid, AppraisalIds.Structure, out var u) ? u
                     : S.State.Objects.TryGet(guid, out var o) && o.Weenie.Structure is { } s ? s
-                    : pick.Uses;
+                    : assumeFull ? pick.Uses : 0;
                 held.Add(new HeldPick(guid, pick.Wcid, uses));
             }
         }

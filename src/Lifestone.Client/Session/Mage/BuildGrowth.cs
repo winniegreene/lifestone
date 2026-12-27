@@ -117,7 +117,7 @@ public sealed record GrownBuild(int Level, ulong TotalXp, SpendingPlan Plan, int
     /// <summary>The target ranks of a stat, or 0 when the plan does not raise it.</summary>
     /// <param name="kind">The stat's kind.</param>
     /// <param name="id">Its id.</param>
-    public int RanksOf(MageStatKind kind, uint id) => Plan.Targets.FirstOrDefault(t => t.Kind == kind && t.Id == id)?.Ranks ?? 0;
+    public int RanksOf(MageStatKind kind, uint id) => Plan.Targets.Where(t => t.Kind == kind && t.Id == id).Select(t => t.Ranks).DefaultIfEmpty().Max();
 }
 
 /// <summary>
@@ -172,7 +172,8 @@ public static class BuildGrowth
             left -= line.Cost;
         }
 
-        var untrained = split.TrainedLater.Where(id => creation.ClassOf(id) is null && !trained.Contains(id)).ToArray();
+        // The offline credit order has no Temple respec, so a defense no creation gives stays out; the live spend reads the classes she has.
+        var untrained = split.OutWhileUntrained.Where(id => creation.ClassOf(id) is null && !MageTemplate.CreationTrained.Contains(id) && !trained.Contains(id)).ToArray();
         var total = table.XpForLevel(level);
         var health = HealthOnTheWay(table, ladder, build.Start[MageTemplate.Endurance], level);
         var floor = StrengthFloor.Ranks(strengthWant, build.Start[MageTemplate.Strength]);
@@ -282,7 +283,7 @@ public static class BuildGrowth
             else if (target.Kind == MageStatKind.Skill)
             {
                 var specialised = creation.ClassOf(target.Id) == HeadlessCharacter.SpecializedSkill;
-                var held = specialised || creation.ClassOf(target.Id) is not null || trained.Contains(target.Id) || MageTemplate.CreationTrained.Contains(target.Id);
+                var held = creation.ClassOf(target.Id) is not null || MageTemplate.CreationTrained.Contains(target.Id) || trained.Contains(target.Id);
                 q.Skills[target.Id] = new SkillDesc(target.Id, (ushort)target.Ranks, 1, held ? (specialised ? (uint)HeadlessCharacter.SpecializedSkill : (uint)HeadlessCharacter.TrainedSkill) : (uint)HeadlessCharacter.UntrainedSkill, 0, specialised ? SpellPlan.SpecializedInitLevel : 0, 0, 0);
             }
         }

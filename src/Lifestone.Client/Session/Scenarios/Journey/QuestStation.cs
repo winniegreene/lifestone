@@ -744,6 +744,20 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             {
                 Stage = "done-check";
                 foreach (var h in Guarded(_quest.Downgrades is null ? DoneCheck() : DowngradeDone())) { yield return h; }
+                if (QuestDone && Failure is null && _quest.Key == CrystallineCrag.Quest)
+                {
+                    foreach (var h in Guarded(RedeemCrystallineShards())) { yield return h; }
+                }
+                if (QuestDone && Failure is null && _quest.Key == MonroeStipend.Key && !Ranged)
+                {
+                    Stage = "stipend-home";
+                    foreach (var h in Guarded(RecallHomeByCommand("stipend"))) { yield return h; }
+                }
+                if (QuestDone && Failure is null && _quest.Key == Menhir && !Ranged)
+                {
+                    Stage = "golden-chest";
+                    foreach (var h in Guarded(CollectMenhirReward())) { yield return h; }
+                }
             }
             else if (Failure is not null && RangeIsWhole)
             {
@@ -798,6 +812,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
             Stop("start:not-due", $"the quest's timer says it is not due ({Context.QuestTimersInUse.Line(_quest, now)})");
         }
 
+        if (_quest.Key == MonroeStipend.Key && Context.Facts.BoundAt is { } bound &&
+            bound.CellId >> 16 != Context.Dungeon.Home.LifestoneCell >> 16)
+        {
+            Stop("stipend:binding", "The character is bound away from the home lifestone.");
+        }
+
         if (_from == JourneyPlans.FromGround && ground is null)
         {
             Stop("start:not-on-ground", $"from={_from} but the body stands in cell 0x{here?.CellId ?? 0:X8}, in no ground of the catalog");
@@ -845,7 +865,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// </summary>
     private void Resume()
     {
-        var point = QuestResume.From(_quest, CountHeld, S.State.Self.Position?.CellId >> 16, AtPlace);
+        var point = QuestResume.From(_quest, ReadyCount, S.State.Self.Position?.CellId >> 16, AtPlace);
         if (point.Step == 0)
         {
             return;
@@ -879,9 +899,13 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> StepOf(QuestStep step, int index, long mark) => step.Kind switch
     {
+        _ when _quest.Key == WhisperingBlade.Key => BladeJourney(),
+        _ when _quest.Key == "golden-chest" => GoldenChestStep(step),
+        _ when _quest.Key == Menhir => ResearchStep(step, index, mark),
         QuestStepKind.Go when HerbGoNotNeeded(step) => HerbGoSkipped(step),
         QuestStepKind.Go => GoOrRecall(step, index),
         QuestStepKind.Talk when _quest.Downgrades?.Way.Guardian.Wcid == step.Target?.Wcid => GuardianTalk(step, mark),
+        QuestStepKind.Talk when _quest.Key == MonroeStipend.Key => CollectStipend(step),
         QuestStepKind.Talk => TalkStep(step, index, mark),
         QuestStepKind.Give when _quest.Downgrades is not null && step.Item is null => HerbGive(step),
         QuestStepKind.Give => GiveStep(step),
@@ -892,7 +916,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         QuestStepKind.PickUp => PickUpStep(step),
         QuestStepKind.Wear => WearStep(step),
         QuestStepKind.Buy when HerbHeld(step) => HerbNotBought(step),
-        QuestStepKind.Buy when !_quest.Compiled && step.Item?.Wcid is { } bought && CountHeld(bought) >= step.Count => HeldNotBought(step),
+        QuestStepKind.Buy when !_quest.Compiled && step.Item?.Wcid is { } bought && ReadyCount(bought) >= step.Count => HeldNotBought(step),
         QuestStepKind.Buy => BuyStep(step),
         QuestStepKind.Recall => RecallStep(step),
         QuestStepKind.Confirm => ConfirmStep(step),
@@ -932,6 +956,14 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
 
     private IEnumerable<ActionHandle?> DoneCheck()
     {
+        if (_quest.Key == WhisperingBlade.Key)
+        {
+            // Each completed milestone is already committed separately, including a final turn-in before a lost connection.
+            QuestDone = _stepsDone == 1 && Failure is null;
+            _timer = Context.QuestStore is null ? "memory" : "saved";
+            yield break;
+        }
+
         if (_quest.Compiled)
         {
             // M7 S5 (docs/instructions.md section 3, "Compiled"): done when every step's check passed; no stamp is asked, no trophy pickup read and nothing recorded (no timer). Each item's own proof is its order's.
@@ -1038,6 +1070,12 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var here = Here();
         var goal = place.Cell >> 16;
         Log(string.Create(CultureInfo.InvariantCulture, $"go: {step.What}: from cell 0x{here.CellId:X8} ({PlaceKey(here.CellId >> 16) ?? "no place"}) to {place} ({PlaceKey(goal) ?? "no place"})"));
+        if (_quest.Key == CrystallineCrag.Quest && step.Target?.Wcid == 40103)
+        {
+            foreach (var h in ApproachCragGiver(via)) { yield return h; }
+            here = Here();
+        }
+
         if (!SamePlace(here.CellId >> 16, goal) && BodyGround(here.CellId) is { } ground)
         {
             var exit = _from == JourneyPlans.FromGround ? ExitHopTo(ground, goal) : null;
@@ -1250,6 +1288,19 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     private IEnumerable<ActionHandle?> UseStep(QuestStep step, long stepMark)
     {
         _ = step.Target ?? throw new InvalidOperationException($"use: step {step.Index} names no target (the loader requires one)");
+        // The approach can take the Sanctum on contact. Its near-side object
+        // remains visible across the transfer because both rooms share a landblock.
+        if (_quest.Downgrades is { Way: var way } && step.Target.Wcid == way.Sanctum.Wcid && step.Place == way.SanctumDrop)
+        {
+            foreach (var h in Until(() => S.State.Self.Travel == SelfTravel.Present, PortalSeconds)) { yield return h; }
+            if (S.State.Self.Travel == SelfTravel.Present && AtPortalDrop(way.SanctumDrop))
+            {
+                _read = string.Create(CultureInfo.InvariantCulture, $"taken=on-arrival at=0x{S.State.Self.Position?.CellId ?? 0:X8}");
+                Log($"use: already at the drop of {step.Target.Name}, continuing to the warden");
+                yield break;
+            }
+        }
+
         if (step.Chest is not null)
         {
             PlanChest(step); // check before: what she takes from the chest is decided before its one key is used (QuestRun.Chest.cs)
@@ -1615,16 +1666,21 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     /// <summary>A buy whose count she already holds (a Trade Note kept from an earlier run): not bought.</summary>
     private IEnumerable<ActionHandle?> HeldNotBought(QuestStep step)
     {
-        Log(string.Create(CultureInfo.InvariantCulture, $"buy: {step.Item!.Name} ({step.Item.Wcid}): {CountHeld(step.Item.Wcid!.Value)} held of the {step.Count} the step buys: not bought"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"buy: {step.Item!.Name} ({step.Item.Wcid}): {ReadyCount(step.Item.Wcid!.Value)} held of the {step.Count} the step buys: not bought"));
         _read = "bought=0 held=yes";
         yield break;
     }
 
-    private IEnumerable<ActionHandle?> BuyStep(QuestStep step)
+    private IEnumerable<ActionHandle?> BuyStep(QuestStep step, uint currency = 0)
     {
         var vendorWcid = step.Target!.Wcid!.Value;
         var item = step.Item!.Wcid!.Value;
         var count = step.Count!.Value;
+        if (!_quest.Compiled && Lockpicks.Of(item) is not null)
+        {
+            count -= ReadyCount(item);
+        }
+
         uint vendor = 0;
         foreach (var h in Until(() => NearestOfWcid(vendorWcid) != 0, NpcSeconds)) { yield return h; }
 
@@ -1647,6 +1703,14 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var before = CountHeld(item);
         var counter = new VendorBuyResult();
         var host = new VendorCounterHost("buy", Log, Until, () => PackView.MainPackFree(S.State)) { CheckBefore = judge => Log($"buy: check before: {step.Target.Name} (0x{vendor:X8}) open {open.Answer}: {judge.Why}") };
+        if (currency != 0)
+        {
+            foreach (var h in VendorCounter.BuyWithToken(S, new VendorBuyRequest(vendor, item, count), counter, host, currency)) yield return h;
+            if (!counter.Ok) Stop("buy:token", counter.Why);
+            _read = $"bought={counter.Bought} paid={currency}";
+            yield break;
+        }
+
         var reserve = _quest.Compiled ? ReserveDip(step, vendor, item, count) : null; // a file quest's buy reads no reserve
         foreach (var h in VendorCounter.Buy(S, new VendorBuyRequest(vendor, item, count) { VendorName = step.Target.Name, WareName = step.Item.Name, ArrivalSeconds = AfterSeconds }, counter, host)) { yield return h; }
 
@@ -1778,7 +1842,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var unusable = Autopilot.RungOwner.UnusableGround(step.Ground!);
         Require(Verify(unusable is null, $"kill: {step.Ground} may not be hunted by this run: {unusable}"), "kill:ground-unknown");
         var ground = known!;
-        foreach (var h in ToGround(ground, "kill")) { yield return h; }
+        foreach (var h in ToGround(ground, "kill", beforeFight: true)) { yield return h; }
 
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-kill-{step.Index}", ground.Key, null, QuestStation.UntilChat(step.Expect.Reply ?? QuestReads.TaskComplete));
         foreach (var h in Fight(spec, ground)) { yield return h; }
@@ -1843,7 +1907,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         Require(Verify(unusable is null, $"hunt-until: {step.Ground} may not be hunted by this run: {unusable}"), "hunt-until:ground-unknown");
         var ground = known!;
         Log($"hunt-until: {held} of {count} {step.Item.Name} ({item}) held{Along()}; hunting {ground.Key}{(step.Target is null ? string.Empty : " (the carrier " + step.Target + ")")}; {QuestStation.HuntGrind(step, count - held)}");
-        foreach (var h in ToGround(ground, "hunt-until")) { yield return h; }
+        foreach (var h in ToGround(ground, "hunt-until", beforeFight: true)) { yield return h; }
 
         var carriers = step.Carriers?.Select(c => new WantCarrier(c.Wcid, item, c.Shade, step.Item.Name)).ToList(); // M6 14 want loot: their corpses are walked to whatever the distance
         var spec = QuestStation.FightSpec($"quest-{_quest.Key}-hunt-{step.Index}", ground.Key, [item], QuestStation.UntilItem(item, count), carriers, chain);
@@ -2101,7 +2165,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
     // ---------------------------------------------------------------------------------------------- the sub-runs
 
     /// <summary>The body on <paramref name="ground"/>: nothing when it stands there; else the rung change out to it (item 4's station, D50) as a sub-run, checked after.</summary>
-    private IEnumerable<ActionHandle?> ToGround(HuntingGround ground, string kind)
+    private IEnumerable<ActionHandle?> ToGround(HuntingGround ground, string kind, bool beforeFight = false)
     {
         if (ground.InLandblocks(Here().CellId))
         {
@@ -2110,7 +2174,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         }
 
         Log($"walking: purpose=quest ({kind}: the quest {_quest.Key}'s ground {ground.Key} by the rung change out)");
-        var run = new RungChangeStation(RungDirection.Out).Start(Context.WithDungeon(ground));
+        var run = new RungChangeStation(RungDirection.Out) { BeforeQuestFight = beforeFight }.Start(Context.WithDungeon(ground));
         foreach (var h in SubRunOf(run)) { yield return h; }
 
         Log($"{kind}: the way to {ground.Key}: {run.VerdictFields()}");
@@ -2202,7 +2266,7 @@ public sealed partial class QuestRun : QuestStepLeg, IStationSubFight
         var candidate = TripCandidate(_quest, step, place, Context.Routes);
         var town = candidate.Town;
         var here = Here();
-        var input = TownNetworkTrip.InputOf(S.State, Context);
+        var input = TownNetworkTrip.InputOf(S.State, Context) with { ReturnByCommand = _quest.Key == MonroeStipend.Key };
         var choice = TownNetworkTrip.Choose([candidate], input, Context.Routes, LeverDoors.Default);
         while (choice.Chosen is null && TownNetworkTrip.QuestGate(choice.Verdicts[0], Context.Routes) is { } gate && !input.QuestsHeld.Contains(gate.Quest))
         {

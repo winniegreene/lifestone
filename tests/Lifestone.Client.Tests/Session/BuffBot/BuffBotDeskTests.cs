@@ -107,6 +107,7 @@ public sealed class BuffBotDeskTests
         Assert.Equal(BuffBotActKind.Turn, acts[0].Kind);
         Assert.Equal(BuffBotActKind.Round, acts[^1].Kind);
         Assert.Same(QwinnieAll, acts[^1].Profile);
+        Assert.Equal(2232u, Assert.Single(acts[^1].Profile!.Lines, l => l.Line == "Fealty Self").SpellId);
         Assert.Equal(60, BuffBotWire.FeeLevel);
     }
 

@@ -22,7 +22,26 @@ public enum SalvageMode : byte
 }
 
 /// <summary>One material's line of <c>[Salvage]</c>: the lowest workmanship worth salvaging and the full bags to gather.</summary>
-public sealed record SalvageWant(int MinWorkmanship, int FullBags);
+public sealed record SalvageWant(int MinWorkmanship, int FullBags, int LowerBags = 0)
+{
+    internal IEnumerable<SalvageBand> Bands
+    {
+        get
+        {
+            yield return new(MinWorkmanship, FullBags, LowerBags > 0);
+            if (LowerBags > 0) yield return new(4, LowerBags, true);
+        }
+    }
+}
+
+// Only a split goal counts finished bags by quality. Preserve the ordinary single-goal
+// accounting for existing profiles, including bags saved before their input floor changed.
+internal readonly record struct SalvageBand(int Minimum, int Target, bool Split)
+{
+    internal bool Takes(float? work) => work >= Minimum && work <= 10 && MatchesBag(work);
+    internal bool MatchesBag(float? work) => !Split || (Minimum == 4 ? work is >= 4 and < 8 : work is >= 8 and <= 10);
+    internal string Label(string material) => !Split ? material : material + (Minimum == 4 ? " WM4–7" : " WM8+");
+}
 
 /// <summary>
 /// One press of the salvage window: the part bags first, so their units go into the new bag, then the items. One material a press.
@@ -33,6 +52,8 @@ public sealed record SalvageWant(int MinWorkmanship, int FullBags);
 /// <param name="Units">The units the press gives at least: the part bags' and each item's by her Salvaging.</param>
 public sealed record SalvagePress(SalvageMaterial Material, IReadOnlyList<uint> PartBags, IReadOnlyList<uint> Items, int Units)
 {
+    internal SalvageBand Band { get; init; }
+
     /// <summary>Everything the window takes, in order.</summary>
     public IReadOnlyList<uint> Listed => [.. PartBags, .. Items];
 }
@@ -105,7 +126,18 @@ public sealed class SalvageGoals
     /// <summary>True while the material is listed and she has fewer full bags of it than its number.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="material">ACE's material id.</param>
-    public bool Open(GameState state, uint material) => Watching && Wants.TryGetValue(material, out var want) && FullBags(state, material) < want.FullBags;
+    public bool Open(GameState state, uint material) => Watching && Wants.TryGetValue(material, out var want) &&
+        want.Bands.Any(b => Remaining(state, material, want, b) > 0);
+
+    private static int Remaining(GameState state, uint material, SalvageWant want, SalvageBand band)
+    {
+        var remaining = band.Target - FullBags(state, material, band);
+        // Unpaired bank and villa records have no workmanship. They count once toward
+        // the combined limit, never as evidence for either particular quality.
+        if (band.Split && !Scenarios.WrenOffice.Paired(state))
+            remaining = Math.Min(remaining, want.FullBags + want.LowerBags - FullBags(state, material));
+        return remaining;
+    }
 
     /// <summary>True when the word is not off, a listed material is short of bags and she carries no Ust: a town visit buys one.</summary>
     /// <param name="state">The read model.</param>
@@ -116,7 +148,8 @@ public sealed class SalvageGoals
     /// <param name="material">ACE's material id, 0 for none.</param>
     /// <param name="workmanship">The item's workmanship, or null.</param>
     public bool Takes(GameState state, uint material, float? workmanship) =>
-        Watching && workmanship is { } w && Wants.TryGetValue(material, out var want) && w >= want.MinWorkmanship && Open(state, material);
+        Watching && Wants.TryGetValue(material, out var want) &&
+        want.Bands.Any(b => b.Takes(workmanship) && Remaining(state, material, want, b) > 0);
 
     /// <summary>True when a held object is one to salvage (<see cref="Takes"/>): an item of a material, not a bag, not retained and not worn. Whether the sale would sell it is the caller's (<see cref="SaleVerdict"/>).</summary>
     /// <param name="state">The read model.</param>
@@ -187,7 +220,10 @@ public sealed class SalvageGoals
     /// <param name="state">The read model.</param>
     /// <param name="material">ACE's material id.</param>
     /// <param name="bank">Her bank's pieces; null is the session's book.</param>
-    public static int FullBags(GameState state, uint material, IReadOnlyCollection<BankedPiece>? bank = null)
+    public static int FullBags(GameState state, uint material, IReadOnlyCollection<BankedPiece>? bank = null) =>
+        FullBags(state, material, default, bank);
+
+    internal static int FullBags(GameState state, uint material, SalvageBand band, IReadOnlyCollection<BankedPiece>? bank = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (SalvageMaterials.ById(material) is not { } m)
@@ -195,11 +231,12 @@ public sealed class SalvageGoals
             return 0;
         }
 
-        var bags = HeldBags(state, material).Where(b => b.Units >= SalvageMaterials.BagUnits);
+        var bags = HeldBags(state, material, band).Where(b => b.Units >= SalvageMaterials.BagUnits);
         if (Scenarios.WrenOffice.Paired(state))
-            return Scenarios.WrenOffice.CountBags(bags.Select(b => b.Guid), material, Scenarios.WrenOffice.Read("bags"));
+            return Scenarios.WrenOffice.CountBags(bags.Select(b => b.Guid), material, Scenarios.WrenOffice.Read("bags"), band);
 
         var held = bags.Count();
+        if (band.Split) return held;
         var banked = (bank ?? BankBook.Shared.Pieces).Count(p => p.Wcid == m.BagWcid && FullByName(p.Name));
         var villa = VillaChestMemory.For(state).Everything().Count(t => t.Wcid == m.BagWcid && FullByName(t.Name));
         return held + banked + villa;
@@ -220,13 +257,18 @@ public sealed class SalvageGoals
     /// <summary>The bags of a material in her packs, with their units, the fullest first.</summary>
     /// <param name="state">The read model.</param>
     /// <param name="material">ACE's material id.</param>
-    public static IReadOnlyList<(uint Guid, int Units)> HeldBags(GameState state, uint material)
+    public static IReadOnlyList<(uint Guid, int Units)> HeldBags(GameState state, uint material) =>
+        HeldBags(state, material, default);
+
+    internal static IReadOnlyList<(uint Guid, int Units)> HeldBags(GameState state, uint material, SalvageBand band)
     {
         var guids = new List<uint>();
         GearInventory.Collect(state, guids);
         return [.. guids
             .Select(g => state.Objects.TryGet(g, out var o) ? o : null)
-            .Where(o => o is not null && (o.ItemType & SalvageRules.TinkeringMaterialType) != 0 && SalvageRules.MaterialOf(o) == material)
+            .Where(o => o is not null && (o.ItemType & SalvageRules.TinkeringMaterialType) != 0 && SalvageRules.MaterialOf(o) == material
+                && band.MatchesBag(o.Weenie.Workmanship))
+            .DistinctBy(o => o!.Guid)
             .Select(o => (o!.Guid, Units: (int)(o.Weenie.Structure ?? 0)))
             .OrderByDescending(b => b.Units)
             .ThenBy(b => b.Guid)];
@@ -254,8 +296,9 @@ public sealed class SalvageGoals
         var skill = SalvageMaterials.SkillOf(state.Self.Qualities);
         var augs = state.Self.Qualities.Ints.TryGetValue(SalvageMaterials.AugmentationBonusProperty, out var a) ? a : 0;
         foreach (var (material, want) in Wants.OrderBy(w => w.Key))
+        foreach (var band in want.Bands)
         {
-            var short_ = want.FullBags - FullBags(state, material);
+            var short_ = Remaining(state, material, want, band);
             if (short_ <= 0 || SalvageMaterials.ById(material) is not { } m)
             {
                 continue;
@@ -263,7 +306,8 @@ public sealed class SalvageGoals
 
             var items = candidates
                 .Select(g => state.Objects.TryGet(g, out var o) ? o : null)
-                .Where(o => o is not null && SalvageRules.MaterialOf(o) == material)
+                .Where(o => o is not null && SalvageRules.MaterialOf(o) == material && band.Takes(o.Weenie.Workmanship)
+                    && (o.ItemType & (SalvageRules.TinkeringMaterialType | SalvageRules.TinkeringToolType)) == 0)
                 .Select(o => o!)
                 .OrderByDescending(o => o.Weenie.Workmanship ?? 0f)
                 .ThenBy(o => o.Guid)
@@ -275,8 +319,11 @@ public sealed class SalvageGoals
 
             var units = 0;
             var parts = new List<uint>();
-            foreach (var bag in HeldBags(state, material).Where(b => b.Units < SalvageMaterials.BagUnits))
+            foreach (var bag in HeldBags(state, material, band).Where(b => b.Units < SalvageMaterials.BagUnits))
             {
+                // A legacy WM8-only profile may be restored while a lower partial is still carried.
+                if (!band.Split && material is 23 or 64 && band.Minimum >= 8 &&
+                    (!state.Objects.TryGet(bag.Guid, out var part) || part.Weenie.Workmanship is not (>= 8 and <= 10))) continue;
                 if (units + bag.Units <= SalvageMaterials.BagUnits)
                 {
                     parts.Add(bag.Guid);
@@ -297,7 +344,7 @@ public sealed class SalvageGoals
                 units += SalvageMaterials.CalcNumUnits(skill, item.Weenie.Workmanship ?? 1f, augs) * Math.Max(1, (int)(item.StackSize ?? 1));
             }
 
-            return new SalvagePress(m, parts, taken, units);
+            return new SalvagePress(m, parts, taken, units) { Band = band };
         }
 
         return null;

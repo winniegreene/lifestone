@@ -65,6 +65,14 @@ public sealed class QuestTimers
 
     private static readonly string[] Hows = [HowReply, HowItem, HowServerStamp];
 
+    private MonroeStipend.Window? _stipends;
+
+    internal void DeferStipend(DateTimeOffset until)
+    {
+        _stipends = new(0, until.ToUniversalTime());
+        Version++;
+    }
+
     private readonly SortedDictionary<string, QuestTimerEntry> _entries = new(StringComparer.Ordinal);
 
     /// <summary>Empty timers for <paramref name="character"/>.</summary>
@@ -102,7 +110,7 @@ public sealed class QuestTimers
 
         var was = CharacterGuid;
         CharacterGuid = characterGuid;
-        if (_entries.Count == 0)
+        if (_entries.Count == 0 && !TempleHerbsPending && _stipends is null)
         {
             return null;
         }
@@ -114,6 +122,8 @@ public sealed class QuestTimers
         }
 
         _entries.Clear();
+        _stipends = null;
+        TempleHerbsPending = false;
         Version++;
         return new QuestTimersBind(Dropped: true, was, entries);
     }
@@ -126,6 +136,18 @@ public sealed class QuestTimers
     /// <c>sec.quests</c> counter, because no bus event carries a quest (M7 slice S2). A freshly parsed copy starts at 0, so a reader compares the instance as well.
     /// </summary>
     public int Version { get; private set; }
+
+    // All wardens share the same random herb request. A retry needs the
+    // leftovers even across a logout, but this is never a completion/timer.
+    internal bool TempleHerbsPending { get; private set; }
+
+    internal bool SetTempleHerbsPending(bool pending)
+    {
+        if (TempleHerbsPending == pending) return false;
+        TempleHerbsPending = pending;
+        Version++;
+        return true;
+    }
 
     /// <summary>The timers' file name under the host's folder: <c>quests/&lt;character&gt;.json</c> (<c>quests/winnie.json</c>).</summary>
     /// <param name="character">The character's name.</param>
@@ -154,6 +176,13 @@ public sealed class QuestTimers
         var utc = at.ToUniversalTime();
         var previous = Get(quest.Key);
         var entry = new QuestTimerEntry(quest.Key, utc, quest.TimerSeconds is { } t ? utc.AddSeconds(t) : null, (previous?.Completions ?? 0) + 1, how);
+        if (quest.Key == MonroeStipend.Key)
+        {
+            _stipends = MonroeStipend.Collect(_stipends, utc);
+            if (_stipends.Paid == MonroeStipend.Limit && _stipends.Until > entry.NextDue)
+                entry = entry with { NextDue = _stipends.Until };
+        }
+
         _entries[quest.Key] = entry;
         Version++;
         return entry;
@@ -212,6 +241,7 @@ public sealed class QuestTimers
     public DateTimeOffset? NextDue(Quest quest)
     {
         ArgumentNullException.ThrowIfNull(quest);
+        if (quest.Key == MonroeStipend.Key && _stipends is { Paid: 0 } wait) return wait.Until;
         return Get(quest.Key) is { } e ? e.NextDue : DateTimeOffset.MinValue;
     }
 
@@ -226,6 +256,8 @@ public sealed class QuestTimers
     public string Line(Quest quest, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(quest);
+        if (quest.Key == MonroeStipend.Key && _stipends is { Paid: 0 } wait)
+            return $"quest key={quest.Key} character=\"{Character}\" state={(now < wait.Until ? "waiting" : "due")} next={Stamp(wait.Until)} how=monroe-refusal";
         if (Get(quest.Key) is not { } e)
         {
             return $"quest key={quest.Key} character=\"{Character}\" state=never last=none next=now completions=0";
@@ -245,6 +277,14 @@ public sealed class QuestTimers
             w.WriteNumber("schema", CurrentSchema);
             w.WriteString("character", Character);
             w.WriteNumber("character_guid", CharacterGuid);
+            if (TempleHerbsPending) w.WriteBoolean("temple_herbs_pending", true);
+            if (_stipends is { } window)
+            {
+                w.WriteStartObject("stipends");
+                w.WriteNumber("paid", window.Paid);
+                w.WriteString("until", Stamp(window.Until));
+                w.WriteEndObject();
+            }
             w.WriteStartArray("quests");
             foreach (var e in _entries.Values)
             {
@@ -308,7 +348,22 @@ public sealed class QuestTimers
             }
             else
             {
-                Fields(root, "$", character, "schema", "character", "character_guid", "quests");
+                List<string> fields = ["schema", "character", "character_guid", "quests"];
+                if (root.TryGetProperty("temple_herbs_pending", out var pending))
+                {
+                    fields.Add("temple_herbs_pending");
+                    timers.TempleHerbsPending = pending.GetBoolean();
+                }
+                if (root.TryGetProperty("stipends", out var window))
+                {
+                    fields.Add("stipends");
+                    Fields(window, "$.stipends", character, "paid", "until");
+                    if (!window.GetProperty("paid").TryGetInt32(out var paid) || paid is < 0 or > MonroeStipend.Limit)
+                        throw Bad(character, "$.stipends.paid", "is outside the stipend limit");
+                    var until = Time(window.GetProperty("until"), character, "$.stipends.until");
+                    timers._stipends = new(paid, until ?? throw Bad(character, "$.stipends.until", "is null"));
+                }
+                Fields(root, "$", character, [.. fields]);
                 if (!root.GetProperty("character_guid").TryGetUInt32(out var guid))
                 {
                     throw Bad(character, "$.character_guid", "is not a guid (a whole number from 0 to 4294967295)");

@@ -7,8 +7,11 @@ namespace Lifestone.Client.Tests.Session.BuffBot;
 public sealed class BuffBotWireTests
 {
     [Fact]
-    public void Qwinnie_gets_Salvaging_and_Fealty_once_per_hunting_round_without_changing_other_callers_or_Wrens_requests()
+    public void Qwinnie_gets_Lockpick_Salvaging_and_Fealty_once_per_hunting_round_without_changing_other_callers_or_Wrens_requests()
     {
+        var lockpick = new BuffBotLine(2270, "Oswald's Boon", "Lockpick Mastery Self");
+        Assert.Equal(2271u, lockpick.SelfSpellId);
+        Assert.Single(BuffBotWire.AllSpells, spell => spell == lockpick.SpellId);
         var loyalty = new BuffBotLine(2232, "Odif's Boon", "Fealty Self");
         var salvage = new BuffBotLine(3512, "Arcanum Enlightenment VII", "Arcanum Salvaging Self");
         Assert.Single(BuffBotWire.AllSpells, spell => spell == salvage.SpellId);
@@ -17,7 +20,8 @@ public sealed class BuffBotWireTests
         {
             var round = BuffBotWire.ForRecipient(basic, "Qwinnie");
             Assert.Equal(basic.Key, round.Key);
-            Assert.Equal(basic.Lines.Append(salvage).Append(loyalty), round.Lines);
+            Assert.Equal(basic.Lines.Append(lockpick).Append(salvage).Append(loyalty), round.Lines);
+            Assert.DoesNotContain(lockpick, basic.Lines);
             Assert.Same(round, BuffBotWire.ForRecipient(round, "Qwinnie"));
             Assert.Same(round, BuffBotWire.ForRecipient(basic, "QWINNIE"));
             Assert.Same(basic, BuffBotWire.ForRecipient(basic, "Dora"));
@@ -29,6 +33,7 @@ public sealed class BuffBotWireTests
         foreach (var profile in BuffBotWire.WorkshopProfiles)
         {
             Assert.Same(profile, BuffBotWire.ForRecipient(profile, "Qwinnie"));
+            Assert.DoesNotContain(lockpick, profile.Lines);
             Assert.DoesNotContain(loyalty, profile.Lines);
             Assert.DoesNotContain(salvage, profile.Lines);
         }

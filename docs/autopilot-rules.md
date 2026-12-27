@@ -87,6 +87,11 @@ section of [session.md](session.md).
   experience earned (the first rank at or over it), after the every-attribute floor and before the shares, the least-spent skill first. A skill
   already over the floor gets nothing from it; an untrained skill, or one at its rank cap, is skipped by name on the
   `xp: skills:` line.
+- **Defense and enchantments share XP.** The climber keeps the planned War and Life ranks. Item Enchantment,
+  Creature Enchantment, Magic Defense and Melee Defense share the enchantment budget equally once trained.
+  Required spell ranks take priority and count toward each skill's total. At each ordinary raise she buys
+  the next affordable rank for the skill with the least lifetime XP below its target. A newly trained
+  defense can catch up over several levels. See the four individual totals in the `xp: shares:` line.
 - **Qwinnie's Loyalty** uses the ordinary skill floor through level 79. With `loyalty_from_level = 80`,
   she then buys the highest whole rank within 2% of lifetime XP, counting all XP already spent on Loyalty.
   She uses available XP at the normal spending passes. At level 80 that buys rank 127 for 9,217,523 XP.
@@ -403,10 +408,11 @@ its figures are [hazzard.md](hazzard.md).
   `giveback` and words of a piece's inscription. Words that name exactly one of the teller's pieces give it; none or
   several are answered so, and nothing is given. His list and his notebook show each label. Pieces banked before stay
   unlabelled.
-- **Koji adds Salvaging and Loyalty for Qwinnie.** His hunting rounds for her end with Arcanum
-  Enlightenment VII (+40 Salvaging) and Odif's Boon (+40 Loyalty) for the usual fee. Neither extra
-  spell raises the threshold for switching to self-buffs. When she buffs herself she uses the highest
-  reliable Arcanum Salvaging Self she knows. An active stronger spell still counts.
+- **Koji adds Lockpick, Salvaging and Loyalty for Qwinnie.** His hunting rounds for her end with
+  Oswald's Boon (+40 Lockpick), Arcanum Enlightenment VII (+40 Salvaging) and Odif's Boon (+40 Loyalty)
+  for the usual fee. These spells leave the threshold for switching to self-buffs unchanged.
+  When she buffs herself she uses the highest reliable Arcanum Salvaging Self and Fealty Self she knows.
+  An active stronger spell still counts. When they cast together, she leaves Koji's lines to him.
 - **Sword fighters** can tell Koji `sword` or `melee`. For an automated visit use
   `--autopilot-buff-bot-word=sword` and read `BuffBotWire.Sword` for the expected spells.
   This round uses Heavy Weapons, the existing melee fighter's skill. It adds Healing, Shield,
@@ -414,7 +420,8 @@ its figures are [hazzard.md](hazzard.md).
   seven protections, Armor, the three defenses, health and stamina recovery, Run, Jump and Arcane Lore.
   Koji also casts the level VII Blood Drinker, Heart Seeker, Swift Killer and Defender auras on the
   fighter. The sword stays in the fighter's hands. Armor enchantments remain the fighter's job.
-  The usual price applies. Other hunters still get `all` by default.
+  Koji gives Wren the Blurry this round for free. Other fighters pay the usual price.
+  The default hunting word remains `all`.
 - **Koji's spellbook** includes ACE's player spells and those taught by world scrolls. His kit
   supplies components only for his configured rounds, his own buffs and portal work. On an existing
   Koji, `--scenario=bot-spells --account=buffbot` teaches missing spells while his desk is offline
@@ -490,12 +497,16 @@ its figures are [hazzard.md](hazzard.md).
   through Eastham and Midhill Cottages to the Temple of Forgetfulness. The usual quest and gear checks
   still apply. Completing a one-time recipe removes it from the credit order.
   At 80 she resumes spending. The credit plan trains Melee Defense when she has its ten credits.
-  Newly trained skills get the normal XP floor. If the trip finishes at 80 or later, she checks her
+  Melee Defense joins the enchantment budget as soon as training succeeds. If the trip finishes at 80 or later, she checks her
   credits again that level. A completed downgrade stays completed across logins.
-- **Lockpick** (2026-11-27; session.md section 80, "A skill, a lock, a lever and a deadline"). She trains Lockpick only
-  at the start of an ordered quest that needs it (the file's `needs_skill`), and raises it with her unspent experience to
-  the level the file asks. Her credit order and her level-up spend never train or raise it, not even by the every-skill
-  floor. When her credits or experience fall short, the order is refused and nothing is spent.
+- **Temple retries.** Once she is ready to make a skill change, the character's quest file reserves
+  the Guardian's herbs across attempts and logins. Her DROP rules apply again after the confirmed refund.
+  If a hostile creature blocks a jump or drop, she fights it using the quest walk's usual limits,
+  then checks the route and landing again. A failed attempt never counts as a skill refund.
+- **Lockpick** stays quest-only by default. Qwinnie's queued profile sets `lockpick_from_level = 110` in
+  `[Settings]`. Starting at level 110 she checks for the six training credits at each level-up spend.
+  The queue spends no XP, never lowers another skill and never starts Lady Aerfalle. Setting the level to `none`
+  cancels pending training. An ordered quest still checks its own skill requirement before spending XP.
 - **Downgrading a skill** (2026-11-27; session.md section 80, "Downgrading a skill"). She lowers a skill one step
   (specialized to trained, or trained to untrained) when ordered by name (`downgrade-<skill>`), at the Temple of
   Forgetfulness. The Lockpick order never does it for her: short of credits it only refuses. A downgrade is refused,
@@ -507,8 +518,11 @@ its figures are [hazzard.md](hazzard.md).
 - **Lady Aerfalle on demand** (2026-11-27; session.md section 218). She runs the Lady Aerfalle quest only when ordered
   (an order, the menu, a start quest), never on her own climb. The easy version is the one written; the hard and uber
   versions come later as their own orders. Its Lockpick follows the Lockpick rule above, and a downgrade afterwards is
-  a separate order. She sells spare picks during the climb. During the quest she buys two Excellent Lockpicks
-  from Geldeb Finol at Crater Lake Village if she needs them and keeps that grade until the run ends.
+  a separate order. She sells spare picks during the climb. During the quest she tops up to three full
+  Excellent Lockpicks at Geldeb Finol in Crater Lake Village and keeps that grade until the run ends.
+  The order prices the ranks needed for **319 current Lockpick** with the buffs she has. Each pick adds
+  10 for the roll. Six locks need up to 104 of the 105 uses at a 99% target per lock. If her skill drops
+  below 319, she stops before spending another use on a locked door.
 - **The Atlan wand from 60** (2026-11-25, amended 2026-11-26; session.md section 131). The wand's job runs from level
   60, when her sixth skill credit since level 40 pays Alchemy's 6. Her
   level-up spend reaches the wand's wield requirement by then. The requirement is the job file's (`ladder.wield`, the
@@ -942,9 +956,12 @@ with that option on until Dora's proof flips the default. Each option needs the 
   replaces the last Sack among her side packs with a Pack, the same backpack as her other packs. When no home shop
   sells one, she cannot pay for it, or her pack has no room to empty the Sack, the swap is set aside for one buff
   cycle and the trip goes on.
-- **The side column** (2026-11-25; session.md section 53, "The side column"). Her four foci sit at the top, her packs
-  below them, and the lowest pack holds her pieces with major cantrips. She puts the column back in this order
-  whenever it has drifted: after a purchase, a death or a reconnect.
+- **The side column** (2026-11-25; session.md section 53, "The side column"). Her four foci sit at the top.
+  The first pack below them holds her kit, including kept mana stones, combat casters and the full and partial
+  salvage bags she collects. An implement needs a combat selection or a usable winning rend for a paired element.
+  A workshop blank, mana reserve, old rotation entry or future upgrade alone does not qualify. The next pack holds
+  components, kept gems and trade notes. Loose pyreals stay in main. The lowest pack holds rares and review pieces.
+  She restores the order after a purchase, death or reconnect. A full destination leaves the item where it is.
 - **Packs, then a villa** (2026-11-15; session.md sections 117 and 118). The finds she keeps go into a villa's storage
   chests once her packs are full. She buys the villa with her own money. A general keep-aside mark alone
   never sends an item there. A fresh Qwinnie’s purge clears the previous owner’s verified villa chests
@@ -1219,6 +1236,13 @@ carries, and its quests' words decide which quests she runs by herself or by an 
 - **Qwinnie's ladder runs to 126** (M6 D149): her first file is the committed ladder's ground ranges to 126, with no
   level stop and looting on, written by her climb launcher when she has none.
 - **A ground new to the catalog is written as `command`** at the start's save; nothing is saved in a fight.
+- **Menhir Research** (the owner, 2026-12-24). At levels 50 through 150 inclusive, Qwinnie automatically visits ten
+  distinct mana fields and returns the stone to Cara. The 20-hour timer starts at turn-in. Qwinnie uses both charges of
+  the newly awarded key at Monty's chest, checking pack space before each opening and collecting the loot. She leaves
+  other keys alone. After both openings she takes the Gems of Knowledge from that reward to Holtburg's Agent of the
+  Arcanum for XP. She keeps these gems out of sales even without a manual keep order. A standalone chest order
+  leaves the gems in her pack. See [the quest files](session.md#82-the-quest-files-sessionquestsquests-questcatalogsqltests).
+
 - **Quests by word or by level** (the owner, 2026-12-02). Each quest, kill task or trophy turn-in has one line in `[Quests]`, by its key:
   `off`: nothing runs it, not her own pick, not a menu row, not an order. `command`: only an order from the keyboard or the MCP. `auto`:
   she runs it by herself whenever its own rules (its level band, its gate, its timer) allow. A level (`atlan-wand = 65`): `auto` from that
@@ -1230,6 +1254,11 @@ carries, and its quests' words decide which quests she runs by herself or by an 
   has its own line, the three dailies and the villa's four stone fetches among them (`auto` when a file lacks the line), so each can
   be turned off, on or to once by itself. A quest that is `off` or `once` and done is never started by herself, whatever calls it:
   the ladder, a way home, a quest's step, the villa schedule or Dora.
+- **Monroe's Stipend** uses `monroe-stipend = auto` under `[Quests]`. At the next eligible errand on the level-up job,
+  she takes the Town Network to Arwic, talks to Monroe and checks that her Stipend count increased. She keeps the
+  Stipends and returns by `/lifestone`. The character's quest timers save the six-day wait and the limit of four
+  payments per 27 days (ACE World v0.9.296 quest rows 4798-4800). If Monroe reports a cooldown after a manual claim,
+  she uses his countdown when available and otherwise checks again the next day. Set the line to `off` to disable it.
 - **Repeats by level window** (the owner, 2026-12-17; [session.md](session.md) section 220, "Quests in play"). Her rate
   does not decide whether a repeat runs; her file's levels do. Each repeatable quest has its own `[Quests]` line (`off`,
   `command`, `auto`, `once`, a level, or `<from>-<to>`), and the three dailies and the villa's four stone fetches have
@@ -1406,6 +1435,9 @@ carries, and its quests' words decide which quests she runs by herself or by an 
 - **Travel legs** (M6 D137; amended 2026-11-22; session.md section 196). She runs past what she can outpace. She
   fights an attacker that keeps pace and keeps hitting, or one in her way. Creatures that will catch her anyway, and
   whose race she wins, are fought as they come. She leaves only when the race reads lost.
+- **Recovery during a crossing.** She keeps a wounded pull target in spell range while its chase motion
+  catches up. When she can safely run past ranged fire, she postpones an optional refill until a lull
+  if she has at least 90% health, 80% mana and 50% stamina. Required mana for the crossing still comes first.
 - **Wake reach on the way** (2026-11-22; M6 D145; `--travel-aggro`, pull by default; session.md section 200). On a
   travel leg or a quest walk she works out, from the world database, where each sleeping creature on the route would
   wake on her, and keeps out of every one she can. A group the route cannot keep out of is judged by the survival

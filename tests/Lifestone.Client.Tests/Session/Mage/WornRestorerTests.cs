@@ -293,7 +293,7 @@ public sealed class WornRestorerTests
     {
         const uint Me = 0x50000001, Comp = 0x80001001, KitPack = 0x80001002, Review = 0x80001003;
         var rules = new PackRules(GroundCatalog.Get("black-spawn-den-aluvian"), new PackMemory());
-        PackLayout Layout(int main, int kit, int review) => PackLayout.Assign(Me, 102, main, [new(Comp, "Pack", 24, 0), new(KitPack, "Pack", 24, kit), new(Review, "Sack", 24, review)], [], rules, _ => false, _ => false);
+        PackLayout Layout(int main, int kit, int review) => PackLayout.Assign(Me, 102, main, [new(KitPack, "Pack", 24, kit), new(Comp, "Pack", 24, 0), new(Review, "Sack", 24, review)], [], rules, _ => false, _ => false);
 
         Assert.Equal(KitPack, HeldCaster.SwapPack(Layout(10, 23, 0), out var why));
         Assert.Equal("the kit pack 0x80001002 (1 free of 24)", why);

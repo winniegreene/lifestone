@@ -21,6 +21,59 @@ namespace Lifestone.Client.Tests.Session.Vitals;
 /// </summary>
 public sealed class LosingRaceTests
 {
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(7, 7)]
+    public void A_wisp_volley_counts_clear_lines_and_keeps_the_attacker_when_all_lines_close(int clear, int expected)
+    {
+        var (rig, watch) = Shape(health: 162);
+        using (watch)
+        {
+            var here = rig.R.H.State.Self.Position!.Value;
+            const uint first = 0x800011D0;
+            for (var i = 0u; i < 7; i++)
+            {
+                Spawn(rig.R.H, first + i, 40134, "Crystalline Wisp", here.Origin + new Vector3(12f + i, 1f, 0));
+            }
+            var guard = new AutopilotVitalsGuard(rig.Caster.Table, rig.Fight.GroundProfile, new AutopilotOptions(), 0.9, watch, rig.Log)
+            {
+                Times = CreatureAttackTimes.Fixed([new AttackTiming(40134, "Crystalline Wisp", 2, 0.5, 1,
+                    [new SpellAttack(138, "Frost Volley VI", 0.5, 22, 30, 0x8, null)], "two seconds per attack in this test")]),
+                ClearAttackLine = (_, guid) => guid >= first + 7 - clear,
+            };
+            guard.Sample(rig.View, rig.Now);
+            rig.R.H.ServerMessage("Crystalline Wisp numbs you for 22 points with Frost Volley VI.", (int)FightTally.MagicChatType);
+            rig.R.Tick(0.005);
+            Assert.True(guard.Race(rig.View, rig.Now, out var input, out _));
+            Assert.Equal(expected, input.Attackers);
+            Assert.True(input.IncomingPerSecond >= 2.2);
+            if (clear > 0)
+            {
+                Assert.Equal(expected, input.Each.Length);
+                Assert.All(input.Each.ToArray(), attacker => Assert.True(attacker.Guid >= first + 7 - clear));
+            }
+
+            // Six hits in the last ten seconds. Even a complete window of damage
+            // cannot tell us that the rooms on the far side of a wall are attacking.
+            for (var i = 0; i < 6; i++)
+            {
+                for (var j = 0; j < 18; j++)
+                {
+                    rig.R.Tick(0.1);
+                    guard.Sample(rig.View, rig.Now);
+                }
+                rig.R.H.ServerMessage("Crystalline Wisp numbs you for 22 points with Frost Volley VI.", (int)FightTally.MagicChatType);
+                rig.R.Tick(0.005);
+            }
+            Assert.True(guard.Race(rig.View, rig.Now, out var measured, out _));
+            // Seven attacks in 10.8 seconds need at least two attackers at this cadence.
+            Assert.Equal(Math.Max(2, clear), measured.Attackers);
+            Assert.Equal(13.2, measured.IncomingPerSecond, 4);
+        }
+    }
+
     private const uint HealthMax = 206; // the climber at level 69
 
     private const double DrainOneSeconds = 1.6; // Drain Health Other I, measured live 1.56 to 1.6 s (the log's "landed after 1 tries ... 1.57 s")

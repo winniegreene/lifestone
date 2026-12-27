@@ -357,7 +357,7 @@ public static class LoreSpend
     /// <param name="facts">The pieces, her lore, the pick's terms and her rate.</param>
     /// <param name="pool">The unassigned experience now.</param>
     /// <param name="floorsOwed">The experience the floors take first from the pool.</param>
-    /// <param name="skills">The skills the spend raises (<see cref="SpendSplit.Skills"/>). Null (the default): the war mage's.</param>
+    /// <param name="skills">The skills they are weighed against (<see cref="SpendSplit.Weighed"/>). Null (the default): the war mage's.</param>
     public static LoreSpendDecision Decide(XpTableData table, PlayerQualities q, LoreSpendFacts facts, long pool, long floorsOwed, IReadOnlyList<uint>? skills = null)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -475,7 +475,7 @@ public static class LoreSpend
     public static string? Unweighed(PlayerQualities q, IReadOnlyList<uint>? skills)
     {
         ArgumentNullException.ThrowIfNull(q);
-        var names = (skills ?? MageTemplate.ClimberSpendSkills).Where(id => !MageTemplate.IsMagicPlanSkill(id) && q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass).Select(MageTemplate.SkillName).ToArray();
+        var names = (skills ?? MageTemplate.ClimberMagicSkills).Where(id => !MageTemplate.IsMagicPlanSkill(id) && q.TryGetSkill(id, out var s) && s.AdvancementClass >= SkillRules.TrainedClass).Select(MageTemplate.SkillName).ToArray();
         return names.Length == 0 ? null : $"TODO(fighter-spend-worth): no term of the wear pick weighs {string.Join(", ", names)}, so what the same experience is worth on them is not known";
     }
 
@@ -489,7 +489,7 @@ public static class LoreSpend
     /// <param name="context">The pick's context of her.</param>
     /// <param name="terms">The pick's terms.</param>
     /// <param name="wholeRanks">True: only the whole ranks it buys count (the Arcane Lore rule).</param>
-    /// <param name="skills">The skills the spend raises (<see cref="SpendSplit.Skills"/>). Null (the default): the war mage's.</param>
+    /// <param name="skills">The skills they are weighed against (<see cref="SpendSplit.Weighed"/>). Null (the default): the war mage's.</param>
     public static (double Gain, string Why) MagicSkillsWorth(XpTableData table, PlayerQualities q, long xp, GearContext context, WearTerms terms, bool wholeRanks, IReadOnlyList<uint>? skills = null)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -501,7 +501,7 @@ public static class LoreSpend
         }
 
         var best = (Gain: 0.0, Why: string.Create(c, $"{xp:N0} buys no rank of a magic skill she has trained that the pick weighs: 0% of her hour"));
-        foreach (var id in skills ?? MageTemplate.ClimberSpendSkills)
+        foreach (var id in skills ?? MageTemplate.ClimberMagicSkills)
         {
             if (!q.TryGetSkill(id, out var s) || s.AdvancementClass < SkillRules.TrainedClass)
             {

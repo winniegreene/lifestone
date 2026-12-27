@@ -17,6 +17,48 @@ public sealed partial class SteerDeskTests
     private const string SettingsFile = "Autopilot-Test.ini";
 
     [Fact]
+    public void The_gear_page_can_preview_and_queue_only_for_the_displayed_session_with_owner_orders()
+    {
+        const string initial = "[Settings]\nrestock = trip\n";
+        var text = initial + "melee_defense_from_level = 80\n";
+        var catalog = GroundCatalog.All.Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        AutopilotGroundRules Build(AutopilotSettings s) => AutopilotGroundRules.Of(SettingsFile, s);
+        var live = new AutopilotSettingsLive(SettingsFile, () => text, _ => Assert.Fail("Reload wrote the INI"), catalog, Build, Build(AutopilotSettingsFile.Parse(initial, catalog).Settings));
+        var rig = AsPlayer(new DeskRig(output, orders: true, boot: 23, settings: live));
+
+        void Send(DeskRig desk, string id, bool check = false, string by = "owner", string boot = "23", uint? player = null)
+        {
+            var now = desk.View.Clock.Time.GetUtcNow();
+            var args = new JsonObject { ["action"] = "reload", ["character"] = SteerJson.Guid(player ?? VendorRig.Player), ["boot"] = boot };
+            desk.Disk.Drop("1-" + id + ".json", SteerEnvelope.Text(id, SteerKinds.Settings, args, by, "the gear page", now, 60, VendorRig.Player, boot: 23, dryRun: check), now);
+            desk.Turn();
+        }
+
+        var closed = AsPlayer(new DeskRig(output, orders: false, boot: 23, settings: live));
+        Send(closed, "closed");
+        Assert.Equal(("refused", "orders-off"), closed.Result("closed"));
+        Send(rig, "other", by: "director");
+        Assert.Equal(("refused", "owner-only"), rig.Result("other"));
+        Send(rig, "stale", boot: "22");
+        Assert.Equal(("refused", "guard-boot"), rig.Result("stale"));
+        Send(rig, "wrong", player: 1);
+        Assert.Equal(("refused", "guard-character"), rig.Result("wrong"));
+        Send(rig, "preview", check: true);
+        Assert.Equal(("checked", "dry-run"), rig.Result("preview"));
+        Assert.Contains("melee_defense_from_level", rig.Report("preview").GetProperty("evidence").GetProperty("lines").GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(0, live.Revision);
+        Send(rig, "apply");
+        Assert.Equal(("done", "queued"), rig.Result("apply"));
+        Assert.Equal(1, live.Revision);
+        Assert.True(live.HasPending);
+        text = "[Settings]\nmelee_defense_from_level = bad\n";
+        Send(rig, "bad");
+        Assert.Equal(("refused", "reload-refused"), rig.Result("bad"));
+        Assert.Equal(1, live.Revision);
+        Assert.True(live.HasPending);
+    }
+
+    [Fact]
     public void A_settings_order_is_the_owners_written_at_once_refused_by_name_when_bad_and_the_sheet_reads_the_file()
     {
         // This test edits a custom upper ladder. The default sprint now rates

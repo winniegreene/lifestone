@@ -89,6 +89,9 @@ public sealed record TravelRequest(TeleportDestination Destination, TravelPurpos
 
     /// <summary>Return a blocked lane to the caller as soon as the plan finds that a body closes it.</summary>
     public bool SkipNpcLaneWait { get; init; }
+
+    /// <summary>A sidestep for a shot must not take the fighter down a different shaft.</summary>
+    public bool WalkOnly { get; init; }
 }
 
 /// <summary>
@@ -132,6 +135,9 @@ public interface ITravelLeg : IDisposable
     /// the typed end the hunt's sightless seek reads (M4 P5b fix FA, P5b-R5; never the failure's text). False for every other end and for the legs that do not run.
     /// </summary>
     bool ArrivedWithoutSight => false;
+
+    /// <summary>A jump or drop owns the keys through its landing check. Wait to interrupt the walk.</summary>
+    bool JumpCommitted => false;
 
     /// <summary>Releases the keys and holds the route (a station's interruption); a run only.</summary>
     void Pause();

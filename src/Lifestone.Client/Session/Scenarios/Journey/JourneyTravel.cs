@@ -684,6 +684,8 @@ public sealed partial class JourneyTravel : IJourneyTravel
 
         public virtual bool ArrivedWithoutSight => false;
 
+        public virtual bool JumpCommitted => false;
+
         public abstract TravelStatus Step(IGameSessionView session, double now);
 
         public virtual void Pause()
@@ -881,6 +883,8 @@ public sealed partial class JourneyTravel : IJourneyTravel
         public override string Fields => inner.Fields;
 
         public override bool ArrivedWithoutSight => inner.ArrivedWithoutSight;
+
+        public override bool JumpCommitted => inner.JumpCommitted;
 
         public override TravelStatus Step(IGameSessionView session, double now)
         {

@@ -83,8 +83,8 @@ public sealed class CantripLook
     public int Shown { get; private set; }
 
     /// <summary>
-    /// The verdicts that make a piece worth a look: a basic attribute, or a skill she holds trained or specialised that she uses, which is a skill her experience raises (<see cref="SpendSplit.Skills"/>: for the war mage War, Life,
-    /// Creature and Item Magic and Mana Conversion). A trained skill she does not raise (Loyalty, Run, Magic Defense) is not looked at.
+    /// The verdicts that make a piece worth a look: a basic attribute, or a skill she holds trained or specialised whose ranks her other experience is weighed against (<see cref="SpendSplit.Weighed"/>: for the war mage War, Life,
+    /// Creature and Item Magic and Mana Conversion). Any other trained skill (Loyalty, Run, her two defenses) is not looked at.
     /// </summary>
     /// <param name="verdict">The verdict.</param>
     /// <param name="statOf">A spell's row of the spell table; null: <see cref="AceCantripStatMods.Of"/>.</param>
@@ -92,7 +92,7 @@ public sealed class CantripLook
     public static bool IsIdeal(CantripVerdict verdict, Func<uint, CantripStatMod?>? statOf = null, IReadOnlyList<uint>? skills = null) => verdict.Use switch
     {
         CantripUse.Attribute => true,
-        CantripUse.Specialised or CantripUse.Trained => (statOf ?? AceCantripStatMods.Of)(verdict.SpellId) is { IsSkill: true } row && (skills ?? MageTemplate.ClimberSpendSkills).Contains(row.Key),
+        CantripUse.Specialised or CantripUse.Trained => (statOf ?? AceCantripStatMods.Of)(verdict.SpellId) is { IsSkill: true } row && (skills ?? MageTemplate.ClimberMagicSkills).Contains(row.Key),
         _ => false,
     };
 
@@ -101,7 +101,7 @@ public sealed class CantripLook
     /// <param name="appraisal">The piece's appraisal.</param>
     /// <param name="spellName">The SpellTable's names.</param>
     public static List<CantripVerdict> IdealOf(GameState state, Appraisal? appraisal, Func<uint, string?> spellName) =>
-        CantripJudge.Of(state).GreatOf(appraisal, spellName).Where(v => IsIdeal(v, skills: state.Policy.Role.Split.Skills)).ToList();
+        CantripJudge.Of(state).GreatOf(appraisal, spellName).Where(v => IsIdeal(v, skills: state.Policy.Role.Split.Weighed)).ToList();
 
     /// <summary>One frame.</summary>
     /// <param name="running">True while the autopilot runs; otherwise nothing is read and a look under way is finished at once.</param>

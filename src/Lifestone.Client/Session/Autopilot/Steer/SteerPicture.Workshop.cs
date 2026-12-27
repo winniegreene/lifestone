@@ -56,15 +56,16 @@ public static partial class SteerPicture
 
         w.WriteStartArray("materials");
         foreach (var (id, want) in goals.Wants.OrderBy(row => row.Key))
+        foreach (var band in want.Bands)
         {
             if (SalvageMaterials.ById(id) is not { } material) continue;
 
-            var bags = SalvageGoals.HeldBags(state, id).DistinctBy(b => b.Guid).ToArray();
+            var bags = SalvageGoals.HeldBags(state, id, band);
             var full = bags.Where(b => b.Units >= SalvageMaterials.BagUnits).Select(b => b.Guid).ToHashSet();
             var partial = bags.Where(b => b.Units < SalvageMaterials.BagUnits).Sum(b => b.Units);
             var wrenCount = inventoryKnown && wren?.Bags is { } stock
-                ? WrenOffice.CountBags(full, id, stock) - full.Count : (int?)null;
-            var stored = state.IsInWorld && !paired
+                ? WrenOffice.CountBags(full, id, stock, band) - full.Count : (int?)null;
+            var stored = state.IsInWorld && !paired && !band.Split
                 ? BankBook.Shared.Pieces.Count(p => p.Wcid == material.BagWcid && SalvageGoals.FullByName(p.Name)) +
                     VillaChestMemory.For(state).Everything()
                         .Where(p => p.Wcid == material.BagWcid && SalvageGoals.FullByName(p.Name) && !full.Contains(p.Guid))
@@ -72,14 +73,14 @@ public static partial class SteerPicture
                 : (int?)null;
 
             w.WriteStartObject();
-            w.WriteString("name", material.Name);
+            w.WriteString("name", band.Label(material.Name));
             WriteNullable(w, "held", inventoryKnown ? full.Count : null);
             WriteNullable(w, "partial", inventoryKnown ? partial : null);
             WriteNullable(w, "wren", wrenCount);
             WriteNullable(w, "stored", stored);
-            w.WriteNumber("target", want.FullBags);
-            w.WriteNumber("min_workmanship", want.MinWorkmanship);
-            w.WriteNumber("salvaged", salvagedByMaterial.GetValueOrDefault(id));
+            w.WriteNumber("target", band.Target);
+            w.WriteNumber("min_workmanship", band.Minimum);
+            w.WriteNumber("salvaged", band.Split ? goals.Ledger.SalvagedIn(id, band) : salvagedByMaterial.GetValueOrDefault(id));
             w.WriteEndObject();
         }
         w.WriteEndArray();

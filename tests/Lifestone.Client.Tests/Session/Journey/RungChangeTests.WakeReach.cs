@@ -24,6 +24,25 @@ public sealed partial class RungChangeTests
     private const uint Beside = 0x80001981;
     private const uint KilifZefirWcid = 2610;
 
+    [Fact]
+    public void A_wounded_pull_is_finished_before_a_chase_motion_arrives()
+    {
+        var (t, context) = SleeperRig(incoming: 14.8 / 5);
+        var shots = 0;
+        t.CastAt = (_, target) =>
+        {
+            if (target == Sleeper && ++shots == 1)
+            {
+                Assert.True(t.R.H.State.Objects.TryGet(target, out var tusker));
+                tusker.Health = 0.19f;
+            }
+            else t.Kill(target);
+        };
+        var (_, status) = t.RunStation(new RungChangeStation(), context);
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.True(shots == 2, string.Join(" | ", t.Lines("fight-back:").Concat(t.Lines("aggro: pull"))));
+    }
+
     /// <summary>An attackable creature that has not attacked, at <paramref name="offset"/> from her (the rig's <see cref="RungRig.Bystander"/>, off her line too).</summary>
     private static void StandsAt(RungRig t, uint guid, string name, Vector3 offset, uint wcid)
     {

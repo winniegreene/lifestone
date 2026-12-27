@@ -35,14 +35,13 @@ public sealed record CreatureFact(uint Wcid, string Name, int Level, int MaxHeal
 /// </summary>
 public sealed class CreatureFacts
 {
-    private static readonly Lazy<CreatureFacts> Catalog = new(() => Of(GroundCatalog.All));
 
     private readonly FrozenDictionary<uint, CreatureFact> _byWcid;
 
     private CreatureFacts(FrozenDictionary<uint, CreatureFact> byWcid) => _byWcid = byWcid;
 
     /// <summary>The facts of every profile of the catalog (<see cref="GroundCatalog.All"/>).</summary>
-    public static CreatureFacts All => Catalog.Value;
+    public static CreatureFacts All => GeneratedGrounds.Library.Active.Creatures;
 
     /// <summary>How many weenies carry facts.</summary>
     public int Count => _byWcid.Count;

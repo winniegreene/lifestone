@@ -3,7 +3,7 @@ using DatReaderWriter.Enums;
 namespace Lifestone.Client.Session.Mage;
 
 /// <summary>
-/// She recasts the buffs she knows, including Qwinnie's Salvaging line and the following eight from the bot's <c>all</c> profile (<see cref="BuffProfiles.Climber"/>,
+/// She recasts the buffs she knows, including Qwinnie's Salvaging and Loyalty lines and the following eight from the bot's <c>all</c> profile (<see cref="BuffProfiles.Climber"/>,
 /// each learned by play): Sprint Self and Jumping Mastery Self, and the Blade, Piercing, Fire, Cold, Acid and Lightning Protections. Live, sprint 15 (2026-11-22, the Atlan wand's two Nubilous Golem fights): the bot's level VII of
 /// each lapsed 45 minutes into the fight and the errand's lapse rule let it go (<c>m6-line-lapse-uncovered</c>, "no line of her own profile") while her book held level VI of all eight (a read-only SELECT of her spell book).
 /// </summary>
@@ -32,6 +32,10 @@ public static class OwnCoverLines
             [(3499, "Arcanum Salvaging Self I"), (3500, "Arcanum Salvaging Self II"), (3501, "Arcanum Salvaging Self III"),
              (3502, "Arcanum Salvaging Self IV"), (3503, "Arcanum Salvaging Self V"), (3504, "Arcanum Salvaging Self VI"),
              (3505, "Arcanum Salvaging VII"), (4499, "Incantation of Arcanum Salvaging Self")]),
+        // ACE world spell.stat_Mod_Key 36. The VII counterpart of Koji's Odif's Boon is Odif's Blessing.
+        Line("Fealty Self", MagicSchool.CreatureEnchantment, ProfileRole.CreatureBuff,
+            [(946, "Fealty Self I"), (947, "Fealty Self II"), (948, "Fealty Self III"), (949, "Fealty Self IV"),
+             (950, "Fealty Self V"), (951, "Fealty Self VI"), (2233, "Odif's Blessing"), (4548, "Incantation of Fealty Self")]),
     ];
 
     /// <summary>The line names in <see cref="Lines"/> order.</summary>

@@ -242,6 +242,9 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
     /// <inheritdoc />
     public bool ArrivedWithoutSight { get; private set; }
 
+    /// <inheritdoc/>
+    public bool JumpCommitted => _runner?.JumpCommitted == true;
+
     /// <summary>The runner, once the leg planned.</summary>
     public NavRunner? Runner => _runner;
 
@@ -422,6 +425,7 @@ public sealed class JourneyRunLeg(JourneyLegPlanner planner, IJourneyLegBody bod
         _runner = body.NewRunner(session, source, "journey-" + name);
         _runner.WalkIndoors = request.WalkIndoors;
         _runner.SkipNpcLaneWait = request.SkipNpcLaneWait;
+        _runner.WalkOnly = request.WalkOnly;
         _runner.Doors ??= new SessionDoorFeed(session, log, body.SetupExtent); // M5 item 5, d1: a closed door on the route is opened (purpose=door), not walked through
         // The hub walk: hand over to the server's walk-to-use once the line is clear. A walk to someone its caller Uses from a reach does the same inside that reach.
         _runner.UseTarget = request.Use

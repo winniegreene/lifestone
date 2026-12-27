@@ -463,6 +463,9 @@ public sealed class JourneyFacts
     /// </summary>
     public Func<bool>? MinutesStopDue { get; set; }
 
+    // Polled only at settled boundaries on the automated journey out.
+    internal Func<bool>? ReturnForOrder { get; set; }
+
     /// <summary>
     /// M6 audit (finding 9, the owner's decision of 2026-11-19): at the logistics trip's end at home, the reason the buff pass must run here before the way back (more lines to cast than the ladder's
     /// <c>pass_home_over_lines</c>), else null; the autopilot sets it for the level up job. Live 2026-11-19, runs 2 to 4 at level 9: the trip learned 43 to 45 spells, walked 456 to 461 m back to the Redoubt, read
@@ -689,6 +692,8 @@ public sealed class JourneyFacts
 
     // A standalone walk has no ground spell plan. A job supplies the same cap it gives its hunt.
     private FightOptions _combatOptions = new() { LiveCap = true };
+
+    internal void Retune(Autopilot.AutopilotTuning tuning) => _combatOptions = tuning.Apply(_combatOptions);
     internal Func<int>? LadderBoltCap { get; set; }
     internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
 
@@ -818,7 +823,7 @@ public sealed class JourneyContext
     private readonly IJourneyTravel _travel = null!;
 
     /// <summary>M6 4 F1 (4-R3): the grounds the travel reads to find the ground whose landblocks hold the body (<see cref="RungRoute.BodyGroundOf"/>); the catalog's by default, a test's own otherwise.</summary>
-    public IReadOnlyList<HuntingGround> Grounds { get; init; } = GroundCatalog.All;
+    public IReadOnlyList<HuntingGround> Grounds { get => field ?? GroundCatalog.All; init; }
 
     /// <summary>
     /// M6 4 F1 (4-R1): this context with <paramref name="ground"/> as its <see cref="Dungeon"/>, every other member the same (the same facts, travel and routes): the rung change out to a ground the journey's travel enters that is not the
@@ -890,7 +895,7 @@ public sealed class JourneyContext
     public HuntingGround Dungeon { get; init; } = GroundCatalog.Get(FightOptions.DefaultGround);
 
     /// <summary>The travel routes (M6 item 4 D50, <c>Session/Travel/travel-routes.json</c>): the portal edges, the grounds' routes and the ways home the rung-change station composes (t2); a test may pass its own.</summary>
-    public TravelRoutes Routes { get; init; } = TravelRoutes.Default;
+    public TravelRoutes Routes { get => field ?? TravelRoutes.Default; init; }
 
     /// <summary>M6 5 Q2: the character's quest timers (<see cref="QuestTimers"/>), loaded once from <see cref="QuestStore"/> by <see cref="JourneyScenario.NewContext"/>; null when the host keeps none (then <see cref="CompleteQuest"/> keeps them in memory).</summary>
     public QuestTimers? Quests { get; init; }

@@ -22,9 +22,9 @@ public sealed partial class ResupplyRun
     /// </summary>
     private IEnumerable<ActionHandle?> OrderColumn(HuntingGround ground, string why)
     {
-        var lowest = Layout(ground).PackOf(PackJob.Review)?.Guid ?? 0;
+        var order = Layout(ground).Column;
         var now = SideColumn.Read(S.State);
-        var moves = SideColumn.Plan(now, lowest);
+        var moves = SideColumn.Plan(now, order);
         Log(Text($"packs: column ({why}): {SideColumn.Words(now)}: {(moves.Count == 0 ? "in order (the foci on top, the major-cantrip pack lowest)" : $"{moves.Count} move(s) to put it in order")}"));
         if (moves.Count == 0)
         {
@@ -47,7 +47,7 @@ public sealed partial class ResupplyRun
         }
 
         var after = SideColumn.Read(S.State);
-        Log(Text($"packs: column: check after: {(SideColumn.InOrder(after, lowest) ? "in order" : "still out of order: " + SideColumn.Words(after) + "; the next sort tries again")}"));
+        Log(Text($"packs: column: check after: {(SideColumn.InOrder(after, order) ? "in order" : "still out of order: " + SideColumn.Words(after) + "; the next sort tries again")}"));
     }
 
     /// <summary>
