@@ -110,7 +110,7 @@ public sealed class QuestTimers
 
         var was = CharacterGuid;
         CharacterGuid = characterGuid;
-        if (_entries.Count == 0 && !TempleHerbsPending && _stipends is null)
+        if (_entries.Count == 0 && !TempleHerbsPending && _stipends is null && BellasPickup is null)
         {
             return null;
         }
@@ -123,6 +123,7 @@ public sealed class QuestTimers
 
         _entries.Clear();
         _stipends = null;
+        BellasPickup = null;
         TempleHerbsPending = false;
         Version++;
         return new QuestTimersBind(Dropped: true, was, entries);
@@ -140,6 +141,15 @@ public sealed class QuestTimers
     // All wardens share the same random herb request. A retry needs the
     // leftovers even across a logout, but this is never a completion/timer.
     internal bool TempleHerbsPending { get; private set; }
+
+    internal BellasAugmentation.Pickup? BellasPickup { get; private set; }
+
+    internal void SetBellasPickup(BellasAugmentation.Pickup? pickup)
+    {
+        if (BellasPickup == pickup) return;
+        BellasPickup = pickup;
+        Version++;
+    }
 
     internal bool SetTempleHerbsPending(bool pending)
     {
@@ -278,6 +288,13 @@ public sealed class QuestTimers
             w.WriteString("character", Character);
             w.WriteNumber("character_guid", CharacterGuid);
             if (TempleHerbsPending) w.WriteBoolean("temple_herbs_pending", true);
+            if (BellasPickup is { } pickup)
+            {
+                w.WriteStartObject("bellas_pickup");
+                w.WriteNumber("gems", pickup.Gems);
+                w.WriteNumber("solves", pickup.Solves);
+                w.WriteEndObject();
+            }
             if (_stipends is { } window)
             {
                 w.WriteStartObject("stipends");
@@ -362,6 +379,16 @@ public sealed class QuestTimers
                         throw Bad(character, "$.stipends.paid", "is outside the stipend limit");
                     var until = Time(window.GetProperty("until"), character, "$.stipends.until");
                     timers._stipends = new(paid, until ?? throw Bad(character, "$.stipends.until", "is null"));
+                }
+                if (root.TryGetProperty("bellas_pickup", out var pickup))
+                {
+                    fields.Add("bellas_pickup");
+                    Fields(pickup, "$.bellas_pickup", character, "gems", "solves");
+                    if (!pickup.GetProperty("gems").TryGetInt32(out var gems) || gems < 0)
+                        throw Bad(character, "$.bellas_pickup.gems", "is not a nonnegative whole number");
+                    if (!pickup.GetProperty("solves").TryGetInt32(out var solves) || solves < 0)
+                        throw Bad(character, "$.bellas_pickup.solves", "is not a nonnegative whole number");
+                    timers.BellasPickup = new(gems, solves);
                 }
                 Fields(root, "$", character, [.. fields]);
                 if (!root.GetProperty("character_guid").TryGetUInt32(out var guid))

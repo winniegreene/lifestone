@@ -12,7 +12,7 @@ namespace Lifestone.Client.Session.Scenarios;
 /// <summary>Qwinnie owns the shortlist. Wren only files and works on explicitly transferred IDs.</summary>
 internal static class WrenCasters
 {
-    internal const int Limit = 10;
+    internal const int PerElement = 3;
     internal const int FromLevel = 20;
     internal const uint Fire = 16, Bludgeon = 4;
     internal const string WhiteSapphire = "White Sapphire";
@@ -53,22 +53,16 @@ internal static class WrenCasters
     internal static bool Active(bool paired, int level) => paired && level >= FromLevel;
     internal static bool Active(GameState state) => Active(WrenOffice.Paired(state), state.Self.Qualities.Level);
 
-    // Neutral implements remain exceptional fire fallbacks only.
+    private static bool Qualifies(uint wcid, int work, int bonus) =>
+        Native(wcid) != 0 && work is >= 1 and <= 5 && bonus >= (wcid is 37220 or 37225 ? 7 : 4);
+
     internal static Candidate? Rate(uint id, uint wcid, int element, int work, int bonus, int defence, int mana, int cantrips)
     {
-        if (work is < 1 or > 10) return null;
-        var native = Native(wcid);
-        if (native != 0)
-        {
-            if (element != native || bonus < (wcid is 37220 or 37225 ? 7 : 1)) return null;
-            if (work >= 7 && bonus < 3 && !(defence >= 8 && mana >= 6) && cantrips == 0) return null;
-            if (work >= 9 && (bonus < 7 || defence < 8 || mana < 6)) return null;
-        }
-        else if (element != 0 || wcid is not (2366 or 2472 or 2547 or 2548) || work > 5 || defence < 10 || mana < 8) return null;
+        if (element != Native(wcid) || !Qualifies(wcid, work, bonus)) return null;
 
-        // Prefer cheap rolls, native damage and useful cantrips. Break ties by GUID for a stable shortlist.
-        var score = (native != 0 ? 1000 : 0) + 6 * bonus + 2 * defence + mana + 8 * cantrips
-            + (defence >= 8 ? 4 : 0) + (mana >= 6 ? 4 : 0) - 5 * work - 10 * Math.Max(0, work - 6);
+        // Preserve the scale of scores already on file.
+        var score = 1000 + 6 * bonus + 2 * defence + mana + 8 * cantrips
+            + (defence >= 8 ? 4 : 0) + (mana >= 6 ? 4 : 0) - 5 * work;
         return new(id, wcid, work, bonus, defence, mana, cantrips, score);
     }
 
@@ -89,34 +83,31 @@ internal static class WrenCasters
             Points((own.Elemental ?? 1) - 1), Points(own.Defence - 1), Points(own.ManaConversion), useful);
     }
 
-    internal static List<Candidate> Best(IEnumerable<Candidate> pool)
-    {
-        var ranked = pool.DistinctBy(c => c.Id).OrderByDescending(c => c.Score).ThenBy(c => c.Id).ToList();
-        if (ranked.Count <= Limit) return ranked;
-        // Give each element half the pack when available. Share any unused places.
-        var keep = ranked.GroupBy(c => c.Element).SelectMany(g => g.Take(Limit / 2)).ToHashSet();
-        foreach (var c in ranked)
-        {
-            if (keep.Count == Limit) break;
-            keep.Add(c);
-        }
-        return ranked.Where(keep.Contains).ToList();
-    }
+    internal static List<Candidate> Best(IEnumerable<Candidate> pool) =>
+        pool.Where(c => Qualifies(c.Wcid, c.Work, c.Bonus)).DistinctBy(c => c.Id)
+            .GroupBy(c => c.Element).SelectMany(g => g.OrderByDescending(c => c.Score).ThenBy(c => c.Id).Take(PerElement))
+            .OrderByDescending(c => c.Score).ThenBy(c => c.Id).ToList();
 
+    // This is the custody record. Even an obsolete spare stays here until Qwinnie receives it.
     internal static List<Candidate> Roster() => WrenOffice.Read("casters") is { Length: > 0 } json
         ? JsonSerializer.Deserialize<List<Candidate>>(json) ?? [] : [];
 
-    private static void Save(List<Candidate> roster) => WrenOffice.Publish("casters", JsonSerializer.Serialize(Best(roster)));
+    private static void Save(List<Candidate> roster) => WrenOffice.Publish("casters", JsonSerializer.Serialize(roster));
 
     internal static string Attempt(uint owner, uint item) => FormattableString.Invariant($"attempt-{owner}-{item}");
 
-    internal static bool Wanted(GameState state, WorldObject item, Appraisal? a) =>
-        Active(state) && Read(state, item, a) is { } candidate && WrenOffice.Read(Attempt(state.Self.Guid, item.Guid)) == null &&
-        Best(Roster().Append(candidate)).Any(c => c.Id == candidate.Id);
+    private static IEnumerable<Candidate> Carried(GameState state) =>
+        state.Self.Inventory.Carried.Select(e => state.Objects.TryGet(e.Guid, out var o) &&
+            (o.ItemType & SelfEquipJudge.CasterType) != 0 && state.Appraisals.TryGet(e.Guid, out var a)
+            ? Read(state, o, a) : null).OfType<Candidate>();
+
+    internal static List<Candidate> Shortlist(GameState state, IEnumerable<Candidate>? finds = null) =>
+        Best(Carried(state).Concat(Roster()).Concat(finds ?? [])
+            .Where(c => WrenOffice.Read(Attempt(state.Self.Guid, c.Id)) is null));
 
     internal static bool Held(GameState state, WorldObject item) =>
         (item.ItemType & SelfEquipJudge.CasterType) != 0 && Active(state) &&
-        state.Appraisals.TryGet(item.Guid, out var a) && Wanted(state, item, a);
+        Shortlist(state).Any(c => c.Id == item.Guid);
 
     // ACE 95ef426d RecipeManager.GetTinkerChance and SkillCheck.GetSkillChance.
     // Peridot (4435), White Sapphire (4453) and Red Garnet (4452) use the default material modifier of 20.
@@ -173,10 +164,10 @@ internal static class WrenCasters
 
     internal static Candidate? Requested(GameState state)
     {
-        var roster = Roster();
+        var roster = Best(Roster());
         Candidate? Spare(string key, uint element) =>
             uint.TryParse(WrenOffice.Read(key), out var id) && id != 0 && !state.Self.Inventory.Contains(id) &&
-            HasUsable(state, id, element) ? roster.FirstOrDefault(c => c.Id == id && c.Element == element) : null;
+            WrenOffice.Read(Attempt(state.Self.Guid, id)) is null && HasUsable(state, id, element) ? roster.FirstOrDefault(c => c.Id == id && c.Element == element) : null;
         var blunt = Spare("bludgeon-next", Bludgeon);
         var fire = Spare("fire-next", Fire);
         if (blunt == null || fire == null) return blunt ?? fire;
@@ -194,31 +185,26 @@ internal static class WrenCasters
         var roster = Roster();
         foreach (var c in roster.Where(c => inv.Contains(c.Id)).ToList()) roster.Remove(c);
         Save(roster);
-        var candidates = inv.Carried.Select(e => state.Objects.TryGet(e.Guid, out var o) &&
-            session.TryGetAppraisal(e.Guid, out var a) ? Read(state, o, a) : null).OfType<Candidate>();
-        foreach (var c in Best(candidates.Where(Spare)))
+        var selected = Best(roster.Concat(Carried(state).Where(Spare)));
+        foreach (var old in roster.Except(selected).ToArray())
         {
-            var selected = Best(roster.Append(c));
-            if (!selected.Contains(c)) continue;
-            if (!Spare(c)) continue;
-            if (roster.Count >= Limit)
-            {
-                // Ask for the displaced caster back before filling its slot. Never discard it.
-                var old = roster.Single(previous => !selected.Contains(previous));
-                var request = FormattableString.Invariant($"{state.Self.Guid} {old.Id} return");
-                WrenOffice.Publish("job", request);
-                var until = session.Clock.Now + 10;
-                while (!inv.Contains(old.Id) && session.Clock.Now < until) yield return null;
-                if (!inv.Contains(old.Id)) yield break;
-                roster.Remove(old);
-                Save(roster);
-                WrenOffice.Publish("job", "");
-                if (!Spare(c)) continue;
-            }
+            if (PackView.MainPackFree(state) <= GearKeep.TakeBackFreeSlots || !string.IsNullOrEmpty(WrenOffice.Read("job"))) yield break;
+            var request = FormattableString.Invariant($"{state.Self.Guid} {old.Id} return");
+            WrenOffice.Publish("job", request);
+            var until = session.Clock.Now + 10;
+            while (!inv.Contains(old.Id) && session.Clock.Now < until) yield return null;
+            if (!inv.Contains(old.Id) || WrenOffice.Read("job") != request) yield break;
+            roster.Remove(old);
+            Save(roster);
+            WrenOffice.Publish("job", "");
+        }
 
+        foreach (var c in selected.Except(roster).ToArray())
+        {
+            if (!string.IsNullOrEmpty(WrenOffice.Read("job"))) yield break;
+            if (!Spare(c)) continue;
             // Publish before sending so a disconnect cannot orphan a received caster.
             roster.Add(c);
-            roster = Best(roster);
             Save(roster);
             yield return session.Actions.Give(wren, c.Id, 1, ActionSource.Automation);
             if (inv.Contains(c.Id))
@@ -236,7 +222,7 @@ internal static class WrenCasters
                 !session.TryGetAppraisal(candidate.Id, out var a) || Read(state, item, a) is null) return false;
             var book = SaleDesk.For(state).BookOn(ground) with { FireReserve = static _ => false, SalvageKeeps = static _ => null };
             return SaleVerdict.Of(candidate.Id, item, false, book).Action == PackAction.Sell &&
-                (Native(candidate.Wcid) == 0 || HasUsable(state, candidate.Id, candidate.Element) ||
+                (HasUsable(state, candidate.Id, candidate.Element) ||
                     SelfEquipJudge.WieldUnmet(a, new QualitiesSkills(state.Self.Qualities)) != null);
         }
     }

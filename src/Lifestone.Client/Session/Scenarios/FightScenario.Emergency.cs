@@ -103,6 +103,8 @@ public sealed partial class FightScenario
         return _emergencyPreempt.Step("the emergency's drink or heal", clock);
     }
 
+    internal bool RaceHeal { get; set; }
+
     private bool EmergencyWanted(IGameSessionView session, double clock, out uint health, out uint healthMax)
     {
         health = healthMax = 0;
@@ -118,7 +120,7 @@ public sealed partial class FightScenario
             _log.Info(LogCategory, note);
         }
 
-        return wanted;
+        return wanted || (RaceHeal && health < healthMax && !_emergency.AsideNow(clock));
     }
 
     /// <summary>
@@ -148,6 +150,18 @@ public sealed partial class FightScenario
         if (!q.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out _) || !q.TryGetSkill(MageTemplate.LifeMagic, out var lifeSkill))
         {
             return false;
+        }
+
+        if (RaceHeal && _drain.HasHeal && mana >= _drain.HealCeiling && !_emergency.AsideNow(clock))
+        {
+            RaceHeal = false;
+            _log.Info(LogCategory, $"emergency: heal before recall, {_drain.HealName} at health {health}/{healthMax}, mana {mana}");
+            _emergencyCasting = true;
+            _emergencyCastAt = clock;
+            _drain.StartHeal(session, clock);
+            NoteDrainStart(session, clock);
+            _phase = Phase.Drain;
+            return true;
         }
 
         var levels = _drain.Levels;
@@ -207,9 +221,16 @@ public sealed partial class FightScenario
         }
 
         var selfHeal = self.Heal;
-        var why = choice == HealPick.HealSelf
-            ? (count == 0 ? (best == 0 && _emergencyUndrainable > 0 ? "no tusker in reach that a drain takes from (those in reach resist drains wholly or are set off)" : "no tusker in reach") : surerSave ? "the drain's cast outlasts her and Heal Self is the surer save" : "Heal Self scores at least the best drain")
-            : "the drain scores more than Heal Self";
+        var why = choice switch
+        {
+            HealPick.HealSelf when count == 0 && _healing.DrainBelowMinimum => _healing.DrainReason(),
+            HealPick.HealSelf when count == 0 && best != 0 => "no usable drain on the target",
+            HealPick.HealSelf when count == 0 && _emergencyUndrainable > 0 => "no tusker in reach that a drain takes from (those in reach resist drains wholly or are set off)",
+            HealPick.HealSelf when count == 0 => "no tusker in reach",
+            HealPick.HealSelf when surerSave => "the drain's cast outlasts her and Heal Self is the surer save",
+            HealPick.HealSelf => "Heal Self scores at least the best drain",
+            _ => "the drain scores more than Heal Self",
+        };
         if (choice == HealPick.Nothing)
         {
             return EmergencyIdle(session, clock, mana, count == 0 && best == 0 && _emergencyUndrainable > 0 ? "no creature in reach takes a drain and Heal Self is not paid for" : "no drain and no Heal Self is paid for at this mana"); // the mana order pays for the heal, or the fight goes on (FightScenario.ManaUnderFire.cs)
@@ -675,6 +696,11 @@ internal sealed class EmergencyHealing
 
     internal (double Rate, double Seconds) Selected { get; private set; }
 
+    private double? _bestRejected;
+    internal bool DrainBelowMinimum => _bestRejected.HasValue;
+    internal string DrainReason() => string.Create(CultureInfo.InvariantCulture,
+        $"{DrainPicker.Name(DrainWhy.Unreliable)} (best estimate {_bestRejected * 100:0.##}%)");
+
     internal static float Reach(FightDrain drain, IGameSessionView session)
     {
         if (!session.State.Self.Qualities.TryGetSkill(MageTemplate.LifeMagic, out var skill))
@@ -699,6 +725,7 @@ internal sealed class EmergencyHealing
         var secondsLeft = health / Math.Max(read.PerSecond, FightEmergency.SeedIncomingPerSecond);
         var levels = spells.Levels;
         var count = 0;
+        _bestRejected = null;
         for (var i = 0; target != 0 && i < levels.Length; i++)
         {
             ref readonly var level = ref levels[i];
@@ -714,9 +741,18 @@ internal sealed class EmergencyHealing
                 continue;
             }
 
+            // A few lucky drains must not override the target's resistance. The same
+            // filtered list feeds the survival guard's sustained-healing estimate.
+            var observed = heals.LandShare(candidate.Name, name, candidate.Chance);
+            var reliable = Math.Min(candidate.Chance, observed);
+            if (!HealPick.ReliableDrain(reliable))
+            {
+                _bestRejected = Math.Max(_bestRejected ?? 0, reliable);
+                continue;
+            }
             Formulas[count] = formula;
             LevelIndex[count] = i;
-            Candidates[count++] = candidate with { Chance = heals.LandShare(candidate.Name, name, candidate.Chance) };
+            Candidates[count++] = candidate with { Chance = observed };
         }
 
         spells.FitHeal(situation.Mana, manaComes);

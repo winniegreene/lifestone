@@ -1,6 +1,7 @@
 using Lifestone.Client.Session.Actions.Trackers;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Housing;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 
@@ -113,9 +114,11 @@ public sealed partial class QuestRun
         var items = Ready() ? S.State.Containers.Viewed!.Entries.Select(e => e.Guid).ToArray() : Array.Empty<uint>();
         Log($"golden: open {Describe(open)} entries={items.Length} ({Contents(chest)})");
         var taken = 0;
-        // The two bonus rolls and light items go first if burden becomes tight.
+        // Keep usable Forge keys first, then other bonus rewards and light items if burden becomes tight.
         int Priority(uint id) => !S.State.Objects.TryGet(id, out var item) ? int.MaxValue
-            : item.Weenie.WeenieClassId is 38456 or 30260 or KnowledgeGemHandIn.GemWcid ? -1 : item.Weenie.Burden ?? 0;
+            : MageResearch.IsManaForgeKey(item.Weenie.WeenieClassId) ? -2
+            : MageResearch.KeepReason(item.Weenie.WeenieClassId) is not null
+                || item.Weenie.WeenieClassId is 30260 or KnowledgeGemHandIn.GemWcid ? -1 : item.Weenie.Burden ?? 0;
         foreach (var id in items.OrderBy(Priority))
         {
             if (S.State.Containers.ViewedGuid != chest || Room() <= 0) break;
@@ -145,6 +148,8 @@ public sealed partial class QuestRun
                 else Log($"golden: unclear Gem of Knowledge pickup 0x{id:X8}, keeping it for review");
             }
             Log($"golden: {name} 0x{id:X8}: {Describe(pick)} held={Yes(Held())}");
+            if (S.State.Self.Inventory.Contains(id) && MageResearch.IsManaForgeKey(item.Weenie.WeenieClassId))
+                Log($"golden: saved Mana Forge key 0x{id:X8} wcid={item.Weenie.WeenieClassId} charges={MageResearch.Charges(S.State, item)?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unread"}");
         }
 
         if (S.State.Containers.ViewedGuid == chest)

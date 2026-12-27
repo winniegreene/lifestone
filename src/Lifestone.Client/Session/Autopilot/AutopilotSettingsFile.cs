@@ -894,7 +894,7 @@ public static partial class AutopilotSettingsFile
 
     private const string LootComment =
         "; smallest_coin_pile = off | pyreals: a coin pile under it is left on the corpse (0 = every pile is taken, off = none is).\r\n" +
-        "; ground-key = least payout an item must fetch, least payout a burden unit [| the same once she buffs herself and no longer visits the buff bot]. default = the line of a ground with none; with neither, the loot rule's own default floor stands.\r\n" +
+        "; ground-key = minimum sale payout, minimum payout per burden [| the same once she buffs herself]. An unlisted ground uses default. Without either line, a climber on a quest uses the hunting ground for her level if listed.\r\n" +
         "; tools\\loot-table.ps1 floors works the lines out from the grounds' loot tables (docs/loot-table.md).\r\n" +
         "; The Redoubt's, the Outskirts', the Retreat's and the Burrow's lines (0, 9) and the Sho den's (4000, 54) are their old ground figures: the value a burden unit (10; 60) times the home buyers' buy price 0.9 (Renald and Cindrue; ACE Vendor.cs 591-598, payout = floor(rate x Value + 0.1)), the least payout as it was.";
 
@@ -1092,9 +1092,12 @@ public static partial class AutopilotSettingsFile
         settings.SalvageWants[SalvageMaterials.ByName("Yellow Topaz")!.Id] = new SalvageWant(4, 9);
         settings.TaperKeepWithBot = 750; // Qwinnie's extra 100 for longer outings (owner, 2026-12-21).
         settings.EverySpell = false;
-        settings.SetQuestWord(Quests.WhisperingBlade.Key, AutopilotQuestUse.Auto);
-        settings.SetQuestWord("oorjit-crystalline-wisp-kill-task", AutopilotQuestUse.Command);
-        settings.SetQuestWord("aidene-iron-spined-chittick-kill-task", AutopilotQuestUse.Command);
+        // Keep unproved routes available for explicit trials without scheduling them on the climb.
+        foreach (var quest in new[] { Quests.WhisperingBlade.Key, "burun-history", "diamond-heart-trade",
+            "oorjit-crystalline-wisp-kill-task", "aidene-iron-spined-chittick-kill-task" })
+        {
+            settings.SetQuestWord(quest, AutopilotQuestUse.Command);
+        }
         foreach (var (quest, from, to) in SprintWindows)
         {
             settings.SetQuestLevels(quest, new AutopilotQuestLevels(from, to));
@@ -1491,7 +1494,7 @@ public static partial class AutopilotSettingsFile
         string written;
         try
         {
-            written = Write(text, settings);
+            written = Write(text, settings, knownGrounds);
         }
         catch (ArgumentException e)
         {
@@ -1711,11 +1714,13 @@ public static partial class AutopilotSettingsFile
     /// </summary>
     /// <exception cref="ArgumentException">A value the file cannot hold: a ground name that is not a key, an item name with '=', a line break or a leading '[', ';' or '#', a bad level range, or a negative
     /// count.</exception>
-    public static string Write(string? text, AutopilotSettings settings)
+    public static string Write(string? text, AutopilotSettings settings, IReadOnlySet<string>? knownGrounds = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         Check(settings);
-        var lines = Scan(text ?? Template, null, []);
+        // A generated ground can disappear for one launch while its walk is being
+        // re-proved. Preserve the same inactive lines that Parse left out of play.
+        var lines = Scan(text ?? Template, text is null ? null : knownGrounds, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
         var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
             optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
@@ -1792,8 +1797,9 @@ public static partial class AutopilotSettingsFile
     public static string? WithCatalog(string? text, AutopilotSettings settings, IEnumerable<string> catalog, IEnumerable<KeyValuePair<string, AutopilotQuestUse>>? quests = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var added = settings.AddMissingGrounds(catalog) + (quests is null ? 0 : settings.AddMissingQuests(quests));
-        return added == 0 ? null : Write(text, settings);
+        var keys = catalog as IReadOnlySet<string> ?? catalog.ToHashSet(StringComparer.Ordinal);
+        var added = settings.AddMissingGrounds(keys) + (quests is null ? 0 : settings.AddMissingQuests(quests));
+        return added == 0 ? null : Write(text, settings, keys);
     }
 
     /// <summary>True for a file with no <c>[Salvage]</c> section, one written before it: the start saves it, so its materials and the <c>salvage</c> key are there to edit.</summary>

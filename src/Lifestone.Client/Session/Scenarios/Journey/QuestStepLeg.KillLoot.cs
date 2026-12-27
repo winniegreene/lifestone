@@ -81,6 +81,7 @@ public abstract partial class QuestStepLeg
         }
 
         _looting = true;
+        var before = Teleports;
         try
         {
             while (_slain.Count != 0)
@@ -117,6 +118,12 @@ public abstract partial class QuestStepLeg
                 }
 
                 foreach (var h in LootCorpseOf(kill, rules)) { yield return h; }
+                if (Teleports != before)
+                {
+                    _slain.Clear();
+                    Log("loot: left the corpses at the entrance after a server move");
+                    yield break;
+                }
             }
         }
         finally
@@ -129,7 +136,8 @@ public abstract partial class QuestStepLeg
     {
         var c = CultureInfo.InvariantCulture;
         var started = S.Clock.Now;
-        bool StopLoot() => LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
+        var before = Teleports;
+        bool StopLoot() => Teleports != before || LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
 
         uint corpse = 0;
         while (!StopLoot()
@@ -230,6 +238,7 @@ public abstract partial class QuestStepLeg
 
             var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
             yield return open;
+            if (Teleports != before) yield break;
             Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
             // Busy is a definitive refusal. Don't wait for a container event
             // from that request. Retain the existing single retry.
@@ -263,7 +272,23 @@ public abstract partial class QuestStepLeg
             yield break;
         }
 
-        var judged = JudgeCorpse(corpse, corpseName);
+        LootRules? judged = null;
+        try
+        {
+            judged = JudgeCorpse(corpse, corpseName);
+        }
+        catch (InvalidOperationException ex) when (QuestDrop is null)
+        {
+            // A side fight's optional sale loot must never strand an errand. Keep the
+            // failure visible with the full cause. Do not retry with a take-all rule.
+            Log($"loot: skipping optional corpse 0x{corpse:X8} after appraisal: {ex}");
+        }
+        if (judged is null)
+        {
+            if (S.State.Containers.ViewedGuid == corpse)
+                yield return S.Actions.CloseContainer(corpse, ActionSource.Host);
+            yield break;
+        }
         var looter = new CorpseLooter(Context.Log, "station", corpse, judged);
 
         // Check before Step: it may settle a pickup and send the next one in the same turn.
@@ -337,16 +362,22 @@ public abstract partial class QuestStepLeg
 
         // Quest kills use the same vendor prices and [Loot] line as a hunt here.
         // The quest still owns its cash hold and carrying limit.
-        var ground = state.Self.Position is { } here
-            ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId)) ?? Context.Dungeon
-            : Context.Dungeon;
-        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells);
-        if (state.Policy.LootFloors is { } floors)
-        {
-            judge = judge.WithFloors(floors, ground.Key, BuffBotCover.For(state).SelfBuffs);
-        }
+        // The launcher's placeholder can be Holtburg Outskirts even at level 94.
+        // Its low-level prices do not apply in the open country or a quest dungeon.
+        var actual = state.Self.Position is { } here
+            ? Context.Grounds.FirstOrDefault(g => g.InLandblocks(here.CellId))
+                ?? (Context.Dungeon.InLandblocks(here.CellId) ? Context.Dungeon : null)
+            : null;
+        var ground = actual ?? Context.Dungeon;
+        var judge = new MageLootRules(new MageLootThresholds { Buyers = ground.LootBuyers, KeepAside = KeepAsideRule.For(ground, state.Policy) }, Context.Spells)
+            .WithLiveFloors(state, actual?.Key, quest: true);
 
-        var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _));
+        var items = judge.ReadCorpse(state, view, () => Wardrobe.For(state).JudgeWithTerms(ground, Context.Spells, out _),
+            (item, _, _) =>
+            {
+                if (item.Weenie.ValidLocations == GrowingEquipment.CloakSlot && state.Policy.WarLadder)
+                    Log(GrowingEquipment.CloakReview(state, item));
+            });
         if (QuestDrop is { } want)
         {
             if (Context.Facts.KillLoot is null) items.RemoveAll(i => i.Wcid != want);

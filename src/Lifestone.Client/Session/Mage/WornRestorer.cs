@@ -356,6 +356,13 @@ public sealed class WornRestorer
             }
 
             var candidate = SelfEquipJudge.CandidateOf(state, o);
+            if (state.Policy.WarLadder && location == GrowingEquipment.CloakSlot
+                && GrowingEquipment.Read(candidate) is { Ring: true } or { Potential: 0 })
+            {
+                Refuse(o.Name, guid, "remembered cloak has no suitable mage weave");
+                continue;
+            }
+
             if (Blocked(candidate, location, worn) is { } blocker)
             {
                 Refuse(o.Name, guid, "remembered at 0x" + location.ToString("X8", CultureInfo.InvariantCulture) + ", but " + blocker);
@@ -381,6 +388,9 @@ public sealed class WornRestorer
             }
 
             var c = SelfEquipJudge.CandidateOf(state, o);
+            // Free clothing coverage says nothing about a cloak's weave or a
+            // sigil's set. The growing-equipment review owns those slots.
+            if (state.Policy.WarLadder && GrowingEquipment.OwnsSlot(c.ValidLocations)) continue;
             var choice = Judge(state).Judge(c, worn, skills);
             if (choice.Kind != SelfEquipKind.Wear)
             {

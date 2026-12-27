@@ -108,7 +108,7 @@ public sealed class SalvageRun
         SaleContext? reviewed = null;
         foreach (var (guid, item, inSidePack) in SaleVerdict.Read(state))
         {
-            if (!goals.TakesHeld(state, item))
+            if (GrowingEquipment.SigilSlotFor(item.Weenie.WeenieClassId) != 0 || !goals.TakesHeld(state, item))
             {
                 continue;
             }

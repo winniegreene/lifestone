@@ -186,6 +186,28 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
     }
 
     [RequiresDatsFact]
+    public void A_quest_can_walk_up_to_its_locked_door_without_using_or_crossing_it()
+    {
+        var doors = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true));
+        var leg = Run("quest-door", doors, Renald(), LifestoneStart(), 60, FrontDoor);
+
+        Assert.Equal(NavRunState.Arrived, leg.Runner.State);
+        Assert.InRange(Vector3.Distance(leg.At.Origin, FrontDoorAt), 0.5f, 2.1f);
+        Assert.Empty(doors.Used);
+        Assert.DoesNotContain(RenaldFrontRoomCell, leg.Visited);
+    }
+
+    [RequiresDatsFact]
+    public void A_quest_going_to_a_different_door_still_stops_at_a_lock_on_the_way()
+    {
+        var doors = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true));
+        var leg = Run("other-quest-door", doors, Renald(), LifestoneStart(), 60, SideDoor);
+        Assert.Equal(NavRunState.Blocked, leg.Runner.State);
+        Assert.Contains("door-locked", leg.Runner.FailureReason, StringComparison.Ordinal);
+        Assert.Empty(doors.Used);
+    }
+
+    [RequiresDatsFact]
     public void A_door_known_locked_blocks_the_route_outright_named_and_nothing_is_used()
     {
         var doors = new ScriptedDoors().With(Door(FrontDoor, FrontDoorAt, locked: true));
@@ -388,7 +410,7 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
     private sealed record Leg(NavRunner Runner, List<uint> Visited, CellFrame At, RecordingLogSink Log, double Seconds);
 
     /// <summary>The leg's order (JourneyRunLeg): the indoor-outdoor source over Holtburg, a runner with the scripted door feed, the explore-mode walker under the physics.</summary>
-    private Leg Run(string name, ScriptedDoors doors, NavGoal goal, CellFrame start, double seconds)
+    private Leg Run(string name, ScriptedDoors doors, NavGoal goal, CellFrame start, double seconds, uint? targetDoor = null)
     {
         var (world, map, cells) = Holtburg();
         var h = new ActionHarness(offline: true);
@@ -402,6 +424,7 @@ public sealed class DoorLegTests(DatSetFixture fixture, ITestOutputHelper output
         using var confirmer = new RouteConfirmer(world, walker.Physics.Setup!);
         var log = new RecordingLogSink();
         var runner = new NavRunner(h.Api.Move, new ControllerNavBody(walker.Controller), new IndoorOutdoorPathSource(new PathPlanner(map), cells), confirmer, audit, new NavRunnerOptions { Name = name }, log) { Doors = doors };
+        if (targetDoor is { } id) runner.IsDoorTarget = door => door.Guid == id;
         runner.Start(goal, now);
         var visited = new List<uint> { walker.Position.CellId };
         while (!runner.IsDone && now < seconds)

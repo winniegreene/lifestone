@@ -292,6 +292,7 @@ public sealed partial class FightScenario
                     }
 
                     var candidate = DrainCandidate(in levels[i], in situation, pick, out _);
+                    if (!HealPick.ReliableDrain(candidate.Chance)) continue;
                     var rate = HealPick.Sustained(in candidate);
                     if (!drainPayable || rate > drainRate)
                     {

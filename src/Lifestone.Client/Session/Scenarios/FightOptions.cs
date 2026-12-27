@@ -68,6 +68,10 @@ public sealed record FightOptions
     internal IReadOnlySet<uint>? HuntKinds { get; init; }
     internal HuntingGround? HuntCircuit { get; init; }
 
+    // A ladder kill task uses an open-ended fight. Scripted quest fights carry their own stop or trophy instead.
+    internal bool KillTask { get; init; }
+    internal bool QuestLoot => KillTask || Until is not null || Want.Count != 0;
+
     /// <summary>
     /// M6 5 q4 (D57): the weenie class ids of the items this fight wants (the den-fight spec's <c>want=</c>): a corpse's item of one is kept aside under every value floor and the heavy rule (the verdict <c>quest: want &lt;wcid&gt;</c>), never sold. Empty by default.
     /// </summary>

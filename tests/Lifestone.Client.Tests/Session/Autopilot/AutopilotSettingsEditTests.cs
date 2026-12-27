@@ -127,6 +127,29 @@ public sealed class AutopilotSettingsEditTests
     }
 
     [Fact]
+    public void Reproving_a_ground_keeps_its_inactive_permission_and_loot_floor_across_other_saves()
+    {
+        const string ground = "auto-olthoi-arcade-5d49";
+        const string floor = "auto-olthoi-arcade-5d49 = 21000, 20  ; keep for South";
+        const string text = "[Grounds]\n" + ground + " = command\n[Loot]\n" + floor + "\n";
+        var known = new HashSet<string> { "tusker-armory" };
+        var inactive = AutopilotSettingsFile.Parse(text, known);
+        Assert.Equal(2, inactive.Problems.Count);
+        Assert.False(inactive.Settings.Grounds.ContainsKey(ground));
+        var saved = AutopilotSettingsFile.WithCatalog(text, inactive.Settings, known);
+        Assert.Contains(floor, saved, StringComparison.Ordinal);
+        var edited = AutopilotSettingsFile.Edit(saved!, "Loot", "tusker-armory", "12500, 10", known).Text;
+        Assert.Contains(floor, edited, StringComparison.Ordinal);
+        known.Add(ground);
+        var active = AutopilotSettingsFile.Parse(edited, known);
+        Assert.Empty(active.Problems);
+        Assert.Equal(AutopilotGroundUse.Command, active.Settings.Grounds[ground]);
+        Assert.Contains(floor, AutopilotSettingsFile.Write(edited, active.Settings, known), StringComparison.Ordinal);
+        var removed = AutopilotSettingsFile.Edit(edited!, "Loot", ground, "", known);
+        Assert.DoesNotContain(floor, removed.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_catalogs_new_grounds_are_written_as_command_and_a_file_naming_them_all_is_not_written()
     {
         var read = AutopilotSettingsFile.Parse(Text, Known);

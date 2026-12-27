@@ -3,6 +3,7 @@ using Lifestone.Client.Movement;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Actions;
 using Lifestone.Client.Session.Actions.Trackers;
+using Lifestone.Data.Animation;
 
 namespace Lifestone.Client.Session.Contracts;
 
@@ -333,6 +334,14 @@ public sealed partial class MoveIntents : IRunByDefaultSource
 
     /// <summary><c>CommandInterpreter::IsStandingStill</c> of the bound controller (true when nothing is bound): Escape's chain reads it.</summary>
     public bool IsStandingStill => _controller?.IsStandingStill ?? true;
+
+    // A casting gesture replaces Ready in the interpreted motion even with no movement
+    // keys down. A slide must not interrupt navigation or release a human-held key.
+    internal bool FreeToSlide => _controller is PlayerMovementController { AutoRun: false } body &&
+        AutomationHeld == 0 && !body.JumpCharging &&
+        body.IsHeld(MotionCommands.WalkForward) == false && body.IsHeld(MotionCommands.WalkBackwards) == false &&
+        body.IsHeld(MotionCommands.SideStepRight) == false && body.IsHeld(MotionCommands.SideStepLeft) == false &&
+        body.IsHeld(MotionCommands.TurnLeft) == false && body.IsHeld(MotionCommands.TurnRight) == false;
 
     /// <summary>The bound controller's jump bar is charging (false when nothing is bound).</summary>
     public bool JumpCharging => _controller?.JumpCharging == true;

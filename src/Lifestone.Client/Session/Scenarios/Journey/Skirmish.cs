@@ -78,11 +78,14 @@ internal sealed partial class Skirmish(ISkirmishHost host)
     /// The seconds to wait for a bolt's answer: its flight, <paramref name="metres"/> over the spell's projectile speed (<see cref="WarSpellData"/>, the weenie's MaximumVelocity; ACE's <c>GetProjectileSpeed</c>,
     /// WorldObject_Magic.cs:1898 @95ef426d), then <see cref="BoltWaitSeconds"/>. Live m6r7h 10:32:19.368 a Frost Bolt created for Gout 35.7 m off killed it at 10:32:21.601 (2.2 s on), after the 2 s wait had called it a
     /// bolt that came to nothing; 65.4 m takes 4.4 s. A spell with no projectile row waits the bound alone.
+    /// Cap a missing projectile's wait like a tracked bolt. A distance sentinel must never stall the fight.
     /// </summary>
     /// <param name="spellId">The bolt's spell.</param>
     /// <param name="metres">The distance to the target when the bolt was made.</param>
     internal static double BoltWaitFor(uint spellId, double metres) =>
-        WarSpellData.TryGet(spellId, out var row) && row.SpeedMetresPerSecond > 0 && metres > 0 ? (metres / row.SpeedMetresPerSecond) + BoltWaitSeconds : BoltWaitSeconds;
+        WarSpellData.TryGet(spellId, out var row) && row.SpeedMetresPerSecond > 0 && metres > 0
+            ? Math.Min((metres / row.SpeedMetresPerSecond) + BoltWaitSeconds, FightScenario.HitWaitMaxSeconds)
+            : BoltWaitSeconds;
 
     /// <summary>
     /// M6 14 bolt wait: after the bolt's damage or resist line, the seconds the kill notice is given to follow it (ACE sends the death's motion and the kill text in the same tick as the killing blow's damage line or the next; Lifestone's own
@@ -142,7 +145,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
         using var pending = new PendingShots(this);
         var attempt = new CastAttempt(S.Actions, S.State, Context.Log, Context.Spells);
         uint target = 0, selected = 0;
-        var tallies = new Dictionary<uint, (double Since, double Fire, int Casts)>(); // M6 14 the hovering Zefir: each target's first frame, the excused seconds then (the dance's and the steps for a line), and the casts at it (the decision window)
+        var windows = new FirstCastWindows();
         var onTheRun = host.OnTheRun; // M6 14 caught on the run (rule 2): the run past named the set; when it is spent, the run past judges again here
         var rejudged = false;
 
@@ -264,16 +267,14 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                 Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: target '{name}' 0x{guid:X8} at {metres:0.0} m; {host.NewTarget(guid, name)}"));
             }
 
-            if (!tallies.TryGetValue(guid, out var tally))
-            {
-                tallies[guid] = tally = (S.Clock.Now, ExcusedSeconds, 0);
-            }
+            var tally = windows.Focus(guid, S.Clock.Now - ExcusedSeconds);
 
             var planar = PlanarMetres(guid, metres); // M6 14 the hovering Zefir: ACE measures a spell's range in two dimensions (Player.VerifySpellRange)
-            if (tally.Casts == 0 && S.Clock.Now - tally.Since - (ExcusedSeconds - tally.Fire) > FightBackDecisionSeconds)
+            if (!tally.Cast && tally.Seconds > FightBackDecisionSeconds)
             {
                 // M6 14 the hovering Zefir (rule 3): no cast at it in one decision window: never a fight-back that waits on an attacker it does not hit; the next attacker, or the walk goes on. It is fought again when it catches her
                 // (attacks from melee reach), not for attacking from where it stood
+                windows.Leave(guid);
                 RunPastOutOfReach(guid, name, Vitals.RunPast.MeleeReachMetres, string.Create(CultureInfo.InvariantCulture, $"no cast at it in {FightBackDecisionSeconds:0} s of this fight-back ({planar:0.0} m off)"));
                 continue;
             }
@@ -333,10 +334,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
                         selected = guid;
                         S.Actions.QueryHealth(guid, ActionSource.Host);
                         Log($"fight-back: ring anchor 0x{guid:X8} ({name}), the fullest in reach with a line; {host.NewTarget(guid, name)}");
-                        if (!tallies.TryGetValue(guid, out tally))
-                        {
-                            tallies[guid] = tally = (S.Clock.Now, ExcusedSeconds, 0);
-                        }
+                        tally = windows.Focus(guid, S.Clock.Now - ExcusedSeconds);
                     }
                 }
 
@@ -511,7 +509,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
 
             // The walk can release Run while the body is still coasting. Never spend
             // the first ranged bolt on the line from before the stop.
-            if (projectile && tally.Casts == 0 && planar > Vitals.RunPast.MeleeReachMetres && checkedFrom is { } from)
+            if (projectile && !tally.Cast && planar > Vitals.RunPast.MeleeReachMetres && checkedFrom is { } from)
             {
                 var sample = from;
                 while (S.Clock.Now - checkedAt < 0.35)
@@ -574,7 +572,7 @@ internal sealed partial class Skirmish(ISkirmishHost host)
             }
 
             casts++;
-            tallies[guid] = tallies[guid] with { Casts = tallies[guid].Casts + 1 };
+            windows.Cast(guid);
             Casts++; // M6 14 the crowded passage: the walk's stops read each fight-back's casts and kills
             host.Counted(SkirmishTally.Cast); // M6 14 approach cost (rule 2): the crossing's casts
             Log(string.Create(CultureInfo.InvariantCulture, $"fight-back: cast {spell.Name} ({bolt}) at '{name}' 0x{guid:X8} ({metres:0.0} m): {ScriptLeg.Describe(handle)}; health {VitalWord(MageTemplate.MaxHealth)}, mana {VitalWord(MageTemplate.MaxMana)}"));

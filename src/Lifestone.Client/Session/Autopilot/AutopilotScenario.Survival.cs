@@ -476,6 +476,17 @@ public sealed partial class AutopilotScenario
         VillaStepLeft("the survival layer's leave (" + name + ")", death: false); // M6 villa
         if (_questTripActive)
         {
+            if (!callable && _questKey == Quests.MageMilestones.Blue && StartQuestKey == _questKey
+                && _context.Facts.UpperReturn?.Inside(session.State.Self) == true
+                && !Quartermaster.GrowingEquipment.BlueUnlocked(session.State)
+                && RecallReadiness.PortalRecall(session.State, _context.Facts, _context.Spells, Fighter.RecallHome.LastPortalRecallSpell).Castable)
+            {
+                // Preserve the ordinary retreat. After recovery the quest can
+                // resume from its stamps once, consuming the observed crossing.
+                callable = true;
+                (_subQuestOwed, _subQuestOwedLadder) = (_questKey, _questLadderErrand);
+                _log.Info(LogCategory, "blue: Upper Level retreat, check Portal Recall after recovery");
+            }
             if (!callable && !IsCompiledErrand(_questKey))
             {
                 SetAsideNow(_questKey, name); // decision E14: a compiled order errand is never set aside (its cut order is taken again under the same key)

@@ -32,6 +32,7 @@ public sealed class QuestMaterials
         {
             if (quest.Key == WhisperingBlade.Key)
                 foreach (var item in WhisperingBlade.Protected) map.TryAdd(item, quest.Key);
+            foreach (var item in MageMilestones.Materials(quest.Key)) map.TryAdd(item, quest.Key);
 
             foreach (var wcid in QuestResume.Uses(quest, running: quest.Key == runningKey))
             {

@@ -20,6 +20,29 @@ namespace Lifestone.Client.Tests.Session.Quartermaster;
 public sealed class CasterCleavingTests
 {
     [Fact]
+    public void A_solo_mage_resupplying_for_fire_keeps_the_bludgeon_rend_even_if_a_cantrip_claims_that_element()
+    {
+        var rig = MageOf(100, 379, Book(6, fireSeven: true));
+        var spells = Spells();
+        var judges = Wardrobe.For(rig.State).KeepJudges(GroundCatalog.Get("tusker-quarters"), spells);
+        Caster(rig, "Fire Baton", true, Wield290(Fire), new(), []);
+        var cantrip = Caster(rig, "Blunt Sceptre", false, Wield290(4), new(), []);
+        var blank = Caster(rig, "Blunt Baton", false, Wield290(4), new(), []);
+        var ints = Wield290(4);
+        ints[179] = 0x20;
+        ints[171] = 5;
+        var rend = Caster(rig, "Blunt Baton", false, ints, new() { [AppraisalIds.ElementalDamageMod] = 1.05 }, []);
+
+        var verdicts = CasterKeep.Decide(rig.State, spells, judges, Fire, 0.9, g => g == cantrip, ["fire"]);
+
+        Assert.NotNull(verdicts.Single(v => v.Guid == cantrip).KeptFor);
+        var pick = verdicts.Single(v => v.Guid == rend);
+        Assert.NotNull(pick.KeptFor);
+        Assert.True(pick.CombatPick);
+        Assert.Null(verdicts.Single(v => v.Guid == blank).KeptFor);
+    }
+
+    [Fact]
     public void The_war_term_is_what_ACE_multiplies_her_bolt_by_the_cleaving_and_the_mastery_bonus_with_the_elemental_bonus()
     {
         // tools/fight-sim.ps1 matchup 1628, with and without --wield "Minor Smoldering Atlan Wand" (2026-11-18): her fire line's VII on a Tusker Slave, mean plain hit 169.2 with the sceptre and 381.5 with the wand, x2.25.

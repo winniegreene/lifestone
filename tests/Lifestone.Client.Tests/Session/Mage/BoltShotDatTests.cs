@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Numerics;
 using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Grounds.Maps;
+using Lifestone.Client.Session.Scenarios;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Magic;
 using Lifestone.Data.Physics;
@@ -47,6 +49,57 @@ public sealed class BoltShotDatTests(DatSetFixture fixture, ITestOutputHelper ou
         var me = new ShotBody(human.Height, human.CylSpheres.Count > 0 ? human.CylSpheres[0].Radius : human.Spheres[0].Radius, human.Radius);
         var it = new ShotBody(drudge.Height * DrudgeScale, (drudge.CylSpheres.Count > 0 ? drudge.CylSpheres[0].Radius : drudge.Spheres[0].Radius) * DrudgeScale, drudge.Radius * DrudgeScale);
         return (me, it, new BoltBody(new PhysSphere(bolt.Spheres[0].Center * scale, bolt.Spheres[0].Radius * scale), bolt.Height * scale));
+    }
+
+    [RequiresDatsFact]
+    public void Crag_Pillar_has_a_War_shot_before_the_walker_stops()
+    {
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats).Build(new LandblockCoord(0, 0xC7)));
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var me = PhysicsShotCheck.BodyOf(PhysicsSetup.Load(fixture.Dats, HumanSetup, geometry)!, 1f);
+        var pillar = PackReach.BodyOf(fixture.Dats, geometry, 40137)!.Value;
+        var bolt = PhysicsShotCheck.BoltOf(fixture.Dats, geometry, 2144)!.Value;
+        var here = At(0x00C70368, 76.61f, -70.13f, 0);
+        var target = At(0x00C7037D, 90.9121f, -87.0955f, -0.001337f);
+        bool Clear(CellFrame p) => GameFightWalk.ClearLine(world, p, target) &&
+            PhysicsShotCheck.Sweep(world, p, me, target, pillar, bolt).Answer == ShotAnswer.Clear;
+
+        var step = PhysicsShotCheck.FiringStep(world, me, here, 1, null, _ => true, Clear);
+        Assert.True(step.HasValue);
+        var goal = step.Value;
+        var heading = here.GetOffset(goal);
+        Assert.InRange(heading.Length(), 1.9f, 5.01f);
+        Assert.True(Clear(goal));
+        Assert.True(Clear(new CellFrame(goal.CellId, goal.Frame with { Origin = goal.Origin - Vector3.Normalize(heading) })));
+        Assert.NotEqual(goal, PhysicsShotCheck.FiringStep(world, me, here, 1, goal, _ => true, Clear));
+    }
+
+    [RequiresDatsFact]
+    public void Crystalline_Crag_cover_blocks_Crushing_Shame_but_the_approach_has_a_firing_line()
+    {
+        // Dora's positions on the way in and after withdrawing. Both Wisps were still in 0374.
+        var world = new PhysicsWorld();
+        world.Attach(new LandblockCollisionBuilder(fixture.Dats).Build(new LandblockCoord(0, 0xC7)));
+        var geometry = new PhysicsGeometryLibrary(fixture.Dats);
+        var me = PhysicsShotCheck.BodyOf(PhysicsSetup.Load(fixture.Dats, HumanSetup, geometry)!, 1f);
+        var wisp = PackReach.BodyOf(fixture.Dats, geometry, 40134)!.Value;
+        var bolt = PhysicsShotCheck.BoltOf(fixture.Dats, geometry, 2144)!.Value;
+        var cover = At(0x00C70382, 90.55f, -134.97f, 0);
+        var approach = At(0x00C70372, 84.84f, -140.67f, 0);
+        var targets = new[] { At(0x00C70374, 81.5f, -146.9f, 0), At(0x00C70374, 83.2f, -148.8f, 0) };
+        Assert.All(targets, at => Assert.Equal(ShotAnswer.Blocked, PhysicsShotCheck.Sweep(world, cover, me, at, wisp, bolt).Answer));
+        int Visible(CellFrame from) =>
+            targets.Count(at => PhysicsShotCheck.Sweep(world, from, me, at, wisp, bolt).Answer == ShotAnswer.Clear);
+        Assert.Equal(0, Visible(approach));
+        // Two trail samples straddle the opening. Only the floor in between exposes just one Wisp.
+        var before = At(approach.CellId, 82, -143, 0);
+        var after = At(0x00C70374, 79.5f, -145.5f, 0);
+        Assert.Equal(0, Visible(before));
+        Assert.Equal(2, Visible(after));
+        var edge = PhysicsShotCheck.SampleTrail(world, me, [before, after]).First(p => Visible(p) == 1);
+        Assert.Equal(approach.CellId, edge.CellId);
+        Assert.InRange(edge.Origin.X, 81f, 81.75f);
     }
 
     [RequiresDatsFact]

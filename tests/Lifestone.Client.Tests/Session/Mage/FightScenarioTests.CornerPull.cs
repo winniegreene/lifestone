@@ -1,11 +1,46 @@
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
+using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Scenarios;
+using Lifestone.Data.Animation;
+using Lifestone.Data.World;
 using Xunit;
 
 namespace Lifestone.Client.Tests.Session.Mage;
 
 public sealed partial class FightScenarioTests
 {
+    [Fact]
+    public void Slide_respects_a_held_movement_key_even_when_the_mage_has_not_moved_yet()
+    {
+        var move = new ActionHarness().Api.Move;
+        Assert.False(move.FreeToSlide);
+        var (body, _) = J2bLieDownKit.Controller();
+        move.Bind(body, runByDefault: true);
+        Assert.True(move.FreeToSlide);
+        body.HandleCommand(MotionCommands.WalkForward, true);
+        Assert.False(move.FreeToSlide);
+        body.HandleCommand(MotionCommands.WalkForward, false);
+        Assert.True(move.FreeToSlide);
+    }
+
+    [Fact]
+    public void Slide_checks_the_whole_volley_and_ignores_outgoing_and_high_bolts()
+    {
+        var incoming = new FightScenario.IncomingBolt(1, new(0, 7, 1.3f), new(0, -15, 0), 0.73f);
+        var right = System.Numerics.Vector3.UnitX * 1.15f;
+        Assert.InRange(incoming.ClosestTime, 0.46f, 0.47f);
+        Assert.True(incoming.Intersects(default, 1.8f));
+        Assert.False(incoming.Intersects(right, 1.8f));
+        var neighbour = incoming with { Offset = incoming.Offset + right };
+        Assert.True(neighbour.Intersects(right, 1.8f));
+        Assert.False(neighbour.Intersects(-right, 1.8f));
+        Assert.False((incoming with { Offset = new(0, 7, 4) }).Intersects(default, 1.8f));
+        Assert.False((incoming with { Velocity = -incoming.Velocity }).Intersects(default, 1.8f));
+        Assert.True((incoming with { Velocity = incoming.Velocity * 3 }).Intersects(right, 1.8f));
+    }
+
     [Theory]
     [InlineData(true, 86, true)]
     [InlineData(false, 86, false)]
@@ -62,10 +97,37 @@ public sealed partial class FightScenarioTests
         Assert.False(loss.Applies(loss.Player, 90, loss.Ground, 0));
     }
 
-    private (Rig Rig, FightScenario Fight, FakeWalk Walk) ApproachCorner(FightScenario.LostRoom? loss, bool second = true,
-        bool covered = true, bool refuse = false, bool crossed = false)
+    [Fact]
+    public void CornerPull_remembers_one_lost_room_through_the_ground_hold_and_rung_change_only_this_launch()
     {
-        var r = new Rig(characterLevel: 90);
+        var loss = PreviousLoss()! with { Cell = FloorCell };
+        var options = new AutopilotOptions();
+        var now = 0.0;
+        var holds = options.ApproachHolds;
+        holds.Clock = () => now;
+        holds.GiveUp(loss.Ground.Key, "lost race", kind: GroundFailure.FightRetreat);
+        holds.RememberLostRoom(loss);
+        var next = options with { };
+        Assert.Null(new AutopilotOptions().ApproachHolds.RetryRoom());
+        now = SetAsides.CycleSeconds - 1;
+        Assert.NotNull(next.ApproachHolds.GivenUpOf(loss.Ground.Key));
+        now += 121;
+        Assert.Null(next.ApproachHolds.GivenUpOf(loss.Ground.Key));
+        var carried = Assert.IsType<FightScenario.LostRoom>(next.ApproachHolds.RetryRoom());
+        Assert.True(carried.Applies(loss.Player, loss.Level, loss.Ground, now));
+        var (_, _, walk) = ApproachCorner(carried);
+        Assert.Single(walk.Spots);
+        Assert.Null(holds.RetryRoom());
+        var unused = PreviousLoss()!;
+        holds.RememberLostRoom(unused);
+        now = unused.Until;
+        Assert.Null(holds.RetryRoom());
+    }
+
+    private (Rig Rig, FightScenario Fight, FakeWalk Walk) ApproachCorner(FightScenario.LostRoom? loss, bool second = true,
+        bool covered = true, bool refuse = false, bool crossed = false, bool keepHunting = false)
+    {
+        var r = new Rig(characterLevel: 90, fight: keepHunting ? Unending() : null);
         var enemies = crossed ? Den : FloorCell;
         var walk = new FakeWalk
         {
@@ -160,6 +222,81 @@ public sealed partial class FightScenarioTests
 
         Assert.Equal(TuskerGuid + 2, Assert.Single(r.CastTargets));
         Assert.Single(walk.Spots);
+    }
+
+    private sealed class CornerShots : IShotCheck
+    {
+        public bool Closed { get; set; }
+        public float FirstVisibleFrom { get; init; } = 92;
+
+        public ShotVerdict Check(IGameSessionView session, uint spellId, uint target) =>
+            CheckFrom(session, spellId, target, session.State.Self.Position!.Value);
+
+        public ShotVerdict CheckFrom(IGameSessionView session, uint spellId, uint target, in CellFrame caster) =>
+            !Closed && caster.Origin.X <= (target == TuskerGuid + 2 ? FirstVisibleFrom : 88)
+                ? new(ShotAnswer.Clear, "past the corner") : new(ShotAnswer.Blocked, "door frame");
+    }
+
+    [Fact]
+    public void CornerPull_after_killing_a_pursuer_checks_the_edge_before_resuming_the_tour()
+    {
+        var (r, fight, walk) = ApproachCorner(PreviousLoss()! with { Cell = FloorCell }, keepHunting: true);
+        r.R.Api.UseShots(new CornerShots { FirstVisibleFrom = 100 });
+        MovePlayer(r, Assert.Single(walk.Spots).Origin.X);
+        walk.TicksPerLeg = 1;
+        for (var i = 0; i < 80 && walk.Spots.Count < 2; i++)
+        {
+            r.Frame(fight);
+        }
+
+        Assert.Contains(TuskerGuid + 2, r.CastTargets);
+        Assert.Equal(2, walk.Spots.Count);
+        Assert.Equal(88f, walk.Spots[1].Origin.X);
+        MovePlayer(r, 88);
+        for (var i = 0; i < 15 && !r.CastTargets.Contains(TuskerGuid); i++)
+        {
+            r.Frame(fight);
+        }
+
+        Assert.Contains(TuskerGuid, r.CastTargets);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CornerPull_steps_to_one_bolt_line_and_rechecks_it_before_casting(bool closed)
+    {
+        var (r, fight, walk) = ApproachCorner(PreviousLoss()! with { Cell = FloorCell });
+        var shots = new CornerShots();
+        r.R.Api.UseShots(shots);
+        MovePlayer(r, Assert.Single(walk.Spots).Origin.X);
+        walk.ClearFromCells.Add(Den); // The coarse sight check misses a door frame.
+        walk.TicksPerLeg = 1;
+        for (var i = 0; i < 10 && walk.Spots.Count == 1; i++)
+        {
+            r.Frame(fight);
+        }
+
+        Assert.Equal(2, walk.Spots.Count);
+        Assert.Equal(92f, walk.Spots[1].Origin.X);
+        Assert.Empty(r.CastTargets);
+        shots.Closed = closed;
+        MovePlayer(r, 92);
+        for (var i = 0; i < 10 && r.CastTargets.Count == 0; i++)
+        {
+            r.Frame(fight);
+        }
+
+        if (closed)
+        {
+            Assert.Empty(r.CastTargets);
+        }
+        else
+        {
+            Assert.Equal(TuskerGuid + 2, Assert.Single(r.CastTargets));
+        }
+
+        Assert.Equal(0, fight.ShotTally.ShotsBlocked);
     }
 
     [Theory]

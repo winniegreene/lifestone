@@ -38,11 +38,21 @@ public readonly record struct ShotVerdict(ShotAnswer Answer, string Why)
 /// <summary>M6 8 L: asks, before a bolt is paid for, whether it can reach its target. Both fights ask through <see cref="Actions.ActionApi.Shots"/>.</summary>
 public interface IShotCheck
 {
+    /// <summary>Static room geometry for a quest skirmish without a hunting walker. Unknown lines stay in the threat estimate.</summary>
+    bool ClearAttackLine(in CellFrame from, in CellFrame to) => true;
+
     /// <summary>Whether the bolt of <paramref name="spellId"/> can fly from the player to <paramref name="target"/> now.</summary>
     /// <param name="session">The session.</param>
     /// <param name="spellId">The bolt's spell.</param>
     /// <param name="target">The target's guid.</param>
     ShotVerdict Check(IGameSessionView session, uint spellId, uint target);
+
+    /// <summary>Probe a proposed firing position without moving the player or changing the shot ledger.</summary>
+    ShotVerdict CheckFrom(IGameSessionView session, uint spellId, uint target, in CellFrame caster) =>
+        new(ShotAnswer.NotChecked, "no prospective shot check");
+
+    /// <summary>Include verified floor between recorded positions for narrow firing angles.</summary>
+    IEnumerable<CellFrame> FiringSpots(IGameSessionView session, IReadOnlyList<CellFrame> trail) => trail;
 
     /// <summary>
     /// M6 live packs (the owner, 2026-11-22: the maps' two rules worked out as she plays): the reach rule's world (<see cref="Grounds.Maps.PackReach"/>) on the player's own physics world with her body as it is now, or null when there is
@@ -182,7 +192,148 @@ public sealed class PhysicsShotCheck : IShotCheck
     }
 
     /// <inheritdoc />
+    public bool ClearAttackLine(in CellFrame from, in CellFrame to) =>
+        _world() is not { } world || Scenarios.GameFightWalk.ClearLine(world, in from, in to);
+
+    /// <inheritdoc />
     public ShotVerdict Check(IGameSessionView session, uint spellId, uint target)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.State.Self.Position is { } caster
+            ? CheckFrom(session, spellId, target, in caster)
+            : new(ShotAnswer.NotChecked, "a position is unknown");
+    }
+
+    /// <inheritdoc />
+    public IEnumerable<CellFrame> FiringSpots(IGameSessionView session, IReadOnlyList<CellFrame> trail) =>
+        _world() is { } world && ReachWorld(session) is { } reach ? SampleTrail(world, reach.Player, trail) : trail;
+
+    // A short sidestep, entirely on the current floor. Check the body corridor and
+    // the outbound bolt during the slide, including a small stopping margin.
+    internal bool CanSlide(IGameSessionView session, CellFrame from, Vector3 offset, uint spell, uint target)
+    {
+        return _world() is { } world && ReachWorld(session) is { Player: { PhysicsRadius: > 0 } me } &&
+            ClearStep(world, me, from, offset, id => id == from.CellId,
+                spot => CheckFrom(session, spell, target, spot).Answer == ShotAnswer.Clear) is not null;
+    }
+
+    // An obstructed ranged attacker may be visible just a step to the side. Prove a
+    // shot from the earliest arrival as well as the goal, since the walker can stop
+    // anywhere in that interval. Check each crossed cell on the same floor.
+    internal CellFrame? FiringStep(IGameSessionView session, CellFrame from, uint spell, uint target,
+        double tolerance, CellFrame? previous, Func<uint, bool> allowed, Func<CellFrame, bool> inRangeAndVisible)
+    {
+        if (_world() is not { } world || ReachWorld(session) is not { Player: { PhysicsRadius: > 0 } me })
+        {
+            return null;
+        }
+
+        return FiringStep(world, me, from, tolerance, previous, allowed, spot =>
+            inRangeAndVisible(spot) && CheckFrom(session, spell, target, spot).Answer == ShotAnswer.Clear);
+    }
+
+    internal static CellFrame? FiringStep(PhysicsWorld world, ShotBody me, CellFrame from,
+        double tolerance, CellFrame? previous, Func<uint, bool> allowed, Func<CellFrame, bool> clear)
+    {
+        ReadOnlySpan<float> radii = [2, 3.5f, 5];
+        foreach (var radius in radii)
+        {
+            if (radius <= tolerance)
+            {
+                continue;
+            }
+
+            for (var k = 0; k < 16; k++)
+            {
+                var angle = k * MathF.PI / 8;
+                var dir = new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0);
+                if (previous is { } tried && (from.GetOffset(tried) - dir * radius).Length() <= tolerance)
+                {
+                    continue;
+                }
+
+                if (ClearStep(world, me, from, dir * radius, allowed, clear, (float)tolerance) is { } goal)
+                {
+                    return goal;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static CellFrame? ClearStep(PhysicsWorld world, ShotBody me, CellFrame from, Vector3 offset,
+        Func<uint, bool> allowed, Func<CellFrame, bool> clear, float? arrival = null)
+    {
+        var lift = Vector3.UnitZ * (me.PhysicsRadius + 0.06f);
+        var head = Vector3.UnitZ * (me.Height - me.PhysicsRadius);
+        var current = from;
+        var length = offset.Length();
+        var steps = (int)Math.Ceiling(length / 0.5f);
+        for (var i = 1; i <= steps; i++)
+        {
+            var distance = length * i / steps;
+            var p = from.Origin + offset * (distance / length);
+            var bottom = world.SweepViewer(At(current.Origin + lift), At(p + lift), me.PhysicsRadius);
+            if (bottom.Blocked || !allowed(bottom.Position.CellId) ||
+                world.SweepViewer(At(current.Origin + head), At(p + head), me.PhysicsRadius).Blocked)
+            {
+                return null;
+            }
+
+            current = new CellFrame(bottom.Position.CellId, from.Frame with { Origin = p });
+            if (!world.TryGroundZ(current, me.PhysicsRadius, out var z, out _) || Math.Abs(z - p.Z) > 0.1f ||
+                (arrival is null || distance >= length - arrival) && !clear(current))
+            {
+                return null;
+            }
+        }
+
+        return current;
+        CellFrame At(Vector3 p) => new(current.CellId, from.Frame with { Origin = p });
+    }
+
+    // At the Crag one Wisp is exposed for less than a metre before a second one appears.
+    // The two-metre trail can skip that opening entirely. Never extrapolate around an unseen corner.
+    internal static IEnumerable<CellFrame> SampleTrail(PhysicsWorld world, ShotBody player, IReadOnlyList<CellFrame> trail)
+    {
+        for (var i = 0; i < trail.Count; i++)
+        {
+            var a = trail[i];
+            yield return a;
+            if (i + 1 == trail.Count || world.GetCell(a.CellId) is not { } cell)
+            {
+                continue;
+            }
+
+            var b = trail[i + 1];
+            var delta = a.GetOffset(b);
+            if (delta.Length() > 4 || Math.Abs(delta.Z) > 0.25f)
+            {
+                continue;
+            }
+
+            var steps = (int)Math.Ceiling(delta.Length() / 0.4);
+            for (var step = 1; step < steps; step++)
+            {
+                var point = a.Origin + delta * ((float)step / steps);
+                var id = cell.PointInCell(point + Vector3.UnitZ) ? a.CellId : b.CellId;
+                if (world.GetCell(id)?.PointInCell(point + Vector3.UnitZ) != true)
+                {
+                    continue;
+                }
+
+                var sample = new CellFrame(id, a.Frame with { Origin = point });
+                if (world.TryGroundZ(sample, player.PhysicsRadius, out var z, out _) && Math.Abs(z - point.Z) <= 0.1f)
+                {
+                    yield return new CellFrame(id, a.Frame with { Origin = point with { Z = z } });
+                }
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public ShotVerdict CheckFrom(IGameSessionView session, uint spellId, uint target, in CellFrame caster)
     {
         ArgumentNullException.ThrowIfNull(session);
         if (_world() is not { } world)
@@ -191,7 +342,7 @@ public sealed class PhysicsShotCheck : IShotCheck
         }
 
         var objects = session.State.Objects;
-        if (session.State.Self.Position is not { } caster || !objects.TryGet(target, out var victim) || victim.Position is not { } at)
+        if (!objects.TryGet(target, out var victim) || victim.Position is not { } at)
         {
             return new ShotVerdict(ShotAnswer.NotChecked, "a position is unknown");
         }

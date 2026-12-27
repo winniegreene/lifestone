@@ -9,9 +9,10 @@ namespace Lifestone.Client.Tests.Session.Mage;
 /// <summary>Run the same observations through both live controllers. Compare what actually goes to the action API.</summary>
 public sealed class CombatParityTests
 {
-    private static FightManaTests.Rig Rig(uint mana, uint health, bool potion = false)
+    private static FightManaTests.Rig Rig(uint mana, uint health, bool potion = false, uint lifeMagicRanks = 0)
     {
         var r = new FightManaTests.Rig(mana: mana, stamina: 200, knowsDrain: true, knowsDance: false,
+            lifeMagicRanks: lifeMagicRanks,
             healthDrinks: potion ? [(HealthDrinks.TinctureWcid, 2u)] : []) { HitsToKill = 400 };
         AutopilotF30Tests.Settle(r);
         r.Caster.HealthPerCast = 20;
@@ -49,7 +50,7 @@ public sealed class CombatParityTests
     {
         (uint Spell, uint Target) First(bool hunt)
         {
-            var r = Rig(400, health);
+            var r = Rig(400, health, lifeMagicRanks: 400);
             var targets = new List<uint>();
             for (var i = 0; i < enemies; i++)
             {

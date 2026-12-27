@@ -63,9 +63,9 @@ public sealed class GearScoreTests
         rig.Arrive(id, "Fire Sceptre", 29262, 32768, 5);
         rig.Tick();
         Assert.True(rig.State.Objects.TryGet(id, out var item));
-        var ints = new Dictionary<uint, int> { [45] = 16, [105] = 7, [158] = 2, [159] = 34, [160] = 290 };
-        var floats = new Dictionary<uint, double> { [152] = 1.03, [29] = 1.07, [144] = .05 };
-        var expected = WrenCasters.Rate(id, 29262, 16, 7, 3, 7, 5, 0);
+        var ints = new Dictionary<uint, int> { [45] = 16, [105] = 5, [158] = 2, [159] = 34, [160] = 290 };
+        var floats = new Dictionary<uint, double> { [152] = 1.04, [29] = 1.07, [144] = .05 };
+        var expected = WrenCasters.Rate(id, 29262, 16, 5, 4, 7, 5, 0);
         Assert.NotNull(expected);
         Assert.Equal(expected, WrenCasters.Read(rig.State, item, Appraised(id, ints, floats)));
         foreach (var key in new uint[] { 33, 114, 171, 179, 263 })

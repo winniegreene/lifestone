@@ -66,6 +66,18 @@ public sealed class WhisperingBladeJourneyTests
     }
 
     [Fact]
+    public void An_order_cannot_turn_into_a_permanent_faction_choice_after_reading_the_live_flags()
+    {
+        _rig = new QuestRig(level: 100);
+        _flags.Add("ShadeIronComplete");
+        var context = _rig.Context();
+        context.Facts.AllowWhisperingBladeJoin = _ => false;
+        var run = Run(context);
+        Assert.Contains("blade:faction-consent", run.FailName);
+        Assert.Empty(_rig.Travel.Requests);
+    }
+
+    [Fact]
     public void A_fresh_level_93_starts_in_the_torture_chamber_and_only_earns_induction()
     {
         foreach (var wcid in new uint[] { 43065, 42835, 28713, 28772, 28766, 28760, 42998, 28699 })
@@ -92,6 +104,7 @@ public sealed class WhisperingBladeJourneyTests
         var run = Run(context);
         Assert.True(run.QuestDone, run.FailName + " " + string.Join(" ", _rig.R.H.Log.Lines.TakeLast(8)));
         Assert.Equal(Progress(BladeStage.Heart), Assert.Single(context.QuestTimersInUse.Entries).Key);
+        Assert.Single(_rig.Travel.Requests, r => r.InteractionTarget?.Wcid == 28766);
         Assert.Single(_rig.Events, e => e.StartsWith("recipe:", StringComparison.Ordinal));
     }
 

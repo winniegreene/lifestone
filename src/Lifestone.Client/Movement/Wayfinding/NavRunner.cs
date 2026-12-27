@@ -853,6 +853,10 @@ public sealed partial class NavRunner : IDisposable
     /// </summary>
     public INavDoorFeed? Doors { get; set; }
 
+    /// <summary>When a quest is walking up to a door to act on it, leave that door to the caller.
+    /// Other doors along the way still have to be traversable.</summary>
+    public Func<NavDoor, bool>? IsDoorTarget { get; set; }
+
     /// <summary>The doors the current route crosses, in route order (empty without a feed or when it crosses none).</summary>
     public IReadOnlyList<DoorStep> DoorSteps => _doorSteps;
 
@@ -1942,6 +1946,11 @@ public sealed partial class NavRunner : IDisposable
             new LogField("stop_m", step.StopArc),
             new LogField("stop_straight_m", step.StopStraightMetres),
             new LogField("stop_rule", step.StopRule));
+        if (IsDoorTarget?.Invoke(door) == true)
+        {
+            return true;
+        }
+
         if (DoorCrossings.LockedAgainst(step, door))
         {
             EndLocked(step, door, "the route crosses", now);
@@ -2130,6 +2139,22 @@ public sealed partial class NavRunner : IDisposable
             _doorIndex++;
             ResetDoorState();
             return false;
+        }
+
+        // The lock can first become known during the walk. Never send a bare Use for
+        // the quest's own target, even if that appraisal is late or it is already open.
+        if (IsDoorTarget?.Invoke(door) == true)
+        {
+            var here = _body.Position;
+            if (here.CellId >> 16 != door.At.CellId >> 16 ||
+                Vector3.Distance(here.Origin, door.At.Origin) > Options.DoorUseReachMetres)
+            {
+                return false;
+            }
+
+            ReleaseAll();
+            End(NavRunState.Arrived, null, now);
+            return true;
         }
 
         if (_doorOpening)

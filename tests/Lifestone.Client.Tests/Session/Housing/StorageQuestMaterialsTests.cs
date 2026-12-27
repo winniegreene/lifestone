@@ -27,6 +27,26 @@ public sealed class StorageQuestMaterialsTests
 
     private static Quest WandQuest => QuestCatalog.Get(Wand);
 
+    [Fact]
+    public void Storage_leaves_a_forge_key_and_prepared_quill_in_the_pack()
+    {
+        var basement = new Basement();
+        const uint key = 0x80002500, quill = 0x80002501;
+        basement.Rig.Arrive(key, "Mana Forge Key", 38456, 0x80, 1);
+        basement.Rig.Put(key);
+        basement.Rig.Arrive(quill, "Inflictive Quill of Direction", 38750, 0x80, 1);
+        basement.Rig.Put(quill);
+        basement.Rig.Tick();
+
+        var status = basement.Run(new StorageTripStation([key, quill], back: false));
+
+        Assert.True(status == ScenarioStatus.Succeeded, basement.Dump);
+        Assert.True(basement.Rig.State.Self.Inventory.Contains(key));
+        Assert.True(basement.Rig.State.Self.Inventory.Contains(quill));
+        Assert.Empty(basement.Rig.H.Net.Of(FakeSendKind.PutItemInContainer));
+        Assert.Contains("reason=not-due:nothing-to-store", basement.Dump, StringComparison.Ordinal);
+    }
+
     private static QuestMaterials MaterialsWith(bool wandDone)
     {
         var timers = new QuestTimers("Qwinnie");

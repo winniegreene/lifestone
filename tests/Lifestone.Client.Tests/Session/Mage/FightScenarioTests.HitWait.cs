@@ -280,6 +280,7 @@ public sealed partial class FightScenarioTests
     private static (FightManaTests.Rig Rig, FightScenario Scenario) NextHitKills()
     {
         var (r, scenario, _, t) = Engaged();
+        MakeHealingDrainReliable(r);
         var health = Math.Max(6, MaxHealthOf(r) / 10);
         var extra = r.AddTusker(22);
         TuskerHealth(r, extra, 1f);
@@ -287,6 +288,12 @@ public sealed partial class FightScenarioTests
         Hit(r, scenario, health + 1, 0);
         r.Caster.SetHealth(health);
         return (r, scenario);
+    }
+
+    private static void MakeHealingDrainReliable(FightManaTests.Rig rig)
+    {
+        var skills = rig.R.H.State.Self.Qualities.Skills;
+        skills[MageTemplate.LifeMagic] = skills[MageTemplate.LifeMagic] with { Ranks = 400 };
     }
 
     [Fact]

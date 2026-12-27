@@ -504,12 +504,12 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
         var (count, mean) = CastAnswers.FreedOf(spell);
         if (count > 0)
         {
-            return new CastHands(spell, since, Math.Max(links, mean - since), string.Create(CultureInfo.InvariantCulture, $"its {count} cast(s) measured this session, {mean:0.00} s from the send to ACE's end"));
+            return new CastHands(spell, since, Math.Max(links, mean - since), string.Create(CultureInfo.InvariantCulture, $"its {count} cast(s) measured this session, {mean:0.00} s from the send to ACE's end"), cast.TargetGuid);
         }
 
         if (PlanSeconds(spell, accountName) is { } plan)
         {
-            return new CastHands(spell, since, Math.Max(links, plan - since), string.Create(CultureInfo.InvariantCulture, $"ACE's plan of it, {plan:0.00} s (the wind-up, the gesture and the return to Ready; the turn to the target not counted)"));
+            return new CastHands(spell, since, Math.Max(links, plan - since), string.Create(CultureInfo.InvariantCulture, $"ACE's plan of it, {plan:0.00} s (the wind-up, the gesture and the return to Ready; the turn to the target not counted)"), cast.TargetGuid);
         }
 
         if (_castHandsTold.Add(spell))
@@ -517,7 +517,7 @@ internal sealed partial class ActionApi : IActionApi, IDisposable
             Log.Warn(SessionLog.Category, string.Create(CultureInfo.InvariantCulture, $"TODO(race-busy-hands-unknown): the cast of spell {spell} in flight has no measured length and no plan (no SpellTable, SpellComponentTable or motion table at hand): only her drawn links, {links:0.00} s, count"));
         }
 
-        return new CastHands(spell, since, links, string.Create(CultureInfo.InvariantCulture, $"her drawn links only, {links:0.00} s: its length is not known (TODO(race-busy-hands-unknown))"));
+        return new CastHands(spell, since, links, string.Create(CultureInfo.InvariantCulture, $"her drawn links only, {links:0.00} s: its length is not known (TODO(race-busy-hands-unknown))"), cast.TargetGuid);
     }
 
     // The cast sent and not yet ended by ACE: in flight, or settled and holding the Magic lane until its UseDone. Index loops: the race reads it every pick.

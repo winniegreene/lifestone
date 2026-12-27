@@ -534,6 +534,9 @@ public sealed class JourneyFacts
     /// <summary>True (<c>--quest-exit-recall</c>): a quest's way out of a dungeon may be <c>/lifestone</c> when it is faster (<see cref="QuestExitRecallRule"/>).</summary>
     public bool QuestExitRecall { get; set; }
 
+    /// <summary>Recheck consent for the permanent faction choice after reading the character's live flags.</summary>
+    public Func<int, bool>? AllowWhisperingBladeJoin { get; set; }
+
     /// <summary>
     /// True while the buff bot's bank serves the run though his buffs may not (the option on, the level up job, the bot's town her home): past the self-buff cut-over <see cref="BuffBotOn"/> is false, and a trip whose armour
     /// set waits on a piece in his bank still stops at him for the bank alone (<see cref="BuffBotStation"/>'s bank-only stop). Null (a plain journey): no stop.
@@ -594,6 +597,8 @@ public sealed class JourneyFacts
     /// M6 item 14 (the den run): the travel lines an order adds to the learn plan, read first (<c>ScrivenerLearnPlan.LinesFor</c>): Primary Portal Tie and Primary Portal Recall while the den run is ordered, else none.
     /// </summary>
     public IReadOnlyList<string> LearnTravelLines { get; set; } = [];
+
+    internal UpperLevelReturn? UpperReturn { get; set; }
 
     // Read at the counter so a new level, changed quest setting or completed round takes effect immediately.
     internal Func<IReadOnlyList<DailySpell>>? DailySpells { get; set; }
@@ -692,7 +697,7 @@ public sealed class JourneyFacts
 
     internal void Retune(Autopilot.AutopilotTuning tuning) => _combatOptions = tuning.Apply(_combatOptions);
     internal Func<int>? LadderBoltCap { get; set; }
-    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth)>? HuntPlan { get; set; }
+    internal Func<string, (IReadOnlySet<uint>? Kinds, int? Depth, bool KillTask)>? HuntPlan { get; set; }
     internal string? CollectBeforeLeaving { get; set; }
     internal FightOptions CombatOptions
     {
