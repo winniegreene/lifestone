@@ -923,11 +923,8 @@ His capacity is 150 a point of Strength (`Player.GetEncumbranceCapacity`), and a
 with the hauberk's own alone (17,250). Other clothes from his creation, or a gem a quest gave him before the chest, add
 their own burden.
 
-**The plate stays on** (`CharacterRole.KeepsFirstArmour`). Every rule that would take a worn piece off asks one question
-first, whether it is pinned (`Wardrobe.IsPinned`), and the answer for these five is yes. Those rules weigh armour, burden
-and spells for a mage: a town trip's own wear, the outfit swap, the armour found on a hunt, a quest's wear plan and a
-sale. So he wears no better piece in their place until a judge of his own stands there (`TODO(fighter-armour-judge)`). The
-leather set a mage's town trip can buy is not for him (`CharacterRole.BuysLeatherSet`).
+**A piece of the plate goes when a better one is worn in its place** ("What he wears"). The leather set a mage's town trip
+can buy is not for him (`CharacterRole.BuysLeatherSet`).
 
 ## Where he climbs
 

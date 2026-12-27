@@ -5887,8 +5887,7 @@ town, the restorer and the spend all ask this one.
 **The pin read** (docs/instructions.md section 16, slice S7, item 3). `Wardrobe.Make` hands every judge the session's
 pins (`Wardrobe.Pins`, stated by the run at its safe points) as `SelfEquipJudge.Pinned`; `WithCaster` and `WithWear`
 copy it and `GearContext.Pinned` carries it, so the field, the town, the restorer and the caster pick read one set. A
-pinned held caster is never swapped (`JudgeCaster`, `BestCaster`); the first armour of a role that keeps it
-(`CharacterRole.KeepsFirstArmour`) counts as pinned; a pinned piece in the way is never taken off
+pinned held caster is never swapped (`JudgeCaster`, `BestCaster`); a pinned piece in the way is never taken off
 (`JudgeArmour`, `WearScore.Judge`); and a pinned ring or bracelet side counts as taken (`WearScore.Displaces`), so with
 both sides pinned the find has no location. When this section's guard holds for a pinned piece too, the guard's words
 come first and `and it is pinned (policy): never taken off` follows. The judge never puts a piece on for its pin. With

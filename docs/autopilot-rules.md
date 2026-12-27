@@ -112,8 +112,8 @@ its figures are [hazzard.md](hazzard.md).
   other weapon of that skill, and that dirk is never sold or dropped. He keeps one wand in the pack where she keeps two.
 - **He takes a better sword off a corpse, whatever it sells for,** and has it in hand before the next fight. Better is one
   that fells the creatures of his ground faster ("What his hands hold"). `found_weapons` in his settings file turns it off.
-- **His first armour is the starting chest's plate, and it stays on** ("His first armour"). The robe and the leather set are
-  hers. A better piece takes its place when a judge of his own can weigh it (`TODO(fighter-armour-judge)`).
+- **His first armour is the starting chest's plate** ("His first armour"). The robe and the leather set are hers. A piece of
+  it goes when a better one is worn in its place, and no part of him is left bare for it ("What he wears").
 - **He casts his own buffs where the bot's round ends:** the armour lines on what he wears and on the shield. Sword and
   shield go to the pack for it, only where nothing can attack him ("His own buffs"). No trip is made for tapers, scarabs or a
   scroll: a visit made for another reason buys what those buffs burn, and nothing for a bolt or for mana. The Platinum Scarab
