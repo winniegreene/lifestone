@@ -160,7 +160,15 @@ public sealed partial class AutopilotScenario
     /// is not asked.
     /// </summary>
     private WieldSpendFacts? LadderWieldFacts(Lifestone.Data.CharacterCreation.XpTableData table) =>
-        _options.LadderQuests ? WieldSpend.Goal(table, _options.RoleLadder, q => Picks().Keeps(q.Key), _options.Role, _session?.SkillTable, HerQuests, why => _log.Warn(LogCategory, "xp: wield: " + why)) : null;
+        _options.LadderQuests ? WieldSpend.Goal(table, _options.RoleLadder, q => Picks().Keeps(q.Key), _options.Role, _session?.SkillTable, HerQuests, WieldUnread) : null;
+
+    private void WieldUnread(string why)
+    {
+        if (_wieldWaitNoted.Add(why))
+        {
+            _log.Warn(LogCategory, "xp: wield: " + why);
+        }
+    }
 
     private readonly HashSet<string> _rollWaitNoted = new(StringComparer.Ordinal);
 

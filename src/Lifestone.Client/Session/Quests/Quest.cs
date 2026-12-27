@@ -569,7 +569,7 @@ public sealed record QuestWield(uint Wcid, uint Skill, uint Base)
 }
 
 /// <summary>
-/// Whom a quest is for, by what the character can do and never by a name (the file's <c>for</c>; docs/session.md section 80, "Whom a quest is for"). It says only what the steps and the ladder do not (<see cref="QuestOffer"/>).
+/// Whom a quest is for, by what the character can do and never by a name (the file's <c>for</c>; docs/session.md section 58, "Whom a quest is for"). It says only what the steps and the ladder do not (<see cref="QuestOffer"/>).
 /// </summary>
 /// <param name="Attack">The attack its hunts and its reward are made for, or null when any will do.</param>
 /// <param name="Skills">ACE's ids of the skills its reward asks for.</param>

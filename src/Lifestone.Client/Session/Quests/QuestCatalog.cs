@@ -52,6 +52,8 @@ public sealed class QuestFileException : Exception
 /// the placed object's landblock_instance guid, which ACE keeps as its world guid (<c>WorldObjectFactory.CreateNewWorldObjects</c>): the step acts on that object, never on the nearest of its class.
 /// Optional: the done's <c>reward_line</c> (true or false; true needs a fixed <c>experience</c>, <see cref="QuestDone.RewardLine"/>), a done reply's <see cref="QuestDone.Her"/>, and the quest's <c>route</c>, the route
 /// check's leg list, kept as data.
+/// Optional: the quest's <c>for</c> <c>{attack, skills, source}</c> (<see cref="QuestFor"/>: whom the quest is for; <c>attack</c>, <c>skills</c> or both), and the ladder's <c>wield</c> <c>{wcid, skill, base, level}</c>
+/// (<see cref="QuestWield"/>: <c>skill</c> with <c>base</c>, <c>level</c>, or all of them).
 /// </remarks>
 public static class QuestCatalog
 {

@@ -7,7 +7,7 @@ using Lifestone.Client.Session.Quests;
 namespace Lifestone.Client.Tests.Session.Quests;
 
 /// <summary>
-/// Which quests a character is given (docs/session.md section 80, "Whom a quest is for"): the war mage's list stands as recorded, the swordsman's leaves out what he cannot do, each with its reason, and a file's <c>for</c> says
+/// Which quests a character is given (docs/session.md section 58, "Whom a quest is for"): the war mage's list stands as recorded, the swordsman's leaves out what he cannot do, each with its reason, and a file's <c>for</c> says
 /// the rest.
 /// </summary>
 public sealed class QuestOfferTests
@@ -77,7 +77,6 @@ public sealed class QuestOfferTests
         Assert.Equal(lookups, readers.Order(StringComparer.Ordinal));
     }
 
-    /// <summary>A file with no step or ladder of its own to go by: one walk to a place.</summary>
     /// <summary>
     /// What he is given at a level: the quests of his list whose own level gate and ladder band hold it, by the levels at which that changes. The steps they are made of ask no spell, no caster and no roll of him: he goes, talks, uses,
     /// gives, picks up and fights with his sword.
@@ -130,6 +129,7 @@ public sealed class QuestOfferTests
         "126: -minor-smoldering-stone",
     ];
 
+    /// <summary>A quest's file as <see cref="ErrandCompiler"/> writes it, for a test to change.</summary>
     private static JsonObject File(string key = "tusk-female") => JsonNode.Parse(ErrandCompiler.Json(QuestCatalog.Get(key)))!.AsObject();
 
     private static Quest Read(JsonObject file, string key = "tusk-female") => QuestCatalog.Parse(key + ".json", file.ToJsonString());
@@ -159,9 +159,16 @@ public sealed class QuestOfferTests
         var wand = QuestCatalog.Get("atlan-wand");
         Assert.Equal([MageTemplate.WarMagic, MageTemplate.Alchemy], QuestOffer.SkillsOf(wand));
         Assert.Equal([MageTemplate.Lockpick], QuestOffer.SkillsOf(QuestCatalog.Get("lady-aerfalle-easy")));
+
+        // A walk that stops to heal does it by spell (QuestRun.Traps.cs).
+        var lady = QuestCatalog.Get("lady-aerfalle-easy");
+        Assert.Equal((null, "one of its walks stops for a heal by spell, and no spell is cast in the field"), WhyNot(lady with { Steps = [.. lady.Steps.Where(s => s.Kind != QuestStepKind.Recall)] }));
+        Assert.Equal((null, null), WhyNot(lady with { Steps = [.. lady.Steps.Where(s => s.Kind != QuestStepKind.Recall && s.Traps is null)] }));
+
         Assert.All(new[] { MageTemplate.Alchemy, MageTemplate.Lockpick, MageTemplate.ArcaneLore }, skill => Assert.All(new[] { CharacterRole.WarMage, CharacterRole.Fighter }, role => Assert.True(role.MayTrain(skill))));
         Assert.False(CharacterRole.WarMage.MayTrain(MageTemplate.MeleeDefense));
         Assert.True(CharacterRole.Fighter.MayTrain(MageTemplate.MeleeDefense));
+        Assert.All(new[] { CharacterRole.WarMage, CharacterRole.Fighter }, role => Assert.All(Enumerable.Range(1, 60).Select(id => (uint)id).Where(role.MayTrain), skill => Assert.NotEmpty(MageTemplate.SkillName(skill))));
     }
 
     [Theory]

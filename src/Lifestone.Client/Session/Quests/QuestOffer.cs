@@ -4,7 +4,7 @@ using Lifestone.Client.RetailUi.Panels;
 namespace Lifestone.Client.Session.Quests;
 
 /// <summary>
-/// Which quests a character is given, by what its role can do and never by its name (docs/session.md section 80, "Whom a quest is for"). What a quest asks is read from its steps, its ladder and its <c>needs_skill</c>; its
+/// Which quests a character is given, by what its role can do and never by its name (docs/session.md section 58, "Whom a quest is for"). What a quest asks is read from its steps, its ladder and its <c>needs_skill</c>; its
 /// <c>for</c> adds what those do not say. <see cref="QuestCatalog.For"/> is the one list made by this rule. Pure.
 /// </summary>
 public static class QuestOffer
@@ -83,8 +83,13 @@ public static class QuestOffer
             return $"it asks for {string.Join(" and ", lacking.Select(s => GameExaminePanel.SkillName((int)s)))}, a skill that is never trained";
         }
 
-        return !role.CastsInTheField && quest.Steps.Any(s => s.Kind == QuestStepKind.Recall)
-            ? "one of its steps is a recall by spell, and no spell is cast in the field"
+        if (role.CastsInTheField)
+        {
+            return null;
+        }
+
+        return quest.Steps.Any(s => s.Kind == QuestStepKind.Recall) ? "one of its steps is a recall by spell, and no spell is cast in the field"
+            : quest.Steps.Any(s => s.Traps?.Any(t => t.Stop == QuestTrapStop.Heal) == true) ? "one of its walks stops for a heal by spell, and no spell is cast in the field"
             : null;
     }
 }
