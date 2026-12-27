@@ -64,7 +64,7 @@ A section with several subjects is listed under each.
 - **Components and foci, stock lines, drinks and the supply audit:** 53, 72, 88, 99, 109, 131, 143, 149, 191, 194
 - **Hunting grounds: profiles, the tour, respawns, hold spots, packs:** 52, 64, 73, 110, 125, 153, 155, 156, 195, 217
 - **The ladder, its rungs and gates:** 57, 61, 100, 106, 125, 149, 194
-- **Quests and the ladder's errands:** 58, 60, 80, 81, 82, 83, 110, 115, 129, 131, 195, 200, 201, 213, 218, 222
+- **Quests, whom each is for, and the ladder's errands:** 58, 60, 80, 81, 82, 83, 110, 115, 129, 131, 195, 200, 201, 213, 218, 222
 - **The Lady Aerfalle quest (on demand: Lockpick, the Aerlinthe chain, the Keep):** 80, 217, 218
 - **The autopilot's outer loop: jobs, tasks, the checkpoint, restarts, the run's clocks:** 54, 61, 63, 87, 88, 153, 213
 - **Logs, the soak line and Godot's errors:** 44, 153
@@ -3606,6 +3606,15 @@ The sprint file allows Lodge from 10, Cave from 15 and Abode from 20. The first 
 
 **The quest's level and experience (M6 5 Q1).** A quest may name `level` `{min, max}` (min at least 1; max at least min, or null for no top) and `experience` `{amount, kind, max, percent, source}`. A `fixed` award has its amount above 0 and no max or percent (ACE AwardXP and AwardNoShareXP). A `proportional` award has its share above 0 (1.33 is 133 percent of the next level's experience), a cap (max above 0, or null) and a floor (amount, or null): ACE's AwardLevelProportionalXP, `GrantLevelProportionalXp` @95ef426d `WorldObjects/Player_Xp.cs:441-454`. `QuestExperience.At(nextLevelXp)` applies that rule (rounded, capped, then floored), without the server's xp modifiers. Both fields are null when absent; items 6 and 9 read them for the menu and the round.
 
+**Whom a quest is for** (`QuestFor`, `QuestOffer`, `QuestCatalog.For`; `QuestOfferTests`). Every file is loaded, and a character is given the quests its role can do ([hazzard.md](hazzard.md), "One engine, and the role is data"). What it can do decides, never a name.
+
+- **The key.** A file's optional `for` is `{"attack", "skills", "source"}`. `attack` is the attack its hunts are made for: `bolt` (war spells) or `swing` (a melee weapon). `skills` names the skills it is made for, as the character panel does. One of the two is there, and the source always. A file holds the key only for what its steps and its reward do not say themselves.
+- **The rule** (`QuestOffer.WhyNot`, pure). A quest is left out for a role of another attack than `for.attack`. It is left out for a role that never trains a skill it asks (`CharacterRole.MayTrain`): those of `for.skills`, the skill of `ladder.wield` and of `needs_skill`, a recipe step's, and Lockpick for an unlock step. And it is left out for a role that casts nothing in the field when it has a recall step, or a walk that stops for a heal by spell.
+- **One list.** `QuestCatalog.For(role)` holds the quests given, in the catalog's order, and `NotFor(role)` the others, each with its reason. The ladder's errands, the trophies, the kill tasks and the dailies, the finish goals, the level-up spend, the menu, the orders, the gear page's picture and the first settings file all read it. `All` is for a lookup by key, item or place: `QuestOfferTests` names the files that may read it.
+- **What is said.** The run's start names the quests left out once, with the reasons: `autopilot settings: quests left out for the swordsman, whoever asks for them: ...`. An order for one is refused: `not-offered: <key> is no quest for the swordsman: <why>`.
+
+A war mage is given every quest that is made neither for a swing nor for a skill she never trains. The swordsman's quests are in [hazzard.md](hazzard.md), "His goals".
+
 **The reads (M6 5 Q1, `QuestReads`).** `QuestReads` is pure: it reads only the `ChatLog` and a mark (`ChatLog.Total` before the act) and logs nothing. `Since(chat, mark)` gives the lines added after the mark that the log still keeps. `Replied` and `Said` are the Academy's reply read and its `; said:` fragment, lifted unchanged. `ParseReward` and `Reward` read the system line `You've earned N experience.` (ACE `Player_Xp.cs:114`; N with thousands separators, any one separator between groups of three digits), summed since the mark. `ParseKillCounter` and `KillCounters` read `You have killed N <plural>!` with ` Your task is complete!` or ` You must kill M to complete your task.` (ACE `QuestManager.cs:619-626`), optionally for one plural. `ParseGive` and `Give` read, for a named NPC, `You give <npc> <item>.` (taken), `You allow <npc> to examine your <item>.` (a Refuse emote), and the WeenieErrorWithString refusals that carry the NPC's name: 0x046A doesn't want, 0x04CE busy in an emote, 0x03EF not accepting, 0x058A cowers (ACE `Player_Inventory.cs:3400-3475`). The reward, counter and give-success lines are read only from system chat, never from an NPC's tell.
 
 **The headless Yes/No (M6 5 Q1, `QuestConfirmRule`).** `QuestConfirmRule.Decide(open, step)` decides for each open server question (`GameState.PendingConfirmations`), oldest first. Types 1 (swear allegiance) and 4 (fellowship) are never answered, even when a step names their text: they are left open and logged. A question whose text contains the active confirm step's `expect.reply` (case-sensitive) gets the step's answer. Any other question of a type ACE keeps open until the client answers (2, 3, 5, 6, 7; `GameState.ServerKeepsSlotAfterDone`) gets No. Any other type is left open. Each decision is one line, `confirm: type= text= decision=yes|no|leave why=`. This is the rule half of `TODO(m5-6-headless-confirm-reply)`, closed in item 5: the quest station's confirm step (section 80) and the autopilot's tick (section 83) wire it.
@@ -5469,7 +5478,9 @@ The last column is what the planner makes of a solid placement of the type.
   the owner's call. The doors and portals keep their own rules. Trees and
   buildings were already on the plan (section 130.1).
 
-## 131. The Atlan wand's needs are bought: the roll's Alchemy and the wield's War Magic (`RecipeSpend.Push`, `XpSpendRule.RollPush`, `WieldSpend`)
+## 131. What an errand's reward asks is bought: the roll's skill and the wield's (`RecipeSpend.Push`, `XpSpendRule.RollPush`, `WieldSpend`)
+
+One rule serves every climber, any skill and any errand of the ladder. The Atlan wand is the first errand with both needs, and the numbers here are hers.
 
 The Atlan wand's one roll is recipe 789: two Quality Pyreal Bars into a Quality Pyreal Ingot, Alchemy (38) against 150 (`SELECT id, skill, difficulty FROM
 recipe WHERE id = 789` on the world database). ACE refuses it while Alchemy is untrained (`RecipeManager.GetRecipeChance`, RecipeManager.cs:184-188 @95ef426d)
@@ -5489,6 +5500,8 @@ level-up spend reaches the wand's wield rule by then. The rule is the job file's
 46128's WieldRequirements 2 (RawSkill), WieldSkillType and WieldDifficulty (`QuestCatalogSqlTests` reads them from the pinned world SQL). ACE's RawSkill
 check reads the base skill (`Player_Inventory.cs:2141-2147`, `CreatureSkill.Base`: base attributes, InitLevel, ranks, augmentations; no buff).
 
+**What a wield rule may ask.** `ladder.wield` names the item by `wcid` and asks a base skill (`skill` with `base`), a character level (`level`), or both. The skill is bought by the errand's `from_level`, or by `level` where that comes later. A level alone buys nothing: the errand waits for it.
+
 **The errand waits for the wield (the ruling of 2026-11-26; `AutopilotScenario.ErrandWaitsForWield`).** A ladder errand whose file names a wield rule does
 not start while her base skill is under it: `autopilot quest: key=atlan-wand: the errand waits for its wield rule (m6-wand-waits-wield): base War Magic a is
 under the 290 the item it makes (46128) asks to be wielded`, once a level. The read is `ErrandWield`: her base from the SkillTable's formula
@@ -5496,15 +5509,20 @@ under the 290 the item it makes (46128) asks to be wielded`, once a level. The r
 recorded done (`LadderWieldFacts`), so a wand made under the rule had no spend working toward it; the wait closes that order of events. The finish rule
 names the wait (`waits-for-wield`, section 213).
 
-- **The goal** (`WieldSpend.Goal`): the first ladder errand with a wield that her run takes (`AutopilotScenario.LadderWieldFacts`: ladder errands on, the
-  quest allowed, not done). Its `ByLevel` is the errand's `from_level`; the path's first level is the first level of the ladder rung whose band holds it (the
-  Armory, 50); the path starts from the plan's own base there with no wield target (`SpellPlan.SharesWarBase`, 267).
+- **The goal** (`WieldSpend.Goal`): each ladder errand with a wield skill that the run takes (`AutopilotScenario.LadderWieldFacts`: ladder errands on, one of
+  the character's quests, allowed, not done). The one due first comes first and the others stand behind it (`Next`); each is bought in turn. The path's first
+  level is the first level of the ladder rung whose band holds the goal's level (`ByLevel`; the Armory, 50). The path starts from the plan's own base there
+  with no wield target (`WieldSpend.SharesBase`, 267).
+- **The skill's formula** is known without the SkillTable for a magic school and for a skill of the hands (`WieldSpend.FormulaOf`). For another skill it is the
+  table's. While that is not read, nothing is bought for the errand and the log says so once (`TODO(wield-skill-formula)`).
 - **The path** (`WieldSpend.PathAt`): nothing under the first level; a straight line by level, rounded up, to the base at `ByLevel`; the base from there on.
   At 50 to 60: 267, 270, 272, 274, 277, 279, 281, 284, 286, 288, 290.
-- **The buy** (`WieldSpend.Decide`). Where the plan's base is under the path, the cheapest base point is bought one step at a time from the plan's Focus,
-  Self and War Magic: one War Magic rank, or two ranks each of Focus and Self under the cap, whichever costs less. The three are targets before every share,
-  after the floors, the lore and the roll (the planner's `beforeShares`), so the shares that pay for them cannot pull Focus and Self under the plan's. A plan
-  still short adds War Magic ranks, up to `MaxPlans` plans. Every other share pays its part, Life Magic and Mana Conversion among them.
+- **The buy** (`WieldSpend.Decide`). Where the plan's base is under the path, the cheapest base point is bought one step at a time from what the plan gives the
+  skill and its attributes: ranks of the skill, or the fewest ranks of its attributes that give whole points, whichever costs less. That is two each of Focus and
+  Self for one point of War Magic, and three each of Strength and Coordination for two of Heavy Weapons. No attribute passes the cap. All of them are targets
+  before every share, after the floors, the lore and the roll (the planner's `beforeShares`), so the shares that pay for them cannot pull the attributes under
+  the plan's. A plan still short adds ranks of the skill, up to `MaxPlans` plans. Every other share pays its part, Life Magic and Mana Conversion among them.
+  Ranks that a floor or an earlier goal already gives a stat are paid once (`MageSpendingPlanner.Compute`): a sword and a shield both ask Strength and Coordination.
 - **The line and the raises.** Each call logs `xp: wield: atlan-wand's wield (0xB430: base War Magic 290 by level 60; the path from base 267 at level 50):
   level 56 wants base 281; the shares give 272: buy first: Focus ... -> ..., Self ... -> ..., War Magic ranks ... -> ... (base 281), before the shares`, and
   each raise under a target says `(atlan-wand's wield to base 290 by level 60, before the shares)`. The run-speed rule prices its reach after the wield's.
@@ -8931,7 +8949,7 @@ owner's two rulings are on `docs/autopilot-rules.md`, "Runs and reviews".
 
 ### 213.1 The option and the rule
 
-`--autopilot-finish=none|all|wand,villa,turn-ins` (default `none`) names the end goals a climb finishes before its
+`--autopilot-finish=none|all|wand,sword,villa,turn-ins` (default `none`) names the end goals a climb finishes before its
 level stop. `tools\climb.ps1 -Finish <list>` passes it. With `none` the level rule is as section 54 has it.
 
 `AutopilotScenario.StopDue` reads its rules in order: a stop request, the minutes, the level. Only the level waits.
@@ -8947,10 +8965,15 @@ errand or a step. The wand and the villa are part of the run: each stays open un
 
 | Goal | Done | Open | Closed undone |
 |---|---|---|---|
-| `wand`: the ladder errand `atlan-wand` | the quest is recorded done (`done-once`, `not-due`, or its band passed with the record) | every other state: due; waiting for its wield rule (`ErrandWield`, `waits-for-wield`); waiting for its roll (`ErrandRoll`); waiting for her vitae after a death in it (`waits-to-recover`, 213.4); set aside after a failure; held for the cycle; no route from where she stands; her level not yet in the band; her level under the settings file's level for it (`atlan-wand = 65`: `waits-for-level`, the level read by `AutopilotQuestPicks.WaitsForLevel`) | `out-of-reach`: the stop level is under the band's first level (`below-band`) or under the file's level (`below-file-level`), the band ends by the file's level (`band-passes-first`), or the band has passed with the quest undone (`band-passed`). `off`: the quests are off, the selection or the file never lets her run it, or the catalog holds no such errand |
+| `wand` or `sword`: the ladder errand that makes the climber's Atlan weapon | the quest is recorded done (`done-once`, `not-due`, or its band passed with the record) | every other state: due; waiting for its wield rule (`ErrandWield`, `waits-for-wield`); waiting for its roll (`ErrandRoll`); waiting for her vitae after a death in it (`waits-to-recover`, 213.4); set aside after a failure; held for the cycle; no route from where she stands; her level not yet in the band; her level under the settings file's level for it (`atlan-wand = 65`: `waits-for-level`, the level read by `AutopilotQuestPicks.WaitsForLevel`) | `out-of-reach`: the stop level is under the band's first level (`below-band`) or under the file's level (`below-file-level`), the band ends by the file's level (`band-passes-first`), or the band has passed with the quest undone (`band-passed`). `off`: the quests are off, the selection or the file never lets her run it, or it is another role's weapon or no quest of the climber's makes it (`no-quest`) |
 | `villa`: the purchase of her house | the account owns a house | every other state: the pack or the house status unread; writs, lockpick or money short, whatever the money's trend; a step or every stone cave set aside after a failure | `out-of-reach`: the stop level is under the purchase's level (`VillaBlock.MinLevel`, `below-purchase-level`). `off`: the track is off, or the money is short and the hunt does not loot (`loot-off`) |
 | `turn-ins` | no kill task's kills are complete with its talk owed | a kill task whose counter reads complete, its talk owed (`owed`; `owed-set-aside` while every one of them is set aside) | `out-of-reach`: every complete kill task is out of its quest's level band |
 
+- **The weapon is the climber's own** (`FinishRule.WeaponOf`): `wand` is a war mage's word, `sword` a swordsman's, and `all`
+  takes the climber's. The errand is found by its reward (`FinishRule.ErrandOf`): the first of the climber's quests with a
+  ladder band whose done item's name ends with "Atlan Wand" or "Atlan Sword". The other's weapon holds nothing and is named at
+  the start. `tools\climb.ps1` refuses its word by name before anything starts (`Get-ClimbFinishRefusal`,
+  `tools/lib/Climb.psm1`).
 - A goal the option does not name is `not-asked`. Outside the level up job's own loop every asked goal is `off`.
 - **A held trophy alone holds nothing.** The stop's own way home hands a held due trophy in (`QuestThen.Final`,
   section 80). The verdict names it (`trophies-at-the-stop`), and the stop's line reads it again after that way home.
@@ -9000,26 +9023,27 @@ not wait for the next town trip.
   reconnect), held its roll, or stays callable after a walk or a hunt that gained (`QuestEnded`) is the hold's again
   only after a town trip or a set-aside. One end is not held: a lost roll (`RecipeRollLost`) starts again at the
   cycle's check.
-- **The wand's roll.** While the rule reads the wand open with the reason `waits-for-roll`, each cycle's check owes a
+- **The weapon's roll.** While the rule reads the weapon open with the reason `waits-for-roll`, each cycle's check owes a
   spend (`FinishRollSpend`), so the experience earned under the hold buys the roll skill's ranks by the spend's own
-  rules (`RecipeSpend`, and the credit order's training, D136). Without it the spend runs once a level. A wand that is
+  rules (`RecipeSpend`, and the credit order's training, D136). Without it the spend runs once a level. A weapon that is
   done, out of reach, off or set aside owes none. The job's needs are read whether or not the errand is set aside
   (`LadderJobs`).
 - **A refused raise in that spend never stops the run.** A train or a raise the server refuses in the level-up's own
   spend stops the run by name (section 67). In the spend the hold owed it is the spend's failure
   (`FinishRollSpendRefused`): one WARN, and the spend is set aside for one buff cycle under the key
-  `spend:atlan-wand-roll` (213.4).
+  `spend:<the errand's key>-roll`, the wand's `spend:atlan-wand-roll` (213.4).
 - **The roll's Mastery Self is cast before the roll** (`QuestRun.RollMasteryNow`, `RollMastery`). ACE's roll reads
   the buffed skill (`RecipeManager.GetRecipeChance`, RecipeManager.cs: `playerSkill.Current`). At the roll's step,
   once the skill is trained and before it is priced, the quest station casts the strongest Mastery Self of the skill
   her book holds, from her spell bar as any cast is: check before (the level against what already stands on the
   skill), act, check after (the enchantment stands). A level that does not land is named and the next one she knows
   is tried; with none landed the roll goes on the skill as it stands. The raises then buy only what is still missing.
+  A role that casts nothing in the field casts none, and none is counted ahead of the walk (`RollMastery.AtRoll`).
   - What each level adds is the world database's (`RollMastery`'s rows, with their SELECT): Alchemy Mastery Self I
     to VI and the Incantation. The level VII spell is not in the table. A roll skill with no rows says so:
     `TODO(m6-roll-mastery-rows)`.
   - The autopilot counts it ahead of the walk (`SkillAtRoll`): the wait for the roll's floor and the level-up
-    spend's push read her skill plus what the cast will add (`RollMastery.Gain`: the level's points less what stands).
+    spend's push read her skill plus what the cast will add (`RollMastery.GainAtRoll`: the level's points less what stands).
 
 ### 213.4 A failure sets its objective aside for one buff cycle
 
@@ -10008,7 +10032,7 @@ setting keys, ground names and words are read whatever their case; an item's nam
 | | `indoor_target_band` | `off` \| `report` \| `on` (default `off`; F-0049, F-0134; `FightScenario.PickWcids` bands a dungeon's pick by the rung's `target_margin` as an outdoor ground's, `JourneyFacts.IndoorTargetBand` carries it; `report` acts as `off` and logs one `targets: indoor band (report)` line per level naming the creatures it would skip; the rung's `ladder: targets:` line names them under `report` and `on`) |
 | | `plan_cast_chance` | a whole number, 1 to 100, in percent (default `95`; F-1126, the owner 2026-12-09; the ladder's plan, the rung's bolt-line pick, the kit's element pick and the gear keeps' fallback read it: `Ladder.WithPlanCastChance`, `OwnerFigures.PlanCastChance`, `AutoKitHer.CastChance`; absent or bad reads `95`) |
 | | `wall_hits` | a whole number, 1 to 10 (default `3`; F-0782, R7): the outdoor fight's wall stay blocks a creature for `FightScenario.WallBlockSeconds` at this many wall hits on it (`OwnerFigures.WallHits`, read at each hit); absent or bad reads `3` |
-| | `finish` | `none` \| `all` \| a list of `wand`, `villa`, `turn-ins` (default `none`; F-0026, R5 + R7: the end goals the level stop waits for, section 213; `AutopilotDisplay.Switches` hands it to the run as `--autopilot-finish`, so a given `--autopilot-finish` wins and the launcher keeps passing it only when `climb.ps1 -Finish` is given; Qwinnie's template names `wand,villa`) |
+| | `finish` | `none` \| `all` \| a list of `wand` or `sword` (the character's own Atlan weapon), `villa`, `turn-ins` (default `none`; F-0026, R5 + R7: the end goals the level stop waits for, section 213; `AutopilotDisplay.Switches` hands it to the run as `--autopilot-finish`, so a given `--autopilot-finish` wins and the launcher keeps passing it only when `climb.ps1 -Finish` is given; Qwinnie's template names `wand,villa`) |
 | | `fight_back_cap` | `none` \| a whole number, 1 to 20 (default `none`; F-0325, R7): one cap on the times attackers stop a walk or a station, each fought back, before it gives up (`Skirmish.FightBackCap`, read at each ask from `OwnerFigures.FightBackCap` by the travel leg's guarded walk, the quest walk and its lane, the heal station's pre-check and the rung change's recharge); `none` keeps each place's own, `Skirmish.MaxWalkFightBacks` 8 (a walk whose distance to its goal is not read) and `Skirmish.MaxStationFightBacks` 3; absent or bad reads `none` |
 | | `trip_wait_seconds` | `none` \| a whole number, 10 (`HostileWatch.AttackQuietSeconds`, the lull itself) to 600 (default `none`; Qwinnie's template names `45`, `KeeperTripLullSeconds`, after the test character's live proof; owner, 2026-12-15): how long a trip she owes waits for a lull, with attackers on her, before she leaves by Lifestone Recall. Read at each ask, `AutopilotScenario.TripWaitLimit` from her settings. A return for bot buffs and errands waiting for it use the first expiring buff instead. She takes the next lull under two minutes and tries urgent recall under one minute. The hunt's other trips (`TripWaitsForLull`, asked by the counters' trip, the hour's, the lapsed line's and the forced trip) leave by the urgent recall (`TripUrgent`, `LeavesAtTheLimit`; the HUD's `NoLullRecall` sentence) when it is payable, otherwise she fights on, by name, and goes at the lull; the keeper's fight-back that owes a trip leaves at this figure in place of `KeeperTripLullSeconds`. `none` keeps each place's own: no limit on the hunt's trip, `KeeperTripLullSeconds` (45 s) on the fight-back; absent or bad reads `none` |
 | | `timer_to_level` | `none` \| a level, 2 to 275 (default `none`; Qwinnie's template `126`, `AutopilotSettingsFile.SprintTopLevel`; F-1116, R6): the clock since her creation under the indicators, stopped at this level (`LevelClock`, drawn by `VideoTimer`; docs/hero-video.md section 10). Read when the game starts; a given `--video-timer` wins for the run |
@@ -10117,7 +10141,7 @@ nothing in play:
   ground.
 - `[Items]`: every spell component but scarabs, scarab peas and Prismatic Tapers as `DROP` (`AutopilotComponentDrops`,
   `Session/Autopilot/component-drops.json`, 145 names: the 152 the SELECT lists less Chorizite and the six scarab peas, with the read-only SELECT that listed them in its `sources`).
-- `[Quests]` (`AutopilotSettingsFile.QuestDefaults`): every quest of the catalog but the ladder's quest rungs, in the catalog's order, at
+- `[Quests]` (`AutopilotSettingsFile.QuestDefaults`): every quest the character is given (section 58, "Whom a quest is for") but the ladder's quest rungs, in the catalog's order, at
   what `--autopilot-ladder-quests` at its default does: `auto` for a quest a rule of hers picks (`PickedByHerself`: a ladder band, or a
   hunt-until step on a ground, the trophy turn-ins), `command` for a kill task (none has run unprompted) and for an on-demand quest (the
   skill downgrades, the stones, the full Academy route), which only an order runs.
@@ -10307,6 +10331,7 @@ ladder and the command line as before.
 `AutopilotSettingsQuestsTests`). One owner answers "may this quest start?" for her own pick (`QuestTaker.Self`) and for
 an order (`QuestTaker.Order`), at her level:
 
+- A quest the character is not given is refused to both, whatever its word (`not-offered: ...`, section 58).
 - `off` refuses both (`settings:off: ...`): the menu lists it refused (`JobMenu.Judge`, token `settings:off`), and the
   dial's task (`AutopilotHostLogic.UseTask`: the menu, the chat, the MCP and desk orders, `--autopilot-task quest:KEY`),
   the start quest and a compiled quest order (`StartQuestRefusal`) refuse it by name.

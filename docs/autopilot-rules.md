@@ -1475,11 +1475,12 @@ carries, and its quests' words decide which quests she runs by herself or by an 
 - **Long runs log everything** (CLAUDE.md, "Quality").
 - **The villa and the Atlan wand are part of the run** (2026-11-23; session.md section 213). A run that names them
   (`--autopilot-finish`) gets them even when that is not efficient. Its level stop waits until the wand is done and
-  the house is hers. Neither is ever dropped for having failed or for being slow. Under the stop level's hold she
-  works them: a step that can start takes her home at the next lull, and while they wait she hunts. A kill task whose
-  kills are complete is worked the same way. A held trophy alone holds nothing: the stop's way home hands it in. Only
-  a goal the stop level puts out of reach is left undone, and the run says so at its start. A stop request and a time
-  limit stop the run as always. With no goal named the level stops it at once.
+  the house is hers. For a swordsman the Atlan Sword stands in the wand's place. Neither is ever dropped for having
+  failed or for being slow. Under the stop level's hold she works them: a step that can start takes her home at the
+  next lull, and while they wait she hunts. A kill task whose kills are complete is worked the same way. A held trophy
+  alone holds nothing: the stop's way home hands it in. Only a goal the stop level puts out of reach is left undone,
+  and the run says so at its start. A stop request and a time limit stop the run as always. With no goal named the
+  level stops it at once.
 - **A stop ends a hunt between kills** (2026-11-23; session.md section 54, "A pending stop request"). An exit, or
   any other stop request, does not wait out a hunt. A hunt for a quest's items, a kill task's or an ordered hunt is
   cut between kills: no creature on her or in her fight, the last corpse looted, her health and mana over the fight's

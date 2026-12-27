@@ -156,14 +156,12 @@ the `sword` round has 8 passes for 11 and 34 s for 50 ("His own buffs"). Item En
 IV two levels sooner: at 28 its chance is 0.83 with the mastery and 0.26 without, where III has 0.92. No armour line falls
 under 0.75 as a whole, and a blow over the hour is the same within 0.1 of a point.
 
-**What waits for a figure.**
+**What an errand of his asks is bought before the shares,** as a mage's wand is: the skill its reward asks and the skill of
+its roll ("His goals").
 
-- **His sword's own requirement.** A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT `weenie_properties_int`
-  types 158 to 160 of 46091). The shares bring it at level 62 under a round of the bot's and at 61 without one. No
-  rule buys toward it, as one does for a mage's wand, and the log says so once a session (`TODO(fighter-wield-spend)`).
-- **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
-  sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
-  (`TODO(fighter-spend-worth)`).
+**What waits for a figure** is Arcane Lore and Run past the 0.5%. A mage's rules weigh their ranks against the same
+experience in her magic. A sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
+(`TODO(fighter-spend-worth)`).
 
 The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
 names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
@@ -780,7 +778,7 @@ level 60 is stocked as a mage's is.
 
 One more thing asks for a caster in the hand and fails by name for him: lighting a piece of gear (`GearActivation`). He
 learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home. So a quest with a recall
-by spell stops there (`recall:not-known`).
+by spell is none of his ("His goals").
 
 ## His own buffs
 
@@ -1020,6 +1018,48 @@ him from 15 on. The best paid of the grounds of his lower levels that is, with t
 | 40 | the Cave: 657,000, 131 | the Lodge: 621,000, 177 |
 | 60 | the Abode: 1.05 M, 60 | the Cave: 755,000, 151 |
 
+## His goals
+
+**Which quests are his** follows from what he can do, by the rule of every climber ([session.md](session.md) section 58, "Whom
+a quest is for"). He is given 30 of the 35 quest files and the skill downgrades. `QuestOfferTests` holds the list, level by
+level. His steps are walks, talks, uses, gifts, pick-ups and fights: no spell, no roll and no lock. Two of the files are his
+ladder's first steps, the way out of the Academy and the Pathwarden chest ("Where he climbs"). The others are these:
+
+| Quest | How it starts | His levels |
+|---|---|---|
+| Nen Ai's Pet Drudge | by himself, once | 5 to 17 |
+| Worcer's Missing Heirlooms | by himself, once | 5 to 9 |
+| Lubziklan al-Luq's Stolen Goods | by himself, once | 12 to 17 |
+| The Minor Smoldering Stone | by himself, once | 75 to 125 |
+| Brighteyes's ten tusks | by himself, on the ground whose Tuskers carry the tusk | Female from 1, Male 5, Crimsonback 12, Goldenback 15, Redeemer 20, Liberator 25, Slave 30, Guard 40, Armored 50, Rampager 60 |
+| The five daily kill tasks | by himself with `daily_quests` on; his first file has it off | Massein's from 35, Rothe's 40, Zahir's 45, Aidene's 53, Oorjit's 80 |
+| The other three Minor Stones | for the villa, with `villa` on; his first file has it off | any |
+| The Four Stones of Jojii | by an order | 1 to 20 |
+| The Blood Shreth and the Tusker Guard kill tasks | by an order | from 1 |
+| Kleeoh's Waterfall Access | by an order | from 80 |
+| The Shield of Yanshi | by an order | from 100 |
+| The full Academy route, a skill downgrade | by an order | any |
+
+The words are those of the `[Quests]` section in his settings file, which can say another for each. A file he already has
+keeps its words.
+
+**Five quests are not his,** and an order for one is refused with the reason:
+
+- The Atlan Wand: its reward asks for War Magic, which he never trains.
+- Burun History, the Diamond Heart trade, Lady Aerfalle and the Repaired Shadow Stone: one of their steps is a recall by
+  spell, and he casts no spell in the field.
+
+**What a reward asks is bought.** An errand of his ladder that names the skill its reward asks makes it a goal of his
+experience ([session.md](session.md) section 131). A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT
+`weenie_properties_int` types 158 to 160 of 46091). By level 60 his own spend has 323 under the bot's `sword` round. With an
+errand from 60 that names the sword it has 326 (`WieldSpendTests`). A roll in an errand is a goal too: Alchemy is trained when
+the errand asks for it, and with the errand from 60 the chance against a difficulty of 150 is 0.93 at 62.
+
+**The level stop can wait for his sword.** `-Finish sword` on `tools\climb.ps1`, or `finish = sword` in his settings file,
+holds the stop until the errand that makes the Atlan Sword is done ([session.md](session.md) section 213). `all` names it with
+the villa and the turn-ins. `wand` is a mage's word and is refused by name. No quest file makes the sword yet, so until one
+does the run says at its start that it cannot finish it, and stops at its level.
+
 ## Starting him
 
 He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run
@@ -1055,8 +1095,7 @@ without it his settings file decides, and that names none.
   (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
 - **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
   ([commands.md](commands.md)), given in the checkout he was started from. He goes to a hunting ground by himself, and to
-  one of your choice by an order (`hunt`). No quest starts without an order: no rule says yet which quests are his.
-  Each run's log says so once, with the quests an order cannot finish (`TODO(swing-quest-offers)`).
+  one of your choice by an order (`hunt`). Which quests are his, and which of them wait for an order, is in "His goals".
 
 ### What a start refuses
 
