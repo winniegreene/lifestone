@@ -76,7 +76,7 @@ public sealed partial class AutopilotScenario
     /// </summary>
     private IReadOnlyList<GateStanding>? MoveOnGateStands()
     {
-        var ladder = _ladder ?? Grounds.LadderLoader.WarMage;
+        var ladder = _ladder ?? _options.RoleLadder;
         if (_session is not { } session || RungOwner.NamedRung(ladder, StopName) is not { } key || ladder.GateOf(key) is not { } gate || GateStandsNow() is not { } stands)
         {
             return null;

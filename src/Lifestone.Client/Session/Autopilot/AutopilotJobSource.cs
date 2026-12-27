@@ -61,7 +61,7 @@ public sealed class AutopilotJobSource : IAutopilotJobSource
     }
 
     /// <summary>
-    /// The play host's source over <paramref name="logic"/> (its task) and the session (the level, the XpTable, the clock): the catalog is <see cref="QuestCatalog.All"/> and the ladder <see cref="LadderLoader.WarMage"/>. Without a
+    /// The play host's source over <paramref name="logic"/> (its task) and the session (the level, the XpTable, the clock): the catalog is <see cref="QuestCatalog.All"/> and the ladder the role's (<see cref="AutopilotOptions.RoleLadder"/>). Without a
     /// session the level is 0 and now is <paramref name="time"/>'s (the host's).
     /// </summary>
     /// <param name="logic">The dial.</param>
@@ -83,7 +83,7 @@ public sealed class AutopilotJobSource : IAutopilotJobSource
             QuestCatalog.All,
             timers,
             () => session()?.Clock.Time.GetUtcNow() ?? time.GetUtcNow(),
-            LadderQuestKeys(LadderLoader.WarMage),
+            LadderQuestKeys(logic.Options.RoleLadder),
             log,
             () => logic.Options.GroundRules);
     }

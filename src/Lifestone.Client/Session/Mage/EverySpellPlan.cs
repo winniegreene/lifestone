@@ -38,7 +38,7 @@ public enum EverySpellTier
     /// </summary>
     Travel = 4,
 
-    /// <summary>Every other line a catalog scrivener sells (the bot's lines that are no line of her own profile among them: Sprint, Jumping Mastery).</summary>
+    /// <summary>Every other line a catalog scrivener sells (the bot's lines that are no line of the character's own profile among them: Sprint, Jumping Mastery; and a buff its role does not cast).</summary>
     Rest = 5,
 }
 
@@ -157,6 +157,9 @@ public sealed record EverySpellInput
     /// bought as her coin allows, and its pick says so (<see cref="EverySpellPlan.CoveredNote"/>).
     /// </summary>
     public Func<string, bool> Covered { get; init; } = static _ => false;
+
+    /// <summary>The character's role: a buff line its profile does not cast (<see cref="CharacterRole.Casts"/>) is in the last tier, not among its buffs.</summary>
+    public CharacterRole Role { get; init; } = CharacterRole.WarMage;
 
     /// <summary>
     /// M6 14 own buffs: her bootstrap lines, by the shop's names, in the bootstrap's order (<see cref="EverySpellPlan.BootstrapLines"/>): the <see cref="EverySpellTier.Bootstrap"/> tier, right after the gates. Empty: no such tier.
@@ -437,17 +440,20 @@ public static class EverySpellPlan
     /// </summary>
     /// <param name="catalog">The scrivener catalog.</param>
     /// <param name="incoming">The ground's incoming elements.</param>
-    public static IReadOnlyList<string> BuffLines(ScrivenerCatalog catalog, IReadOnlyList<string> incoming)
+    /// <param name="role">The role that buys them: a line its profile does not cast is left out, and the mastery it attacks with leads the catalog's self buffs. Null (the default): the war mage's, whose profile casts them all.</param>
+    public static IReadOnlyList<string> BuffLines(ScrivenerCatalog catalog, IReadOnlyList<string> incoming, CharacterRole? role = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(incoming);
+        role ??= CharacterRole.WarMage;
+        bool OfItsOwn(string line) => catalog.Stock.LineSpells(line) is not { Count: > 0 } sold || role.Casts(sold.Select(s => s.SpellId)); // a line no shop sells is never bought: left as it stands
         var buffs = ArenaProfile.Lines.Where(l => l.IsBuff).ToList();
         return [.. buffs.Where(l => ArenaProfile.RefreshGroupOf(l) == RefreshGroup.Protection).Select(l => StockLine(catalog, l))
             .Concat(catalog.Lines.Where(l => l.Kind is ScrivenerLineKind.Armor or ScrivenerLineKind.Protection or ScrivenerLineKind.ItemArmor).Select(l => StockLine(catalog, l.Name)))
             .Concat(incoming.Select(e => ProtectionOf.GetValueOrDefault(e)).OfType<string>())
             .Concat(buffs.Select(l => StockLine(catalog, l)))
-            .Concat(catalog.Lines.Where(l => l.Kind is ScrivenerLineKind.SelfBuff or ScrivenerLineKind.Recovery or ScrivenerLineKind.CasterAura).Select(l => StockLine(catalog, l.Name)))
-            .Distinct(StringComparer.Ordinal)];
+            .Concat(catalog.RoleLines.Concat(catalog.Lines).Where(l => l.Kind is ScrivenerLineKind.SelfBuff or ScrivenerLineKind.Recovery or ScrivenerLineKind.CasterAura).Select(l => StockLine(catalog, l.Name)))
+            .Distinct(StringComparer.Ordinal).Where(OfItsOwn)];
     }
 
     /// <summary>
@@ -540,7 +546,7 @@ public static class EverySpellPlan
         ArgumentNullException.ThrowIfNull(input);
         var stock = input.Catalog.Stock;
         var damage = DamageLines(input.Catalog);
-        var buffs = BuffLines(input.Catalog, input.Incoming);
+        var buffs = BuffLines(input.Catalog, input.Incoming, input.Role);
         var evals = new List<(EverySpellPick Pick, int Order, long Burden)>();
         foreach (var line in stock.LineNames)
         {
@@ -612,7 +618,7 @@ public static class EverySpellPlan
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(line);
-        var (tier, _, covered) = TierOf(input, line, DamageLines(input.Catalog), BuffLines(input.Catalog, input.Incoming));
+        var (tier, _, covered) = TierOf(input, line, DamageLines(input.Catalog), BuffLines(input.Catalog, input.Incoming, input.Role));
         return Evaluate(input, line, tier, input.Catalog.Stock.LineSpells(line), covered);
     }
 

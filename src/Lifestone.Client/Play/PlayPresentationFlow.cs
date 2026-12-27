@@ -399,17 +399,8 @@ public sealed class PlayPresentationFlow : IDisposable
             _log.Info(LogCategory, $"auto-enter: stands aside on this character list: {hold.Owner} enters the world (one owner of the entry)");
             return;
         }
-        CharacterSlot? found = null;
-        foreach (var slot in state.Characters.Entries)
-        {
-            if (string.Equals(slot.Name, wanted, StringComparison.OrdinalIgnoreCase))
-            {
-                found = slot;
-                break;
-            }
-        }
 
-        if (found is not { } character)
+        if (state.Characters.Named(wanted) is not { } character)
         {
             _log.Error(LogCategory, "--character names no character on this account, so the character list stays (the name is not repeated here)");
             return;

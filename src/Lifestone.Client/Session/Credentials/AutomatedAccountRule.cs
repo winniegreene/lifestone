@@ -50,7 +50,8 @@ public static class AutomatedAccountRule
     /// M4 P4 rfix-b (review R11): the characters an automated run may enter or create. <c>test</c> keeps its four (Smoke, Loopback, BSD Mage, Hunter);
     /// on <c>test-melee</c> and <c>test-archer</c> a run may enter only that account's one fighter (<see cref="TestAccounts.Characters"/>) and may not create any character;
     /// on <c>test-tools</c> (M4 D39, D43) a run may enter and create only Lifestone Throwaway and Lifestone Tools
-    /// (the fighter-build scenario creates it by its own path, not through this check). The refusal never repeats the account or a character name.
+    /// (the fighter-build scenario creates it by its own path, not through this check); on an account made for one character a run may enter and create only that one,
+    /// and Wren and Hazzard are entered and created on no other account. The refusal never repeats the account or the character name it was given.
     /// </summary>
     /// <param name="account">The account key of the run (null or blank means the test account).</param>
     /// <param name="enter">The character the run enters, or null for none named.</param>
@@ -60,13 +61,15 @@ public static class AutomatedAccountRule
     public static bool TryCharacters(string? account, string? enter, string? create, out string? refusal)
     {
         refusal = null;
-        if (account != TestAccounts.Wren &&
-            (string.Equals(enter, TestAccounts.WrenCharacter, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(create, TestAccounts.WrenCharacter, StringComparison.OrdinalIgnoreCase)))
+        foreach (var (home, name, away) in AtHomeOnly)
         {
-            refusal = "Wren the Blurry belongs to the wren account";
-            return false;
+            if (account != home && (string.Equals(enter, name, StringComparison.OrdinalIgnoreCase) || string.Equals(create, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                refusal = away;
+                return false;
+            }
         }
+
         if (string.IsNullOrWhiteSpace(account) || string.Equals(account, TestAccounts.Test, StringComparison.Ordinal))
         {
             // M4 D39: Lifestone Throwaway lives on test-tools (its name is unique server-wide), so the main test account neither enters nor creates it.
@@ -91,32 +94,22 @@ public static class AutomatedAccountRule
             return false;
         }
 
-        var model = string.Equals(account, TestAccounts.Qwinnie, StringComparison.Ordinal);
-        if (model && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
+        // An account made for one character: that character's own creation makes it, and nothing else is entered or made there.
+        var alone = account switch
         {
-            refusal = "an automated run on the model's own account enters and creates only Qwinnie (TestAccounts.Characters)";
+            TestAccounts.Qwinnie => "an automated run on the model's own account enters and creates only Qwinnie (TestAccounts.Characters)",
+            TestAccounts.BuffBot or TestAccounts.Wren => "an automated run on the buff bot's account enters and creates only the bot's own character (TestAccounts.Characters)",
+            TestAccounts.Dora => "an automated run on the live test character's account enters and creates only Dora (TestAccounts.Characters)",
+            TestAccounts.Hazzard => "an automated run on the swordsman's account enters and creates only Hazzard (TestAccounts.Characters)",
+            _ => null,
+        };
+        if (alone is not null && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
+        {
+            refusal = alone;
             return false;
         }
 
-        // M6 D142: the real buff bot's account holds its one character, which its own creation scenario makes; nothing else enters or is made there.
-        var bot = account is TestAccounts.BuffBot or TestAccounts.Wren;
-        if (bot && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
-        {
-            refusal = "an automated run on the buff bot's account enters and creates only the bot's own character (TestAccounts.Characters)";
-            return false;
-        }
-
-        // Dora's account holds her alone: her build scenario makes and re-makes her (docs/session.md section 219).
-        var dora = string.Equals(account, TestAccounts.Dora, StringComparison.Ordinal);
-        if (dora && ((create is not null && !own.Contains(create, StringComparer.OrdinalIgnoreCase)) || (enter is not null && !own.Contains(enter, StringComparer.OrdinalIgnoreCase))))
-        {
-            refusal = "an automated run on the live test character's account enters and creates only Dora (TestAccounts.Characters)";
-            return false;
-        }
-
-        model |= bot || dora;
-
-        if (!tools && !model && create is not null)
+        if (!tools && alone is null && create is not null)
         {
             refusal = "an automated run on a fighter test account (not the main test account) creates no character here (each holds exactly its one fighter, built by the fighter-build scenario; a new test character is the owner's decision): remove --create-character, or a login check that creates its character";
             return false;
@@ -167,11 +160,10 @@ public static class AutomatedAccountRule
 
         if (kind == Lifestone.Client.Play.LoginCheckKind.ClimberStart)
         {
-            // M6 onscreen start: the climber start deletes and re-creates the account's own climber (the climbers' journey plans name both: Winnie on test, Qwinnie on qwinnie), and nobody else, on no other account.
-            var climber = Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.Climbers.FirstOrDefault(p => string.Equals(p.Account, string.IsNullOrWhiteSpace(account) ? TestAccounts.Test : account, StringComparison.Ordinal));
-            if (climber is null)
+            // The climber start makes the account's own climber, and nobody else, on no other account.
+            if (Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAt(account) is not { } climber)
             {
-                refusal = "the climber start re-creates a climber, who lives on the main test account or on the model's own account only: give one of them";
+                refusal = $"the climber start makes a climber on that climber's own account only: give one of them ({Lifestone.Client.Session.Scenarios.Journey.JourneyPlans.ClimberAccounts})";
                 return false;
             }
 
@@ -182,6 +174,13 @@ public static class AutomatedAccountRule
             or Lifestone.Client.Play.LoginCheckKind.All;
         return TryCharacters(account, creates ? LoginCheckCharacter : null, creates ? LoginCheckCharacter : null, out refusal);
     }
+
+    /// <summary>The characters no other account may enter or make, listed or not, each with its refusal.</summary>
+    private static readonly (string Account, string Character, string Refusal)[] AtHomeOnly =
+    [
+        (TestAccounts.Wren, TestAccounts.WrenCharacter, "Wren the Blurry belongs to the wren account"),
+        (TestAccounts.Hazzard, TestAccounts.HazzardCharacter, "Hazzard belongs to the hazzard account"),
+    ];
 
     private const string LoginCheckCharacter = "Lifestone Smoke";
     private const string ThrowawayCharacter = "Lifestone Throwaway";

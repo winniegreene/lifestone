@@ -7,8 +7,8 @@ public static partial class AutopilotSettingsFile
     internal static (List<string> Live, List<string> Restart) PrepareReload(AutopilotSettings current, AutopilotSettings next,
         IReadOnlySet<string>? launchOptions = null, List<string>? notes = null)
     {
-        var before = Wanted(current, lootKeys: true);
-        var after = Wanted(next, lootKeys: true);
+        var before = Wanted(current, lootKeys: true, OptionalRows);
+        var after = Wanted(next, lootKeys: true, OptionalRows);
         var live = new List<string>();
         var restart = new List<string>();
         foreach (var pair in after.Keys.Union(before.Keys))

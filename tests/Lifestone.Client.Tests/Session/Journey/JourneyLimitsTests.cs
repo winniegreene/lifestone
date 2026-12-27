@@ -91,6 +91,26 @@ public sealed class JourneyLimitsTests
         Assert.DoesNotContain("timeout", raisedJourney.Lines[0], StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void The_wait_for_the_buff_bots_turn_is_in_no_limit()
+    {
+        var plan = new JourneyPlan("limits", "BSD Mage", "test", StationWhere.Belt, 1, [new StationSpec("den-fight", StationKinds.DenFight, StationNeeds.None, 30)]);
+        var rig = new J1JourneyRig();
+        var context = rig.Context();
+        var turn = context.Facts.BuffBotTurn = new BuffBotTurn("cache/x/turn", () => null, () => DateTime.UnixEpoch);
+        var journey = rig.Journey(plan, new LimitFactory(new J1Factory(new Dictionary<string, J1StationScript> { ["den-fight"] = new(Steps: 2000) }), JourneyLimits.FightOf(Plain)), context); // 500 s, over the limit of 390 s
+
+        var status = ScenarioStatus.Running;
+        for (var last = rig.Now; status == ScenarioStatus.Running; last = rig.Now)
+        {
+            status = rig.Run(journey, maxSeconds: 1);
+            turn.Waited(rig.Now, last);
+        }
+
+        Assert.Equal(ScenarioStatus.Succeeded, status);
+        Assert.InRange(journey.TurnWaited, 390, 510);
+    }
+
     /// <summary>A scripted factory that answers the station limit as the catalog does (from the command line's fight options).</summary>
     private sealed class LimitFactory(J1Factory inner, FightOptions fight) : IStationFactory
     {

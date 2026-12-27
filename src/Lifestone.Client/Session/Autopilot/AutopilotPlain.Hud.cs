@@ -66,6 +66,7 @@ public static partial class AutopilotPlain
             (StockRule.FloorOnly, StockCall.AtFloor) => "too few to cast",
             (StockRule.FloorOnly, _) when o.Under > 0 => string.Create(c, $"skip spells below {o.Under:N0}"),
             (StockRule.PotionsOut or StockRule.DrinksCovered, _) => "sell on next visit",
+            (StockRule.NotCast, _) => "no spell needs them yet",
             (StockRule.Carried, _) => "unavailable in her shops",
             (StockRule.Fills, _) => string.Create(c, $"hunt target {o.Keep:N0}"),
             (StockRule.SkipOnly, _) => "only buffs she can skip use them",

@@ -14,7 +14,7 @@ public enum RecoveryFix
     /// <summary>No fix of its own: the generic recovery (the recall home, then the known state).</summary>
     Generic,
 
-    /// <summary>Wield the best caster held in the packs (<see cref="HeldCaster.Rearm"/>), then retry.</summary>
+    /// <summary>Put in the hands what the role fights with (<see cref="HandsRun"/>: a war mage's best caster, a swordsman's weapon and shield), then retry.</summary>
     WieldCaster,
 
     /// <summary>Free a pack slot by the pack rules (an empty mana stone beyond the keep, <see cref="ItemManaKeeper.Shed"/>, is dropped), then retry; nothing to shed stops the run safely.</summary>
@@ -158,6 +158,7 @@ public sealed class RecoveryFixRun
 {
     private readonly RecoveryFix _fix;
     private readonly VitalsKeeper? _keeper;
+    private HandsRun? _hands;
     private ActionHandle? _pending;
     private string _what = string.Empty;
     private double _start = double.NaN;
@@ -196,7 +197,7 @@ public sealed class RecoveryFixRun
 
         return _fix switch
         {
-            RecoveryFix.WieldCaster => WieldCaster(session),
+            RecoveryFix.WieldCaster => WieldCaster(session, now),
             RecoveryFix.ShedPack => ShedPack(session),
             RecoveryFix.ManaDance => ManaDance(now),
             RecoveryFix.Wait => now - _start >= RecoveryTable.BusyWaitSeconds ? Done(string.Create(CultureInfo.InvariantCulture, $"waited {RecoveryTable.BusyWaitSeconds:0} s for the server's busy chain")) : RecoveryFixStatus.Running,
@@ -250,36 +251,17 @@ public sealed class RecoveryFixRun
         }
     }
 
-    private RecoveryFixStatus WieldCaster(IGameSessionView session)
+    private RecoveryFixStatus WieldCaster(IGameSessionView session, double now)
     {
-        var state = session.State;
-        if (_pending is null)
+        _hands ??= new HandsRun();
+        var status = _hands.Step(session, now);
+        _what = _hands.What;
+        return status switch
         {
-            if (HeldCaster.Held(state))
-            {
-                return Done("a caster is held already: nothing to wield");
-            }
-
-            // The recall's rearm (M5 7 D139 l): the self-equip's pick of the casters in the packs, else the usable one with the best war factor, else any.
-            if (HeldCaster.Rearm(state, Quartermaster.Wardrobe.For(state).RearmJudge(), out var why) is not { } caster)
-            {
-                return Fail("no caster to wield: " + why);
-            }
-
-            _what = "wield " + why;
-            var wield = new Quartermaster.WieldResult();
-            _pending = Quartermaster.Wardrobe.Send(session, new Quartermaster.WieldRequest(caster.Guid) { Name = caster.Name, Location = SelfEquipJudge.Held }, wield); // M6 16 E5e1: the one wield routine's send (its check before, the slot, the wield); the check after is this fix's own, below
-            return _pending is null ? Fail(_what + ": " + wield.Why) : RecoveryFixStatus.Running;
-        }
-
-        if (_pending.Outcome is not { } outcome)
-        {
-            return RecoveryFixStatus.Running;
-        }
-
-        return HeldCaster.Held(state)
-            ? Done(_what + ": " + Describe(outcome) + "; a caster is held now")
-            : Fail(_what + ": " + Describe(outcome) + "; the hands still hold no caster");
+            HandsStatus.Done => Done(_hands.Why),
+            HandsStatus.Failed => Fail(_hands.Why),
+            _ => RecoveryFixStatus.Running,
+        };
     }
 
     private RecoveryFixStatus ShedPack(IGameSessionView session)

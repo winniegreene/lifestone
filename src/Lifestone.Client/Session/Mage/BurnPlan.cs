@@ -287,8 +287,8 @@ public sealed class BurnPlan
             return Empty; // the climber buys no full-formula component (the owner, 2026-12-10): a school without its focus waits, so no keep is sized for it
         }
 
-        var her = BuffProfiles.For(state.Self.Name, state.Policy) ?? BuffProfiles.Climber;
-        var ladder = LadderLoader.WarMage;
+        var her = BuffProfiles.For(state.Self.Name, state.Policy) ?? state.Policy.Role.Buffs;
+        var ladder = LadderLoader.For(state.Policy.Role);
         var held = GearInventory.CountAll(state, out _);
         var q = state.Self.Qualities;
         return Read(new BurnPlanInput(

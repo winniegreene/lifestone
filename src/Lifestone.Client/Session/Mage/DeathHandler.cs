@@ -517,6 +517,7 @@ public sealed partial class DeathHandler : IDisposable
         _recall = null;
         _looter?.Abandon(why);
         _shop = null;
+        _hands = null;
         _pending = null;
         (_healCast, _tripHealing) = (null, false);
         if (_healOpen)
@@ -577,6 +578,11 @@ public sealed partial class DeathHandler : IDisposable
     /// </summary>
     private ScenarioStatus BeginRearm(IGameSessionView session, double now)
     {
+        if (session.State.Policy.Role.Attack == RoleAttack.Swing)
+        {
+            return BeginHands(now);
+        }
+
         var wielded = CombatModeGuard.Read(session.State);
         if (wielded.Caster is not null || wielded.Unknown != 0)
         {
@@ -643,6 +649,11 @@ public sealed partial class DeathHandler : IDisposable
 
     private ScenarioStatus RearmStep(IGameSessionView session, double now)
     {
+        if (_hands is { } hands)
+        {
+            return HandsStep(session, now, hands);
+        }
+
         if (_shop is { } shop)
         {
             var status = shop.Step(session, now);
@@ -782,6 +793,17 @@ public sealed partial class DeathHandler : IDisposable
 
         if (_inner is null)
         {
+            if (session.State.Policy.Role is { CastsInTheField: false } role)
+            {
+                if (!relines)
+                {
+                    Rebuffed = RebuffedPretrip = DeathLegVerdict.RebuffedSkipped;
+                    _log.Info(LogCategory, $"handler: TODO(fighter-own-buffs): {role.Title} casts nothing in the field: no rebuff of its own, the buff bot's lines stand alone; rebuffed=skipped");
+                }
+
+                return relines ? BeginFight(session, now) : Enter("heal", now);
+            }
+
             if (!_options.Rebuff || (relines && _rebuffAllUp && Rewielded == 0))
             {
                 if (!relines)
@@ -1467,7 +1489,7 @@ public sealed partial class DeathHandler : IDisposable
         }
 
         var age = now - _facts.DiedAt;
-        var rotLevel = (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
+        var rotLevel = RotLevel(session);
         var rot = DeathScenario.PlayerCorpseRotSeconds(rotLevel);
         if (double.IsNaN(age) || age >= rot)
         {
@@ -1558,6 +1580,28 @@ public sealed partial class DeathHandler : IDisposable
         return Enter("wear", now);
     }
 
+    /// <summary>The level at the death, which sets the corpse's rot time.</summary>
+    private int RotLevel(IGameSessionView session) =>
+        (_options.Facts ?? _options.Journey?.Facts)?.CorpseRotLevel ?? (session.State.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var levelNow) ? levelNow : 1);
+
+    /// <summary>The ladder whose coin rule and gates the corpse's trip is judged by, or null for a character on none.</summary>
+    private Ladder? CorpseLadder(GameState state) => _options.CorpseLadder ?? (state.Policy.PlaysLadder ? LadderLoader.For(state.Policy.Role) : null);
+
+    /// <summary>
+    /// The session time by which the trip for this death's corpse has to begin (<see cref="VitaeBurn.FetchBy"/>), or null when it holds nothing a trip goes for: no item, and less coin than <see cref="LadderCorpseCoin.MinCoin"/>. Coin counts
+    /// because it drops from level 6 on, before any item does (Player_Death.cs GetNumCoinsDropped @95ef426d).
+    /// </summary>
+    public double? FetchBy(IGameSessionView session)
+    {
+        if (!_options.RecoverCorpse || _facts.CorpseGuid == 0 || double.IsNaN(_facts.DiedAt))
+        {
+            return null;
+        }
+
+        var coin = CorpseLadder(session.State)?.CorpseCoin is { OnCorpse: true } rule && CorpseCoinRule.CoinLost(ReadDrops(session).LostLine) >= rule.MinCoin;
+        return NoneOwed(session) && !coin ? null : VitaeBurn.FetchBy(_facts.DiedAt, RotLevel(session));
+    }
+
     /// <summary>M6 7 AY: nothing is owed and no coin is fetched: the drop rule's none-needed, unless the coin rule said fetch.</summary>
     private bool NoneOwed(IGameSessionView session) => DropCheck(session).NoneNeeded && !_coinFetch;
 
@@ -1574,7 +1618,7 @@ public sealed partial class DeathHandler : IDisposable
 
         _corpseRunAsked = true;
         var state = session.State;
-        var ladder = _options.CorpseLadder ?? (state.Policy.WarLadder ? LadderLoader.WarMage : null);
+        var ladder = CorpseLadder(state);
         if (ladder is null || !state.Self.Qualities.TryGetInt(PlayerQualities.LevelProperty, out var level))
         {
             return null;
@@ -1641,7 +1685,7 @@ public sealed partial class DeathHandler : IDisposable
         var facts = _options.Facts ?? _options.Journey?.Facts;
         var costWhy = string.Empty;
         _approachLine.Times = CreatureAttackTimes.For(_options.Journey?.Dats); // M6 14 attack timing: the camps' hits at their own timing from the dats
-        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.WarMage, _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
+        var verdict = place is null ? null : ApproachCrossing.Judge(session.State, place, _approachLine, now, _options.CorpseLadder ?? LadderLoader.For(session.State.Policy.Role), _spells, _options.Journey?.Routes ?? TravelRoutes.Default, facts?.Holds.GivenUpOfBeforeCorpse(place.Key), out costWhy, CreaturePaces.For(_options.Journey?.Dats)); // M6 14 run past (D137): the corpse trip reads the crossing priced as a run past
         if (verdict is { Cost: null, Abandoned: null } && costWhy.Length > 0)
         {
             _log.Info(LogCategory, $"handler: corpse approach: the crossing's cost is not judged: {costWhy}");
@@ -1735,7 +1779,8 @@ public sealed partial class DeathHandler : IDisposable
             }
         }
 
-        return new DeathDropInput(level, retained, lost, linesRead, before, missing, Rearm == DeathRearm.None);
+        var kept = Rearm == DeathRearm.None || (state.Policy.Role.Attack == RoleAttack.Swing && (Rearm == DeathRearm.Pack || missing > 0)); // a swordsman's weapon and shield are in the worn memory: a lost one is counted there
+        return new DeathDropInput(level, retained, lost, linesRead, before, missing, kept);
     }
 
     private ScenarioStatus NoCorpse(double now, string outcome, string abort, string why)
@@ -2591,8 +2636,8 @@ public sealed partial class DeathHandler : IDisposable
         var wand = true;
         if (lines.Count == 0)
         {
-            // M6 0 F3: no kit plan to count against: the check after is the state against what the character wore before the death (the memory the restorer wore it back from) and a caster wielded again.
-            wand = CombatModeGuard.Read(session.State).Caster is not null;
+            // No kit plan to count against: the check after is the state against what the character wore before the death (the memory the restorer wore it back from) and the hands holding what the role fights with.
+            wand = RoleHands.Armed(session.State);
             foreach (var guid in _wornBefore!.Keys)
             {
                 if (_leftOnCorpse.Contains(guid))
@@ -2636,6 +2681,11 @@ public sealed partial class DeathHandler : IDisposable
         WornFields = string.Create(CultureInfo.InvariantCulture, $"gear={(wand ? "wielded" : "missing")} worn={worn}");
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: worn_restored={WornRestored} (the worn set, the free-coverage clothing, the cantrip pieces and the best caster held, M5 7 S2d)"));
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"handler: the items back: items_back={ItemsBack}, {Rewielded} wielded or worn again from the pack; {WornFields}"));
+        if (!wand && _restorer.HandsWhy is { } hands)
+        {
+            return RearmFailed("after the corpse trip " + hands);
+        }
+
         return Enter("relines", now);
     }
 

@@ -79,7 +79,7 @@ public static partial class SteerPicture
 
         w.WriteEndObject();
         w.WriteStartObject("quests");
-        foreach (var (key, first) in AutopilotSettingsFile.QuestDefaults())
+        foreach (var (key, first) in AutopilotSettingsFile.QuestDefaults(live.Rules.Policy.Role))
         {
             w.WriteString(key, settings.QuestsNow.Contains(key) ? AutopilotSettingsFile.NowWord : settings.QuestLevelsOf(key)?.ToString() ?? AutopilotSettingsFile.Word(settings.Quests.TryGetValue(key, out var use) ? use : first));
         }

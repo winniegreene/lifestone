@@ -1,0 +1,432 @@
+# Hazzard, the swordsman
+
+Hazzard is the second kind of climber: an Aluvian man with a sword and a shield, who plays by himself from level 1 as
+Qwinnie the war mage does. This page holds his design: what differs from a war mage, what his credits buy, how a swing
+works on the server, where he climbs, and how he is started and stopped. How any climber plays is
+[session.md](session.md) (its map by topic) and the standing rules are [autopilot-rules.md](autopilot-rules.md).
+
+Sources below: "SELECT" is a read-only query of the world database (`ace_world`); ACE files are under
+`ACE.Server/` at 95ef426d.
+
+## One engine, and the role is data
+
+One engine plays every climber. What differs between two kinds is `CharacterRole`
+(`src/Lifestone.Client/Session/Mage/CharacterRole.cs`), a record the character carries: `plays_as` in the settings file
+picks it, `CharacterPolicy.Role` holds it, and the session's state hands it to every rule (`state.Policy.Role`).
+
+| What | War mage (`plays_as = climber`) | Swordsman (`plays_as = fighter`) |
+|---|---|---|
+| Ladder | `war-mage.json` | `fighter.json` |
+| Attack | war bolts, a caster in hand | swings, a weapon and a shield in hand |
+| Attributes at creation | Coordination, Focus and Self 100, the rest 10 (`endurance_for_coordination` swaps two) | Strength, Coordination and Focus 100, the rest 10 |
+| Specialised at creation | War Magic, and Life Magic when the credits cover it | Melee Defense and Heavy Weapons |
+| Then, in order | Life, Item, Mana Conversion, Creature (with the buff bot) | Shield, Healing, Item, Life, Creature |
+| Experience | 55% to the four magic skills, 20% to Focus and Self, 5% each to Mana Conversion, Max Mana, Endurance, Max Health and Max Stamina | thirteen shares, his weapon skills first ("How he spends experience") |
+| Starter foci | War, Life | Item |
+| Buffs of his or her own | the climber's lines | the same, without the wand's and Mana Conversion's, and Heavy Weapon Mastery for War Magic Mastery |
+| Kept aside in the pack | war casters and a caster's great cantrips | no caster, and a fighter's great cantrips |
+| Wands held | two, one of them in the hand | one, in the pack |
+| First armour | the starting chest's robe | the starting chest's plate ("His first armour") |
+| Casts in the field | yes | not yet (`TODO(fighter-own-buffs)`, "What his hands hold") |
+| Asked of the buff bot | `all` | `sword` (`buff_bot_word` in the settings file, and `--autopilot-buff-bot-word` over it, name another round) |
+
+Three rules follow climbing a ladder, not being a mage: cheat-free, the buff bot's bank and the level up job itself
+(`CharacterPolicy.PlaysLadder`).
+
+**His panel and his chat call him she.** The sentences are written for one woman, and a role is not a gender. The word is to
+come from the gender the server sends (PropertyInt 113), in one place where a finished sentence leaves for the panel or the
+chat. Until then a man's run says so once in its log (`TODO(hud-pronouns)`).
+
+**A rule asks the role, never the name and never the mage's own ladder.** `EngineRatchetTests` counts the reads of
+`LadderLoader.WarMage` and `BuffProfiles.Climber` that are left (`WarMageNamed`,
+[automation-engine.md](automation-engine.md) section 4), and `ClimberRecordDatTests` holds what the war mage's creation,
+credits, spending and buffs come to, so a change made for the swordsman cannot move her.
+
+## What his credits buy
+
+The heritage gives 52 credits (`HeritageGroupCG`, the dats) and the levels the rest (`XpTable`'s skill credit list). Costs
+are the SkillTable's. `CharacterRoleTests` works the table out from the dats.
+
+| Level | Skill | Cost | Spent of earned |
+|---|---|---|---|
+| Creation | Melee Defense specialised | 20 | |
+| | Heavy Weapons specialised | 12 | |
+| | Shield, Healing, Item Enchantment trained | 2, 6, 8 | 48 of 52 |
+| 9 | Life Magic trained | 12 | 60 of 60 |
+| 26 | Creature Enchantment trained | 8 | 68 of 68 |
+
+- **Shield and Healing come first** because their gear is given once, with the creation: the starter pack of each trained
+  skill is `starterGear.json`'s (ACE `PlayerFactory.cs` 225-300). Shield gives the Round Shield (93), Healing the Handy
+  Healing Kit (628), Item Enchantment the Training Wand (12748) and the Foci of Artifice (15269), and Heavy Weapons, for
+  an Aluvian, the Training Dirk (12739).
+- **Item Enchantment** casts the armour and shield lines the buff bot leaves to the character.
+- **The level up job trains the last two** in this order (`SkillCreditPlan`). What the credits hold after level 26 banks:
+  Alchemy is trained only when a job needs it, as a mage's is.
+- **A creation that buys anything else is refused** before the old character is deleted (`CharacterRole.CreationRefusal`,
+  asked by `ClimberCreateScenario`): a character is re-made only by deleting it.
+
+## How he spends experience
+
+The spend is every climber's ([session.md](session.md) section 67): the floors first, then the shares, then what the
+shares leave. What is his own is data on the role: `SpendSplit.Swordsman`
+(`src/Lifestone.Client/Session/Mage/SpendSplit.cs`) and `stat_cap` in `fighter.json`. `SwordsmanSpendTests` runs it at
+every level from 2 to 126 on the dats' tables and prints his sheet.
+
+**His shares,** in percent of what the floors leave:
+
+| Share | Percent | Share | Percent |
+|---|---|---|---|
+| Heavy Weapons | 24 | Max Stamina | 3 |
+| Melee Defense | 15 | Item Enchantment | 3 |
+| Strength | 16 | Life Magic | 3 |
+| Coordination | 10 | Healing | 2 |
+| Quickness | 8 | Creature Enchantment | 1.5 |
+| Max Health | 7 | Shield | 0.5 |
+| Endurance | 7 | | |
+
+- **Most of them are a model's figures.** The log warns of them once a session (`TODO(fighter-spend-figures)`). Two
+  questions are settled by the simulator (`fight-sim matchup` on a build of his, `--build-buffs bot`, no heals):
+  - **Max Stamina pays.** At 0 stamina his Melee Defense counts as 0 (`Creature_Combat.cs` `GetEffectiveDefenseSkill`).
+    At level 20, with five Tusker Redeemers (22520) on him, 3% of his experience moved there from Melee Defense and Max
+    Health takes the fights in which he runs out from 64.0% to 0.6% and his deaths from 9.3% to 0.7%. With six it takes
+    his deaths from 92.0% to 40.3%. His experience a second while he swings stays the same.
+  - **More Strength than the limit below allows does not.** At level 20, 10% of his experience moved from Heavy Weapons to
+    Strength is 12 more Strength and 8 less attack skill: 4.6% more experience from Tusker Crimsonbacks (1627), which he
+    hits 99.9% of the time, and 0.4% more from Redeemers.
+- **What a share cannot spend goes to Heavy Weapons and Melee Defense,** the cheaper next rank first: the share of a
+  skill not trained yet, of a stat at its limit or its end, and the rest that does not pay a next rank.
+- **No attribute and not Max Health costs over 10% of the experience earned.** `aim_percent` is 10 for him and 5 for the
+  mage: it limits Max Health and Endurance, and it is what the health floor may spend on each of them.
+- **The floors are hers too:** Strength for the load he carries, base health for the ground, 2.5% of the experience
+  earned for each attribute and 0.5% for each trained skill. No share names Focus and Self, so that floor alone raises
+  them.
+- **The creation's free ranks count.** A skill trained at creation has 5 ranks that ACE books as 526 experience spent
+  (`Player_Skills.cs` 182-186). His shares split the experience earned and those ranks together, so none of what he
+  earned is kept back for them.
+
+**His own buffs come before the shares,** right after the floors for the load and for health. A buff level is used when
+it lands three times in four (`plan_buff_chance`), and ACE's chance is 0.75 at 16 points of skill over the spell's power
+(`SkillCheck.GetMagicSkillChance`). So the ranks that bring the next level there, up to IV, are bought first:
+
+- **One line speaks for its school,** since every line of a school has the same power at the same level: Impenetrability
+  for Item Enchantment, Armor Self for Life Magic, Heavy Weapon Mastery Self for Creature Enchantment.
+- **A line the buff bot casts on him asks for nothing.** No round of the bot casts on armour or a shield, so Item
+  Enchantment always asks. The `sword` round casts the other two lines; `all` and `tusker` cast Armor Self only. One
+  failed stop at the bot does not change that: a rank is never taken back, so the round counts until a whole buff cycle
+  (45 minutes) has passed without it (`BuffBotCover.CountedOn`).
+- **What stands on him counts:** the bot's Focus, Willpower and masteries where its round casts them, his own where it
+  does not and he knows them, and the 5 points an Aluvian has on every skill (`PlayerFactory.cs` 543-548).
+- **His mana must hold the cast.** No rank is bought for a level that costs more than his whole mana. Impenetrability is
+  the dear one: the server charges it by the clothing, armour and shield he wears (`Creature.CalculateManaUsage`,
+  `Creature_Magic.cs`), 20 and 4 a piece at II, 30 and 6 at III, 40 and 8 at IV (the spell table). With eight pieces on,
+  IV costs 104. No share of his names Self or Max Mana, so his whole mana is small: 51 at level 5 with the `sword` round's
+  Willpower up, 72 at 18, 106 at 31 and 194 at 126.
+- **The price is limited:** a school's ranks may have cost 30% of the experience earned for level II and 10% for each
+  level after it. These two are figures to replace, as the shares are.
+
+The level at which he has the ranks (`SwordsmanSpendTests`):
+
+| The bot's round | II | III | IV |
+|---|---|---|---|
+| `sword` | Item at 5 | Item at 18 | Item at 32, or at 26 with his own Item Enchantment Mastery up |
+| `all`, `tusker` | from creation | Item at 13 | Item at 22, Creature at 26 |
+| none | none asked | Life at 22, Creature at 26 | Creature at 37 and Life at 38, or at 27 and 40 with his own Creature lines up |
+
+With no round of the bot his whole mana is his bare Self, 14 at level 9 and 27 at 17. That holds neither Impenetrability
+II (40) nor Armor Self II (30), and by 17 his shares have brought both skills there. The log names each level that waits
+for mana (`xp: push: ... waits`).
+
+**The scrolls follow the ranks.** The learn plan ([session.md](session.md) section 68) buys the lines of his own profile,
+each level when he lands it three times in four on the skill the round leaves him. Under the `sword` round that is
+Impenetrability II at 5, III at 18 and IV at 31, and his own school masteries from 26. Heavy Weapon Mastery Self stands
+in the scrivener catalog as a line only his role learns (`role_lines`).
+
+**What waits for a figure.**
+
+- **His sword's own requirement.** A Minor Atlan Sword asks for 325 raw Heavy Weapons (SELECT `weenie_properties_int`
+  types 158 to 160 of 46091). The shares bring it at level 62 under a round of the bot's and at 61 without one. No
+  rule buys toward it, as one does for a mage's wand, and the log says so once a session (`TODO(fighter-wield-spend)`).
+- **Arcane Lore and Run past the 0.5%.** A mage's rules weigh their ranks against the same experience in her magic. A
+  sword skill has no such worth yet, so for him both rules buy nothing and say so once a session
+  (`TODO(fighter-spend-worth)`).
+- **All eight armour lines in one pass.** From level 32 on, his pass at home ends at its 900 seconds
+  (`buff_pass_wait_seconds`) with three or four of the elemental banes uncast: each line at IV asks for 104 mana or more,
+  and his whole mana is 108 there (`SwordsmanBuffPassTests` has the pass at 40). Impenetrability and Bludgeon Bane come
+  first in the pass.
+
+The same data grows a build of his offline (a build file with `plays_as` fighter, [dungeon-fit.md](dungeon-fit.md)) and
+names the skills whose great cantrips are worth keeping for him (`CantripPlan.Of`).
+
+## How he fights
+
+What the server does with a swing, which every choice below follows:
+
+- **The power bar picks the kind.** A weapon that slashes and thrusts thrusts under 0.33 of the bar and slashes from there
+  up (`WorldObject_Weapon.cs`, `ThrustThreshold` and `GetAttackType`). A weapon whose damage is slashing and piercing
+  deals the kind of the swing (`Player_Combat.cs` `GetDamageType`).
+- **The power bar scales the damage:** the bar plus 0.5 (`Player_Combat.cs` `GetPowerMod`).
+- **A creature's resistance scales it again** (SELECT `weenie_properties_float` types 64 and 65):
+
+| Creatures | Slash | Thrust |
+|---|---|---|
+| Tuskers of the Lodge, Cave, Abode, Quarters and Barracks (11, 235, 1627, 1628, 1629, 22519, 22520) | 0.5 | 1.0 |
+| Armored Tusker (11540) | 0.42 | 1.0 |
+| Drudges of the Holtburg Redoubt (7, 192, 193, 940, 1468) | 0.86 | 0.75 |
+
+So a tusker is thrust at and a drudge is slashed.
+
+**The level up job has no swing yet** (`TODO(swing-fight)`). Its fight enters the magic mode and casts war spells
+(`FightScenario`, the stage `mode-magic`), so on the ground it would fail by name and leave him there. The job therefore
+asks the fight station before the way out and before any fight of its own (`IStationFactory.Refuses`), and the run ends in
+town as `failed:fight:no-swing`. The stops before it are made: the bind, the buff bot's round and a town trip that is due.
+A run that starts in the ground, with a hostile on him or not, begins no fight and goes home first.
+
+**Two fights do not ask and are still the mage's:** the corpse trip's (`DeathScenario`) and the fight back on a walk
+(`Skirmish`). Each asks for the magic mode, which the server refuses with a weapon in the hand, and fails by name. Both get
+the swing with the job's fight, and no rule of their own before it (`TODO(swing-fight)`).
+
+## What his hands hold
+
+One rule says what a climber's hands hold while nothing is cast (`RoleHands`), and one routine puts it there and checks it
+(`HandsRun`). For a war mage it is her caster. For him it is the best one-handed weapon of his weapon skill that he may
+wield, and the best shield. The start audit, a recovery, a death, the worn restore and a town trip all run it.
+
+- **The hands are emptied first, in peace.** The server refuses a caster beside a weapon or a shield, and takes no piece
+  off by itself (`Player_Inventory.cs` `CheckWeaponCollision`).
+- **The weapon** is the one with the highest mean hit times swing speed (`WeaponJudge`). A hit is drawn evenly between the
+  least and the most (`DamageEvent.cs`). The speed is 1 / (1 - Quickness / 300 + weapon time / 150), held between 0.5 and
+  2 (`Creature.GetAnimSpeed`). The auras on him count. The creature, the strikes in a swing and the item's own spells do
+  not.
+- **The shield** is the one with the highest armour level, then the lighter one.
+- **A piece that is not read is not judged.** The log names it (`TODO(hands-unread-item)`). A piece the server refuses is
+  passed over by name and the next best goes on. A pinned piece in the hand stays there.
+- **What his hands need is never sold, dropped or salvaged** (`RoleHands.Keeps`, the pack rule `gear-hands-kept`): the best
+  weapon and the best shield he may wield, and any piece not judged yet. A refused wield, an unanswered appraisal, a pinned
+  piece in the way or a full pack leaves his hands empty, and the next try finds both still in his pack.
+- **After a death** the same two go back. Under level 35 a death takes nothing from the hands, and a bonded weapon stays at
+  any level (`Player.CalculateDeathItems`). When no weapon is left he fetches the corpse with bare hands, and they are
+  filled from what it gives back.
+
+**The Academy's two oils are used at the end of his first journey** (`OilCraft`), on the dirk and then on the wand. The
+crafts are recipes 2465 and 2470 (SELECT `recipe` with `cook_book`, source 12711): no skill, no difficulty, and the oil and
+the weapon are used up. The server refuses a craft while he is busy (`RecipeManager.cs` 45), and the last piece he lifts from
+the chest keeps him busy for 0.73 s. So the use waits for that, and a busy answer gets one more. A craft that fails is named,
+and he goes on with the dirk he has. A mage's oil is used on her first town trip.
+
+| Weapon | A hit | Weapon time | Swing speed at Quickness 10 | Mean hit times speed |
+|---|---|---|---|---|
+| Training Dirk (12739) | 5 to 10 | 25 | 0.88 | 6.6 |
+| Academy Dirk (12750) | 9 to 18 | 15 | 0.94 | 12.7 |
+
+The hits and times are SELECTs of `weenie_properties_int` types 44 and 49 and `weenie_properties_float` type 22. The
+Academy Dirk also adds 3% to his attack and his defense (types 62 and 29) and is bonded.
+
+**One wand stays in the pack** (`CharacterRole.CastersWanted`), for the buffs he is to cast himself. He does not cast them
+yet: the magic mode asks for a caster in the hand, and no rule puts the dirk and the shield away for one
+(`TODO(fighter-own-buffs)`). `CharacterRole.CastsInTheField` is the one switch. While it is off:
+
+- his own buff pass is passed over, the log says so once a visit, and the buff bot's lines stand alone;
+- no trip is made for tapers, scarabs, mana potions or a scroll. A visit made for another reason still buys the scrolls.
+  The Platinum Scarab the bot asks for from level 60 is stocked as a mage's is.
+
+Two more things ask for a caster in the hand and fail by name for him: a quest's own fights, and lighting a piece of gear.
+He learns no recall (`ScrivenerLearnPlan.LinesFor`): one in the book would be tried on every way home.
+
+## His first armour
+
+The starting chest in Holtburg gives plate or a robe. A mage takes the robe. His role names the plate
+(`CharacterRole.ArmourBlock`, the block `armour_plate_off` of `quests/pathwarden.json`):
+
+| Piece | Armour level | Burden | Its own spells beside Impenetrability II |
+|---|---|---|---|
+| Plate Hauberk (33597) | 120 | 2,500 | Strength II |
+| Plate Leggings (33601) | 120 | 2,000 | Endurance II |
+| Helm (33607) | 120 | 600 | Focus II, Willpower II |
+| Gauntlets (33606) | 120 | 900 | Coordination II |
+| Sollerets (33605) | 120 | 540 | Quickness II |
+
+The robe (40439) has armour level 50 and burden 200. The figures are SELECTs of `weenie_properties_int` types 28 and 5 and
+of `weenie_properties_spell_book`. Every piece is bonded and asks for no skill or level.
+
+**The buff bot's round comes before the chest** (`PathwardenStation`), as it does for any set of armour. Then the coat and
+the boots he was made with are dropped, and the pieces are lifted and put on in the table's order. `JourneyResumeTests`
+holds what he carries at each step, with his whole starter pack on him:
+
+| After | Burden |
+|---|---|
+| the coat and the boots are dropped | 1,632 |
+| the hauberk | 4,132 |
+| the leggings | 6,132 |
+| the helm | 6,732 |
+| the gauntlets | 7,632 |
+| the sollerets | 8,172 |
+| the trinket (41513) | 8,232 |
+| the Great Mana Charge (4616) | 8,282 |
+
+His capacity is 150 a point of Strength (`Player.GetEncumbranceCapacity`), and a load under it does not slow him
+(`EncumbranceSystem.GetBurdenMod`). In the plate he is at 39% of it with the bot's Strength line on him (21,000) and at 48%
+with the hauberk's own alone (17,250). Other clothes from his creation, or a gem a quest gave him before the chest, add
+their own burden.
+
+**The plate stays on** (`CharacterRole.KeepsFirstArmour`). Every rule that would take a worn piece off asks one question
+first, whether it is pinned (`Wardrobe.IsPinned`), and the answer for these five is yes. Those rules weigh armour, burden
+and spells for a mage: a town trip's own wear, the outfit swap, the armour found on a hunt, a quest's wear plan and a
+sale. So he wears no better piece in their place until a judge of his own stands there (`TODO(fighter-armour-judge)`). The
+leather set a mage's town trip can buy is not for him (`CharacterRole.BuysLeatherSet`).
+
+## Where he climbs
+
+His ladder is `src/Lifestone.Client/Session/Grounds/ladder/fighter.json`. A band starts no lower than every portal on the
+way admits him, the entry's included; `LadderTests` walks each level of each band through the travel file. The levels are
+the portals' `MinLevel` (SELECT `weenie_properties_int` type 86).
+
+| Levels | Ground | What sets the first level |
+|---|---|---|
+| 1 to 4 | the Training Academy and the Pathwarden chest | character creation |
+| 5 to 9 | the Holtburg Redoubt | the Academy ends at 5. The entry 4935, on foot from Holtburg, admits 1 to 20 |
+| 10 to 11 | Tusker Lodge | the Town Network's portal to Oolutanga's Refuge (43002) admits from 10; the entry 22688 from 5 |
+| 12 to 19 | Tusker Cave | the entry 22665 admits from 12 |
+| 20 to 39 | Tusker Abode | the entry 22654 admits from 20 |
+| 40 on | Tusker Barracks | the entry 22661 admits from 40 |
+
+The simulator chose them: `tools\fight-sim.ps1 rank`, on Hazzard grown to each level with the bot's round, his plate and the
+weapon of that level. Each cell is the experience an hour of swinging alone, with no walk and no rest, and how often the
+ground's usual pack kills him with no heal counted.
+
+| Ground, pack | 20 | 30 | 40 | 60 |
+|---|---|---|---|---|
+| Tusker Abode, 4.5 | 3.92 M, 4.4% | 8.09 M, 0% | 9.52 M, 0% | 11.43 M, 0% |
+| Tusker Habitat, 5.7 | 3.10 M, 90.2% | 7.34 M, 0% | 8.99 M, 0% | 10.95 M, 0% |
+| Tusker Quarters, 5.4 | 2.21 M, 100% | 7.24 M, 0% | 9.99 M, 0% | 12.45 M, 0% |
+| Tusker Barracks, 10.3 | shut | shut | 13.20 M, 0% | 17.45 M, 0% |
+| Tusker Holding, 10.9 | shut | shut | shut | 17.45 M, 0.2% |
+| Tusker Armory, 9.4 | shut | shut | shut | 8.85 M, 97.3% |
+
+- **The Habitat and the Quarters are no steps of their own.** The Abode pays more than the Habitat at every level, and more
+  than the Quarters at 30. The Quarters' 5% at 40 come when the Barracks open. They are the Barracks' alternate.
+- **The Armory is not for him.** One Armored Tusker takes him 33.1 s at level 60, and its usual pack is 9.4.
+- **Matron Hive North** (landblock 0x6347, from 60) ranks above the Barracks: 22.59 M an hour and 0%. It has no ground
+  profile yet: `TODO(fighter-matron-hive)`.
+
+Each rung's `move_on` figures, and the level each was taken at, are in the rung's own source line (`sources.move_on` in the
+file).
+
+## Starting him
+
+He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run
+on any other account can do neither (`AutomatedAccountRule`). The account is added once, with the setup script of the
+checkout that runs the backend ([development.md](development.md), "Adding an account"). The backend is up before any
+start: `tools\climb.ps1` refuses without it and never starts it.
+
+```powershell
+pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow             # make him, play his first journey, then the level up job
+pwsh -File tools\climb.ps1 -Climber Hazzard -SkipCreate            # go on with the level up job
+pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -Resume     # finish a first journey that was cut short, then the level up job
+pwsh -File tools\climb.ps1 -Climber Hazzard -OneWindow -Recreate   # delete him and make him again
+```
+
+`-PlanOnly` on any of them prints what it would run and starts nothing. `-TargetLevel` names the level the run ends at;
+without it his settings file decides, and that names none.
+
+- **His window** stands off the desktop, so he can play beside another game.
+- **Beside another climber** he takes his turn at the buff bot, which serves one character at a time:
+  `-GameOption '--autopilot-buff-bot-turn-file=cache/<file>'`. A visit then asks the bot for nothing until that file has been
+  written within the last minute, by whoever watches the other climber finish a round. Each ask looks at the file anew: the
+  credit word, the fee, the round's word, and that word told again after a line that did not land, no answer or a walk back.
+  A wait lasts up to 75 minutes and then ends the visit by name (`no-turn`). After a death whose corpse holds an item, or
+  coin enough for a trip, it ends 30 minutes before the corpse rots (`DeathHandler.FetchBy`), and the corpse is fetched
+  without the round. It counts in no limit of a station or of the first journey (`BuffBotTurn`). A run with `-Minutes`
+  counts it, and its hard stop allows the first journey 2,400 s: give it `-HeadlessTimeoutSeconds 6900`. Only the game's
+  window waits, so the script takes the option with `-OneWindow` or `-SkipCreate` and refuses it for a start whose first
+  journey plays without one. A way out that asks the bot for a portal (`koji_portals`, off in his settings) does not wait.
+- **His settings file** is `Autopilot-Hazzard.ini` in the climb's own user data. The first start copies it from
+  `tools/templates/Autopilot-Hazzard.ini`. Later starts keep the file he has; `-Recreate` renames a changed one aside and
+  copies the template again, once the script has nothing left to refuse. The whole run is played by it, his first journey
+  included (`JourneyPlan.FirstJourneyUnderPolicy`). A line the file leaves out has his value, not the war mage's
+  (`AutopilotSettingsFile.SwordsmanValues`): a missing bank line never makes him bank with the buff bot.
+- **His desk** is `cache/avatar/hazzard`, and it takes orders: `pwsh -File tools\order.ps1 -Run hazzard <order>`
+  ([commands.md](commands.md)), given in the checkout he was started from. The ground rating prices war bolts and no
+  swing (`KindRating`), so only an order (`hunt`) names him a hunting ground, and until the job has a swing that order ends
+  the run in town ("How he fights"). No quest starts without an order either: a quest's fight does not swing yet, and each
+  run's log says so once (`TODO(swing-quest-fights)`).
+
+### What a start refuses
+
+A climber's row says which word its settings file must say (`JourneyPlan.PlaysAs`) and whether a start keeps the living
+character (`JourneyPlan.KeepsLiving`). His is kept, and Winnie's and Qwinnie's are not. `ClimberStartRule` holds the
+refusals of the game and of the headless host.
+
+| Start | Refused when |
+|---|---|
+| any | a run of his that `climb.ps1` started has not ended ("One run at a time", below) |
+| any | the settings file he would play by, his own or the one `-Settings` names, does not say `plays_as = fighter`: any other makes and plays a mage |
+| the first one | he lives. The text names the three ways on |
+| the first one or `-Recreate` | the account has no free character slot. He is not deleted then, since nobody could be made |
+| `-Resume` | nobody lives, he stands in a state it cannot go on from (below), or `-OneWindow` is not given |
+| two of `-SkipCreate`, `-Resume` and `-Recreate` | always |
+| `-Resume` or `-Recreate` for Winnie or Qwinnie | always: every start makes them again |
+
+The settings file is read before anything signs in: by `climb.ps1`, by the window
+(`ClimberStartRunner.RefusalBeforeSignIn`) and by the headless host. The level up job asks the same of the file it plays
+by (`AutopilotHostLogic.PolicyRefusal`). Whether he lives is read from the character list, so that refusal comes after
+the login and before anybody is selected, deleted, made or entered.
+
+### One run at a time
+
+The server keeps one session an account (`account_login_boots_in_use`, `AuthenticationHandler.AccountSelectCallback`). A
+second sign-in ends the session that is there and is itself sent away. So a start beside his live run would throw that
+run off, even a start the game then refuses because he lives.
+
+`climb.ps1` holds a lock for the account from before its first process to its own end: `climbers/hazzard.lock` in the
+backend's runtime folder, which every checkout shares. A second start is refused by name before anything signs in, and
+the text says where the first one logs, its process and the file that ends it. The system frees the lock with the
+process. Winnie's and Qwinnie's starts hold theirs the same way.
+
+Two things hold no lock, and a start beside them throws them off: a game that outlives a killed launcher, and a session
+started with `tools\play.ps1`.
+
+### Finishing a first journey
+
+`-Resume` enters him where he stands. It waits for every object his lists name, and checks his attributes, his skills and
+that he has spent no experience. Then each part of the first journey says from the state alone what is left of it
+(`JourneyResume`). A part that is done is passed over, with a line that says so.
+
+| He stands | What is played |
+|---|---|
+| in the Academy | what is left of its skip, then the Pathwarden chest |
+| in Holtburg with the Pathwarden token | the chest from its start |
+| in Holtburg with the chest's key | the chest from its unlock |
+| in Holtburg with the trinket and no key | what he took is worn and the quest is closed. A piece still in the chest is lost, and a warning names it |
+
+Any other state is refused by name, and he stays as he is:
+
+- he stands in another place, or in another copy of the Academy past its first room;
+- he is in Holtburg with neither token, key nor trinket;
+- he gave the Academy's Exit Token back and the way out never came: Jonathan gives it once;
+- he has spent experience or trained a skill, so the level up job has had him: `-SkipCreate` goes on;
+- an object his lists name does not arrive, or the lists cannot be read.
+
+### Stopping him
+
+```powershell
+New-Item cache\avatar\hazzard\stop
+```
+
+The level up job looks for the file every 5 s (`StopFileWatch.PollSeconds`). He recalls home, then the game logs off and
+quits. Delete the file before the next start, which is refused while it is there.
+
+Nothing reads the file before the level up job begins: written earlier, it ends the run there. A run that ends during the
+first journey is gone on with by `-Resume`.
+
+### What a re-creation leaves behind
+
+The old copy stays on the account, pending deletion. The server mod purges the old copies of the names it lists, and his
+is not one: it answers `own-character`, and the start goes on with a warning. The server drops the copy by itself:
+
+- `CharacterHandler.CharacterDelete` stamps it with now plus `char_delete_time`, 3600 s;
+- `Session.CheckCharactersForDeletion` removes it at the account's first login or log off after that time;
+- until then it holds one of the account's 11 character slots (`max_chars_per_account`), since `GameMessageCharacterList`
+  lists it. His name is free at once (`ShardDatabase.IsCharacterNameAvailable`). Of the two on the list, the living one is
+  entered, clicked and gone on with (`CharacterListState.Named`).
+
+Both figures are SELECTs of `ace_shard.config_properties_long`.

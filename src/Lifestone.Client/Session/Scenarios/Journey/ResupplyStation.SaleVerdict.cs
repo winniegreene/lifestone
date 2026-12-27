@@ -212,6 +212,13 @@ public sealed partial class ResupplyRun
             case SaleStep.Unsellable:
                 notOffered[answer.Detail!] = notOffered.GetValueOrDefault(answer.Detail!) + 1; // M6 2 d: never offered, counted by reason
                 break;
+            case SaleStep.Hands:
+                if (_ruleLogged.Add(guid))
+                {
+                    Log($"sale: '{o.Name}' 0x{guid:X8} is kept for the hands ({answer.Detail}): not offered"); // no sale memory: a better one takes its place
+                }
+
+                break;
             case SaleStep.Salvage:
                 if (_ruleLogged.Add(guid))
                 {

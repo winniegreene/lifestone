@@ -157,6 +157,35 @@ public sealed class AutomatedAccountRuleTests
     }
 
     [Fact]
+    public void Hazzard_is_entered_and_created_on_his_own_account_and_nobody_else_is_there()
+    {
+        const string His = TestAccounts.Hazzard;
+        Assert.True(AutomatedAccountRule.TryApply(SessionOptions.Parse(["--account=hazzard"]), automated: true, out var applied, out _));
+        Assert.Equal(His, applied.Account);
+        foreach (var (enter, create) in new (string?, string?)[] { ("Hazzard", null), (null, "Hazzard"), ("HAZZARD", "hazzard"), (null, null) })
+        {
+            Assert.True(AutomatedAccountRule.TryCharacters(His, enter, create, out var none), $"{enter}/{create}");
+            Assert.Null(none);
+        }
+
+        // Every other character of the list, and a name on no list.
+        foreach (var other in TestAccounts.Characters.Where(a => a.Key != His).SelectMany(a => a.Value).Append("Somebody Else"))
+        {
+            Assert.False(AutomatedAccountRule.TryCharacters(His, other, null, out var entered), other);
+            Assert.False(AutomatedAccountRule.TryCharacters(His, null, other, out var created), other);
+            Assert.All([entered, created], text => Assert.False(string.IsNullOrEmpty(text)));
+        }
+
+        // Every other account, the default one, and keys on no list: neither entered nor created there, whatever the letter case.
+        foreach (var account in TestAccounts.Keys.Where(k => k != His).Cast<string?>().Concat([null, "", "  ", "play", "alice", "Hazzard"]))
+        {
+            Assert.False(AutomatedAccountRule.TryCharacters(account, "Hazzard", null, out var entered), account);
+            Assert.False(AutomatedAccountRule.TryCharacters(account, null, "hazzard", out var created), account);
+            Assert.All([entered, created], text => Assert.Equal("Hazzard belongs to the hazzard account", text));
+        }
+    }
+
+    [Fact]
     public void P5b_G0_test_tools_enters_and_creates_only_Lifestone_Throwaway_and_the_main_account_never_does()
     {
         // D39: the tools account holds the throwaway and nothing else; the throwaway login check runs there only.

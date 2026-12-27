@@ -71,7 +71,7 @@ internal static class Commands
         Skill.WarMagic, Skill.LifeMagic, Skill.CreatureEnchantment, Skill.ItemEnchantment, Skill.ManaConversion, Skill.MagicDefense, Skill.MeleeDefense, Skill.MissileDefense, Skill.ArcaneLore, Skill.Run,
     ];
 
-    private static readonly DamageType[] Elements =
+    internal static readonly DamageType[] Elements =
     [
         DamageType.Slash, DamageType.Pierce, DamageType.Bludgeon, DamageType.Fire, DamageType.Cold, DamageType.Acid, DamageType.Electric, DamageType.Nether,
     ];
@@ -93,6 +93,12 @@ internal static class Commands
 
         text.AppendLine("  wields: " + string.Join("; ", her.EquippedObjects.Values.Select(o => o.Name).OrderBy(n => n, StringComparer.Ordinal)));
         Worn(her, text);
+        var swings = Swings.Wields(her);
+        if (swings)
+        {
+            text.Append(SwingReport.Facts(her, options.Power));
+        }
+
         var wand = her.GetEquippedWand();
         if (wand != null)
         {
@@ -122,10 +128,14 @@ internal static class Commands
             text.AppendLine(Line($"    {(spell.NotFound ? "spell " + e.SpellId : spell.Name),-40} {(spell.NotFound || !spell.IsHarmful ? string.Empty : "HARMFUL "),-8} {left}"));
         }
 
-        text.AppendLine("  her single-projectile war spells (the highest she knows of each): " + string.Join(", ", Strikes.BoltsOf(her).Select(s => s.Name)));
-        var war = (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current;
-        text.AppendLine("  the client's cap: " + WarCap.Describe(war, WarCap.LiveCap(war)) + "; each bolt line's level under it: " + string.Join(", ", Strikes.LineTops(her).Select(s => s.SpellName))
-            + " (the fight casts at each creature the one that hits it hardest, and with the fire line the fire shapes: matchup names them)");
+        if (!swings)
+        {
+            text.AppendLine("  her single-projectile war spells (the highest she knows of each): " + string.Join(", ", Strikes.BoltsOf(her).Select(s => s.Name)));
+            var war = (uint)her.GetCreatureSkill(MagicSchool.WarMagic).Current;
+            text.AppendLine("  the client's cap: " + WarCap.Describe(war, WarCap.LiveCap(war)) + "; each bolt line's level under it: " + string.Join(", ", Strikes.LineTops(her).Select(s => s.SpellName))
+                + " (the fight casts at each creature the one that hits it hardest, and with the fire line the fire shapes: matchup names them)");
+        }
+
         Console.Write(text);
         return 0;
     }
@@ -199,7 +209,7 @@ internal static class Commands
     {
         var monster = World.BuildCreature(options.Subject ?? throw new ArgumentException("matchup needs a creature's name or weenie class id"));
         var her = World.RestoreHer(options);
-        Console.Write(MatchupReport(her, monster, options));
+        Console.Write(Swings.Wields(her) ? SwingReport.Matchup(her, monster, options) : MatchupReport(her, monster, options));
         return 0;
     }
 
@@ -497,9 +507,15 @@ internal static class Commands
     public static int MatchupPack(Options options)
     {
         var her = World.RestoreHer(options);
+        var entries = ParsePack(options.Pack ?? string.Empty);
+        if (Swings.Wields(her))
+        {
+            Console.Write(SwingReport.Pack(her, entries, options));
+            return 0;
+        }
+
         var herFight = HerFight.Of(her, options.CastOverhead, World.TriedIds(options.With)).Playing(options.Ends, options.StartHealth, options.StartStamina, options.StartMana, options.Starts);
         var text = new StringBuilder();
-        var entries = ParsePack(options.Pack ?? string.Empty);
         var deciders = new List<string>();
         var pack = new List<FoeFight>();
         text.AppendLine(Line($"{her.Name.ToUpperInvariant()} (level {her.Level}) AGAINST A PACK OF {entries.Sum(e => e.Count)} AT ONCE"));
@@ -597,12 +613,12 @@ internal static class Commands
         return entries.Count == 0 ? throw new ArgumentException("--pack names no creature (\"WCID x N,WCID x N\")") : entries;
     }
 
-    private static string Clip(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
+    internal static string Clip(string text, int width) => text.Length <= width ? text : text[..(width - 1)] + "~";
 
     /// <summary>A figure to one decimal, or "-" where no fight gave one (none won).</summary>
     private static string Num(double value) => double.IsNaN(value) || double.IsInfinity(value) ? "-" : value.ToString("0.0", CultureInfo.InvariantCulture);
 
-    private static string BlowTable(BlowReport report)
+    internal static string BlowTable(BlowReport report)
     {
         var text = new StringBuilder();
         text.AppendLine(Line($"  {"attack",-34} {"a minute",9} {"lands",6} {"hit: least mean most",22} {"health/s",9}"));

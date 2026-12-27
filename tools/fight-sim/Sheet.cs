@@ -92,7 +92,7 @@ internal static class Sheet
                 wear = options.Wear,
                 with = options.With,
                 quests = options.Quests,
-                build = options.Build is null ? null : new { name = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(options.Build)).Name, start = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(options.Build)).StartLine, level = her.Level, buffs = options.BuildBaseBuffs ? "base" : "self" },
+                build = options.Build is null ? null : new { name = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(options.Build)).Name, start = Lifestone.Client.Session.Mage.CharacterBuild.Parse(File.ReadAllText(options.Build)).StartLine, level = her.Level, buffs = options.BuildBuffs.ToString().ToLowerInvariant() },
             },
             portal_quests = World.PortalQuests(her, options.Quests),
             xp_modifier = her.GetXPAndLuminanceModifier(XpType.Kill) * PropertyManager.GetDouble("xp_modifier").Item,

@@ -109,6 +109,27 @@ public sealed class BuffCyclePassCastsTests
         Assert.Equal(inside.Count, count);
     }
 
+    /// <summary>
+    /// A role that casts nothing in the field (<see cref="CharacterRole.CastsInTheField"/>) wants no line while its hands hold no caster, whatever its book holds: no reader finds one to cast, one down or one due. With a caster in the hand
+    /// it wants them as any role does.
+    /// </summary>
+    [Fact]
+    public void A_role_that_casts_nothing_in_the_field_wants_no_line_without_a_caster_in_hand_and_says_so_once()
+    {
+        var t = new Rig(new BuffOptions { RebuffMarginSeconds = 300 });
+        t.R.H.State.Policy = Policies.Swordsman();
+        Assert.NotEmpty(t.Reads(t.Now, out _));
+        t.Caster.WandToPack();
+
+        Assert.Empty(t.Reads(t.Now, out var count));
+        Assert.Equal(0, count); // known to be none: not the -1 of a read in doubt
+        Assert.Empty(t.Cycle.RebuffDue(t.Now, 300));
+        var lines = new List<BuffCycle.LineState>();
+        t.Cycle.ReadLines(t.Now, lines);
+        Assert.Empty(lines);
+        Assert.Single(t.R.H.Log.Entries, e => e.Message.Contains("TODO(fighter-own-buffs)", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Only_a_changed_books_pass_with_nothing_to_cast_settles()
     {

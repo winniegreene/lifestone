@@ -145,7 +145,7 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
         private readonly Dictionary<(MageStatKind Kind, uint Id), (uint Ranks, uint Spent, uint Class)> _stats = [];
         private int _seen;
         private long _total;
-        private byte _sequence = 80; // M5 7 P7n: this world's own: a counter shared by the tests in parallel jumped a quality's 8-bit stamp past 127 and the reducer dropped the raise as stale (the "trip 5 s" flake)
+        private readonly Dictionary<(PrivateUpdateKind Kind, uint Key), byte> _sequences = []; // one 8-bit count a quality, as ACE keeps them (SequenceManager.GetNextSequence): with one count for all, a stat first raised late came past 127 and the reducer dropped it as stale
 
         public XpServer(ActionHarness h, ulong total, long available)
         {
@@ -262,8 +262,11 @@ public sealed partial class LogisticsStationTests(ITestOutputHelper output)
             }
         }
 
-        private void Update(PrivateUpdateKind kind, uint key, long value = 0, AttributeDesc attribute = default, VitalDesc vital = default, SkillDesc skill = default) =>
-            _h.R.Reducer.OnPrivateUpdate(_h.R.Context, new PrivateUpdateMsg(kind, ++_sequence, key, value, attribute, vital, skill));
+        private void Update(PrivateUpdateKind kind, uint key, long value = 0, AttributeDesc attribute = default, VitalDesc vital = default, SkillDesc skill = default)
+        {
+            var sequence = _sequences[(kind, key)] = (byte)(_sequences.GetValueOrDefault((kind, key)) + 1);
+            _h.R.Reducer.OnPrivateUpdate(_h.R.Context, new PrivateUpdateMsg(kind, sequence, key, value, attribute, vital, skill));
+        }
     }
 
     /// <summary>The world of one ground's trip: the mage in the ground (or at the home), each home vendor at his profile place with his shop scripted from his <c>sells</c>, the stock held as told, the purse in coin and notes.</summary>

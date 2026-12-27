@@ -72,6 +72,21 @@ public sealed class LootFloorsTests
         Assert.Null(Read().OwnerFloor);
     }
 
+    [Fact]
+    public void A_swordsmans_quest_floors_are_his_own_ladders()
+    {
+        var state = new GameState { Policy = Policies.Of("plays_as = fighter", "[Loot]", "tusker-cave = 6500, 0", "tusker-abode = 12500, 0") };
+        var fight = JourneyStations.DenFightOptions(QuestStation.FightSpec("hunt", Dryreach, [123], "item:123x1"), new FightOptions(), []);
+        var rules = new MageLootRules(fight.EffectiveLootThresholds);
+        foreach (var (level, ground, floor) in new[] { (15, "tusker-cave", 6500L), (32, "tusker-abode", 12500L) })
+        {
+            state.Self.Qualities.Ints[PlayerQualities.LevelProperty] = level;
+            var laid = rules.WithLiveFloors(state, fight.Ground, fight.QuestLoot).Thresholds;
+            Assert.Equal((ground, floor), (laid.OwnerFloor?.Key, laid.MinPayout));
+            Assert.Null(rules.WithLiveFloors(state, fight.Ground, quest: false).Thresholds.OwnerFloor);
+        }
+    }
+
     private static LootFloors Floors(bool groundLine, bool defaultLine, long coin = 0) => new(
         coin,
         groundLine ? new Dictionary<string, LootFloorLine>(StringComparer.Ordinal) { [Holding] = LootFloorLine.Parse("12750, 10 | 21000, 15")!, [Armory] = LootFloorLine.Parse("12500, 10")! } : new Dictionary<string, LootFloorLine>(StringComparer.Ordinal),

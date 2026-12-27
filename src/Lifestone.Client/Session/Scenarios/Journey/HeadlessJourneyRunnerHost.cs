@@ -601,6 +601,7 @@ public sealed class HeadlessJourneyScenario(JourneyPlan plan, IReadOnlyList<stri
             var keeper = JourneyStations.CreateKeeper(Plan, session, spells, arguments, log, kitAccount); // M6 1 w: the keeper's floors read the login name
             var context = JourneyScenario.NewContext(Plan, log, spells, keeper, dats, Host, dungeon: JourneyLimits.FightOf(arguments).GroundProfile); // --fight-ground: a bad key is the station factory's error and keeps the default
             JourneyBotFacts.Apply(context.Facts, Plan, arguments); // M6 item 14: the Pathwarden station's stop at the buff bot before the chest reads the same option and word as the autopilot (the game window's BuildParts sets them the same way)
+            JourneyBotFacts.ApplyRound(context.Facts, Plan, arguments, session.State.Policy);
             _journey = new JourneyScenario(Plan, JourneyStations.Create(Plan, arguments, dats, kitAccount, null, session.State.Policy), context);
         }
 
@@ -629,14 +630,15 @@ public sealed class HeadlessJourneyScenario(JourneyPlan plan, IReadOnlyList<stri
     }
 
     /// <summary>
-    /// M6 item 14: the profile a headless journey asks the buff bot for (<see cref="JourneyFacts.BuffBotProfile"/>): the autopilot's own option (<c>--autopilot-buff-bot-word</c>, <c>all</c> by default), so the journey that opens the
-    /// chest and the level up job that follows it tell the bot the same word. A word the bot does not know is the option's own error (the host reports it); here it keeps the default.
+    /// M6 item 14: the profile a headless journey asks the buff bot for (<see cref="JourneyFacts.BuffBotProfile"/>): the autopilot's own rule (<see cref="Autopilot.AutopilotOptions.BuffBotProfile"/>), so the journey that opens the
+    /// chest and the level up job that follows it tell the bot the same word. A word the bot does not know is the option's own error (the host reports it); here it counts as none given.
     /// </summary>
     /// <param name="arguments">The host's command line.</param>
-    public static BuffBotProfile BotProfileOf(IReadOnlyList<string> arguments)
+    /// <param name="policy">How the character plays, or null: no file was read.</param>
+    public static BuffBotProfile BotProfileOf(IReadOnlyList<string> arguments, Mage.CharacterPolicy? policy = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        return Autopilot.AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(arguments)).BuffBotProfile;
+        return (Autopilot.AutopilotOptions.FromArguments(Lifestone.Client.Options.CommandLineArgument.ParseAll(arguments)) with { CharacterPolicy = policy }).BuffBotProfile;
     }
 
     /// <summary>Releases the journey and the runner host.</summary>
