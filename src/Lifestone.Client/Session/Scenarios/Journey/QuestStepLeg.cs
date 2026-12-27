@@ -1540,14 +1540,26 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
 
     protected uint NearestFloor(uint wcid) => NearestOfWcid(wcid);
 
-    protected uint NearestLiving(uint wcid, uint cell, Vector3 near)
+    // A required guard can be left behind by travel combat. Only reopen a
+    // range deferral at the objective. Never clear an immunity or timeout.
+    protected bool ReadyRequiredTarget(uint guid)
+    {
+        if (_left.TryGetValue(guid, out var left) && left.ForRange)
+        {
+            _left.Remove(guid);
+            Log($"kill: reconsider required guard 0x{guid:X8} at the objective ({left.Why})");
+        }
+        return !PassedBy(guid) && !_shots.IsDropped(guid, S.Clock.Now, Distance(guid));
+    }
+
+    protected uint NearestLiving(uint wcid, uint cell, Vector3 near, bool includeDeferred = false)
     {
         var live = S.Live;
         uint best = 0;
         var bestDistance = double.MaxValue;
         foreach (var o in S.State.Objects.All)
         {
-            if (o.Weenie.WeenieClassId != wcid || live.PlaceOf(o) is not { } p || p.CellId >> 16 != cell >> 16 || !Alive(o.Guid) || SetAside(o.Guid))
+            if (o.Weenie.WeenieClassId != wcid || live.PlaceOf(o) is not { } p || p.CellId >> 16 != cell >> 16 || !Alive(o.Guid) || (!includeDeferred && SetAside(o.Guid)))
             {
                 continue;
             }

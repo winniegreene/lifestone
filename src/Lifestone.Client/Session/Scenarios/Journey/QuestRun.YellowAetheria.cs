@@ -111,22 +111,7 @@ public sealed partial class QuestRun
         for (var attempt = 1; attempt <= 2; attempt++)
         {
             foreach (var h in PrepareYellowGroup()) yield return h;
-            foreach (var h in WalkToPlace(spot, 1.3f)) yield return h;
-            if (!center)
-            {
-                for (var kills = 0; kills < 6; kills++)
-                {
-                    var guid = NearestLiving(MiddleWisp, spot.Cell, spot.Point!.Value);
-                    if (guid == 0 || !S.State.Objects.TryGet(guid, out var obj) || S.Live.PlaceOf(obj) is not { } at
-                        || Math.Abs(at.Origin.Z - spot.Point.Value.Z) > 4
-                        || Vector3.Distance(at.Origin, spot.Point.Value) > 12) break;
-                    foreach (var h in KillOne(MiddleWisp, "Intense Corroding Crystalline Wisp", spot.Cell, spot.Point.Value, new Victim())) yield return h;
-                }
-                foreach (var h in WalkToPlace(spot, 1.3f)) yield return h;
-            }
-
-            foreach (var h in PeaceMode()) yield return h;
-            foreach (var h in Pause(0.75)) yield return h;
+            foreach (var h in ClearField(spot, center ? 0 : MiddleWisp, "Intense Corroding Crystalline Wisp", "yellow")) yield return h;
             var stone = InPack(MageMilestones.Aligned).FirstOrDefault();
             if (stone == 0 || !InMiddleFacility() || Vector3.Distance(Here().Origin, spot.Point!.Value) > 2.5)
                 Stop("yellow:field-position", $"{field.Direction}: check Aligned Mana Stone and location {Here()}");

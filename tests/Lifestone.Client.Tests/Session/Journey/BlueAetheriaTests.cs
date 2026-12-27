@@ -289,6 +289,56 @@ public sealed class BlueAetheriaTests
     }
 
     [Fact]
+    public void Fighting_three_other_wisps_does_not_use_up_the_fourth_wisps_decision_window()
+    {
+        var windows = new Skirmish.FirstCastWindows();
+        const uint first = 0x80007D78;
+        windows.Focus(first, 0);
+        windows.Focus(2, 3);
+        windows.Cast(2);
+        windows.Focus(3, 14);
+        windows.Focus(4, 30);
+        Assert.Equal((3d, false), windows.Focus(first, 41));
+        Assert.True(windows.Focus(first, 49).Seconds > Skirmish.FightBackDecisionSeconds);
+        windows.Leave(first);
+        Assert.True(windows.Focus(2, 50).Cast);
+        Assert.Equal((0d, false), windows.Focus(first, 54));
+    }
+
+    [Fact]
+    public void A_wisp_arriving_while_the_field_settles_is_killed_before_the_stone_is_used()
+    {
+        const uint guard = 0x80007D78;
+        _rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        var north = QuestRun.BlueFields[0];
+        _rig.Put(north.Cell, north.Place.Point!.Value);
+        foreach (var other in QuestRun.BlueFields.Skip(1)) _flags.Add(other.Stamp);
+        var killed = false;
+        _rig.CastAt = (_, target) =>
+        {
+            Assert.Equal(guard, target);
+            _rig.Kill(guard);
+            killed = true;
+        };
+        _rig.OnUse[Aligned] = () =>
+        {
+            Assert.True(killed);
+            if (_flags.Add(north.Stamp)) return;
+            _flags.Add(QuestRun.BlueCenter.Stamp);
+            _rig.R.PrivateInt(322, 1);
+            _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        };
+        var frames = 0;
+        var run = Run(() =>
+        {
+            if (_seen >= 5 && ++frames == 3) _rig.Creature(guard, "Shivering Crystalline Wisp", 2, 42670);
+        });
+        Assert.True(run.QuestDone, run.VerdictFields() + string.Join('\n', _rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.True(killed);
+    }
+
+    [Fact]
     public void An_uncredited_field_cannot_advance_the_route()
     {
         _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");

@@ -205,6 +205,27 @@ public sealed partial class QuestRun
             Stop("blue:health", $"Health {hp}/{max}. No safe top-up before the next group.");
     }
 
+    // The controller needs all four wisps dead. A travel skip, a field's
+    // passive mana pulse and a quiet instant on arrival prove nothing.
+    private IEnumerable<ActionHandle?> ClearField(QuestPlace spot, uint wisp, string name, string key)
+    {
+        var point = spot.Point!.Value;
+        for (var kills = 0; ; kills++)
+        {
+            foreach (var h in WalkToPlace(spot, 1.3f)) yield return h;
+            foreach (var h in PeaceMode()) yield return h;
+            foreach (var h in Pause(0.75)) yield return h;
+            if (wisp == 0) yield break; // center
+            var guid = NearestLiving(wisp, spot.Cell, point, includeDeferred: true);
+            if (guid == 0 || !S.State.Objects.TryGet(guid, out var obj) || S.Live.PlaceOf(obj) is not { } at
+                || Math.Abs(at.Origin.Z - point.Z) > 4 || Vector3.Distance(at.Origin, point) > 12) yield break;
+            if (kills >= 6 || !ReadyRequiredTarget(guid))
+                Stop($"{key}:guard", $"Guard 0x{guid:X8} still alive at {spot.Name}. Keeping the stone unused.");
+            Log($"{key}: clearing {name} 0x{guid:X8} before using the stone at {spot.Name}");
+            foreach (var h in KillOne(wisp, name, spot.Cell, point, new Victim())) yield return h;
+        }
+    }
+
     private IEnumerable<ActionHandle?> ChargeBlueField(BlueField field)
     {
         var spot = field.Place;
@@ -215,20 +236,7 @@ public sealed partial class QuestRun
             // the long-distance travel keeper, even after the previous fight.
             if (!center)
                 foreach (var h in PrepareBlueGroup()) yield return h;
-            foreach (var h in WalkToPlace(spot, 1.3f)) yield return h;
-            if (!center)
-            {
-                for (var kills = 0; kills < 6; kills++)
-                {
-                    var guid = NearestLiving(BlueWisp, spot.Cell, spot.Point!.Value);
-                    if (guid == 0 || !S.State.Objects.TryGet(guid, out var obj) || S.Live.PlaceOf(obj) is not { } at
-                        || Vector3.Distance(at.Origin, spot.Point.Value) > 12) break;
-                    foreach (var h in KillOne(BlueWisp, "Shivering Crystalline Wisp", spot.Cell, spot.Point.Value, new Victim())) yield return h;
-                }
-                foreach (var h in WalkToPlace(spot, 1.3f)) yield return h;
-            }
-            foreach (var h in PeaceMode()) yield return h;
-            foreach (var h in Pause(0.75)) yield return h;
+            foreach (var h in ClearField(spot, center ? 0 : BlueWisp, "Shivering Crystalline Wisp", "blue")) yield return h;
             var tool = InPack(MageMilestones.Aligned).FirstOrDefault();
             if (tool == 0 || !InUpperFacility() || Vector3.Distance(Here().Origin, spot.Point!.Value) > 2.5)
                 Stop("blue:field-position", $"{field.Direction}: check Aligned Mana Stone and location {Here()}");
