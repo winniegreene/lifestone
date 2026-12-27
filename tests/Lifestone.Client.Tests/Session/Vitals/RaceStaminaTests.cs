@@ -70,6 +70,21 @@ public sealed class RaceStaminaTests
         }
     }
 
+    /// <summary>
+    /// A kit gives him 20 in 2 s and takes 4 of his stamina: he uses none under 5. At 40 health, where he takes to them, he swings 2.5 s in 5 s and is at 5. A drink then costs him 15 health and brings him to 29, the next 4 s of swings
+    /// take 8 s, and a second drink pays for the rest. If the drinks waited for his last point he would swing 2.5 s with no heal before each of them, and fall. One drink is not enough.
+    /// </summary>
+    [Theory] // the drinks; when it falls, and when he does
+    [InlineData(2, 26, Lasts)]
+    [InlineData(1, 20.5, 19.25)]
+    public void A_drink_goes_as_the_next_kit_would_take_the_last_of_his_stamina(int drinks, double killed, double falls)
+    {
+        var his = new RaceStamina(20, 100, 0, new StaminaCost(0, 2, 10, 20)) { Drinks = new StaminaDrinks(drinks, 30, 3), Heals = new HealStock(10, 20, 2, 40) };
+        var walk = his.Walk(40, 5, 5, 0, 10, 1, 10);
+
+        Assert.Equal((killed, falls), (Math.Round(walk.KillSeconds, 9), Math.Round(walk.FallsAt, 9)));
+    }
+
     /// <summary>One cast and 20 s of swings leave him 5.5 s with an empty bar, which he lives through at 10 a second from 80 health. A second cast in their place would leave him 25, and a largest hit takes 20.</summary>
     [Fact]
     public void It_counts_no_more_casts_than_he_needs()

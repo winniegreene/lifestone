@@ -61,7 +61,7 @@ public readonly record struct StaminaWalk(double GoneAt, double KillSeconds, dou
 /// <param name="OnHim">All that are on him, together.</param>
 public readonly record struct RaceStamina(double Now, double Most, double BackPerSecond, StaminaCost OnHim)
 {
-    /// <summary>What he can drink of it in the fight: one as the last of his stamina goes (<see cref="StaminaNeed"/>).</summary>
+    /// <summary>What he can drink of it in the fight: one as the last of his stamina goes (<see cref="StaminaNeed"/>), or as the next kit would take it.</summary>
     public StaminaDrinks Drinks { get; init; }
 
     /// <summary>What he can heal with in the fight; null for a heal that no stock ends.</summary>
@@ -125,11 +125,11 @@ public readonly record struct RaceStamina(double Now, double Most, double BackPe
             while (rest > 0)
             {
                 var loss = incoming * share;
-                if (left <= 0 && drinks > 0)
+                if (drinks > 0 && left <= (stock is { } needed && uses > 0 && now <= needed.From ? kept : 0)) // before a kit that waits for it, as FieldHeal.Choose has it
                 {
                     drinks--;
                     Pass(Drinks.Seconds, loss, HealStretch.None);
-                    left = Math.Min(Most, Drinks.Gift - (struck * Drinks.Seconds));
+                    left = Math.Min(Most, left + Drinks.Gift - (struck * Drinks.Seconds));
                     continue;
                 }
 

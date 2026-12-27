@@ -355,6 +355,9 @@ health and his stamina as they are then. The walks ask it for what stands in the
 - **What he would not outlast from a full bar either** he leaves alone, and does not rest for it.
 - **What attacks him** he fights back, whatever the rule says.
 - An answer stands for a second. The tour does not lead round what he leaves alone.
+- **On his way to one that has not seen him** he asks it again. Others may have come to it since, or come into sight. When
+  they are too much with it, he drops the walk and chooses again.
+- The log says why he goes to a creature, and why he leaves one alone.
 - `fight_group_rule = off` in the settings file turns the question off at the hunt's pick.
 
 `SwingPackTests` holds the rule with every figure read from the live state. The deaths are the simulator's (`fight-sim
@@ -421,9 +424,13 @@ the human motion table's (`RemedyTimesDatTests` reads them from the dats). At no
   when it is likelier to save him (`FightHealPick.SaveChance`). Out of a fight a kit under `heal_kit_chance_percent` (70)
   leaves the turn to a drink, and one under 30% does not go at all, as with a mage's keeper (`RecoveryRules`).
 - **Under attack no kit takes the last of his stamina** (`FieldHeal.Spares`). At none every attack lands, and that takes more
-  than the next uses give back. With no kit that leaves him a point he takes a health drink, or swings on until a stamina
-  drink or the spell pays for one. With 30 uses and 60% of his health at level 12, seven Crimsonbacks on him killed him in 355
+  than the next uses give back. With 30 uses and 60% of his health at level 12, seven Crimsonbacks on him killed him in 355
   of 1,000 fights played offline when he healed to the last of his stamina, and in 63 when he swung on.
+- **A stamina drink then goes first, and the kit after it** (`FieldHealPick.StaminaFirst`), before any health drink, where he
+  lives through its motion. A Health Draught gives 10 and a Potion of Healing 25, less than what lands on him at no stamina
+  takes meanwhile. With no stamina drink left he takes a health drink, or swings on until the spell pays for a kit. Offline,
+  with the hits that six Tusker Redeemers landed on him live, he died in 82 of 1,000 fights with the health drinks first and
+  in 5 with the stamina first.
 - **The last use** of a kit and the last drink are named in the log.
 - **His line** is hers: 60% of his health, more when he is hit hard, and the heals go on to 85% (`FightEmergency`). It also
   stands over the largest hit of the hostile creatures near him and what lands while a heal is on its way, since one hit can be a

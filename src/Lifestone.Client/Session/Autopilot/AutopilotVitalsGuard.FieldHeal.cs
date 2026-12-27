@@ -167,7 +167,7 @@ internal sealed partial class AutopilotVitalsGuard
             return (0, 0, false);
         }
 
-        var heal = use.IsKit ? pick.Kit : pick.Drink;
+        var heal = use.IsKit || pick.StaminaFirst ? pick.Kit : pick.Drink;
         return (HealPick.Sustained(in heal), heal.CastSeconds, true);
     }
 }
