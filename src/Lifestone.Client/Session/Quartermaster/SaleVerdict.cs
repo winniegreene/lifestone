@@ -540,12 +540,15 @@ public static class SaleVerdict
                 return Row("kept-aside-match", SaleStep.KeptAside, matched);
             }
 
-            if (surplus && item.Name == "Aetheria" && appraisal is { Success: true }
+            if (surplus && appraisal is { Success: true }
+                && (item.Name == "Aetheria" || GrowingEquipment.SealedBlueCap(item, appraisal) == 1)
                 && book.Ground.Vendors.Any(v => v.Buys(item.ItemType)) && !GearScore.Bonded(appraisal))
             {
                 return Unsellable(guid, item, book) is { } guard
                     ? Row(GuardRow(guard), SaleStep.Unsellable, guard)
-                    : Row("gear-loot", SaleStep.Table, "reviewed Aetheria beyond the two best spares");
+                    : Row("gear-loot", SaleStep.Table, item.Name == "Aetheria"
+                        ? "reviewed Aetheria beyond the two best spares"
+                        : "sealed blue cap 1 with a full higher-cap starter set");
             }
 
             if (ResupplyRun.QuestKeepReason(item, appraisal, book.QuestItems) is { } quest)

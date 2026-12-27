@@ -2236,6 +2236,8 @@ public sealed partial class ResupplyRun : ShopLeg
             var left = batch.Count(g => !S.State.Self.Inventory.Contains(g));
             var sigils = batch.Count(g => names[g] == "Aetheria" && !S.State.Self.Inventory.Contains(g));
             if (sigils > 0) Log(Text($"sale: {sigils} reviewed Aetheria sold to {vendor.Name}"));
+            var sealedBlues = batch.Count(g => names[g] == "Coalesced Aetheria" && !S.State.Self.Inventory.Contains(g));
+            if (sealedBlues > 0) Log(Text($"sale: {sealedBlues} sealed blue cap 1 sold to {vendor.Name}"));
             Sold += left;
             GearKeepSold(batch.Where(g => !S.State.Self.Inventory.Contains(g)), names);
             var earned = sell.Result?.Actual ?? Math.Max(0, Coins() - coinsBefore);

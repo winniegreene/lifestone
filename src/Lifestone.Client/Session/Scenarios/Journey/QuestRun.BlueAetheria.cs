@@ -27,6 +27,7 @@ public sealed partial class QuestRun
     ];
     internal static readonly BlueField BlueCenter = new("Center", 0x89040340, 50, -40);
     internal const uint BlueEntrance = 0x890402C4;
+    internal static readonly QuestPlace NorthBridge = new(0x89040339, new(51.75f, -6.5f, 24.005f), "North bridge before the mana field door");
     private const uint BlueWisp = 42670;
     // The short approach from 2844 ends on the wrong side of the ridge.
     // Keep the pass in view of the streaming planner, then turn north on its west side.
@@ -63,6 +64,20 @@ public sealed partial class QuestRun
             if (!InUpperFacility())
                 foreach (var h in UpperFacilityTrip()) yield return h;
             if (!InUpperFacility()) Stop("blue:wrong-floor", $"Expected the Upper Level, got {Here()}");
+            if (!Flag(BlueFields[0].Stamp) && Here().CellId == BlueEntrance)
+            {
+                // At full run the golems catch up a fraction of a second after
+                // opening the door. Keep the four field wisps behind it until
+                // the pursuers are dealt with. Do not hunt idle bridge guards.
+                foreach (var h in PrepareBlueGroup()) yield return h;
+                foreach (var h in WalkToPlace(NorthBridge, 1)) yield return h;
+                foreach (var h in Until(() => LiveAttacker() != 0, 3)) yield return h;
+                if (LiveAttacker() != 0)
+                {
+                    Log("blue: holding the north door closed for the bridge attackers");
+                    foreach (var h in DefendIfAttacked()) yield return h;
+                }
+            }
             foreach (var field in BlueFields)
             {
                 if (Flag(field.Stamp)) continue;

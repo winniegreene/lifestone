@@ -98,14 +98,42 @@ public static class GrowingEquipment
         return Math.Max(0, ReviewBatch - pending);
     }
 
-    // A sale may release only verified, wearable rolls of a colour with a confirmed
-    // and appraised incumbent. Coalesced items and incomplete reads stay protected.
+    // A pre-unlock backlog can be larger than the whole starter set. The cap
+    // (ItemMaxLevel) is visible on a sealed piece. Its bonuses are not.
+    internal static bool SealedBlue(WorldObject item) => item.Weenie.WeenieClassId == BlueWcid
+        && item.Name == "Coalesced Aetheria" && (item.Weenie.ValidLocations ?? 0) == 0;
+
+    internal static int SealedBlueCap(WorldObject item, Appraisal? appraisal)
+    {
+        if (!SealedBlue(item) || appraisal is not { Success: true } || appraisal.Int(319) is not (>= 1 and <= 5 and var cap))
+            return 0;
+        // ACE's LootGenerationFactory_Aetheria sets this overlay from the cap.
+        // An inconsistent icon and appraisal should never release an item.
+        return item.Weenie.IconOverlayId is > 0 and var icon && icon != 0x06006C33u + cap ? 0 : cap;
+    }
+
+    // Before blue unlock, only release sealed cap-one pieces if a complete
+    // higher-cap starter set remains. After unlock always use the full review.
     internal static HashSet<uint> SigilSurplus(GameState state)
     {
         var surplus = new HashSet<uint>();
         foreach (var slot in new[] { BlueSlot, YellowSlot })
         {
             var worn = Incumbent(state, slot);
+            if (slot == BlueSlot && worn.Guid == 0 && !SigilUnlocked(state, slot))
+            {
+                var better = 0;
+                var ones = new List<uint>();
+                foreach (var item in PackedSigils(state, slot))
+                {
+                    if (!state.Appraisals.TryGet(item.Guid, out var read)) continue;
+                    var cap = SealedBlueCap(item, read);
+                    if (cap == 1) ones.Add(item.Guid);
+                    if (cap > 1) better++;
+                }
+                if (better >= ReviewBatch) surplus.UnionWith(ones);
+                continue;
+            }
             if (!SigilUnlocked(state, slot) || worn.Guid == 0
                 || !state.Objects.TryGet(worn.Guid, out var live) || SigilSlotFor(live.Weenie.WeenieClassId) != slot
                 || Candidate(state, worn.Guid) is not { } candidate || Read(candidate) is null)

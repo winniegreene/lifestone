@@ -204,6 +204,23 @@ public sealed class BlueAetheriaTests
     }
 
     [Fact]
+    public void A_blocked_bridge_cannot_open_the_first_door_or_charge_the_field()
+    {
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(QuestRun.BlueEntrance, new(50, 0, 23.512f));
+        var stops = new List<uint>();
+        _rig.Travel.Refuse = request =>
+        {
+            stops.Add(request.Destination.Location.Position.CellId);
+            return "bridge blocked";
+        };
+        Assert.False(Run().QuestDone);
+        Assert.Contains(QuestRun.NorthBridge.Cell, stops);
+        Assert.DoesNotContain(QuestRun.BlueFields[0].Cell, stops);
+        Assert.DoesNotContain($"use:{Aligned:X8}", _rig.Events);
+    }
+
+    [Fact]
     public void An_unconfirmed_reveal_never_spends_a_second_item_or_replays_the_facility()
     {
         _rig.R.PrivateInt(322, 1);
@@ -315,6 +332,11 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
     {
         var start = QuestRun.BlueEntrance;
         var point = new Vector3(50, 0, 23.5124f);
+        var bridge = QuestRun.NorthBridge;
+        var approach = Walk(start, point, bridge, new NavMap());
+        Assert.All(approach.Waypoints, p => Assert.True(p.At.Origin.Y > -9, p.At.Origin.ToString()));
+        start = bridge.Cell;
+        point = bridge.Point!.Value;
         foreach (var f in QuestRun.BlueFields.Append(QuestRun.BlueCenter))
         {
             Walk(start, point, f.Place, new NavMap());

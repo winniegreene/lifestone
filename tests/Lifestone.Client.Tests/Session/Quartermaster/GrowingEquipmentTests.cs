@@ -102,6 +102,46 @@ public sealed class GrowingEquipmentTests
     }
 
     [Fact]
+    public void Locked_blue_backlog_releases_only_the_43_verified_cap_ones_and_respects_holds()
+    {
+        var rig = new WorldActionRig();
+        var state = rig.H.State;
+        state.Policy = Policies.ModelClimber();
+        var ids = Enumerable.Range(0, 61).Select(i => 0x80007100u + (uint)i).ToArray();
+        foreach (var id in ids) Stage(rig, id, 42635, 0, Read(id, 0, id < ids[43] ? 1 : 2));
+        Stage(rig, Unread, 42635, 0, null);
+        Stage(rig, Lower, GrowingEquipment.YellowWcid, 0, Read(Lower, 0, 1));
+        Stage(rig, Old, 42635, Blue, Read(Old, 38, 1, proc: 5206));
+        rig.Describe([.. ids.Select(g => new ContentDesc(g, 0)), new(Unread, 0), new(Lower, 0), new(Old, 0)], []);
+        rig.PrivateInt(25, 110);
+        var book = SaleContext.For(state, GroundCatalog.Get("tusker-armory"), "Qwinnie",
+            new Dictionary<uint, Lifestone.Data.Magic.SpellInfo>());
+        Assert.True(GrowingEquipment.SigilSurplus(state).SetEquals(ids.Take(43)));
+        foreach (var id in ids.Take(43))
+        {
+            var item = Object(state, id);
+            Assert.Equal(PackAction.Sell, SaleVerdict.Of(id, item, true, book).Action);
+            Assert.Equal(PackAction.Keep, SaleVerdict.Of(id, item, false, book with { OrderPinned = _ => true }).Action);
+            Assert.Equal(PackAction.Keep, SaleVerdict.Of(id, item, true, book with { OrderKept = _ => "keep" }).Action);
+        }
+        foreach (var id in ids.Skip(43).Concat([Unread, Lower, Old]))
+            Assert.Equal(PackAction.Keep, SaleVerdict.Of(id, Object(state, id), false, book).Action);
+        rig.PrivateInt(322, 1);
+        Assert.Empty(GrowingEquipment.SigilSurplus(state));
+    }
+
+    [Fact]
+    public void Two_higher_cap_blues_are_not_enough_to_sell_a_sealed_starter()
+    {
+        var rig = new WorldActionRig();
+        Stage(rig, Lower, 42635, 0, Read(Lower, 0, 1));
+        Stage(rig, Higher, 42635, 0, Read(Higher, 0, 2));
+        Stage(rig, Old, 42635, 0, Read(Old, 0, 2));
+        rig.Describe([new(Lower, 0), new(Higher, 0), new(Old, 0)], []);
+        Assert.Empty(GrowingEquipment.SigilSurplus(rig.H.State));
+    }
+
+    [Fact]
     public void A_full_blue_backlog_sells_only_reviewed_extras_after_wield_in_either_pack()
     {
         var rig = new WorldActionRig();

@@ -26,9 +26,17 @@ public sealed partial class ResupplyRun
         var state = S.State;
         foreach (var slot in new[] { GrowingEquipment.BlueSlot, GrowingEquipment.YellowSlot })
         {
-            if (!GrowingEquipment.SigilUnlocked(state, slot)) continue;
             var pieces = GrowingEquipment.PackedSigils(state, slot).ToArray();
             if (pieces.Length == 0) continue;
+            if (!GrowingEquipment.SigilUnlocked(state, slot))
+            {
+                if (slot != GrowingEquipment.BlueSlot || pieces.Length <= GrowingEquipment.ReviewBatch) continue;
+                foreach (var item in pieces.Where(GrowingEquipment.SealedBlue))
+                    if (!Appraised(item.Guid)) yield return S.Actions.Identify(item.Guid, ActionSource.Host);
+                var surplus = GrowingEquipment.SigilSurplus(state);
+                Log($"Aetheria: {pieces.Count(p => surplus.Contains(p.Guid))}/{pieces.Length} sealed blue cap 1 eligible for sale before unlock");
+                continue;
+            }
             var ids = new List<uint>();
             GearInventory.Collect(state, ids);
             var stone = ids.FirstOrDefault(id => state.Objects.TryGet(id, out var obj)
