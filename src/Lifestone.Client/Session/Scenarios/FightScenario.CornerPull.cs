@@ -1,5 +1,7 @@
 using System.Globalization;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
+using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Data.World;
@@ -23,9 +25,10 @@ public sealed partial class FightScenario
 
     internal LostRoom? RetryRoom { get; set; }
 
-    private sealed record CornerPull(uint[] Enemies, double Started)
+    private sealed record CornerPull(uint[] Enemies, double Started, CellFrame[] Trail, uint Room)
     {
         internal double? Arrived { get; set; }
+        internal double? Peeking { get; set; }
     }
 
     private CornerPull? _cornerPull;
@@ -72,7 +75,9 @@ public sealed partial class FightScenario
         }
 
         _log.Info(LogCategory, $"corner: lost the race in {_ground.Key} 0x{here.CellId:X8} against {group.Count} creatures. Check for cover on the next approach.");
-        return new(self.Guid, self.Qualities.Level, _ground, here.CellId, group, session.Clock.Now + 900);
+        // GroundFailed holds the approach for one buff cycle. Leave fifteen minutes
+        // for the next walk after that hold, without shortening or overriding it.
+        return new(self.Guid, self.Qualities.Level, _ground, here.CellId, group, session.Clock.Now + SetAsides.CycleSeconds + 900);
     }
 
     // Called only on the normal tour's first clear shot. Preserve its exact pick when there is no pull.
@@ -140,7 +145,8 @@ public sealed partial class FightScenario
             NoteLegFrom(session);
             (_legPurpose, _legNote, _legGuid) = (TourPurpose.None, "corner", 0);
             _target = 0;
-            _cornerPull = new(group.Select(c => c.Id).ToArray(), clock);
+            // Walking back appends to the breadcrumb list. Keep the approach as it was.
+            _cornerPull = new(group.Select(c => c.Id).ToArray(), clock, [.. _breadcrumbs.Skip(i), here], room.Cell);
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corner: draw 0x{target:X8} out of 0x{room.Cell:X8} to cover {distance:0.#} m back. {leg}"));
             return true;
         }
@@ -158,6 +164,7 @@ public sealed partial class FightScenario
         internal readonly double Until = until;
         internal double LastHit = double.NegativeInfinity;
         internal int Remaining = 2;
+        internal CornerPull? Trail;
     }
 
     private CoveredFight? _covered;
@@ -185,17 +192,123 @@ public sealed partial class FightScenario
         return true;
     }
 
-    private bool PursuerVisible(IGameSessionView session, CellFrame here, CornerPull pull)
+    // A swing before we withdrew does not prove a bolt can pass the corner now.
+    private bool AtCover(IGameSessionView session, in CellFrame here, uint id) =>
+        _covered is { } cover && session.Clock.Now < cover.Until && cover.Enemies.Contains(id) && Metres(here, cover.Spot) <= 2;
+
+    private bool CoverLine(IGameSessionView session, in CellFrame from, uint id, in CellFrame at, uint kind)
     {
+        if (session.Actions.Shots is not { } shots)
+        {
+            return _walk!.HasClearLine(in from, in at);
+        }
+
+        var shot = shots.CheckFrom(session, SpellId, id, in from);
+        return shot.Answer switch
+        {
+            ShotAnswer.Clear => true,
+            ShotAnswer.Blocked => false,
+            _ => shot.Touching ? _walk!.HasClearLine(from, at) : shots.ReachWorld(session)?.Clear(in from, in at, kind) == true,
+        };
+    }
+
+    private int FiringLines(IGameSessionView session, CornerPull pull, CellFrame from, out uint target)
+    {
+        target = 0;
+        var visible = 0;
         foreach (var id in pull.Enemies)
         {
-            if (LineIsClear(session, here, id))
+            if (_killed.Contains(id) || TargetGone(session.State.Objects, id) ||
+                !session.State.Objects.TryGet(id, out var body) || StandsAt(session, body) is not { } at ||
+                !CoverLine(session, from, id, at, body.Weenie.WeenieClassId))
             {
-                return true;
+                continue;
+            }
+
+            visible++;
+            if (target == 0 && IsTargetWcid(body.Weenie.WeenieClassId) && Metres(from, at) <= _range)
+            {
+                target = id;
             }
         }
 
-        return false;
+        return visible;
+    }
+
+    private bool StepOut(IGameSessionView session, double clock, CornerPull pull, CellFrame here)
+    {
+        if (_walk is null || _walk.JumpInFlight || session.Actions.ActionBusyReason is not null)
+        {
+            return false;
+        }
+
+        // Only retrace the safe side of the approach. Prefer exposing one enemy, then the shortest step.
+        var floor = _ground.StoreyOf(here.CellId);
+        var best = (Exposure: int.MaxValue, Distance: double.MaxValue);
+        CellFrame? goal = null;
+        var trail = session.Actions.Shots?.FiringSpots(session, pull.Trail) ?? pull.Trail;
+        foreach (var spot in trail)
+        {
+            if (spot.CellId == pull.Room || floor < 0 || _ground.StoreyOf(spot.CellId) != floor ||
+                Math.Abs(spot.Origin.Z - here.Origin.Z) > 1 || !_ground.IsWalkable(spot.CellId) || _ground.IsNoGo(spot.CellId))
+            {
+                break;
+            }
+
+            var distance = Metres(here, spot);
+            if (distance is < 1 or > 16)
+            {
+                continue;
+            }
+
+            var exposure = FiringLines(session, pull, spot, out var target);
+            if (target != 0 && (exposure, distance).CompareTo(best) < 0)
+            {
+                best = (exposure, distance);
+                goal = spot;
+            }
+            else if (goal is { } current && target != 0 && distance > best.Distance &&
+                distance <= best.Distance + _ground.Walk.StopWithinMetres && Metres(spot, current) < 0.6)
+            {
+                // The walker stops within a radius. Aim just beyond the edge and release on
+                // the first actual clear frame, still on the safe side of the threshold.
+                goal = spot;
+            }
+        }
+
+        if (goal is not { } edge || !_walk.BeginLegTo(session, clock, edge, out var leg))
+        {
+            return false;
+        }
+
+        _walks++;
+        NoteLegFrom(session);
+        _walkSight = false;
+        (_legPurpose, _legNote, _legGuid) = (TourPurpose.None, "corner edge", 0);
+        pull.Peeking = clock;
+        _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corner: step out {best.Distance:0.0} m for a checked bolt line to {best.Exposure}/{pull.Enemies.Length}. {leg}"));
+        return true;
+    }
+
+    // When a pursuer came to us the step is still available. Use it once before the tour
+    // sends us back into the same pack after killing that first pursuer.
+    private bool ContinueFromCover(IGameSessionView session, double clock, CellFrame here)
+    {
+        if (_covered is not { Trail: { } pull } cover || clock >= cover.Until || PullRunning ||
+            Metres(cover.Spot, here) > 2 || !pull.Enemies.Any(TargetDeadOrGone))
+        {
+            return false;
+        }
+
+        cover.Trail = null;
+        if (!StepOut(session, clock, pull, here))
+        {
+            return false;
+        }
+
+        _cornerPull = pull;
+        _phase = Phase.Walk;
+        return true;
     }
 
     // A sighting during the return must not cancel it. At cover give the pursuers a short
@@ -228,10 +341,41 @@ public sealed partial class FightScenario
             _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corner: return {status} after {clock - pull.Started:0.00}s"));
         }
 
-        if (clock - pull.Arrived < 3 && session.State.Self.Position is { } here &&
-            !EmergencyWanted(session, clock, out _, out _) && !PursuerVisible(session, here, pull))
+        if (session.State.Self.Position is { } here && !EmergencyWanted(session, clock, out _, out _))
         {
-            return;
+            var lines = FiringLines(session, pull, here, out var target);
+            if (target != 0)
+            {
+                if (pull.Peeking is null && _covered is { } cover)
+                {
+                    cover.Trail = pull;
+                }
+
+                _log.Info(LogCategory, $"corner: bolt line clear to 0x{target:X8} in 0x{here.CellId:X8}, {lines}/{pull.Enemies.Length} visible");
+            }
+            else if (pull.Peeking is { } began)
+            {
+                if (status == FightWalkStatus.Walking && clock - began < 3 && here.CellId != pull.Room)
+                {
+                    WalkCheckAfter(session, clock);
+                    return;
+                }
+            }
+            else if (clock - pull.Arrived < 0.75 || StepOut(session, clock, pull, here))
+            {
+                return;
+            }
+        }
+
+        if (pull.Peeking is not null)
+        {
+            _walk!.Abandon();
+            // A door can close or the victim can move during the step. Even then an old swing
+            // cannot override the geometry at the position where we actually stopped.
+            if (session.State.Self.Position is { } stopped)
+            {
+                ReachedCover(pull.Enemies, stopped, clock);
+            }
         }
 
         _log.Info(LogCategory, string.Create(CultureInfo.InvariantCulture, $"corner: picking again after {clock - pull.Arrived:0.00}s at cover"));

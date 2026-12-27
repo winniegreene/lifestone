@@ -58,6 +58,9 @@ public sealed class RecallHome : IDisposable
     /// <summary>Primary Portal Recall (Item Enchantment): ACE teleports to the tied portal's destination 2 s after the cast, or answers 0x04A3 when no portal is tied (M4 P5b W0, pinned live).</summary>
     public const uint PrimaryPortalRecallSpell = 48;
 
+    /// <summary>Portal Recall uses the last recallable entrance, independent of both ties.</summary>
+    public const uint LastPortalRecallSpell = 2645;
+
     /// <summary>The landblock of Holtburg's lifestone (the BSD Mage's bind, M3 D34; the fighters bind there too in P5b's first station).</summary>
     public const uint HoltburgLandblock = 0xA9B4;
 
@@ -226,6 +229,7 @@ public sealed class RecallHome : IDisposable
     {
         LifestoneRecallSpell => "Lifestone Recall",
         PrimaryPortalRecallSpell => "Primary Portal Recall",
+        LastPortalRecallSpell => "Portal Recall",
         _ => "spell " + spellId.ToString(CultureInfo.InvariantCulture),
     };
 

@@ -338,7 +338,8 @@ public sealed partial class ResupplyStationTests
         Assert.Null(choice.Stop);
         Assert.Equal(("Dryreach", "Master Scrivener of War Magic", 0x7DA75035u), (plan.Candidate.Town, plan.Candidate.Name, plan.Candidate.Vendor.Guid));
         Assert.Equal(["holtburg-to-network", "network-to-dryreach"], plan.Hops.Select(h => h.Key));
-        Assert.Equal([(ushort)0xA9B4, (ushort)0xABB1, (ushort)0xAAB1, (ushort)0xA7B3], plan.Hops[0].FromLandblocks); // the hop leg's place: Holtburg's (0xAAB1: the Redoubt portal's block; 0xA7B3: the Alabree cave's surface exit, whose way home is the walk to Holtburg's lifestone), then the Network's
+        // Holtburg's departure place includes the approaches from the Redoubt, Alabree and Monty's Golden Chest.
+        Assert.Equal([(ushort)0xA9B4, (ushort)0xABB1, (ushort)0xAAB1, (ushort)0xA7B3, (ushort)0xA9B2], plan.Hops[0].FromLandblocks);
         Assert.Equal([(ushort)0x0007], plan.Hops[1].FromLandblocks);
         Assert.Equal((0x0007u, 0xDA75u), (plan.Hops[0].DestLandblock, plan.Hops[1].DestLandblock));
         Assert.Equal((0xDA75002Bu, "dryreach"), (plan.DropCell, plan.Place.Key));
@@ -355,19 +356,30 @@ public sealed partial class ResupplyStationTests
     }
 
     [Fact]
-    public void The_town_for_a_VI_passes_Fort_Tethanas_lever_gate_for_Stonehold_M6_4_t4a()
+    public void The_town_for_Flame_Bolt_VI_skips_Fort_Tethanas_lever_gate_and_chooses_Kara_when_recall_is_known()
     {
         var routes = Lifestone.Client.Session.Travel.TravelRoutes.Default;
         var input = new TownTripInput("holtburg", 43, KnowsLifestoneRecall: true, HomeIsTravelStart: true);
         var choice = TownNetworkTrip.Choose(LearnCandidates(85), input, routes, LeverDoors.Default); // Flame Bolt VI: the Grand Master Scriveners of War Magic
 
-        Assert.Equal(("Stonehold", 0x764D503Cu), (choice.Chosen!.Candidate.Town, choice.Chosen.Candidate.Vendor.Guid));
-        Assert.Equal(["holtburg-to-network", "network-to-stonehold"], choice.Chosen.Hops.Select(h => h.Key));
+        var plan = Assert.IsType<TownTripPlan>(choice.Chosen);
+        Assert.Equal(("Kara", 0x7BA17029u), (plan.Candidate.Town, plan.Candidate.Vendor.Guid));
+        Assert.Equal(["holtburg-to-network", "network-to-kara"], plan.Hops.Select(h => h.Key));
+        Assert.Equal((0xBA170039u, "kara"), (plan.DropCell, plan.Place.Key));
+        Assert.True(plan.HomeByRecall);
         var tethana = VerdictOf(choice, "Fort Tethana");
         Assert.Equal("lever-door:fort-tethana-gate", tethana.Refusal);
         Assert.Contains("is behind Fort Tethana's door 0x72581042, which opens only by its lever 0x72581044 (TODO(door-lever))", tethana.Why, StringComparison.Ordinal);
         Assert.Contains("Fort Tethana refused lever-door:fort-tethana-gate", choice.Why, StringComparison.Ordinal);
-        Assert.All(new[] { "Ayan Baqur", "Candeth Keep", "Eastwatch", "Kara", "Wai Jhou" }, t => Assert.Equal("off-network", VerdictOf(choice, t).Refusal));
+        Assert.All(new[] { "Ayan Baqur", "Candeth Keep", "Eastwatch", "Wai Jhou" }, t => Assert.Equal("off-network", VerdictOf(choice, t).Refusal));
+
+        // Kara has no portal route home. Without recall, the first round trip is through Stonehold.
+        var noRecall = TownNetworkTrip.Choose(LearnCandidates(85), input with { KnowsLifestoneRecall = false }, routes, LeverDoors.Default);
+        Assert.Equal("no-way-back", VerdictOf(noRecall, "Kara").Refusal);
+        var stonehold = Assert.IsType<TownTripPlan>(noRecall.Chosen);
+        Assert.Equal(("Stonehold", 0x764D503Cu), (stonehold.Candidate.Town, stonehold.Candidate.Vendor.Guid));
+        Assert.Equal(["holtburg-to-network", "network-to-stonehold"], stonehold.Hops.Select(h => h.Key));
+        Assert.Equal("portals:stonehold", stonehold.Home);
 
         // The door is what refuses it: without the lever-door file Fort Tethana is the first Grand Master town on the Network.
         Assert.Equal("Fort Tethana", TownNetworkTrip.Choose(LearnCandidates(85), input, routes, LeverDoors.None).Chosen!.Candidate.Town);

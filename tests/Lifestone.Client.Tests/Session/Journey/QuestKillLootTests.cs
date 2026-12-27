@@ -28,7 +28,7 @@ public sealed class QuestKillLootTests
 
     private static QuestThing Brighteyes => new(22642, "Brighteyes, the Tailor");
 
-    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0, bool attackAtOpen = false, float corpseOffset = 0)
+    private static QuestRig Rig(uint dropValue = 500, ushort dropBurden = 10, string prefix = "Corpse of ", float corpseUp = 0, bool attackAtOpen = false, float corpseOffset = 0, uint dropClass = DropWcid)
     {
         var rig = new QuestRig();
         rig.Npc(Npc, Brighteyes.Name, 22642, QuestRig.HomeCell, new Vector3(90, 12, 94));
@@ -50,7 +50,7 @@ public sealed class QuestKillLootTests
 
                     rig.ChestOpens(Corpse, Drop); // ACE's order: the 0196 names the entry, then its CreateObject arrives (the looter waits for it)
                     var item = ReducerHarness.Create(Drop, ReducerHarness.Stamps(), null, name: "a drop");
-                    rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, item with { Weenie = item.Weenie with { Name = "a drop", Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, ContainerId = Corpse, WeenieClassId = DropWcid, ItemType = 0x1, Value = dropValue, Burden = dropBurden } }, isUpdate: false);
+                    rig.R.H.R.Reducer.OnCreateObject(rig.R.H.R.Context, item with { Weenie = item.Weenie with { Name = "a drop", Header = WeenieHeaderFlags.Container | WeenieHeaderFlags.Value | WeenieHeaderFlags.Burden, ContainerId = Corpse, WeenieClassId = dropClass, ItemType = dropClass == 42635 ? 0x800u : 0x1u, Value = dropValue, Burden = dropBurden } }, isUpdate: false);
                 };
             }
         };
@@ -67,7 +67,7 @@ public sealed class QuestKillLootTests
 
     private static string Trace(QuestRig rig) => string.Join(" | ", rig.R.H.Log.Lines.Where(l => l.Contains("loot", StringComparison.Ordinal) || l.Contains("kill", StringComparison.Ordinal)).Take(40));
 
-    private sealed class Probe(JourneyContext context, bool collecting = false, bool shortOfCash = false) : QuestStepLeg("kill-loot-probe", context)
+    private sealed class Probe(JourneyContext context, bool collecting = false, bool shortOfCash = false, uint? wanted = null) : QuestStepLeg("kill-loot-probe", context)
     {
         private protected override bool Collecting => collecting;
 
@@ -77,6 +77,7 @@ public sealed class QuestKillLootTests
 
         protected override IEnumerable<ActionHandle?> Script()
         {
+            QuestDrop = wanted;
             var here = S.State.Self.Position!.Value;
             foreach (var h in KillOne(236, ReaverName, here.CellId, here.Origin, new Victim())) { yield return h; }
         }
@@ -219,11 +220,70 @@ public sealed class QuestKillLootTests
     }
 
     [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    public void An_unlisted_quest_walk_filters_cheap_goods_but_still_collects_the_objective(bool loot, bool wanted, bool take)
+    {
+        var rig = Rig(dropValue: 383, dropBurden: 35);
+        rig.R.PrivateInt(PlayerQualities.LevelProperty, 95);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "tusker-armory = 12500, 10");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, loot).WithDungeon(GroundCatalog.Get("dryreach-tumerok-siege"));
+
+        var (_, status) = rig.Run(new Probe(context, wanted: wanted ? DropWcid : null));
+
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+    }
+
+    [Theory]
+    [InlineData(42635u)]
+    [InlineData(38456u)]
+    [InlineData(38917u)]
+    [InlineData(37363u)]
+    [InlineData(37301u)]
+    [InlineData(37155u)]
+    [InlineData(28719u)]
+    public void Mage_reserves_survive_the_vendor_floor_even_away_from_their_quest(uint wcid)
+    {
+        var rig = Rig(dropValue: 10000, dropClass: wcid);
+        rig.R.PrivateInt(PlayerQualities.LevelProperty, 95);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "tusker-armory = 21000, 20");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, true).WithDungeon(GroundCatalog.Get("tusker-armory"));
+        var (_, status) = rig.Run(new Probe(context));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.True(rig.Events.Contains($"pick-up:{Drop:X8}"), Trace(rig));
+        Assert.True(rig.R.H.State.Objects.TryGet(Drop, out var item));
+        Assert.NotNull(ResupplyRun.QuestKeepReason(item, null, ResupplyRun.QuestItemWcids));
+    }
+
+    [Theory]
+    [InlineData(0x5B9C000Au, 1207u, 45, false)]
+    [InlineData(0x02AA022Fu, 500u, 10, false)]
+    [InlineData(0x02AA022Fu, 20000u, 10, true)]
+    public void Travel_fights_do_not_inherit_the_launchers_Holtburg_prices(uint cell, uint value, ushort burden, bool take)
+    {
+        var rig = Rig(dropValue: value, dropBurden: burden);
+        rig.Put(cell, new Vector3(42, 28, 0));
+        rig.R.PrivateInt(PlayerQualities.LevelProperty, 94);
+        rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "holtburg-outskirts = 0, 9", "tusker-armory = 12500, 10");
+        rig.Creature(Reaver, ReaverName, 1.6f);
+        var context = Context(rig, true).WithDungeon(GroundCatalog.Get("holtburg-outskirts"));
+        var (_, status) = rig.Run(new Probe(context));
+        Assert.True(status == ScenarioStatus.Succeeded, Trace(rig));
+        Assert.Equal(take, rig.Events.Contains($"pick-up:{Drop:X8}"));
+        Assert.DoesNotContain(rig.R.H.Log.Lines, l => l.Contains("skipping optional corpse", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(837, 550, false)]
     [InlineData(4000, 50, true)]
     public void Quest_loot_uses_the_dungeons_configured_vendor_payout_per_burden(uint value, ushort burden, bool take)
     {
         var rig = Rig(dropValue: value, dropBurden: burden);
+        rig.Put(((uint)GroundCatalog.Get("holtburg-redoubt").Landblocks[0] << 16) | 0x100u, new Vector3(42, 28, 0));
         rig.R.H.State.Policy = Policies.Of("plays_as = climber", "[Loot]", "holtburg-redoubt = 0, 9");
         rig.Creature(Reaver, ReaverName, 1.6f);
         var context = Context(rig, true).WithDungeon(GroundCatalog.Get("holtburg-redoubt"));

@@ -23,15 +23,15 @@ public sealed partial class SteerDeskTests
     /// <summary>The character the order book binds to (the scripted world names its player otherwise, so the rig names her, as <c>AutopilotRestartBookTests</c> does).</summary>
     private const string ErrandCharacter = "BSD Mage";
 
-    /// <summary>The second ware's count the order asks (the order's own number, no game fact).</summary>
+    /// <summary>The number of additional copies ordered for the second ware.</summary>
     private const int ErrandHave = 2;
 
-    /// <summary>One town errand's facts: a travel place, a routed vendor in it, a ware of his the get's vendor source buys from him, and another ware of his.</summary>
-    private sealed record TownErrand(string Place, string Vendor, uint W1, uint W2);
+    /// <summary>One town errand's facts and the additional copies needed over the rig's starting stock.</summary>
+    private sealed record TownErrand(string Place, string Vendor, uint W1, uint W2, int GetHave = 1, int BuyHave = ErrandHave);
 
     /// <summary>
     /// The first catalog vendor, read at the take's view at home, in a travel place she does not stand in, which the town trip reaches (<see cref="Kinds.Go.Reach"/>) and whose counter she can use (<see cref="Kinds.Buy.Counter"/>), with a
-    /// ware the get's vendor source names him for (<see cref="ItemSources.Of"/>) and no other place sells and a second ware, neither held.
+    /// ware the get's vendor source names him for (<see cref="ItemSources.Of"/>) and no other place sells and a second ware. The order tops up both stacks from the live stock count.
     /// </summary>
     private static TownErrand ErrandAt(OrderTurn turn)
     {
@@ -47,27 +47,27 @@ public sealed partial class SteerDeskTests
                 continue;
             }
 
-            var w1 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => turn.Held(w) == 0 && ItemSources.Of(w, "vendor", out _)?.Vendor?.Key == listing.Key && PlaceStands.VendorsSelling(w).Select(v => v.PlaceKey).Distinct(StringComparer.Ordinal).Count() == 1); // sold in this place alone: a get that names no vendor is refused when its sellers stand in several (Kinds.Go.GroupRefusal)
-            var w2 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => w != w1 && turn.Held(w) == 0);
+            var w1 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => ItemSources.Of(w, "vendor", out _)?.Vendor?.Key == listing.Key && PlaceStands.VendorsSelling(w).Select(v => v.PlaceKey).Distinct(StringComparer.Ordinal).Count() == 1); // sold in this place alone: a get that names no vendor is refused when its sellers stand in several (Kinds.Go.GroupRefusal)
+            var w2 = listing.Sells.Select(w => w.Wcid).FirstOrDefault(w => w != w1);
             if (w1 != 0 && w2 != 0)
             {
-                return new TownErrand(stand.PlaceKey, listing.Key, w1, w2);
+                return new TownErrand(stand.PlaceKey, listing.Key, w1, w2, turn.Held(w1) + 1, turn.Held(w2) + ErrandHave);
             }
         }
 
-        throw new InvalidOperationException("no catalog vendor away from home that the town trip reaches has two wares she does not hold");
+        throw new InvalidOperationException($"no reachable vendor away from {turn.BodyPlace} has two wares and an unambiguous get source");
     }
 
-    /// <summary>The instruction: go to the place, get the first ware (one, from a vendor), buy the second (<see cref="ErrandHave"/>) at the vendor; or, with <paramref name="buyOnly"/>, the go and the buy alone.</summary>
+    /// <summary>The instruction: go to the place, get one additional copy of the first ware, and buy two more of the second at the named vendor. With <paramref name="buyOnly"/>, send just the go and the buy.</summary>
     private static JsonObject ErrandBody(TownErrand e, bool buyOnly = false)
     {
         var items = new JsonArray(new JsonObject { ["do"] = "go", ["place"] = e.Place });
         if (!buyOnly)
         {
-            items.Add(new JsonObject { ["do"] = "get", ["wcid"] = e.W1, ["have"] = 1, ["from"] = "vendor" });
+            items.Add(new JsonObject { ["do"] = "get", ["wcid"] = e.W1, ["have"] = e.GetHave, ["from"] = "vendor" });
         }
 
-        items.Add(new JsonObject { ["do"] = "buy", ["wcid"] = e.W2, ["have"] = ErrandHave, ["vendor"] = e.Vendor });
+        items.Add(new JsonObject { ["do"] = "buy", ["wcid"] = e.W2, ["have"] = e.BuyHave, ["vendor"] = e.Vendor });
         return new JsonObject { ["iv"] = InstructBody.Version, ["items"] = items };
     }
 
@@ -163,7 +163,7 @@ public sealed partial class SteerDeskTests
         Assert.Contains("errand-done:" + key, rig.Report("m1.3").GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Contains("GearInventory.CountOf", rig.Report("m1.2").GetProperty("detail").GetString(), StringComparison.Ordinal); // the get's proof: what she holds, read live
         var turn = rig.Logic.Scenario.TurnOf(rig.View);
-        Assert.Equal((1, ErrandHave), (turn.Held(errand.W1), turn.Held(errand.W2)));
+        Assert.Equal((errand.GetHave, errand.BuyHave), (turn.Held(errand.W1), turn.Held(errand.W2)));
         Assert.Equal(AutopilotMode.Running, rig.Logic.Mode); // the ladder goes on
     }
 
@@ -180,7 +180,7 @@ public sealed partial class SteerDeskTests
         Assert.True(first.RunUntil(() => first.Fighting), "the first run never fought");
         ErrandSend(first, "m1", ErrandBody(errand));
         Assert.True(
-            Frames(first, () => firstKeys.Count == 1 && first.Logic.Scenario!.TurnOf(first.View).Held(errand.W1) == 1 && SavedItem(store, "m1.1")?.State == CommandEntryState.Running),
+            Frames(first, () => firstKeys.Count == 1 && first.Logic.Scenario!.TurnOf(first.View).Held(errand.W1) == errand.GetHave && SavedItem(store, "m1.1")?.State == CommandEntryState.Running),
             $"the compiled quest never ran with the lead saved taken: keys {firstKeys.Count}, held {first.Logic.Scenario!.TurnOf(first.View).Held(errand.W1)}, saved {SavedItem(store, "m1.1")?.State.ToString() ?? "none"}, the lead {first.Result("m1.1")}");
         Assert.Equal(("running", "taken"), first.Result("m1.1"));
         Assert.Equal(("running", "fused:m1.1"), first.Result("m1.2"));
@@ -250,7 +250,7 @@ public sealed partial class SteerDeskTests
         Assert.Equal(1, lead.Cuts); // one cut counted: the restart's, never a second
         Assert.Contains(second.World.Lines, l => l.Contains("check before: item m1.2 (get ", StringComparison.Ordinal) && l.Contains("): already: ", StringComparison.Ordinal)); // read first at the take
         var turn = second.Logic.Scenario.TurnOf(second.View);
-        Assert.Equal((1, ErrandHave), (turn.Held(errand.W1), turn.Held(errand.W2)));
+        Assert.Equal((errand.GetHave, errand.BuyHave), (turn.Held(errand.W1), turn.Held(errand.W2)));
     }
 
     [Fact]

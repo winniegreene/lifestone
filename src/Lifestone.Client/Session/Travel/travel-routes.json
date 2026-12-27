@@ -5318,6 +5318,15 @@
         {"cell": "0x7966003A", "origin": {"x": 172, "y": 36, "z": 50.5}, "why": "the open ground in front of the door"}
       ],
       "source": "the dats (M6 8 B2c, the way in of yaraq-to-sea-temple, walked backwards; M6 8 M, the first walk home from the portal room, TownNetworkWalkDatTests.WayOut): the outdoor tile stamps the door's lane blocked, so the planner has no walk out of the door"
+    },
+    {
+      "key": "empyrean-upper-landing",
+      "rooms": ["0x890402C4", "0x89040335"],
+      "way": [
+        {"cell": "0x890402C4", "origin": {"x": 50, "y": 0, "z": 23.5124}, "why": "the Upper Level portal landing on the raised platform"},
+        {"cell": "0x8904034F", "origin": {"x": 57, "y": 0.5, "z": 24.005}, "why": "walk east along the bridge between the two rails to reach the hall"}
+      ],
+      "source": "Portal 42711 and the Upper Level cells. The floor of the landing is a static object in the shaft, outside the room graph."
     }
   ],
   "danger_cells": [

@@ -181,6 +181,11 @@ its figures are [hazzard.md](hazzard.md).
 - **Low health in a fight.** Hunting and the travel guard use the same emergency and safe lines. They check
   for a usable health drink, then compare Heal Self with affordable drain levels on the fullest reachable
   creature with a clear line. Among creatures within one percentage point of each other, the nearer one wins.
+  Each health drain needs at least a **95% chance to land** on that creature. She multiplies the chance
+  of casting that spell level by the chance of beating its Magic Defense. If no drain qualifies when she
+  needs health she uses an affordable self-heal. This also applies to quest fights and optional health
+  drains between bolts. An emergency drain must pass the observed success check as well. The creature's
+  health drain resistance affects the amount she gets back. Stamina transfers have their own rules.
   The choice accounts for time until the next hit, missing health, drain resistance, spell speed and observed
   success. A finishing bolt can take priority when it will stop the only attacker in time or no heal can save her.
 - **She answers every attacker** (M5 D88), even a creature the ground marks as avoided. Travel decides when
@@ -454,7 +459,11 @@ its figures are [hazzard.md](hazzard.md).
 - **Her portal tie and its recall** (2026-12-10; session.md sections 68 and 76; on by default). She learns Primary
   Portal Tie and Primary Portal Recall once her Item Enchantment casts them, and uses them at once: on the way in to a
   ground whose entry portal she can tie to, she ties there, and on the way back from town she recalls to it instead of
-  walking, while the server's answer says the tie stands. Portal Recall and the secondary tie are not bought.
+  walking, while the server's answer says the tie stands. The secondary tie is not bought.
+  For Blue Aetheria, buy Portal Recall (2645) for a return to the Upper Level after a retreat.
+  Use it only after a confirmed Upper Level entry followed by a single trip home in this session.
+  After a confirmed return, allow one more direct return only if a new directional field was credited.
+  Leave both ties alone. A further crossing or reconnect invalidates the shortcut.
 - **A gate's spells at the first town stop she can pay** (2026-12-06; session.md section 194, `--autopilot-gate-scrolls-first`,
   on by default). The spells the next ground's gate needs are bought at the first visit to town whose purse pays them, ahead
   of her other optional buys: the hourly trip and the minimum time in the field do not make them wait, and she buys them
@@ -765,7 +774,8 @@ with that option on until Dora's proof flips the default. Each option needs the 
   worked out offline from the ground's loot table: the sale loot that fills her main pack to 80% in an hour, and, once
   she no longer uses the buff bot, in four hours. They are the one floor: a ground's line always applies, with no
   switch, and no ground profile or loot table sets another (the owner, 2026-12-17). Every first file carries the same
-  lines, Qwinnie's, Winnie's and Dora's. The Redoubt uses a lower minimum for its short cash hunt
+  lines, Qwinnie's, Winnie's and Dora's. On a quest, if neither the ground nor `default` has a line, a climber
+  uses the line for the main hunting ground at her current level. The Redoubt uses a lower minimum for its short cash hunt
   ([loot-table.md](loot-table.md)). On the Outskirts, the Retreat, the Burrow and the Sho den, where
   too few corpses were measured, the line is the floor that ground's profile held, as payout. A fight with no settings
   file keeps the loot rule's own default floor. **Coin is left**: Qwinnie's `smallest_coin_pile` is `off`, so no coin

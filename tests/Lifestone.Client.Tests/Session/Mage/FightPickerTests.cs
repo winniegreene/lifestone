@@ -416,7 +416,7 @@ public sealed class FightPickerTests(ITestOutputHelper output)
     [Fact]
     public void Under_the_drain_floor_the_fight_casts_the_drain_and_the_verdict_counts_the_picks()
     {
-        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true) { HitsToKill = 40 };
+        var r = new FightManaTests.Rig(mana: 400, stamina: 200, knowsDrain: true, lifeMagicRanks: 300) { HitsToKill = 40 };
         r.Caster.HealthPerCast = 40;
         r.Caster.ManaRegenPerSecond = 20;
         r.AddTusker();

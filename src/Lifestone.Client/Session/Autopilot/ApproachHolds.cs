@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Lifestone.Client.Session.Scenarios;
 
 namespace Lifestone.Client.Session.Autopilot;
 
@@ -12,6 +13,23 @@ public sealed class ApproachHolds
     private readonly ConcurrentDictionary<string, GiveUpRecord> _givenUp = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _news = new();
     private readonly ConcurrentDictionary<string, double> _restUntil = new(StringComparer.Ordinal);
+
+    // A retreat moves the ladder to another ground and replaces the scenario. Keep the
+    // one observed loss beside the cooldown, for this launch only. Only the fight
+    // thread reads it. The room still checks the player, level, route and group.
+    private FightScenario.LostRoom? _lostRoom;
+
+    internal void RememberLostRoom(FightScenario.LostRoom? room) => _lostRoom = room;
+
+    internal FightScenario.LostRoom? RetryRoom()
+    {
+        if (_lostRoom is { } room && (room.Used || Clock() >= room.Until))
+        {
+            _lostRoom = null;
+        }
+
+        return _lostRoom;
+    }
 
     // Give the encounter generators time to repopulate while hunting elsewhere.
     // This is not a failed approach, retreat or calibration miss.

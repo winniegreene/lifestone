@@ -201,7 +201,7 @@ public sealed class VitalsPolicySpendTests
     }
 
     [Fact]
-    public void A_level_she_seldom_lands_is_priced_at_its_expected_give_and_a_fizzles_mana()
+    public void A_risky_health_drain_is_refused_but_other_transfers_still_price_a_fizzles_mana()
     {
         // Two levels of the same row: A at base 10 and B at base 8, both sure: B is cheaper a point. At a cast chance of 0.14 (Winnie's Drain Health Other IV, the simulator's means line), B gives 0.14 of its give and costs
         // 0.14 x 8 + 0.86 x 5 (a fizzle's 5, Player_Magic.cs 566-572): A is cheaper.
@@ -212,10 +212,28 @@ public sealed class VitalsPolicySpendTests
         var pick = VitalsPolicy.BestTransfer(seldom, 100, uint.MaxValue, 0.04, 0, 0, health: true, manaPrice: 0.1);
         Assert.Equal(0, pick.Index);
 
-        var b = VitalsPolicy.BestTransfer([seldom[1]], 100, uint.MaxValue, 0.04, 0, 0, health: true, manaPrice: 0.1);
+        var combined = sure[1] with { Chance = 0.97, Lands = 0.97 };
+        Assert.Equal(-1, VitalsPolicy.BestTransfer([combined], 100, uint.MaxValue, 0, 0, 0, health: true).Index);
+        Assert.Equal(1, VitalsPolicy.BestTransfer([combined with { Chance = 1, Lands = 0.95 }], 100, uint.MaxValue, 0, 0, 0, health: true).Index);
+        Assert.Equal(-1, VitalsPolicy.BestTransfer([seldom[1]], 100, uint.MaxValue, 0.04, 0, 0, health: true, manaPrice: 0.1).Index);
+        var b = VitalsPolicy.BestTransfer([seldom[1]], 100, uint.MaxValue, 0.04, 0, 0, health: false, manaPrice: 0.1);
         Assert.Equal((0.14 * 8) + (0.86 * ManaConversionModel.FizzleMana), b.Cost, 9);
         Assert.Equal(0.14 * b.Give, b.ExpectedGive, 9);
         Assert.Equal(-1, VitalsPolicy.BestTransfer([new FillLevel(0, 1, 10, 38, 1.55, row, 0)], 100, uint.MaxValue, 0, 0, 0, health: true).Index); // a chance of 0: not offered
+    }
+
+    [Fact]
+    public void Under_the_health_line_an_unreliable_source_needs_a_direct_heal_and_reserves_no_drain_mana()
+    {
+        var risk = HealthDrains[0] with { Chance = 0.98, Lands = 0.96 };
+        var danger = Abode(health: 75) with { HealthDrains = new[] { risk } };
+        var noDrain = danger with { HealthDrains = default };
+        Assert.True(VitalsPolicy.NeedsDirectHeal(in danger, 76));
+        Assert.False(VitalsPolicy.NeedsDirectHeal(in danger, 75));
+        Assert.Equal(VitalsPolicy.Decide(in noDrain, Rules).Lines.ManaFloor, VitalsPolicy.Decide(in danger, Rules).Lines.ManaFloor);
+        Assert.NotEqual(VitalsMove.DrainHealth, VitalsPolicy.Decide(in danger, Rules).Choice.Move);
+        var mixed = danger with { HealthDrains = new[] { risk, HealthDrains[1] } };
+        Assert.False(VitalsPolicy.NeedsDirectHeal(in mixed, 76));
     }
 
     [Fact]

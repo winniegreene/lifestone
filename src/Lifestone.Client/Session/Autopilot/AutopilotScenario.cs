@@ -526,8 +526,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         context.Facts.HuntPlan = options.Job == AutopilotJob.LevelUp && options.Task.Kind == AutopilotTaskKind.Job
             ? key => SteeringKillTask() is { } task && task.Ground == key && _ground.Key == key
                 && _options.Trial is not { Steers: true } && _options.Leases.Current is not { Steers: true, Until.Kind: not HuntUntilKind.Rating }
-                ? (task.HuntKinds(_ground), task.Kill.HuntDepth)
-                : (AutomaticHunt() ? options.FirstPick.PlanFor(key) : null, null)
+                ? (task.HuntKinds(_ground), task.Kill.HuntDepth, true)
+                : (AutomaticHunt() ? options.FirstPick.PlanFor(key) : null, null, false)
             : null;
         context.Facts.HuntPlanPending = () => AutomaticHunt() && options.FirstPick.Holding;
         context.Facts.Buff = runBuff; // the journey's stations read the run's re-buff margin from it
@@ -556,6 +556,8 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
         _context.Facts.BuffBotOn = BuffBotApplies; // M6 item 14: the trip's stop at the buff bot reads the same rule as the Home arrow's
         _context.Facts.BuffBotBankOn = BuffBotBankApplies;
         _context.Facts.QuestExitRecall = options.QuestExitRecall; // a quest leaves a dungeon by /lifestone when that is faster (QuestExitRecallRule)
+        _context.Facts.AllowWhisperingBladeJoin = level => _options.QuestsByFile &&
+            _options.GroundRules?.Settings.QuestUseAt(Quests.WhisperingBlade.Key, level) == AutopilotQuestUse.Auto;
         _context.Facts.KillLoot = options.LootOn ? Lifestone.Client.Session.Fighter.LootRules.Default : null; // the quest steps' kills are looted by the hunt's rule when her loot setting is on (a travel leg takes no loot, docs/autopilot-rules.md)
         _context.Facts.CasterSpend = options.Job == AutopilotJob.LevelUp ? LadderCasterFacts : null; // M6 14 (m6-caster-spend): the trip's spend reads the held casters as the level-up spend does
         _context.Facts.LoreSpend = options.Job == AutopilotJob.LevelUp ? LadderLoreFacts : null; // M6 14 (m6-lore-spend): and the pieces that wait on her Arcane Lore
@@ -592,6 +594,10 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             _counters.OrderLines = ScrivenerLearnPlan.DenRunLines;
             _context.Facts.CoinToNotes = true; // the owner's order of 2026-11-13: the den run's trip turns the coin into notes (a death takes half the coin, no note)
             _context.Facts.DenRunRehearse = options.DenRunRehearse; // the rehearsal: the road cut short of the Desert March Portal
+        }
+        else if (StartQuestKey == Quests.MageMilestones.Blue)
+        {
+            _context.Facts.LearnTravelLines = _counters.OrderLines = ScrivenerLearnPlan.UpperLevelLines;
         }
 
         if (seed is { } given)
@@ -865,7 +871,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             NobodyOnHim = (view, clock) => ((_run as IStationSubFight)?.SubFight as FightScenario ?? LootFight())?.NobodyOnHim(view, clock),
             ClearAttackLine = (view, guid) =>
                 ((_state == AutopilotState.Fight ? StoppableFight() : (_run as IStationSubFight)?.SubFight) as FightScenario)
-                ?.ClearAttackLine(view, guid) ?? true,
+                ?.ClearAttackLine(view, guid) ?? AutopilotVitalsGuard.ClearSkirmishLine(view, guid),
             LeaveRoad = RaceRoad,
         }; // a leg's fight-back target reaches the guard's drain (the travel legs run in these two states only); M6 14 the losing race: the leave a lost race is handed to
         _guard.Sample(session, _clock); // M6 14 the losing race: her health's trend and her damage a second are read every frame, whatever the state
@@ -5021,6 +5027,7 @@ public sealed partial class AutopilotScenario : IScenario, IDisposable
             Stop = StopName,
             Completed = StopName is not null && Ok,
             Worn = _worn.Entries(), // M5 7 S2d (M6 6 F2: the run's own memory): the worn set, for a restart's audit
+            CloakBackupGuid = _session is null ? null : Wardrobe.For(_session.State).CloakBackupGuid,
             Trained = [.. _ladderTrainedRun], // M6 1 fix (1-R11)
             TripMeanSeconds = double.IsNaN(_tripMean) ? null : _tripMean, // M6 6 ME (m6-trip-mean-resume)
             TripMeanCount = _tripMeanCount,

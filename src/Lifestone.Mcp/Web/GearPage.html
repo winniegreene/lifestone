@@ -355,6 +355,9 @@ input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1
    <div id="profileoutput" role="status"></div>
   </section>
   <div id="packsummary" class="summarycard" hidden></div>
+  <details id="research" class="workshop" hidden>
+    <summary>Level VIII research</summary><div></div>
+  </details>
   <div class="sectionhead"><h2>Active cantrips</h2><a href="#pieces">Browse pieces ↓</a></div>
   <div id="cantrips"><span class="muted">Reading her cantrips...</span></div>
   <details id="gearworkshop" class="workshop hidden">
@@ -1124,12 +1127,38 @@ function render() {
 }
 
 function renderGear() {
+  renderResearch();
   renderCantrips();
   renderDoll();
   renderArmour();
   renderStoreNotes();
   renderThings();
   markAll();
+}
+
+function renderResearch() {
+  const section = document.getElementById("research");
+  const report = state.armour?.research;
+  section.hidden = !report;
+  if (!report) return;
+  const keys = report.keys || [];
+  const status = {
+    learned: "Learned",
+    "inscription-held": "Inscription held",
+    "materials-held": "Ingredients held",
+    missing: "Missing"
+  };
+  const stock = Number.isInteger(report.mana_scarabs) ? num(report.mana_scarabs) + " Mana Scarabs" : "";
+  section.lastElementChild.replaceChildren(
+    el("div", {}, [stock, keys.length + (keys.length === 1 ? " Mana Forge Key" : " Mana Forge Keys")].filter(Boolean).join(" · ")),
+    !report.pack_known || !report.book_known ? el("div", { class: "muted" }, "Waiting for a complete pack and spellbook reading.") : null,
+    ...keys.map(key => el("div", { class: "note" }, key.name + " · " + key.guid + " · " + (key.charges == null ? "charges unread" : key.charges + (key.charges === 1 ? " charge" : " charges")))),
+    ...(report.spells || []).map(spell => {
+      const incomplete = !report.pack_known && spell.status === "missing";
+      return el("div", { class: "note" }, el("strong", {}, spell.name), " · " + (incomplete ? "Unconfirmed" : status[spell.status] || ""),
+        !incomplete && spell.missing?.length ? " " + spell.missing.join(", ") : "");
+    }),
+    el("div", { class: "muted" }, "Each spell is checked separately. Spells can share the same ingredients."));
 }
 
 function wornList() {
@@ -1432,6 +1461,14 @@ function thingRow(t) {
   const rest = (p.spells || []).filter(s => !named.has(s)).map(spellName).join(", ");
   const notes = [];
   if (p.quest) notes.push(el("div", { class: "note good" }, "Used by " + p.quest));
+  if (p.growth) {
+    const g = p.growth;
+    const growth = Number.isInteger(g.rank) ? (g.rank === g.cap
+      ? "Item rank " + g.rank + "/" + g.cap + " · " + num(g.xp) + " XP at cap"
+      : "Item rank " + g.rank + "/" + g.cap + " · " + num(g.xp) + " / " + num(g.next_xp) + " XP at appraisal") : "";
+    const facts = [g.coalesced ? "Sigil unrevealed" : "", g.set, g.proc, growth].filter(Boolean);
+    if (facts.length) notes.push(el("div", { class: "note" }, facts.join(" · ")));
+  }
   if (kind === "villa" && p.seen_this_session === false) notes.push(el("div", { class: "note muted" }, "From an earlier chest reading"));
   if (p.examined === false) notes.push(el("div", { class: "note muted" }, "Not looked at closely yet."));
   if (kind !== "worn" && p.wearable && p.wearable.ok === false && p.wearable.why !== "unexamined") notes.push(el("div", { class: "note bad" }, "She cannot wear it: " + plainWield(p.wearable.why) + "."));

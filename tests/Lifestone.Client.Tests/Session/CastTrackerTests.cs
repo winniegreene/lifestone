@@ -102,6 +102,7 @@ public sealed class CastTrackerTests(DatSetFixture fixture) : IClassFixture<DatS
         var cast = r.Api.Cast(FlameBolt, Target, ActionSource.Ui);
         r.Tick();
         Assert.Equal(Target, Assert.Single(r.H.Net.Of(FakeSendKind.CastTargetedSpell)).Guid);
+        Assert.Equal(Target, r.Api.CastHandsNow(null).Target);
 
         r.Create(0x80000555, 11, missile: false); // an ordinary object
         r.Create(0x80000556, 500); // a missile far away: a monster's, not the player's

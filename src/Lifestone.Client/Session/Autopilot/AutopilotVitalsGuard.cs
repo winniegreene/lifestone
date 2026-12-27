@@ -206,6 +206,7 @@ internal sealed partial class AutopilotVitalsGuard
 
     private double _handsFreeAt = double.NegativeInfinity;
     private uint _handsSpell; // the spell of the cast in flight the last HandsBusy read, 0 with none
+    private uint _handsTarget;
 
     /// <summary>
     /// The seconds her hands stay on a cast in flight (<see cref="ActionApi.CastHandsNow"/>), which ACE gives a non-PK player no way to cancel (<c>Player.DoCastSpell_Inner</c>, Player_Magic.cs @95ef426d): the way out cannot start
@@ -220,12 +221,14 @@ internal sealed partial class AutopilotVitalsGuard
         why = null;
         _handsFreeAt = clock;
         _handsSpell = 0;
+        _handsTarget = 0;
         if (session.Actions is not ActionApi api || api.CastHandsNow(_accountName) is not { Seconds: > 0 } hands)
         {
             return 0;
         }
 
         _handsSpell = hands.SpellId;
+        _handsTarget = hands.Target;
         var name = _spells.TryGetValue(hands.SpellId, out var info) ? info.Name : "spell " + hands.SpellId.ToString(CultureInfo.InvariantCulture);
         why = string.Create(CultureInfo.InvariantCulture, $"{name} sent {hands.SinceSend:0.00} s ago, timed by {hands.Source}");
         _handsFreeAt = clock + hands.Seconds;
@@ -364,7 +367,15 @@ internal sealed partial class AutopilotVitalsGuard
         var heal = choice == HealPick.HealSelf ? HealPick.Sustained(_raceSelf with { Chance = _heals.LandShare(_raceSelf.Name, null, _raceSelf.Chance), CastSeconds = selfSeconds }, FightRates.SeedSecondsPerMana)
             : choice >= 0 ? HealPick.Sustained(_raceCandidates[choice] with { Chance = _heals.LandShare(_raceCandidates[choice].Name, _aName, _raceCandidates[choice].Chance) }, FightRates.SeedSecondsPerMana) : 0;
         var next = choice == HealPick.HealSelf ? selfSeconds : choice >= 0 ? _healing.Candidates[choice].CastSeconds : 0;
-        return RaceInput(session, clock, health, Math.Max(heal, _aBestSustained), next, HealPaidNow(choice));
+        var selfReady = _aCanSelf && _aSelf.Chance >= 0.95 &&
+            _spells.TryGetValue(Fighter.RecallHome.LifestoneRecallSpell, out var recall) &&
+            session.State.Self.Qualities.TryGetVitalLevels(MageTemplate.MaxMana, out var mana, out var maxMana) &&
+            mana >= _aSelf.Mana + ManaWayOut.RecallNeed(recall, maxMana);
+        return RaceInput(session, clock, health, Math.Max(heal, _aBestSustained), next, HealPaidNow(choice)) with
+        {
+            RecoverableHealth = choice == HealPick.HealSelf && selfReady ? _aSelf.Heal * _aSelf.Chance : 0,
+            SelfHealAvailable = selfReady && _aSelf.Heal > 0,
+        };
     }
 
     /// <summary>The race's inputs with the heal already read: its health a second, its seconds, and whether it can be had now.</summary>
@@ -385,6 +396,9 @@ internal sealed partial class AutopilotVitalsGuard
             BusySeconds = busy,
             BusyWhy = busyWhy,
             HealInFlight = busy > 0 ? HealOfCast(session, _handsSpell, health) : 0,
+            CommittedBoltTarget = busy > 0 && _handsTarget != 0 && _isWar(_handsSpell)
+                && WarSpellData.TryGet(_handsSpell, out var sent) && sent.Kind is WarKind.Bolt or WarKind.Streak
+                ? _handsTarget : 0,
             TrendPerSecond = trend,
             IncomingAllPerSecond = _watch.AverageOfAll(clock),
             HitsPerSecond = read.PerSecond,
@@ -479,6 +493,14 @@ internal sealed partial class AutopilotVitalsGuard
     // The attack message gives a name. Dungeon walls can separate dozens of creatures
     // with that name. Keep every close attacker and the lower bound from the attack cadence.
     internal Func<IGameSessionView, uint, bool>? ClearAttackLine { get; init; }
+
+    // Quest legs can run their own skirmish without a nested FightScenario.
+    // Use the same wall sweep as hunting without suppressing measured hits.
+    internal static bool ClearSkirmishLine(IGameSessionView view, uint guid) =>
+        view.Actions.Shots is not { } shots || view.State.Self.Position is not { IsOutdoor: false } here ||
+        !view.State.Objects.TryGet(guid, out var target) || view.Live.At(target) is not { } at ||
+        shots.ClearAttackLine(in here, in at);
+
     private readonly HashSet<uint> _behindWall = [];
     private RaceAttacker[] _each = new RaceAttacker[8];
     private int _eachCount;
@@ -839,7 +861,7 @@ internal sealed partial class AutopilotVitalsGuard
                 continue;
             }
 
-            _kills.NoteKill(at, before, name);
+            _kills.NoteKill(at, before, name, known.MaxHealth);
             _watch.NoteKilled(target);
             _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {StateWord}: killing blow \"{text}\" by her {spellName} at '{name}' 0x{target:X8}: counted as a landed bolt of at least {before} ({PictureHealth.Words(known, before, in read, state)}); it is dead for the incoming from this line (M6 14 the losing race, the kill side)"));
         }
@@ -1191,7 +1213,9 @@ internal sealed partial class AutopilotVitalsGuard
         Casts++;
         if (choice == HealPick.HealSelf)
         {
-            _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: {line}; {_drain.HealName} at health {health}/{max} (line {_emergency.LineHealth:0}), mana {mana}{(target == 0 ? ", no target of known health in reach" : string.Empty)}"));
+            var source = target == 0 ? ", no target of known health in reach" :
+                best < 0 && _healing.DrainBelowMinimum ? ", " + _healing.DrainReason() : string.Empty;
+            _log.Info(AutopilotScenario.LogCategory, string.Create(CultureInfo.InvariantCulture, $"guard: {_state}: {line}; {_drain.HealName} at health {health}/{max} (line {_emergency.LineHealth:0}), mana {mana}{source}"));
             _drainTarget = 0;
             _drain.StartHeal(session, clock);
             return true;
@@ -1227,6 +1251,7 @@ internal sealed partial class AutopilotVitalsGuard
             (_raceVerdictLogged, _raceLoggedAt) = (verdict, clock);
             var then = answer.FightsOn
                 ? answer.KillsFirst ? $"she kills first: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on" : answer.NotYet ? $"not judged yet at this health and the next bolt fits: she stays and fights, the hold released for {FightOnSeconds:0.#} s" : $"the race is held, she outlasts the kills and the next bolt fits: the hold is released for {FightOnSeconds:0.#} s and the fight-back's bolts go on (M5 D88); no leave"
+                : answer.AwaitingBolt ? "her hands are still busy, reassess before recall"
                 : answer.NotYet && answer.Held ? "not judged yet at this health: she stays and fights, the heal first"
                 : answer.Held ? "the race is held, she outlasts the kills: the heal goes first, and the bolts after it (M5 D88); no leave"
                 : answer.NoWayOut ? "the way out takes more health than is left: no leave, the fight goes on"

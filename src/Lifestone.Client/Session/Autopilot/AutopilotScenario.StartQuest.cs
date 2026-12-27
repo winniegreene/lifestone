@@ -86,9 +86,9 @@ public sealed partial class AutopilotScenario
             return "no quest of the catalog has the key";
         }
 
-        if (key == WhisperingBlade.Key && (!_options.QuestsByFile ||
+        if (key == WhisperingBlade.Key && !order && (!_options.QuestsByFile ||
             _options.GroundRules?.Settings.QuestUseAt(key, level) != AutopilotQuestUse.Auto))
-            return "not-selected: enable whispering-blade = auto for this character before joining the faction";
+            return "not-selected: Whispering Blade requires an explicit order or an automatic setting";
 
         if (!order && quest.Ladder is { } band && (level < band.FromLevel || level >= band.BeforeLevel))
         {

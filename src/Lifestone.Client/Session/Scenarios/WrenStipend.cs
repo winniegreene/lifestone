@@ -21,19 +21,24 @@ internal sealed class WrenStipend(JourneyContext context)
 
     internal string? Stage => _leg is QuestRun ? "collecting stipend" : _leg is null ? null : "returning from Arwic";
 
-    internal static WrenStipend Create(ILogSink log, HeadlessJourneyRunnerHost runner, IAutopilotCheckpointStore? store, uint guid)
+    internal static WrenStipend Create(ILogSink log, HeadlessJourneyRunnerHost runner, IAutopilotCheckpointStore? store, uint guid) =>
+        new(CreateContext(log, runner, store, guid));
+
+    internal static JourneyContext CreateContext(ILogSink log, HeadlessJourneyRunnerHost runner, IAutopilotCheckpointStore? store, uint guid)
     {
         const string name = TestAccounts.WrenCharacter;
         var facts = new JourneyFacts();
         var context = new JourneyContext
         {
             Character = name, Account = TestAccounts.Wren, Log = log, Facts = facts,
-            Runners = runner, Travel = new JourneyTravel(name, facts, log, runner),
+            // Portal approaches can stand in the corridor next to the portal's room.
+            // The hop needs the same cell geometry as Wren's walker to resolve that corridor.
+            Dats = runner.Dats, Runners = runner, Travel = new JourneyTravel(name, facts, log, runner),
             Spells = SpellTableData.Load(runner.Dats).Spells,
             QuestStore = store, Quests = store is null ? new QuestTimers(name) : QuestTimers.Load(store, name),
         };
         context.BindQuestTimers(guid);
-        return new WrenStipend(context);
+        return context;
     }
 
     // Called only at the post, after the Leadership round and with no outstanding transfer.

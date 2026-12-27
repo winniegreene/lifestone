@@ -27,6 +27,35 @@ internal sealed partial class Skirmish
     /// <summary>Seconds one target of a fight-back may go with no cast at it before she runs past it (Lifestone's own: one decision window, the old wait's length).</summary>
     internal const double FightBackDecisionSeconds = 10;
 
+    // Charge only the attacker being aimed at. A blocked shot at a doorway
+    // can switch to three other wisps before the first gets a clear line.
+    internal sealed class FirstCastWindows
+    {
+        private readonly Dictionary<uint, (double Seconds, bool Cast)> _targets = [];
+        private uint _aim;
+        private double _since;
+
+        internal (double Seconds, bool Cast) Focus(uint guid, double activeTime)
+        {
+            if (_aim != 0)
+            {
+                var last = _targets.GetValueOrDefault(_aim);
+                _targets[_aim] = (last.Seconds + Math.Max(0, activeTime - _since), last.Cast);
+            }
+            (_aim, _since) = (guid, activeTime);
+            return _targets.GetValueOrDefault(guid);
+        }
+
+        internal void Cast(uint guid) => _targets[guid] = (0, true);
+
+        internal void Leave(uint guid)
+        {
+            // A later melee attack can legitimately bring this target back.
+            _targets.Remove(guid);
+            if (_aim == guid) _aim = 0;
+        }
+    }
+
     /// <summary>Her range for <paramref name="spell"/>: ACE's (see the class), from the start level plus ranks of its school's skill.</summary>
     private float SpellReach(SpellInfo spell)
     {

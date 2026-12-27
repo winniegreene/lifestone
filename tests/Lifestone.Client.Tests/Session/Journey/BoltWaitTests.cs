@@ -20,6 +20,14 @@ public sealed class BoltWaitTests
     }
 
     [Fact]
+    public void A_missing_range_cannot_hold_a_quest_fight_open_after_a_miss()
+    {
+        Assert.Equal(10.0, Skirmish.BoltWaitFor(2129, double.MaxValue));
+        Assert.Equal(10.0, Skirmish.BoltWaitFor(2136, double.PositiveInfinity));
+        Assert.Equal(2.0, Skirmish.BoltWaitFor(2136, double.NaN));
+    }
+
+    [Fact]
     public void A_spell_with_no_projectile_row_or_no_distance_waits_the_bound_alone()
     {
         Assert.Equal(2.0, Skirmish.BoltWaitFor(uint.MaxValue, 40.0));

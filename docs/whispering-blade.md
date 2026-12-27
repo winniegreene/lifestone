@@ -1,6 +1,6 @@
 # Whispering Blade
 
-Set `whispering-blade = auto` in the character's `[Quests]` section to join. **This authorizes the permanent Whispering Blade choice at level 100.** The Qwinnie sprint template opts in. Other profiles default to `command`. The autopilot requires the enabled setting even for an order, and refuses a Sanamar or Rossu Morta character or an unreadable quest registry.
+All profiles default to `whispering-blade = command` under `[Quests]` while Dora tests the route. Each explicit order attempts the next eligible stage. **The permanent faction choice at level 100 still requires `whispering-blade = auto`.** The client checks this after reading the character's progress. It refuses a Sanamar or Rossu Morta character or an unreadable quest registry.
 
 On each check for errands at home the climber can take one eligible stage. At departure the client reads the server registry and uses the character's saved quest timers and carried trophies. A late start at level 93 can complete the first four stages in order. A level 140 start still begins with Eleonora's Heart if the character has no progress. Later required hand-ins count as proof of the earlier ones. Vissidal access alone proves no faction progress.
 
@@ -27,4 +27,6 @@ Changes in training or specialization prompt another assessment. Buffs, equipmen
 
 ## Verification
 
-Look for `whispering-blade: level=` and per-stage entries beginning with `whispering-blade-` in the character's quest log and timers. The client tests cover selection, character binding, scripted hand-ins, server refusal, reward recovery and vendor checks. Real navigation, combat, rare drops and all reward transactions still need a live run. The routes and emotes use the local ACE World v0.9.296 data. Qwinnie's level target remains 126.
+Look for `whispering-blade: level=` and per-stage entries beginning with `whispering-blade-` in the character's quest log and timers. The client tests cover selection, character binding, scripted hand-ins, server refusal, reward recovery and vendor checks.
+
+Level-90 Dora verified the first stage in two live sessions on ACE World v0.9.296. She spent one key charge on the Torture Chamber Door and collected Eleonora's Heart. The first hand-in failed at street level. On retry she kept the Heart through resupply, skipped the dungeon and climbed to the landing in room `0x27EC010F`. Grand Mother took the Heart, gave her the Friend of Silyun Token and awarded 30,000 XP. The client saved `SilyunFlagged` and returned home. The later stages still need live tests. Qwinnie's level target remains 126.

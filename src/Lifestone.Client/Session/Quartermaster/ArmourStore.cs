@@ -298,7 +298,8 @@ public static class ArmourStore
     /// <summary>True for armour, clothing and jewellery: what the outfit search weighs. Everything else she carries (trade goods, gems, weapons, casters) the armour math never sees.</summary>
     /// <param name="candidate">The item as the gear judge reads it.</param>
     public static bool IsWeighed(GearCandidate candidate) =>
-        GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery;
+        !GrowingEquipment.OwnsSlot(candidate.ValidLocations)
+        && GearScore.SlotOf(candidate.ItemType, candidate.Coverage, candidate.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery;
 
     /// <summary>The same for an object of the read model.</summary>
     /// <param name="state">The read model.</param>
@@ -315,7 +316,7 @@ public static class ArmourStore
 
     /// <summary>The piece when it is an appraised armour, clothing or jewellery piece and no caster; else null.</summary>
     internal static GearCandidate? Wearable(GearCandidate piece) =>
-        piece.Appraisal is { IsNotFound: false } && (piece.ItemType & SelfEquipJudge.CasterType) == 0 && GearScore.SlotOf(piece.ItemType, piece.Coverage, piece.ValidLocations) is GearSlot.Armour or GearSlot.Jewellery ? piece : null;
+        piece.Appraisal is { IsNotFound: false } && IsWeighed(piece) ? piece : null;
 }
 
 /// <summary>The set rule's answer.</summary>

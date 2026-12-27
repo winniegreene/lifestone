@@ -133,6 +133,10 @@ public static class ScrivenerLearnPlan
     /// </summary>
     public static IReadOnlyList<string> DenRunLines { get; } = ["Primary Portal Tie", "Primary Portal Recall"];
 
+    // Only the Upper Level order adds the untied return. Keep it off the
+    // ordinary level-up travel list and out of the two portal ties.
+    internal static IReadOnlyList<string> UpperLevelLines { get; } = ["Portal Recall"];
+
     /// <summary>The catalog's levels of a line (I to VI); VII is the loot's (D4).</summary>
     public const int CatalogLevels = 6;
 

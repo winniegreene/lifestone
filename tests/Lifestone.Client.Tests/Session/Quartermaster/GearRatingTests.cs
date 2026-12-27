@@ -51,12 +51,17 @@ public sealed class GearRatingTests(ITestOutputHelper output)
         Assert.Equal(152, sheet.EffectiveMeleeDefence);
     }
 
-    [Fact]
-    public void Only_an_imbue_that_wins_the_outfit_swap_gets_a_projection()
+    [Theory]
+    [InlineData(ArmourPlace.Pack, 4, true)]
+    [InlineData(ArmourPlace.Koji, 5, true)]
+    [InlineData(ArmourPlace.Koji, 6, false)]
+    [InlineData(ArmourPlace.Pack, 9, false)]
+    [InlineData(ArmourPlace.Villa, 4, false)]
+    public void Only_an_accessible_imbue_that_wins_the_outfit_swap_gets_a_projection(ArmourPlace place, int work, bool qualifies)
     {
         var current = Helm(level: 200, spells: S.MajorWar) with { Place = ArmourPlace.Worn };
         // A different useful line makes this a real spare, not a strictly inferior duplicate.
-        var alternative = Helm(level: 100, work: 4, spells: S.MajorFocus);
+        var alternative = Helm(level: 100, work: work, spells: S.MajorFocus) with { Place = place };
         var losesWar = Helm(level: 300, work: 3, spells: S.MinorWar);
         var context = S.Context() with { Outfit = Terms() };
         WornPiece[] worn = [Worn(current)];
@@ -69,11 +74,33 @@ public sealed class GearRatingTests(ITestOutputHelper output)
         Assert.Null(plan.Of(losesWar.Guid)!.Peridot);
         var spare = plan.Of(alternative.Guid)!;
         Assert.True(spare.IsSpare, spare.Why);
-        Assert.True(spare.Peridot is { Gain: > 0, Work: 4 }, spare.Why);
+        if (!qualifies) Assert.Null(spare.Peridot);
+        else Assert.True(spare.Peridot is { Profile: "now", Gain: > 0 } selected && selected.Work == work, spare.Why);
         var pinned = GearKeep.Build(search, owned, worn, context with { Pinned = id => id == current.Guid }, _ => null, [], false, spares)!;
         Assert.Null(pinned.Of(alternative.Guid)!.Peridot);
         var highMargin = GearKeep.Build(search, owned, worn, context, _ => null, [], false, spares with { Margin = 100 })!;
         Assert.Null(highMargin.Of(alternative.Guid)!.Peridot);
+    }
+
+    [Theory]
+    [InlineData("reach", 369)]
+    [InlineData("next 1", null)]
+    [InlineData("now", 369)]
+    public void A_future_outfit_cannot_authorize_a_Peridot_even_if_the_swap_wins(string profile, int? lore)
+    {
+        var current = Helm(level: 200, spells: S.MajorWar) with { Place = ArmourPlace.Worn };
+        var spare = Helm(level: 100, work: 5, spells: S.MajorFocus) with { Place = ArmourPlace.Koji };
+        var context = S.Context() with { Outfit = Terms() };
+        WornPiece[] worn = [Worn(current)];
+        var search = Search([current, spare], worn, context);
+        var run = search.Profiles[0];
+        var future = new OutfitProfileRun(run.Profile with { Name = profile, Lore = lore }) { Pick = run.Pick, Worn = run.Worn };
+        List<GearKeepPiece> pieces = [new(spare, true, GearKeepReason.Spare, 1, "", GearLetGo.Worth, 1, "spare")];
+        var pool = search.Pool!.Select(p => p.Guid).ToHashSet();
+        PeridotUpgrade.Project(pieces, search with { Profiles = [future] }, worn, pool, search.Vectors!, null, 0.1);
+        Assert.Null(pieces[0].Peridot);
+        PeridotUpgrade.Project(pieces, search, worn, pool, search.Vectors!, null, 0.1);
+        Assert.True(pieces[0].Peridot?.WorthDoing);
     }
 
     private static OutfitSearchResult Search(OwnedArmour[] owned, WornPiece[] worn, GearContext context)

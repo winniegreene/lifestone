@@ -25,7 +25,7 @@ namespace Lifestone.Client.Session.Mage;
 public readonly record struct WarFactor(bool OnElement, double Elemental, double ElementalAdd, bool Cleaves, double Cleave, bool Tough)
 {
     // ACE WorldObject_Weapon.GetRendDamageType, ImbuedEffectType and DamageType.
-    private static int RendingBit(uint element) => element switch { 16 => 0x0200, 4 => 0x0020, _ => 0 };
+    internal static int RendingBit(uint element) => element switch { 16 => 0x0200, 4 => 0x0020, _ => 0 };
     internal static bool Rends(Appraisal a, uint element) => ((a.Int(179) ?? 0) & RendingBit(element)) != 0;
     internal static bool RendsFire(Appraisal a) => Rends(a, 16);
 

@@ -1228,6 +1228,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
         _disposed = true;
         EndSwings();
+        if (_view is { } session)
+        {
+            EndSlide(session, session.Clock.Now);
+        }
         _tally.Dispose();
         _diedSubscription?.Dispose();
         _createdSubscription?.Dispose();
@@ -1602,6 +1606,10 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         var walkStatus = _walk?.Tick(session, now) ?? FightWalkStatus.Idle;
+        if (_slide is not null || _incomingBolts.Count != 0)
+        {
+            SlideStep(session, clock);
+        }
         if (!_options.ArenaHere)
         {
             NoteStorey(session.State.Self.Position?.CellId ?? 0);
@@ -2204,6 +2212,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
                 return pulled; // M6 7 AX: the wanted trophy's pull, before the tour walks on (FightScenario.Pull.cs)
             }
 
+            if (!leaving && _covered is not null && ContinueFromCover(session, clock, here))
+            {
+                return ScenarioStatus.Running;
+            }
+
             if (_groupLeftForNow && PullRestBegins(session, clock, in here, forGroup: true))
             {
                 return ScenarioStatus.Running;
@@ -2392,7 +2405,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
     /// <summary>The current fight walker tests the shot against the room walls.</summary>
     private bool LineIsClear(IGameSessionView session, in CellFrame here, uint guid) =>
-        _walk is null || !session.State.Objects.TryGet(guid, out var o) || StandsAt(session, o) is not { } at || _walk.HasClearLine(in here, in at);
+        _walk is null || !session.State.Objects.TryGet(guid, out var o) || StandsAt(session, o) is not { } at ||
+        (AtCover(session, here, guid) ? CoverLine(session, here, guid, at, o.Weenie.WeenieClassId) : _walk.HasClearLine(in here, in at));
 
     /// <summary>M5 7 F27: true when the walker finds the line from <paramref name="here"/> to <paramref name="at"/> clear (the fight's shot line test; true when there is no walker or <c>--fight-ignore-line</c> is on).</summary>
     private bool LineIsClearTo(in CellFrame here, in CellFrame at) => _options.IgnoreLine || _walk is null || _walk.HasClearLine(in here, in at);
@@ -4024,6 +4038,11 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         }
 
         _projectiles++;
+        if (_phase == Phase.Cast && o.Position is { } start && _view.Actions.Shots is PhysicsShotCheck shots &&
+            shots.ReachWorld(_view) is { } world && shots.Body(o) is { PhysicsRadius: > 0 } missile)
+        {
+            WatchBolt(_view, e.Guid, start, o.Velocity, world.Player.PhysicsRadius + missile.PhysicsRadius);
+        }
         NoteCreatedSpeed(e.Guid, o.Velocity.Length()); // M6 sprint (m6-bolt-struck): the launch speed, before an impact's VectorUpdate zeroes it
         _log.Info(
             LogCategory,
@@ -5745,7 +5764,7 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
         private MageLootRules PlanRules(GameState state)
         {
             var keptFree = rules.WithSlotsKeptFree(owner.PackSlotsKeptFree?.Invoke());
-            return (state.Policy.LootFloors ?? owner._options.LootFloors) is { } floors ? keptFree.WithFloors(floors, owner._ground.Key, BuffBotCover.For(state).SelfBuffs) : keptFree;
+            return keptFree.WithLiveFloors(state, owner._ground.Key, owner._options.QuestLoot, owner._options.LootFloors);
         }
 
         private bool Appraise(IGameSessionView session, double clock)
@@ -5767,6 +5786,8 @@ public sealed partial class FightScenario : IScenario, IDisposable, IStoppableFi
 
             var items = rules.ReadCorpse(state, view, () => LootJudge(session), (item, appraised, cantrips) =>
             {
+                if (item.Weenie.ValidLocations == Quartermaster.GrowingEquipment.CloakSlot && state.Policy.WarLadder)
+                    log.Info(LogCategory, Quartermaster.GrowingEquipment.CloakReview(state, item));
                 if ((item.ItemType & SelfEquipJudge.CasterType) != 0 && Scenarios.WrenCasters.Active(state))
                 {
                     var candidate = Scenarios.WrenCasters.Read(state, item, appraised);

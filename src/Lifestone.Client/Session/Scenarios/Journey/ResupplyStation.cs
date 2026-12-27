@@ -1954,6 +1954,8 @@ public sealed partial class ResupplyRun : ShopLeg
     // The Agent's XP gem is random chest loot, so it never appears in a quest's required rewards.
     private static readonly Lazy<IReadOnlySet<uint>> QuestItems = new(() => QuestCatalog.All.SelectMany(QuestItemsOf)
         .Concat(Quests.CrystallineCrag.Shards)
+        .Concat(Quests.MageMilestones.Reserves)
+        .Concat(MageResearch.Reserves)
         .Concat([Housing.VillaFacts.WritWcid, Housing.VillaFacts.LockpickWcid, Housing.KnowledgeGemHandIn.GemWcid]).ToHashSet());
 
     /// <summary>The wcids of one quest file the sale keeps: its hunt-until items, the expected items of its steps and its done item.</summary>
@@ -1972,6 +1974,17 @@ public sealed partial class ResupplyRun : ShopLeg
     internal static string? QuestKeepReason(WorldObject item, Appraisal? appraisal, IReadOnlySet<uint> questItems)
     {
         var wcid = item.Weenie.WeenieClassId;
+        if (questItems.Contains(wcid) && MageResearch.KeepReason(wcid) is { } research)
+            return research;
+        if (questItems.Contains(wcid) && Quests.MageMilestones.Reserves.Contains(wcid))
+            return wcid switch
+            {
+                Quests.MageMilestones.BlueSigil => "blue Aetheria for reveal and equipment review",
+                Quests.MageMilestones.YellowSigil => "yellow Aetheria for reveal and equipment review",
+                Quests.MageMilestones.Aligned or Quests.MageMilestones.Reveal => "Aetheria quest tool",
+                Quests.BellasAugmentation.Jaw or Quests.BellasAugmentation.Gem => "Bellas access or blank augmentation gem",
+                _ => "Chasing Oswald quest item",
+            };
         if (questItems is QuestKeptWcids materials && materials.ReasonOf(wcid) is { } used)
         {
             return used;
@@ -2165,7 +2178,8 @@ public sealed partial class ResupplyRun : ShopLeg
 
             var free = PackView.ReceiveRoom(S.State); // the payout's coin stacks fit any pack (ItemsToReceive.cs 41, Container.cs 214), as every buy's wares do
             // With every pack full, only a main-pack item is dropped to open a slot: dropping a side-pack item frees none the sale counts (live: a kit in the kit pack was dropped and the pack still read 0 free, so the vendor bought nothing).
-            var mainOffer = offer.Where(g => S.State.Self.Inventory.Pack.Any(e => e.Guid == g)).ToList();
+            var mainOffer = offer.Where(g => S.State.Self.Inventory.Pack.Any(e => e.Guid == g)
+                && S.State.Objects.TryGet(g, out var held) && GrowingEquipment.SigilSlotFor(held.Weenie.WeenieClassId) == 0).ToList();
             if (free == 0 && offer.Count > 1 && !droppedForRoom && mainOffer.Count > 0)
             {
                 droppedForRoom = true;
@@ -2220,6 +2234,10 @@ public sealed partial class ResupplyRun : ShopLeg
             foreach (var h in Until(() => batch.All(g => !S.State.Self.Inventory.Contains(g)), 2)) { yield return h; }
 
             var left = batch.Count(g => !S.State.Self.Inventory.Contains(g));
+            var sigils = batch.Count(g => names[g] == "Aetheria" && !S.State.Self.Inventory.Contains(g));
+            if (sigils > 0) Log(Text($"sale: {sigils} reviewed Aetheria sold to {vendor.Name}"));
+            var sealedBlues = batch.Count(g => names[g] == "Coalesced Aetheria" && !S.State.Self.Inventory.Contains(g));
+            if (sealedBlues > 0) Log(Text($"sale: {sealedBlues} sealed blue cap 1 sold to {vendor.Name}"));
             Sold += left;
             GearKeepSold(batch.Where(g => !S.State.Self.Inventory.Contains(g)), names);
             var earned = sell.Result?.Actual ?? Math.Max(0, Coins() - coinsBefore);
@@ -2228,9 +2246,11 @@ public sealed partial class ResupplyRun : ShopLeg
             foreach (var g in batch.Where(g => S.State.Self.Inventory.Contains(g)))
             {
                 var name = S.State.Objects.TryGet(g, out var o) ? o.Name : $"0x{g:X8}";
-                var kind = Kind(sell.Outcome?.Detail, "unsellable");
+                // A delayed batch receipt isn't proof an Aetheria cannot be sold.
+                var sigil = o is not null && GrowingEquipment.SigilSlotFor(o.Weenie.WeenieClassId) != 0;
+                var kind = Kind(sell.Outcome?.Detail, sigil ? "unconfirmed" : "unsellable");
                 Refuse(kind, Text($"{name} stayed in the pack: {vendor.Name} did not take it ({Describe(sell)})"));
-                if (kind == "unsellable")
+                if (kind == "unsellable" && (!sigil || batch.Count == 1))
                 {
                     NoteRefusal(g, name, dropping);
                 }

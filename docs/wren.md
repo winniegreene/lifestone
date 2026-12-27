@@ -82,9 +82,13 @@ Wren records a row before sending a recipe. A deferred job or a return without a
 
 ### Choosing a Peridot target
 
-At a paired town review, Qwinnie tries a copy of each held armor spare with a successful melee defense imbue in each planned outfit. The trial uses that profile's Arcane Lore and fast combat score. It removes overlapping pieces together, keeps pinned pieces and rejects gaps in body coverage. A trial must survive and beat the chosen outfit by more than the normal swap margin. Being kept only for a spare report gives an item no advantage. No qualifying upgrade means no ordinary Peridot attempt.
+Armor must be **WM 1–5** for either ordinary or foolproof Peridot. This limit applies to the armor itself. Wren can use a higher-workmanship bag and checks the armor again before starting the recipe.
 
-At handoff, Wren offers her current Armor Tinkering and the workmanship of her best full Peridot bag. Qwinnie ranks available spares by their best qualifying equipment gain times their unrounded success probability. Ties favor higher probability, then lower item ID. This values a failure as zero improvement to the planned outfit. Worn, pinned, previously attempted, released and reserved workshop pieces stay out. Wren rechecks the target and logs the chance after Koji's buffs and her work clothes. A returned imbued spare triggers the normal field review when enabled.
+For ordinary Peridot, Qwinnie compares spare armor in her packs and in Koji's bank. She tests a successful melee defense imbue in the outfit for her current ground, using her present Arcane Lore and the fast combat score. The piece must be wearable and its spells must be usable now. The trial removes overlapping pieces together, keeps pinned pieces and rejects gaps in body coverage. It must survive and beat both her worn outfit and the current outfit pick by more than the normal swap margin. A future ground or higher Lore projection cannot qualify a piece. If nothing qualifies, she leaves the armor where it is.
+
+At handoff, Wren offers her current Armor Tinkering and the workmanship of her best full Peridot bag. Qwinnie ranks available spares by their current equipment gain times their unrounded success probability. Ties favor higher probability, then lower item ID. This values a failure as zero improvement to the planned outfit. Worn, pinned, previously attempted, released and reserved workshop pieces stay out. Wren rechecks the target and logs the chance after Koji's buffs and her work clothes. A returned imbued spare triggers the normal field review when enabled.
+
+When a spare with Koji wins, Qwinnie asks for that one bank number before handing anything to Wren. A qualifying banked spare can prompt a stop even when Qwinnie needs no buffs. She checks the bank record, pack space and burden first. She needs Koji's confirmation and a single new item in her packs. She identifies it again and checks its class, coverage, protections, workmanship, spells, requirements and eligibility against the plan. Only the returned item's real ID can go into a workshop order. A missing return, changed appraisal or new workshop job stops the handoff. Villa items stay out of this review.
 
 ACE `RecipeManager.GetTinkerChance` and `GetMaterialMod` use the same material modifier for Peridot, Red Garnet and White Sapphire. These imbues divide the skill chance by three. Estimates use untouched items and omit augmentation bonuses. The 25% stock planning assumption below is not a minimum for armor. Both caster imbues require at least 25%.
 
@@ -113,15 +117,20 @@ From **Qwinnie's level 20** on a paired climb, qualifying casters bypass vendor 
 
 | Loot base | Minimum to consider |
 | --- | --- |
-| Fire or Blunt Baton or Sceptre | +1% matching damage |
-| Fire or Blunt Staff | +7% matching damage |
-| Plain Wand, Orb, Staff or Sceptre (Fire Rending only) | Workmanship 1 to 5, +10% melee defense and +8% mana conversion |
+| Fire or Blunt Baton or Sceptre | WM 1–5 and +4% matching damage |
+| Fire or Blunt Staff | WM 1–5 and +7% matching damage |
 
-At workmanship 7 or 8 an elemental caster also needs +3% matching damage, a useful cantrip, or both +8% melee defense and +6% mana conversion. At 9 or 10 require +7% matching damage, +8% melee defense and +6% mana conversion together. Native elements sort first. Each point of matching damage earns 6 points, each point of melee defense 2 and each point of mana conversion 1. Add 4 for reaching each of the 8/6 defense and mana thresholds and 8 per useful cantrip. Subtract 5 per workmanship and another 10 per level above 6. Lower item ID breaks ties.
+Only native Fire and Blunt implements qualify. Each point of matching damage earns 6 points, each point of melee defense 2 and each point of mana conversion 1. Add 4 for reaching each of the 8/6 defense and mana thresholds and 8 per useful cantrip. Subtract 5 per workmanship. Lower item ID breaks ties.
 
-Qwinnie keeps her wielded caster, her best usable caster for each of the two elements, a stronger returned rend awaiting wield requirements and gear protected by her ordinary sale rules. At Koji's post she passes other eligible spares to Wren once the sixth pack is present. Wren files up to ten by score, saving five places for each element and sharing unused places. She returns a displaced spare before accepting its replacement. Qwinnie's reserve protects them from sale, dropping, banking and immediate salvage. The climb log records candidate stats at appraisal.
+Qwinnie and Wren share **three reserve places per element**. Each corpse competes with what Qwinnie carries and Wren holds. The same ranking runs again at sale so a displaced item loses its workshop exemption. Wielded gear, usable weapons and other independent gear protections keep their normal rules.
 
-Wren needs a full matching bag, a verified spare and all three buffs. Qwinnie must still have a usable caster of that element. When both offers qualify, she prioritizes a missing Bludgeon Rending caster, then a missing Fire Rending caster, then the higher score. Wren attempts the imbue first, only when the unrounded chance reaches 25%. Otherwise she keeps the spare for a later visit. A surviving caster goes through the automatic follow-up review before returning to Qwinnie.
+At Koji's post Qwinnie passes only eligible sellable spares to Wren once the sixth pack is present. Wren returns displaced and older ineligible spares one at a time when Qwinnie has room. They remain registered until received. Neither character drops an item to clear a reserve slot.
+
+Wren needs a full matching bag, a verified spare and all three buffs. Qwinnie must still have a usable caster of that element. She prioritizes a missing Bludgeon Rending caster, then a missing Fire Rending caster, then a qualifying Peridot upgrade before another copy of an existing rend. Wren requires an unrounded imbue chance of at least 25%.
+
+The shortlist determines review order. Before consuming a bag, Wren sends Qwinnie the fresh appraisal and the follow-ups she could afford if the imbue succeeded. She uses her current Magic Item Tinkering skill, unreserved full bags and the ordinary planner's 95% minimum survival for the whole follow-up series. Green Garnet adds one point of elemental damage per bag. One Opal can add a point of mana conversion if it saves mana. Wren checks again after each success, so the eventual number of tinks can change.
+
+If Qwinnie lacks a usable rend for that element, she can approve the first one without a score comparison. Otherwise she applies her normal caster judge for that element to the projected weapon. It must be wieldable now and win the swap over her current hand and best usable alternative, including casters in side packs. The visit log records the projection and decision. A rejected spare stays with Wren and another eligible spare can be reviewed during the visit. Each approval is specific to one preview. A missing reply defers the job without spending a bag or recording an attempt.
 
 ACE `CasterWcids` and a world lookup of weenie property 45 give Blunt Sceptre 29260, Blunt Baton 31821 and Blunt Staff 37225, all damage type 4. `RecipeManager_New` maps White Sapphire to world recipe 4453, skill 28 (Weapon Tinkering). `RecipeManager` mutation 0x3800003B sets Bludgeon Rending, bit 0x20 of ImbuedEffect. `WorldObject_Weapon.GetRendDamageType` applies it only to matching spells.
 
@@ -205,7 +214,7 @@ After the oath and initial Leadership request, Wren walks from Koji to Renald th
 | 3 | Red garnet | 20 |
 | 4 | Green garnet, opal and white sapphire | 19 |
 | 5 | Linen and steel | 24 |
-| 6 | Fire and Bludgeon Rending candidates, best first | Up to 10 |
+| 6 | Fire and Bludgeon Rending candidates, best first | Up to 6 |
 
 Wren counts real containers in side slot order and skips foci. She groups full salvage bags by material and puts higher workmanship first within each material. She reserves space for other inventory and uses free slots in the first five packs for salvage overflow. Excess stays in her main pack. Sorting yields to buffs and workshop jobs. The saved bag list uses item IDs so a move between packs does not change Qwinnie's stock count.
 
