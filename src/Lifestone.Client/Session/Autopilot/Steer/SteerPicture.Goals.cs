@@ -293,7 +293,7 @@ public static partial class SteerPicture
     private static void WriteChests(Utf8JsonWriter w, IGameSessionView session, DateTimeOffset utc, QuestTimers? timers, SteerRun? run)
     {
         var state = session.State;
-        var house = state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;
+        var house = VillaReads.OwnedVilla(state);
         WriteNullable(w, "house_id", house?.HouseId);
         if (house is null)
         {
@@ -408,7 +408,7 @@ public static partial class SteerPicture
             HouseOwnership.None => "not-owned",
             _ => "unknown",
         });
-        WriteNullable(w, "house_id", state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16)?.HouseId : null);
+        WriteNullable(w, "house_id", VillaReads.OwnedVilla(state)?.HouseId);
         w.WriteEndObject();
 
         var weapon = FinishRule.WeaponOf(role);

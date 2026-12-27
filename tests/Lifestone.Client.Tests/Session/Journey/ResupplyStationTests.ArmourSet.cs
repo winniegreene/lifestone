@@ -1,8 +1,10 @@
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Tests.Session.Autopilot;
 using DatReaderWriter.Enums;
 using Lifestone.Data.Magic;
 using Lifestone.Tests.Shared.Net;
@@ -86,5 +88,29 @@ public sealed partial class ResupplyStationTests
         Assert.True(f.Home.Logged("armour set: swap: recovery=armour-set-undo: 'Cantrip Boots' would not go on"), all);
         Assert.Equal(f.Robe, f.Inventory.EquippedAt(0x7F00)); // never left bare
         Assert.DoesNotContain(SelfEquipJudge.Worn(f.Home.Vendor.State), w => w.Name is "Cantrip Coat" or "Cantrip Leggings" or "Cantrip Helm" or "Cantrip Boots");
+    }
+
+    /// <summary>The two villas of one landblock: the visit counts the owned house's unread chests, and what was seen in the neighbour's changes nothing.</summary>
+    [Theory]
+    [InlineData(1423u, 1422u)]
+    [InlineData(1422u, 1423u)]
+    public void The_armour_set_says_which_of_the_owned_houses_chests_are_unread(uint owned, uint neighbour)
+    {
+        var f = new FloorHome(gauntlets: false);
+        f.OwnSpareWand();
+        OwnSuit(f);
+        var state = f.Home.Vendor.State;
+        VillaRig.Owned(f.Home.Vendor, f.Home.Vendor.H.R.Clock.Time.GetUtcNow(), VillaFacts.Houses.Single(h => h.HouseId == owned));
+        var chests = VillaChestMemory.For(state);
+        foreach (var chest in VillaFacts.Houses.Single(h => h.HouseId == neighbour).Chests)
+        {
+            chests.Saw(chest.Guid, []);
+        }
+
+        chests.Saw(VillaFacts.Houses.Single(h => h.HouseId == owned).Chests[0].Guid, []);
+
+        Assert.Equal(ScenarioStatus.Succeeded, f.Run(f.Home.Start(new ResupplyOptions(true, () => [], Gear: true), SuitSpells())));
+
+        Assert.True(f.Home.Logged("TODO(m6-armour-villa-unread): 1 of the villa's 2 chests are unread this session"), string.Join("\n", f.Home.Lines.Where(l => l.Contains("armour set", StringComparison.Ordinal))));
     }
 }

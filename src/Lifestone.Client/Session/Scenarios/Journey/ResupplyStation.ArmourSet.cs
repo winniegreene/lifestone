@@ -23,7 +23,7 @@ public sealed partial class ResupplyRun
     /// </summary>
     private string VillaUnread()
     {
-        if (S.State.HouseStatus != HouseOwnership.Owned || S.State.House is not { } owned || VillaFacts.HouseAt(owned.Position.CellId >> 16) is not { } house)
+        if (VillaReads.OwnedVilla(S.State) is not { } house)
         {
             return string.Empty;
         }

@@ -420,6 +420,12 @@ public sealed class AutopilotSettings
     /// <summary>The <c>villa_stone_hours</c> setting: the hours she lets pass after a cave's stone before she fetches that cave's next one. A cave's own pick-up timer is the floor, so 1 is as it was.</summary>
     public int VillaStoneHours { get; set; } = DefaultVillaStoneHours;
 
+    /// <summary>
+    /// The <c>villa_house</c> setting: the one villa the purchase wants, by its house id; null (<c>any</c>, the default) takes the first free one of <see cref="Housing.VillaFacts.Block1401"/>'s order. A swordsman's file with no
+    /// good line has his one villa, not null (<see cref="AutopilotSettingsFile.FirstSwordsman"/>).
+    /// </summary>
+    public uint? VillaHouse { get; set; }
+
     /// <summary>The <c>gear_keep</c> setting, <c>--gear-keep</c>'s value at the start; on is the option's default.</summary>
     public Quartermaster.GearJudgeMode GearKeep { get; set; } = Quartermaster.GearJudgeMode.On;
 
@@ -1253,7 +1259,10 @@ public static partial class AutopilotSettingsFile
         return settings;
     }
 
-    /// <summary>The swordsman's values where they are not the settings' own defaults: in his first file, and for a line his file leaves out (<see cref="Parse"/>), so a missing line never makes him bank with the buff bot.</summary>
+    /// <summary>
+    /// The swordsman's values where they are not the settings' own defaults: in his first file, and for a line his file leaves out or that is refused (<see cref="Parse"/>), so that he neither banks with the buff bot nor buys another
+    /// villa than his.
+    /// </summary>
     private static void SwordsmanValues(AutopilotSettings settings)
     {
         settings.BanksWithBuffBot = false;
@@ -1261,6 +1270,7 @@ public static partial class AutopilotSettingsFile
         settings.EverySpell = false;
         settings.SelfBuffCutover = Mage.SelfBuffCutover.Off;
         settings.Villa = false;
+        settings.VillaHouse = Housing.VillaFacts.House1422.HouseId;
     }
 
     /// <summary>The text of <see cref="FirstClimber"/> over <see cref="Template"/>.</summary>
@@ -1749,8 +1759,9 @@ public static partial class AutopilotSettingsFile
         Check(settings);
         var lines = Scan(text ?? Template, null, []);
         var newline = lines.Select(l => l.Ending).FirstOrDefault(e => e.Length > 0) ?? "\r\n";
+        var bare = Parse($"[Settings]\n{PlaysAsKey} = {Word(settings.PlaysAs)}\n").Settings; // what a file of this role reads for a key it has no line for
         var wanted = Wanted(settings, lootKeys: lines.Any(l => l.Header == LootSection) || !settings.LootAtDefaults,
-            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
+            optional: OptionalRows.Where(r => r.Value.Text(settings) != r.Value.Text(Defaults) || r.Value.Text(settings) != r.Value.Text(bare) || lines.Any(l => l is { Good: true, Section: "Settings" } && l.Key == r.Key)));
         var written = new HashSet<(string Section, string Key)>();
         var output = new List<ScannedLine>();
         foreach (var line in lines)

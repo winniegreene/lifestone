@@ -118,8 +118,11 @@ public sealed partial class AutopilotScenario
         }
     }
 
-    /// <summary>The villa step <paramref name="step"/> failed by <paramref name="stop"/>: set aside as a quest is.</summary>
-    private SetAside VillaSetAside(VillaStep step, string stop) => SetAsideNow(SetAsides.VillaKey(VillaSchedule.Name(step)), stop);
+    /// <summary>The villa step <paramref name="step"/> failed by <paramref name="stop"/>: set aside as a quest is. A wanted house that belongs to somebody else is waited for the same way, and is told as that.</summary>
+    private SetAside VillaSetAside(VillaStep step, string stop) => SetAsideNow(
+        SetAsides.VillaKey(VillaSchedule.Name(step)),
+        stop,
+        VillaHouseWanted is { } house && stop.EndsWith(":" + VillaPurchaseStation.HouseOwned, StringComparison.Ordinal) ? (_, minutes) => AutopilotPlain.VillaTaken(house, minutes) : null);
 
     /// <summary>
     /// Each tick: every set-aside whose buff cycle has passed is handed back, in one line with its failure count, and weighed again as if fresh: the cycle's check may start its errand again, and the walk tries and the

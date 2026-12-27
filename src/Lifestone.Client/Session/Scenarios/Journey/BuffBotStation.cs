@@ -893,7 +893,7 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             if (keepPlan is not null)
             {
                 var kept = BankBook.Deposits(S.State, id => S.Spell(id)?.Name, keepActs ? Log : static _ => { }, keepPlan, keepMemory.Released); // in report nothing moves, so nothing is named
-                room = GearKeep.Room(keepPlan, book.Pieces, kept, BotBankRoom.Shared.Free, BotBankRoom.Shared.Capacity, beforeSale, VillaRoom(), keepMemory.Released);
+                room = GearKeep.Room(keepPlan, book.Pieces, kept, BotBankRoom.Shared.Free, BotBankRoom.Shared.Capacity, beforeSale, VillaReads.ChestRoom(S.State), keepMemory.Released);
                 foreach (var line in room.Lines)
                 {
                     Log(line);
@@ -1067,21 +1067,6 @@ public sealed class BuffBotStation(string? word = null, bool whenBotOn = false, 
             {
                 Log(string.Create(c, $"bank: {waits} piece(s) the sale is to have stay with the bot for a later visit: {waitsWhy}"));
             }
-        }
-
-        /// <summary>
-        /// True when a storage trip can take gear on this trip: she owns a house this file knows, its walk is established (<see cref="StorageTripStation.WalkEstablished"/>), and a chest of it is unread this session or holds
-        /// room in the chest or its pack as last seen.
-        /// </summary>
-        private bool VillaRoom()
-        {
-            if (S.State.HouseStatus != HouseOwnership.Owned || S.State.House is not { } owned || VillaFacts.HouseAt(owned.Position.CellId >> 16) is not { } house || !StorageTripStation.WalkEstablished(house))
-            {
-                return false;
-            }
-
-            var memory = VillaChestMemory.For(S.State);
-            return memory.Used(house) is not { } used || used < memory.Capacity(house);
         }
 
         /// <summary>

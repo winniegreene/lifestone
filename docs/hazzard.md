@@ -1060,6 +1060,51 @@ holds the stop until the errand that makes the Atlan Sword is done ([session.md]
 the villa and the turn-ins. `wand` is a mage's word and is refused by name. No quest file makes the sword yet, so until one
 does the run says at its start that it cannot finish it, and stops at its level.
 
+## His goals
+
+### The villa beside Qwinnie's
+
+He wants villa 1422 at Mire Hill and no other (the owner, 2026-12-23): `villa_house = 1422` in his settings file. Its
+guardian stands 103.5 m from that of 1423, hers. How a villa is bought and kept is every climber's
+([session.md](session.md) sections 117 and 118). For him:
+
+- **The price** is 2,000,000 pyreals, 5 Writs of Refuge and a Crude Lockpick, and 7 writs with the first rent. Two minor
+  stones buy a writ, and four caves give a stone an hour each.
+- **Nothing of it starts under level 50** (`villa_from_level`).
+- **Taken by somebody else, it is waited for.** He buys no other, and looks again a buff cycle (45 minutes) later. Each
+  look is a trip to Mire Hill and back. The one on which Qwinnie bought hers took 139 s.
+- **A file that does not name it means it all the same.** With no `villa_house` line, or one that is refused, a
+  swordsman's file reads 1422 (`AutopilotSettingsFile.SwordsmanValues`). Only `any`, or another villa's number, written
+  there lets him buy another.
+- **It asks two things of him.** Each stone's fetch is a quest, so his quests must fight with the sword. And no portal
+  leads home from Mire Hill or a cave, so he needs another way home: a character without one is refused each of these
+  trips (`TownNetworkTrip.Judge`, `no-way-back`).
+- **It is off in his first file:** `villa = off`, and `command` for the four stone fetches, as for every quest of his
+  (`AutopilotSettingsFile.QuestDefaults`). What switches it on is `villa = on`, `villa_house = 1422`, and `auto` for
+  `minor-shivering-stone`, `minor-stinging-stone`, `minor-smoldering-stone` and `minor-sparking-stone`.
+
+**All four caves are open to a sword at 50.** The table gives the health he loses of his 191 with these guards on him at
+once, no heal and no drink, and his chance of dying (`fight-sim matchup` on a build of his in the Pathwarden plate, under
+the `sword` round; the guards are `landblock_instance`'s). With the Sword of Lost Light that chance stays under 1% against
+all that can come together. With the creation's dirk it does too, except against the Stinging cave's sixteen: his stamina
+runs out before they are dead, and at 0 ACE reads his defences as 0 (`Creature_Combat.cs` `GetEffectiveDefenseSkill`).
+
+| Cave | Guards | Sword of Lost Light, Superior Shield | Academy Dirk, Round Shield |
+|---|---|---|---|
+| Shivering | 8 Glacial Golems (14521) | 18.5, 0.0% | 23.4, 0.0% |
+| Stinging | 11 Sewer Rats (7106) | 0.2, 0.0% | 1.3, 0.0% |
+| | 3 Mosswart Soul Trappers (8430) | 0.4, 0.0% | 0.6, 0.0% |
+| | 2 Mosswart Zealots (8429) | 0.0, 0.0% | 0.0, 0.0% |
+| | the 5 Mosswarts at the mouth (`--pack`) | 0.5, 0.0% | 0.6, 0.0% |
+| | all 16 (`--pack`) | 16.4, 0.0% | 147.8, 4.9% |
+| Sparking | 8 Sufut Zefirs (7128) | 47.2, 0.2% | 51.6, 0.0% |
+| Smoldering | the 5 Gouts (21164) that can come together | 48.0, 0.0% | 65.3, 0.5% |
+| | all 7 Gouts | 96.6, 3.3% | 124.5, 9.8% |
+
+A Gout sees him, and wakes for its kind, within 20 m (`weenie_properties_float` type 31, `Creature.AlertFriendly`). The
+three at the mouth stand 16.8 to 17.2 m from two of the room's four, and 23.7 to 24.4 m from the other two. A Sewer Rat
+sees him within 22 m: where the five Mosswarts stand, six to nine of the eleven do.
+
 ## Starting him
 
 He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run

@@ -143,6 +143,8 @@ its figures are [hazzard.md](hazzard.md).
 - **His way home is the /lifestone command,** 15 seconds in which he can do nothing else. What he can beat of those
   after him he fights first ("How he stays alive").
 - **He is kept.** A start never deletes him while he lives; only `climb.ps1 -Recreate` does ("What a start refuses").
+- **His villa is 1422 at Mire Hill, beside Qwinnie's, and never another** (the owner, 2026-12-23; `villa_house` in his
+  settings file). While somebody else owns it he waits and buys none ("The villa beside Qwinnie's").
 
 ## Staying alive
 

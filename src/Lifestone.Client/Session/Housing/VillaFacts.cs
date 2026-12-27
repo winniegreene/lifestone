@@ -50,7 +50,7 @@ public readonly record struct HousePrice(long Pyreals, int Writs, int Lockpicks)
 /// <param name="Type">The dwellings' kind (an apartment is exempt from the 15-day rule).</param>
 /// <param name="Price">The purchase price.</param>
 /// <param name="MinLevel">The guardian's MinLevel (PropertyInt 86).</param>
-/// <param name="Houses">The dwellings this file knows, in order.</param>
+/// <param name="Houses">The dwellings a purchase tries, in order.</param>
 public sealed record VillaBlock(string Key, uint GuardianWcid, Lifestone.Net.Messages.HouseType Type, HousePrice Price, int MinLevel, IReadOnlyList<VillaHouse> Houses);
 
 /// <summary>
@@ -115,7 +115,8 @@ public static class VillaFacts
     /// The block slumlordvilla1401-1440 (40 villas), three of its houses in the purchase's order. First housevilla1423 at Mire Hill (0xCB64, by the Town Network, Sawato and the Mire Hill Portal: the travel file's
     /// <c>network-to-sawato</c> and <c>sawato-to-mire-hill</c>). All 570 villas are one building, and the survey of every villa through the leg planner ranks 1423 first: its walk to the house portal plans (74.9 m), and it
     /// stands 346.1 m from the Incunabula Vault's entrance (cache/m6/villa/survey/survey.md). Then the two of landblock 0x9DAF, about 2.5 km WSW of Holtburg: housevilla1426, and housevilla1425, whose walk to the house portal
-    /// no plan reaches. Each has its basement and two storage chests. The other 37 are not listed (<c>TODO(villa-more-houses)</c>: a purchase that finds all three owned stops by that name).
+    /// no plan reaches. Each has its basement and two storage chests. <see cref="House1422"/> is not in this order: only a character that names it buys it. The other 36 are not listed (<c>TODO(villa-more-houses)</c>: a purchase
+    /// that finds all three owned stops by that name).
     /// </summary>
     public static VillaBlock Block1401 { get; } = new(
         "slumlordvilla1401-1440",
@@ -157,14 +158,40 @@ public static class VillaFacts
                 "TODO(villa-house-portal-walk): from the guardian the plan finds no path into the portal's room 0x9DAF0118, a floor 4.8 m under the guardian's"),
         ]);
 
+    /// <summary>
+    /// housevilla1422 at Mire Hill, 103.5 m from housevilla1423's guardian in the same landblock 0xCB64: its walk to the house portal plans at 74.8 m. The landblock's third villa, 1424, is not listed.
+    /// </summary>
+    public static VillaHouse House1422 { get; } = new(
+        1422,
+        new PlacedThing(0x7CB64051, 13046, "Villa", 0xCB640143, new Vector3(151.558f, 82.3296f, 14.005f)),
+        new PlacedThing(0x7CB64059, VillaGuardianWcid, "Villa", 0xCB640000, new Vector3(144.579f, 77.8817f, 14.005f)),
+        new PlacedThing(0x7CB64055, 11730, "House Portal", 0xCB640153, new Vector3(155.57f, 74.7372f, 9.205f)),
+        new HousePoint(0x0388011F, new Vector3(20f, -50f, -5.995f)),
+        [
+            new PlacedThing(0x70388000, StorageWcid, "Storage", 0x03880100, new Vector3(0.023f, -43.404f, -5.995f)),
+            new PlacedThing(0x70388001, StorageWcid, "Storage", 0x03880100, new Vector3(-3.608f, -39.98f, -5.995f)),
+        ]);
+
+    /// <summary>Every dwelling this file knows: the purchase's order, then <see cref="House1422"/>.</summary>
+    public static IReadOnlyList<VillaHouse> Houses { get; } = [.. Block1401.Houses, House1422];
+
+    private static readonly Dictionary<uint, VillaBlock> OneHouse = Houses.ToDictionary(h => h.HouseId, h => Block1401 with { Houses = [h] });
+
+    /// <summary>What a character buys from: the block in its order, or the block with the one dwelling it wants, so that it buys that one or none.</summary>
+    /// <param name="house">The wanted dwelling's id, one of <see cref="Houses"/> (the settings key <c>villa_house</c>), or null for any.</param>
+    public static VillaBlock BlockFor(uint? house) => house is { } id ? OneHouse[id] : Block1401;
+
     /// <summary>The house of <paramref name="block"/> whose guardian is <paramref name="guardian"/>, or null.</summary>
     /// <param name="block">The block.</param>
     /// <param name="guardian">The guardian's guid.</param>
     public static VillaHouse? HouseOf(VillaBlock block, uint guardian) => (block ?? throw new ArgumentNullException(nameof(block))).Houses.FirstOrDefault(h => h.Guardian.Guid == guardian);
 
-    /// <summary>The house of any known block whose guardian or house object is at <paramref name="landblock"/>, or null (the owned house, read from its HouseData position).</summary>
-    /// <param name="landblock">The landblock (cell id high 16 bits).</param>
-    public static VillaHouse? HouseAt(uint landblock) => Block1401.Houses.FirstOrDefault(h => h.Guardian.Cell >> 16 == landblock || h.House.Cell >> 16 == landblock || h.BasementArrival.Cell >> 16 == landblock);
+    /// <summary>
+    /// The known house whose own cell is <paramref name="cell"/>, or null. Villas share a landblock (1422 and 1423 in 0xCB64, 1425 and 1426 in 0x9DAF), so an outdoor landblock names no house. The HouseData's position is the
+    /// house object's (<c>House.GetHouseData</c>, House.cs 88-91 @95ef426d), and its cell is the stored one. A basement has a landblock of its own (house_portal), so each cell of it names its house.
+    /// </summary>
+    /// <param name="cell">The full cell id.</param>
+    public static VillaHouse? HouseAt(uint cell) => Houses.FirstOrDefault(h => h.House.Cell == cell || h.BasementArrival.Cell >> 16 == cell >> 16);
 }
 
 /// <summary>The shop the Crude Lockpick is bought at (M6 villa; read-only SELECTs, writ-caves.md section 5).</summary>

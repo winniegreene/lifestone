@@ -35,7 +35,7 @@ public sealed partial class AutopilotScenario
         }
 
         var state = session.State;
-        var house = state.HouseStatus == HouseOwnership.Owned && state.House is { } owned ? VillaFacts.HouseAt(owned.Position.CellId >> 16) : null;
+        var house = VillaReads.OwnedVilla(state);
         var pins = Wardrobe.For(state);
         return StorageOrderRule.Judge(ask.Discard, ask.Guids, state.HouseStatus, house, VillaChestMemory.For(state), g => BankBook.Shared.Pieces.FirstOrDefault(p => p.Guid == g)?.Name, g => HeldThing(state, g), VillaQuestMaterials, pins.IsPinned);
     }
