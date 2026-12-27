@@ -149,7 +149,7 @@ public sealed partial class AutopilotScenario
     /// while the skill is untrained or unread.
     /// </summary>
     private uint? SkillAtRoll(IGameSessionView session, uint skill) =>
-        CurrentSkill(session, skill) is { } current ? current + (uint)RollMastery.Gain(session.State.Self.Spellbook, session.State.Self.Qualities, skill) : null;
+        CurrentSkill(session, skill) is { } current ? current + (uint)RollMastery.GainAtRoll(session.State, skill) : null;
 
     /// <summary>M6 audit (fix 10): the level-up spend's read of the roll a ladder errand of her band makes (<see cref="RecipeSpend"/>), on her skill as it will stand at the roll (<see cref="SkillAtRoll"/>), or null.</summary>
     private RecipeSpendFacts? LadderRecipeFacts() =>
@@ -272,7 +272,7 @@ public sealed partial class AutopilotScenario
 
     /// <summary>The Mastery Self counted in <see cref="SkillAtRoll"/>, for a log line; empty when none is.</summary>
     private static string MasteryWords(IGameSessionView session, uint skill) =>
-        RollMastery.Gain(session.State.Self.Spellbook, session.State.Self.Qualities, skill) is > 0 and var gain && RollMastery.Known(session.State.Self.Spellbook, skill) is [var best, ..]
+        RollMastery.GainAtRoll(session.State, skill) is > 0 and var gain && RollMastery.AtRoll(session.State, skill) is [var best, ..]
             ? string.Create(CultureInfo.InvariantCulture, $" (with +{gain} from {best.Name}, cast before the roll)")
             : string.Empty;
 

@@ -117,10 +117,10 @@ public sealed partial class QuestRun
             yield break;
         }
 
-        var known = RollMastery.Known(S.State.Self.Spellbook, skillId);
+        var known = RollMastery.AtRoll(S.State, skillId);
         if (known.Count == 0)
         {
-            Log($"{word}: check before the roll's Mastery: her book holds no {name} Mastery Self: none is cast");
+            Log($"{word}: check before the roll's Mastery: {(S.State.Policy.Role.CastsInTheField ? $"her book holds no {name} Mastery Self" : "no spell is cast in the field")}: none is cast");
             yield break;
         }
 
