@@ -1073,13 +1073,26 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             var lane = 0;
             var stops = new List<Vitals.WalkStop>();
             var goal = request.Destination.Location.Global;
+            // Disposing a stopped travel leg clears its published path. Keep
+            // the last complete plan for this walk only, including an immediate
+            // second attack before the next planner result arrives.
+            Movement.Wayfinding.NavPath? rooms = null;
+            var destination = request.Destination.Location.Position;
+            string? StopOnAttacker()
+            {
+                var stop = AttackerStopsWalk();
+                if (stop is not null && !LandDefs.IsOutdoorCell(destination.CellId)
+                    && S.State.Objects.WalkAwareness.Route is { Status: Movement.Wayfinding.NavPathStatus.Found } path)
+                    rooms = path;
+                return stop;
+            }
             _laneFought.Clear();
             while (true)
             {
                 if (fights > 0 && finished is null)
                     foreach (var h in AfterWalkFight()) yield return h;
                 var blocker = 0u;
-                foreach (var h in TravelTo(request, what, optional: true, AttackerStopsWalk, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
+                foreach (var h in TravelTo(request, what, optional: true, StopOnAttacker, recovers: failure => lane < Skirmish.FightBackCap(S.State.OwnerFigures, station: false) && (blocker = HostileInLane(failure)) != 0, finished: done)) { yield return h; } // optional here: a hostile in the lane is fought before the walk is failed (QuestStepLeg.Lane.cs)
 
                 if (ended)
                 {
@@ -1165,7 +1178,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                 // a walk's stops by attackers and pulls are judged by progress and by the fight, not by their count (live 2026-11-30 00:13:23-00:16:25 UTC: the walk to the Minor Smoldering Stone ended at its 9th stop,
                 // 7 of them her own pulls, every one ended in kills, her health never under 246 of 263, the walk four landblocks on)
                 var metres = S.State.Self.Position is { } stopAt ? Planar(stopAt.ToGlobal(), goal) : (double?)null;
-                var routeLeft = S.State.Self.Position is { } herAt && metres is not null ? RouteLeft(herAt, request.Destination.Location) : null;
+                var routeLeft = S.State.Self.Position is { } herAt && metres is not null
+                    ? RoomRouteLeft(rooms, herAt, destination) ?? RouteLeft(herAt, request.Destination.Location) : null;
                 var verdict = Skirmish.OnWalk(S.State.OwnerFigures, stops, metres, routeLeft, fights);
                 Log($"walk stops: the walk to {what}, stop {stops.Count + 1}: {verdict.Why} (progress and the fight, not a count; the safety lines stand)");
                 Require(Verify(!verdict.Retreat, $"walk: fight-back-cap: the walk to {what} was stopped {stops.Count + 1} times: {verdict.Why}: {stopped}"), "walk: fight-back cap");
@@ -1195,6 +1209,39 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     }
 
     private static double Planar(GlobalPosition a, GlobalPosition b) => Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
+
+    // The land graph has no indoor routes. In Desert March a westbound
+    // corridor adds 56 m as the crow flies while advancing toward the portal.
+    // Project in 3D so a landing above the current floor is not a shortcut.
+    internal static double? RoomRouteLeft(Movement.Wayfinding.NavPath? path, CellFrame here, CellPosition goal)
+    {
+        if (path is not { Status: Movement.Wayfinding.NavPathStatus.Found, Waypoints.Count: >= 2 }
+            || LandDefs.IsOutdoorCell(here.CellId) || LandDefs.IsOutdoorCell(goal.CellId)
+            || here.CellId >> 16 != goal.CellId >> 16) return null;
+        var points = path.Waypoints;
+        var end = points[^1].At;
+        if (end.CellId != goal.CellId || Vector3.Distance(end.Origin, goal.Local) > PortalRun.RouteEndMetres) return null;
+        var nearest = float.PositiveInfinity;
+        double after = 0, left = 0;
+        for (var i = points.Count - 1; i > 0; i--)
+        {
+            var a = points[i - 1].At;
+            if (a.CellId >> 16 != here.CellId >> 16 || LandDefs.IsOutdoorCell(a.CellId)) return null;
+            var b = points[i].At.Origin;
+            var segment = b - a.Origin;
+            var length = segment.Length();
+            if (length == 0) continue;
+            var t = Math.Clamp(Vector3.Dot(here.Origin - a.Origin, segment) / segment.LengthSquared(), 0, 1);
+            var distance = Vector3.Distance(here.Origin, a.Origin + t * segment);
+            if (distance <= nearest)
+            {
+                nearest = distance;
+                left = distance + after + (1 - t) * length;
+            }
+            after += length;
+        }
+        return nearest <= Movement.Wayfinding.NavRunner.OffRouteMetres ? left : null;
+    }
 
     private static double? RouteLeft(CellFrame her, WorldLocation goal)
     {

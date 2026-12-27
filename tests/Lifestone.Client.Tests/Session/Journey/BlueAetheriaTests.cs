@@ -7,6 +7,7 @@ using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
 using Lifestone.Client.Session.Scenarios.Journey;
+using Lifestone.Client.Session.Vitals;
 using Lifestone.Client.Tests.Session.Quartermaster;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Physics.World;
@@ -327,6 +328,28 @@ public sealed partial class TownNetworkWalkDatTests
 
 public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSetFixture>
 {
+    [Fact]
+    public void A_corridor_leading_away_from_the_portal_counts_as_progress_but_a_real_stall_still_stops()
+    {
+        static CellFrame At(float x, float y, float z = 30) =>
+            new(0x02AA0212, new AcFrame(new(x, y, z), Quaternion.Identity));
+        var start = At(100, -421);
+        var here = At(16, -440);
+        var goal = new Lifestone.Client.World.CellPosition(0x02AA0212, new(300, -30, 0));
+        var path = new NavPath(NavPathStatus.Found,
+            [new(start, false), new(At(10, -441), false), new(At(10, -30), false), new(At(300, -30, 0), false)], null, []);
+        var first = QuestStepLeg.RoomRouteLeft(path, start, goal);
+        var now = QuestStepLeg.RoomRouteLeft(path, here, goal);
+        Assert.True(first - now > 80);
+        var stops = Enumerable.Repeat(new WalkStop(443, 1, 1, first), 6).ToArray();
+        Assert.True(WalkStops.Judge(stops, 499, 3).Retreat);
+        Assert.False(WalkStops.Judge(stops, 499, 3, now).Retreat);
+        Assert.True(WalkStops.Judge(stops, 443, 3, first).Retreat);
+        Assert.Null(QuestStepLeg.RoomRouteLeft(path, At(16, -440, 50), goal));
+        Assert.Null(QuestStepLeg.RoomRouteLeft(path, here, new(goal.CellId, new(80, -40, 30))));
+        Assert.Null(QuestStepLeg.RoomRouteLeft(null, here, goal));
+    }
+
     [RequiresDatsFact]
     public void The_upper_floor_connects_all_directions_then_center()
     {
@@ -346,8 +369,15 @@ public sealed class BlueRouteTests(DatSetFixture fixture) : IClassFixture<DatSet
     }
 
     [RequiresDatsFact]
-    public void Desert_March_reaches_Obsidian_Rim() =>
-        Walk(0x02AA022F, new(50, -500, 30), new(0x02AA014D, new(300, -30, 0.005f), "Obsidian Rim"), new NavMap());
+    public void Desert_March_reaches_Obsidian_Rim()
+    {
+        var goal = new QuestPlace(0x02AA014D, new(300, -30, 0.005f), "Obsidian Rim");
+        var path = Walk(0x02AA022F, new(50, -500, 30), goal, new NavMap());
+        var end = new Lifestone.Client.World.CellPosition(goal.Cell, goal.Point!.Value);
+        var distance = QuestStepLeg.RoomRouteLeft(path, path.Waypoints[0].At, end);
+        Assert.True(distance > 600, $"Expected the full corridor, got {distance} m");
+        Assert.Equal(0, QuestStepLeg.RoomRouteLeft(path, path.Waypoints[^1].At, end));
+    }
 
     [RequiresDatsFact]
     public void The_southern_pass_reaches_the_portal_with_a_limited_map() => SouthernPass(false);
