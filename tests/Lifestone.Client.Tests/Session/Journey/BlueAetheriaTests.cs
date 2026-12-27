@@ -3,6 +3,8 @@ using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Fighter;
+using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
 using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Scenarios;
@@ -27,9 +29,11 @@ public sealed class BlueAetheriaTests
     private readonly HashSet<string> _flags = [];
     private int _seen;
 
-    private QuestRun Run(Action? extra = null)
+    private QuestRun Run(Action? extra = null, bool loot = false)
     {
-        var run = new QuestRun(_rig.Context(), QuestCatalog.Get(MageMilestones.Blue), JourneyPlans.FromHome, null);
+        var context = _rig.Context();
+        if (loot) context.Facts.KillLoot = LootRules.Default;
+        var run = new QuestRun(context, QuestCatalog.Get(MageMilestones.Blue), JourneyPlans.FromHome, null);
         _rig.Run(run, pump: () =>
         {
             extra?.Invoke();
@@ -45,6 +49,50 @@ public sealed class BlueAetheriaTests
             }
         });
         return run;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Portal_contact_while_walking_to_a_kill_requires_the_expected_destination(bool correct)
+    {
+        const uint attacker = 0x80001950, corpse = 0x80001951;
+        _rig.Armed([.. ArenaProfile.LineNamed(ArenaProfile.WarLineName)!.Spells.Select(b => (ushort)b.Id)]);
+        _rig.PackItem(Aligned, MageMilestones.Aligned, "Aligned Mana Stone");
+        _rig.Put(0x2545002E, new(128.639f, 127.129f, 0.005f));
+        foreach (var field in QuestRun.BlueFields) _flags.Add(field.Stamp);
+        var attacked = false;
+        _rig.Travel.RunningSteps = request =>
+        {
+            if (attacked || request.Destination.Location.Position.CellId != 0x2545002E) return 0;
+            attacked = true;
+            _rig.Attacker(attacker, "Jungle Reaver", 5);
+            return int.MaxValue;
+        };
+        _rig.CastAt = (_, target) =>
+        {
+            _rig.Kill(target);
+            _rig.Corpse(corpse, "Jungle Reaver", 5);
+        };
+        var entered = false;
+        _rig.Travel.TakenOnContact = request =>
+        {
+            if (request.ObjectGuid != corpse) return false;
+            entered = true;
+            _rig.Teleport(correct ? QuestRun.BlueEntrance : QuestRig.HomeCell, new(50, 0, 23.512f));
+            return true;
+        };
+        _rig.OnUse[Aligned] = () =>
+        {
+            _flags.Add(QuestRun.BlueCenter.Stamp);
+            _rig.R.PrivateInt(322, 1);
+            _rig.PackItem(Tool, MageMilestones.Reveal, "Aetheria Mana Stone");
+        };
+        var run = Run(loot: true);
+        Assert.True(entered, run.VerdictFields() + string.Join('\n', _rig.R.H.Log.Lines.TakeLast(12)));
+        Assert.DoesNotContain($"use:{corpse:X8}", _rig.Events);
+        if (correct) Assert.True(run.QuestDone, run.VerdictFields());
+        else Assert.Equal("walk:moved-in-the-fight", run.FailName);
     }
 
     [Theory]

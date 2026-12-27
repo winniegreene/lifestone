@@ -81,6 +81,7 @@ public abstract partial class QuestStepLeg
         }
 
         _looting = true;
+        var before = Teleports;
         try
         {
             while (_slain.Count != 0)
@@ -117,6 +118,12 @@ public abstract partial class QuestStepLeg
                 }
 
                 foreach (var h in LootCorpseOf(kill, rules)) { yield return h; }
+                if (Teleports != before)
+                {
+                    _slain.Clear();
+                    Log("loot: left the corpses at the entrance after a server move");
+                    yield break;
+                }
             }
         }
         finally
@@ -129,7 +136,8 @@ public abstract partial class QuestStepLeg
     {
         var c = CultureInfo.InvariantCulture;
         var started = S.Clock.Now;
-        bool StopLoot() => LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
+        var before = Teleports;
+        bool StopLoot() => Teleports != before || LiveAttacker() != 0 || HuntComplete || S.Clock.Now - started > KillLootSeconds;
 
         uint corpse = 0;
         while (!StopLoot()
@@ -230,6 +238,7 @@ public abstract partial class QuestStepLeg
 
             var open = S.Actions.OpenContainer(corpse, ActionSource.Host);
             yield return open;
+            if (Teleports != before) yield break;
             Log($"loot: OpenContainer {corpseName} (0x{corpse:X8}) from {Distance(corpse):0.0} m: {Describe(open)}");
             // Busy is a definitive refusal. Don't wait for a container event
             // from that request. Retain the existing single retry.

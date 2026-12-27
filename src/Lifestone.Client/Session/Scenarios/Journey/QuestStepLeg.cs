@@ -969,7 +969,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     protected IEnumerable<ActionHandle?> WalkWithRecovery(TravelRequest request, string what, Func<double?>? targetMetres = null, Func<bool>? portalArrived = null, bool via = false)
     {
         var skipped = false;
-        foreach (var h in TravelFightingBack(request, what, optional: true, onScarredBend: via ? () => skipped = true : null)) { yield return h; }
+        foreach (var h in TravelFightingBack(request, what, optional: true, onScarredBend: via ? () => skipped = true : null, portalArrived: portalArrived)) { yield return h; }
         if (skipped) yield break;
 
         if (LastTravelFailure is { } firstFailure && LandingPending(firstFailure))
@@ -1010,7 +1010,7 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             Log($"recovery=step-away: the walk to {what} was refused ({refused}); no probed walkable point 1.0 m or more away on record: planning again from where the player stands");
         }
 
-        foreach (var h in TravelFightingBack(request, what, optional: portalArrived is not null)) { yield return h; }
+        foreach (var h in TravelFightingBack(request, what, optional: portalArrived is not null, portalArrived: portalArrived)) { yield return h; }
         if (portalArrived is not null && LastTravelFailure is { } failure)
         {
             if (!LandingPending(failure))
@@ -1054,7 +1054,8 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
     /// <param name="optional">As <see cref="StationLeg.TravelTo"/>.</param>
     /// <param name="finished">Only for detours. A live attacker still gets the walk's defence first.</param>
     /// <param name="onScarredBend">Let a route bypass a covered intermediate point without entering its exclusion zone.</param>
-    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false, Func<bool>? finished = null, Action? onScarredBend = null)
+    /// <param name="portalArrived">The expected landing for a walk to a portal, including contact during loot after combat.</param>
+    protected IEnumerable<ActionHandle?> TravelFightingBack(TravelRequest request, string what, bool optional = false, Func<bool>? finished = null, Action? onScarredBend = null, Func<bool>? portalArrived = null)
     {
         if (!WalksFightBack)
         {
@@ -1196,6 +1197,17 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
                     stops.Add(new Vitals.WalkStop(stoppedAt, Casts - castsBefore, Kills - killsBefore, routeLeft));
                 }
 
+                if (Teleports != teleportsBefore && portalArrived is not null)
+                {
+                    // A corpse at the entrance can pull her through on contact.
+                    // Wait for placement and verify the expected destination.
+                    foreach (var h in Until(() => S.State.Self.Travel == SelfTravel.Present, PortalSeconds)) yield return h;
+                    if (portalArrived())
+                    {
+                        Log($"travel to {what}: confirmed portal landing during fight-back");
+                        yield break;
+                    }
+                }
                 Require(Verify(Teleports == teleportsBefore, $"walk: moved-in-fight: the server moved the player during the fight-back on the walk to {what} (a death's respawn or a portal): the walk is not resumed from there"), "walk: moved in the fight");
                 Log(string.Create(CultureInfo.InvariantCulture, $"walk fight-back {fights + 1}: {(pulling ? "the pull is over" : "no attacker left")}; {(finished is null ? $"the same walk to {what} goes on" : $"rechecking the walk to {what}")} from cell 0x{S.State.Self.Position?.CellId ?? 0:X8}"));
                 fights++;
