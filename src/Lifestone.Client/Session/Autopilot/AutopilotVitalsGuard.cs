@@ -574,14 +574,17 @@ internal sealed partial class AutopilotVitalsGuard
             // Once we have a full window of hits, the measured damage stands. The time
             // to kill the attackers still needs a count that respects the room walls.
             var checkWalls = inReach > 1 && ClearAttackLine is not null && state.Self.Position is { IsOutdoor: false };
-            if ((!whole || checkWalls) && WcidOf(state, name) is { } wcid && CreatureFacts.All.Find(wcid) is { } fact)
+            // One who swings fights among those that sleep: 17 Crimsonbacks lay within reach while two attacked, and the race gave the
+            // ground up at 92% health for the time it takes to kill 17. So his count of a melee kind is cut however long it has attacked.
+            var amongThem = inReach > 1 && Swings(session);
+            if ((!whole || checkWalls || amongThem) && WcidOf(state, name) is { } wcid && CreatureFacts.All.Find(wcid) is { } fact)
             {
                 one = _line.DerivedOn(state, wcid, name, fact, clock);
                 if (one.Afar && checkWalls)
                 {
                     immediate = OnHer(session, name, HostileReach.DefaultMetres, checkLine: true);
                 }
-                else if (!one.Afar && !whole)
+                else if (!one.Afar && (!whole || amongThem))
                 {
                     immediate = OnHer(session, name, RunPast.MeleeReachMetres);
                 }
