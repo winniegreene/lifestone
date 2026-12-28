@@ -52,6 +52,9 @@ public sealed partial class AutopilotScenario
     private string? _subQuestOwed; // the quest a leave kept callable, to be called again before she next leaves home
     private bool _subQuestOwedLadder;
 
+    /// <summary>The quest a leave of its fight kept callable and nothing has begun again yet, or null.</summary>
+    internal string? SubQuestOwed => _subQuestOwed;
+
     /// <summary>M6 16 E3.1: the station fights the survival layer stood down over this run (each said once).</summary>
     public int SubFightsKept { get; private set; }
 

@@ -3142,6 +3142,11 @@ public sealed partial class AutopilotScenario
         _questKey = key;
         _questReason = reason;
         _questLadderErrand = ladder;
+        if (string.Equals(_subQuestOwed, key, StringComparison.Ordinal))
+        {
+            _subQuestOwed = null; // whoever begins it pays what a leave of its fight owed, or the next way out would begin it once more
+        }
+
         var started = BeginRun(AutopilotState.Trip, ladder ? ReadyErrandSpec(key, from, steps) : QuestSpec(key, from, steps), why, resume: then == QuestThen.Final);
         if (then == QuestThen.Trip)
         {
