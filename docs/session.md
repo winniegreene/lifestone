@@ -4910,8 +4910,8 @@ purchase spec carries as `opens-at=`) and for the rent, the pace is spread: the 
 walkable cave one stone a timer), the spacing (the window over the stones); a fetch is due when none is recorded (`first`), when the spacing has
 passed since the last stone fetch the timers recorded (`on-pace`), or at every boundary once the window is no more than the fastest (`behind`);
 else `ahead`. The fetch is a ladder errand of the quest station on the cave's file (`StartErrand`, from home, ready and buffed), the first
-walkable cave its timer allows (`WritRule.NextFetch`; Shivering is passed by its TODO); it counts as `VillaFetches`, not
-`errands=`.
+walkable cave its timer allows (`WritRule.NextFetch`). A cave with a creature in it that she cannot beat alone is left out
+(`StoneCave.Guards`, by the walls' measure of section 200.6). The fetch counts as `VillaFetches`, not `errands=`.
 
 **The steps.** The other steps run in the Trip state as station kind `villa` (`VillaStations`, arg `step=`); `villa: ended step= ok= reason=`
 reads the station's line. A failure is `failed:villa:<step>:<reason>`, set aside for one buff cycle (section 213.4), and she goes home by the recovery's way (as after a
@@ -8967,7 +8967,7 @@ errand or a step. The wand and the villa are part of the run: each stays open un
 | Goal | Done | Open | Closed undone |
 |---|---|---|---|
 | `wand` or `sword`: the ladder errand that makes the climber's Atlan weapon | the quest is recorded done (`done-once`, `not-due`, or its band passed with the record) | every other state: due; waiting for its wield rule (`ErrandWield`, `waits-for-wield`); waiting for its roll (`ErrandRoll`); waiting for her vitae after a death in it (`waits-to-recover`, 213.4); set aside after a failure; held for the cycle; no route from where she stands; her level not yet in the band; her level under the settings file's level for it (`atlan-wand = 65`: `waits-for-level`, the level read by `AutopilotQuestPicks.WaitsForLevel`) | `out-of-reach`: the stop level is under the band's first level (`below-band`) or under the file's level (`below-file-level`), the band ends by the file's level (`band-passes-first`), or the band has passed with the quest undone (`band-passed`). `off`: the quests are off, the selection or the file never lets her run it, or it is another role's weapon or no quest of the climber's makes it (`no-quest`) |
-| `villa`: the purchase of her house | the account owns a house | every other state: the pack or the house status unread; writs, lockpick or money short, whatever the money's trend; a step or every stone cave set aside after a failure | `out-of-reach`: the stop level is under the purchase's level (`VillaBlock.MinLevel`, `below-purchase-level`). `off`: the track is off, or the money is short and the hunt does not loot (`loot-off`) |
+| `villa`: the purchase of her house | the account owns a house | every other state: the pack or the house status unread; writs, lockpick or money short, whatever the money's trend; a step or every stone cave set aside after a failure, or closed by creatures she cannot beat | `out-of-reach`: the stop level is under the purchase's level (`VillaBlock.MinLevel`, `below-purchase-level`). `off`: the track is off, or the money is short and the hunt does not loot (`loot-off`) |
 | `turn-ins` | no kill task's kills are complete with its talk owed | a kill task whose counter reads complete, its talk owed (`owed`; `owed-set-aside` while every one of them is set aside) | `out-of-reach`: every complete kill task is out of its quest's level band |
 
 - **The weapon is the climber's own** (`FinishRule.WeaponOf`): `wand` is a war mage's word, `sword` a swordsman's, and `all`

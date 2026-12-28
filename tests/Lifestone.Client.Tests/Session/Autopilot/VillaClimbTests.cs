@@ -29,11 +29,11 @@ public sealed partial class VillaClimbTests(ITestOutputHelper output)
 
     private static AutopilotOptions Retail => new() { Job = AutopilotJob.LevelUp, TripAfterKills = 1, VillaAccountAge = true };
 
-    private (ApWorld World, AutopilotScenario Autopilot, List<string> Steps) Climber(bool houseKnown, AutopilotOptions? options = null)
+    private (ApWorld World, AutopilotScenario Autopilot, List<string> Steps) Climber(bool houseKnown, AutopilotOptions? options = null, Action<JourneyContext>? prime = null)
     {
         var steps = new List<string>();
         var timers = new QuestTimers("Winnie");
-        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec => Fetch(spec, steps, timers), timers, options: options);
+        var (w, autopilot) = TrophyQuestTests.MakeClimber(output, tusk: false, spec => Fetch(spec, steps, timers), timers, prepare: world => world.Prime = prime, options: options);
         autopilot.TrophyQuests = [];
         autopilot.VillaNowForTest = Monday;
         autopilot.VillaMinLevelForTest = ClimberLevel;
@@ -99,6 +99,22 @@ public sealed partial class VillaClimbTests(ITestOutputHelper output)
         Assert.Equal(1, autopilot.VillaSteps);
         Assert.Equal(0, autopilot.LadderErrands); // the fetches are the villa's, not ladder errands
         Assert.Contains(w.Lines, l => l.StartsWith("autopilot cycle ", StringComparison.Ordinal) && l.Contains(" villa=on,gather,writs:0/7,", StringComparison.Ordinal));
+    }
+
+    /// <summary>A cave with a creature she cannot beat alone in it is passed by, by name, and the stones come from the others.</summary>
+    [Fact]
+    public void A_stone_cave_is_passed_by_while_one_of_its_creatures_is_more_than_she_can_beat()
+    {
+        const uint gout = 21164;
+        var (w, autopilot, steps) = Climber(houseKnown: true, prime: c => c.Facts.WallDeath = (_, wcid) => wcid == gout ? 0.5 : 0);
+        w.Run(autopilot, a => a.VillaFetches >= 3 && a.State == AutopilotState.KnownState, 20000);
+        autopilot.RequestStop("test");
+        w.Run(autopilot, null, 20000);
+
+        Assert.Equal([LockpickBuyStation.StationName, "fetch:minor-shivering-stone", "fetch:minor-stinging-stone", "fetch:minor-sparking-stone"], steps.Take(4));
+        Assert.DoesNotContain("fetch:minor-smoldering-stone", steps);
+        Assert.Single(w.Lines, l => l.StartsWith("villa: the cave of the Minor Smoldering Stone is passed by: 'Gout' (class 21164) is one she cannot beat at level ", StringComparison.Ordinal));
+        Assert.DoesNotContain(w.Lines, l => l.StartsWith("villa: the cave of the ", StringComparison.Ordinal) && !l.Contains("Smoldering", StringComparison.Ordinal));
     }
 
     [Fact]

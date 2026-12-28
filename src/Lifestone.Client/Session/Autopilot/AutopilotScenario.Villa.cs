@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Lifestone.Client.Diagnostics;
 using Lifestone.Client.Session.Contracts;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Session.Mage;
 using Lifestone.Client.Session.Quartermaster;
@@ -332,7 +333,7 @@ public sealed partial class AutopilotScenario
             VillaReads.Stones(state, _villaScratch),
             VillaMemory.For(state).HalfPending,
             _context.QuestTimersInUse,
-            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey) && VillaFetchWordAllows(c.QuestKey))],
+            [.. WritFacts.Caves.Where(c => !AsideNow(c.QuestKey) && VillaFetchWordAllows(c.QuestKey) && CaveGuardsBeaten(session, c))],
             finds,
             PackTally.FreeReview,
             StorageTripStation.WalkEstablished(VillaReads.OwnedVilla(state)),
@@ -352,6 +353,25 @@ public sealed partial class AutopilotScenario
             RoomToBatch = finds is 1 or 2 && SmallErrand.Room(state, _counters),
         };
     }
+
+    /// <summary>
+    /// False while one of the creatures in <paramref name="cave"/> is one she cannot beat alone: its wake disc is a wall to every walk, so a fetch there would end short of the stone. Each change is logged once.
+    /// </summary>
+    private bool CaveGuardsBeaten(IGameSessionView session, StoneCave cave)
+    {
+        var (guard, why) = cave.Guards.Select(g => (Guard: g, Why: _context.Facts.Walls.WhyNotAlone(session, g))).FirstOrDefault(g => g.Why is not null);
+        if (_cavesClosedBy.GetValueOrDefault(cave.QuestKey) != guard)
+        {
+            _cavesClosedBy[cave.QuestKey] = guard;
+            _log.Info(LogCategory, why is null
+                ? $"villa: the cave of the {cave.StoneName} is open again: she beats each of its creatures alone"
+                : string.Create(CultureInfo.InvariantCulture, $"villa: the cave of the {cave.StoneName} is passed by: '{Bestiary.Find(guard)?.Identity.Name ?? "creature"}' (class {guard}) is one she cannot beat at level {session.State.Self.Qualities.Level} ({why})"));
+        }
+
+        return why is null;
+    }
+
+    private readonly Dictionary<string, uint> _cavesClosedBy = []; // by quest key: the class of the creature that closes the cave, or 0
 
     /// <summary>
     /// The storage trip's items: held, not worn, not a pack, a trade note or a focus (<see cref="VillaSchedule.NeverStored"/>), not rotation gear; reserve gear or workshop stock. A pinned piece and

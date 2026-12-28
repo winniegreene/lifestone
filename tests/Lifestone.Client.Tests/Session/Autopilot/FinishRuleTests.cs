@@ -129,7 +129,7 @@ public sealed class FinishRuleTests
             ("villa a writ short, a cave left", Goal(V, V, villa: Villa(VillaRead(writs: oneShort))), FinishEnd.Open, "writs-short", $"{oneShort} of {price.Writs} writs"),
             ("villa a writ short, the hand-in set aside", Goal(V, V, villa: Villa(VillaRead(writs: oneShort, aside: VillaStep.WritHandIn))), FinishEnd.Open, "writs-wait", "the villa step writ-hand-in is set aside"),
             ("villa a writ short, the fetch set aside", Goal(V, V, villa: Villa(VillaRead(writs: oneShort, aside: VillaStep.WritFetch))), FinishEnd.Open, "writs-wait", "the villa step writ-fetch is set aside"),
-            ("villa a writ short, every cave set aside", Goal(V, V, villa: Villa(VillaRead(writs: oneShort, caves: noCaves))), FinishEnd.Open, "writs-wait", "every stone cave is set aside or has no walk"),
+            ("villa a writ short, every cave set aside", Goal(V, V, villa: Villa(VillaRead(writs: oneShort, caves: noCaves))), FinishEnd.Open, "writs-wait", "every stone cave is set aside, held by creatures she cannot beat, or without a walk"),
             ("villa a writ short, its stones held, no cave", Goal(V, V, villa: Villa(VillaRead(writs: oneShort, stones: WritFacts.StonesPerWrit, caves: noCaves))), FinishEnd.Open, "writs-short", null),
             ("villa a writ short, a stone held and a half pair, no cave", Goal(V, V, villa: Villa(VillaRead(writs: oneShort, stones: WritFacts.StonesPerWrit - 1, half: true, caves: noCaves))), FinishEnd.Open, "writs-short", null),
             ("villa's lockpick short, its buy set aside", Goal(V, V, villa: Villa(VillaRead(writs: price.Writs, picks: 0, aside: VillaStep.LockpickBuy))), FinishEnd.Open, "lockpick-wait", "the villa step lockpick-buy is set aside"),

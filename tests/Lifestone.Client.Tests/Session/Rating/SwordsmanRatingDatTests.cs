@@ -363,6 +363,18 @@ public sealed class SwordsmanRatingDatTests(DatSetFixture fixture) : IClassFixtu
         Assert.Equal((FightVerdict.Lose, 1.0, true), (fight.Verdict, fight.DeathTailHealed, RatedSpotHer.Walls(fight)));
     }
 
+    /// <summary>A creature that takes nothing from what his weapon deals is a wall to him. With another weapon in his hand it is not.</summary>
+    [RequiresDatsFact]
+    public void A_creature_his_weapon_cannot_hurt_is_a_wall()
+    {
+        const uint gout = 21164, fire = 0x10;
+        var him = Him(40);
+        var burning = With(him, s => s with { Sheet = s.Sheet! with { Weapon = s.Sheet.Weapon with { DamageType = fire } } });
+
+        Assert.True(RatedSpotHer.Walls(RatedSpotHer.Unbeatable(burning, Pack(burning, gout, 1), Times, Paces)));
+        Assert.False(RatedSpotHer.Walls(RatedSpotHer.Unbeatable(him, Pack(him, gout, 1), Times, Paces)));
+    }
+
     /// <summary>Of the kinds with no figure of a kill, only one that may take his health before his stamina is gone is a wall: how long the kill takes is not known, but his swings last no longer.</summary>
     [RequiresDatsTheory]
     [InlineData(5, 11499, false)] // Bandit

@@ -1114,6 +1114,10 @@ A Gout sees him, and wakes for its kind, within 20 m (`weenie_properties_float` 
 three at the mouth stand 16.8 to 17.2 m from two of the room's four, and 23.7 to 24.4 m from the other two. A Sewer Rat
 sees him within 22 m: where the five Mosswarts stand, six to nine of the eleven do.
 
+**A cave is passed by while one of its creatures is one he cannot beat alone** (`StoneCave.Guards`), by the measure that
+makes a creature a wall to his walks (`UnbeatableWalls.WhyNotAlone`). The rule is every climber's. A Gout takes nothing
+from fire, so with a fire weapon in his hand the Smoldering cave stays closed to him.
+
 ## Starting him
 
 He is the one character of the account `hazzard`. An automated run on that account enters and makes only him, and a run

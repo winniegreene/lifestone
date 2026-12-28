@@ -415,7 +415,7 @@ public static class FinishRule
         {
             var (_, stones, need) = WritRule.Need(held.Writs, read.Stones, price.Writs, read.HalfPending);
             var waits = Aside(VillaStep.WritHandIn)
-                ?? (stones > 0 ? Aside(VillaStep.WritFetch) ?? (read.Caves.Any(cave => cave.RouteTodo is null) ? null : $"every stone cave is set aside or has no walk, and stones are still to fetch ({need})") : null);
+                ?? (stones > 0 ? Aside(VillaStep.WritFetch) ?? (read.Caves.Any(cave => cave.RouteTodo is null) ? null : $"every stone cave is set aside, held by creatures she cannot beat, or without a walk, and stones are still to fetch ({need})") : null);
             if (waits is not null)
             {
                 return End(FinishEnd.Open, "writs-wait", $"{stands}; {waits}; the writs are still short ({need})", plain);

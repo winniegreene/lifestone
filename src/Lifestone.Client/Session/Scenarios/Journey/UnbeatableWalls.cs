@@ -79,30 +79,47 @@ public sealed class UnbeatableWalls
             return default; // one that never wakes on a passer-by, or one awake on her already: the fight's, not the plan's
         }
 
-        var key = (wcid, s.State.Self.Qualities.Level);
-        var readable = Readable(s.State);
-        if (!_kinds.TryGetValue(key, out var why))
+        if (!Verdict(s, wcid, out var why) || why is null)
         {
-            if (!readable || UnbeatableAlone(s, o) is not { } read)
-            {
-                return default; // not read (the rating's tables not made yet, or his hands not seen): asked again at the next plan
-            }
-
-            why = read.Why;
-            _kinds[key] = why;
-            if (why is not null && _told.Add(key))
-            {
-                _log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"aggro: wall: '{o.Name}' (class {wcid}) is one she cannot beat at level {key.Level} ({why}): the wake disc of every one of its class the server has sent is a wall to every walk's plans, the first and every replan (M6 aggro reach)"));
-            }
+            return default; // one not read yet is asked again at the next plan
         }
 
-        if (why is null)
+        if (_told.Add((wcid, s.State.Self.Qualities.Level)))
         {
-            return default;
+            _log?.Invoke(string.Create(CultureInfo.InvariantCulture, $"aggro: wall: '{o.Name}' (class {wcid}) is one she cannot beat at level {s.State.Self.Qualities.Level} ({why}): the wake disc of every one of its class the server has sent is a wall to every walk's plans, the first and every replan (M6 aggro reach)"));
         }
 
         _walled[o.Guid] = (o.Name ?? "creature", wcid);
         return new CreatureRead(true, Pace(o));
+    }
+
+    /// <summary>
+    /// Why she cannot beat one of class <paramref name="wcid"/> alone, by the walls' own measure and with no creature in sight. Null when she can, and while the class is not read.
+    /// </summary>
+    public string? WhyNotAlone(IGameSessionView session, uint wcid)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return Verdict(session, wcid, out var why) ? why : null;
+    }
+
+    /// <summary>Reads class <paramref name="wcid"/> once a level: <paramref name="why"/> is why she cannot beat one alone, or null. False while it is not read: the rating's tables are not made yet, or his hands are not seen.</summary>
+    private bool Verdict(IGameSessionView s, uint wcid, out string? why)
+    {
+        var readable = Readable(s.State);
+        var key = (wcid, s.State.Self.Qualities.Level);
+        if (_kinds.TryGetValue(key, out why))
+        {
+            return true;
+        }
+
+        if (!readable || UnbeatableAlone(s, wcid) is not { } read)
+        {
+            return false;
+        }
+
+        why = read.Why;
+        _kinds[key] = why;
+        return true;
     }
 
     /// <summary>
@@ -128,12 +145,11 @@ public sealed class UnbeatableWalls
     }
 
     /// <summary>
-    /// Why she cannot beat one of <paramref name="o"/>'s class alone (null: she can), or null when it is not read: its death chance with her heals over the bar (<see cref="RatedSpotHer.Unbeatable"/>, the one measure the
+    /// Why she cannot beat one of class <paramref name="wcid"/> alone (null: she can), or null when it is not read: its death chance with her heals over the bar (<see cref="RatedSpotHer.Unbeatable"/>, the one measure the
     /// way in's discs and the simulator read), from <see cref="JourneyFacts.WallDeath"/> when a test gives one, else the rating's tables on her live sheet.
     /// </summary>
-    private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, WorldObject o)
+    private (string? Why, bool Read)? UnbeatableAlone(IGameSessionView s, uint wcid)
     {
-        var wcid = o.Weenie.WeenieClassId;
         var death = _facts.WallDeath is { } given ? given(s, wcid) : RatedAlone(s, wcid);
         if (death is not { } d)
         {

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Lifestone.Client.Session.Creatures;
 using Lifestone.Client.Session.Grounds;
 using Lifestone.Client.Session.Housing;
 using Lifestone.Client.Tests.Session.Mage;
@@ -100,6 +101,17 @@ public sealed class VillaFactsSqlTests
             Assert.Contains(actions[s.L("id")], a => a.L("type") == EmoteTell && a.S("message") == WritFacts.WritLine);
             Assert.Contains(actions[s.L("id")], a => a.L("type") == EmoteGive && a.L("weenie_Class_Id") == VillaFacts.WritWcid && a.L("stack_Size") == 1);
         });
+    }
+
+    /// <summary>The guards named for a stone cave are the creatures placed in its landblock.</summary>
+    [RequiresPinnedWorldSqlFact]
+    public void The_guards_of_a_stone_cave_are_the_creatures_placed_in_it()
+    {
+        var caves = WritFacts.Caves.ToDictionary(c => c.StoneCell >> 16);
+        using var zip = File.OpenRead(RequiresPinnedWorldSqlFactAttribute.Find()!);
+        var tables = WorldSqlDump.ReadZip(zip, new Dictionary<string, Func<SqlRow, bool>> { ["landblock_instance"] = r => caves.ContainsKey((uint)r.L("obj_Cell_Id") >> 16) });
+        var placed = tables["landblock_instance"].View().ToLookup(r => (uint)r.L("obj_Cell_Id") >> 16, r => (uint)r.L("weenie_Class_Id"));
+        Assert.All(caves, c => Assert.Equal(placed[c.Key].Where(w => Bestiary.Find(w) is not null).Distinct().Order(), c.Value.Guards.Order()));
     }
 
     /// <summary>
