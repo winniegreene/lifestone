@@ -727,7 +727,10 @@ emptier. His weapon, his shield, his wand and his foci stay by the rules for his
 | 20 | 8,842 | 31% of 28,200 | 36% of 24,450 |
 | 40 | 9,072 | 26% of 34,950 | 29% of 31,200 |
 
-Every ground of his ladder sends him home for his load at 150% (`burden_trip_percent`), so the rest is room for loot.
+The Tusker Cave, the Tusker Abode and the Tusker Barracks send him home for his load at 150% of his capacity
+(`burden_trip_percent`), and in the Abode the hour holds it to what his jump there still clears. The grounds before them go
+by their own loot line (`loot.load_line_percent`), as they do for a mage: the Redoubt and the outskirts 125%, the Lodge
+110%. What is left under the line is room for loot.
 
 **A school's focus** is bought once the school is trained and the purse pays it (`FociPlan`): the Foci of Verdancy with Life
 Magic, the Foci of Enchantment with Creature Enchantment. The scriveners sell one for 25,000 pyreals (its value of 500 at
