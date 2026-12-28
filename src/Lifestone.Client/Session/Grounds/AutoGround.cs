@@ -842,7 +842,7 @@ public static class AutoGround
     {
         var delays = available.Select(s => world.Generators.FirstOrDefault(g => g.Guid == s.Generator)?.DelaySeconds).OfType<double>().ToArray();
         var kinds = Rating.RatedTargets.KindsOf(available.Select(s => s.Wcid), her);
-        return Rating.RatedTargets.Choose(kinds, delays.Length > 0 ? delays.Average() : 0, SpotPace.MeasuredLive.StandSecondsPerKill, her.DeathBar);
+        return Rating.RatedTargets.Choose(kinds, delays.Length > 0 ? delays.Average() : 0, her.LivePace.StandSecondsPerKill, her.DeathBar);
     }
 
     private static void Kit(AutoGroundInputs inputs, JsonObject root, JsonObject sources, List<string> refusals, List<string> notes)
@@ -1070,7 +1070,7 @@ public static class AutoGround
 
     /// <summary>
     /// The kills an hour the supplies are sized on: the ranking's own figure for the dungeon, worked out again on the run's map and numbers at the live pace, as the spots verb ranks (<c>SpotRanking.Rank</c>,
-    /// <c>SpotPace.MeasuredLive</c>): the higher paying of the best spot and the round, as dungeon-fit lists a dungeon. Null with <paramref name="why"/> when there is none.
+    /// <c>SpotHer.LivePace</c>): the higher paying of the best spot and the round, as dungeon-fit lists a dungeon. Null with <paramref name="why"/> when there is none.
     /// </summary>
     private static AutoKitRate? KitRate(AutoGroundInputs inputs, out string why)
     {
@@ -1081,7 +1081,7 @@ public static class AutoGround
             return null;
         }
 
-        var ranked = SpotRanking.Rank(map, her with { Pace = SpotPace.MeasuredLive }, 1, null, out var tour);
+        var ranked = SpotRanking.Rank(map, her.AtLivePace(), 1, null, out var tour);
         if (ranked.BestSpots is not { Count: > 0 } spots)
         {
             why = "the ranking scores no spot of the dungeon for her, so it gives no kills an hour";
@@ -1092,7 +1092,7 @@ public static class AutoGround
         Dictionary<uint, int> ByKind(IEnumerable<int> hits) => hits.GroupBy(id => map.Slots[id].Wcid).ToDictionary(g => g.Key, g => g.Count());
         var spot = spots[0];
         var filed = inputs.Spot is { } file && Math.Abs(file.XpPerHour - spot.XpPerHour) >= 1 ? $"; the run's own file gives its best spot {Xp(file.XpPerHour)}, ranked by the rules of its day" : string.Empty;
-        const string How = "SpotRanking.Rank on the run's map and numbers at the live pace (SpotPace.MeasuredLive), the higher paying of the best spot and the round";
+        const string How = "SpotRanking.Rank on the run's map and numbers at the live pace (SpotHer.LivePace), the higher paying of the best spot and the round";
         if (tour is not null && tour.XpPerHour > spot.XpPerHour)
         {
             return new AutoKitRate(tour.KillsPerHour, ByKind(tour.Stops.SelectMany(s => s.Hits)), $"{How}: the round, {tour.Stops.Count} stops over {tour.Slots} slots, {Xp(tour.XpPerHour)} XP an hour against the best spot's {Xp(spot.XpPerHour)}{filed}");

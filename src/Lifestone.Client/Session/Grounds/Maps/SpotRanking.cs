@@ -35,8 +35,8 @@ public sealed record SpotKill(uint Wcid, string Name, double Xp, double? Seconds
 
     public double? RatedLandChance { get; init; }
 
-    /// <summary>The pause before he walks to it, for one who swings (<see cref="SpotPace.WalkPauseSeconds"/>); 0 for a bolt.</summary>
-    public double ApproachPauseSeconds { get; init; }
+    /// <summary>The pause before he walks to it, for one who swings (<see cref="SpotPace.WalkPauseSeconds"/>); null for a bolt, which flies to every creature. He walks to none that comes to him by itself.</summary>
+    public double? ApproachPauseSeconds { get; init; }
 
     /// <summary>Her mean mana a kill, or null when the numbers do not say. Of one who swings, every figure of mana here is his stamina.</summary>
     public double? ManaPerKill { get; init; }
@@ -139,6 +139,12 @@ public sealed record SpotHer(string Character, int Level, string Source, double 
 
     /// <summary>What a kill costs her beyond its casting and its recovery (<see cref="SpotPace"/>); nothing unless the caller sets it.</summary>
     public SpotPace Pace { get; init; } = SpotPace.None;
+
+    /// <summary>The pace measured of one who fights as she does.</summary>
+    public SpotPace LivePace { get; init; } = SpotPace.MeasuredLive;
+
+    /// <summary>These numbers at that pace.</summary>
+    public SpotHer AtLivePace() => this with { Pace = LivePace };
 
     /// <summary>How many of the best spots a round is tried from, the best round kept.</summary>
     public int TourStarts { get; init; } = 1;
@@ -551,6 +557,7 @@ public static partial class SpotRanking
             _safe.Clear();
             _stands.Clear();
             _standsAfter.Clear();
+            _comes.Clear();
         }
 
         /// <summary>
@@ -822,6 +829,14 @@ public static partial class SpotRanking
 
         public IReadOnlyCollection<int> Standing(MapCandidate c) => PackOf(c.Wakes, c.Cell, c.Point, c.Reaches);
 
+        private readonly Dictionary<int, HashSet<int>> _comes = [];
+
+        /// <summary>
+        /// The slots whose creatures come to him where he stands at <paramref name="c"/>: those that notice him there and the friends they alert, of them the ones with a walk to his room. Not only those the straight chase brings
+        /// (<see cref="MapCandidate.Reaches"/>): a step up on the line stops that sweep, and no creature.
+        /// </summary>
+        private HashSet<int> Comes(MapCandidate c) => _comes.TryGetValue(c.Id, out var known) ? known : _comes[c.Id] = PackOf(c.Wakes, c.Cell, c.Point, c.Reaches, PackReachRule.Rooms);
+
         /// <summary>
         /// The woken slots and the friends they alert that can see her room, of them the ones that reach her at <paramref name="at"/>: by the map's straight chase or ranged line (<paramref name="reaches"/>:
         /// <see cref="MapCandidate.Reaches"/>, <see cref="MapWay.Reaches"/>; null, a map read before the chase: every one), or by a walk to her room (<see cref="Chases"/>).
@@ -957,7 +972,7 @@ public static partial class SpotRanking
             var hits = new List<Hit>();
             foreach (var line in c.Lines.Where(l => l.Clear && !_absent.Contains(l.Slot)))
             {
-                if (HitOf(line) is { } hit)
+                if (HitOf(c, line) is { } hit)
                 {
                     hits.Add(hit.Hit);
                 }
@@ -979,8 +994,8 @@ public static partial class SpotRanking
             return kills > 0 ? Math.Max(0, left) / kills : 0;
         }
 
-        /// <summary>The slot of a clear line as a kill of her hour (how often it comes back, her time on it, its experience) with its generator's tick, or null when she does not kill it from here.</summary>
-        private (Hit Hit, MapSlot Slot, double Tick)? HitOf(MapLine line)
+        /// <summary>The slot of a clear line from <paramref name="c"/> as a kill of her hour (how often it comes back, her time on it, its experience) with its generator's tick, or null when she does not kill it from here.</summary>
+        private (Hit Hit, MapSlot Slot, double Tick)? HitOf(MapCandidate c, MapLine line)
         {
             var slot = _slots[line.Slot];
             if (!her.Hunts(slot.Wcid) || !her.Kills.TryGetValue(slot.Wcid, out var kill) || !kill.Attackable || kill.SecondsPerKill is not { } spk || kill.ReachMetres is not { } reach || line.Metres > reach
@@ -989,7 +1004,9 @@ public static partial class SpotRanking
                 return null;
             }
 
-            var flight = kill.BoltMetresPerSecond is { } speed and > 0 ? (line.Metres / speed) + kill.ApproachPauseSeconds : 0;
+            // A bolt flies to every creature. One who swings walks to it, but not to one that comes to him by itself: it is on its way while he fights the one before it.
+            var walked = kill.ApproachPauseSeconds;
+            var flight = kill.BoltMetresPerSecond is { } speed and > 0 && (walked is null || !Comes(c).Contains(slot.Id)) ? (line.Metres / speed) + (walked ?? 0) : 0;
             if (kill.RestSeconds(her.Pace.StandSecondsPerKill + flight) is not { } rest)
             {
                 return null;
@@ -1032,7 +1049,7 @@ public static partial class SpotRanking
             var hardest = OnHer(standing);
             foreach (var line in c.Lines.Where(l => l.Clear && !_absent.Contains(l.Slot)))
             {
-                if (HitOf(line) is not { } found)
+                if (HitOf(c, line) is not { } found)
                 {
                     continue;
                 }

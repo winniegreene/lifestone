@@ -443,7 +443,7 @@ public sealed class RatingPlay
         ArgumentNullException.ThrowIfNull(embedded);
         var wcids = maps.SelectMany(m => m.Map.Map?.Slots.Select(s => s.Wcid)
             ?? m.Ground.Outdoor?.Creatures.Select(c => c.Wcid) ?? []);
-        var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }) with { Pace = SpotPace.MeasuredLive };
+        var her = RatedSpotHer.Of(sheet, body, wcids, tables.Times, tables.Paces, tables.Tables, gatesIgnored ? GroundPickRule.IgnoredDeathBar : GroundPickRule.DeathBar, new RatedSpotOptions { DeathAnimSeconds = tables.DeathAnimSeconds }).AtLivePace();
         var plans = new Dictionary<string, IReadOnlySet<uint>>(StringComparer.Ordinal);
         var rated = new List<RatedGround>(maps.Count);
         foreach (var (ground, read) in maps)

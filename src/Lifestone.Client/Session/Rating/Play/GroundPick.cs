@@ -120,7 +120,7 @@ public static class GroundPickRule
         return row with { XpPerHour = expected, Why = detail + " " + row.Why };
     }
 
-    /// <summary>One ground rated on its map with her numbers, as the spots verb ranks (<see cref="SpotRanking"/>, at <see cref="SpotPace.MeasuredLive"/>).</summary>
+    /// <summary>One ground rated on its map with her numbers, as the spots verb ranks (<see cref="SpotRanking"/>, at the pace the caller gave them: <see cref="SpotHer.AtLivePace"/>).</summary>
     public static RatedGround Rate(HuntingGround ground, GroundMapRead map, SpotHer her, bool generated, bool hasVitae = false, GroundExperience.Sample? measured = null)
     {
         ArgumentNullException.ThrowIfNull(ground);

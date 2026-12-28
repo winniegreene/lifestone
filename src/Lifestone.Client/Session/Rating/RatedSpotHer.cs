@@ -256,6 +256,7 @@ public static class RatedSpotHer
             RunSkill = body.RunSkill,
             JumpSkill = body.JumpSkill,
             RunMetresPerSecond = her.RunSpeed,
+            LivePace = her.Swing is null ? SpotPace.MeasuredLive : SpotPace.MeasuredSwinging,
             TourStarts = her.Swing is null ? 1 : SwungTourStarts,
             Quests = body.Quests,
             PackDeaths = packs,
@@ -332,7 +333,8 @@ public static class RatedSpotHer
     }
 
     /// <summary>
-    /// One kind's numbers for one who swings. He has to stand at it, so his reach is how far off he looks and the way to it is walked, at the speed and with the pause measured of a tour's walks (<see cref="SpotPace.MeasuredLive"/>).
+    /// One kind's numbers for one who swings. He has to stand at it, so his reach is how far off he looks, and the way to one that does not come to him is walked, at the speed and with the pause measured of his walks
+    /// (<see cref="SpotPace.MeasuredSwinging"/>).
     /// What a mage's mana is to her his stamina is to him: his swings, the attacks on him and his kits take it. It comes back at the fight's rate while he fights and walks, and faster while he rests
     /// (<see cref="SheetSwing.RestRates"/>).
     /// </summary>
@@ -344,9 +346,9 @@ public static class RatedSpotHer
         var rest = his.RestRates(him, incoming.PerSecond, incoming.VariancePerSecond, incoming.LargestHit);
         var level = kills ? LevelShare(best.XpPerKill, body.Level, tables) : 0;
         var pull = his.AtPull(him, RetreatShare);
-        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, kills ? best.SecondsPerKill : null, kills ? his.SearchMetres : null, kills ? him.RunSpeed * SpotPace.MeasuredLive.WalkSpeedShare : null, death)
+        return new SpotKill(kind.Wcid, kind.Identity.Name, best.XpPerKill, kills ? best.SecondsPerKill : null, kills ? his.SearchMetres : null, kills ? him.RunSpeed * SpotPace.MeasuredSwinging.WalkSpeedShare : null, death)
         {
-            ApproachPauseSeconds = SpotPace.MeasuredLive.WalkPauseSeconds,
+            ApproachPauseSeconds = SpotPace.MeasuredSwinging.WalkPauseSeconds,
             RatedSpell = kills ? best.Bolt.Name : null,
             RatedLandChance = kills ? best.LandChance : null,
             ManaPerKill = kills ? best.StaminaPerKill + (incoming.StaminaPerSecond * seconds) : null,

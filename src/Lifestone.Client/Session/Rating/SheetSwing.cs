@@ -71,14 +71,15 @@ public sealed record SheetSwing(SwingSheet? Sheet)
     }
 
     /// <summary>
-    /// What comes back to him between two fights, after one that took so much a second: his health a second, by what he carries or else by his own regeneration, the stamina a point of it takes, and his stamina a second. Standing in
-    /// peace gives twice what a combat stance does (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236 @95ef426d).
+    /// What comes back to him between two fights, after one that took so much a second: his health a second, by what he carries or else by his own regeneration, the stamina a point of it takes, and his stamina a second. His
+    /// regeneration is the sheet's, a combat stance's, at the factor of the posture he rests in (<see cref="RestPolicy.NoCaster"/>) over that stance's: lying down, six times as fast (<c>GetStanceMod</c>, Creature_Vitals.cs:210-236
+    /// @95ef426d).
     /// </summary>
     internal (double HealthPerSecond, double StaminaPerHealth, double StaminaPerSecond) RestRates(HerSheet him, double perSecond, double variancePerSecond, double largest)
     {
-        const double InPeace = 2;
+        var resting = PullRestRule.HealthStance(RestPolicy.NoCaster) / VitalsPolicy.CombatStance;
         var heal = HealAgainst(perSecond, variancePerSecond, largest, him.HealthMax);
-        return (heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * InPeace, heal.Heal > 0 ? FieldHeal.StaminaShare : 0, him.StaminaRegen * InPeace);
+        return (heal.Heal > 0 ? heal.PerSecond : him.HealthRegen * resting, heal.Heal > 0 ? FieldHeal.StaminaShare : 0, him.StaminaRegen * resting);
     }
 
     /// <summary>

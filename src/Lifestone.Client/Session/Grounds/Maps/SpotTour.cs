@@ -23,6 +23,15 @@ public sealed record SpotPace(double StandSecondsPerKill, double WalkPauseSecond
     /// steering; the spots verb says so each run.
     /// </summary>
     public static SpotPace MeasuredLive { get; } = new(1.22 + 0.74 + 1.17, 2.22, 6.53 / 10.84);
+
+    /// <summary>
+    /// The same of one who swings: the swordsman with his loot on, in the Tusker Lodge 2026-12-25T01:16Z to 04:10Z and in the Tusker Cave 04:14Z to 05:00Z and 2026-12-27T23:15Z to 2026-12-28T01:05Z
+    /// (<c>climb/step3-levelup.log</c> of <c>cache/live/h14-own</c>, <c>h16-own</c> and <c>h19-own</c>; 18,888 s of fight windows, 1,714 kills). Standing: 2.85 s a kill, what is left of the windows when his swings at the
+    /// seconds the rating gives one (the log's <c>[swing] class</c> lines), the walks of the round and his rests are taken out: 2.66 in the Lodge, 3.06 and 3.10 in the Cave. It is his corpses, his scrolls and the wait for a
+    /// creature to come to his hand. Before a walk: 0.65 s from <c>run started</c> to the first key (<c>MoveIntent Command</c>), over 1,063 walks. On a walk: 24,866 m in 3,857 s of moving, 6.45 m/s, 0.75 of his run speed
+    /// at each hour (the rating's own lines).
+    /// </summary>
+    public static SpotPace MeasuredSwinging { get; } = new(2.85, 0.65, 0.75);
 }
 
 /// <summary>One stop of a walked tour: a place she fights from, and the slots she kills there.</summary>
