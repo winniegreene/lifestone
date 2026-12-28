@@ -855,6 +855,12 @@ public static partial class AutopilotPlain
     /// <param name="chest">The chest's name.</param>
     public static string LeavesInChest(string item, string chest) => $"Left the {item} in the {chest}: it would make her pack too heavy.";
 
+    /// <summary>A quest's creature is gone from its place and carries what she came for: she waits until the server makes it again.</summary>
+    /// <param name="creature">The creature's name.</param>
+    /// <param name="seconds">The longest it stays away.</param>
+    public static string WaitsForItsReturn(string creature, int seconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"Waiting up to {(int)Math.Ceiling(seconds / 60.0)} minutes for the {creature} to come back: it carries what she needs.");
+
     /// <summary>A trap on her walk hurt her, drained her mana or stripped her buffs: she stops to put it right before she goes on.</summary>
     /// <param name="stop">The stop: heal, mana or rebuff.</param>
     /// <param name="where">Where the walk goes.</param>

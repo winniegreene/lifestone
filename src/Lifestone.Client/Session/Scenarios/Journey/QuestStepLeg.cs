@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Lifestone.Client.Diagnostics;
+using Lifestone.Client.Session.Autopilot;
 using Lifestone.Client.Session.Casting;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Fighter;
@@ -648,6 +649,30 @@ public abstract partial class QuestStepLeg : StationLeg, IDisposable
             foreach (var h in Until(() => S.State.Self.Qualities.CombatMode == (int)stance, AfterSeconds)) { yield return h; }
 
             Require(Verify(S.State.Self.Qualities.CombatMode == (int)stance, $"stance: the combat mode is {S.State.Self.Qualities.CombatMode} after asking for {stance} ({Describe(mode)})"), "stance: no " + stance);
+        }
+    }
+
+    /// <summary>
+    /// A weapon or a shield a step has just put into the packs of a role that swings: with nothing attacking, the exchange reads it and gives the hands the best they may hold (<see cref="HandsRun"/>, which bounds itself). What it
+    /// replaces goes to the packs, and from there by the keep rule (<see cref="RoleHands.Keeps"/>). Nothing for any other thing or role.
+    /// </summary>
+    private protected IEnumerable<ActionHandle?> HandsFor(QuestThing thing)
+    {
+        if (S.State.Policy.Role.Attack != RoleAttack.Swing || !InPack(thing.Wcid!.Value).Any(g => !RoleHands.InHand(S.State, g) && RoleHands.Candidates(S.State).Any(c => c.Guid == g)))
+        {
+            yield break;
+        }
+
+        foreach (var h in DefendIfAttacked()) { yield return h; }
+
+        Log($"hands: {thing.Name} is for them; they hold {RoleHands.Names(S.State)}");
+        var hands = new HandsRun(); // bounds itself (HandsRun.MaxSeconds)
+        while (hands.Step(S, S.Clock.Now) == HandsStatus.Running) { yield return null; }
+
+        Log($"hands: {hands.Why}; they hold {RoleHands.Names(S.State)}");
+        if (InPack(thing.Wcid.Value).Any(g => RoleHands.InHand(S.State, g)))
+        {
+            Say(AutopilotPlain.QuestGearTaken(thing.Name));
         }
     }
 

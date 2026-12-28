@@ -162,10 +162,10 @@ public static class RoleHands
     /// <param name="refused">The candidates the server refused, with its answer: in no choice.</param>
     internal static HandsPick Pick(GameState state, IReadOnlyDictionary<uint, string> refused) => Choose(state, refused, pins: true);
 
-    /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, or null: also while the hand holds none, which another step fills.</summary>
+    /// <summary>The weapon of the packs that <see cref="Pick"/> names over the one in the hand, else the shield it names over the one worn, or null: also while the hand holds no weapon, which another step fills.</summary>
     /// <param name="state">The read model.</param>
     internal static GearCandidate? BetterInPack(GameState state) =>
-        TakesFound(state) && Armed(state) && Pick(state, new Dictionary<uint, string>()).Weapon is { } best && !InHand(state, best.Guid) ? best : null;
+        TakesFound(state) && Armed(state) && Pick(state, NoneRefused) is var pick ? new[] { pick.Weapon, pick.Shield }.OfType<GearCandidate>().FirstOrDefault(best => !InHand(state, best.Guid)) : null;
 
     private static bool TakesFound(GameState state) => state.Policy.Role.Attack == RoleAttack.Swing && state.Policy.Swings.TakesFoundWeapons;
 

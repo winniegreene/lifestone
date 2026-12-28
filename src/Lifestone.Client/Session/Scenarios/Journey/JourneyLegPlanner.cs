@@ -5,6 +5,7 @@ using Lifestone.Client.Movement.Routes;
 using Lifestone.Client.Movement.Wayfinding;
 using Lifestone.Client.Session.Contracts;
 using Lifestone.Client.Session.Grounds;
+using Lifestone.Client.Session.Quests;
 using Lifestone.Client.Session.Travel;
 using Lifestone.Data.Animation;
 using Lifestone.Data.Dat;
@@ -456,6 +457,44 @@ public sealed class JourneyLegPlanner
             }
         };
         return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the dungeon's legs of 0x{landblock:X4} at her Run {run} and Jump {jump}, taken only when no walk reaches the goal");
+    }
+
+    /// <summary>
+    /// Shuts the ways of a walk's rooms that a quest's locked doors bar to her (docs/wayfinding.md, "Doors she holds the key of"): each door the quests of her role name in the rooms' landblock (<see cref="QuestCatalog.LockedDoors"/>) whose key she
+    /// does not hold and that does not stand open or unlocked, as the object table says. The plan then goes round it, or finds no way. A door whose key she holds stays a way: the runner opens it. The line for the leg's log, or null when the
+    /// landblock has none.
+    /// </summary>
+    /// <param name="source">The leg's path source (<see cref="SourceFor(uint, uint, NavMap?, out string)"/>).</param>
+    /// <param name="session">The session (her role, her packs, the doors in sight).</param>
+    public string? ShutLockedDoors(INavPathSource source, IGameSessionView session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state = session.State;
+        return ShutLockedDoors(source, QuestCatalog.LockedDoors(state.Policy.Role), key => SessionDoorFeed.HeldKey(state, key.Wcid) is not null,
+            guid => state.Objects.TryGet(guid, out var o) && (o.Locked == false || (o.State & Lifestone.Net.Types.PhysicsState.Ethereal) != 0));
+    }
+
+    /// <summary><see cref="ShutLockedDoors(INavPathSource, IGameSessionView)"/> over a table of doors.</summary>
+    /// <param name="source">The leg's path source.</param>
+    /// <param name="doors">The locked doors by id.</param>
+    /// <param name="holds">Whether she holds a key.</param>
+    /// <param name="open">Whether a door is known to stand open or unlocked.</param>
+    internal string? ShutLockedDoors(INavPathSource source, IReadOnlyDictionary<uint, LockedDoor> doors, Func<DoorKey, bool> holds, Func<uint, bool> open)
+    {
+        if (doors.Count == 0 || (source as INavRoomSource)?.Rooms is not { } rooms)
+        {
+            return null;
+        }
+
+        var here = doors.Values.Where(d => d.At.CellId >> 16 == rooms.LandblockId >> 16).ToList();
+        if (here.Count == 0)
+        {
+            return null;
+        }
+
+        var barred = here.Where(d => !open(d.Guid) && (d.Key is null || !holds(d.Key))).ToList();
+        rooms.Shut = LockedDoors.Shut(rooms, [.. barred.Select(d => new NavDoor(d.Guid, d.At, DoorCrossings.UnknownRadiusMetres, Open: false, Locked: true, LockedFrom: "quest-file", Name: d.Name))]);
+        return $"{here.Count} locked doors of the quests' files in 0x{rooms.LandblockId >> 16:X4}: {barred.Count} without their key, {rooms.Shut.Count} passages shut to the plan";
     }
 
     /// <summary>
